@@ -1,7 +1,7 @@
 # the woke gay data center
 
 > **Brainstorm only.** Nothing here is built yet. This is a first pass at an art
-> project that sits next to [sunchoke](README.md): a tiny, rainbow,
+> project that sits next to [sunchoke](feasibility.md): a tiny, rainbow,
 > sometimes-solar data center you keep at home or share with your community, with
 > a little app store of small things it can do.
 
