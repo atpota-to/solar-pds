@@ -1,4 +1,10 @@
-# solar pds
+# solar pds: the feasibility study
+
+> **Written for solar.** This is the first plan, from November 2026, when the
+> project was a PDS for sunlight only. It's now a low-power PDS meant to run on
+> any power source, with solar as the first setup we're tuning for; the
+> [README](../README.md) has that framing. The sizing and design below still
+> describe that first solar setup.
 
 > **Planning only.** Nothing here is built yet. This is the feasibility study
 > for a new experiment: our own lightweight, single-user PDS, running on
