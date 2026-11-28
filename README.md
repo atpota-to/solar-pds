@@ -19,6 +19,7 @@ the only thing that changes between them is how it learns about its power.
 | [`docs/feasibility.md`](docs/feasibility.md) | The first plan, written for solar: the power budget, the hardware, five power states, what a single-user PDS has to implement, and a roadmap |
 | [`docs/plan.html`](docs/plan.html) | The same plan as a page, with a battery simulator. Download it and open it in a browser |
 | [`docs/woke-gay-data-center.md`](docs/woke-gay-data-center.md) | A brainstorm for a bigger sibling: a home or community server with a small app store. It shares this PDS's power states and front door, and runs the PDS as its first app |
+| [`research/`](research/) | Research reports to refer back to. The first, [low-power small language models](research/low-power-small-language-models.md) (November 2026), covers what it takes to run a small model on a few watts or off solar, and who has tried |
 
 These started in [atpota.to](https://github.com/atpota-to/atpota.to)
 ([#181](https://github.com/atpota-to/atpota.to/pull/181),
