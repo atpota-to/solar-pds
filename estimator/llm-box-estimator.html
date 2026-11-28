@@ -1,0 +1,1075 @@
+<title>Tiny LLM Box Estimator</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: datasheet bench. Inputs on the left like a spec sheet, live readout on the right; comparison and calibration evidence full width below. */
+:root {
+  --bg: #f4f6f3;
+  --surface: #ffffff;
+  --surface-2: #eaefe9;
+  --ink: #16201a;
+  --ink-2: #536158;
+  --line: #d3dbd4;
+  --accent: #17603f;
+  --accent-ink: #ffffff;
+  --accent-soft: #dbeadf;
+  --s1: #257de0;
+  --s2: #f47230;
+  --s3: #00b894;
+  --good: #0b6b1d;
+  --good-bg: #dcf1df;
+  --warn: #8a5a00;
+  --warn-bg: #fbefd2;
+  --bad: #b3261e;
+  --bad-bg: #f8dedb;
+  --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-num: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --font-display: "IBM Plex Sans Condensed", "IBM Plex Sans", "Arial Narrow", system-ui, sans-serif;
+  --r: 6px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1411;
+    --surface: #161e1a;
+    --surface-2: #1d2722;
+    --ink: #e5ece7;
+    --ink-2: #9caba2;
+    --line: #2b3832;
+    --accent: #62c493;
+    --accent-ink: #0e1411;
+    --accent-soft: #1d3a2c;
+    --s1: #338ced;
+    --s2: #e76624;
+    --s3: #00a888;
+    --good: #5ad170;
+    --good-bg: #183722;
+    --warn: #f3c04f;
+    --warn-bg: #3a2f12;
+    --bad: #ff7f76;
+    --bad-bg: #42201d;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1411;
+  --surface: #161e1a;
+  --surface-2: #1d2722;
+  --ink: #e5ece7;
+  --ink-2: #9caba2;
+  --line: #2b3832;
+  --accent: #62c493;
+  --accent-ink: #0e1411;
+  --accent-soft: #1d3a2c;
+  --s1: #338ced;
+  --s2: #e76624;
+  --s3: #00a888;
+  --good: #5ad170;
+  --good-bg: #183722;
+  --warn: #f3c04f;
+  --warn-bg: #3a2f12;
+  --bad: #ff7f76;
+  --bad-bg: #42201d;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.wrap {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 96px;
+  display: grid;
+  gap: 28px;
+}
+h1, h2, h3 { font-family: var(--font-display); font-weight: 600; text-wrap: balance; margin: 0; letter-spacing: -0.005em; }
+h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.1; }
+h2 { font-size: 1.3rem; }
+h3 { font-size: 1.05rem; }
+p { margin: 0; }
+a { color: var(--accent); }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.muted { color: var(--ink-2); }
+.small { font-size: 0.85rem; }
+.eyebrow { font-family: var(--font-num); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }
+
+header.top { display: grid; gap: 10px; max-width: 72ch; }
+header.top p { color: var(--ink-2); }
+.formula-strip {
+  display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: baseline;
+  font-family: var(--font-num); font-size: 0.85rem; color: var(--ink-2);
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding-block: 8px;
+}
+.formula-strip b { color: var(--ink); font-weight: 500; }
+
+.bench { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 28px; align-items: start; }
+@media (max-width: 900px) { .bench { grid-template-columns: minmax(0, 1fr); } }
+
+/* Controls */
+form.controls { display: grid; gap: 18px; min-width: 0; }
+fieldset { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); margin: 0; padding: 14px 16px 16px; display: grid; gap: 12px; min-width: 0; }
+legend { font-family: var(--font-display); font-weight: 600; font-size: 1.05rem; padding: 0 6px; margin-left: -6px; }
+.field { display: grid; gap: 4px; min-width: 0; }
+.field > label, .lbl { font-size: 0.8rem; color: var(--ink-2); font-weight: 500; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; }
+@media (max-width: 480px) { .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+select, input[type="number"] {
+  width: 100%; min-width: 0; font: inherit; color: var(--ink); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 4px; padding: 7px 9px;
+}
+input[type="number"] { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+select:focus-visible, input:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.inline { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; }
+.inline input { accent-color: var(--accent); width: 16px; height: 16px; }
+.hint { font-size: 0.8rem; color: var(--ink-2); }
+.hint.edited { color: var(--warn); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.seg button { font: inherit; font-size: 0.85rem; padding: 6px 10px; border: 0; background: var(--bg); color: var(--ink-2); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+details.sub { border-top: 1px dashed var(--line); padding-top: 8px; }
+details.sub summary { cursor: pointer; font-size: 0.85rem; color: var(--ink-2); }
+details.sub[open] summary { margin-bottom: 10px; }
+.modelfacts { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-family: var(--font-num); font-size: 0.72rem; padding: 2px 7px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); white-space: nowrap; }
+.chip.ok { background: var(--good-bg); color: var(--good); }
+.chip.warnc { background: var(--warn-bg); color: var(--warn); }
+
+/* Results */
+section.readout { display: grid; gap: 16px; min-width: 0; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); overflow: hidden; }
+@media (max-width: 560px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tile { padding: 14px 14px 12px; display: grid; gap: 2px; align-content: start; border-right: 1px solid var(--line); min-width: 0; }
+.tile:last-child { border-right: 0; }
+@media (max-width: 560px) { .tile:nth-child(2) { border-right: 0; } .tile:nth-child(-n+2) { border-bottom: 1px solid var(--line); } }
+.tile .big { font-family: var(--font-display); font-size: clamp(1.45rem, 2.4vw, 2rem); overflow-wrap: anywhere; font-weight: 600; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.tile .big small { font-family: var(--font-ui); font-size: 0.85rem; font-weight: 500; color: var(--ink-2); margin-left: 3px; }
+.tile .rng { font-family: var(--font-num); font-size: 0.75rem; color: var(--ink-2); }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: 0.78rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; width: fit-content; }
+.pill.good { background: var(--good-bg); color: var(--good); }
+.pill.warn { background: var(--warn-bg); color: var(--warn); }
+.pill.bad { background: var(--bad-bg); color: var(--bad); }
+.pill.neutral { background: var(--surface-2); color: var(--ink-2); }
+.notes { display: grid; gap: 6px; padding: 0; margin: 0; list-style: none; }
+.notes li { font-size: 0.85rem; padding-left: 14px; position: relative; color: var(--ink); }
+.notes li::before { content: ""; position: absolute; left: 0; top: 0.6em; width: 6px; height: 6px; border-radius: 1px; background: var(--warn); }
+.notes li.info::before { background: var(--ink-2); }
+
+/* Gauge */
+.gauge { display: grid; gap: 6px; }
+.gauge-track { position: relative; height: 30px; border-radius: 4px; overflow: hidden; display: flex; }
+.gz { height: 100%; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; color: var(--ink-2); border-right: 2px solid var(--surface); white-space: nowrap; overflow: hidden; }
+.gz:last-child { border-right: 0; }
+.gz.z1 { background: var(--bad-bg); } .gz.z2 { background: var(--warn-bg); } .gz.z3 { background: var(--surface-2); } .gz.z4 { background: var(--good-bg); }
+.gauge-range { position: absolute; bottom: 2px; height: 6px; background: color-mix(in srgb, var(--s1) 45%, transparent); border-radius: 3px; }
+.gauge-mark { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: var(--s1); border-radius: 2px; box-shadow: 0 0 0 2px var(--surface); }
+.gauge-axis { position: relative; height: 16px; font-family: var(--font-num); font-size: 0.7rem; color: var(--ink-2); }
+.gauge-axis span { position: absolute; transform: translateX(-50%); }
+
+/* Working */
+.work { display: grid; gap: 8px; font-size: 0.88rem; }
+.work .row { display: grid; grid-template-columns: 86px minmax(0, 1fr); gap: 10px; }
+.work .k { font-family: var(--font-num); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-2); padding-top: 2px; }
+.work .v { font-family: var(--font-num); font-size: 0.82rem; overflow-wrap: anywhere; }
+
+/* Memory bar */
+.membar { position: relative; height: 26px; border-radius: 4px; background: var(--surface-2); display: flex; overflow: hidden; }
+.membar .seg-m { height: 100%; border-right: 2px solid var(--surface); min-width: 0; }
+.membar .seg-m:last-child { border-right: 0; }
+.mlegend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.8rem; color: var(--ink-2); }
+.mlegend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.mlegend b { font-family: var(--font-num); font-weight: 500; color: var(--ink); }
+
+.energy { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 560px) { .energy { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.energy div { display: grid; gap: 1px; }
+.energy .val { font-family: var(--font-display); font-size: 1.35rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.energy .val small { font-family: var(--font-ui); font-size: 0.8rem; color: var(--ink-2); font-weight: 500; margin-left: 2px; }
+
+.conf { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+/* Compare chart */
+.compare { display: grid; gap: 12px; }
+.compare-head { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
+.compare-head .ctrls { display: flex; flex-wrap: wrap; gap: 8px; }
+.chart { position: relative; display: grid; gap: 4px; }
+.crow {
+  display: grid; grid-template-columns: minmax(120px, 230px) minmax(0, 1fr); gap: 10px; align-items: center;
+  font: inherit; color: inherit; background: none; border: 0; padding: 3px 4px; border-radius: 4px; text-align: left; cursor: pointer; width: 100%;
+}
+.crow:hover, .crow:focus-visible { background: var(--surface-2); }
+.crow.sel .cname { font-weight: 600; color: var(--ink); }
+.crow.sel .cname::before { content: "▸ "; color: var(--accent); }
+.cname { font-size: 0.85rem; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cname em { font-style: normal; font-size: 0.75rem; color: var(--warn); }
+@media (max-width: 560px) { .crow { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+.ctrack { position: relative; height: 20px; }
+.cbar { position: absolute; left: 0; top: 3px; height: 14px; background: var(--s1); border-radius: 0 4px 4px 0; }
+.cbar.nofit { background: repeating-linear-gradient(45deg, var(--line) 0 4px, transparent 4px 8px); border: 1px solid var(--line); }
+.cval { position: absolute; top: 0; font-family: var(--font-num); font-size: 0.75rem; line-height: 20px; color: var(--ink); white-space: nowrap; padding-left: 6px; }
+.refline { position: absolute; top: -2px; bottom: -2px; width: 0; border-left: 1px dashed var(--ink-2); opacity: 0.6; pointer-events: none; }
+.reflabels { position: relative; height: 16px; margin-left: calc(min(230px, 40%) + 14px); font-family: var(--font-num); font-size: 0.68rem; color: var(--ink-2); }
+.chart-area { position: relative; }
+.tip {
+  position: fixed; z-index: 20; pointer-events: none; background: var(--ink); color: var(--bg); font-size: 0.8rem;
+  padding: 8px 10px; border-radius: 4px; max-width: 280px; line-height: 1.4; box-shadow: 0 4px 14px rgba(0,0,0,0.18);
+}
+.tip b { font-weight: 600; }
+
+/* Tables */
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 0.84rem; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; font-size: 0.76rem; color: var(--ink-2); background: var(--surface-2); white-space: nowrap; }
+td.n, th.n { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+.err-big { color: var(--bad); font-weight: 500; }
+details.block { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 16px; }
+details.block > summary { cursor: pointer; font-family: var(--font-display); font-weight: 600; font-size: 1.1rem; }
+details.block[open] > summary { margin-bottom: 12px; }
+.prose { display: grid; gap: 10px; max-width: 75ch; font-size: 0.92rem; }
+.prose code { font-family: var(--font-num); font-size: 0.85em; background: var(--surface-2); padding: 1px 4px; border-radius: 3px; }
+.prose ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+
+/* Phone summary bar */
+.dock {
+  display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 15;
+  background: var(--ink); color: var(--bg);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-top: 10px; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  font-family: var(--font-num); font-size: 0.82rem;
+}
+.dock .dk { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+@media (max-width: 900px) { .dock { display: block; } }
+@media (prefers-reduced-motion: no-preference) { .cbar, .gauge-mark, .gauge-range, .membar .seg-m { transition: width 180ms ease, left 180ms ease; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <span class="eyebrow">Estimates from a calibrated bandwidth model · data as of Nov 2026</span>
+    <h1>Tiny LLM Box Estimator</h1>
+    <p>Pick a board and a model, describe a conversation, and see roughly how long the first word takes, how fast the reply streams, whether it fits in memory, and what it costs in watt-hours and solar panel. Every board preset is tuned to published measurements, and the table at the bottom shows how far off the estimates are from those measurements.</p>
+    <div class="formula-strip" aria-label="Formulas used">
+      <span><b>output tok/s</b> ≈ effective memory bandwidth ÷ bytes read per token</span>
+      <span><b>input tok/s</b> ≈ effective compute ÷ (2 × active parameters)</span>
+    </div>
+  </header>
+
+  <div class="bench">
+    <form class="controls" id="controls" autocomplete="off">
+      <fieldset>
+        <legend>Hardware</legend>
+        <div class="field">
+          <label for="hw">Board or box</label>
+          <select id="hw"></select>
+          <span class="hint" id="hwHint"></span>
+        </div>
+        <div class="grid3">
+          <div class="field"><label for="hwRam">Memory (GB)</label><input type="number" id="hwRam" min="0.5" step="0.5"></div>
+          <div class="field"><label for="hwBw">Bandwidth (GB/s)</label><input type="number" id="hwBw" min="1" step="0.1"></div>
+          <div class="field"><label for="hwEff">Achieved (%)</label><input type="number" id="hwEff" min="5" max="100" step="1"></div>
+          <div class="field"><label for="hwGops">Compute (GOPS)</label><input type="number" id="hwGops" min="10" step="10"></div>
+          <div class="field"><label for="hwType">Runs on</label>
+            <select id="hwType"><option value="cpu">CPU</option><option value="gpu">GPU</option><option value="npu">NPU / accelerator</option></select></div>
+          <div class="field"><label for="hwReserve">OS reserve (GB)</label><input type="number" id="hwReserve" min="0" step="0.1"></div>
+          <div class="field"><label for="hwIdle">Idle (W)</label><input type="number" id="hwIdle" min="0" step="0.1"></div>
+          <div class="field"><label for="hwLoad">Working (W)</label><input type="number" id="hwLoad" min="0" step="0.1"></div>
+        </div>
+        <span class="hint">"Achieved" is the share of rated bandwidth that inference actually gets. "Compute" is effective throughput during prompt reading, tuned to measurements where they exist.</span>
+      </fieldset>
+
+      <fieldset>
+        <legend>Model</legend>
+        <div class="field">
+          <label for="model">Model</label>
+          <select id="model"></select>
+        </div>
+        <div class="modelfacts" id="modelFacts"></div>
+        <span class="hint" id="modelHint"></span>
+        <div class="grid3">
+          <div class="field"><label for="quant">Quantization</label><select id="quant"></select></div>
+          <div class="field"><label for="kvq">KV cache</label>
+            <select id="kvq"><option value="f16">f16</option><option value="q8_0">q8_0</option><option value="q4_0">q4_0</option></select></div>
+          <div class="field"><label for="runtime">Runtime</label>
+            <select id="runtime"><option value="llama">llama.cpp</option><option value="ollama">Ollama</option><option value="mlc">MLC / TensorRT (GPU)</option></select></div>
+        </div>
+        <details class="sub" id="modelAdv">
+          <summary>Model internals (edit to try a model that isn't listed)</summary>
+          <div class="grid2">
+            <div class="field"><label for="mTotal">Total parameters (B)</label><input type="number" id="mTotal" min="0.05" step="0.05"></div>
+            <div class="field"><label for="mActive">Read per token (B)</label><input type="number" id="mActive" min="0.05" step="0.05"></div>
+            <div class="field"><label for="mKv">KV cache, MB per 1K tokens (f16)</label><input type="number" id="mKv" min="0" step="0.5"></div>
+            <div class="field"><label for="mAf">Full-attention share (%)</label><input type="number" id="mAf" min="0" max="100" step="5"></div>
+          </div>
+          <span class="hint">For mixture-of-experts models, "read per token" is the active parameter count. Full-attention share sets how much long prompts slow down prompt reading (hybrid models with few attention layers slow down less).</span>
+        </details>
+      </fieldset>
+
+      <fieldset>
+        <legend>Conversation</legend>
+        <div class="grid2">
+          <div class="field"><label for="sys">System prompt (tokens)</label><input type="number" id="sys" min="0" step="50"></div>
+          <div class="field"><label for="inp">New input per turn (tokens)</label><input type="number" id="inp" min="1" step="50"></div>
+          <div class="field"><label for="out">Reply length (tokens)</label><input type="number" id="out" min="1" step="50"></div>
+          <div class="field"><label for="ctx">Context window (tokens)</label><input type="number" id="ctx" min="512" step="512"></div>
+        </div>
+        <label class="inline"><input type="checkbox" id="cached"> System prompt already cached (reused from an earlier turn)</label>
+        <span class="hint">About 0.75 words per token. A pasted page of text is roughly 600–800 tokens; retrieved document chunks usually run 200–300 tokens each.</span>
+      </fieldset>
+
+      <fieldset>
+        <legend>Power and solar</legend>
+        <div class="field">
+          <span class="lbl" id="modeLbl">How the box runs</span>
+          <div class="seg" role="group" aria-labelledby="modeLbl">
+            <button type="button" id="modeOn" aria-pressed="true">Always on</button>
+            <button type="button" id="modeOff" aria-pressed="false">Off between uses</button>
+          </div>
+        </div>
+        <div class="grid3">
+          <div class="field"><label for="qpd">Questions per day</label><input type="number" id="qpd" min="0" step="1"></div>
+          <div class="field offonly"><label for="qpw">Questions per wake</label><input type="number" id="qpw" min="1" step="1"></div>
+          <div class="field offonly"><label for="boot">Boot time (s)</label><input type="number" id="boot" min="0" step="1"></div>
+          <div class="field offonly"><label for="storage">Model storage</label>
+            <select id="storage"><option value="sd">microSD</option><option value="nvme">NVMe on Pi 5</option><option value="ssd">Fast SSD</option></select></div>
+          <div class="field offonly"><label for="offW">Draw when off (W)</label><input type="number" id="offW" min="0" step="0.01"></div>
+        </div>
+        <div class="grid3">
+          <div class="field"><label for="sun">Peak sun hours</label><input type="number" id="sun" min="0.5" step="0.5"></div>
+          <div class="field"><label for="loss">System losses (%)</label><input type="number" id="loss" min="0" max="80" step="5"></div>
+          <div class="field"><label for="days">Days of battery</label><input type="number" id="days" min="0.5" step="0.5"></div>
+        </div>
+        <span class="hint">Solar sizing is a rule of thumb: daily watt-hours ÷ (sun hours × (1 − losses)), with the battery sized for 80% depth of discharge.</span>
+      </fieldset>
+    </form>
+
+    <section class="readout">
+      <div class="tiles" aria-live="polite">
+        <div class="tile"><span class="eyebrow">First word in</span><span class="big" id="tTtft">–</span><span class="rng" id="tTtftR"></span></div>
+        <div class="tile"><span class="eyebrow">Output speed</span><span class="big" id="tDec">–</span><span class="rng" id="tDecR"></span></div>
+        <div class="tile"><span class="eyebrow">Whole reply</span><span class="big" id="tTot">–</span><span class="rng" id="tTotR"></span></div>
+        <div class="tile"><span class="eyebrow">Memory</span><span class="big" id="tMem">–</span><span id="tMemP"></span></div>
+      </div>
+
+      <div class="panel">
+        <div class="gauge">
+          <div class="lbl">How the output speed feels</div>
+          <div class="gauge-track" id="gTrack">
+            <div class="gz z1" id="gz1">painful</div>
+            <div class="gz z2" id="gz2">slower than reading</div>
+            <div class="gz z3" id="gz3">reading pace</div>
+            <div class="gz z4" id="gz4">fluid</div>
+            <div class="gauge-range" id="gRange"></div>
+            <div class="gauge-mark" id="gMark"></div>
+          </div>
+          <div class="gauge-axis" id="gAxis"></div>
+        </div>
+        <ul class="notes" id="warnings"></ul>
+      </div>
+
+      <div class="panel">
+        <h3>How it's worked out</h3>
+        <div class="work" id="work"></div>
+      </div>
+
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline">
+          <h3>Memory</h3><span class="small muted num" id="memTxt"></span>
+        </div>
+        <div class="membar" id="memBar" role="img"></div>
+        <div class="mlegend" id="memLegend"></div>
+      </div>
+
+      <div class="panel">
+        <h3>Energy</h3>
+        <div class="energy">
+          <div><span class="eyebrow">Per reply</span><span class="val" id="eReply">–</span></div>
+          <div><span class="eyebrow">Per day</span><span class="val" id="eDay">–</span></div>
+          <div><span class="eyebrow">Solar panel</span><span class="val" id="ePanel">–</span></div>
+          <div><span class="eyebrow">Battery</span><span class="val" id="eBatt">–</span></div>
+        </div>
+        <p class="small muted" id="eNote"></p>
+      </div>
+
+      <div class="panel">
+        <div class="conf" id="confRow"></div>
+        <ul class="notes" id="confWhy"></ul>
+        <div id="measuredHere"></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel compare">
+    <div class="compare-head">
+      <div style="display:grid;gap:2px">
+        <h2 id="cmpTitle">Compare</h2>
+        <span class="small muted" id="cmpSub"></span>
+      </div>
+      <div class="ctrls">
+        <div class="seg" role="group" aria-label="What to compare">
+          <button type="button" id="cBoards" aria-pressed="true">This model, every board</button>
+          <button type="button" id="cModels" aria-pressed="false">This board, every model</button>
+        </div>
+        <div class="seg" role="group" aria-label="Metric">
+          <button type="button" id="cOut" aria-pressed="true">Output speed</button>
+          <button type="button" id="cTtft" aria-pressed="false">First word</button>
+        </div>
+      </div>
+    </div>
+    <div class="chart-area">
+      <div class="chart" id="chart"></div>
+    </div>
+    <span class="small muted">Dashed lines mark 5 tok/s (about reading pace) and 10 tok/s (fluid). Click a row to switch to it. Hatched rows don't fit in memory or aren't supported on that hardware.</span>
+  </section>
+
+  <details class="block" id="valBlock" open>
+    <summary>How close the estimates are to real measurements</summary>
+    <div style="display:grid;gap:12px">
+      <p class="small muted" id="valSummary"></p>
+      <div class="tablewrap">
+        <table id="valTable">
+          <thead><tr><th>Board</th><th>Model</th><th>Setup</th><th>Metric</th><th class="n">Measured</th><th class="n">Estimate</th><th class="n">Error</th><th>Source</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="small muted">Most of these measurements were also used to tune the board presets, so close agreement shows the formula is consistent with the data. It is weaker evidence for combinations nobody has tested. Measured values use each source's stated runtime and quantization; where a source gave a range, the midpoint is used.</p>
+    </div>
+  </details>
+
+  <details class="block">
+    <summary>Method, assumptions and what this leaves out</summary>
+    <div class="prose">
+      <p><b>Output speed.</b> To produce each token, the model reads its active weights from memory once, plus the KV cache for everything said so far. Time per token = weights read ÷ (bandwidth × achieved share) + KV cache read ÷ (bandwidth × achieved share). Mixture-of-experts models get a further 0.85× on CPUs and NPUs and 0.8× on GPUs, because expert weights are read less efficiently. The CPU factor comes from four Pi 5 runs of Qwen3-30B-A3B; the GPU factor comes from a single Strix Halo run, which the formula still overestimates.</p>
+      <p><b>Input speed (prompt reading).</b> This step is limited by compute: about 2 operations per active parameter per token. Effective compute is tuned to llama.cpp prompt-processing results where they exist (Pi 5, Jetson, Strix Halo) and is an estimate everywhere else. Long prompts slow it down by roughly 1 ÷ (1 + attention share × context ÷ 40,000), a rough fit to Jetson results at 8K–32K tokens. Mixture-of-experts models read prompts at 0.3× on CPUs, based on a single Pi report, so treat those numbers loosely.</p>
+      <p><b>Memory.</b> Total weights at the chosen bits per weight, plus KV cache for the full context window, plus about 0.3 GB of runtime buffers, plus the OS reserve. "Tight" means more than 92% of RAM is in use. llama.cpp loads every weight, including Gemma 4's per-layer embedding tables. Google's LiteRT-LM runtime needs much less RAM for those models.</p>
+      <p><b>Energy.</b> The box draws its working wattage while reading and writing, and its idle wattage otherwise. In "off between uses" mode it boots at about 1.6× idle draw, loads the model at about half working draw, and sits at idle for about a minute per question during a session.</p>
+      <p><b>Not modeled:</b></p>
+      <ul>
+        <li>Thermal throttling in a closed case. A Pi 5 without active cooling can throttle above 80 °C.</li>
+        <li>Speculative decoding, batching, and several users at once.</li>
+        <li>Reasoning tokens. Models that think before answering add those tokens to the reply length, so raise it.</li>
+        <li>Runtime maturity for brand-new architectures. Qwen3.5's Gated DeltaNet layers and LFM's convolution layers have no Pi measurements, and their llama.cpp CPU kernels may be slower than this assumes.</li>
+        <li>NPU toolchain limits beyond the AI HAT+ 2's model list.</li>
+      </ul>
+      <p><b>Data sources:</b> Jeff Geerling's ai-benchmarks, CNX Software, rs3390's Pi 5 and Hailo bench (Nov 2026), Turing Pi's Jetson Orin Nano runs (Sep 2026), KiwiPi, ByteShape (a vendor that sells the quants it tested), the Radxa and Framework forums, Raspberry Pi's own blog, and the CrankGPT build notes. Prices and power figures are November 2026 where known. Anything marked "est." is a guess with no measurement behind it.</p>
+    </div>
+  </details>
+</div>
+
+<div class="dock" id="dock" aria-hidden="true"><div class="dk" id="dockTxt"></div></div>
+<div class="tip" id="tip" hidden></div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- Data ----------
+  const QUANTS = [
+    { id: "Q8_0", bpw: 8.5 }, { id: "Q6_K", bpw: 6.6 }, { id: "Q5_K_M", bpw: 5.7 },
+    { id: "Q4_K_M", bpw: 4.9 }, { id: "Q4_0", bpw: 4.6 }, { id: "MXFP4", bpw: 4.25 },
+    { id: "Q3_K_M", bpw: 3.9 }, { id: "IQ3", bpw: 3.3 }, { id: "2.7-bit", bpw: 2.7 }
+  ];
+  const KVQ = { f16: 1, q8_0: 0.53, q4_0: 0.28 };
+  const RUNTIMES = {
+    llama: { d: 1, p: 1, label: "llama.cpp" },
+    ollama: { d: 0.92, p: 0.85, label: "Ollama" },
+    mlc: { d: 1.45, p: 1, label: "MLC / TensorRT", gpuOnly: true }
+  };
+  const MOE = { cpu: { d: 0.85, p: 0.3 }, gpu: { d: 0.8, p: 0.7 }, npu: { d: 0.85, p: 0.5 } };
+  const STORAGE = { sd: { gbps: 0.06, label: "microSD" }, nvme: { gbps: 0.8, label: "NVMe on Pi 5" }, ssd: { gbps: 2.0, label: "fast SSD" } };
+
+  const HW = [
+    { id: "pi5-8", name: "Raspberry Pi 5 · 8 GB", ram: 8, bw: 17.1, eff: 66, gops: 300, type: "cpu", reserve: 0.8, idle: 3.5, load: 10.5,
+      price: "$175–180 (Nov 2026)", note: "LPDDR4X on a 32-bit bus. Output speed tuned on 7 measured runs; idle 3.5 W and ~10.5 W while generating (CNX).",
+      conf: { d: "cal", p: "cal" } },
+    { id: "pi5-16", name: "Raspberry Pi 5 · 16 GB", ram: 16, bw: 17.1, eff: 66, gops: 300, type: "cpu", reserve: 0.8, idle: 3.5, load: 11.9,
+      price: "$385 (Nov 2026)", note: "Same speed as the 8 GB board; the extra RAM fits larger mixture-of-experts models. 11.9 W peak (Geerling).",
+      conf: { d: "cal", p: "cal" } },
+    { id: "pi5-hailo", name: "Pi 5 + AI HAT+ 2 (Hailo-10H)", ram: 8, bw: 17.1, eff: 33, gops: 600, type: "npu", reserve: 0.2, idle: 4.5, load: 7.4,
+      price: "$200 HAT, plus the board", note: "Models run from the HAT's own 8 GB, and only Hailo-compiled models work. Bandwidth share is back-calculated from measured speed; idle power is a guess.",
+      compat: ["llama32-3b", "qwen25-15b"], conf: { d: "cal", p: "est" } },
+    { id: "rk3588", name: "RK3588 board · 16 GB", ram: 16, bw: 33.8, eff: 60, gops: 350, type: "cpu", reserve: 0.8, idle: 3.5, load: 10,
+      price: "e.g. Orange Pi 5 Ultra 16 GB, ~$309", note: "CPU path through llama.cpp; the built-in NPU writes slower. Output tuned on two KiwiPi runs. Compute and power are estimates.",
+      conf: { d: "cal", p: "est" } },
+    { id: "cix", name: "Orange Pi 6 Plus · CIX P1 · 32 GB", ram: 32, bw: 102, eff: 40, gops: 700, type: "cpu", reserve: 1, idle: 15.5, load: 30,
+      price: "from ~$448", note: "One measurement (Qwen3-30B-A3B through ik_llama.cpp). Measured idle draw is 15–16 W; working draw is a guess.",
+      conf: { d: "one", p: "est" } },
+    { id: "jetson", name: "Jetson Orin Nano Super · 8 GB", ram: 8, bw: 102, eff: 50, gops: 5000, type: "gpu", reserve: 1.5, idle: 5, load: 20,
+      price: "$399 (after the Jul 2026 rise)", note: "25 W mode. Tuned on Turing Pi's Sept 2026 llama.cpp runs. Idle and working power were not found and are guesses.",
+      conf: { d: "cal", p: "cal" } },
+    { id: "n150", name: "Intel N150 mini PC · 16 GB", ram: 16, bw: 38.4, eff: 50, gops: 250, type: "cpu", reserve: 1.5, idle: 7, load: 26.4,
+      price: "not checked", note: "Assumes single-channel DDR5-4800; configurations vary. One measurement (Geerling, 26.4 W peak). Idle and compute are estimates.",
+      conf: { d: "one", p: "est" } },
+    { id: "m4", name: "Mac mini M4 · 16 GB", ram: 16, bw: 120, eff: 75, gops: 3000, type: "gpu", reserve: 4, idle: 4, load: 30.1,
+      price: "previous model", note: "One measurement (Geerling, Ollama, 30.1 W peak). Compute is a rough estimate.",
+      conf: { d: "one", p: "est" } },
+    { id: "m6", name: "Mac mini M6 · 16 GB", ram: 16, bw: 170, eff: 75, gops: 4500, type: "gpu", reserve: 4, idle: 4, load: 30,
+      price: "$899", note: "No LLM benchmarks found. Uses Apple's 'up to 170 GB/s' and the M4's efficiency, so every number here is extrapolated.",
+      conf: { d: "est", p: "est" } },
+    { id: "strix", name: "AMD Strix Halo mini PC · 128 GB", ram: 128, bw: 256, eff: 72, gops: 10000, type: "gpu", reserve: 4, idle: 12, load: 120,
+      price: "$2,700–4,000", note: "For scale. Tuned on Geerling's Llama 3.2 3B run and a Framework forum gpt-oss-120b run. Draws 100–130 W under load; idle is a guess.",
+      conf: { d: "cal", p: "one" } }
+  ];
+
+  const G26 = "2026 small models", GOLD = "Older small models", GMOE = "Mixture-of-experts", GBIG = "Bigger models";
+  const MODELS = [
+    { id: "gemma4-e2b", g: G26, name: "Gemma 4 E2B", rel: "Apr 2026", lic: "Apache 2.0", total: 5.1, active: 2.3, kv: 8, af: 20, q: "Q4_0", est: ["kv"],
+      qual: "Tau2 agentic 24.5 (Google)", note: "Official QAT Q4_0 GGUF. Google's LiteRT-LM runtime used 1.4 GB on a Pi versus 4.4 GB for llama.cpp/Ollama in Raspberry Pi's test." },
+    { id: "gemma4-e4b", g: G26, name: "Gemma 4 E4B", rel: "Apr 2026", lic: "Apache 2.0", total: 8, active: 4.5, kv: 12, af: 20, q: "Q4_0", est: ["kv"],
+      qual: "Tau2 42.2 · MMMLU 76.6 (Google)", note: "Audio and image input. No Pi measurements yet." },
+    { id: "qwen35-08b", g: G26, name: "Qwen3.5 0.8B", rel: "Mar 2026", lic: "Apache 2.0", total: 0.8, active: 0.8, kv: 10, af: 25, q: "Q4_K_M", est: ["kv", "arch"],
+      qual: "no independent score found", note: "Hybrid Gated DeltaNet and attention layers. Measured on an RK3588 CPU (22 tok/s at Q8_0)." },
+    { id: "qwen35-2b", g: G26, name: "Qwen3.5 2B", rel: "Mar 2026", lic: "Apache 2.0", total: 2, active: 2, kv: 16, af: 25, q: "Q4_K_M", est: ["kv", "arch"],
+      qual: "no independent score found", note: "Measured on an RK3588 CPU (10.8 tok/s at Q8_0). Turn thinking off on slow hardware." },
+    { id: "qwen35-4b", g: G26, name: "Qwen3.5 4B", rel: "Mar 2026", lic: "Apache 2.0", total: 4.5, active: 4.5, kv: 33.6, af: 25, q: "Q4_K_M", est: ["arch"],
+      qual: "Artificial Analysis index 27", note: "Parameter count set to match Unsloth's 2.74 GB Q4_K_M file. KV figure is from Liquid AI's comparison. No Pi measurement exists. Turn thinking off." },
+    { id: "qwen35-9b", g: G26, name: "Qwen3.5 9B", rel: "Mar 2026", lic: "Apache 2.0", total: 9, active: 9, kv: 50, af: 25, q: "Q4_K_M", est: ["kv", "arch"],
+      qual: "Artificial Analysis index 32", note: "About 6 GB at 4-bit. Small Qwen3.5 models hallucinate heavily on factual questions (80%+ on AA-Omniscience)." },
+    { id: "lfm25-350m", g: G26, name: "LFM2.5 350M", rel: "2026", lic: "LFM Open License", total: 0.35, active: 0.35, kv: 6, af: 40, q: "Q4_K_M", est: ["kv", "arch"],
+      qual: "no independent score found", note: "Used in the CrankGPT voice box: 0.8 s average to first spoken response. License excludes companies with $10M+ revenue." },
+    { id: "lfm25-12b", g: G26, name: "LFM2.5 1.2B", rel: "2026", lic: "LFM Open License", total: 1.17, active: 1.17, kv: 12, af: 37.5, q: "Q4_K_M", est: ["kv", "arch"],
+      qual: "no independent score found", note: "CrankGPT: 1.5 s average to first spoken response on a Pi 5. Convolution plus attention hybrid." },
+    { id: "lfm3-17b", g: G26, name: "LFM3 1.7B", rel: "Oct 2026", lic: "not stated", total: 1.7, active: 1.7, kv: 12.5, af: 30, q: "Q4_K_M", est: ["arch"],
+      qual: "vendor scores only", note: "KV figure is Liquid AI's own (1.6 GB at 128K). License not named in the announcement." },
+    { id: "llama32-1b", g: GOLD, name: "Llama 3.2 1B", rel: "Sep 2024", lic: "Llama 3.2 license", total: 1.24, active: 1.24, kv: 32, af: 100, q: "Q4_K_M", est: [],
+      qual: "older baseline", note: "Redistribution requires 'Built with Llama' and a Llama-prefixed name for derivatives." },
+    { id: "llama32-3b", g: GOLD, name: "Llama 3.2 3B", rel: "Sep 2024", lic: "Llama 3.2 license", total: 3.21, active: 3.21, kv: 112, af: 100, q: "Q4_K_M", est: [],
+      qual: "older baseline", note: "The most-benchmarked small model on Pi-class hardware, so it's the best calibration reference." },
+    { id: "qwen25-15b", g: GOLD, name: "Qwen2.5 1.5B", rel: "Sep 2024", lic: "Apache 2.0", total: 1.54, active: 1.54, kv: 28, af: 100, q: "Q4_K_M", est: [],
+      qual: "older baseline", note: "One of the few models available on the AI HAT+ 2." },
+    { id: "qwen3-17b", g: GOLD, name: "Qwen3 1.7B", rel: "Apr 2025", lic: "Apache 2.0", total: 2.03, active: 2.03, kv: 112, af: 100, q: "Q4_K_M", est: [],
+      qual: "older baseline", note: "Measured on Jetson Orin Nano." },
+    { id: "qwen3-4b", g: GOLD, name: "Qwen3 4B", rel: "2025", lic: "Apache 2.0", total: 4.02, active: 4.02, kv: 144, af: 100, q: "Q4_K_M", est: [],
+      qual: "Artificial Analysis index 18 (2507)", note: "Measured on Pi 5 and Jetson. Qwen3.5 4B supersedes it." },
+    { id: "qwen3-8b", g: GOLD, name: "Qwen3 8B", rel: "Apr 2025", lic: "Apache 2.0", total: 8.19, active: 8.19, kv: 144, af: 100, q: "Q4_K_M", est: [],
+      qual: "older baseline", note: "Measured on Jetson Orin Nano." },
+    { id: "llama31-8b", g: GOLD, name: "Llama 3.1 8B", rel: "Jul 2024", lic: "Llama 3.1 license", total: 8.03, active: 8.03, kv: 128, af: 100, q: "Q4_K_M", est: [],
+      qual: "older baseline", note: "Measured on Jetson with MLC LLM." },
+    { id: "smollm3-3b", g: GOLD, name: "SmolLM3 3B", rel: "Jul 2025", lic: "Apache 2.0", total: 3.08, active: 3.08, kv: 72, af: 100, q: "Q4_K_M", est: [],
+      qual: "fully open: data and recipe published", note: "The most open option small enough for a Pi. License per a third-party listing." },
+    { id: "gemma3-1b", g: GOLD, name: "Gemma 3 1B", rel: "Mar 2025", lic: "Gemma Terms", total: 1, active: 1, kv: 5, af: 20, q: "Q4_K_M", est: ["kv"],
+      qual: "older baseline", note: "CrankGPT: 2.9 s average to first spoken response. Older Gemma terms, not Apache." },
+    { id: "tinyllama", g: GOLD, name: "TinyLlama 1.1B", rel: "Jan 2024", lic: "Apache 2.0", total: 1.1, active: 1.1, kv: 22, af: 100, q: "Q4_K_M", est: [],
+      qual: "old", note: "Kept for calibration. The one Pi measurement is half the estimate (see the table below)." },
+    { id: "ds-r1-14b", g: GOLD, name: "DeepSeek-R1-Distill 14B", rel: "Jan 2025", lic: "MIT", total: 14.8, active: 14.8, kv: 192, af: 100, q: "Q4_K_M", est: [],
+      qual: "reasoning model", note: "Measured on Pi 5 at 1.2 tok/s. Reasoning tokens make replies far longer." },
+    { id: "qwen3-30b-a3b", g: GMOE, name: "Qwen3 30B-A3B (2507)", rel: "Jul 2025", lic: "Apache 2.0", total: 30.5, active: 3.3, kv: 96, af: 100, q: "2.7-bit", moe: true, est: [],
+      qual: "30B-class quality at 3B read cost", note: "The only mixture-of-experts model measured on a Pi: 5.3–8.5 tok/s on the 16 GB board at 2.7–3.9 bits (ByteShape, vendor)." },
+    { id: "lfm25-8b-a1b", g: GMOE, name: "LFM2.5 8B-A1B", rel: "May 2026", lic: "LFM Open License", total: 8.3, active: 1.5, kv: 12, af: 25, q: "Q4_K_M", moe: true, est: ["kv", "arch"],
+      qual: "vendor scores only", note: "Always reasons before answering, so add several hundred tokens to the reply length." },
+    { id: "gemma4-26b", g: GMOE, name: "Gemma 4 26B-A4B", rel: "Apr 2026", lic: "Apache 2.0", total: 26, active: 3.8, kv: 40, af: 20, q: "Q3_K_M", moe: true, est: ["kv"],
+      qual: "close to Gemma 4 31B", note: "About 13 GB at 3-bit and 16–17 GB at 4-bit. No Pi measurement." },
+    { id: "gpt-oss-20b", g: GMOE, name: "gpt-oss-20b", rel: "Aug 2025", lic: "Apache 2.0", total: 20.9, active: 3.6, kv: 24, af: 50, q: "MXFP4", moe: true, est: [],
+      qual: "reasoning model", note: "Native MXFP4 weights, 11.6–13.8 GB. Tight on a 16 GB board. No Pi measurement." },
+    { id: "gemma4-12b", g: GBIG, name: "Gemma 4 12B", rel: "Jun 2026", lic: "Apache 2.0", total: 12, active: 12, kv: 60, af: 20, q: "Q4_0", est: ["kv"],
+      qual: "Tau2 69.0 (Google)", note: "Fits a 16 GB board, but dense 12B runs slowly on Pi-class bandwidth." },
+    { id: "gpt-oss-120b", g: GBIG, name: "gpt-oss-120b", rel: "Aug 2025", lic: "Apache 2.0", total: 116.8, active: 5.1, kv: 36, af: 50, q: "MXFP4", moe: true, est: [],
+      qual: "reasoning model", note: "Needs a 128 GB box. Included for scale." }
+  ];
+
+  const SRC = {
+    geer: ["Geerling ai-benchmarks", "https://github.com/geerlingguy/ai-benchmarks"],
+    rs: ["rs3390 Pi 5/Hailo bench (Nov 2026)", "https://github.com/rs3390/pi5-hailo10h-llm-bench"],
+    cnx: ["CNX Software (Jan 2026)", "https://www.cnx-software.com/2026/01/20/raspberry-pi-ai-hat-2-review-a-40-tops-ai-accelerator-tested-with-computer-vision-llm-and-vlm-workloads/"],
+    note: ["note.com Pi 5 test", "https://note.com/sakuya_mikagami/n/na61e0c077d17?hl=en"],
+    dev: ["DEV Community (undated)", "https://dev.to/baretensor/llamacpp-vs-ollama-on-raspberry-pi-the-performance-trade-off-nobody-talks-about-4hg0"],
+    bs: ["ByteShape (vendor)", "https://byteshape.com/blogs/Qwen3-30B-A3B-Instruct-2507/"],
+    hn: ["Hacker News user (mirror)", "https://hono-hacker-news.deno.dev/item?id=46518573"],
+    tp: ["Turing Pi (Sep 2026)", "https://turingpi.com/jetson-orin-nano-8gb-llm-benchmark/"],
+    nv: ["NVIDIA forum", "https://forums.developer.nvidia.com/t/jetson-orin-nano-super-dev-kit-performance/318719"],
+    kiwi: ["KiwiPi (~Oct 2026)", "https://kiwipi.com/blog/llama-cpp-vs-rkllm/"],
+    radxa: ["Radxa forum", "https://forum.radxa.com/t/llama-cpp-benchmarks/27813"],
+    fw: ["Framework forum", "https://community.frame.work/t/will-the-ai-max-395-128gb-be-able-to-run-gpt-oss-120b/73280"]
+  };
+  // [hw, model, quant, runtime, metric(d|p), measured, prompt tokens for prefill, source, note]
+  const VAL = [
+    ["pi5-8", "llama32-3b", "Q4_K_M", "ollama", "d", 4.61, 0, "geer", ""],
+    ["pi5-16", "llama32-3b", "Q4_K_M", "ollama", "d", 4.88, 0, "geer", ""],
+    ["pi5-8", "llama32-3b", "Q4_K_M", "ollama", "d", 5.9, 0, "rs", "range 5.26–6.57"],
+    ["pi5-8", "qwen25-15b", "Q4_K_M", "ollama", "d", 10.35, 0, "cnx", "1.5B models, 9.0–11.7"],
+    ["pi5-8", "qwen3-4b", "Q4_K_M", "ollama", "d", 5.0, 0, "rs", "range 4.3–5.7"],
+    ["pi5-16", "ds-r1-14b", "Q4_K_M", "ollama", "d", 1.2, 0, "geer", ""],
+    ["pi5-8", "gemma4-e2b", "Q4_K_M", "llama", "d", 7.24, 0, "note", "quant not stated"],
+    ["pi5-8", "tinyllama", "Q4_K_M", "llama", "d", 8.2, 0, "dev", "4 GB board"],
+    ["pi5-16", "qwen3-30b-a3b", "2.7-bit", "llama", "d", 8.48, 0, "bs", "2.66 bpw"],
+    ["pi5-16", "qwen3-30b-a3b", "Q3_K_M", "llama", "d", 6.29, 0, "bs", "Unsloth Q3_K_M"],
+    ["pi5-8", "qwen25-15b", "Q4_K_M", "ollama", "p", 132.5, 256, "cnx", ""],
+    ["pi5-8", "llama32-3b", "Q4_K_M", "ollama", "p", 34, 500, "rs", "implied by 14.6 s for ~400 words"],
+    ["pi5-8", "tinyllama", "Q4_K_M", "llama", "p", 108, 256, "dev", ""],
+    ["pi5-16", "qwen3-30b-a3b", "IQ3", "llama", "p", 10.5, 256, "hn", "IQ3_S"],
+    ["jetson", "qwen3-17b", "Q4_K_M", "llama", "d", 39.4, 0, "tp", ""],
+    ["jetson", "llama32-3b", "Q4_K_M", "llama", "d", 25.2, 0, "tp", ""],
+    ["jetson", "qwen3-4b", "Q4_K_M", "llama", "d", 19.5, 0, "tp", ""],
+    ["jetson", "qwen3-8b", "Q4_K_M", "llama", "d", 12.6, 0, "tp", ""],
+    ["jetson", "gemma4-e2b", "Q4_K_M", "llama", "d", 26.67, 0, "tp", ""],
+    ["jetson", "llama31-8b", "Q4_0", "mlc", "d", 18.4, 0, "nv", "MLC q4f16"],
+    ["jetson", "qwen3-17b", "Q4_K_M", "llama", "p", 1408, 512, "tp", "pp512"],
+    ["jetson", "llama32-3b", "Q4_K_M", "llama", "p", 814, 512, "tp", "pp512"],
+    ["jetson", "qwen3-4b", "Q4_K_M", "llama", "p", 610, 512, "tp", "pp512"],
+    ["jetson", "qwen3-8b", "Q4_K_M", "llama", "p", 356, 512, "tp", "pp512"],
+    ["jetson", "gemma4-e2b", "Q4_K_M", "llama", "p", 927, 512, "tp", "pp512"],
+    ["rk3588", "qwen35-08b", "Q8_0", "llama", "d", 22.09, 0, "kiwi", "RK3588S"],
+    ["rk3588", "qwen35-2b", "Q8_0", "llama", "d", 10.76, 0, "kiwi", "RK3588S"],
+    ["cix", "qwen3-30b-a3b", "Q4_K_M", "llama", "d", 15.4, 0, "radxa", "ik_llama.cpp"],
+    ["n150", "llama32-3b", "Q4_K_M", "ollama", "d", 9.06, 0, "geer", ""],
+    ["m4", "llama32-3b", "Q4_K_M", "ollama", "d", 41.31, 0, "geer", ""],
+    ["strix", "llama32-3b", "Q4_K_M", "llama", "d", 88.14, 0, "geer", ""],
+    ["strix", "gpt-oss-120b", "MXFP4", "llama", "d", 41.5, 0, "fw", "ROCm"],
+    ["strix", "gpt-oss-120b", "MXFP4", "llama", "p", 684, 512, "fw", "pp512, ROCm"],
+    ["pi5-hailo", "llama32-3b", "Q4_K_M", "llama", "d", 2.63, 0, "cnx", "CNX 2.60, rs3390 2.65"],
+    ["pi5-hailo", "qwen25-15b", "Q4_K_M", "llama", "d", 6.7, 0, "cnx", ""]
+  ];
+
+  const hwById = Object.fromEntries(HW.map(h => [h.id, h]));
+  const modelById = Object.fromEntries(MODELS.map(m => [m.id, m]));
+  const quantById = Object.fromEntries(QUANTS.map(q => [q.id, q]));
+  const measuredModels = new Set(VAL.map(v => v[1]));
+
+  // ---------- Core model (pure) ----------
+  function estimate(hw, md, o) {
+    const isNpu = hw.type === "npu";
+    const bpw = isNpu ? 4.9 : quantById[o.quant].bpw;
+    let rt = RUNTIMES[o.runtime] || RUNTIMES.llama;
+    let rtNote = "";
+    if (isNpu) rt = { d: 1, p: 1, label: "Hailo runtime" };
+    else if (rt.gpuOnly && hw.type !== "gpu") { rtNote = "mlc-cpu"; rt = RUNTIMES.llama; }
+    const moe = !!md.moe;
+    const mf = moe ? MOE[hw.type] : { d: 1, p: 1 };
+    const bwEff = hw.bw * (hw.eff / 100) * rt.d;
+    const readGB = md.active * bpw / 8;
+    const kvMult = KVQ[o.kvq];
+    const kvPerTokGB = md.kv * kvMult / 1e6;
+    const af = md.af / 100;
+
+    const prefillTok = (o.cached ? 0 : o.sys) + o.inp;
+    const ctxStart = o.cached ? o.sys : 0;
+    const avgCtxP = ctxStart + prefillTok / 2;
+    const prefillBase = hw.gops * mf.p * rt.p / (2 * md.active);
+    const prefillRate = prefillBase / (1 + af * avgCtxP / 40000);
+    const tokTime = ctx => readGB / (bwEff * mf.d) + kvPerTokGB * ctx / bwEff;
+    const decodeStart = 1 / tokTime(o.sys + o.inp);
+    const avgCtxD = o.sys + o.inp + o.out / 2;
+    const decodeRate = 1 / tokTime(avgCtxD);
+    const prefillTime = prefillTok / prefillRate;
+    const ttft = prefillTime + 1 / decodeStart;
+    const decodeTime = o.out / decodeRate;
+    const total = ttft + decodeTime;
+
+    const weightsGB = md.total * bpw / 8;
+    const kvGB = md.kv * kvMult * o.ctx / 1e6;
+    const buffers = 0.3;
+    const used = hw.reserve + weightsGB + kvGB + buffers;
+    const fit = used <= hw.ram * 0.92 ? "fits" : used <= hw.ram ? "tight" : "no";
+    const compat = !hw.compat || hw.compat.includes(md.id);
+
+    return { bpw, rt, rtNote, moe, mf, bwEff, readGB, kvPerTokGB, prefillTok, prefillBase, prefillRate, prefillTime,
+      decodeStart, decodeRate, ttft, decodeTime, total, weightsGB, kvGB, buffers, used, fit, compat };
+  }
+
+  function energy(hw, est, o, weightsGB) {
+    const replyWh = hw.load * est.total / 3600;
+    const coldLoad = weightsGB / STORAGE[o.storage].gbps;
+    const coldStart = o.boot + coldLoad;
+    let dayWh, detail;
+    if (o.mode === "on") {
+      const activeH = Math.min(24, o.qpd * est.total / 3600);
+      dayWh = o.qpd * replyWh + hw.idle * (24 - activeH);
+      detail = "idle";
+    } else {
+      const wakes = o.qpd > 0 ? Math.ceil(o.qpd / Math.max(1, o.qpw)) : 0;
+      const bootWh = o.boot * hw.idle * 1.6 / 3600;
+      const loadWh = coldLoad * hw.load * 0.5 / 3600;
+      const thinkS = 60;
+      const sessionS = o.boot + coldLoad + Math.min(o.qpw, o.qpd || o.qpw) * (est.total + thinkS);
+      const onH = Math.min(24, wakes * sessionS / 3600);
+      const idleWh = o.qpd * thinkS * hw.idle / 3600;
+      dayWh = wakes * (bootWh + loadWh) + o.qpd * replyWh + idleWh + o.offW * (24 - onH);
+      detail = "gated";
+    }
+    const panelW = dayWh / (o.sun * (1 - o.loss / 100));
+    const battWh = dayWh * o.days / 0.8;
+    return { replyWh, dayWh, panelW, battWh, coldStart, coldLoad, detail };
+  }
+
+  function confidence(hwSel, md, est, hwEdited, mdEdited, o) {
+    const levels = ["low", "medium", "high"];
+    let d = 1, p = 1;
+    const why = [];
+    const hc = hwSel.conf || { d: "est", p: "est" };
+    if (hwEdited) { d = 0; p = 0; why.push("Hardware values were edited, so the tuning to measured data no longer applies."); }
+    else {
+      if (hc.d === "est") { d = 0; why.push("No measurements exist for this hardware, so the output estimate is extrapolated."); }
+      if (hc.d === "one") why.push("This board's output speed rests on a single measurement.");
+      if (hc.p !== "cal") { p = 0; why.push("No prompt-reading measurements were found for this hardware; the compute figure is an estimate."); }
+    }
+    if (mdEdited) { d = Math.min(d, 0); p = Math.min(p, 0); why.push("Model internals were edited."); }
+    else {
+      if (md.est.includes("arch") && !measuredModels.has(md.id)) { d = Math.max(0, d - 1); p = Math.max(0, p - 1); why.push("This architecture has no published measurements on any of these boards, and llama.cpp support for it may be less tuned."); }
+      else if (md.est.includes("arch")) { p = Math.max(0, p - 1); why.push("New architecture: measured for output speed on one board, but llama.cpp CPU kernels for it are young."); }
+      if (md.est.includes("kv")) why.push("KV cache size is estimated, which mostly affects long conversations and memory use.");
+    }
+    if (est.moe && hwSel.type === "cpu") { p = 0; why.push("Mixture-of-experts prompt reading on CPUs rests on one report."); }
+    if (!est.compat) { d = 0; p = 0; why.push("This model isn't available on this accelerator, so the numbers are hypothetical."); }
+    if (est.rtNote === "mlc-cpu") why.push("MLC and TensorRT speedups only apply to GPUs, so llama.cpp speed is used.");
+    if (o.out > 0 && (o.sys + o.inp + o.out) > o.ctx) why.push("This conversation is longer than the context window you set.");
+    const exactD = !hwEdited && !mdEdited && VAL.some(v => v[0] === hwSel.id && v[1] === md.id && v[4] === "d");
+    const exactP = !hwEdited && !mdEdited && VAL.some(v => v[0] === hwSel.id && v[1] === md.id && v[4] === "p");
+    if (exactD && est.compat) d = 2;
+    if (exactP && est.compat) p = 2;
+    const pct = { 2: [0.15, 0.25], 1: [0.2, 0.4], 0: [0.35, 0.6] };
+    return { d: levels[d], p: levels[p], dPct: pct[d][0], pPct: pct[p][1], why };
+  }
+
+  // ---------- Formatting ----------
+  const fmtRate = r => !isFinite(r) ? "–" : r >= 100 ? Math.round(r).toLocaleString() : r >= 10 ? r.toFixed(0) : r.toFixed(1);
+  function fmtSec(s) {
+    if (!isFinite(s)) return "–";
+    if (s < 1) return s.toFixed(2) + " s";
+    if (s < 10) return s.toFixed(1) + " s";
+    if (s < 90) return Math.round(s) + " s";
+    const m = Math.floor(s / 60), r = Math.round(s - m * 60);
+    if (m >= 60) { const h = Math.floor(m / 60); return h + " h " + (m % 60) + " min"; }
+    return m + " min" + (r ? " " + r + " s" : "");
+  }
+  function fmtSecParts(s) {
+    const t = fmtSec(s);
+    const m = t.match(/^([\d.,]+)\s(s)$/);
+    return m ? [m[1], "s"] : [t, ""];
+  }
+  const fmtGB = g => g >= 10 ? g.toFixed(0) : g.toFixed(1);
+  const fmtWh = w => w < 0.1 ? w.toFixed(3) : w < 10 ? w.toFixed(2) : w < 100 ? w.toFixed(1) : Math.round(w).toLocaleString();
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  // ---------- State ----------
+  const $ = id => document.getElementById(id);
+  const S = {
+    hwId: "pi5-8", hw: null, hwEdited: false,
+    modelId: "gemma4-e2b", md: null, mdEdited: false,
+    quant: "Q4_0", kvq: "q8_0", runtime: "llama",
+    sys: 300, inp: 150, out: 250, ctx: 4096, cached: true,
+    mode: "on", qpd: 40, qpw: 3, boot: 30, storage: "sd", offW: 0.05,
+    sun: 4, loss: 30, days: 2,
+    cmpScope: "boards", cmpMetric: "out"
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem("tlbe-v1") || "null");
+    if (saved && typeof saved === "object") {
+      ["hwId", "modelId", "quant", "kvq", "runtime", "sys", "inp", "out", "ctx", "cached", "mode", "qpd", "qpw", "boot", "storage", "offW", "sun", "loss", "days", "cmpScope", "cmpMetric"].forEach(k => {
+        if (k in saved) S[k] = saved[k];
+      });
+      if (!hwById[S.hwId]) S.hwId = "pi5-8";
+      if (!modelById[S.modelId]) S.modelId = "gemma4-e2b";
+      if (!quantById[S.quant]) S.quant = modelById[S.modelId].q;
+    }
+  } catch (e) { /* storage unavailable */ }
+  S.hw = Object.assign({}, hwById[S.hwId]);
+  S.md = Object.assign({}, modelById[S.modelId]);
+  function save() {
+    try {
+      const keep = {};
+      ["hwId", "modelId", "quant", "kvq", "runtime", "sys", "inp", "out", "ctx", "cached", "mode", "qpd", "qpw", "boot", "storage", "offW", "sun", "loss", "days", "cmpScope", "cmpMetric"].forEach(k => keep[k] = S[k]);
+      localStorage.setItem("tlbe-v1", JSON.stringify(keep));
+    } catch (e) { /* ignore */ }
+  }
+
+  // ---------- Build controls ----------
+  const hwSel = $("hw");
+  HW.forEach(h => { const op = document.createElement("option"); op.value = h.id; op.textContent = h.name; hwSel.appendChild(op); });
+  const modelSel = $("model");
+  [G26, GMOE, GOLD, GBIG].forEach(g => {
+    const og = document.createElement("optgroup"); og.label = g;
+    MODELS.filter(m => m.g === g).forEach(m => { const op = document.createElement("option"); op.value = m.id; op.textContent = m.name; og.appendChild(op); });
+    modelSel.appendChild(og);
+  });
+  const qSel = $("quant");
+  QUANTS.forEach(q => { const op = document.createElement("option"); op.value = q.id; op.textContent = q.id + " · " + q.bpw + " bits"; qSel.appendChild(op); });
+
+  const hwFields = { hwRam: "ram", hwBw: "bw", hwEff: "eff", hwGops: "gops", hwType: "type", hwReserve: "reserve", hwIdle: "idle", hwLoad: "load" };
+  const mdFields = { mTotal: "total", mActive: "active", mKv: "kv", mAf: "af" };
+  const numFields = { sys: "sys", inp: "inp", out: "out", ctx: "ctx", qpd: "qpd", qpw: "qpw", boot: "boot", offW: "offW", sun: "sun", loss: "loss", days: "days" };
+
+  function fillHw() {
+    hwSel.value = S.hwId;
+    Object.entries(hwFields).forEach(([id, k]) => { $(id).value = S.hw[k]; });
+    const base = hwById[S.hwId];
+    $("hwHint").textContent = (S.hwEdited ? "Edited from the preset. " : "") + base.price + ". " + base.note;
+    $("hwHint").classList.toggle("edited", S.hwEdited);
+  }
+  function fillModel() {
+    modelSel.value = S.modelId;
+    Object.entries(mdFields).forEach(([id, k]) => { $(id).value = S.md[k]; });
+    qSel.value = S.quant;
+    $("kvq").value = S.kvq;
+    $("runtime").value = S.runtime;
+    const m = modelById[S.modelId];
+    const chips = [
+      `<span class="chip">${esc(m.rel)}</span>`,
+      `<span class="chip ${m.lic === "Apache 2.0" || m.lic === "MIT" ? "ok" : "warnc"}">${esc(m.lic)}</span>`,
+      `<span class="chip">${m.moe ? esc(m.total + "B total · " + m.active + "B active") : m.active !== m.total ? esc(m.active + "B effective · " + m.total + "B total") : esc(m.total + "B")}</span>`,
+      `<span class="chip">${esc(m.qual)}</span>`
+    ];
+    if (measuredModels.has(m.id)) chips.push(`<span class="chip ok">measured</span>`);
+    else chips.push(`<span class="chip warnc">no measurements</span>`);
+    $("modelFacts").innerHTML = chips.join("");
+    $("modelHint").textContent = (S.mdEdited ? "Internals edited from the preset. " : "") + m.note;
+    $("modelHint").classList.toggle("edited", S.mdEdited);
+  }
+  function fillRest() {
+    Object.entries(numFields).forEach(([id, k]) => { $(id).value = S[k]; });
+    $("cached").checked = S.cached;
+    $("storage").value = S.storage;
+    $("modeOn").setAttribute("aria-pressed", S.mode === "on");
+    $("modeOff").setAttribute("aria-pressed", S.mode === "off");
+    document.querySelectorAll(".offonly").forEach(el => { el.hidden = S.mode !== "off"; });
+    $("cBoards").setAttribute("aria-pressed", S.cmpScope === "boards");
+    $("cModels").setAttribute("aria-pressed", S.cmpScope === "models");
+    $("cOut").setAttribute("aria-pressed", S.cmpMetric === "out");
+    $("cTtft").setAttribute("aria-pressed", S.cmpMetric === "ttft");
+  }
+  const num = (v, fb) => { const n = parseFloat(v); return isFinite(n) ? n : fb; };
+
+  hwSel.addEventListener("change", () => { S.hwId = hwSel.value; S.hw = Object.assign({}, hwById[S.hwId]); S.hwEdited = false; fillHw(); update(); });
+  Object.entries(hwFields).forEach(([id, k]) => {
+    $(id).addEventListener("input", e => {
+      S.hw[k] = k === "type" ? e.target.value : num(e.target.value, S.hw[k]);
+      S.hwEdited = true; $("hwHint").textContent = "Edited from the preset. " + hwById[S.hwId].price + ". " + hwById[S.hwId].note; $("hwHint").classList.add("edited"); update();
+    });
+  });
+  modelSel.addEventListener("change", () => {
+    S.modelId = modelSel.value; S.md = Object.assign({}, modelById[S.modelId]); S.mdEdited = false; S.quant = S.md.q; fillModel(); update();
+  });
+  Object.entries(mdFields).forEach(([id, k]) => {
+    $(id).addEventListener("input", e => { S.md[k] = num(e.target.value, S.md[k]); S.mdEdited = true; $("modelHint").classList.add("edited"); update(); });
+  });
+  qSel.addEventListener("change", () => { S.quant = qSel.value; update(); });
+  $("kvq").addEventListener("change", e => { S.kvq = e.target.value; update(); });
+  $("runtime").addEventListener("change", e => { S.runtime = e.target.value; update(); });
+  Object.entries(numFields).forEach(([id, k]) => { $(id).addEventListener("input", e => { S[k] = Math.max(0, num(e.target.value, S[k])); update(); }); });
+  $("cached").addEventListener("change", e => { S.cached = e.target.checked; update(); });
+  $("storage").addEventListener("change", e => { S.storage = e.target.value; update(); });
+  $("modeOn").addEventListener("click", () => { S.mode = "on"; fillRest(); update(); });
+  $("modeOff").addEventListener("click", () => { S.mode = "off"; fillRest(); update(); });
+  $("cBoards").addEventListener("click", () => { S.cmpScope = "boards"; fillRest(); update(); });
+  $("cModels").addEventListener("click", () => { S.cmpScope = "models"; fillRest(); update(); });
+  $("cOut").addEventListener("click", () => { S.cmpMetric = "out"; fillRest(); update(); });
+  $("cTtft").addEventListener("click", () => { S.cmpMetric = "ttft"; fillRest(); update(); });
+  $("controls").addEventListener("submit", e => e.preventDefault());
+
+  function opts() {
+    return { quant: S.quant, kvq: S.kvq, runtime: S.runtime, sys: S.sys, inp: Math.max(1, S.inp), out: Math.max(1, S.out), ctx: Math.max(512, S.ctx), cached: S.cached,
+      mode: S.mode, qpd: S.qpd, qpw: Math.max(1, S.qpw), boot: S.boot, storage: S.storage, offW: S.offW, sun: Math.max(0.5, S.sun), loss: Math.min(80, S.loss), days: S.days };
+  }
+
+  // ---------- Gauge (log scale 0.5–100 tok/s) ----------
+  const GMIN = 0.5, GMAX = 100;
+  const gpos = v => Math.max(0, Math.min(100, (Math.log(Math.max(v, GMIN)) - Math.log(GMIN)) / (Math.log(GMAX) - Math.log(GMIN)) * 100));
+  (function initGauge() {
+    const z = [[GMIN, 2], [2, 5], [5, 10], [10, GMAX]];
+    ["gz1", "gz2", "gz3", "gz4"].forEach((id, i) => { $(id).style.width = (gpos(z[i][1]) - gpos(z[i][0])) + "%"; });
+    $("gAxis").innerHTML = [0.5, 1, 2, 5, 10, 20, 50, 100].map(v => `<span style="left:${gpos(v)}%">${v}</span>`).join("") ;
+  })();
+
+  // ---------- Render ----------
+  function update() {
+    const o = opts();
+    const hw = S.hw, md = S.md;
+    const e = estimate(hw, md, o);
+    const en = energy(hw, e, o, e.weightsGB);
+    const c = confidence(hwById[S.hwId], modelById[S.modelId], e, S.hwEdited, S.mdEdited, o);
+    const decLo = e.decodeRate * (1 - c.dPct), decHi = e.decodeRate * (1 + c.dPct);
+    const ttLo = e.ttft / (1 + c.pPct), ttHi = e.ttft / (1 - c.pPct);
+    const totLo = ttLo + o.out / decHi, totHi = ttHi + o.out / decLo;
+
+    const [ttV, ttU] = fmtSecParts(e.ttft);
+    $("tTtft").innerHTML = esc(ttV) + (ttU ? `<small>${ttU}</small>` : "");
+    $("tTtftR").textContent = fmtSec(ttLo) + " – " + fmtSec(ttHi);
+    $("tDec").innerHTML = esc(fmtRate(e.decodeRate)) + "<small>tok/s</small>";
+    $("tDecR").textContent = fmtRate(decLo) + " – " + fmtRate(decHi) + " · ~" + fmtRate(e.decodeRate * 0.75) + " words/s";
+    const [toV, toU] = fmtSecParts(e.total);
+    $("tTot").innerHTML = esc(toV) + (toU ? `<small>${toU}</small>` : "");
+    $("tTotR").textContent = fmtSec(totLo) + " – " + fmtSec(totHi) + " · " + Math.round(o.out * 0.75) + " words";
+    $("tMem").innerHTML = esc(fmtGB(e.used)) + `<small>/ ${esc(fmtGB(hw.ram))} GB</small>`;
+    const fitPill = !e.compat ? ["bad", "✕ not supported"] : e.fit === "fits" ? ["good", "✓ fits"] : e.fit === "tight" ? ["warn", "! tight"] : ["bad", "✕ won't fit"];
+    $("tMemP").innerHTML = `<span class="pill ${fitPill[0]}">${fitPill[1]}</span>`;
+
+    // gauge
+    $("gMark").style.left = gpos(e.decodeRate) + "%";
+    $("gRange").style.left = gpos(decLo) + "%";
+    $("gRange").style.width = Math.max(0.5, gpos(decHi) - gpos(decLo)) + "%";
+
+    // warnings
+    const w = [];
+    if (!e.compat) w.push("The AI HAT+ 2 only runs Hailo-compiled models (Llama 3.2 3B and the Qwen2.5 1.5B family in model zoo 5.1.1). This model isn't one of them.");
+    if (e.fit === "no" && e.compat) w.push(`Needs about ${fmtGB(e.used)} GB but the hardware has ${fmtGB(hw.ram)} GB. Try a smaller quantization, a shorter context window, or a smaller model.`);
+    if (e.fit === "tight") w.push("Memory is tight. Leave headroom for speech recognition, text-to-speech, or a web UI if the box runs them too.");
+    if (e.ttft > 20) w.push("Over 20 seconds before the first word. Cache the system prompt, send fewer retrieved chunks, or pick a smaller model.");
+    if (e.decodeRate < 3) w.push("Below 3 tokens per second, replies arrive slower than most people read.");
+    if (md.id === "lfm25-8b-a1b" || md.id === "ds-r1-14b" || md.id === "gpt-oss-20b" || md.id === "gpt-oss-120b") w.push("This model reasons before it answers. Add its thinking tokens to the reply length for a realistic total.");
+    if (md.id.startsWith("qwen35")) w.push("Small Qwen3.5 models think at length by default and can loop. On slow hardware, turn thinking off.");
+    if (e.rtNote === "mlc-cpu") w.push("MLC and TensorRT only speed up GPUs, so llama.cpp speed is shown.");
+    if (S.kvq === "q4_0") w.push("llama.cpp's docs warn that a q4_0 KV cache can noticeably hurt tool calling.");
+    if ((o.sys + o.inp + o.out) > o.ctx) w.push("The system prompt, input and reply together exceed the context window.");
+    $("warnings").innerHTML = w.map(x => `<li>${esc(x)}</li>`).join("");
+    $("warnings").hidden = w.length === 0;
+
+    // working
+    const moeTxt = e.moe ? ` × ${e.mf.d} mixture-of-experts factor` : "";
+    const rtD = e.rt.d !== 1 ? ` × ${e.rt.d} ${e.rt.label}` : "";
+    const kvAdd = e.kvPerTokGB * (o.sys + o.inp + o.out / 2);
+    const rows = [
+      ["Output", `${hw.bw} GB/s × ${hw.eff}% achieved${rtD} = ${e.bwEff.toFixed(1)} GB/s. Each token reads ${e.readGB.toFixed(2)} GB of weights (${md.active}B × ${e.bpw} bits)${moeTxt} plus ~${(kvAdd * 1000).toFixed(0)} MB of KV cache → ${fmtRate(e.decodeStart)} tok/s at the start, ${fmtRate(e.decodeRate)} averaged over the reply.`],
+      ["Input", `${hw.gops.toLocaleString()} GOPS ÷ ${(2 * md.active).toFixed(1)} GFLOP per token${e.moe ? " × " + e.mf.p + " MoE factor" : ""}${e.rt.p !== 1 ? " × " + e.rt.p + " " + e.rt.label : ""} → ${fmtRate(e.prefillRate)} tok/s. Reads ${e.prefillTok.toLocaleString()} new tokens in ${fmtSec(e.prefillTime)}${o.cached && o.sys ? ` (${o.sys.toLocaleString()} cached system-prompt tokens skipped)` : ""}.`],
+      ["Reply", `${o.out.toLocaleString()} tokens ÷ ${fmtRate(e.decodeRate)} tok/s = ${fmtSec(e.decodeTime)}, plus ${fmtSec(e.ttft)} to the first word.`]
+    ];
+    if (S.mode === "off") rows.push(["Cold start", `${o.boot} s boot + ${fmtSec(en.coldLoad)} to load ${fmtGB(e.weightsGB)} GB from ${STORAGE[o.storage].label} = ${fmtSec(en.coldStart)} before the first question can start.`]);
+    $("work").innerHTML = rows.map(r => `<div class="row"><span class="k">${r[0]}</span><span class="v">${esc(r[1])}</span></div>`).join("");
+
+    // memory bar
+    const ram = Math.max(0.1, hw.ram);
+    const segs = [
+      ["OS + runtime", hw.reserve + e.buffers, "var(--s3)"],
+      ["Weights", e.weightsGB, "var(--s1)"],
+      ["KV cache", e.kvGB, "var(--s2)"]
+    ];
+    let acc = 0;
+    $("memBar").innerHTML = segs.map(s => {
+      const wdt = Math.max(0, Math.min(s[1], ram - acc)) / ram * 100; acc += s[1];
+      return `<div class="seg-m" style="width:${wdt}%;background:${s[2]}" title="${esc(s[0])}: ${fmtGB(s[1])} GB"></div>`;
+    }).join("");
+    $("memBar").setAttribute("aria-label", segs.map(s => s[0] + " " + fmtGB(s[1]) + " GB").join(", ") + " of " + fmtGB(ram) + " GB");
+    const free = ram - e.used;
+    $("memLegend").innerHTML = segs.map(s => `<span><i style="background:${s[2]}"></i>${s[0]} <b>${fmtGB(s[1])} GB</b></span>`).join("") +
+      `<span>${free >= 0 ? "Free" : "Over by"} <b>${fmtGB(Math.abs(free))} GB</b></span>`;
+    $("memTxt").textContent = `${fmtGB(e.weightsGB)} GB weights at ${e.bpw} bits · KV for ${o.ctx.toLocaleString()} tokens at ${S.kvq}`;
+
+    // energy
+    $("eReply").innerHTML = esc(fmtWh(en.replyWh)) + "<small>Wh</small>";
+    $("eDay").innerHTML = esc(fmtWh(en.dayWh)) + "<small>Wh</small>";
+    $("ePanel").innerHTML = esc(Math.ceil(en.panelW)) + "<small>W</small>";
+    $("eBatt").innerHTML = esc(Math.ceil(en.battWh)) + "<small>Wh</small>";
+    const replyShare = en.dayWh > 0 ? (o.qpd * en.replyWh) / en.dayWh * 100 : 0;
+    $("eNote").textContent = S.mode === "on"
+      ? `Answering ${o.qpd} questions uses ${fmtWh(o.qpd * en.replyWh)} Wh (${replyShare.toFixed(0)}% of the day). Idling at ${hw.idle} W uses the rest, so powering off between uses saves the most.`
+      : `Wakes ${o.qpd > 0 ? Math.ceil(o.qpd / Math.max(1, o.qpw)) : 0} times a day. Each wake takes ${fmtSec(en.coldStart)} before it can answer. Answering is ${replyShare.toFixed(0)}% of daily energy.`;
+
+    // confidence
+    const lvl = l => l === "high" ? "good" : l === "medium" ? "neutral" : "warn";
+    $("confRow").innerHTML = `<span class="lbl">Confidence</span>
+      <span class="pill ${lvl(c.d)}">output: ${c.d} (±${Math.round(c.dPct * 100)}%)</span>
+      <span class="pill ${lvl(c.p)}">first word: ${c.p} (±${Math.round(c.pPct * 100)}%)</span>`;
+    const why = c.why.slice();
+    if (!why.length) why.push("Standard architecture on hardware tuned to several measurements.");
+    $("confWhy").innerHTML = why.map(x => `<li class="info">${esc(x)}</li>`).join("");
+    const here = VAL.filter(v => v[0] === S.hwId && v[1] === S.modelId);
+    $("measuredHere").innerHTML = here.length && !S.hwEdited && !S.mdEdited
+      ? `<p class="small"><b>Measured for this combination:</b> ${here.map(v => `${v[4] === "d" ? "output" : "input"} ${fmtRate(v[5])} tok/s at ${esc(v[2])}, ${esc(RUNTIMES[v[3]].label)} (<a href="${SRC[v[7]][1]}" target="_blank" rel="noopener">${esc(SRC[v[7]][0])}</a>)`).join("; ")}.</p>`
+      : "";
+
+    // dock
+    $("dockTxt").innerHTML = `<span>${esc(fmtRate(e.decodeRate))} tok/s</span><span>first word ${esc(fmtSec(e.ttft))}</span><span>${esc(fmtGB(e.used))}/${esc(fmtGB(hw.ram))} GB ${e.fit === "fits" && e.compat ? "✓" : e.fit === "tight" ? "!" : "✕"}</span><span>${esc(fmtWh(en.dayWh))} Wh/day</span>`;
+
+    renderCompare(o);
+    save();
+  }
+
+  // ---------- Compare chart ----------
+  const tip = $("tip");
+  function showTip(ev, html) {
+    tip.innerHTML = html; tip.hidden = false;
+    const r = tip.getBoundingClientRect();
+    let x = ev.clientX + 14, y = ev.clientY + 14;
+    if (x + r.width > window.innerWidth - 8) x = ev.clientX - r.width - 14;
+    if (y + r.height > window.innerHeight - 8) y = ev.clientY - r.height - 14;
+    tip.style.left = Math.max(8, x) + "px"; tip.style.top = Math.max(8, y) + "px";
+  }
+  function hideTip() { tip.hidden = true; }
+
+  function renderCompare(o) {
+    let rows;
+    if (S.cmpScope === "boards") {
+      rows = HW.map(h => {
+        const hh = h.id === S.hwId ? S.hw : h;
+        const e = estimate(hh, S.md, o);
+        return { id: h.id, name: h.name, e, ram: hh.ram, sel: h.id === S.hwId, ok: e.compat && e.fit !== "no" };
+      });
+      $("cmpTitle").textContent = S.md.name + " on every board";
+      $("cmpSub").textContent = `${S.quant}, ${RUNTIMES[S.runtime].label}, ${o.inp} new input tokens, ${o.out}-token reply. Your edits apply to the selected board only.`;
+    } else {
+      rows = MODELS.map(m => {
+        const mm = m.id === S.modelId ? S.md : m;
+        const e = estimate(S.hw, mm, Object.assign({}, o, { quant: m.id === S.modelId ? S.quant : (quantById[S.quant] ? S.quant : m.q) }));
+        return { id: m.id, name: m.name, e, ram: S.hw.ram, sel: m.id === S.modelId, ok: e.compat && e.fit !== "no" };
+      });
+      $("cmpTitle").textContent = "Every model on " + hwById[S.hwId].name + (S.hwEdited ? " (edited)" : "");
+      $("cmpSub").textContent = `All at ${S.quant}, ${RUNTIMES[S.runtime].label}. Selecting a model switches to its recommended quantization.`;
+    }
+    const val = r => S.cmpMetric === "out" ? r.e.decodeRate : r.e.ttft;
+    rows.sort((a, b) => (b.ok - a.ok) || (S.cmpMetric === "out" ? val(b) - val(a) : val(a) - val(b)));
+    const max = Math.max(...rows.map(val).filter(isFinite), 0.001) / 0.62;
+    const unit = S.cmpMetric === "out" ? " tok/s" : "";
+    const refs = S.cmpMetric === "out" ? [[5, "5"], [10, "10"]].filter(rf => rf[0] < max) : [];
+    const html = rows.map(r => {
+      const v = val(r);
+      const pct = Math.max(0.5, v / max * 100);
+      const label = S.cmpMetric === "out" ? fmtRate(v) + unit : fmtSec(v);
+      const status = !r.e.compat ? "not supported" : r.e.fit === "no" ? `won't fit (${fmtGB(r.e.used)} GB)` : r.e.fit === "tight" ? "tight" : "";
+      const refl = refs.map(rf => `<span class="refline" style="left:${rf[0] / max * 100}%"></span>`).join("");
+      return `<button type="button" class="crow${r.sel ? " sel" : ""}" data-id="${r.id}" aria-label="${esc(r.name)}: ${esc(label)}${status ? ", " + esc(status) : ""}">
+        <span class="cname">${esc(r.name)}${status ? ` <em>· ${esc(status)}</em>` : ""}</span>
+        <span class="ctrack">${refl}<span class="cbar${r.ok ? "" : " nofit"}" style="width:${pct}%"></span><span class="cval" style="left:${pct}%">${esc(label)}</span></span>
+      </button>`;
+    }).join("");
+    const refRow = refs.length ? `<div class="crow" style="cursor:default;pointer-events:none" aria-hidden="true"><span></span><span class="ctrack" style="height:14px">${refs.map(rf => `<span style="position:absolute;left:${rf[0] / max * 100}%;transform:translateX(-50%);font-family:var(--font-num);font-size:0.68rem;color:var(--ink-2);white-space:nowrap">${rf[1]}</span>`).join("")}</span></div>` : "";
+    $("chart").innerHTML = refRow + html;
+    $("chart").querySelectorAll("button.crow").forEach(btn => {
+      const r = rows.find(x => x.id === btn.dataset.id);
+      const tipHtml = () => `<b>${esc(r.name)}</b><br>Output ${esc(fmtRate(r.e.decodeRate))} tok/s · first word ${esc(fmtSec(r.e.ttft))}<br>Whole reply ${esc(fmtSec(r.e.total))}<br>Memory ${esc(fmtGB(r.e.used))} of ${esc(fmtGB(r.ram))} GB${r.e.compat ? "" : "<br>Not available on this accelerator"}`;
+      btn.addEventListener("mousemove", ev => showTip(ev, tipHtml()));
+      btn.addEventListener("mouseleave", hideTip);
+      btn.addEventListener("focus", () => { const b = btn.getBoundingClientRect(); showTip({ clientX: b.left + 120, clientY: b.bottom }, tipHtml()); });
+      btn.addEventListener("blur", hideTip);
+      btn.addEventListener("click", () => {
+        hideTip();
+        if (S.cmpScope === "boards") { S.hwId = r.id; S.hw = Object.assign({}, hwById[r.id]); S.hwEdited = false; fillHw(); }
+        else { S.modelId = r.id; S.md = Object.assign({}, modelById[r.id]); S.mdEdited = false; S.quant = S.md.q; fillModel(); }
+        update();
+      });
+    });
+  }
+
+  // ---------- Validation table ----------
+  function renderValidation() {
+    const tb = $("valTable").querySelector("tbody");
+    const errs = { d: [], p: [] };
+    tb.innerHTML = VAL.map(v => {
+      const [hId, mId, q, rt, metric, meas, pTok, src, note] = v;
+      const h = hwById[hId], m = modelById[mId];
+      const o = { quant: q, kvq: "f16", runtime: rt, sys: 0, inp: metric === "p" ? pTok : 32, out: 128, ctx: 4096, cached: false };
+      const e = estimate(h, m, o);
+      const pred = metric === "d" ? 1 / (m.active * e.bpw / 8 / (e.bwEff * e.mf.d) + e.kvPerTokGB * 64 / e.bwEff) : e.prefillRate;
+      const err = pred / meas - 1;
+      errs[metric].push(Math.abs(err));
+      return `<tr><td>${esc(h.name)}</td><td>${esc(m.name)}</td><td>${esc(q)} · ${esc(RUNTIMES[rt].label)}${note ? `<br><span class="muted small">${esc(note)}</span>` : ""}</td>
+        <td>${metric === "d" ? "output" : "input"}</td><td class="n">${fmtRate(meas)}</td><td class="n">${fmtRate(pred)}</td>
+        <td class="n ${Math.abs(err) > 0.3 ? "err-big" : ""}">${err >= 0 ? "+" : "−"}${Math.abs(err * 100).toFixed(0)}%</td>
+        <td><a href="${SRC[src][1]}" target="_blank" rel="noopener">${esc(SRC[src][0])}</a></td></tr>`;
+    }).join("");
+    const med = a => { const s = a.slice().sort((x, y) => x - y); const n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : 0; };
+    const within = (a, t) => a.filter(x => x <= t).length;
+    $("valSummary").textContent = `Output speed: median error ${Math.round(med(errs.d) * 100)}%, ${within(errs.d, 0.2)} of ${errs.d.length} measurements within ±20%. ` +
+      `Input (prompt reading): median error ${Math.round(med(errs.p) * 100)}%, ${within(errs.p, 0.4)} of ${errs.p.length} within ±40%. ` +
+      `The largest misses are TinyLlama on a Pi (one undated test), Gemma 4 E2B on Jetson, and gpt-oss-120b on Strix Halo.`;
+  }
+
+  fillHw(); fillModel(); fillRest(); renderValidation(); update();
+})();
+</script>
