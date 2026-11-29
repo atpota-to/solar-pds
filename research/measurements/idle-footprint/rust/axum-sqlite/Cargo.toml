@@ -1,0 +1,10 @@
+[package]
+name = "axum-sqlite"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# Smallest reasonable feature sets: HTTP/1 only, no json/query/tracing extras.
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1"] }
+tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "net"] }
+rusqlite = { version = "0.43", features = ["bundled"] }

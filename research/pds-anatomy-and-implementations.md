@@ -1,12 +1,12 @@
 # What a PDS does, and what ours can leave out
 
-> Research report, 29 November 2026: how a Personal Data Server works, which parts the network needs and which it tolerates missing, and how the existing implementations compare. Put together with AI research agents that read the source of 13 implementations, the design documents of one more (vlpds), the structure and route names of another (pegasus), the documentation of three under AGPL whose source we chose not to open, the current atproto specs, and the source of Bluesky's relay and app. Code was read at the commits current on 28 November 2026. Tags in the tables say where a figure comes from: **code** (read in the source), **docs** (the project's own claim), **measured** (run here, on an x86-64 container). Nothing in this report was measured on a Raspberry Pi. atproto changes month to month, so check the dates before relying on any of it.
+> Research report, 29 November 2026: how a Personal Data Server works, which parts the network needs and which it tolerates missing, and how the existing implementations compare. Put together with AI research agents that read the source of 13 implementations, the design documents of one more (vlpds), the structure and route names of another (pegasus), the documentation of three under AGPL whose source we chose not to open, the current atproto specs, and the source of Bluesky's relay and app. Code was read at the commits current on 28 November 2026. Tags in the tables say where a figure comes from: **code** (read in the source), **docs** (the project's own claim), **measured** (run here, on an x86-64 container; scripts and raw results are in [`measurements/`](measurements/)). Nothing in this report was measured on a Raspberry Pi. atproto changes month to month, so check the dates before relying on any of it.
 
 A PDS has five jobs. It keeps one account's records in a signed tree, announces every change on a WebSocket stream, answers requests for the data, proves who the account is, and acts as the account's agent by forwarding app requests to other services with a signed token. The smallest server whose author says it federated, picopds, does the first four and a hard-coded version of the fifth in 1,554 lines of Python. It dates from 2023, and its firehose lacks fields relays now expect.
 
 Everything else in the reference implementation serves one of four further purposes: working smoothly with the official Bluesky app, working with other apps (an OAuth server), letting the owner move the account between hosts, or hosting strangers (sign-up, invite codes, email, moderation, rate limits). A server run by its owner for a handful of accounts needs nothing from the last group.
 
-The community list has 17 active implementations. I looked at 16 of them and two archived ones. None was designed around power draw. Every compiled server with a current feature set wakes on a short timer while nothing is happening: once a second in the reference PDS and rsky, every 3 to 10 seconds in Cocoon and atproto-crates, every 20 and 60 seconds in zds. The quietest full-featured ones are pds.js (one tick an hour) and Cirrus (one a day), both JavaScript written first for Cloudflare's platform, which unloads idle code. The ones with no timers at all are missing something relays or apps now expect. None of the Rust building blocks works without an operating system. The one small-board memory figure anyone publishes, MetalBear's 12.7 MiB, was measured on a laptop.
+The community list has 17 active implementations. I looked at 16 of them and two archived ones. None was designed around power draw. Every compiled server with a current feature set wakes on a short timer while nothing is happening: once a second in the reference PDS and rsky, every 3 to 10 seconds in Cocoon and atproto-crates, every 20 and 60 seconds in zds. The quietest full-featured ones are pds.js (one tick an hour) and Cirrus (one a day), both JavaScript written first for Cloudflare's platform, which unloads idle code. The ones with no timers at all are missing something relays or apps now expect. None of the Rust crates that implement the repo tree works without an operating system. Only two memory figures aim at small boards: one operator's README says zds idles at about 7 MB on a Raspberry Pi 1, with no method given, and MetalBear's 12.7 MiB was measured on a laptop. For scale, the reference PDS with no accounts held 163 to 241 MB when I ran it here.
 
 ## Who talks to a PDS
 
@@ -50,7 +50,7 @@ A few terms the rest of this report uses:
 
 Each record has a key made of a collection and a record key, such as `app.bsky.feed.post/3lxyz...`. The MST maps keys to record CIDs. A commit signs the tree's root.
 
-To get a feel for sizes I downloaded three public repos from Bluesky's hosts and parsed them (script and output are in this session's scratch folder; three accounts are not a sample of typical users).
+To get a feel for sizes I downloaded three public repos from Bluesky's hosts and parsed them. The script and its output are in [`measurements/repo-shape`](measurements/repo-shape). Three accounts are not a sample of typical users.
 
 | account | records | export size | tree nodes | tree share of the data | tree height |
 | --- | --- | --- | --- | --- | --- |
@@ -312,7 +312,7 @@ This is the table closest to this project's purpose, and it has the most gaps.
 
 | | what wakes it when nothing is happening (code, unless marked) | memory | binary or image |
 | --- | --- | --- | --- |
-| reference | an event-log query at most 1 s apart, forever; two 60 s loops for the Spaces key rollout | README recommends 1 GB for 1 to 20 users; no measurement published | Node 24 image; 402 locked packages |
+| reference | an event-log query at most 1 s apart, forever; two 60 s loops for the Spaces key rollout. **444 wake-ups in 5 idle minutes** (measured) | **163 to 241 MB** idle with no accounts, on Node 22, x86-64 (measured). README recommends 1 GB for 1 to 20 users | Node 24 image; 402 locked packages; 1.3 to 2.2 s to first response (measured) |
 | rsky-pds | an event-log query every 1 s; a 30 s ping per firehose subscriber | none published | none published; about 680 packages in its lockfile closure |
 | Tranquil (docs) | config shows a 1 s notification-queue poll and hourly jobs | none published; its compose file caps the app at 1 GB | none published |
 | atproto-crates | three 5 s loops for Spaces queues, a 60 s heartbeat, a 5 to 60 s poll per subscriber | none published | none published for the server |
@@ -320,13 +320,15 @@ This is the table closest to this project's purpose, and it has the most gaps.
 | ezpds | not read | about 470 MB average in production (docs) | |
 | rustproto | a 1 s poll per subscriber; a 15 s job | none published | |
 | Cocoon | two 3 s cache tickers; a 10 s Spaces worker; a 30 s ping per subscriber | **47.9 MB** idle, empty database, amd64 (measured) | **38.1 MB** amd64, **35.6 MB** arm64, stripped (measured) |
-| zds | a 20 s telemetry flush; a 60 s blob sweep; a 1 s poll if Spaces is on | idle not published | 13.6 MB with compressed debug info (docs) |
+| zds | a 20 s telemetry flush; a 60 s blob sweep; a 1 s poll if Spaces is on | "~7 MB" on a Raspberry Pi 1, from one operator's [setup README](https://tangled.org/chadtmiller.com/zds-pi-setup), no method given; nothing in the project's own docs | 13.6 MB with compressed debug info (docs) |
 | MetalBear (docs) | a 20 s ping per subscriber | 12.7 MiB idle, 29.5 MiB peak, on an Apple laptop in Docker | 79 KB, dynamically linked against system libraries |
 | Cirrus | one alarm every 24 h; the platform unloads it between requests | not applicable | not applicable |
 | pds.js | one maintenance tick an hour | none published | |
 | Alteran, micropod, millipds, picopds | none found | none published | |
 
-Cocoon's idle figures were measured here over 60 seconds with no subscribers: 122 voluntary context switches, about two a second, on 7 threads.
+Cocoon's idle figures were measured here over 60 seconds with no subscribers: 122 voluntary context switches, about two a second, on 7 threads. The reference was run the way its Dockerfile runs it, with an empty data directory and logging off; the machine had 16 GB of memory, and Node sizes its heap from what is available, so a 512 MB board would behave differently.
+
+The language matters less than these numbers suggest. A Rust or C server that answers one route from one SQLite file measured 0.9 to 2.1 MB of memory here and made no system calls at all in a minute of idling; the same thing in Go held 12 to 14 MB and woke 91 times in five minutes; in Node, 53 MB and 71 times. The reference's one wake-up a second comes from its polling loop, not from Node. The [build plan](../docs/build-plan.md) has that table.
 
 MetalBear deserves a note. It is the only project with a written small-board target (a Raspberry Pi 1B or Zero, with acceptance limits of 64 MiB idle and 128 MiB peak) and a compile-time `minimal` profile. Its own docs say no result has been measured on a real Pi yet.
 
@@ -348,8 +350,8 @@ These are the gaps a low-power PDS would be filling, as far as this survey found
 
 - **A compiled server that idles without short timers and has a current feature set.** pds.js and Cirrus get down to one tick an hour and one a day, in JavaScript. Among compiled servers the quietest is zds, at 20 and 60 seconds. The ones with no timers lack OAuth or Sync 1.1.
 - **A firehose driven only by events.** Every Rust implementation polls its event log or pings on a fixed period. zds comes closest, with subscriber threads that sleep until a writer wakes them.
-- **Measured power, or measured anything on a small ARM board.** No project publishes watts. zds has a user on a Pi 1 but no published memory figure; MetalBear has targets but no on-device result.
-- **Protocol code that runs without an operating system.** No crate in rsky, atproto-crates, vlpds or rustproto builds without the standard library.
+- **Measured power, or a documented measurement on a small ARM board.** No project publishes watts. The only on-device figure is the operator's "~7 MB" for zds on a Pi 1; MetalBear has targets but no on-device result.
+- **Protocol code that runs without an operating system.** No crate in rsky, atproto-crates, vlpds or rustproto builds without the standard library. Across the wider Rust ecosystem the low-level pieces do (CIDs, the CBOR codecs, the curve and hash crates), but every published crate for the tree, commits or CAR files requires tokio.
 - **A power-aware mode.** Nothing refuses writes on a low battery, drains cleanly on a signal and announces itself again on waking. MetalBear's graceful drain on shutdown is the nearest thing.
 - **A base build that leaves Spaces out entirely.** The reference, rsky, Cocoon and atproto-crates all create the Spaces tables and keys for every account whether or not the feature is used.
 
@@ -359,7 +361,8 @@ These are the gaps a low-power PDS would be filling, as far as this survey found
 - Whether a PDS without Spaces will be disadvantaged once the beta is under way. No source says so, and the absence of a statement is not proof.
 - What a migrated account should do with an `#atproto_kem` key published by its old host when the new host does not implement Spaces.
 - Whether `did:web` accounts work end to end with Bluesky's relay and AppView today. The code paths exist; I did not test one.
-- Idle memory for zds, and any memory figure for the reference, rsky, Tranquil, atproto-crates or pegasus.
+- A documented idle-memory measurement for zds, and any memory figure for rsky, Tranquil, atproto-crates or pegasus.
+- How much memory and idle activity the tunnel (`cloudflared`) adds on a Pi. Nobody publishes it and I did not measure it.
 - What the closed chat, video and age-assurance services require of the PDS beyond what the app's source shows.
 - How relays other than Bluesky's treat small or intermittent hosts.
 - pegasus's behaviour in detail, since its handler bodies were not read (MPL), and everything about Tranquil, MetalBear and ezpds that their docs do not state.

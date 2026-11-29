@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["axum-sqlite", "tinyhttp-sqlite", "std-sqlite", "std-redb"]
+
+# "release": cargo defaults (opt-level=3, no LTO, codegen-units=16, panic=unwind) + strip.
+[profile.release]
+strip = true
+
+# "small": size-oriented profile.
+[profile.small]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

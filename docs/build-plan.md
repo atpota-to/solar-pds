@@ -32,11 +32,11 @@ reason the processor cannot rest.
 
 | property | target (proposal) | how to measure it | nearest existing figure |
 | --- | --- | --- | --- |
-| wake-ups while idle | no timers in the base build. With a relay connected, one wake every 30 s per relay to answer its ping | context switches over 10 minutes with no traffic | the reference PDS queries its event log at most 1 s apart, forever; Cocoon measured about 2 wake-ups a second here |
-| idle memory | under 16 MiB with one account and one relay connected | resident set size on the Pi | Cocoon 47.9 MB (measured here, amd64); MetalBear 12.7 MiB (its docs, on a laptop); ezpds about 470 MB (its docs) |
+| wake-ups while idle | no timers in the base build. With a relay connected, one wake every 30 s per relay to answer its ping | context switches over 10 minutes with no traffic | the reference PDS: 444 in 5 minutes (measured here); Cocoon: about 2 a second (measured here) |
+| idle memory | under 8 MiB with one account and one relay connected | resident set size on the Pi | reference 163 to 241 MB and Cocoon 47.9 MB (both measured here, x86-64, empty); zds "~7 MB" on a Pi 1 (one operator's README, no method given); MetalBear 12.7 MiB (its docs, on a laptop) |
 | peak memory | under 64 MiB while exporting a large repo and receiving a blob at once, whatever the repo's size | resident high-water mark on the Pi with the 220,000-record test repo | zds: four concurrent 32 MB exports peak at 144 MB (its docs) |
-| binary | one static file, under 8 MB stripped for 64-bit ARM | file size | Cocoon 35.6 MB arm64 (measured here); zds 13.6 MB (its docs) |
-| start-up | accepting requests within 1 s of launch on the Pi, before the clock check | time from exec to first answered request | zds reports 9 ms on a laptop |
+| binary | one static file, under 6 MB stripped for 64-bit ARM | file size | Cocoon 35.6 MB arm64 (measured here); zds 13.6 MB (its docs); a Rust server with SQLite and nothing else, 1.5 to 1.8 MB (built here) |
+| start-up | accepting requests within 1 s of launch on the Pi, before the clock check | time from exec to first answered request | the reference took 1.3 to 2.2 s on a fast x86-64 machine (measured here); zds reports 9 ms on a laptop |
 | durable writes per commit | one transaction, one sync | count `fsync` calls per write | the reference writes to three database files per commit: the account's store, the event log and a shared copy of the head |
 | writes while idle | none: no logs, counters or housekeeping written to the SD card | I/O counters over an idle hour | zds flushes telemetry every 20 s when requests were counted |
 | work per write | proportional to the tree's height, not the repo's size | time and blocks read per write on repos of 2,000 and 220,000 records | Cocoon walks the whole tree twice per write; rustproto rebuilds it |
@@ -57,7 +57,61 @@ server that holds a signing key. And most of the recent PDS work is in Rust
 (rsky, atproto-crates, vlpds, Tranquil, ezpds, rustproto), so there are several
 independent implementations to test ours against.
 
-<!-- language-evidence: measured table goes here -->
+To see what each candidate costs before any PDS code exists, the same tiny
+server was built in each: answer one HTTP route by reading one SQLite file. It
+ran on an x86-64 container, once per variant, so these are indicative floors and
+not ARM numbers. Nothing here measures power. The sources, scripts and raw
+results are in
+[`research/measurements/idle-footprint`](../research/measurements/idle-footprint).
+
+| | binary | memory after 1,000 requests | wake-ups in 60 s idle | in 300 s idle |
+| --- | --- | --- | --- | --- |
+| C, epoll, static | 0.75 MB | 0.9 MB | 0 | not run |
+| Rust, plain threads, static | 1.54 MB | 1.6 MB | 0 | not run |
+| Rust, tokio and axum, static, one thread | 1.92 MB | 1.9 MB | 0 | 0 (run with four worker threads) |
+| Go, `net/http`, pure-Go SQLite | 9.47 MB | 13.5 MB | 2 | 91 |
+| Node 22, built-in SQLite | 124 MB runtime | 53 MB | 6 | 71 |
+| reference PDS 0.5.69 on Node 22, no accounts | same runtime | 163 to 241 MB | 69 | 444 |
+
+What the table shows, stated narrowly:
+
+- **The Rust and C servers made no system calls at all while idle**, with or
+  without an async runtime. In those languages a timer is something the program
+  chooses to have.
+- **Go's runtime wakes by itself**, about once every three seconds over five
+  minutes, for garbage collection and returning memory. A trivial Go server
+  held 12 to 14 MB. Cocoon, a real Go PDS, measured 47.9 MB idle.
+- **The reference PDS with no accounts** held 163 to 241 MB, took 1.3 to 2.2 s
+  to answer its first request, and woke about 1.5 times a second. That matches
+  the one-second poll in its source. It is a design choice, and a port that
+  copied it would wake just as often in any language.
+- **tokio and axum cost 0.37 MB** over plain threads in the size-tuned build and
+  added no wake-ups. So the default is tokio's single-threaded runtime, and the
+  HTTP layer on top of it is still to choose.
+- **Cross-compiled for 64-bit ARM** (built, not run): Rust 1.5 to 1.8 MB, Go
+  9.0 MB, C 0.8 MB.
+- **Outbound HTTPS** adds about 1.0 MB with `rustls` and `ring`, or 1.8 MB with
+  `rustls`'s default `aws-lc-rs`. We use `ring`.
+
+C is the honest runner-up: about half the size of Rust here. The reasons to
+pass on it are the ones above, plus one from the survey: the only C atproto
+library found is AGPL, so a C build would have had no permissive code to test
+against in its own language. Zig was not measured, because no compiler was
+available in this session. zds shows it works on small boards. It is also
+pre-1.0, with a breaking release about every five to six months and no date for
+1.0.
+
+On targets: Rust's static-musl targets for 64-bit ARM, ARMv7, ARMv6 and 64-bit
+RISC-V are all Tier 2, so every Linux board in the feasibility study is covered
+by the stock toolchain. The microcontroller picture is mixed. The RISC-V ESP32
+chips build with stock Rust. The ESP32-S3 the study names is an Xtensa chip and
+still needs Espressif's fork of the compiler. Which chip the moonshot aims at
+is worth revisiting when that work is closer.
+
+Evidence on how well AI assistants write each language is thin. In one
+benchmark of real bug fixes across nine languages, Rust had the highest score
+reported (58% of 43 tasks, with a model from early 2025); other benchmarks order
+the languages differently, and only one small one includes Zig.
 
 Rust does not make a server small by default. ezpds is Rust on SQLite and
 averages about 470 MB of memory in production; vlpds documents over 768 MiB of
@@ -79,8 +133,10 @@ ours small is what we leave out and how the base is put together:
 - **A size-tuned release profile**: optimise for size, link-time optimisation,
   abort on panic, strip symbols.
 
-Which async runtime and HTTP crate to use is a measurement question, not a
-taste question, and is settled by a spike in milestone 2.
+The existing protocol crates would not have helped with portability in any
+case. The low-level ones (`cid`, `multihash`, `serde_ipld_dagcbor`, the
+RustCrypto crates) build without the standard library. Every published crate
+that implements the tree, commits or CAR files requires tokio.
 
 ## the shape
 
@@ -343,7 +399,7 @@ done when its check passes, not when the code is written.
 | --- | --- | --- |
 | 0 | **Measure.** As the study says: a Pi Zero 2 W, a power board, a meter. Run Cocoon and zds on it as yardsticks, zds because it is the closest design and already builds for small ARM boards | a week of watt-hours logged; idle memory and wake-ups for both recorded; relays reconnect after the power is pulled |
 | 1 | **The core.** `syntax`, `drisl`, `mst`, `repo` | the official vectors, the model tests and the differential tests pass; the 220,000-record repo loads, verifies and re-exports unchanged |
-| 2 | **A read-only server.** Serve an imported repo: `describeServer`, `getRepo`, `getRecord`, `listRecords`, `getBlob`, the status calls, the handle check. Includes the runtime spike | standard tools read a repo from it; idle memory and wake-ups are under target on the Pi |
+| 2 | **A read-only server.** Serve an imported repo: `describeServer`, `getRepo`, `getRecord`, `listRecords`, `getBlob`, the status calls, the handle check. Settles the HTTP layer | standard tools read a repo from it; idle memory and wake-ups are under target on the Pi |
 | 3 | **Writes and the firehose.** The commit transaction, the event log, `subscribeRepos`, crawl requests, fault injection | a local strict relay and the checker accept 10,000 random commits; a throwaway account's posts arrive through a real relay |
 | 4 | **The Bluesky app.** Sessions, app passwords, the proxy, preferences, blob upload, service tokens | a post with an image, a video upload, a custom feed and a DM all work from the official app |
 | 5 | **Identity and moving in.** `plc`, `migrate`, the command line for accounts and keys | a test account moves from a reference PDS to ours and back |
@@ -366,9 +422,15 @@ first makes the box usable with more apps sooner.
   moves up the list. It is the biggest single piece of work on the horizon.
 - **OAuth grows.** Granular scopes need a lexicon resolver over DNS. ezpds's
   audit shows how much real clients differ from the spec's reading.
-- **The tunnel sets the floor.** `cloudflared` may use more memory than the PDS,
-  and it or the relay's pings may be what keeps the radio awake. Phase 0 has to
-  measure the tunnel as well as the server.
+- **The tunnel sets the floor.** `cloudflared` is a Go program, and nobody
+  publishes its memory use or idle activity on a Pi. A trivial Go server held 12
+  to 14 MB here and woke by itself, so the tunnel may cost more than the PDS in
+  both memory and wake-ups. Phase 0 has to measure the tunnel as well as the
+  server.
+- **No hardware hashing on the Pi.** The Pi Zero 2 W's processor lacks the
+  ARMv8 crypto extensions (one `/proc/cpuinfo` capture and one kernel
+  mailing-list statement), so SHA-256 runs in software. At a few writes a
+  minute that is not a problem; it does set how fast a large import can go.
 - **SD cards and sync.** A durable sync per commit may be slow or wearing on
   cheap cards. Measure it before fixing the durability setting.
 - **Password hashing on small memory.** Server-grade settings use 19 to 64 MiB

@@ -1,0 +1,7 @@
+791256 target/aarch64-unknown-linux-gnu/small/std-redb
+777336 target/arm-unknown-linux-gnueabihf/small/std-redb
+765048 target/armv7-unknown-linux-gnueabihf/small/std-redb
+1404776 target/release/std-redb
+766792 target/riscv64gc-unknown-linux-gnu/small/std-redb
+884904 target/small/std-redb
+1008288 target/x86_64-unknown-linux-musl/small/std-redb

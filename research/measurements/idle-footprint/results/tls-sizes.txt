@@ -1,0 +1,11 @@
+876128 ureq-plain release glibc-dynamic
+560968 ureq-plain small glibc-dynamic
+680640 ureq-plain small musl-static
+2510480 ureq-ring release glibc-dynamic
+1548176 ureq-ring small glibc-dynamic
+1671920 ureq-ring small musl-static
+4627136 ureq-awslc release glibc-dynamic
+2322536 ureq-awslc small glibc-dynamic
+2450416 ureq-awslc small musl-static
+5578936 go net/http https client (static, -s -w)
+2019512 go net.Dial only, no TLS/HTTP (static, -s -w)

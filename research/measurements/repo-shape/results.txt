@@ -1,0 +1,86 @@
+## atproto.com (did:plc:ewvi7nxzyoun6zhxrhs64oiz)
+file bytes            884496 (0.88 MB)
+blocks                2434
+commit block bytes    188  (rev 3n35khf2tnk2m, version 3)
+records               1906
+record bytes          634558 (0.63 MB), mean 332, median 214, p99 1273, max 2016
+MST nodes             527
+MST node bytes        157237 (0.16 MB), mean 298, median 218, p99 1266, max 2211
+MST share of payload  19.9%
+entries per node      mean 3.6, max 23
+tree height           7 levels (root layer 6 by key hash)
+bytes per level       L0: 1 nodes avg 180 B, L1: 2 nodes avg 47 B, L2: 2 nodes avg 497 B, L3: 10 nodes avg 341 B, L4: 35 nodes avg 316 B, L5: 115 nodes avg 359 B, L6: 362 nodes avg 276 B
+one write rewrites    ~7 nodes, ~2016 bytes of MST plus the commit (average path)
+flat key index        64001 key bytes + 68616 CID bytes = 0.13 MB if every key and CID sat in RAM
+blocks not reachable  0, missing 0
+by collection (count, bytes, mean):
+  app.bsky.feed.like                        696     147691    212
+  app.bsky.feed.repost                      565     121206    214
+  app.bsky.feed.post                        321     237819    740
+  place.stream.chat.message                 106      32717    308
+  equipment.rpg.give                         32      12545    392
+  site.standard.document                     30      17193    573
+  app.bsky.graph.listitem                    29       5423    187
+  app.bsky.graph.follow                      22       2354    107
+  community.lexicon.calendar.event           20      21931   1096
+  live.voxport.podcast.episode               18      13439    746
+  place.stream.livestream                    17      10082    593
+  app.bsky.feed.threadgate                   15       4143    276
+
+## bsky.app (did:plc:z72i7hdynmk6r22z27h6tvur)
+file bytes            4879541 (4.88 MB)
+blocks                16529
+commit block bytes    188  (rev 3n3fjo5q33z2q, version 3)
+records               13039
+record bytes          3180131 (3.18 MB), mean 243, median 212, p99 974, max 18162
+MST nodes             3489
+MST node bytes        1071280 (1.07 MB), mean 307, median 227, p99 1241, max 2127
+MST share of payload  25.2%
+entries per node      mean 3.7, max 29
+tree height           6 levels (root layer 5 by key hash)
+bytes per level       L0: 1 nodes avg 1468 B, L1: 14 nodes avg 326 B, L2: 48 nodes avg 430 B, L3: 214 nodes avg 365 B, L4: 799 nodes avg 343 B, L5: 2413 nodes avg 286 B
+one write rewrites    ~6 nodes, ~3218 bytes of MST plus the commit (average path)
+flat key index        496218 key bytes + 469404 CID bytes = 0.97 MB if every key and CID sat in RAM
+blocks not reachable  0, missing 0
+by collection (count, bytes, mean):
+  app.bsky.graph.verification              7890    1666507    211
+  app.bsky.feed.like                       2470     528372    213
+  app.bsky.graph.listitem                  1407     263109    187
+  app.bsky.feed.post                        929     593528    638
+  app.bsky.feed.repost                      213      47062    220
+  app.bsky.graph.follow                      44       4708    107
+  app.bsky.graph.list                        26       5188    199
+  app.bsky.feed.threadgate                   24      37924   1580
+  app.bsky.graph.starterpack                 23      30325   1318
+  app.bsky.feed.generator                     7       2103    300
+  app.bsky.graph.block                        2        212    106
+  app.bsky.notification.declaration           1         71     71
+
+## pfrazee.com (did:plc:ragtjsm2j2vknwkz3zp4oxrd)
+file bytes            84457495 (84.46 MB)
+blocks                278802
+commit block bytes    188  (rev 3n3fjmhw63v2v, version 3)
+records               220117
+record bytes          56166875 (56.17 MB), mean 255, median 212, p99 639, max 21103
+MST nodes             58684
+MST node bytes        17699597 (17.70 MB), mean 301, median 217, p99 1263, max 3418
+MST share of payload  24.0%
+entries per node      mean 3.8, max 35
+tree height           10 levels (root layer 9 by key hash)
+bytes per level       L0: 1 nodes avg 173 B, L1: 2 nodes avg 281 B, L2: 6 nodes avg 200 B, L3: 14 nodes avg 273 B, L4: 42 nodes avg 501 B, L5: 219 nodes avg 356 B, L6: 840 nodes avg 375 B, L7: 3353 nodes avg 369 B, L8: 12857 nodes avg 355 B, L9: 41350 nodes avg 277 B
+one write rewrites    ~10 nodes, ~3160 bytes of MST plus the commit (average path)
+flat key index        7064641 key bytes + 7924212 CID bytes = 14.99 MB if every key and CID sat in RAM
+blocks not reachable  0, missing 0
+by collection (count, bytes, mean):
+  app.bsky.feed.like                     172829   36850818    213
+  app.bsky.feed.post                      40604   17746612    437
+  app.bsky.feed.repost                     3682     824002    223
+  app.bsky.graph.listitem                   829     155012    186
+  app.bsky.graph.follow                     729      77987    106
+  place.stream.chat.message                 637     113009    177
+  app.bsky.graph.block                      486      51516    106
+  app.bsky.feed.threadgate                   63      16023    254
+  community.lexicon.calendar.rsvp            23       7166    311
+  town.delve.graph.follow                    17       1853    109
+  site.standard.document                     16     165836  10364
+  town.delve.feed.like                       15       3390    226

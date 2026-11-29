@@ -1,0 +1,12 @@
+ 
+7207152 go-mattn
+6740888 go-mattn-arm64
+6848736 go-mattn-armv7
+7222120 go-mattn-musl-static
+6622008 go-mattn-riscv64
+8108592 go-mattn-static
+9466040 go-modernc
+9044152 go-modernc-arm64
+9371832 go-modernc-armv6
+9306296 go-modernc-armv7
+9240760 go-modernc-riscv64
