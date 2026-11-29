@@ -20,6 +20,7 @@ the only thing that changes between them is how it learns about its power.
 | [`docs/feasibility.md`](docs/feasibility.md) | The first plan, written for solar: the power budget, the hardware, five power states, what a single-user PDS has to implement, and a roadmap |
 | [`docs/plan.html`](docs/plan.html) | The same plan as a page, with a battery simulator. Download it and open it in a browser |
 | [`docs/build-plan.md`](docs/build-plan.md) | The first plan for the server itself (November 2026): what goes in the base and what is a module, how it is laid out, how it stays asleep, how it gets tested, and in what order to build it |
+| [`docs/anatomy.html`](docs/anatomy.html) | The report and the plan as a page. Click through every part of a PDS to see what it does and where it lands in our build, and filter the comparison of 18 implementations. Download it and open it in a browser |
 | [`docs/woke-gay-data-center.md`](docs/woke-gay-data-center.md) | A brainstorm for a bigger sibling: a home or community server with a small app store. It shares this PDS's power states and front door, and runs the PDS as its first app |
 | [`research/`](research/) | Research reports to refer back to. [What a PDS does, and what ours can leave out](research/pds-anatomy-and-implementations.md) (November 2026) explains how a PDS works, sorts its parts into needed and optional, and compares 18 implementations; the scripts behind its measurements are in [`research/measurements`](research/measurements). [Low-power small language models](research/low-power-small-language-models.md) (November 2026) covers what it takes to run a small model on a few watts or off solar, and who has tried |
 
@@ -120,10 +121,12 @@ handling HTTPS.
 
 - **The name.** The study calls the software *sunchoke*, as a working name. Keep
   it for the software, use Solar PDS for everything, or pick something else?
-- **License.** It will be permissive, free and open. Which license exactly is
-  not chosen yet.
-- **Where the PLC rotation key lives**, `did:plc` or `did:web` for new accounts,
-  whether OAuth is in the default build, and what to do about Spaces. The
-  [build plan](docs/build-plan.md) lists these under "still to decide".
+- **`did:plc` or `did:web` for new accounts**, whether OAuth is in the default
+  build, and what to do about Spaces. The [build plan](docs/build-plan.md) lists
+  these under "still to decide".
 - **Which power sources follow solar.** Wall power costs almost nothing to
   support. A UPS through Network UPS Tools looks like the next easiest.
+
+Decided since the study: the server is written in Rust, hosts a handful of
+owner-created accounts, and will be licensed under MIT and Apache-2.0 together.
+The license files go in with the first code.

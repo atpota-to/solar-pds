@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Solar PDS Anatomy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap">
+<style>
+/* VOICE an explainer in atpotato's warm plain voice, sibling to the feasibility page
+   IDEA a parts tray: every piece of a PDS laid out by what it is for, tagged by where it lands in our build
+   PICTURE the tray itself, pieces coloured by build (smallest, default, optional, left out), one open at a time
+   COLOUR atpotato cream and butter-sun, ink brown; sun = in the smallest build, battery blue = added by default, dusk purple = optional
+   TYPE Nunito 900 display + Nunito text
+   LAYOUT laptop: sun band, then tray left with the open piece pinned right; comparison as a tabbed table; phone: everything stacks, tables scroll in place */
+:root{
+  --bg:#F4EEDF;--card:#FFFFFF;--head:#FFD978;--ink:#3D2F1B;--muted:#6B5A3E;--line:#E2D4B3;
+  --sun:#C98A12;--sunfill:#FFE29C;--batt:#22709F;--battfill:#D6EBF7;--nap:#5B3E86;--napfill:#ECE4F5;
+  --good:#3A7533;--goodfill:#DDEED9;--mark:#22709F;--markhi:#B9790A;--track:#EFE6D0;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#1C160E;--card:#2A2217;--head:#3B3016;--ink:#F3EAD6;--muted:#CDBE98;--line:#41352A;
+  --sun:#FFCD5E;--sunfill:#5A4418;--batt:#7CC3E6;--battfill:#173847;--nap:#B9A1E0;--napfill:#2C2340;
+  --good:#8CCB7E;--goodfill:#1F3A1E;--mark:#3F8DC4;--markhi:#C68F1A;--track:#352B1E;color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#1C160E;--card:#2A2217;--head:#3B3016;--ink:#F3EAD6;--muted:#CDBE98;--line:#41352A;
+  --sun:#FFCD5E;--sunfill:#5A4418;--batt:#7CC3E6;--battfill:#173847;--nap:#B9A1E0;--napfill:#2C2340;
+  --good:#8CCB7E;--goodfill:#1F3A1E;--mark:#3F8DC4;--markhi:#C68F1A;--track:#352B1E;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Nunito,ui-rounded,system-ui,sans-serif;overflow-x:clip;margin:0}
+h1,h2,h3{line-height:1.1;letter-spacing:-.02em;margin:0;font-weight:900;text-wrap:balance}
+h1{font-size:clamp(30px,4.4vw,48px);max-width:17em}
+h2{font-size:clamp(23px,2.7vw,31px);margin-bottom:.45em;max-width:26em}
+h3{font-size:18px;font-weight:800;letter-spacing:-.01em}
+p{margin:0 0 .8em;max-width:68ch}
+a{color:var(--batt);text-underline-offset:2px}
+code{font:600 .88em ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.band{padding-block:clamp(28px,4vw,52px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.alt{background:var(--card)}
+.head{background:var(--head);margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 2.6rem)}
+.head .wrap{display:grid;gap:28px}
+.lede{font-size:18px;margin-top:16px;max-width:42em}
+.note{font-size:14px;color:var(--muted);margin-top:12px}
+.sub{color:var(--muted);font-size:15px;margin-bottom:18px}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-content:start}
+.fg{background:color-mix(in srgb,var(--card) 70%,transparent);border-radius:14px;padding:14px 16px}
+.fg b{display:block;font-size:clamp(24px,2.4vw,32px);font-weight:900;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
+.fg span{font-size:14px;color:var(--muted);display:block;line-height:1.35;margin-top:4px}
+.jobs{display:grid;grid-template-columns:repeat(auto-fit,minmax(13.5em,1fr));gap:12px}
+.job{background:var(--card);border-radius:14px;padding:16px;border-top:6px solid var(--sun)}
+.job h3{margin-bottom:6px}
+.job p{font-size:15px;margin:0}
+button{font:700 14px Nunito,ui-rounded,system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:8px 13px;min-height:40px;cursor:pointer}
+button:hover{border-color:var(--sun)}
+button:focus-visible,select:focus-visible,.bar:focus-visible{outline:3px solid var(--batt);outline-offset:2px}
+button[aria-pressed="true"],button[aria-selected="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chips .lab{font-size:13px;font-weight:800;color:var(--muted);margin-right:4px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:baseline}
+.d-pico{background:var(--sun)}.d-base{background:var(--batt)}.d-mod{background:var(--nap)}.d-out{background:var(--line);outline:1px solid var(--muted);outline-offset:-1px}
+.tray{display:grid;gap:22px;margin-top:18px}
+.groups{display:grid;gap:18px}
+.grp h3{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.grp h3 small{font-size:14px;font-weight:700;color:var(--muted);letter-spacing:0}
+.parts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.part{border-radius:12px;padding:8px 12px;min-height:44px;text-align:left;font-weight:800;font-size:15px;line-height:1.25;border:2px solid transparent;color:var(--ink)}
+.part.s-pico{background:var(--sunfill)}
+.part.s-base{background:var(--battfill)}
+.part.s-mod{background:var(--napfill)}
+.part.s-out{background:transparent;border:2px dashed var(--line);color:var(--muted)}
+.part:hover{border-color:var(--ink)}
+.part[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.part.dim{opacity:.28}
+.detail{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;align-self:start}
+.detail h3{font-size:21px;margin:6px 0 10px}
+.detail dl{margin:0;display:grid;gap:10px}
+.detail dt{font-size:13px;font-weight:800;color:var(--muted)}
+.detail dd{margin:0;font-size:15px}
+.tag{display:inline-block;font-size:13px;font-weight:800;border-radius:999px;padding:1px 10px;white-space:nowrap}
+.t-pico{background:var(--sunfill);color:var(--ink)}.t-base{background:var(--battfill);color:var(--batt)}
+.t-mod{background:var(--napfill);color:var(--nap)}.t-out{border:1px dashed var(--muted);color:var(--muted)}
+.steps{margin:0;padding-left:1.4em;max-width:70ch}
+.steps li{margin-bottom:.4em}
+.split{display:grid;gap:28px}
+.why{background:var(--battfill);border-radius:16px;padding:16px 18px}
+.why h3{margin-bottom:8px}
+.why p{font-size:15px}
+.why p:last-child{margin-bottom:0}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 10px}
+.filters{display:grid;gap:8px;margin-bottom:14px}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.alt .scroll{background:var(--bg)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;min-width:46em}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+tr:last-child td{border-bottom:0}
+th{font-size:13px;color:var(--muted);font-weight:800;white-space:nowrap}
+td:first-child,th:first-child{position:sticky;left:0;background:inherit;font-weight:800;min-width:9.5em;max-width:12em}
+tbody tr,thead tr{background:var(--card)}
+.alt tbody tr,.alt thead tr{background:var(--bg)}
+td small{display:block;font-weight:600;color:var(--muted);font-size:12.5px;line-height:1.3}
+.st{display:inline-block;font-size:12.5px;font-weight:800;border-radius:999px;padding:0 8px;margin-right:6px;white-space:nowrap}
+.st-y{background:var(--goodfill);color:var(--good)}.st-p{background:var(--sunfill);color:var(--ink)}
+.st-n{border:1px solid var(--line);color:var(--muted)}.st-u{color:var(--muted);padding:0}
+.count{font-size:14px;color:var(--muted);margin-top:8px}
+.charts{display:grid;gap:26px}
+.chart h3{margin-bottom:4px}
+.chart .sub{margin-bottom:10px}
+.bars{display:grid;gap:7px}
+.bar{display:grid;grid-template-columns:minmax(8.5em,13em) minmax(0,1fr) minmax(6.5em,max-content);gap:10px;align-items:center;padding:3px 6px;border-radius:8px;cursor:default}
+.bar:hover,.bar:focus{background:color-mix(in srgb,var(--line) 45%,transparent)}
+.bar .nm{font-weight:700;font-size:14.5px;line-height:1.25}
+.bar .tr{height:16px;background:var(--track);border-radius:0 4px 4px 0;position:relative;overflow:hidden}
+.bar .fl{position:absolute;left:0;top:0;bottom:0;background:var(--mark);border-radius:0 4px 4px 0;min-width:2px}
+.bar .fl.rg{opacity:.38}
+.bar.hi .fl{background:var(--markhi)}
+.bar .vl{font-weight:800;font-size:14.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar.sep{margin-top:10px}
+.tip{min-height:3.2em;font-size:14px;color:var(--muted);margin-top:10px;border-top:1px solid var(--line);padding-top:8px;max-width:70ch}
+.tip b{color:var(--ink)}
+.presets{display:grid;gap:12px}
+.pre{border-radius:16px;padding:16px;background:var(--card);border-top:6px solid var(--c)}
+.pre b{font-size:18px;font-weight:900;display:block}
+.pre em{font-style:normal;font-weight:800;font-size:14px;color:var(--muted);display:block;margin:2px 0 8px}
+.pre p{font-size:15px;margin:0}
+.phase{display:grid;grid-template-columns:2.2em minmax(0,1fr);gap:2px 14px;padding:12px 0;border-bottom:1px solid var(--line)}
+.phase>b{font-size:20px;font-weight:900;color:var(--sun);font-variant-numeric:tabular-nums}
+.phase h3{margin-bottom:3px}
+.phase p{font-size:15px;margin:0}
+.phase .done{color:var(--muted);font-weight:700;font-size:14px}
+.gots{display:grid;grid-template-columns:repeat(auto-fit,minmax(17em,1fr));gap:12px}
+.got{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.alt .got{background:var(--bg)}
+.got h3{margin-bottom:6px}
+.got p{font-size:15px;margin:0}
+.dec{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:10px;margin-bottom:26px}
+.dec div{border-top:2px solid var(--line);padding-top:8px}
+.dec b{display:block;font-size:13px;font-weight:800;color:var(--muted)}
+.dec span{font-weight:700;font-size:15px}
+.src{font-size:14px;color:var(--muted);max-width:76ch}
+@media(min-width:900px){
+  .head .wrap{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);align-items:end}
+  .tray{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+  .detail{position:sticky;top:calc(env(safe-area-inset-top,0px) + 16px)}
+  .split{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start}
+  .charts{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .presets{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:600px){
+  .bar{grid-template-columns:minmax(0,1fr) max-content;grid-template-areas:"nm vl" "tr tr";gap:3px 10px}
+  .bar .nm{grid-area:nm}.bar .vl{grid-area:vl}.bar .tr{grid-area:tr}
+  table{font-size:13.5px}
+  td:first-child,th:first-child{min-width:7.5em;max-width:9em}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band head">
+  <div class="wrap">
+    <div>
+      <h1>What a PDS does, and what ours can leave out</h1>
+      <p class="lede">A PDS has five jobs. The smallest one whose author says it federated does them in 1,554 lines of Python. Everything past that exists for the Bluesky app, for other apps, for moving the account, or for hosting strangers. A server its owner runs for a handful of accounts needs none of the last group.</p>
+      <p class="note">An explainer for the solar PDS project, 29 November 2026. It follows the research report and the build plan in the repo. Code was read at the commits current on 28 November. Nothing here was measured on a Raspberry Pi.</p>
+    </div>
+    <div class="figs">
+      <div class="fg"><b>5 jobs</b><span>keep the repo, announce changes, serve the data, prove identity, act for the account</span></div>
+      <div class="fg"><b>1,554 lines</b><span>picopds, the smallest PDS whose author says it federated (2023)</span></div>
+      <div class="fg"><b>444</b><span>times the reference PDS woke in 5 idle minutes, with no accounts (measured here)</span></div>
+      <div class="fg"><b>0</b><span>times a small Rust server woke in the same 5 minutes (measured here)</span></div>
+    </div>
+  </div>
+</header>
+
+<section class="band">
+  <div class="wrap">
+    <h2>The five jobs</h2>
+    <div class="jobs">
+      <div class="job"><h3>Keep the repo</h3><p>All of an account's records sit in a tree whose root is signed. A typical record is about 212 bytes. One write replaces 6 to 10 tree nodes and a 188-byte signed commit.</p></div>
+      <div class="job"><h3>Announce changes</h3><p>Every write goes out as an event on a WebSocket stream, the firehose. Relays subscribe to it and check each event against the last one they saw.</p></div>
+      <div class="job"><h3>Serve the data</h3><p>Indexers ask for the whole repo, image servers ask for blobs, and tools read single records. None of them need to sign in.</p></div>
+      <div class="job"><h3>Prove identity</h3><p>The account's DID document names this server and the key that signs its commits. The handle is a domain name that points at the DID.</p></div>
+      <div class="job"><h3>Act for the account</h3><p>Apps send every request to the PDS. It answers a few itself and forwards the rest to the AppView and other services with a short-lived signed token.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap">
+    <h2>Every part, and where it lands in our build</h2>
+    <p class="sub">Parts are grouped by what they are for. Pick one to see what it does, what goes wrong without it and who has tried leaving it out.</p>
+    <div class="chips" id="buildFilter" role="group" aria-label="Show parts by build">
+      <span class="lab">Show</span>
+      <button type="button" data-f="all" aria-pressed="true">Everything</button>
+      <button type="button" data-f="pico" aria-pressed="false"><i class="dot d-pico"></i>Smallest build</button>
+      <button type="button" data-f="base" aria-pressed="false"><i class="dot d-base"></i>Added in the default build</button>
+      <button type="button" data-f="mod" aria-pressed="false"><i class="dot d-mod"></i>Optional module</button>
+      <button type="button" data-f="out" aria-pressed="false"><i class="dot d-out"></i>Left out</button>
+    </div>
+    <div class="tray">
+      <div class="groups" id="groups"></div>
+      <aside class="detail" id="detail" aria-live="polite"></aside>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap split">
+    <div>
+      <h2>One post, start to finish</h2>
+      <ol class="steps">
+        <li>Check the token and that the account is active.</li>
+        <li>Give the record a key if it has none, encode it, and hash it.</li>
+        <li>Load the tree nodes on the path to the new key.</li>
+        <li>Insert the key. Collect the nodes that changed and the neighbours a relay needs to run the change backwards.</li>
+        <li>Make a revision higher than the last one, build the commit and sign it.</li>
+        <li>In one database transaction: store the new blocks, delete the ones they replace, update the record index.</li>
+        <li>Append the event to the event log.</li>
+        <li>Reply to the app.</li>
+        <li>Send the event to every connected firehose subscriber.</li>
+        <li>If no relay has been told recently, ask each one to crawl.</li>
+      </ol>
+    </div>
+    <div class="why">
+      <h3>Where a small server can differ</h3>
+      <p>The reference PDS writes steps 6 and 7 to different database files, so a crash can leave an event without its commit. We put both in one transaction.</p>
+      <p>In the reference, step 9 is not triggered by step 7. A separate loop asks the event log for new rows, waiting at most one second between tries, forever. We have the writer wake the subscribers directly.</p>
+      <p>Before step 5 we run the change backwards and check that it arrives at the old tree. zds, pds.js, vlpds and millipds all ended up doing this, after relays rejected commits or to stop that happening.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap">
+    <h2>Eighteen implementations, side by side</h2>
+    <p class="sub">Sixteen active and two archived. Thirteen were read from source, vlpds from its design documents, pegasus from its structure and route names, and the three AGPL ones from their documentation only.</p>
+    <div class="filters">
+      <div class="chips" id="langFilter" role="group" aria-label="Filter by language"><span class="lab">Language</span></div>
+      <div class="chips" id="accFilter" role="group" aria-label="Filter by accounts hosted"><span class="lab">Hosts</span>
+        <button type="button" data-a="all" aria-pressed="true">Any</button>
+        <button type="button" data-a="one" aria-pressed="false">One account</button>
+        <button type="button" data-a="many" aria-pressed="false">Many</button>
+      </div>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Comparison view" id="tabs">
+      <button type="button" role="tab" data-t="basics" aria-selected="true">Basics</button>
+      <button type="button" role="tab" data-t="storage" aria-selected="false">Storage</button>
+      <button type="button" role="tab" data-t="features" aria-selected="false">Features</button>
+      <button type="button" role="tab" data-t="footprint" aria-selected="false">Footprint when idle</button>
+    </div>
+    <div class="scroll" tabindex="0" role="region" aria-label="Comparison table"><table id="cmp"></table></div>
+    <p class="count" id="count"></p>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>How much an idle server costs</h2>
+    <p class="sub">Measured rows ran once each on an x86-64 container, so read them as rough sizes. Hover or tap a row for where its number comes from.</p>
+    <div class="charts">
+      <div class="chart">
+        <h3>Memory held while idle</h3>
+        <p class="sub">Megabytes, as each source reports them. The pale part of a bar is the range between the lowest and highest reading.</p>
+        <div class="bars" id="memBars"></div>
+        <p class="tip" id="memTip">The tiny servers answer one route from one SQLite file and do nothing else. A real PDS adds TLS, JSON, a WebSocket and a tree, so those four rows are floors.</p>
+      </div>
+      <div class="chart">
+        <h3>Wake-ups in five idle minutes</h3>
+        <p class="sub">How many times the process ran with no traffic at all.</p>
+        <div class="bars" id="wakeBars"></div>
+        <p class="tip" id="wakeTip">Bluesky's relay pings each PDS it is connected to every 30 seconds, so a connected server cannot go below 10 wake-ups in five minutes per relay.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap">
+    <h2>The plan</h2>
+    <div class="dec">
+      <div><b>Hosts</b><span>a handful of accounts, each created by the owner</span></div>
+      <div><b>Hardware</b><span>Linux boards first, with a core that assumes no operating system</span></div>
+      <div><b>Language</b><span>Rust</span></div>
+      <div><b>License</b><span>MIT and Apache-2.0</span></div>
+      <div><b>PLC rotation key</b><span>chosen per account; not on the box by default</span></div>
+      <div><b>Name</b><span>still open</span></div>
+    </div>
+    <div class="presets">
+      <div class="pre" style="--c:var(--sun)"><b>pico</b><em>the smallest build</em><p>Everything needed to exist on the network and use the Bluesky app: the repo, the firehose, password sign-in, forwarding, preferences and blobs.</p></div>
+      <div class="pre" style="--c:var(--batt)"><b>base</b><em>the default build</em><p>pico plus an OAuth server for other apps, account migration, the PLC endpoints and power awareness.</p></div>
+      <div class="pre" style="--c:var(--nap)"><b>modules</b><em>chosen when the binary is built</em><p>Read-after-write, record validation, passkeys, an account page, incoming TLS, our own tunnel, backups, metrics and later Spaces.</p></div>
+    </div>
+    <h3 style="margin:28px 0 4px">Order of work</h3>
+    <div id="phases"></div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>What is still uncertain</h2>
+    <div class="gots">
+      <div class="got"><h3>Spaces</h3><p>atproto's way to store non-public data enters public beta on 1 December 2026. It asks for a second storage model and about 30 endpoints. Nothing in the Bluesky app depends on it today. How fast that changes is unknown.</p></div>
+      <div class="got"><h3>How strict relays get</h3><p>Bluesky's relay code only logs a warning when a commit fails the reverse check. Its last statement, in January 2026, said strict checking would come and that new hosts may be held to it first.</p></div>
+      <div class="got"><h3>The tunnel</h3><p>Nobody publishes what Cloudflare's tunnel client costs in memory or wake-ups on a Pi. It is a Go program, and a trivial Go server held 13.5 MB and woke 91 times in five minutes here.</p></div>
+      <div class="got"><h3>Anything on a Pi</h3><p>Every measured number here is from an x86-64 container, one run each. No project in the survey publishes watts, and only one operator's note gives memory on a small board.</p></div>
+      <div class="got"><h3>The three AGPL servers</h3><p>Tranquil, MetalBear and ezpds were read from their documentation only, because our code will be permissively licensed. Their rows have gaps where the docs are silent.</p></div>
+      <div class="got"><h3>The extra key</h3><p>Reference servers now publish a second key for every account, for Spaces. What a server without Spaces should do with it when such an account moves in is not written down anywhere.</p></div>
+    </div>
+    <p class="src" style="margin-top:22px">Full sources, per-claim evidence tags and the measurement scripts are in the solar-pds repo: <code>research/pds-anatomy-and-implementations.md</code>, <code>docs/build-plan.md</code> and <code>research/measurements/</code>.</p>
+  </div>
+</section>
+
+<script>
+(function(){
+var STATUS={pico:'In the smallest build',base:'Added in the default build',mod:'Optional module',out:'Left out'};
+var GROUPS=[
+ {id:'A',name:'To exist on the network',note:'every minimal implementation has these'},
+ {id:'B',name:'For the Bluesky app',note:'it still signs in with a password, not OAuth'},
+ {id:'C',name:'For other apps',note:'an OAuth server'},
+ {id:'D',name:'To own and move the account',note:''},
+ {id:'P',name:'This project’s own',note:''},
+ {id:'E',name:'Only for hosting other people',note:'no single-user server has any of these'},
+ {id:'F',name:'Optional, or still moving',note:''}
+];
+var PARTS=[
+ {g:'A',s:'pico',n:'Signing key and DID document',w:'The account’s key signs every commit. Its DID document names this server and the public half of that key.',x:'Relays drop events from a server the DID document does not name.',e:'Everyone has it. millipds keeps the more powerful rotation key off the server entirely.'},
+ {g:'A',s:'pico',n:'The repo engine',w:'The binary encoding, content hashes, the tree and signed commits with rising revision numbers.',x:'Nothing else works.',e:'ezpds lost 64 records to a bug in a third-party tree library, and nothing noticed because every read path walked the same tree. We write our own and keep a record index that does not depend on it.'},
+ {g:'A',s:'pico',n:'Writing records',w:'createRecord, putRecord, deleteRecord and applyWrites, which batches up to 200 changes into one commit.',x:'No posting, liking or following.',e:'picopds had no applyWrites; every later implementation added it, and the Bluesky app calls it.'},
+ {g:'A',s:'pico',n:'Reading records',w:'getRecord, listRecords and describeRepo, open to anyone without signing in.',x:'Tools and other apps cannot read the account’s data straight from the server.',e:'Added by every implementation after picopds.'},
+ {g:'A',s:'pico',n:'describeServer',w:'A small description of the server: its own ID, the handle domains it offers, its upload limit.',x:'Bluesky’s relay calls it when it first hears of a server. If it fails, the relay will not subscribe.',e:'Read from the relay’s source.'},
+ {g:'A',s:'pico',n:'The firehose',w:'subscribeRepos: a WebSocket that sends one event per write, carrying the new blocks, the tree root before the write, and each changed record’s previous hash. Three more event types announce identity, account status and resets.',x:'Relays never learn of changes. Bad signatures, old revisions and oversized events are dropped.',e:'micropod and picopds send older-style commits. Whether relays will drop commits that fail the reverse check is unsettled.'},
+ {g:'A',s:'pico',n:'An event log that replays',w:'Events are stored and numbered, so a relay that reconnects can ask for what it missed. The numbers must never go backwards.',x:'Events during a disconnect are lost. If the numbers go backwards, the relay marks the server idle and does not reconnect by itself.',e:'Cocoon and zds each carry special handling for the backwards case. The reference never trims its log; we trim when appending.'},
+ {g:'A',s:'pico',n:'Repo export and status',w:'getRepo sends the whole repo as one file. getRepoStatus, getLatestCommit, listRepos and a few others answer small questions about it.',x:'Indexers cannot backfill. The relay asks for the status when it is unsure whether an account is active.',e:'getRepo is the expensive one: at ezpds a single indexer re-downloading one export made up about 93% of outbound traffic.'},
+ {g:'A',s:'pico',n:'Serving blobs',w:'getBlob and listBlobs. Images and video live outside the tree, addressed by hash.',x:'Images in posts do not load for anyone.',e:'arroba redirects to the original URL and stores nothing.'},
+ {g:'A',s:'pico',n:'Crawl requests',w:'One call to each relay saying this server exists, repeated after downtime.',x:'Relays never connect. After a few minutes unreachable, Bluesky’s relay marks a server offline and waits to be asked again.',e:'millipds users send it by hand. The reference sends one after a write, at most every 20 minutes.'},
+ {g:'A',s:'pico',n:'HTTPS at a hostname',w:'Port 443 at a plain domain name. In our build the front door or tunnel provides it, and the server speaks plain HTTP behind it.',x:'The relay refuses other ports and bare IP addresses.',e:'Most implementations leave TLS to a proxy. Tranquil can terminate it in the binary.'},
+ {g:'B',s:'pico',n:'Password sign-in',w:'createSession, refreshSession, getSession and deleteSession: a password or app password in, a pair of tokens out.',x:'The Bluesky app cannot sign in. Its source, as of 26 November 2026, has no OAuth code at all.',e:'An expired token has to be answered in one exact error shape or the app never refreshes. millipds, Cirrus and ezpds each found that the hard way.'},
+ {g:'B',s:'pico',n:'App passwords',w:'Extra passwords for other clients, which can be revoked one at a time.',x:'The app’s app-password settings screen has nothing to call.',e:'millipds, Cocoon and micropod leave them out.'},
+ {g:'B',s:'pico',n:'Forwarding to other services',w:'Anything the server does not handle itself goes to the AppView, chat or a moderation service, with a short-lived token signed by the account’s key.',x:'No timeline, notifications, search or direct messages.',e:'The reference handles only 11 app.bsky methods itself and forwards the rest. picopds forwards 19 hand-picked methods.'},
+ {g:'B',s:'pico',n:'Preferences',w:'The Bluesky app’s private settings: saved feeds, content filters, birth date. Stored on the server, outside the repo.',x:'The app loses its settings. The AppView does not store them.',e:'Every implementation has them.'},
+ {g:'B',s:'pico',n:'Blob upload',w:'uploadBlob, including when the video service calls it on the account’s behalf with a service token.',x:'No images. Video upload fails.',e:'arroba has no upload.'},
+ {g:'B',s:'pico',n:'Service tokens on request',w:'getServiceAuth hands the app a signed token for another service, valid up to 30 minutes for video.',x:'No video upload and no age-assurance flow.',e:'picopds, micropod and arroba lack it.'},
+ {g:'B',s:'pico',n:'Handle lookup and change',w:'resolveHandle, updateHandle, and answering the handle check for names under the server’s own domain.',x:'Handle lookups and handle changes fail.',e:'picopds forwards every lookup to the AppView.'},
+ {g:'B',s:'mod',n:'Read-after-write',w:'The AppView says how far it has indexed the account. If the server holds newer posts, it patches them into the reply.',x:'A new post or profile edit is briefly missing from your own view.',e:'Only the reference, rsky, arroba, ezpds and vlpds do it. millipds’s author: things “feel a little janky” without it.'},
+ {g:'C',s:'base',n:'OAuth server',w:'Two metadata documents, pushed authorization requests, PKCE, proof-of-possession tokens, fetching each app’s metadata, a sign-in and consent page, and a token endpoint.',x:'Apps that sign in only through OAuth cannot be used.',e:'A large piece everywhere: 10k lines in rsky, 4.9k in Cirrus, 3.1k in Cocoon. ezpds’s audit lists what broke real apps.'},
+ {g:'C',s:'mod',n:'Permission sets',w:'Named bundles of scopes that the server looks up over DNS and fetches as records.',x:'Apps built in 2026 that ask for bundled scopes cannot be approved.',e:'Needs a lexicon resolver, which is why it sits with record validation.'},
+ {g:'C',s:'mod',n:'Account page',w:'A web page to see and revoke sessions and connected apps.',x:'Sessions can only be revoked from the command line.',e:'The reference has had one at /account since June 2026. The OAuth spec says a server should offer one.'},
+ {g:'C',s:'mod',n:'Passkeys and two-factor',w:'Stronger sign-in for the consent page.',x:'Sign-in rests on the password alone.',e:'In Tranquil, zds, pds.js, Cirrus, pegasus, atproto-crates and Cocoon in various mixes.'},
+ {g:'D',s:'base',n:'Moving an account in',w:'Creating an account from an existing DID, importRepo, listing missing blobs, status checks, activate and deactivate.',x:'An existing account cannot move onto the box with the standard tools.',e:'millipds and picopds have none of it. micropod has stubs.'},
+ {g:'D',s:'base',n:'PLC operations',w:'The endpoints that prepare, sign and submit changes to the account’s DID document.',x:'Identity changes have to be made by hand with outside tools.',e:'Whether the box holds a rotation key is chosen per account. By default it does not, so a stolen box cannot take the identity.'},
+ {g:'D',s:'pico',n:'A command line',w:'Create accounts, manage keys, import a repo, check status.',x:'There would be no way to set the server up, since it has no sign-up.',e:'millipds and Cirrus work the same way.'},
+ {g:'P',s:'base',n:'Power awareness',w:'Power states, refusing writes when the battery is winding down, a checklist on waking, a status endpoint.',x:'The box would run until the battery cut out, mid-write.',e:'No implementation in the survey has anything like it. MetalBear’s clean drain on shutdown is the nearest.'},
+ {g:'P',s:'mod',n:'Incoming TLS and our own tunnel',w:'Terminating HTTPS in the binary, or replacing Cloudflare’s tunnel client with a small one of our own.',x:'A proxy or tunnel has to run beside the server.',e:'Nobody publishes what the tunnel client costs on a Pi.'},
+ {g:'E',s:'out',n:'Sign-up and invite codes',w:'Letting strangers create accounts.',x:'Nothing, on a server its owner runs.',e:'pds.js: “A single-account server has nobody to administer.”'},
+ {g:'E',s:'out',n:'Email',w:'Confirming addresses, resetting passwords and confirming identity changes by email.',x:'The owner does these from the command line. The Bluesky app does not ask non-bsky.social accounts to verify an email.',e:'Every single-user implementation leaves it out.'},
+ {g:'E',s:'out',n:'Admin and moderation',w:'Admin endpoints, takedowns, trusting an outside moderation service.',x:'Nothing: the owner is the moderator. Reports still reach Bluesky’s moderation service through forwarding.',e:'Cirrus counts about 32 of 70 core endpoints as needed for one user.'},
+ {g:'E',s:'out',n:'Per-account limits and captcha',w:'Write quotas per account, captcha on sign-up.',x:'Nothing. A limit on sign-in attempts stays in the smallest build.',e:''},
+ {g:'E',s:'out',n:'Entryway, Redis, cloud key service',w:'Infrastructure for running many servers behind one front.',x:'Nothing.',e:'All optional in the reference too.'},
+ {g:'F',s:'mod',n:'Spaces',w:'Non-public data: a second storage model, a new archive format, signed responses, about 30 endpoints, outbound notifications.',x:'Apps built on Spaces will not work with the account. Nothing in the Bluesky app uses it today.',e:'About 9k lines in Cocoon, over 30k in atproto-crates. The reference, rsky, Cocoon and atproto-crates cannot leave it out; we keep it a separate module from the first migration.'},
+ {g:'F',s:'mod',n:'Record validation',w:'Checking records against their schemas before storing them.',x:'A badly formed record is stored as given.',e:'The reference checks only the 195 schemas compiled into it. Cocoon and millipds check nothing.'},
+ {g:'F',s:'mod',n:'Backups and metrics',w:'Off-box copies made when power is plentiful; counters for an operator to watch.',x:'A backup is still a copy of one file and one folder.',e:''},
+ {g:'F',s:'mod',n:'Hosting a did:web document',w:'Serving the identity document for an account whose ID is a domain name.',x:'Accounts use did:plc, the common kind, or the owner hosts the file elsewhere.',e:'A did:web is tied to its domain for good, with no recovery window.'}
+];
+
+var IMPLS=[
+ {n:'reference PDS',v:'0.5.69',fam:'TypeScript / JavaScript',lang:'TypeScript on Node 24',lic:'MIT or Apache-2.0',acc:'many',lines:'27k, plus shared packages',last:'28 Nov',read:'source',db:'SQLite: one file per account plus three shared',blobs:'disk or S3',beside:'a reverse proxy for TLS',
+  f:[['y','yes'],['y','yes'],['y','yes'],['p','email code'],['y','yes'],['p','bundled schemas'],['y','yes'],['p','key rollout only']],idle:'asks its event log for new rows at most 1 s apart; 444 wake-ups in 5 idle minutes (measured)',mem:'163 to 241 MB with no accounts (measured)',size:'Node 24 image, 402 packages'},
+ {n:'rsky-pds',v:'1.14.21',fam:'Rust',lang:'Rust',lic:'Apache-2.0',acc:'many',lines:'94k, of which 21k generated',last:'27 Nov',read:'source',db:'SQLite in the reference’s exact schema',blobs:'disk or S3',beside:'an edge proxy for TLS',
+  f:[['y','yes'],['y','yes'],['y','yes'],['n','no'],['y','yes'],['p','type and blob limits'],['y','yes'],['y','yes, always on']],idle:'event-log query every 1 s; a 30 s ping per subscriber',mem:'none published',size:'about 680 packages'},
+ {n:'Tranquil',v:'0.9.1',fam:'Rust',lang:'Rust',lic:'AGPL-3.0-or-later',acc:'many',lines:'source not read',last:'28 Nov',read:'docs only',db:'Postgres by default; its own embedded engine as an option',blobs:'disk or S3',beside:'Postgres unless the embedded engine is used',
+  f:[['u','not stated'],['y','yes, scoped'],['y','yes'],['y','passkeys, TOTP'],['y','yes, web migrator'],['u','not described'],['u','not stated'],['n','groundwork only']],idle:'a 1 s notification poll and hourly jobs, per its config',mem:'none published',size:'none published'},
+ {n:'atproto-crates PDS',v:'0.15.0',fam:'Rust',lang:'Rust',lic:'MIT',acc:'many',lines:'174k',last:'27 Nov',read:'source',db:'SQLite: one file per account plus one shared',blobs:'inside SQLite by default',beside:'a proxy for TLS',
+  f:[['y','yes'],['y','yes'],['y','yes'],['y','passkeys'],['y','yes, wizard'],['y','full'],['n','no'],['y','yes, always on']],idle:'three 5 s loops, a 60 s heartbeat, a 5 to 60 s poll per subscriber',mem:'none published',size:'none published'},
+ {n:'vlpds',v:'1.5.1',fam:'Rust',lang:'Rust',lic:'MIT',acc:'many',lines:'115k',last:'27 Nov',read:'design docs',db:'an object-store bucket',blobs:'the bucket',beside:'the bucket',
+  f:[['y','yes'],['y','yes, scoped'],['y','yes'],['y','TOTP, email, passkeys'],['y','yes'],['y','has a validator'],['y','yes'],['p','behind a flag']],idle:'object-store polls',mem:'over 768 MiB fixed (its docs)',size:''},
+ {n:'ezpds',v:'0.20.0',fam:'Rust',lang:'Rust',lic:'AGPL-3.0-only',acc:'many',lines:'about 148k (its docs)',last:'27 Nov',read:'docs only',db:'one SQLite file',blobs:'disk, optional S3 mirror',beside:'Litestream in production',
+  f:[['y','yes'],['y','yes'],['y','yes'],['p','device-key sessions'],['y','yes'],['p','some'],['y','yes'],['y','yes, the most complete']],idle:'not read',mem:'about 470 MB average in production (its docs)',size:''},
+ {n:'rustproto',v:'0.4.0',fam:'Rust',lang:'Rust',lic:'MIT',acc:'one',lines:'45k',last:'28 Nov',read:'source',db:'one SQLite file',blobs:'in SQLite',beside:'',
+  f:[['y','yes'],['u','not determined'],['y','yes'],['y','passkeys'],['p','activate and deactivate only'],['u','not determined'],['u','not determined'],['y','yes']],idle:'a 1 s poll per subscriber; a 15 s job',mem:'none published',size:''},
+ {n:'Cocoon',v:'0.15',fam:'Go',lang:'Go',lic:'MIT',acc:'many',lines:'28k',last:'21 Nov',read:'source',db:'SQLite or Postgres',blobs:'inside SQLite, or S3',beside:'a proxy for TLS',
+  f:[['y','yes'],['n','no, by choice'],['y','yes'],['y','email code, TOTP, YubiKey'],['p','yes, “with extreme caution”'],['n','none'],['n','no'],['y','yes, always on']],idle:'two 3 s tickers and a 10 s Spaces worker; about 2 wake-ups a second (measured)',mem:'47.9 MB, empty database (measured)',size:'38.1 MB amd64, 35.6 MB arm64 (measured)'},
+ {n:'zds',v:'0.18.4',fam:'Zig',lang:'Zig',lic:'MIT',acc:'many',lines:'30k, plus 28k in its library',last:'24 Nov',read:'source',db:'one SQLite file',blobs:'disk',beside:'a proxy or tunnel for TLS',
+  f:[['y','yes'],['y','yes'],['y','yes'],['y','passkeys'],['y','yes'],['p','type and key shape, about 20 types'],['n','no'],['p','behind a flag']],idle:'a 20 s telemetry flush and a 60 s blob sweep',mem:'about 7 MB on a Raspberry Pi 1 (one operator’s note)',size:'13.6 MB (its docs)'},
+ {n:'MetalBear',v:'0.64.1',fam:'C',lang:'C23',lic:'AGPL-3.0',acc:'many',lines:'source not read',last:'25 Nov',read:'docs only',db:'SQLite: several files per account',blobs:'disk',beside:'a proxy for TLS, and system libraries',
+  f:[['u','not stated'],['y','yes'],['y','yes'],['y','TOTP, passkey module'],['p','out yes, in partly'],['u','not stated'],['u','not stated'],['n','no']],idle:'a 20 s ping per subscriber (its docs)',mem:'12.7 MiB on a laptop (its docs)',size:'79 KB, dynamically linked'},
+ {n:'pegasus',v:'',fam:'OCaml',lang:'OCaml',lic:'MPL-2.0',acc:'many',lines:'27k',last:'19 Nov',read:'structure only',db:'SQLite',blobs:'disk or S3',beside:'a proxy for TLS',
+  f:[['u','not read'],['n','no'],['y','yes'],['y','passkeys, TOTP'],['y','yes'],['u','not read'],['n','no trace'],['n','no']],idle:'not determined',mem:'none published',size:''},
+ {n:'Cirrus',v:'',fam:'TypeScript / JavaScript',lang:'TypeScript on Cloudflare Workers',lic:'MIT',acc:'one',lines:'11k server, 4.9k OAuth, 6.3k Spaces',last:'28 Nov',read:'source',db:'SQLite inside one Durable Object',blobs:'R2',beside:'Cloudflare',
+  f:[['y','yes'],['y','yes'],['y','yes'],['y','passkeys'],['y','yes'],['p','19 bundled schemas'],['n','no'],['p','behind a flag']],idle:'one alarm every 24 h; the platform unloads it between requests',mem:'not applicable',size:''},
+ {n:'pds.js',v:'',fam:'TypeScript / JavaScript',lang:'JavaScript on Node, Deno or Workers',lic:'MIT',acc:'one',lines:'21k core',last:'24 Oct',read:'source',db:'SQLite',blobs:'disk, S3 or R2',beside:'a proxy for TLS, or Cloudflare',
+  f:[['y','yes'],['y','yes'],['y','yes'],['y','passkeys'],['y','yes'],['y','bundled plus resolver'],['n','no'],['p','optional package']],idle:'one maintenance tick an hour',mem:'none published',size:''},
+ {n:'Alteran',v:'',fam:'TypeScript / JavaScript',lang:'TypeScript on Cloudflare Workers',lic:'MIT',acc:'one',lines:'19k',last:'10 Nov',read:'source',db:'Cloudflare D1',blobs:'R2',beside:'Cloudflare',
+  f:[['p','partly; one event type is malformed'],['y','yes'],['y','yes'],['n','no'],['n','described in docs, missing in code'],['p','bundled schemas'],['n','no'],['n','no']],idle:'none found',mem:'none published',size:''},
+ {n:'micropod',v:'',fam:'TypeScript / JavaScript',lang:'JavaScript on Node',lic:'Apache-2.0',acc:'one',lines:'5.5k',last:'10 Nov',read:'source',db:'libSQL',blobs:'in the database',beside:'',
+  f:[['n','no; commits lack the new fields'],['n','no'],['y','yes'],['n','no'],['n','no'],['n','none'],['n','no'],['n','no']],idle:'none',mem:'none published',size:''},
+ {n:'arroba',v:'',fam:'Python',lang:'Python library',lic:'CC0',acc:'many',lines:'7k',last:'23 Nov',read:'source',db:'Google Cloud Datastore, or memory',blobs:'not stored; redirects to the original URL',beside:'the app that embeds it',
+  f:[['y','yes'],['n','no'],['n','no; scope checker only'],['n','no'],['p','import only'],['p','through its XRPC library'],['y','yes'],['n','no']],idle:'a collector thread',mem:'none published',size:''},
+ {n:'millipds',v:'archived',fam:'Python',lang:'Python',lic:'MIT',acc:'many',lines:'3.6k',last:'9 Oct 2025',read:'source',db:'one SQLite file',blobs:'inside SQLite',beside:'nginx for TLS',
+  f:[['p','yes, except one event type'],['n','no'],['n','stub'],['n','no'],['n','no'],['n','none'],['n','no'],['n','no']],idle:'none',mem:'none published',size:''},
+ {n:'picopds',v:'archived',fam:'Python',lang:'Python',lic:'MIT',acc:'one',lines:'1.6k',last:'15 Nov 2024',read:'source',db:'one SQLite file',blobs:'inside SQLite',beside:'nginx for TLS',
+  f:[['n','no'],['n','no'],['n','no'],['n','no'],['n','no'],['n','none'],['n','no'],['n','no']],idle:'none',mem:'none published',size:''}
+];
+var FEATS=['Current firehose format','App passwords','OAuth server','Passkeys or 2FA','Migration','Record validation','Read-after-write','Spaces'];
+
+var MEM=[
+ {n:'ezpds (Rust)',lo:470,t:'about 470',src:'Its own docs: the average in production, hosting about a dozen repos. Not an idle figure.'},
+ {n:'reference PDS (Node)',lo:163,hi:241,t:'163 to 241',src:'Measured here: version 0.5.69 on Node 22, empty data directory, no accounts, x86-64 with 16 GB of memory.'},
+ {n:'Cocoon (Go)',lo:47.9,t:'47.9',src:'Measured here: built from source, empty database, no subscribers, x86-64.'},
+ {n:'MetalBear (C)',lo:12.7,t:'12.7',src:'Its own docs: 12.7 MiB idle, measured by the author on an Apple laptop in Docker. Not a Pi.'},
+ {n:'zds (Zig)',lo:7,t:'about 7',src:'One operator’s setup notes for a Raspberry Pi 1. No method given.'},
+ {n:'our target',lo:8,t:'under 8',hi_:true,src:'A proposal from the build plan: under 8 MiB with one account and one relay connected. To be checked on the Pi.'},
+ {n:'tiny server: Node',lo:53,t:'53',sep:true,src:'Measured here: Node 22 answering one route from one SQLite file, after 1,000 requests.'},
+ {n:'tiny server: Go',lo:13.5,t:'13.5',src:'Measured here: the same job with net/http and a pure-Go SQLite driver.'},
+ {n:'tiny server: Rust',lo:1.9,t:'1.9',src:'Measured here: tokio and axum on one thread, static binary of 1.92 MB.'},
+ {n:'tiny server: C',lo:0.9,t:'0.9',src:'Measured here: a single-threaded epoll server, static binary of 0.75 MB.'}
+];
+var WAKE=[
+ {n:'reference PDS (Node)',lo:444,t:'444',src:'Measured here over 300 s. About 1.5 a second, matching the one-second loop in its source that asks the event log for new rows.'},
+ {n:'tiny server: Bun',lo:193,t:'193',src:'Measured here over 300 s. Not explained; Bun’s runtime does background work.'},
+ {n:'tiny server: Go',lo:91,t:'91',src:'Measured here over 300 s. Go’s runtime wakes by itself for garbage collection and to return memory.'},
+ {n:'tiny server: Node',lo:71,t:'71',src:'Measured here over 300 s.'},
+ {n:'our floor, one relay',lo:10,t:'10',hi_:true,src:'Not a measurement. Bluesky’s relay pings every 30 seconds and a WebSocket has to answer, so one connected relay means 10 wake-ups in five minutes.'},
+ {n:'tiny server: Rust',lo:0,t:'0',src:'Measured here over 300 s with tokio’s multi-thread runtime: no system calls at all. The one-thread and no-runtime variants also showed 0 over 60 s.'}
+];
+var PHASES=[
+ ['Measure','A Pi Zero 2 W, a power board and a meter, running Cocoon and zds as yardsticks.','A week of watt-hours logged, with idle memory and wake-ups recorded for both.'],
+ ['The core','Identifiers, the encoding, the tree, commits and CAR files, as a library that does no I/O.','The official test vectors pass, the tree matches two other implementations byte for byte, and a 220,000-record repo loads and re-exports unchanged.'],
+ ['A read-only server','Serve an imported repo.','Standard tools read a repo from it, and idle memory and wake-ups are under target on the Pi.'],
+ ['Writes and the firehose','The commit transaction, the event log, crawl requests, and tests that cut the power at every step.','A local strict relay accepts 10,000 random commits, and a throwaway account’s posts arrive through a real relay.'],
+ ['The Bluesky app','Sign-in, app passwords, forwarding, preferences, blob upload, service tokens.','A post with an image, a video, a custom feed and a direct message all work from the official app.'],
+ ['Identity and moving in','The PLC endpoints, migration, the command line.','A test account moves from a reference PDS to ours and back.'],
+ ['Power','Power states, refusing writes, the wake checklist, the front door’s napping reply.','A week on a windowsill.'],
+ ['OAuth','The authorization server.','Signing in to atpota.to and other OAuth-only apps.']
+];
+
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+
+/* parts tray */
+var groupsEl=document.getElementById('groups'),detailEl=document.getElementById('detail'),filter='all',selected=5,partBtns=[];
+GROUPS.forEach(function(g){
+  var box=el('div','grp'),h=el('h3',null,g.name);
+  if(g.note){h.appendChild(el('small',null,g.note))}
+  box.appendChild(h);
+  var row=el('div','parts');
+  PARTS.forEach(function(p,i){
+    if(p.g!==g.id)return;
+    var b=el('button','part s-'+p.s,p.n);b.type='button';b.id='part-'+i;b.setAttribute('aria-pressed','false');
+    b.addEventListener('click',function(){selected=i;draw()});
+    partBtns[i]=b;row.appendChild(b);
+  });
+  box.appendChild(row);groupsEl.appendChild(box);
+});
+function draw(){
+  partBtns.forEach(function(b,i){
+    b.setAttribute('aria-pressed',i===selected?'true':'false');
+    b.classList.toggle('dim',filter!=='all'&&PARTS[i].s!==filter);
+  });
+  var p=PARTS[selected];detailEl.textContent='';
+  detailEl.appendChild(el('span','tag t-'+p.s,STATUS[p.s]));
+  detailEl.appendChild(el('h3',null,p.n));
+  var dl=el('dl');
+  [['What it does',p.w],['Without it',p.x],['Who tried, and what happened',p.e]].forEach(function(r){
+    if(!r[1])return;dl.appendChild(el('dt',null,r[0]));dl.appendChild(el('dd',null,r[1]));
+  });
+  detailEl.appendChild(dl);
+}
+document.getElementById('buildFilter').addEventListener('click',function(ev){
+  var b=ev.target.closest('button');if(!b)return;filter=b.dataset.f;
+  this.querySelectorAll('button').forEach(function(x){x.setAttribute('aria-pressed',x===b?'true':'false')});
+  if(filter!=='all'&&PARTS[selected].s!==filter){for(var i=0;i<PARTS.length;i++){if(PARTS[i].s===filter){selected=i;break}}}
+  draw();
+});
+draw();
+
+/* comparison table */
+var tab='basics',lang='all',acc='all',cmp=document.getElementById('cmp'),countEl=document.getElementById('count');
+var langBox=document.getElementById('langFilter'),fams=['all'];
+IMPLS.forEach(function(m){if(fams.indexOf(m.fam)<0)fams.push(m.fam)});
+fams.forEach(function(f){var b=el('button',null,f==='all'?'Any':f);b.type='button';b.dataset.l=f;b.setAttribute('aria-pressed',f==='all'?'true':'false');langBox.appendChild(b)});
+var COLS={
+ basics:[['Language',function(m){return m.lang}],['License',function(m){return m.lic}],['Hosts',function(m){return m.acc==='one'?'one account':'many'}],['Lines of code',function(m){return m.lines}],['Last commit',function(m){return m.last}],['How it was read',function(m){return m.read}]],
+ storage:[['Database',function(m){return m.db}],['Blobs',function(m){return m.blobs}],['Has to run beside it',function(m){return m.beside||'nothing stated'}]],
+ footprint:[['What wakes it when idle',function(m){return m.idle}],['Memory',function(m){return m.mem}],['Binary or image',function(m){return m.size||'none published'}]]
+};
+function cell(tr,text){var td=el('td',null,text);tr.appendChild(td);return td}
+function table(){
+  cmp.textContent='';
+  var thead=el('thead'),hr=el('tr');hr.appendChild(el('th',null,'Implementation'));
+  var cols=tab==='features'?FEATS.map(function(f){return [f]}):COLS[tab];
+  cols.forEach(function(c){hr.appendChild(el('th',null,c[0]))});
+  thead.appendChild(hr);cmp.appendChild(thead);
+  var tb=el('tbody'),shown=0;
+  IMPLS.forEach(function(m){
+    if(lang!=='all'&&m.fam!==lang)return;
+    if(acc!=='all'&&m.acc!==acc)return;
+    shown++;
+    var tr=el('tr'),first=el('td',null,m.n);
+    if(m.v)first.appendChild(el('small',null,m.v));
+    tr.appendChild(first);
+    if(tab==='features'){m.f.forEach(function(v){var td=el('td');td.appendChild(el('span','st st-'+v[0],v[0]==='y'?'yes':v[0]==='n'?'no':v[0]==='p'?'partly':'?'));var rest=v[1].replace(/^(yes|no|none)(, |; |$)/,'');if(rest)td.appendChild(document.createTextNode(rest));tr.appendChild(td)})}
+    else{cols.forEach(function(c){cell(tr,c[1](m))})}
+    tb.appendChild(tr);
+  });
+  cmp.appendChild(tb);
+  countEl.textContent=shown+' of '+IMPLS.length+' shown. Dates are 2026 unless a year is given. “none published” means the project gives no figure and none was measured here.';
+}
+function press(box,btn){box.querySelectorAll('button').forEach(function(x){x.setAttribute(x.hasAttribute('aria-selected')?'aria-selected':'aria-pressed',x===btn?'true':'false')})}
+document.getElementById('tabs').addEventListener('click',function(ev){var b=ev.target.closest('button');if(!b)return;tab=b.dataset.t;press(this,b);table()});
+langBox.addEventListener('click',function(ev){var b=ev.target.closest('button');if(!b)return;lang=b.dataset.l;press(this,b);table()});
+document.getElementById('accFilter').addEventListener('click',function(ev){var b=ev.target.closest('button');if(!b)return;acc=b.dataset.a;press(this,b);table()});
+table();
+
+/* bars */
+function bars(boxId,tipId,rows,unit){
+  var box=document.getElementById(boxId),tip=document.getElementById(tipId),rest=tip.textContent,max=0;
+  rows.forEach(function(r){max=Math.max(max,r.hi||r.lo)});
+  rows.forEach(function(r){
+    var row=el('div','bar'+(r.hi_?' hi':'')+(r.sep?' sep':''));row.tabIndex=0;
+    row.setAttribute('role','img');row.setAttribute('aria-label',r.n+': '+r.t+' '+unit+'. '+r.src);
+    row.appendChild(el('span','nm',r.n));
+    var tr=el('span','tr');
+    if(r.hi){var rg=el('span','fl rg');rg.style.width=(100*r.hi/max)+'%';tr.appendChild(rg)}
+    var fl=el('span','fl');fl.style.width=(100*r.lo/max)+'%';if(r.lo===0)fl.style.minWidth='0';tr.appendChild(fl);
+    row.appendChild(tr);row.appendChild(el('span','vl',r.t+' '+unit));
+    function show(){tip.textContent='';tip.appendChild(el('b',null,r.n+': '));tip.appendChild(document.createTextNode(r.src))}
+    function hide(){tip.textContent=rest}
+    row.addEventListener('mouseenter',show);row.addEventListener('focus',show);row.addEventListener('click',show);
+    row.addEventListener('mouseleave',hide);row.addEventListener('blur',hide);
+    box.appendChild(row);
+  });
+}
+bars('memBars','memTip',MEM,'MB');
+bars('wakeBars','wakeTip',WAKE,'');
+
+/* phases */
+var ph=document.getElementById('phases');
+PHASES.forEach(function(p,i){
+  var row=el('div','phase');row.appendChild(el('b',null,String(i)));
+  var d=el('div');d.appendChild(el('h3',null,p[0]));d.appendChild(el('p',null,p[1]));
+  var done=el('p','done','Done when: '+p[2]);d.appendChild(done);row.appendChild(d);ph.appendChild(row);
+});
+})();
+</script>
+</body>
+</html>

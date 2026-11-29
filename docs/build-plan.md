@@ -18,7 +18,8 @@ stays out, how it is put together, and in what order.
 | who it hosts | a handful of accounts, each created by the owner from a command line. No public sign-up, invite codes, email or moderation queue in the base |
 | hardware | Linux first, on the Raspberry Pi Zero 2 W class. The protocol core is written so it does not assume an operating system, which keeps a microcontroller port realistic |
 | language | Rust |
-| license | permissive, free and open. The exact license is still to pick |
+| license | MIT and Apache-2.0 together, the reader's choice of either. It is what the reference PDS and most Rust projects use. The license files go in with the first code, and need a copyright holder named |
+| PLC rotation key | chosen per account. By default the box holds only the signing key and the owner keeps the rotation key elsewhere, so a stolen box cannot take the identity. An account that wants handle changes and migration to work through the standard endpoints can give the box a low-priority rotation key |
 | other people's code | read permissively licensed implementations to learn how they work; read only the docs of the three under AGPL (Tranquil, MetalBear, ezpds); copy from none |
 | originality | write the atproto-specific parts ourselves. Use other implementations as test oracles, not as dependencies |
 
@@ -311,7 +312,7 @@ Modules, with the group each comes from:
 | --- | --- | --- |
 | `oauth` | the authorization server: metadata, PAR, PKCE, DPoP, client metadata, a sign-in and consent page, scopes | C |
 | `migrate` | `importRepo`, missing-blob listing, status checks, activate and deactivate, creating an account from an existing DID | D |
-| `plc` | the PLC operation endpoints, and holding a rotation key if the owner wants the server to have one | D |
+| `plc` | the PLC operation endpoints, and holding a rotation key for the accounts whose owner chose that. Both paths need testing: with the key on the box, and with the owner signing from a command line | D |
 | `power` | the power states, refusing writes when winding down, the wake checklist, the status endpoint | this project's own |
 | `read-after-write` | patching the user's newest posts and profile edits into AppView replies | B, optional |
 | `lexicon` | checking records against bundled schemas; the resolver that OAuth permission sets need | F |
@@ -445,14 +446,8 @@ first makes the box usable with more apps sooner.
 
 ## still to decide
 
-- **The license.** MIT and Apache-2.0 together is what the reference PDS and
-  most Rust projects use. MIT alone or a public-domain dedication are simpler.
 - **The name**, for the binary and the crates.
-- **Whether the box holds a PLC rotation key.** The feasibility study says no:
-  the box holds only the signing key and the owner keeps the rotation key
-  elsewhere. That is safer if the box is stolen, and it means handle changes
-  and moving out are done with the owner's key from a command line, not through
-  the standard endpoints.
+- **Who the copyright holder is**, for the license files.
 - **`did:plc` or `did:web`** for an account born on the box.
 - **Whether OAuth belongs in the default build**, and whether it comes before
   or after the power work.
