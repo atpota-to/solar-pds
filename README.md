@@ -1,8 +1,9 @@
 # solar pds
 
 A low-power PDS for [atproto](https://atproto.com), the open network Bluesky is
-built on. One person's account in one small binary, made to run on a board that
-draws under a watt and to cope when its power runs low or cuts out.
+built on. One person's account, or a household's, in one small binary, made to
+run on a board that draws under a watt and to cope when its power runs low or
+cuts out.
 
 > **Planning only.** Nothing is built yet. This repo holds the plan, and will
 > hold the code.
@@ -18,8 +19,9 @@ the only thing that changes between them is how it learns about its power.
 | --- | --- |
 | [`docs/feasibility.md`](docs/feasibility.md) | The first plan, written for solar: the power budget, the hardware, five power states, what a single-user PDS has to implement, and a roadmap |
 | [`docs/plan.html`](docs/plan.html) | The same plan as a page, with a battery simulator. Download it and open it in a browser |
+| [`docs/build-plan.md`](docs/build-plan.md) | The first plan for the server itself (November 2026): what goes in the base and what is a module, how it is laid out, how it stays asleep, how it gets tested, and in what order to build it |
 | [`docs/woke-gay-data-center.md`](docs/woke-gay-data-center.md) | A brainstorm for a bigger sibling: a home or community server with a small app store. It shares this PDS's power states and front door, and runs the PDS as its first app |
-| [`research/`](research/) | Research reports to refer back to. The first, [low-power small language models](research/low-power-small-language-models.md) (November 2026), covers what it takes to run a small model on a few watts or off solar, and who has tried |
+| [`research/`](research/) | Research reports to refer back to. [What a PDS does, and what ours can leave out](research/pds-anatomy-and-implementations.md) (November 2026) explains how a PDS works, sorts its parts into needed and optional, and compares 18 implementations. [Low-power small language models](research/low-power-small-language-models.md) (November 2026) covers what it takes to run a small model on a few watts or off solar, and who has tried |
 
 These started in [atpota.to](https://github.com/atpota-to/atpota.to)
 ([#181](https://github.com/atpota-to/atpota.to/pull/181),
@@ -45,8 +47,11 @@ is the option of a smaller board, and better use of the power it has:
   checkpoints SQLite and halts before the battery gives out. When power comes
   back it checks the clock first, then asks relays to reconnect so they replay
   what they missed.
-- **One user, nothing extra.** No sign-ups, invite codes, email or moderation
-  queue. The owner runs admin tasks from a CLI.
+- **A handful of accounts, nothing extra.** The owner creates each one from a
+  CLI. No sign-ups, invite codes, email or moderation queue.
+- **A small base, with modules.** The base is everything needed to exist on the
+  network and use the Bluesky app. OAuth, account migration, power awareness and
+  the rest are modules chosen when the binary is built.
 
 ## any power source
 
@@ -89,7 +94,9 @@ and wall power ask less of it.
 
 ## roadmap
 
-Adapted from the study, which has the effort guesses for each phase.
+Adapted from the study, which has the effort guesses for each phase. The
+[build plan](docs/build-plan.md) breaks phases 0 to 3 into eight smaller steps,
+each with a check that says when it is done.
 
 0. **Measure.** A Pi Zero 2 W, a power board, a USB meter and
    [Cocoon](https://github.com/haileyok/cocoon) with a throwaway account. Done
@@ -113,8 +120,10 @@ handling HTTPS.
 
 - **The name.** The study calls the software *sunchoke*, as a working name. Keep
   it for the software, use Solar PDS for everything, or pick something else?
-- **Language.** The study suggests Rust, single-user, on SQLite. No code exists
-  yet, so this is still open.
-- **License.** None chosen yet.
+- **License.** It will be permissive, free and open. Which license exactly is
+  not chosen yet.
+- **Where the PLC rotation key lives**, `did:plc` or `did:web` for new accounts,
+  whether OAuth is in the default build, and what to do about Spaces. The
+  [build plan](docs/build-plan.md) lists these under "still to decide".
 - **Which power sources follow solar.** Wall power costs almost nothing to
   support. A UPS through Network UPS Tools looks like the next easiest.
