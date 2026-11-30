@@ -1,0 +1,21 @@
+[package]
+name = "solarpds-store"
+description = "Where repos live on disk: one SQLite file, with import and export that use bounded memory"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+solarpds-syntax.workspace = true
+solarpds-drisl.workspace = true
+solarpds-mst.workspace = true
+solarpds-repo.workspace = true
+rusqlite.workspace = true
+
+[dev-dependencies]
+solarpds-testkit.workspace = true
+
+[lints]
+workspace = true

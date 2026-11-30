@@ -18,7 +18,7 @@ mod commit;
 mod keys;
 mod write;
 
-pub use car::{CarError, CarReader, write_block, write_header};
+pub use car::{CarError, CarItem, CarReader, CarStream, CarStreamError, write_block, write_header};
 pub use commit::{Commit, CommitError, VERSION};
 pub use keys::{BadSignature, Curve, KeyError, PublicKey, SigningKey};
 pub use write::{

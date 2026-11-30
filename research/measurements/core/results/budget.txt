@@ -1,6 +1,7 @@
                                    measured       budget   used
 dependencies.core_crates              27.00        30.00    90%
-footprint.riscv32_flash_bytes    144,458.00   152,000.00    95%
+dependencies.store_crates             36.00        38.00    95%
+footprint.riscv32_flash_bytes    144,608.00   152,000.00    95%
 walk.peak_heap_bytes              13,089.00    16,000.00    82%
 walk.allocations_per_node              5.73         6.50    88%
 commit.blocks_read_mean                7.32         8.00    92%
@@ -8,3 +9,7 @@ commit.bytes_written_mean          5,386.00     6,000.00    90%
 commit.event_bytes_mean            5,393.00     6,000.00    90%
 commit.allocations_mean              246.60       275.00    90%
 commit.peak_heap_bytes_max        51,635.00    64,000.00    81%
+store.import_peak_kib              8,724.00    14,000.00    62%
+store.export_peak_kib              5,636.00     9,000.00    63%
+store.store_bytes_per_file_byte         1.44         1.80    80%
+store.import_written_per_file_byte         4.22         5.50    77%

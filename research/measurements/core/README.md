@@ -9,6 +9,7 @@ and none of it measures power.
 | --- | --- |
 | `results/atproto.com.txt`, `results/bsky.app.txt`, `results/pfrazee.com.txt` | `repocheck <export> --key <key> --rebuild --bench 1000` for three public accounts on Bluesky's hosts, fetched the same day |
 | `results/cocoon.hailey.at.txt`, `results/pds.futur.blue.txt`, `results/blacksky.app.txt`, `results/monolith.chadtmiller.com.txt` | `repocheck <export> --key <key> --rebuild` for one public account on each of four servers that are not Bluesky's, fetched the same day. Their health endpoints answered `cocoon ec9eb18`, `pegasus 1cb3fc2-dirty`, `1.14.21` and `0.10.0`; what the last two run is not confirmed |
+| `results/store.txt` | `tools/measure-store.py` on the same seven exports: each imported into a fresh store with the `solarpds` command and exported again. See [`docs/store.md`](../../../docs/store.md) |
 | `results/budget.txt` | `tools/budget.py`, which uses a made-up 20,001-record repo |
 
 To repeat a run:

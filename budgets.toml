@@ -15,10 +15,13 @@
 # is everything under crates/. Measured: 27.
 core_crates = 30
 
+# The same, with storage: the core plus SQLite. Measured: 36.
+store_crates = 38
+
 [footprint]
 # Bytes of flash the whole core needs on a 32-bit RISC-V microcontroller with
 # no operating system: code and read-only data of probes/footprint, which
-# links every part of the core. Measured: 144,458.
+# links every part of the core. Measured: 144,608.
 riscv32_flash_bytes = 152000
 
 [walk]
@@ -43,3 +46,25 @@ event_bytes_mean = 6000
 allocations_mean = 275
 # The highest the heap got during any one commit. Measured: 51,635.
 peak_heap_bytes_max = 64000
+
+[store]
+# Importing the made-up 20,001-record repo into a fresh store, and exporting
+# it again, with the `solarpds` command. Peak memory is the whole process as
+# the kernel counted it, in KiB, on x86-64 Linux with glibc. Unlike the
+# numbers above it depends on the platform, so the ceilings are loose. What
+# they guard is the shape: neither figure may grow with the size of the repo.
+# On real repos from 1,906 to 220,262 records, import peaked between 7.0 and
+# 10.4 MiB and export between 4.5 and 6.1 MiB.
+#
+# Measured: 8,860.
+import_peak_kib = 14000
+# Measured: 5,628.
+export_peak_kib = 9000
+# Bytes the store takes on disk for each byte of the export it holds.
+# Measured: 1.44.
+store_bytes_per_file_byte = 1.8
+# Bytes sent to storage during an import, for each byte of the export. Most of
+# it is the write-ahead log and then the same pages again in the database.
+# This is the number to bring down before imports run from an SD card.
+# Measured: 4.22.
+import_written_per_file_byte = 5.5
