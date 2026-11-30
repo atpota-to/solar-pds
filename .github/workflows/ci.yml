@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # Installs the toolchain and targets pinned in rust-toolchain.toml.
+      - name: Toolchain
+        run: rustup toolchain install
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      # The core must build with no operating system underneath it.
+      - name: Bare-metal build
+        run: cargo build --locked --release -p solarpds-repo --target riscv32imc-unknown-none-elf
+
+      - name: Official vectors are all accounted for
+        run: python3 tools/check-vectors.py
+
+      - name: Budgets
+        run: python3 tools/budget.py

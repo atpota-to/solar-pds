@@ -1,0 +1,45 @@
+# What the core is allowed to cost.
+#
+# `tools/budget.py` measures each of these and fails if one is over. CI runs
+# it on every change. A budget is a ceiling, set a little above what was
+# measured when it was last looked at. When the real number drops, lower the
+# ceiling to keep the gain. Raising one is a decision that needs a reason in
+# the commit message.
+#
+# Everything here is a count that does not depend on the machine: crates,
+# bytes, blocks, allocations. Speed and power are measured on the board, not
+# here.
+
+[dependencies]
+# Crates the core pulls into a shipped build, for 64-bit ARM Linux. The core
+# is everything under crates/. Measured: 27.
+core_crates = 30
+
+[footprint]
+# Bytes of flash the whole core needs on a 32-bit RISC-V microcontroller with
+# no operating system: code and read-only data of probes/footprint, which
+# links every part of the core. Measured: 144,272.
+riscv32_flash_bytes = 152000
+
+[walk]
+# A full strict check of a 20,001-record repo. The peak must stay a matter of
+# the tree's height, not its size. Measured: 13,089 bytes, 5.73 allocations
+# per node.
+peak_heap_bytes = 16000
+allocations_per_node = 6.5
+
+[commit]
+# One commit on the same repo: the tree work only, without signing or
+# storage. Each number is the worst of four cases (a new post, a new like, an
+# edit and a delete at random places).
+#
+# Blocks read from the store. Measured: 7.32 on a tree seven layers tall.
+blocks_read_mean = 8.0
+# Bytes of tree nodes written. Measured: 5,386.
+bytes_written_mean = 6000
+# Bytes of tree nodes a commit event carries. Measured: 5,393.
+event_bytes_mean = 6000
+# Measured: 246.6.
+allocations_mean = 275
+# The highest the heap got during any one commit. Measured: 51,635.
+peak_heap_bytes_max = 64000

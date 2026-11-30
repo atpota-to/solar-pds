@@ -1,4 +1,5 @@
 /target
+/probes/*/target
 /research/measurements/**/target
 # real repo exports used by tools/repocheck; fetched, never committed
 /testdata

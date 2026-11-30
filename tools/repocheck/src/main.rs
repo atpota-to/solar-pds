@@ -9,6 +9,13 @@
 //! order, and compares the root with the one in the commit. `--bench` applies
 //! single-record commits on top of the repo and reports what each one costs.
 //!
+//! ```text
+//! repocheck --make <records> <out.car>
+//! ```
+//!
+//! writes a made-up repo, the same every time, for running all of the above
+//! without a network. Lines starting with `METRIC` are for `tools/budget.py`.
+//!
 //! An export from any PDS should pass. What this checks:
 //!
 //! - every block hashes to the CID that names it;
@@ -24,6 +31,7 @@
 
 mod alloc;
 mod bench;
+mod make;
 mod rebuild;
 
 use solarpds_drisl::{Cid, ErrorKind, validate};
@@ -82,7 +90,17 @@ pub fn mib(bytes: usize) -> String {
 }
 
 fn run() -> Result<bool, String> {
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).peekable();
+    if args.peek().is_some_and(|a| a == "--make") {
+        args.next();
+        let usage = "usage: repocheck --make <records> <out.car>";
+        let records = args.next().ok_or(usage)?;
+        let records = records
+            .parse::<usize>()
+            .map_err(|e| format!("{records}: {e}"))?;
+        make::run(records, &args.next().ok_or(usage)?)?;
+        return Ok(true);
+    }
     let mut path = None;
     let mut key = None;
     let mut rebuild = false;
@@ -248,6 +266,11 @@ fn run() -> Result<bool, String> {
     println!(
         "  walk heap          peak {} bytes above where it started",
         usage.peak_bytes
+    );
+    println!("METRIC walk_peak_heap_bytes {}", usage.peak_bytes);
+    println!(
+        "METRIC walk_allocations_per_node {:.2}",
+        usage.allocations as f64 / nodes.max(1) as f64
     );
     println!(
         "  walk allocations   {} ({:.1} per node), {} in all",

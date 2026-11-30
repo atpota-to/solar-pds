@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Measures what the core costs and compares it with budgets.toml.
+
+    tools/budget.py            measure, print a table, exit 1 if over budget
+    tools/budget.py --json     the same measurements as JSON on stdout
+
+Needs the pinned Rust toolchain with the two extra targets listed in
+rust-toolchain.toml, and Python 3.11 or later. Nothing else: sizes are read
+straight from the ELF file, so no binutils for other architectures.
+"""
+
+import json
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO_RECORDS = 20000
+BENCH_COMMITS = 500
+
+
+def run(cmd, **kwargs):
+    result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, **kwargs)
+    if result.returncode != 0:
+        sys.stderr.write(result.stdout + result.stderr)
+        sys.exit(f"budget.py: {' '.join(cmd)} failed")
+    return result.stdout
+
+
+def core_crates():
+    """Crates in a shipped build of the top of the core, not counting the core's own."""
+    out = run(
+        ["cargo", "tree", "-p", "solarpds-repo", "--edges", "normal", "--prefix", "none",
+         "--target", "aarch64-unknown-linux-musl"]
+    )
+    names = {line.split()[0] for line in out.splitlines() if line.strip()}
+    return len({n for n in names if not n.startswith("solarpds-")})
+
+
+def flash_bytes(path):
+    """Bytes an ELF file puts in flash: every section that is loaded and has contents."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if data[:4] != b"\x7fELF" or data[4] != 1 or data[5] != 1:
+        sys.exit(f"budget.py: {path} is not a 32-bit little-endian ELF file")
+    shoff, = struct.unpack_from("<I", data, 0x20)
+    shentsize, shnum = struct.unpack_from("<HH", data, 0x2E)
+    total = 0
+    for i in range(shnum):
+        _name, kind, flags, _addr, _offset, size = struct.unpack_from("<IIIIII", data, shoff + i * shentsize)
+        SHF_ALLOC, SHT_NOBITS = 0x2, 8
+        if flags & SHF_ALLOC and kind != SHT_NOBITS:
+            total += size
+    return total
+
+
+def footprint():
+    target = "riscv32imc-unknown-none-elf"
+    manifest = os.path.join(ROOT, "probes", "footprint", "Cargo.toml")
+    run(["cargo", "build", "--release", "--locked", "--target", target, "--manifest-path", manifest])
+    return flash_bytes(os.path.join(ROOT, "probes", "footprint", "target", target, "release", "solarpds-footprint"))
+
+
+def repo_metrics():
+    """Builds a made-up repo, puts it through every check, and reads the METRIC lines."""
+    run(["cargo", "build", "--release", "--locked", "-p", "solarpds-repocheck"])
+    tool = os.path.join(ROOT, "target", "release", "repocheck")
+    with tempfile.TemporaryDirectory() as tmp:
+        car = os.path.join(tmp, "synthetic.car")
+        made = run([tool, "--make", str(REPO_RECORDS), car])
+        key = next(line.split()[1] for line in made.splitlines() if line.startswith("key "))
+        out = run([tool, car, "--key", key, "--rebuild", "--bench", str(BENCH_COMMITS)])
+    if "result               ok" not in out:
+        sys.stderr.write(out)
+        sys.exit("budget.py: the made-up repo did not pass its own checks")
+    metrics = {}
+    for line in out.splitlines():
+        if line.startswith("METRIC "):
+            _, name, value = line.split()
+            metrics[name] = float(value)
+    return metrics
+
+
+def main():
+    with open(os.path.join(ROOT, "budgets.toml"), "rb") as f:
+        budgets = tomllib.load(f)
+    m = repo_metrics()
+    cases = ["new_post", "new_like", "random_edit", "random_delete"]
+
+    def worst(suffix):
+        return max(m[f"{case}_{suffix}"] for case in cases)
+
+    measured = {
+        ("dependencies", "core_crates"): core_crates(),
+        ("footprint", "riscv32_flash_bytes"): footprint(),
+        ("walk", "peak_heap_bytes"): m["walk_peak_heap_bytes"],
+        ("walk", "allocations_per_node"): m["walk_allocations_per_node"],
+        ("commit", "blocks_read_mean"): worst("blocks_read_mean"),
+        ("commit", "bytes_written_mean"): worst("bytes_written_mean"),
+        ("commit", "event_bytes_mean"): worst("event_bytes_mean"),
+        ("commit", "allocations_mean"): worst("allocations_mean"),
+        ("commit", "peak_heap_bytes_max"): worst("peak_heap_bytes_max"),
+    }
+
+    if "--json" in sys.argv:
+        json.dump({f"{s}.{k}": v for (s, k), v in measured.items()}, sys.stdout, indent=2)
+        print()
+        return
+
+    over = 0
+    seen = set()
+    print(f"{'':30} {'measured':>12} {'budget':>12} {'used':>6}")
+    for (section, key), value in measured.items():
+        budget = budgets.get(section, {}).get(key)
+        seen.add((section, key))
+        if budget is None:
+            print(f"{section + '.' + key:30} {value:>12,.2f} {'none':>12}   NO BUDGET")
+            over += 1
+            continue
+        flag = "" if value <= budget else "   OVER"
+        over += value > budget
+        print(f"{section + '.' + key:30} {value:>12,.2f} {budget:>12,.2f} {value / budget:>6.0%}{flag}")
+    # A budget nobody measures is a budget nobody keeps.
+    for section, keys in budgets.items():
+        for key in keys:
+            if (section, key) not in seen:
+                print(f"{section + '.' + key:30} {'':>12} {keys[key]:>12,.2f}   NOT MEASURED")
+                over += 1
+    sys.exit(1 if over else 0)
+
+
+if __name__ == "__main__":
+    main()
