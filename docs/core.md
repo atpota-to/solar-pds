@@ -1,0 +1,231 @@
+# the core: what is built, how it is checked, what it costs
+
+> **Status, 30 November 2026.** Step 1 of the [build plan](build-plan.md) is
+> built: the part of a PDS that has to be right and has to travel. There is no
+> server yet. Nothing here has run on ARM or been measured for power. The
+> numbers below come from one x86-64 container and are counts, not timings,
+> unless they say otherwise.
+
+## what is there
+
+Four crates, bottom to top. All four are `no_std`, forbid `unsafe`, and are
+linted so that indexing, `unwrap` and `panic!` have to be written on purpose.
+
+| crate | what it does | depends on |
+| --- | --- | --- |
+| [`crates/syntax`](../crates/syntax) | DIDs, handles, NSIDs, record keys, TIDs, repo paths. Checked views over strings the caller holds; nothing allocates | nothing |
+| [`crates/drisl`](../crates/drisl) | Content identifiers; a strict DRISL decoder that borrows from its input; an encoder; an owned value type | `sha2` |
+| [`crates/mst`](../crates/mst) | The repo tree: a strict node decoder, lookup, a full structural walk, the nodes a commit must carry, and a tree that can be changed while reading only the nodes on the way to each key | `drisl` |
+| [`crates/repo`](../crates/repo) | Signed commits, keys and signatures on both curves, CAR files, and applying a batch of writes with the check a relay will run on it | the three above, `k256`, `p256` |
+
+A shipped build of all four pulls in 27 crates from outside the repo: `sha2`,
+`k256`, `p256` and what they depend on. The hash accounts for 9 of them and
+the two curves for the other 18.
+
+Around them:
+
+| | |
+| --- | --- |
+| [`tools/repocheck`](../tools/repocheck) | Verifies a repo export end to end, rebuilds its tree from its keys, and counts what a commit costs. Also writes a made-up repo for runs without a network |
+| [`probes/footprint`](../probes/footprint) | Links every part of the core into a bare-metal RISC-V image, so "needs no operating system" is checked by a linker and the size is a number |
+| [`budgets.toml`](../budgets.toml), [`tools/budget.py`](../tools/budget.py) | Ceilings for what the core may cost, and the script that measures them |
+| [`tests/vectors`](../tests/vectors) | A pinned copy of the official interop test files, and a list of the ones not used yet with the reason for each |
+| [`tests/oracles`](../tests/oracles), [`tools/compare-reference.sh`](../tools/compare-reference.sh) | The reference implementation's tree, fetched from npm and run next to ours on the same random operations. Test use only |
+| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Formatting, lints, tests, the bare-metal build, the vector check and the budgets. Not yet run on GitHub |
+
+## how it is checked
+
+The warning the build plan took from ezpds is that tests written against your
+own reading of a protocol will pass while the code is wrong. So the checks are
+arranged by where the expected answer comes from.
+
+**Answers that came from someone else.**
+
+- *The official vectors.* Every syntax file for the identifiers the base
+  server parses, the data-model fixtures, key heights, common prefixes, the six
+  signature cases (two valid, two high-S, two DER-encoded) and the did:key
+  files. Twenty files are used. Twenty-three are not yet, and
+  `tests/vectors/deferred.toml` gives the reason for each; a check fails if a
+  file is in neither group.
+- *The six commit fixtures.* Each gives a set of keys, the root it must hash
+  to, keys to add and delete, the root afterwards, and the exact tree nodes a
+  commit event must carry. All six match on all three counts, with no node
+  missing and none extra.
+- *Three real repo exports*, fetched from Bluesky's hosts, with the signing
+  key for each taken from the PLC directory. For each one every block matches
+  its hash, the commit's signature verifies, a strict walk of the tree passes,
+  and every tree node and the commit encode back to the same bytes. The
+  largest has 220,262 records in 58,724 nodes.
+- *The same exports, rebuilt.* Inserting an export's keys in shuffled order
+  into an empty tree gives the root hash the original server signed. That was
+  done in one pass, and again as a run of commits of 1 to 200 inserts each,
+  reopening the tree from storage every time (2,155 commits for the largest
+  repo). That repo's store ends with exactly 58,724 nodes, so no stale node
+  is left behind.
+- *The reference implementation, run side by side.*
+  `tools/compare-reference.sh` writes a script of random adds, updates and
+  deletes, with keys mined for tall trees, growing a tree and then emptying
+  it again. It runs the script through our tree and through the reference
+  TypeScript tree from npm, and compares the root hash at every checkpoint.
+  Three seeds, 64,745 operations, 10,136 checkpoints: every root matches.
+
+**Answers from a second, simpler implementation of ours.**
+
+- *Random operations against a model.* Seeded runs of inserts, updates and
+  deletes, with keys mined to make tall trees that random hashing never
+  produces. After every batch the root must equal that of a tree built from
+  scratch by a separate routine that shares no code with insert or delete, a
+  strict walk must read back exactly the model's contents, and the store must
+  hold exactly the nodes of the current tree.
+- *Random commits, checked from their own blocks.* Each commit is verified
+  using only the blocks its event would carry, then again with operations
+  left out or falsified, which must fail.
+
+**Properties that need no oracle.**
+
+- *Whatever the decoder accepts is canonical.* 300,000 seeded mutations of
+  valid encodings and 200,000 strings of random bytes: if the result decodes,
+  encoding it again must give the same bytes. Nothing may panic.
+- *Hand-built bad input.* Nodes, trees, commits, keys and CAR files that break
+  one rule each, with the error each must produce.
+
+**Testing the tests.** `cargo-mutants` changes the code one small piece at a
+time and reports which changes no test notices. A first run made 661 changes
+to the four crates. 114 did not compile. Of the other 547, the tests noticed
+462 and missed 85. Each change is only run against the tests of its own
+crate, so a few of the 85 would have been noticed by a crate further up.
+
+Most of the misses were of three kinds: error messages no test read, small
+accessors no test called, and, more seriously, whole classes of bad input
+with no test at all. No test built a malformed tree node, and none built a
+tree that breaks a structural rule, so the checks for those could have been
+deleted without a failure. Tests for all three kinds were added. A handful of
+the misses cannot be caught by any test, because the changed code behaves
+the same (joining bits that never overlap with exclusive-or in place of or,
+for example). The count after the new tests has not been taken yet.
+
+## what it costs
+
+Counts from `repocheck`, on the three real exports. The raw output is in
+[`research/measurements/core`](../research/measurements/core).
+
+**Checking a whole repo.** A strict walk with every node re-hashed.
+
+| repo | records | tree nodes | layers | peak heap during the walk |
+| --- | --- | --- | --- | --- |
+| atproto.com | 1,906 | 527 | 7 | 8,552 bytes |
+| bsky.app | 13,040 | 3,490 | 6 | 11,649 bytes |
+| pfrazee.com | 220,262 | 58,724 | 10 | 17,555 bytes |
+
+Memory follows the tree's height, not its size: 115 times the records took
+twice the memory.
+
+**One commit.** The tree work only: no signing, no storage. Mean over 1,000
+commits of each kind, taking the costliest of four kinds (a new post, a new
+like, an edit and a delete at random places).
+
+| repo | blocks read | tree nodes written | bytes of nodes written | peak heap, worst commit | allocations |
+| --- | --- | --- | --- | --- | --- |
+| atproto.com (7 layers) | 7.3 | 7.2 | 3,543 | 38,527 bytes | 190 |
+| bsky.app (6 layers) | 6.3 | 5.8 | 5,671 | 54,552 bytes | 233 |
+| pfrazee.com (10 layers) | 10.3 | 10.2 | 7,945 | 75,185 bytes | 343 |
+
+This is the build plan's "work per write proportional to the tree's height"
+target, measured: one block read per layer.
+
+It also puts a number on something the plan had not counted. Every commit
+rewrites one node per layer. On the largest repo a single write puts 4.5 to
+8 KB of new tree nodes on disk and deletes ten old ones, next to a record of
+a few hundred bytes. On an SD card that is the write load to plan for.
+
+**Size.** The whole core, both curves included, links into a bare-metal
+RISC-V image with 144,272 bytes of code and read-only data.
+
+**Time,** for orientation only: on this x86-64 machine the tree work for one
+commit took 50 to 125 microseconds and a secp256k1 signature about 80. A Pi
+Zero 2 W will be slower by a factor nobody has measured yet.
+
+`budgets.toml` holds a ceiling for each of these counts, measured on a made-up
+20,001-record repo so that CI needs no network. A change that pushes one over
+fails the build.
+
+## what building it turned up
+
+- **Which blocks a commit must carry.** The first version ran the change
+  backwards, as the repository spec describes, and sent the nodes that needed.
+  One official fixture then failed: it also lists the nodes leading to the
+  records on either side of each changed key. That is what the reference
+  implementation sends, and a relay may rely on it. The rule is now
+  implemented as `covering_proof`. On random commits it names every node the
+  reverse check reads and every new node, so nothing else has to be sent.
+- **The curve library is more lenient than atproto.** It accepts a public key
+  under a non-compressed point tag and pads a private key that is too short.
+  Both are now refused before the library sees them. Low-S is enforced
+  explicitly for both curves; the library does it for secp256k1 only.
+- **A spec and its vectors disagree.** The NSID spec caps the domain authority
+  at 253 bytes. The official vectors list a 283-byte one as valid, and the
+  TypeScript and Go implementations only check the overall 317. We follow the
+  vectors, so that we never refuse a collection the reference accepts.
+- **The dependency budget is tight.** The build plan's list of dependencies
+  resolves to 52 crates for 64-bit ARM, against a target of under 60, before a
+  WebSocket layer or a JSON parser. The plan does not say who writes the JSON
+  parser. Both will have to be ours or the target has to move.
+- **Every real record was canonical.** All 235,208 records in the three
+  exports pass the strict decoder: no floats, no unsorted keys. Three accounts
+  on one implementation are not the network, but it means strict decoding on
+  import is not obviously going to turn real repos away.
+
+## what is not done, and what is not known
+
+- **No server, no storage, no JSON.** Records are bytes and CIDs here. Turning
+  JSON into records, checking `$type` and blob references, SQLite and the HTTP
+  layer are steps 2 to 4. The data-model vectors that need JSON are deferred.
+- **Firehose frames and tokens.** The plan lists both in the core. Neither is
+  written.
+- **CAR files are read from memory.** Importing a large repo over HTTP wants a
+  reader that takes its input in pieces.
+- **One outside implementation, not two.** The build plan asks for agreement
+  with two others. The tree is compared with the reference TypeScript code
+  side by side, and with what that code produced. It has not been compared
+  with the Go implementation that Bluesky's relay uses, and the relay is the
+  thing that will judge our commits. Running the relay itself against a
+  development server is step 3.
+- **Roots are compared side by side; block lists are not.** Which blocks a
+  commit carries is checked against the six official fixtures and nothing
+  larger.
+- **Only repos from the reference PDS.** All three exports came from Bluesky's
+  hosts. A repo written by another implementation may hold shapes these did
+  not.
+- **No limit on keys per node.** The spec suggests one, to bound what a
+  hostile repo can cost. Keys are capped at 1,024 bytes and nesting at 32
+  levels; node width is not capped yet.
+- **Nothing on ARM, nothing about power.** The core builds for 64-bit ARM and
+  for bare-metal RISC-V, and has run on neither.
+- **Signing speed is untuned.** The curves are built without precomputed
+  tables to keep them small. Whether that matters on the Pi needs measuring.
+- **Timing side channels were not examined.** Signing relies on the RustCrypto
+  crates' constant-time arithmetic. We have not audited that.
+- **Not reviewed by a person.** The code was written by an AI assistant in
+  one session and no person has read it yet. A second assistant was asked to
+  look for bugs without being shown the first one's conclusions. Its report
+  is not in yet, and it would not be a substitute for a person reading the
+  code either.
+
+## running it
+
+```sh
+cargo test --workspace            # everything, about 15 seconds
+python3 tools/check-vectors.py    # every official test file accounted for
+python3 tools/budget.py           # measure against budgets.toml
+tools/compare-reference.sh        # side by side with the reference; needs Node
+```
+
+To check a real repo:
+
+```sh
+cargo build --release -p solarpds-repocheck
+curl -o repo.car "https://<pds host>/xrpc/com.atproto.sync.getRepo?did=<did>"
+target/release/repocheck repo.car --key <publicKeyMultibase from the DID document> --rebuild --bench 1000
+```
+
+The toolchain and the two extra targets are pinned in `rust-toolchain.toml`.

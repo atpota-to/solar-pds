@@ -5,8 +5,10 @@ built on. One person's account, or a household's, in one small binary, made to
 run on a board that draws under a watt and to cope when its power runs low or
 cuts out.
 
-> **Planning only.** Nothing is built yet. This repo holds the plan, and will
-> hold the code.
+> **Early.** The protocol core is written and tested: identifiers, the binary
+> encoding, the repo tree, signed commits and CAR files. There is no server
+> yet, and nothing has run on a board. [`docs/core.md`](docs/core.md) says
+> what is built, how it is checked and what it costs.
 
 The name comes from the first setup we're tuning for: a Raspberry Pi Zero 2 W on
 a 10–20 W solar panel and a ~75 Wh battery. The software shouldn't depend on
@@ -20,6 +22,10 @@ the only thing that changes between them is how it learns about its power.
 | [`docs/feasibility.md`](docs/feasibility.md) | The first plan, written for solar: the power budget, the hardware, five power states, what a single-user PDS has to implement, and a roadmap |
 | [`docs/plan.html`](docs/plan.html) | The same plan as a page, with a battery simulator. Download it and open it in a browser |
 | [`docs/build-plan.md`](docs/build-plan.md) | The first plan for the server itself (November 2026): what goes in the base and what is a module, how it is laid out, how it stays asleep, how it gets tested, and in what order to build it |
+| [`docs/core.md`](docs/core.md) | Where the code stands: what the core does, the outside answers it is tested against, what a commit costs on real repos, what building it turned up, and what is still unknown |
+| [`crates/`](crates) | The core, in four crates that need no operating system: `syntax`, `drisl`, `mst` and `repo` |
+| [`tools/`](tools), [`probes/`](probes), [`budgets.toml`](budgets.toml) | `repocheck` verifies and measures real repo exports; the footprint probe and the budget script keep the core's size and cost from creeping up |
+| [`tests/vectors`](tests/vectors) | A pinned copy of the official atproto interop test files |
 | [`docs/anatomy.html`](docs/anatomy.html) | The report and the plan as a page. Click through every part of a PDS to see what it does and where it lands in our build, and filter the comparison of 18 implementations. Download it and open it in a browser |
 | [`docs/woke-gay-data-center.md`](docs/woke-gay-data-center.md) | A brainstorm for a bigger sibling: a home or community server with a small app store. It shares this PDS's power states and front door, and runs the PDS as its first app |
 | [`research/`](research/) | Research reports to refer back to. [What a PDS does, and what ours can leave out](research/pds-anatomy-and-implementations.md) (November 2026) explains how a PDS works, sorts its parts into needed and optional, and compares 18 implementations; the scripts behind its measurements are in [`research/measurements`](research/measurements). [Low-power small language models](research/low-power-small-language-models.md) (November 2026) covers what it takes to run a small model on a few watts or off solar, and who has tried |
@@ -97,7 +103,8 @@ and wall power ask less of it.
 
 Adapted from the study, which has the effort guesses for each phase. The
 [build plan](docs/build-plan.md) breaks phases 0 to 3 into eight smaller steps,
-each with a check that says when it is done.
+each with a check that says when it is done. Step 1 of those, the protocol
+core, is built. Step 0, measuring on the hardware, has not started.
 
 0. **Measure.** A Pi Zero 2 W, a power board, a USB meter and
    [Cocoon](https://github.com/haileyok/cocoon) with a throwaway account. Done
@@ -119,8 +126,8 @@ handling HTTPS.
 
 ## open questions
 
-- **The name.** The study calls the software *sunchoke*, as a working name. Keep
-  it for the software, use Solar PDS for everything, or pick something else?
+- **The name.** Solar PDS for now, as a placeholder. The crates are called
+  `solarpds-*` and are not published, so a rename is a search and replace.
 - **`did:plc` or `did:web` for new accounts**, whether OAuth is in the default
   build, and what to do about Spaces. The [build plan](docs/build-plan.md) lists
   these under "still to decide".
@@ -128,5 +135,24 @@ handling HTTPS.
   support. A UPS through Network UPS Tools looks like the next easiest.
 
 Decided since the study: the server is written in Rust, hosts a handful of
-owner-created accounts, and will be licensed under MIT and Apache-2.0 together.
-The license files go in with the first code.
+owner-created accounts, and is licensed under MIT and Apache-2.0 together, with
+atpotato, LLC as the copyright holder.
+
+## building and testing
+
+The toolchain is pinned in `rust-toolchain.toml`, and `rustup` installs it on
+first use.
+
+```sh
+cargo test --workspace
+python3 tools/check-vectors.py
+python3 tools/budget.py
+tools/compare-reference.sh    # needs Node; compares with the reference implementation
+```
+
+## license
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
+[MIT license](LICENSE-MIT) at your option. The files under
+[`tests/vectors/atproto-interop-tests`](tests/vectors/atproto-interop-tests)
+are a copy of Bluesky's interop test files and are under CC0.

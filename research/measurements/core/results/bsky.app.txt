@@ -1,0 +1,33 @@
+file                 bsky.app.car
+size                 4879988 bytes (4.65 MiB)
+blocks               16531 (0 duplicates), 4.05 MiB of content, hashed in 16ms
+commit               bafyreif47sgpmcmoezi3q7sy4utyhzjuaslb3txu4clswww3rpeqbpuvdq
+  did                did:plc:z72i7hdynmk6r22z27h6tvur
+  rev                3n3kf3hktwg2k
+  data               bafyreihur2u4et3cr42zizio7vgkh6zndtmbzf2dtmcrkvkoju5yo2oz3q
+  signature          valid (K256)
+tree                 3490 nodes, 1.02 MiB, walked and checked in 15ms
+  layers             L5:1 L4:14 L3:48 L2:214 L1:799 L0:2414
+  largest node       29 keys
+  records            13040
+  walk heap          peak 11649 bytes above where it started
+  walk allocations   19805 (5.7 per node), 2.79 MiB in all
+records              3.03 MiB of content, checked in 8ms
+  strict decoding    every record is canonical DRISL without floats
+unreferenced blocks  0
+block reads          3490 for the walk
+rebuild              13040 keys inserted in shuffled order in 27ms
+  one pass           root matches the signed commit
+  as 141 commits      in 156ms; the store ends with 3490 nodes, 1.02 MiB
+  in batches         root matches the signed commit, and no stale node is left behind
+  delete half        6520 deleted in 99ms; root and node count match a tree built from the rest
+  delete the rest    leaves the empty tree and nothing else
+cost per commit      1000 commits per row; each cell is mean and max
+                          blocks read |    nodes written    bytes written |    nodes deleted |      event nodes      event bytes |  peak heap bytes |      allocations |  median
+  new post                5.9       7 |      5.8       9   4120.2    5944 |      5.5       6 |      6.0       9   4172.5    6154 |  28074.2   41003 |    184.3     253 |    66µs
+  new like                5.9       7 |      5.8       9   5670.8    7600 |      5.6       6 |      6.0      10   5725.4    7662 |  37634.8   54552 |    232.8     299 |    87µs
+  edit, random            6.2       9 |      5.7       6   4560.5    7181 |      5.7       6 |      6.2       9   4715.3    7917 |  30298.5   47071 |    199.4     292 |    78µs
+  delete, random          6.3      10 |      5.8       6   4650.0    7304 |      6.1       9 |      5.9       6   4682.6    7304 |  31865.4   48424 |    206.9     296 |    88µs
+  ten likes at once       5.9       7 |      8.3      13   6269.9    8147 |      5.6       6 |      8.4      13   6328.7    8433 |  43205.9   57684 |    815.4    1084 |   283µs
+  signing            81µs per commit on this machine (secp256k1); a signed commit is 188 bytes
+result               ok
