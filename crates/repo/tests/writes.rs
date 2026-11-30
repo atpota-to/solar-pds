@@ -262,8 +262,15 @@ fn random_commits_can_be_checked_from_their_own_blocks() {
                     RepoOp::Delete { path, prev } => assert_eq!(model[path], *prev, "{what}"),
                 }
             }
-            // No node is both carried as new and as unchanged context, and
-            // none of the context is something this commit removed.
+            // No node is listed twice, none is both carried as new and as
+            // unchanged context, and none of the context is something this
+            // commit removed.
+            let unique: BTreeSet<&Cid> = change.proof.iter().collect();
+            assert_eq!(
+                unique.len(),
+                change.proof.len(),
+                "{what}: a proof node listed twice"
+            );
             for p in &change.proof {
                 assert!(!change.added.iter().any(|(a, _)| a == p), "{what}");
                 assert!(
