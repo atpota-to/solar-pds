@@ -70,7 +70,7 @@ arranged by where the expected answer comes from.
   deletes, with keys mined for tall trees, growing a tree and then emptying
   it again. It runs the script through our tree and through the reference
   TypeScript tree from npm, and compares the root hash at every checkpoint.
-  Three seeds, 64,745 operations, 10,136 checkpoints: every root matches.
+  Three seeds, 64,637 operations, 10,098 checkpoints: every root matches.
 
 - *Records as JSON, against the servers that hold them.* `to_json` writes a
   stored record as the JSON that `getRecord` returns. For 720 records

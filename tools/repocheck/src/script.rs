@@ -15,9 +15,20 @@ use solarpds_drisl::Cid;
 use solarpds_mst::{MemoryStore, Tree, key_layer};
 use std::fmt::Write;
 
-/// A key on a chosen layer. Half the keys are spread evenly over layers 0 to
-/// 5, which hashing alone almost never produces and which is where the hard
-/// cases are.
+/// The highest layer a key is mined for. Finding a key for layer `n` takes
+/// about 4^n hashes, so this also bounds how long the script takes to write.
+const TOP_MINED_LAYER: u32 = 9;
+
+/// A key on a chosen layer. Half the keys are left to land where their hash
+/// puts them, which is a layer up one time in four. The other half are mined
+/// to go a layer up one time in two, so the tree comes out taller and
+/// thinner than hashing alone ever makes it, with more keys several layers
+/// above their neighbours. That is where the hard cases are.
+///
+/// Every layer still has about half as many keys as the one below, so no
+/// node comes near the limit on how many keys a node may hold. An earlier
+/// version spread keys evenly over six layers, which put thousands on the
+/// top one and made a single node of them.
 fn new_key(rng: &mut Rng, counter: &mut u64) -> String {
     const COLLECTIONS: &[&str] = &[
         "app.bsky.feed.post",
@@ -26,7 +37,13 @@ fn new_key(rng: &mut Rng, counter: &mut u64) -> String {
         "zz.zz.zz",
     ];
     let collection = COLLECTIONS[rng.below(COLLECTIONS.len())];
-    let want = (rng.below(2) == 0).then(|| rng.below(6) as u32);
+    let want = (rng.below(2) == 0).then(|| {
+        let mut layer = 0;
+        while layer < TOP_MINED_LAYER && rng.below(2) == 0 {
+            layer += 1;
+        }
+        layer
+    });
     loop {
         *counter += 1;
         let key = format!("{collection}/{counter:011}");
