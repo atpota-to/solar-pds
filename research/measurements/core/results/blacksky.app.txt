@@ -1,0 +1,25 @@
+file                 export from blacksky.app
+size                 2336137 bytes (2.23 MiB)
+blocks               5561 (0 duplicates), 2.03 MiB of content, hashed in 6ms
+commit               bafyreihzpbvtcwiox2354tbapyga7xzwel45pw3wnhwvemx6uxtxczart4
+  did                did:plc:w4xbfzo7kqfes5zb7r6qv3rw
+  rev                3n3kbgg2okvje
+  data               bafyreibikz7uew6rj2hnknwpn3lplp62gftzromh6bcnpwzay43puaoeoe
+  signature          valid (K256)
+tree                 1213 nodes, 0.34 MiB, walked and checked in 4ms
+  layers             L5:1 L4:4 L3:20 L2:68 L1:276 L0:844
+  largest node       35 keys
+  records            4357
+  walk heap          peak 15745 bytes above where it started
+  walk allocations   6699 (5.5 per node), 0.93 MiB in all
+records              1.68 MiB of content, checked in 3ms
+  strict decoding    every record is canonical DRISL without floats
+unreferenced blocks  0
+block reads          1213 for the walk
+rebuild              4357 keys inserted in shuffled order in 6ms
+  one pass           root matches the signed commit
+  as 45 commits      in 31ms; the store ends with 1213 nodes, 0.34 MiB
+  in batches         root matches the signed commit, and no stale node is left behind
+  delete half        2178 deleted in 21ms; root and node count match a tree built from the rest
+  delete the rest    leaves the empty tree and nothing else
+result               ok
