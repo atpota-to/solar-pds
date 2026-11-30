@@ -90,19 +90,26 @@ arranged by where the expected answer comes from.
   one rule each, with the error each must produce.
 
 **Testing the tests.** `cargo-mutants` changes the code one small piece at a
-time and reports which changes no test notices. A first run made 661 changes
-to the four crates. 114 did not compile. Of the other 547, the tests noticed
-462 and missed 85. Each change is only run against the tests of its own
-crate, so a few of the 85 would have been noticed by a crate further up.
+time and reports which changes no test notices. It made 661 changes to the
+four crates, of which 114 did not compile. Each of the other 547 is run
+against the tests of its own crate only.
 
-Most of the misses were of three kinds: error messages no test read, small
-accessors no test called, and, more seriously, whole classes of bad input
-with no test at all. No test built a malformed tree node, and none built a
-tree that breaks a structural rule, so the checks for those could have been
-deleted without a failure. Tests for all three kinds were added. A handful of
-the misses cannot be caught by any test, because the changed code behaves
-the same (joining bits that never overlap with exclusive-or in place of or,
-for example). The count after the new tests has not been taken yet.
+| | noticed | missed |
+| --- | --- | --- |
+| first run | 462 | 85 |
+| after adding tests | 533 | 14 |
+
+The first run was the useful one. Most of its 85 misses were error messages
+no test read and small accessors no test called. The serious ones were whole
+classes of bad input with no test at all: no test built a malformed tree
+node, and none built a tree that breaks a structural rule, so the checks for
+those could have been deleted without a failure. Tests for all of these were
+added.
+
+The 14 that remain were each read by hand. None changes what the code does:
+ten join bits that never overlap with exclusive-or in place of or, and four
+loosen a comparison that an earlier line has already decided. No test can
+notice them. That reading is ours and has not been checked by anyone else.
 
 ## what it costs
 
