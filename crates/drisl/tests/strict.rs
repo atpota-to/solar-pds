@@ -366,3 +366,123 @@ fn an_invalid_link_leaves_the_output_untouched() {
     assert!(!Value::Array(vec![Value::Int(1), Value::Link(vec![1, 2, 3])]).encode(&mut out));
     assert_eq!(out, vec![0xaa]);
 }
+
+#[test]
+fn hashing_known_answers() {
+    // SHA-256 of nothing and of "abc", from FIPS 180-2.
+    assert_eq!(
+        solarpds_drisl::sha256(b"").to_vec(),
+        hex("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+    );
+    assert_eq!(
+        solarpds_drisl::sha256(b"abc").to_vec(),
+        hex("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    );
+    let cid = Cid::of_drisl(b"abc");
+    assert_eq!(cid.digest(), solarpds_drisl::sha256(b"abc").as_slice());
+    assert_eq!(cid.codec(), solarpds_drisl::Codec::Drisl);
+    assert_eq!(Cid::of_raw(b"abc").codec(), solarpds_drisl::Codec::Raw);
+    assert_eq!(format!("{cid:?}"), cid.to_string());
+}
+
+#[test]
+fn typed_reads_of_the_wrong_kind_fail() {
+    let one = hex("01");
+    assert_eq!(
+        Decoder::new(&one).null().unwrap_err().kind,
+        ErrorKind::UnexpectedType
+    );
+    assert_eq!(
+        Decoder::new(&one).bool().unwrap_err().kind,
+        ErrorKind::UnexpectedType
+    );
+    assert_eq!(
+        Decoder::new(&one).bytes().unwrap_err().kind,
+        ErrorKind::UnexpectedType
+    );
+    assert_eq!(
+        Decoder::new(&one).link().unwrap_err().kind,
+        ErrorKind::UnexpectedType
+    );
+    assert_eq!(
+        Decoder::new(&one).map_len().unwrap_err().kind,
+        ErrorKind::UnexpectedType
+    );
+    let null = hex("f6");
+    assert_eq!(
+        Decoder::new(&null).int().unwrap_err().kind,
+        ErrorKind::UnexpectedType
+    );
+    Decoder::new(&null).null().unwrap();
+
+    // A link where a link or null is allowed.
+    let cid = Cid::of_drisl(b"x");
+    let link = link_hex(cid.as_bytes());
+    assert_eq!(Decoder::new(&link).cid_or_null().unwrap(), Some(cid));
+    assert_eq!(Decoder::new(&link).cid().unwrap(), cid);
+    // A well-formed link that is not in the blessed form is not a CID.
+    let mut other = vec![0x01, 0x71, 0x13, 0x40];
+    other.extend_from_slice(&[7u8; 64]);
+    let other = link_hex(&other);
+    assert_eq!(
+        Decoder::new(&other).cid_or_null().unwrap_err().kind,
+        ErrorKind::InvalidLink
+    );
+}
+
+#[test]
+fn position_and_what_follows_the_end() {
+    // [1, "ab"] then a stray byte.
+    let buf = hex("8201626162ff");
+    let mut d = Decoder::new(&buf);
+    assert_eq!(d.position(), 0);
+    d.array_len().unwrap();
+    assert_eq!(d.position(), 1);
+    d.int().unwrap();
+    assert_eq!(d.position(), 2);
+    assert_eq!(d.text().unwrap(), "ab");
+    assert_eq!(d.position(), 5);
+    assert!(d.is_done());
+    // Reading on reports the stray byte, at its offset.
+    let err = d.next().unwrap_err();
+    assert_eq!((err.kind, err.offset), (ErrorKind::TrailingBytes, 5));
+    assert_eq!(d.finish().unwrap_err().kind, ErrorKind::TrailingBytes);
+}
+
+#[test]
+fn errors_say_where_and_what() {
+    let err = validate(&hex("8201f97e00")).unwrap_err();
+    assert_eq!((err.kind, err.offset), (ErrorKind::Float, 2));
+    let text = err.to_string();
+    assert!(text.contains("float") && text.contains("byte 2"), "{text}");
+    for e in [
+        solarpds_drisl::CidError::Length,
+        solarpds_drisl::CidError::Version,
+        solarpds_drisl::CidError::Codec,
+        solarpds_drisl::CidError::HashType,
+        solarpds_drisl::CidError::HashLength,
+        solarpds_drisl::CidError::Encoding,
+    ] {
+        assert!(e.to_string().len() > 10, "{e:?}");
+    }
+}
+
+#[test]
+fn keys_compare_in_canonical_order_and_values_can_be_looked_up() {
+    use solarpds_drisl::Key;
+    // Shorter first, then by bytes: the order the encoding requires.
+    assert!(Key::from("b") < Key::from("aa"));
+    assert!(Key::from("aa") < Key::from("ab"));
+    assert!(Key::from("ab") > Key::from("aa"));
+    assert_eq!(
+        Key::from("a").partial_cmp(&Key::from("a")),
+        Some(std::cmp::Ordering::Equal)
+    );
+
+    // {"aa": 1, "b": [2]}
+    let value = Value::decode(&hex("a2616281026261 6101".replace(' ', "").as_str())).unwrap();
+    assert_eq!(value.get("aa"), Some(&Value::Int(1)));
+    assert_eq!(value.get("b"), Some(&Value::Array(vec![Value::Int(2)])));
+    assert_eq!(value.get("missing"), None);
+    assert_eq!(Value::Int(1).get("aa"), None);
+}

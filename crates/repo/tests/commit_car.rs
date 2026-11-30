@@ -415,3 +415,47 @@ fn random_car_bytes_never_panic() {
         }
     }
 }
+
+#[test]
+fn errors_say_something() {
+    use solarpds_repo::{BadSignature, KeyError, WriteError};
+    let drisl = solarpds_drisl::validate(&[0xff]).unwrap_err();
+    let cid =
+        solarpds_drisl::Cid::parse("QmbWqxBEKC3P8tqsKc98xmWNzrzDtRLMiMPL8wBuTGsMnR").unwrap_err();
+    let messages = [
+        CommitError::Encoding(drisl).to_string(),
+        CommitError::Fields.to_string(),
+        CommitError::Version.to_string(),
+        CommitError::Did.to_string(),
+        CommitError::Rev.to_string(),
+        CommitError::LinkCodec.to_string(),
+        CarError::Truncated.to_string(),
+        CarError::Header(drisl).to_string(),
+        CarError::HeaderFields.to_string(),
+        CarError::BlockTooShort.to_string(),
+        CarError::Cid(cid).to_string(),
+        KeyError::Encoding.to_string(),
+        KeyError::UnsupportedCurve.to_string(),
+        KeyError::InvalidKey.to_string(),
+        BadSignature.to_string(),
+        WriteError::<std::convert::Infallible>::TooManyOps.to_string(),
+        WriteError::<std::convert::Infallible>::InvalidPath(3).to_string(),
+        WriteError::<std::convert::Infallible>::DuplicatePath(3).to_string(),
+        WriteError::<std::convert::Infallible>::AlreadyExists(3).to_string(),
+        WriteError::<std::convert::Infallible>::NotFound(3).to_string(),
+        WriteError::<std::convert::Infallible>::NotInvertible.to_string(),
+        WriteError::<std::convert::Infallible>::Tree(solarpds_mst::Error::Failed).to_string(),
+    ];
+    for (i, m) in messages.iter().enumerate() {
+        assert!(m.len() > 10, "message {i} is too short to help: {m:?}");
+        assert_eq!(
+            messages.iter().filter(|other| *other == m).count(),
+            1,
+            "message {i} is not unique: {m:?}"
+        );
+    }
+    // Errors about one write in a batch say which.
+    assert!(messages[16].contains('3'));
+    // A wrapped error keeps the inner message.
+    assert!(messages[0].contains(&drisl.to_string()));
+}
