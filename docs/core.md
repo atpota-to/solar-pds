@@ -31,7 +31,7 @@ Around them:
 | [`budgets.toml`](../budgets.toml), [`tools/budget.py`](../tools/budget.py) | Ceilings for what the core may cost, and the script that measures them |
 | [`tests/vectors`](../tests/vectors) | A pinned copy of the official interop test files, and a list of the ones not used yet with the reason for each |
 | [`tests/oracles`](../tests/oracles), [`tools/compare-reference.sh`](../tools/compare-reference.sh) | The reference implementation's tree, fetched from npm and run next to ours on the same random operations. Test use only |
-| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Formatting, lints, tests, the bare-metal build, the vector check and the budgets. Not yet run on GitHub |
+| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Formatting, lints, tests, the bare-metal build, the vector check, the budgets, and the comparison with the reference |
 
 ## how it is checked
 
@@ -150,7 +150,7 @@ rewrites one node per layer. On the largest repo a single write puts 4.5 to
 a few hundred bytes. On an SD card that is the write load to plan for.
 
 **Size.** The whole core, both curves included, links into a bare-metal
-RISC-V image with 144,458 bytes of code and read-only data.
+RISC-V image with 144,608 bytes of code and read-only data.
 
 **Time,** for orientation only: on this x86-64 machine the tree work for one
 commit took 50 to 130 microseconds and a secp256k1 signature about 80. A Pi
@@ -200,13 +200,12 @@ fails the build.
 
 ## what is not done, and what is not known
 
-- **No server, no storage, no JSON.** Records are bytes and CIDs here. Turning
-  JSON into records, checking `$type` and blob references, SQLite and the HTTP
-  layer are steps 2 to 4. The data-model vectors that need JSON are deferred.
+- **No server and no JSON.** Records are bytes and CIDs here. Turning JSON
+  into records, checking `$type` and blob references, and the HTTP layer are
+  still to come. The data-model vectors that need JSON are deferred. Storage
+  has since been started: see [the store](store.md).
 - **Firehose frames and tokens.** The plan lists both in the core. Neither is
   written.
-- **CAR files are read from memory.** Importing a large repo over HTTP wants a
-  reader that takes its input in pieces.
 - **One outside implementation, not two.** The build plan asks for agreement
   with two others. The tree is compared with the reference TypeScript code
   side by side, and with what that code produced. It has not been compared

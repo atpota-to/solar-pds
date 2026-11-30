@@ -459,3 +459,231 @@ fn errors_say_something() {
     // A wrapped error keeps the inner message.
     assert!(messages[0].contains(&drisl.to_string()));
 }
+
+mod stream {
+    use super::*;
+    use solarpds_repo::{CarItem, CarStream, CarStreamError};
+
+    type Blocks = Vec<(Cid, Vec<u8>)>;
+
+    fn sample_car(rng: &mut Rng, blocks: usize) -> (Vec<u8>, Cid, Blocks) {
+        let blocks: Vec<(Cid, Vec<u8>)> = (0..blocks)
+            .map(|i| {
+                let len = if i % 7 == 3 { 0 } else { rng.index(600) };
+                let data = rng.bytes(len);
+                (Cid::of_drisl(&data), data)
+            })
+            .collect();
+        let root = blocks[0].0;
+        let mut car = Vec::new();
+        write_header(&mut car, &root);
+        for (cid, data) in &blocks {
+            write_block(&mut car, cid, data);
+        }
+        (car, root, blocks)
+    }
+
+    /// Feeds `car` to a stream in the given pieces and collects what comes out.
+    fn read_in_pieces(
+        car: &[u8],
+        mut next_len: impl FnMut() -> usize,
+    ) -> Result<(Vec<Cid>, Blocks), CarError> {
+        let mut stream = CarStream::new(1 << 20);
+        let (mut roots, mut blocks) = (Vec::new(), Vec::new());
+        let mut rest = car;
+        while !rest.is_empty() {
+            let (piece, tail) = rest.split_at(next_len().clamp(1, rest.len()));
+            rest = tail;
+            stream
+                .push(piece, |item| -> Result<(), ()> {
+                    match item {
+                        CarItem::Header { roots: r } => roots = r.to_vec(),
+                        CarItem::Block { cid, data } => blocks.push((cid, data.to_vec())),
+                    }
+                    Ok(())
+                })
+                .map_err(|e| match e {
+                    CarStreamError::Car(e) => e,
+                    CarStreamError::Handler(()) => panic!("this handler never refuses"),
+                })?;
+        }
+        stream.finish()?;
+        Ok((roots, blocks))
+    }
+
+    #[test]
+    fn however_the_input_is_cut_the_same_blocks_come_out() {
+        let mut rng = Rng::new(21);
+        let (car, root, blocks) = sample_car(&mut rng, 60);
+        // All at once, a byte at a time, and in random pieces.
+        assert_eq!(
+            read_in_pieces(&car, || usize::MAX).unwrap(),
+            (vec![root], blocks.clone())
+        );
+        assert_eq!(
+            read_in_pieces(&car, || 1).unwrap(),
+            (vec![root], blocks.clone())
+        );
+        for _ in 0..200 {
+            let max = 1 + rng.index(900);
+            let got = read_in_pieces(&car, || 1 + rng.index(max)).unwrap();
+            assert_eq!(got, (vec![root], blocks.clone()));
+        }
+        // It agrees with the reader that takes the whole file.
+        let whole: Vec<(Cid, Vec<u8>)> = CarReader::new(&car)
+            .unwrap()
+            .map(|b| b.map(|(c, d)| (c, d.to_vec())).unwrap())
+            .collect();
+        assert_eq!(whole, blocks);
+    }
+
+    #[test]
+    fn input_that_stops_early_is_noticed() {
+        let mut rng = Rng::new(22);
+        let (car, _, blocks) = sample_car(&mut rng, 6);
+        // Cut at every length short of the whole file. Either the reader
+        // fails, or the cut fell exactly between two blocks and it returns
+        // fewer blocks, which is a valid shorter file. It never invents one.
+        for cut in 0..car.len() {
+            match read_in_pieces(&car[..cut], || 1 + rng.index(50)) {
+                Err(e) => assert_eq!(e, CarError::Truncated, "cut at {cut}"),
+                Ok((_, got)) => {
+                    assert!(got.len() < blocks.len(), "cut at {cut}");
+                    assert_eq!(got, blocks[..got.len()], "cut at {cut}");
+                }
+            }
+        }
+        // Nothing at all is not a CAR file.
+        assert_eq!(CarStream::new(100).finish(), Err(CarError::Truncated));
+    }
+
+    #[test]
+    fn an_oversized_section_is_refused_before_it_is_buffered() {
+        let root = Cid::of_drisl(b"x");
+        let mut car = Vec::new();
+        write_header(&mut car, &root);
+        // The length prefix of a 100 MB block, and none of the block.
+        solarpds_drisl::varint::write(100_000_000, &mut car);
+        let mut stream = CarStream::new(1 << 20);
+        let err = stream
+            .push(&car, |_| -> Result<(), ()> { Ok(()) })
+            .unwrap_err();
+        assert_eq!(err, CarStreamError::Car(CarError::TooLarge));
+        // Having failed, it takes no more.
+        assert_eq!(
+            stream
+                .push(b"more", |_| -> Result<(), ()> { Ok(()) })
+                .unwrap_err(),
+            CarStreamError::Car(CarError::Failed)
+        );
+        assert_eq!(stream.finish(), Err(CarError::Failed));
+
+        // A section exactly at the limit is fine; one byte over is not.
+        let data = vec![7u8; 1000];
+        let cid = Cid::of_drisl(&data);
+        let mut car = Vec::new();
+        write_header(&mut car, &cid);
+        write_block(&mut car, &cid, &data);
+        let limit = Cid::LEN + data.len();
+        assert!(
+            CarStream::new(limit)
+                .push(&car, |_| -> Result<(), ()> { Ok(()) })
+                .is_ok()
+        );
+        assert_eq!(
+            CarStream::new(limit - 1)
+                .push(&car, |_| -> Result<(), ()> { Ok(()) })
+                .unwrap_err(),
+            CarStreamError::Car(CarError::TooLarge)
+        );
+        // A length prefix that can never be valid is refused once enough of
+        // it has arrived to tell.
+        let mut stream = CarStream::new(1 << 20);
+        assert!(
+            stream
+                .push(&[0xff; 4], |_| -> Result<(), ()> { Ok(()) })
+                .is_ok()
+        );
+        assert_eq!(
+            stream
+                .push(&[0xff; 8], |_| -> Result<(), ()> { Ok(()) })
+                .unwrap_err(),
+            CarStreamError::Car(CarError::Truncated)
+        );
+    }
+
+    #[test]
+    fn the_handler_can_refuse_and_bad_sections_are_reported() {
+        let mut rng = Rng::new(23);
+        let (car, _, _) = sample_car(&mut rng, 10);
+        let mut stream = CarStream::new(1 << 20);
+        let mut seen = 0;
+        let err = stream
+            .push(&car, |item| {
+                seen += 1;
+                if matches!(item, CarItem::Block { .. }) && seen == 4 {
+                    Err("stop")
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap_err();
+        assert_eq!(err, CarStreamError::Handler("stop"));
+        assert_eq!(seen, 4);
+        assert_eq!(stream.finish(), Err(CarError::Failed));
+
+        // A header that is not a header, and a block too short to hold a CID.
+        let mut stream = CarStream::new(1 << 20);
+        let err = stream
+            .push(&[1, 0x80], |_| -> Result<(), ()> { Ok(()) })
+            .unwrap_err();
+        assert!(
+            matches!(err, CarStreamError::Car(CarError::Header(_))),
+            "{err:?}"
+        );
+        let root = Cid::of_drisl(b"x");
+        let mut short = Vec::new();
+        write_header(&mut short, &root);
+        short.extend_from_slice(&[2, 0xaa, 0xbb]);
+        assert_eq!(
+            CarStream::new(100)
+                .push(&short, |_| -> Result<(), ()> { Ok(()) })
+                .unwrap_err(),
+            CarStreamError::Car(CarError::BlockTooShort)
+        );
+    }
+
+    #[test]
+    fn random_stream_bytes_never_panic() {
+        let mut rng = Rng::new(24);
+        let (car, _, _) = sample_car(&mut rng, 5);
+        for _ in 0..30_000 {
+            let mut bytes = car.clone();
+            for _ in 0..1 + rng.index(3) {
+                if bytes.is_empty() {
+                    break;
+                }
+                let at = rng.index(bytes.len());
+                match rng.below(3) {
+                    0 => bytes[at] = rng.next_u64() as u8,
+                    1 => bytes.truncate(at),
+                    _ => bytes.insert(at, rng.next_u64() as u8),
+                }
+            }
+            // Whatever the stream reader makes of it, the whole-file reader
+            // must make the same.
+            let streamed = read_in_pieces(&bytes, || 1 + rng.index(64));
+            let whole: Result<Vec<(Cid, Vec<u8>)>, CarError> = CarReader::new(&bytes)
+                .and_then(|r| r.map(|b| b.map(|(c, d)| (c, d.to_vec()))).collect());
+            match (streamed, whole) {
+                (Ok((_, a)), Ok(b)) => assert_eq!(a, b),
+                (Err(_), Err(_)) => {}
+                (a, b) => panic!(
+                    "the two readers disagree: {:?} against {:?}",
+                    a.map(|x| x.1.len()),
+                    b.map(|x| x.len())
+                ),
+            }
+        }
+    }
+}

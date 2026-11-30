@@ -6,9 +6,11 @@ run on a board that draws under a watt and to cope when its power runs low or
 cuts out.
 
 > **Early.** The protocol core is written and tested: identifiers, the binary
-> encoding, the repo tree, signed commits and CAR files. There is no server
-> yet, and nothing has run on a board. [`docs/core.md`](docs/core.md) says
-> what is built, how it is checked and what it costs.
+> encoding, the repo tree, signed commits and CAR files. Repos can be imported
+> into a store, read and exported. There is no server yet, and nothing has run
+> on a board. [`docs/core.md`](docs/core.md) and
+> [`docs/store.md`](docs/store.md) say what is built, how it is checked and
+> what it costs.
 
 The name comes from the first setup we're tuning for: a Raspberry Pi Zero 2 W on
 a 10–20 W solar panel and a ~75 Wh battery. The software shouldn't depend on
@@ -23,7 +25,8 @@ the only thing that changes between them is how it learns about its power.
 | [`docs/plan.html`](docs/plan.html) | The same plan as a page, with a battery simulator. Download it and open it in a browser |
 | [`docs/build-plan.md`](docs/build-plan.md) | The first plan for the server itself (November 2026): what goes in the base and what is a module, how it is laid out, how it stays asleep, how it gets tested, and in what order to build it |
 | [`docs/core.md`](docs/core.md) | Where the code stands: what the core does, the outside answers it is tested against, what a commit costs on real repos, what building it turned up, and what is still unknown |
-| [`crates/`](crates) | The core, in four crates that need no operating system: `syntax`, `drisl`, `mst` and `repo` |
+| [`docs/store.md`](docs/store.md) | Storage: how a repo is imported into one SQLite file and exported again with flat memory, what that costs on seven real repos, and what is not done |
+| [`crates/`](crates) | The core, in four crates that need no operating system: `syntax`, `drisl`, `mst` and `repo`. Then `store`, which puts repos in a SQLite file, and `cli`, the `solarpds` command |
 | [`tools/`](tools), [`probes/`](probes), [`budgets.toml`](budgets.toml) | `repocheck` verifies and measures real repo exports; the footprint probe and the budget script keep the core's size and cost from creeping up |
 | [`tests/vectors`](tests/vectors) | A pinned copy of the official atproto interop test files |
 | [`docs/anatomy.html`](docs/anatomy.html) | The report and the plan as a page. Click through every part of a PDS to see what it does and where it lands in our build, and filter the comparison of 18 implementations. Download it and open it in a browser |
@@ -104,7 +107,8 @@ and wall power ask less of it.
 Adapted from the study, which has the effort guesses for each phase. The
 [build plan](docs/build-plan.md) breaks phases 0 to 3 into eight smaller steps,
 each with a check that says when it is done. Step 1 of those, the protocol
-core, is built. Step 0, measuring on the hardware, has not started.
+core, is built, and step 2 is under way with storage. Step 0, measuring on
+the hardware, has not started.
 
 0. **Measure.** A Pi Zero 2 W, a power board, a USB meter and
    [Cocoon](https://github.com/haileyok/cocoon) with a throwaway account. Done

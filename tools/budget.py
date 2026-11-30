@@ -30,16 +30,6 @@ def run(cmd, **kwargs):
     return result.stdout
 
 
-def core_crates():
-    """Crates in a shipped build of the top of the core, not counting the core's own."""
-    out = run(
-        ["cargo", "tree", "-p", "solarpds-repo", "--edges", "normal", "--prefix", "none",
-         "--target", "aarch64-unknown-linux-musl"]
-    )
-    names = {line.split()[0] for line in out.splitlines() if line.strip()}
-    return len({n for n in names if not n.startswith("solarpds-")})
-
-
 def flash_bytes(path):
     """Bytes an ELF file puts in flash: every section that is loaded and has contents."""
     with open(path, "rb") as f:
@@ -65,23 +55,45 @@ def footprint():
 
 
 def repo_metrics():
-    """Builds a made-up repo, puts it through every check, and reads the METRIC lines."""
-    run(["cargo", "build", "--release", "--locked", "-p", "solarpds-repocheck"])
+    """Builds a made-up repo, puts it through every check, and reads the METRIC lines.
+
+    Then imports it into a fresh store and exports it again, for the store's
+    numbers.
+    """
+    run(["cargo", "build", "--release", "--locked", "-p", "solarpds-repocheck", "-p", "solarpds"])
     tool = os.path.join(ROOT, "target", "release", "repocheck")
     with tempfile.TemporaryDirectory() as tmp:
         car = os.path.join(tmp, "synthetic.car")
         made = run([tool, "--make", str(REPO_RECORDS), car])
         key = next(line.split()[1] for line in made.splitlines() if line.startswith("key "))
         out = run([tool, car, "--key", key, "--rebuild", "--bench", str(BENCH_COMMITS)])
+        stored = run([sys.executable, os.path.join(ROOT, "tools", "measure-store.py"), car, key])
     if "result               ok" not in out:
         sys.stderr.write(out)
         sys.exit("budget.py: the made-up repo did not pass its own checks")
+    if "same repo" not in stored:
+        sys.stderr.write(stored)
+        sys.exit("budget.py: the made-up repo did not come back out of the store unchanged")
     metrics = {}
     for line in out.splitlines():
         if line.startswith("METRIC "):
             _, name, value = line.split()
             metrics[name] = float(value)
+    for line in stored.splitlines():
+        if line.startswith("METRIC "):
+            _, _file, name, value = line.split()
+            metrics[f"store_{name}"] = float(value)
     return metrics
+
+
+def crates_of(package):
+    """Crates in a shipped build of a package, not counting our own."""
+    out = run(
+        ["cargo", "tree", "-p", package, "--edges", "normal", "--prefix", "none",
+         "--target", "aarch64-unknown-linux-musl"]
+    )
+    names = {line.split()[0] for line in out.splitlines() if line.strip()}
+    return len({n for n in names if not n.startswith("solarpds")})
 
 
 def main():
@@ -94,7 +106,8 @@ def main():
         return max(m[f"{case}_{suffix}"] for case in cases)
 
     measured = {
-        ("dependencies", "core_crates"): core_crates(),
+        ("dependencies", "core_crates"): crates_of("solarpds-repo"),
+        ("dependencies", "store_crates"): crates_of("solarpds-store"),
         ("footprint", "riscv32_flash_bytes"): footprint(),
         ("walk", "peak_heap_bytes"): m["walk_peak_heap_bytes"],
         ("walk", "allocations_per_node"): m["walk_allocations_per_node"],
@@ -103,6 +116,10 @@ def main():
         ("commit", "event_bytes_mean"): worst("event_bytes_mean"),
         ("commit", "allocations_mean"): worst("allocations_mean"),
         ("commit", "peak_heap_bytes_max"): worst("peak_heap_bytes_max"),
+        ("store", "import_peak_kib"): m["store_import_rss_kib"],
+        ("store", "export_peak_kib"): m["store_export_rss_kib"],
+        ("store", "store_bytes_per_file_byte"): m["store_store_bytes_per_file_byte"],
+        ("store", "import_written_per_file_byte"): m["store_import_written_per_file_byte"],
     }
 
     if "--json" in sys.argv:

@@ -1,0 +1,149 @@
+//! What can go wrong.
+
+use solarpds_drisl::Cid;
+use solarpds_repo::{CarError, CommitError};
+use std::fmt;
+
+/// A failure of the store itself.
+#[derive(Debug)]
+pub enum Error {
+    /// SQLite reported an error.
+    Sqlite(rusqlite::Error),
+    /// Reading or writing a file failed.
+    Io(std::io::Error),
+    /// The file is a SQLite database, but not one this code made.
+    NotAStore,
+    /// The file was written by a newer version of this code.
+    NewerSchema {
+        /// The version the file says it is.
+        found: i64,
+        /// The newest version this code understands.
+        supported: i64,
+    },
+    /// Something in the file breaks a rule the store relies on.
+    Corrupt(&'static str),
+    /// No account with that DID.
+    NoSuchAccount,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Sqlite(e) => write!(f, "database: {e}"),
+            Error::Io(e) => write!(f, "file: {e}"),
+            Error::NotAStore => f.write_str("the file is a database, but not one of ours"),
+            Error::NewerSchema { found, supported } => write!(
+                f,
+                "the store was written by a newer version (schema {found}; this one knows up to {supported})"
+            ),
+            Error::Corrupt(what) => write!(f, "the store is damaged: {what}"),
+            Error::NoSuchAccount => f.write_str("no account with that DID"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<rusqlite::Error> for Error {
+    fn from(e: rusqlite::Error) -> Self {
+        Error::Sqlite(e)
+    }
+}
+
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Self {
+        Error::Io(e)
+    }
+}
+
+/// Why an import was refused. Nothing is kept from a refused import.
+#[derive(Debug)]
+pub enum ImportError {
+    /// The store failed.
+    Store(Error),
+    /// The input is not a valid CAR file.
+    Car(CarError),
+    /// The CAR header lists no root, so there is no commit to start from.
+    NoRoot,
+    /// A block's bytes do not hash to the CID that names it.
+    HashMismatch(Cid),
+    /// The commit the header names is not in the file.
+    MissingCommit(Cid),
+    /// The commit is not a valid commit.
+    Commit(CommitError),
+    /// The commit is for a different account than the caller expected.
+    WrongDid {
+        /// The DID in the commit.
+        found: String,
+    },
+    /// The commit's signature does not verify against the key given.
+    BadSignature,
+    /// The commit's revision is later than any revision could follow, or
+    /// further in the future than the caller allows.
+    RevOutOfRange,
+    /// The store already has a repo for this account.
+    AccountExists(String),
+    /// The tree is missing a node or breaks a structural rule.
+    Tree(String),
+    /// A key in the tree is not `<collection>/<record key>`.
+    InvalidPath(String),
+    /// The tree names a record that is not in the file.
+    MissingRecord {
+        /// The record's path.
+        path: String,
+        /// The CID the tree gives for it.
+        cid: Cid,
+    },
+    /// A record is not canonical DRISL, or contains a float.
+    Record {
+        /// The record's path.
+        path: String,
+        /// What is wrong with it.
+        error: solarpds_drisl::Error,
+    },
+}
+
+impl fmt::Display for ImportError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ImportError::Store(e) => write!(f, "{e}"),
+            ImportError::Car(e) => write!(f, "{e}"),
+            ImportError::NoRoot => f.write_str("the CAR header lists no root"),
+            ImportError::HashMismatch(cid) => write!(f, "block {cid} does not match its hash"),
+            ImportError::MissingCommit(cid) => write!(f, "the commit {cid} is not in the file"),
+            ImportError::Commit(e) => write!(f, "{e}"),
+            ImportError::WrongDid { found } => {
+                write!(f, "the repo belongs to {found}, not the account expected")
+            }
+            ImportError::BadSignature => f.write_str("the commit's signature does not verify"),
+            ImportError::RevOutOfRange => f.write_str("the commit's revision is out of range"),
+            ImportError::AccountExists(did) => write!(f, "the store already has a repo for {did}"),
+            ImportError::Tree(e) => write!(f, "{e}"),
+            ImportError::InvalidPath(path) => write!(f, "{path:?} is not a valid repo path"),
+            ImportError::MissingRecord { path, cid } => {
+                write!(f, "record {path} ({cid}) is not in the file")
+            }
+            ImportError::Record { path, error } => write!(f, "record {path}: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for ImportError {}
+
+impl From<Error> for ImportError {
+    fn from(e: Error) -> Self {
+        ImportError::Store(e)
+    }
+}
+
+impl From<rusqlite::Error> for ImportError {
+    fn from(e: rusqlite::Error) -> Self {
+        ImportError::Store(Error::Sqlite(e))
+    }
+}
+
+impl From<std::io::Error> for ImportError {
+    fn from(e: std::io::Error) -> Self {
+        ImportError::Store(Error::Io(e))
+    }
+}
