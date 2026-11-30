@@ -52,6 +52,7 @@ pub struct Record {
 pub struct Store {
     conn: Connection,
     path: PathBuf,
+    cache_kib: u32,
 }
 
 /// Reads a CID out of a column.
@@ -111,7 +112,26 @@ impl Store {
         // Now that the file is known to be a store: an import that was cut
         // short leaves its scratch file behind.
         import::clear_stale(&path);
-        Ok(Store { conn, path })
+        Ok(Store {
+            conn,
+            path,
+            cache_kib: schema::CACHE_KIB,
+        })
+    }
+
+    /// Sets how much memory SQLite may use to cache pages of the store, in
+    /// KiB. The default is 2 MiB. An import keeps a second cache of the same
+    /// size for its scratch file.
+    ///
+    /// A smaller cache means more reads from storage and nothing else: the
+    /// results are the same. SQLite keeps what the statement in hand needs
+    /// whatever the limit, so a very small value is a request, not a
+    /// guarantee.
+    pub fn set_cache_kib(&mut self, kib: u32) -> Result<(), Error> {
+        self.conn
+            .pragma_update(None, "cache_size", -i64::from(kib))?;
+        self.cache_kib = kib;
+        Ok(())
     }
 
     /// The account with this DID, if the store has it.

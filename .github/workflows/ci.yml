@@ -35,8 +35,47 @@ jobs:
       - name: Official vectors are all accounted for
         run: python3 tools/check-vectors.py
 
+      # The budgets include the size of the static ARM build, which needs a
+      # C compiler for ARM with musl (Zig, through cargo-zigbuild), and the
+      # heap the store needs, which Valgrind counts.
+      - name: Tools for the budgets
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q valgrind
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install --quiet cargo-zigbuild==0.24.1 ziglang==0.17.1
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+
       - name: Budgets
         run: python3 tools/budget.py
+
+  # Every test again, built for 64-bit and 32-bit ARM and run under
+  # emulation, then the static builds through a round trip. This says the
+  # code is right on those processors. It says nothing about speed or power.
+  arm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf armv7-unknown-linux-musleabihf
+
+      - name: Emulator and cross-compilers
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-user gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install --quiet cargo-zigbuild==0.24.1 ziglang==0.17.1
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+
+      - name: Tests under emulation
+        run: tools/test-arm.sh
+
+      - name: Static builds, through a round trip
+        run: tools/build-static.sh --run
 
   # Random tree operations through ours and through the reference
   # implementation from npm, comparing the root at every checkpoint.

@@ -4,3 +4,4 @@
 # real repo exports used by tools/repocheck; fetched, never committed
 /testdata
 /tests/oracles/*/node_modules
+__pycache__/

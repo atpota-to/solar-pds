@@ -9,10 +9,10 @@ const APPLICATION_ID: i64 = 0x7350_4453;
 /// The newest schema this code understands.
 const VERSION: i64 = 1;
 
-/// How much memory SQLite may use for its page cache, in KiB. Everything
-/// beyond this lives on disk, which is what keeps a large import or export
-/// from growing with the size of the repo.
-pub(crate) const CACHE_KIB: i64 = 2048;
+/// How much memory SQLite may use for its page cache unless told otherwise,
+/// in KiB. Everything beyond this lives on disk, which is what keeps a large
+/// import or export from growing with the size of the repo.
+pub(crate) const CACHE_KIB: u32 = 2048;
 
 const V1: &str = "
 CREATE TABLE account (
@@ -102,7 +102,7 @@ pub(crate) fn prepare(conn: &Connection, create: bool) -> Result<(), Error> {
     // survives a power cut.
     write_ahead_logging(conn)?;
     conn.pragma_update(None, "synchronous", "FULL")?;
-    conn.pragma_update(None, "cache_size", -CACHE_KIB)?;
+    conn.pragma_update(None, "cache_size", -i64::from(CACHE_KIB))?;
     // Do not let the log file stay large after a big transaction.
     conn.pragma_update(None, "journal_size_limit", 4 * 1024 * 1024)?;
     // Scratch space for sorting goes to disk next to the store, not to a

@@ -6,9 +6,9 @@
 # ceiling to keep the gain. Raising one is a decision that needs a reason in
 # the commit message.
 #
-# Everything here is a count that does not depend on the machine: crates,
-# bytes, blocks, allocations. Speed and power are measured on the board, not
-# here.
+# Almost everything here is a count that does not depend on the machine:
+# crates, bytes, blocks, allocations. The exceptions say so. Speed and power
+# are measured on the board, not here.
 
 [dependencies]
 # Crates the core pulls into a shipped build, for 64-bit ARM Linux. The core
@@ -21,8 +21,16 @@ store_crates = 38
 [footprint]
 # Bytes of flash the whole core needs on a 32-bit RISC-V microcontroller with
 # no operating system: code and read-only data of probes/footprint, which
-# links every part of the core. Measured: 144,608.
+# links every part of the core. Measured: 144,746.
 riscv32_flash_bytes = 152000
+
+# The `solarpds` program as it is copied onto a board: one static file for
+# 64-bit ARM Linux, with SQLite inside. The plan's ceiling for the finished
+# server is 6 MB. Today this is the command line and the store with no HTTP,
+# so the ceiling sits just above what was measured, and each thing added has
+# to raise it on purpose. The 32-bit ARM build is about the same size.
+# Measured: 1,685,512.
+aarch64_static_bytes = 1750000
 
 [walk]
 # A full strict check of a 20,001-record repo. The peak must stay a matter of
@@ -68,3 +76,25 @@ store_bytes_per_file_byte = 1.8
 # This is the number to bring down before imports run from an SD card.
 # Measured: 4.22.
 import_written_per_file_byte = 5.5
+
+[small_memory]
+# What has to fit in RAM when the store runs with a 64 KiB cache, which is
+# the setting a microcontroller would need: heap, the allocator's own
+# bookkeeping and stack added together at their highest, as Valgrind counted
+# them (tools/measure-heap.py). The program itself is not counted; on a
+# microcontroller it runs from flash.
+#
+# These are from the x86-64 build with glibc. A 32-bit processor needs
+# somewhat less for the same work. A network stack, TLS and the HTTP server
+# are all still to come on top.
+#
+# Reading one record. Nearly all of it is what SQLite sets up when it opens
+# a database, before any question is asked. Measured: 193,976.
+read_bytes = 215000
+# Exporting the 20,001-record repo. Measured: 193,056.
+export_bytes = 215000
+# Importing it. Measured: 479,640.
+import_bytes = 520000
+# The deepest the stack got in any of them, signature checks included.
+# Measured: 6,464.
+stack_bytes = 12000

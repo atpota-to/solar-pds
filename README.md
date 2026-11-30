@@ -7,10 +7,12 @@ cuts out.
 
 > **Early.** The protocol core is written and tested: identifiers, the binary
 > encoding, the repo tree, signed commits and CAR files. Repos can be imported
-> into a store, read and exported. There is no server yet, and nothing has run
-> on a board. [`docs/core.md`](docs/core.md) and
+> into a store, read and exported. It builds for 64-bit and 32-bit ARM and
+> passes its tests there under emulation. There is no server yet, and nothing
+> has run on a board. [`docs/core.md`](docs/core.md) and
 > [`docs/store.md`](docs/store.md) say what is built, how it is checked and
-> what it costs.
+> what it costs; [`docs/targets.md`](docs/targets.md) says where it builds
+> and how far it is from fitting an ESP32-S3.
 
 The name comes from the first setup we're tuning for: a Raspberry Pi Zero 2 W on
 a 10–20 W solar panel and a ~75 Wh battery. The software shouldn't depend on
@@ -26,6 +28,7 @@ the only thing that changes between them is how it learns about its power.
 | [`docs/build-plan.md`](docs/build-plan.md) | The first plan for the server itself (November 2026): what goes in the base and what is a module, how it is laid out, how it stays asleep, how it gets tested, and in what order to build it |
 | [`docs/core.md`](docs/core.md) | Where the code stands: what the core does, the outside answers it is tested against, what a commit costs on real repos, what building it turned up, and what is still unknown |
 | [`docs/store.md`](docs/store.md) | Storage: how a repo is imported into one SQLite file and exported again with flat memory, what that costs on seven real repos, and what is not done |
+| [`docs/targets.md`](docs/targets.md) | Where it builds and what was checked there: ARM under emulation, the static binaries and their size, the heap and stack the store needs at small cache sizes, and what the measurements say about an ESP32-S3 |
 | [`crates/`](crates) | The core, in four crates that need no operating system: `syntax`, `drisl`, `mst` and `repo`. Then `store`, which puts repos in a SQLite file, and `cli`, the `solarpds` command |
 | [`tools/`](tools), [`probes/`](probes), [`budgets.toml`](budgets.toml) | `repocheck` verifies and measures real repo exports; the footprint probe and the budget script keep the core's size and cost from creeping up |
 | [`tests/vectors`](tests/vectors) | A pinned copy of the official atproto interop test files |

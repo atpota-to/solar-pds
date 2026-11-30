@@ -22,12 +22,22 @@ use std::process::{Command, Output};
 
 const DID: &str = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 
+/// The command to run the program with. When the tests are built for another
+/// processor, `SOLARPDS_TEST_RUNNER` names the emulator to run it under.
+fn program() -> Command {
+    match std::env::var("SOLARPDS_TEST_RUNNER") {
+        Ok(runner) if !runner.trim().is_empty() => {
+            let mut words = runner.split_whitespace();
+            let mut command = Command::new(words.next().unwrap());
+            command.args(words).arg(env!("CARGO_BIN_EXE_solarpds"));
+            command
+        }
+        _ => Command::new(env!("CARGO_BIN_EXE_solarpds")),
+    }
+}
+
 fn solarpds(dir: &TempDir, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_solarpds"))
-        .current_dir(&dir.0)
-        .args(args)
-        .output()
-        .unwrap()
+    program().current_dir(&dir.0).args(args).output().unwrap()
 }
 
 fn text(output: &Output) -> String {
@@ -90,6 +100,36 @@ fn import_export_and_read() {
         "{{\"uri\":\"at://{DID}/app.bsky.actor.profile/self\",\"cid\":\""
     )));
     assert!(text(&shown).contains("\"$type\":\"app.bsky.feed.post\""));
+}
+
+#[test]
+fn the_cache_size_can_be_set_and_must_be_a_number() {
+    let (dir, _repo) = with_store("cache");
+    let run = |value: &str| {
+        program()
+            .current_dir(&dir.0)
+            .env("SOLARPDS_CACHE_KIB", value)
+            .args(["export", "s.db", DID, "small.car"])
+            .output()
+            .unwrap()
+    };
+    let done = run("16");
+    assert!(done.status.success(), "{}", text(&done));
+    let usual = solarpds(&dir, &["export", "s.db", DID, "usual.car"]);
+    assert!(usual.status.success(), "{}", text(&usual));
+    assert_eq!(
+        std::fs::read(dir.file("small.car")).unwrap(),
+        std::fs::read(dir.file("usual.car")).unwrap()
+    );
+    for bad in ["", "lots", "-1", "1.5", "99999999999"] {
+        let refused = run(bad);
+        assert!(!refused.status.success(), "{bad:?} was accepted");
+        assert!(
+            text(&refused).contains("SOLARPDS_CACHE_KIB"),
+            "{}",
+            text(&refused)
+        );
+    }
 }
 
 #[test]
@@ -183,7 +223,7 @@ fn arguments_that_are_not_text_are_refused_politely() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
     let dir = TempDir::new("bytes");
-    let done = Command::new(env!("CARGO_BIN_EXE_solarpds"))
+    let done = program()
         .current_dir(&dir.0)
         .arg("accounts")
         .arg(OsStr::from_bytes(b"bad-\xff-name.db"))

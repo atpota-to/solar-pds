@@ -622,3 +622,25 @@ fn set_user_version(path: &std::path::Path, version: u32) {
     bytes[60..64].copy_from_slice(&version.to_be_bytes());
     std::fs::write(path, bytes).unwrap();
 }
+
+/// The cache is only a cache: with next to none, the same repo goes in and
+/// the same bytes come out.
+#[test]
+fn a_small_cache_changes_nothing_but_the_memory() {
+    let dir = TempDir::new("small-cache");
+    let repo = Repo::build(DID, 3000, 7);
+    let mut usual = Store::open(&dir.file("usual.db")).unwrap();
+    import(&mut usual, &repo.car()).unwrap();
+    for kib in [0, 16, 64] {
+        let mut small = Store::open(&dir.file(&format!("small-{kib}.db"))).unwrap();
+        small.set_cache_kib(kib).unwrap();
+        let report = import(&mut small, &repo.car()).unwrap();
+        assert_eq!(report.records as usize, repo.records.len());
+        assert_eq!(export(&small, DID), export(&usual, DID), "{kib} KiB");
+        let account = small.account(DID).unwrap().unwrap();
+        let (path, (cid, bytes)) = repo.records.iter().next().unwrap();
+        let (collection, rkey) = path.split_once('/').unwrap();
+        let found = small.record(&account, collection, rkey).unwrap().unwrap();
+        assert_eq!((&found.cid, &found.bytes), (cid, bytes));
+    }
+}
