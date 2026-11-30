@@ -100,10 +100,7 @@ pub fn get<S: BlockStore>(
         {
             return Ok(Some(entry.value));
         }
-        next = match at.checked_sub(1).and_then(|i| node.entries.get(i)) {
-            Some(before) => before.right,
-            None => node.left,
-        };
+        next = gap(&node, at);
     }
     Err(Error::WrongLayer(*root))
 }
@@ -111,6 +108,90 @@ pub fn get<S: BlockStore>(
 /// A SHA-256 hash has 256 bits and a layer uses two, so no key can sit above
 /// layer 128.
 const MAX_LAYERS: u32 = 128;
+
+/// The subtree in the gap just before entry `at` of a stored node.
+fn gap(node: &Node, at: usize) -> Option<Cid> {
+    match at.checked_sub(1) {
+        None => node.left,
+        Some(i) => node.entries.get(i).and_then(|e| e.right),
+    }
+}
+
+/// Which edge of a subtree to follow down.
+#[derive(Clone, Copy)]
+enum Edge {
+    First,
+    Last,
+}
+
+/// Collects the nodes that show what the tree holds at `key` and on either
+/// side of it: the nodes on the way down to where the key is or would be,
+/// and, if the key is present, the nodes on the way to the key just before it
+/// and the key just after it.
+///
+/// A commit event has to carry these for every path it changes, taken from
+/// the tree as it is after the change. They are what lets a reader undo the
+/// change and arrive at the previous root. The rule matches what the
+/// reference implementation sends and what the official commit fixtures
+/// list.
+///
+/// CIDs are appended to `out` in the order they are read, skipping any
+/// already there.
+pub fn covering_proof<S: BlockStore>(
+    store: &mut S,
+    root: &Cid,
+    key: &[u8],
+    out: &mut Vec<Cid>,
+) -> Result<(), Error<S::Error>> {
+    let mut buf = Vec::new();
+    let mut next = Some(*root);
+    // One layer down per step, as in `get`.
+    for _ in 0..=MAX_LAYERS {
+        let Some(cid) = next else {
+            return Ok(());
+        };
+        let node = load(store, &cid, &mut buf, false)?;
+        if !out.contains(&cid) {
+            out.push(cid);
+        }
+        let at = node.entries.partition_point(|e| e.key.as_slice() < key);
+        if let Some(entry) = node.entries.get(at)
+            && entry.key == key
+        {
+            // The key is here. Its neighbours are at the near edges of the
+            // subtrees on either side of it.
+            edge(store, gap(&node, at), Edge::Last, &mut buf, out)?;
+            return edge(store, entry.right, Edge::First, &mut buf, out);
+        }
+        next = gap(&node, at);
+    }
+    Err(Error::WrongLayer(*root))
+}
+
+/// Follows one edge of a subtree to the bottom, collecting the nodes passed.
+fn edge<S: BlockStore>(
+    store: &mut S,
+    start: Option<Cid>,
+    side: Edge,
+    buf: &mut Vec<u8>,
+    out: &mut Vec<Cid>,
+) -> Result<(), Error<S::Error>> {
+    let mut next = start;
+    for _ in 0..=MAX_LAYERS {
+        let Some(cid) = next else {
+            return Ok(());
+        };
+        let node = load(store, &cid, buf, false)?;
+        if !out.contains(&cid) {
+            out.push(cid);
+        }
+        next = match side {
+            Edge::First => node.left,
+            Edge::Last => gap(&node, node.entries.len()),
+        };
+    }
+    Err(Error::Internal)
+}
 
 /// Something [`walk`] found.
 #[derive(Debug)]

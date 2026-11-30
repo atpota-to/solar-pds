@@ -1,0 +1,270 @@
+//! Checks a repo export against every rule the core enforces, and measures
+//! what that costs.
+//!
+//! ```text
+//! repocheck <export.car> [--key <multikey or did:key>]
+//! ```
+//!
+//! An export from any PDS should pass. What this checks:
+//!
+//! - every block hashes to the CID that names it;
+//! - the commit decodes strictly and encodes back to the same bytes, and if a
+//!   key is given, its signature verifies;
+//! - a strict walk of the tree passes, and every node encodes back to its
+//!   own bytes;
+//! - every key is a valid repo path and every record is present.
+//!
+//! Records are also run through the strict decoder. A record that fails is
+//! counted and reported, not treated as a broken repo: records are whatever
+//! their author's software wrote.
+
+mod alloc;
+
+use solarpds_drisl::{Cid, ErrorKind, validate};
+use solarpds_mst::{BlockStore, Visit, WalkOptions, walk};
+use solarpds_repo::{CarReader, Commit, PublicKey};
+use solarpds_syntax::RepoPath;
+use std::collections::{BTreeMap, HashMap};
+use std::convert::Infallible;
+use std::process::ExitCode;
+use std::time::Instant;
+
+#[global_allocator]
+static ALLOC: alloc::Counting = alloc::Counting;
+
+/// The blocks of a CAR file, looked up in place.
+struct CarStore<'a> {
+    blocks: HashMap<Cid, &'a [u8]>,
+    reads: usize,
+}
+
+impl BlockStore for CarStore<'_> {
+    type Error = Infallible;
+
+    fn get(&mut self, cid: &Cid, buf: &mut Vec<u8>) -> Result<bool, Infallible> {
+        buf.clear();
+        self.reads += 1;
+        Ok(match self.blocks.get(cid) {
+            Some(bytes) => {
+                buf.extend_from_slice(bytes);
+                true
+            }
+            None => false,
+        })
+    }
+}
+
+fn mib(bytes: usize) -> String {
+    format!("{:.2} MiB", bytes as f64 / (1024.0 * 1024.0))
+}
+
+fn run() -> Result<bool, String> {
+    let mut args = std::env::args().skip(1);
+    let mut path = None;
+    let mut key = None;
+    while let Some(arg) = args.next() {
+        if arg == "--key" {
+            key = Some(args.next().ok_or("--key needs a value")?);
+        } else if path.is_none() {
+            path = Some(arg);
+        } else {
+            return Err(format!("unexpected argument {arg:?}"));
+        }
+    }
+    let path = path.ok_or("usage: repocheck <export.car> [--key <multikey or did:key>]")?;
+    let file = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
+    println!("file                 {path}");
+    println!("size                 {} bytes ({})", file.len(), mib(file.len()));
+    let mut problems = 0usize;
+    let mut problem = |what: String| {
+        problems += 1;
+        if problems <= 20 {
+            println!("PROBLEM              {what}");
+        }
+    };
+
+    // Pass 1: read every block and check it against its CID.
+    let started = Instant::now();
+    let reader = CarReader::new(&file).map_err(|e| e.to_string())?;
+    let roots = reader.roots().to_vec();
+    let mut store = CarStore {
+        blocks: HashMap::new(),
+        reads: 0,
+    };
+    let (mut duplicates, mut block_bytes) = (0usize, 0usize);
+    for block in reader {
+        let (cid, data) = block.map_err(|e| e.to_string())?;
+        if !cid.matches(data) {
+            problem(format!("block {cid} does not match its hash"));
+        }
+        block_bytes += data.len();
+        if store.blocks.insert(cid, data).is_some() {
+            duplicates += 1;
+        }
+    }
+    println!(
+        "blocks               {} ({} duplicates), {} of content, hashed in {:.0?}",
+        store.blocks.len(),
+        duplicates,
+        mib(block_bytes),
+        started.elapsed()
+    );
+
+    // The commit.
+    let root = *roots.first().ok_or("the CAR header lists no root")?;
+    let commit_bytes = *store.blocks.get(&root).ok_or("the commit block is missing")?;
+    let commit = Commit::decode(commit_bytes).map_err(|e| e.to_string())?;
+    let mut again = Vec::new();
+    commit.encode(&mut again);
+    if again != commit_bytes {
+        problem("the commit does not encode back to its own bytes".into());
+    }
+    println!("commit               {root}");
+    println!("  did                {}", commit.did);
+    println!("  rev                {}", commit.rev);
+    println!("  data               {}", commit.data);
+    match key {
+        Some(key) => {
+            let key = key.trim();
+            let parsed = match key.strip_prefix("did:key:") {
+                Some(_) => PublicKey::from_did_key(key),
+                None => PublicKey::from_multikey(key),
+            }
+            .map_err(|e| e.to_string())?;
+            match commit.verify(&parsed) {
+                Ok(()) => println!("  signature          valid ({:?})", parsed.curve()),
+                Err(_) => problem("the commit signature does not verify".into()),
+            }
+        }
+        None => println!("  signature          not checked (no --key)"),
+    }
+
+    // Pass 2a: walk the tree with every check on and a visitor that keeps
+    // nothing, to measure what the walk itself needs.
+    let before = alloc::mark();
+    let mut visited = 0usize;
+    let measured = walk(&mut store, &commit.data, WalkOptions::default(), |_| {
+        visited += 1;
+        true
+    });
+    let usage = alloc::since(before);
+    store.reads = 0;
+
+    // Pass 2b: walk again, this time collecting what the report needs.
+    let mut nodes = 0usize;
+    let mut node_bytes = 0usize;
+    let mut max_entries = 0usize;
+    let mut layers: BTreeMap<u32, usize> = BTreeMap::new();
+    let mut leaves: Vec<(Vec<u8>, Cid)> = Vec::new();
+    let mut scratch = Vec::new();
+    let mut node_mismatch = 0usize;
+    let started = Instant::now();
+    let walked = walk(&mut store, &commit.data, WalkOptions::default(), |v| {
+        match v {
+            Visit::Node { layer, bytes, node, .. } => {
+                nodes += 1;
+                node_bytes += bytes.len();
+                max_entries = max_entries.max(node.entries.len());
+                *layers.entry(layer).or_default() += 1;
+                scratch.clear();
+                node.encode(&mut scratch);
+                if scratch != bytes {
+                    node_mismatch += 1;
+                }
+            }
+            Visit::Leaf { key, value } => leaves.push((key.to_vec(), *value)),
+        }
+        true
+    });
+    let walk_time = started.elapsed();
+    if let Err(e) = walked {
+        problem(format!("tree: {e}"));
+    }
+    if measured.is_ok() && visited != nodes + leaves.len() {
+        problem("two walks of the same tree saw different things".into());
+    }
+    if node_mismatch > 0 {
+        problem(format!("{node_mismatch} tree nodes do not encode back to their own bytes"));
+    }
+    println!("tree                 {nodes} nodes, {}, walked and checked in {walk_time:.0?}", mib(node_bytes));
+    println!(
+        "  layers             {}",
+        layers.iter().rev().map(|(l, n)| format!("L{l}:{n}")).collect::<Vec<_>>().join(" ")
+    );
+    println!("  largest node       {max_entries} keys");
+    println!("  records            {}", leaves.len());
+    println!("  walk heap          peak {} bytes above where it started", usage.peak_bytes);
+    println!(
+        "  walk allocations   {} ({:.1} per node), {} in all",
+        usage.allocations,
+        usage.allocations as f64 / nodes.max(1) as f64,
+        mib(usage.allocated_bytes)
+    );
+
+    // Pass 3: the records.
+    let started = Instant::now();
+    let mut missing = 0usize;
+    let mut bad_paths = 0usize;
+    let mut record_bytes = 0usize;
+    let mut not_canonical: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    for (key, cid) in &leaves {
+        let path = std::str::from_utf8(key).ok().filter(|p| RepoPath::new(p).is_ok());
+        if path.is_none() {
+            bad_paths += 1;
+            if bad_paths <= 5 {
+                println!("  odd path           {:?}", String::from_utf8_lossy(key));
+            }
+        }
+        let Some(bytes) = store.blocks.get(cid) else {
+            missing += 1;
+            continue;
+        };
+        record_bytes += bytes.len();
+        if let Err(e) = validate(bytes) {
+            let kind = match e.kind {
+                ErrorKind::Float => "contains a float".to_owned(),
+                other => format!("{other:?}"),
+            };
+            let entry = not_canonical.entry(kind).or_insert((0, String::from_utf8_lossy(key).into_owned()));
+            entry.0 += 1;
+        }
+    }
+    if missing > 0 {
+        problem(format!("{missing} records are named by the tree but not in the file"));
+    }
+    if bad_paths > 0 {
+        problem(format!("{bad_paths} keys are not valid repo paths"));
+    }
+    println!("records              {} of content, checked in {:.0?}", mib(record_bytes), started.elapsed());
+    if not_canonical.is_empty() {
+        println!("  strict decoding    every record is canonical DRISL without floats");
+    } else {
+        for (kind, (count, example)) in &not_canonical {
+            println!("  strict decoding    {count} refused: {kind} (for example {example})");
+        }
+    }
+
+    // What is in the file but not part of the repo.
+    let reachable = 1 + nodes + leaves.len() - missing;
+    let extra = store.blocks.len().saturating_sub(reachable);
+    println!("unreferenced blocks  {extra}");
+    println!("block reads          {} for the walk", store.reads);
+
+    if problems == 0 {
+        println!("result               ok");
+    } else {
+        println!("result               {problems} problems");
+    }
+    Ok(problems == 0)
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(1),
+        Err(e) => {
+            eprintln!("repocheck: {e}");
+            ExitCode::from(2)
+        }
+    }
+}

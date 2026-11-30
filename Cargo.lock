@@ -344,6 +344,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "solarpds-repocheck"
+version = "0.0.0"
+dependencies = [
+ "solarpds-drisl",
+ "solarpds-mst",
+ "solarpds-repo",
+ "solarpds-syntax",
+]
+
+[[package]]
 name = "solarpds-syntax"
 version = "0.0.0"
 
