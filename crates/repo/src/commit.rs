@@ -10,6 +10,9 @@ use solarpds_syntax::{Did, Tid};
 /// The only repo format version in use.
 pub const VERSION: i64 = 3;
 
+/// The length of a commit's signature, in bytes.
+pub const SIGNATURE_LEN: usize = 64;
+
 /// Why some bytes are not a valid commit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommitError {
@@ -26,6 +29,9 @@ pub enum CommitError {
     Rev,
     /// A link that does not have the DRISL content type.
     LinkCodec,
+    /// A signature that is not 64 bytes. Both curves atproto uses give
+    /// signatures of exactly that length, so anything else can never verify.
+    SignatureLength,
 }
 
 impl fmt::Display for CommitError {
@@ -37,6 +43,7 @@ impl fmt::Display for CommitError {
             CommitError::Did => f.write_str("commit does not name a valid DID"),
             CommitError::Rev => f.write_str("commit revision is not a TID"),
             CommitError::LinkCodec => f.write_str("commit links to something that is not DRISL"),
+            CommitError::SignatureLength => f.write_str("commit signature is not 64 bytes"),
         }
     }
 }
@@ -93,6 +100,9 @@ impl Commit {
         let rev = Tid::parse(d.text()?).map_err(|_| CommitError::Rev)?;
         expect_key(&mut d, "sig")?;
         let sig = d.bytes()?;
+        if sig.len() != SIGNATURE_LEN {
+            return Err(CommitError::SignatureLength);
+        }
         expect_key(&mut d, "data")?;
         let data = d.cid()?;
         expect_key(&mut d, "prev")?;

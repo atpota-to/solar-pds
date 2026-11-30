@@ -421,8 +421,11 @@ name = "solarpds"
 version = "0.0.0"
 dependencies = [
  "solarpds-drisl",
+ "solarpds-mst",
  "solarpds-repo",
  "solarpds-store",
+ "solarpds-syntax",
+ "solarpds-testkit",
 ]
 
 [[package]]

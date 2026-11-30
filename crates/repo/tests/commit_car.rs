@@ -251,6 +251,24 @@ fn commits_that_must_not_decode() {
         unordered,
         CommitError::Fields | CommitError::Encoding(_)
     ));
+    // A signature that is not 64 bytes, which no key could have made.
+    for len in [0usize, 63, 65, 4096] {
+        let wrong: &dyn Fn(&mut Encoder<'_>) = &|e| {
+            e.bytes(&vec![1; len]);
+        };
+        assert_eq!(
+            case(&[
+                ("did", did),
+                ("rev", rev),
+                ("sig", wrong),
+                ("data", tree),
+                ("prev", null),
+                ("version", v3)
+            ]),
+            CommitError::SignatureLength,
+            "{len}"
+        );
+    }
     // Trailing bytes.
     let mut trailing = ok.clone();
     trailing.push(0);

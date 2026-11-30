@@ -1,0 +1,194 @@
+//! The `solarpds` command, run as a program.
+//!
+//! Mostly about what it must not do: an independent review found that an
+//! export could empty a file that was already there, and that a mistyped
+//! path quietly made a new store.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+#[path = "../../store/tests/common/mod.rs"]
+mod common;
+
+use common::{Repo, TempDir};
+use solarpds_repo::{CarReader, Commit};
+use solarpds_syntax::Tid;
+use std::path::Path;
+use std::process::{Command, Output};
+
+const DID: &str = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+
+fn solarpds(dir: &TempDir, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_solarpds"))
+        .current_dir(&dir.0)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn text(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+fn files(dir: &TempDir) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(&dir.0)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// A directory holding a repo export and a store with it imported.
+fn with_store(name: &str) -> (TempDir, Repo) {
+    let dir = TempDir::new(name);
+    let repo = Repo::build(DID, 200, 1);
+    std::fs::write(dir.file("repo.car"), repo.car()).unwrap();
+    let key = repo.key.public().to_multikey();
+    let done = solarpds(
+        &dir,
+        &["import", "s.db", "repo.car", "--did", DID, "--key", &key],
+    );
+    assert!(done.status.success(), "{}", text(&done));
+    assert!(text(&done).contains("201 records"), "{}", text(&done));
+    (dir, repo)
+}
+
+#[test]
+fn import_export_and_read() {
+    let (dir, repo) = with_store("basic");
+    let listed = solarpds(&dir, &["accounts", "s.db"]);
+    assert!(text(&listed).contains(DID));
+
+    let done = solarpds(&dir, &["export", "s.db", DID, "out.car"]);
+    assert!(done.status.success(), "{}", text(&done));
+    let out = std::fs::read(dir.file("out.car")).unwrap();
+    let reader = CarReader::new(&out).unwrap();
+    assert_eq!(reader.roots(), &[repo.commit_cid]);
+    assert_eq!(reader.count(), repo.blocks().len());
+    // Nothing is left over from writing it.
+    assert!(
+        !files(&dir).iter().any(|n| n.contains(".partial")),
+        "{:?}",
+        files(&dir)
+    );
+
+    let shown = solarpds(
+        &dir,
+        &["record", "s.db", DID, "app.bsky.actor.profile", "self"],
+    );
+    assert!(shown.status.success());
+    assert!(text(&shown).starts_with(&format!(
+        "{{\"uri\":\"at://{DID}/app.bsky.actor.profile/self\",\"cid\":\""
+    )));
+    assert!(text(&shown).contains("\"$type\":\"app.bsky.feed.post\""));
+}
+
+#[test]
+fn a_failed_export_does_not_touch_what_was_there() {
+    let (dir, _) = with_store("export");
+    std::fs::write(dir.file("precious.car"), b"something already here").unwrap();
+
+    // An account the store does not have.
+    let done = solarpds(&dir, &["export", "s.db", "did:plc:nobody", "precious.car"]);
+    assert!(!done.status.success());
+    assert_eq!(
+        std::fs::read(dir.file("precious.car")).unwrap(),
+        b"something already here"
+    );
+
+    // The arguments the wrong way round: the store named as the output.
+    let before = std::fs::read(dir.file("s.db")).unwrap();
+    let done = solarpds(&dir, &["export", "new.car", DID, "s.db"]);
+    assert!(!done.status.success());
+    assert!(text(&done).contains("no store"), "{}", text(&done));
+    assert_eq!(
+        std::fs::read(dir.file("s.db")).unwrap(),
+        before,
+        "the store was overwritten"
+    );
+    assert!(
+        !Path::new(&dir.file("new.car")).exists(),
+        "a store was created by an export"
+    );
+
+    // A good export over an existing file replaces it whole.
+    let done = solarpds(&dir, &["export", "s.db", DID, "precious.car"]);
+    assert!(done.status.success(), "{}", text(&done));
+    assert!(CarReader::new(&std::fs::read(dir.file("precious.car")).unwrap()).is_ok());
+}
+
+#[test]
+fn only_import_creates_a_store() {
+    let dir = TempDir::new("create");
+    for args in [
+        &["accounts", "typo.db"][..],
+        &["export", "typo.db", DID, "out.car"],
+        &["record", "typo.db", DID, "a.b.c", "self"],
+    ] {
+        let done = solarpds(&dir, args);
+        assert!(!done.status.success(), "{args:?}");
+        assert!(text(&done).contains("no store"), "{}", text(&done));
+        assert_eq!(
+            files(&dir),
+            Vec::<String>::new(),
+            "{args:?} left something behind"
+        );
+    }
+    // An import whose input does not exist creates nothing either.
+    let done = solarpds(&dir, &["import", "s.db", "missing.car"]);
+    assert!(!done.status.success());
+    assert_eq!(files(&dir), Vec::<String>::new());
+    // No arguments, and a command that does not exist.
+    assert!(!solarpds(&dir, &[]).status.success());
+    assert!(text(&solarpds(&dir, &["frobnicate"])).contains("usage"));
+}
+
+#[test]
+fn a_repo_from_the_future_needs_to_be_asked_for() {
+    let dir = TempDir::new("future");
+    let good = Repo::build(DID, 20, 2);
+    // The same tree under a commit dated a year from now.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_micros() as u64;
+    let later = Tid::from_parts(now + 365 * 24 * 3600 * 1_000_000, 0).unwrap();
+    let commit = Commit::sign(DID, later, good.commit.data, None, &good.key);
+    let mut bytes = Vec::new();
+    commit.encode(&mut bytes);
+    let cid = solarpds_drisl::Cid::of_drisl(&bytes);
+    let mut blocks = good.blocks();
+    blocks.push((cid, bytes));
+    std::fs::write(dir.file("future.car"), common::car_of(&cid, &blocks)).unwrap();
+
+    let done = solarpds(&dir, &["import", "s.db", "future.car"]);
+    assert!(!done.status.success());
+    assert!(text(&done).contains("--any-revision"), "{}", text(&done));
+    let done = solarpds(&dir, &["import", "s.db", "future.car", "--any-revision"]);
+    assert!(done.status.success(), "{}", text(&done));
+}
+
+#[cfg(unix)]
+#[test]
+fn arguments_that_are_not_text_are_refused_politely() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let dir = TempDir::new("bytes");
+    let done = Command::new(env!("CARGO_BIN_EXE_solarpds"))
+        .current_dir(&dir.0)
+        .arg("accounts")
+        .arg(OsStr::from_bytes(b"bad-\xff-name.db"))
+        .output()
+        .unwrap();
+    assert_eq!(done.status.code(), Some(1), "{}", text(&done));
+    assert!(text(&done).contains("UTF-8"), "{}", text(&done));
+}

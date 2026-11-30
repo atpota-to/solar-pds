@@ -1,7 +1,7 @@
 //! The tables, and the settings every connection needs.
 
 use crate::Error;
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 /// Marks the file as ours: "sPDS" in ASCII.
 const APPLICATION_ID: i64 = 0x7350_4453;
@@ -46,36 +46,102 @@ CREATE TABLE record (
 ) STRICT, WITHOUT ROWID;
 ";
 
-/// Applies the settings, checks the file is ours, and brings it up to the
-/// current schema.
-pub(crate) fn prepare(conn: &Connection) -> Result<(), Error> {
+/// What the file says about itself: three separate questions, so they have
+/// to be asked inside one transaction to get one consistent answer.
+fn read_identity(conn: &Connection) -> Result<(i64, i64, i64), Error> {
+    let application: i64 = conn.query_row("PRAGMA application_id", [], |row| row.get(0))?;
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let tables: i64 = conn.query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))?;
+    Ok((application, version, tables))
+}
+
+/// The same, as of one moment. Without the transaction, another process
+/// creating the store between two of the questions gives an answer that
+/// matches no state the file was ever in.
+fn identity(conn: &Connection) -> Result<(i64, i64, i64), Error> {
+    let tx = conn.unchecked_transaction()?;
+    let found = read_identity(&tx)?;
+    tx.commit()?;
+    Ok(found)
+}
+
+/// Checks the file is ours, creates the tables if it is new and `create`
+/// allows, and applies the settings.
+///
+/// Nothing about the file is changed until it is known to be a store or
+/// known to be empty: somebody else's database is left exactly as it was.
+pub(crate) fn prepare(conn: &Connection, create: bool) -> Result<(), Error> {
+    match identity(conn)? {
+        (APPLICATION_ID, VERSION, _) => {}
+        (APPLICATION_ID, found, _) if found > VERSION => {
+            return Err(Error::NewerSchema {
+                found,
+                supported: VERSION,
+            });
+        }
+        (APPLICATION_ID, _, _) => return Err(Error::Corrupt("unknown schema version")),
+        (0, 0, 0) if create => {
+            // A new, empty file. Take the write lock before looking again:
+            // another process may be creating the same store at this moment.
+            let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+            if read_identity(&tx)? == (0, 0, 0) {
+                tx.execute_batch(V1)?;
+                tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+                tx.pragma_update(None, "user_version", VERSION)?;
+            }
+            tx.commit()?;
+            if !matches!(identity(conn)?, (APPLICATION_ID, VERSION, _)) {
+                return Err(Error::NotAStore);
+            }
+        }
+        (0, 0, 0) => return Err(Error::NoSuchStore),
+        _ => return Err(Error::NotAStore),
+    }
+
     // Write-ahead logging, and a sync on every commit: an acknowledged write
     // survives a power cut.
-    conn.pragma_update(None, "journal_mode", "WAL")?;
+    write_ahead_logging(conn)?;
     conn.pragma_update(None, "synchronous", "FULL")?;
     conn.pragma_update(None, "cache_size", -CACHE_KIB)?;
     // Do not let the log file stay large after a big transaction.
     conn.pragma_update(None, "journal_size_limit", 4 * 1024 * 1024)?;
+    // Scratch space for sorting goes to disk next to the store, not to a
+    // temporary directory that on a small board is often memory.
+    conn.pragma_update(None, "temp_store", "FILE")?;
+    Ok(())
+}
 
-    let application: i64 = conn.query_row("PRAGMA application_id", [], |row| row.get(0))?;
-    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    let tables: i64 = conn.query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))?;
-    match (application, version) {
-        // A new, empty file.
-        (0, 0) if tables == 0 => {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(V1)?;
-            tx.pragma_update(None, "application_id", APPLICATION_ID)?;
-            tx.pragma_update(None, "user_version", VERSION)?;
-            tx.commit()?;
-            Ok(())
+/// Puts the file in write-ahead mode if it is not already.
+///
+/// The mode is kept in the file, so this only does anything the first time.
+/// Switching needs the file to itself for a moment, and unlike every other
+/// lock SQLite does not wait for that one: with another process opening the
+/// same new store it simply fails. So the waiting is done here.
+fn write_ahead_logging(conn: &Connection) -> Result<(), Error> {
+    let mut last = None;
+    for attempt in 0..200u64 {
+        let switched = conn
+            .pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0));
+        match switched {
+            // A database in memory has no log and says so. Only tests use one.
+            Ok(mode) if mode.eq_ignore_ascii_case("wal") || mode.eq_ignore_ascii_case("memory") => {
+                return Ok(());
+            }
+            Ok(_) => {}
+            Err(rusqlite::Error::SqliteFailure(failure, message))
+                if matches!(
+                    failure.code,
+                    rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                ) =>
+            {
+                last = Some(rusqlite::Error::SqliteFailure(failure, message));
+            }
+            Err(e) => return Err(e.into()),
         }
-        (APPLICATION_ID, VERSION) => Ok(()),
-        (APPLICATION_ID, found) if found > VERSION => Err(Error::NewerSchema {
-            found,
-            supported: VERSION,
-        }),
-        (APPLICATION_ID, _) => Err(Error::Corrupt("unknown schema version")),
-        _ => Err(Error::NotAStore),
+        std::thread::sleep(std::time::Duration::from_millis(2 + attempt.min(20)));
     }
+    Err(last.map_or(
+        Error::Corrupt("the store could not be put in write-ahead mode"),
+        Error::Sqlite,
+    ))
 }

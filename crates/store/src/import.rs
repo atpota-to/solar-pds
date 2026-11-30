@@ -2,17 +2,24 @@
 
 use crate::schema::CACHE_KIB;
 use crate::{Account, Error, ImportError, Store, rev_value};
-use rusqlite::Connection;
-use solarpds_drisl::{Cid, validate};
-use solarpds_mst::{BlockStore, Visit, WalkOptions, walk};
-use solarpds_repo::{CarItem, CarStream, CarStreamError, Commit, PublicKey};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
+use solarpds_drisl::{Cid, Codec};
+use solarpds_mst::{BlockStore, Error as TreeError, Visit, WalkOptions, walk};
+use solarpds_repo::{
+    CarItem, CarStream, CarStreamError, Commit, CommitError, PublicKey, record_type,
+};
 use solarpds_syntax::RepoPath;
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The largest block an import accepts, in bytes. The atproto guidance is a
 /// megabyte for a record; tree nodes and commits are far smaller.
 pub const MAX_BLOCK_LEN: usize = 2 * 1024 * 1024;
+
+/// How much an import may store beyond twice what it was sent, in bytes. See
+/// [`ImportError::TooMuchRepetition`].
+const REPETITION_SLACK: u64 = 1024 * 1024;
 
 /// How an import should be checked.
 #[derive(Debug, Clone, Default)]
@@ -35,18 +42,46 @@ pub struct ImportReport {
     pub account: Account,
     /// Tree nodes stored.
     pub nodes: u64,
-    /// Records stored.
+    /// Records stored, counting a record once for each path it sits at.
     pub records: u64,
-    /// Blocks that were in the file but are not part of the repo. They are
-    /// dropped.
+    /// Records that have no `$type` field. They are stored like any other.
+    pub records_without_type: u64,
+    /// Distinct blocks the file held.
+    pub blocks_received: u64,
+    /// Blocks that were in the file but are not part of the repo, and were
+    /// dropped. This is a lower bound: a record that sits at several paths is
+    /// one block but counts as several records, which hides that many strays.
     pub unused_blocks: u64,
 }
 
-/// Where an import keeps blocks until it knows what each one is.
-pub(crate) fn staging_path(store: &Path) -> PathBuf {
-    let mut name = store.as_os_str().to_owned();
-    name.push(".import");
-    PathBuf::from(name)
+/// The start of the name of every scratch file belonging to a store.
+fn staging_prefix(store: &Path) -> Option<String> {
+    Some(format!("{}.import", store.file_name()?.to_str()?))
+}
+
+/// Removes scratch files that imports into this store left behind.
+///
+/// An import removes its own scratch file when it ends, however it ends, so
+/// one that is still there was orphaned by a crash or a power cut. If another
+/// process is importing into the same store at this moment, its scratch file
+/// is removed too. On Unix that does it no harm: an open file stays usable
+/// after its name is gone.
+pub(crate) fn clear_stale(store: &Path) {
+    let (Some(dir), Some(prefix)) = (store.parent(), staging_prefix(store)) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(&prefix))
+        {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// A scratch database attached for the length of one import, and removed
@@ -63,9 +98,20 @@ struct Staging<'c> {
 
 impl<'c> Staging<'c> {
     fn attach(conn: &'c Connection, store: &Path) -> Result<Self, Error> {
-        let path = staging_path(store);
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        // A name of its own, so two imports never share a scratch file.
+        let name = format!(
+            "{}-{}-{}",
+            staging_prefix(store).ok_or(Error::Path)?,
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        );
+        let path = store.with_file_name(name);
+        // The store's path was made absolute and checked to be UTF-8 when it
+        // was opened, so this is too, and SQLite reads it as a plain path.
+        let text = path.to_str().ok_or(Error::Path)?;
         let _ = std::fs::remove_file(&path);
-        conn.execute("ATTACH DATABASE ?1 AS staging", [path.to_string_lossy()])?;
+        conn.execute("ATTACH DATABASE ?1 AS staging", [text])?;
         let staging = Staging { conn, path };
         conn.pragma_update(Some("staging"), "journal_mode", "OFF")?;
         conn.pragma_update(Some("staging"), "synchronous", "OFF")?;
@@ -112,14 +158,17 @@ impl Store {
     ///
     /// Everything is checked before anything is kept: each block against its
     /// hash, the commit, the tree's whole structure, every path, and every
-    /// record against the strict decoder. If any check fails the store is
-    /// left exactly as it was.
+    /// record. If any check fails the store is left exactly as it was.
+    ///
+    /// A record must be canonical DRISL, without floats, and a map. It need
+    /// not have a `$type`: real repos hold records without one.
     ///
     /// Blocks in the file that are not part of the repo are dropped.
     ///
     /// Memory use does not depend on the size of the repo: the input is read
     /// in pieces, blocks wait on disk, and the tree is walked one path at a
-    /// time.
+    /// time. Disk use is bounded by the input too: see
+    /// [`ImportError::TooMuchRepetition`].
     pub fn import_repo(
         &mut self,
         input: &mut dyn Read,
@@ -132,19 +181,32 @@ impl Store {
     }
 }
 
-/// Parks every block of the input, checking each against its hash. Returns
-/// the first root in the header and how many distinct blocks were parked.
-fn park(conn: &Connection, input: &mut dyn Read) -> Result<(Cid, u64), ImportError> {
+/// What parking found.
+struct ParkedInput {
+    /// The first root in the header.
+    root: Cid,
+    /// Distinct blocks parked.
+    blocks: u64,
+    /// Their bytes, added up.
+    bytes: u64,
+}
+
+/// Parks every block of the input, checking each against its hash.
+fn park(conn: &Connection, input: &mut dyn Read) -> Result<ParkedInput, ImportError> {
     let tx = conn.unchecked_transaction()?;
     let mut root: Option<Cid> = None;
-    let mut parked = 0u64;
+    let (mut blocks, mut bytes) = (0u64, 0u64);
     {
         let mut insert =
             tx.prepare("INSERT OR IGNORE INTO staging.block (cid, bytes) VALUES (?1, ?2)")?;
         let mut stream = CarStream::new(MAX_BLOCK_LEN + Cid::LEN);
         let mut chunk = vec![0u8; 64 * 1024];
         loop {
-            let n = input.read(&mut chunk)?;
+            let n = match input.read(&mut chunk) {
+                Ok(n) => n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e.into()),
+            };
             let Some(piece) = chunk.get(..n).filter(|p| !p.is_empty()) else {
                 break;
             };
@@ -156,7 +218,10 @@ fn park(conn: &Connection, input: &mut dyn Read) -> Result<(Cid, u64), ImportErr
                             return Err(ImportError::HashMismatch(cid));
                         }
                         // A block that appears twice is kept once.
-                        parked += insert.execute((cid.as_bytes().as_slice(), data))? as u64;
+                        if insert.execute((cid.as_bytes().as_slice(), data))? > 0 {
+                            blocks += 1;
+                            bytes += data.len() as u64;
+                        }
                     }
                 }
                 Ok(())
@@ -170,7 +235,11 @@ fn park(conn: &Connection, input: &mut dyn Read) -> Result<(Cid, u64), ImportErr
         stream.finish().map_err(ImportError::Car)?;
     }
     tx.commit()?;
-    Ok((root.ok_or(ImportError::NoRoot)?, parked))
+    Ok(ParkedInput {
+        root: root.ok_or(ImportError::NoRoot)?,
+        blocks,
+        bytes,
+    })
 }
 
 fn import(
@@ -178,9 +247,13 @@ fn import(
     input: &mut dyn Read,
     options: &ImportOptions<'_>,
 ) -> Result<ImportReport, ImportError> {
-    let (root, parked) = park(conn, input)?;
+    let parked = park(conn, input)?;
+    let root = parked.root;
 
     // The commit.
+    if root.codec() != Codec::Drisl {
+        return Err(ImportError::Commit(CommitError::LinkCodec));
+    }
     let mut scratch = Vec::new();
     let mut lookup = Parked {
         stmt: conn.prepare(SELECT_PARKED)?,
@@ -205,8 +278,11 @@ fn import(
         return Err(ImportError::RevOutOfRange);
     }
 
-    // From here on, one transaction: all of the repo or none of it.
-    let tx = conn.unchecked_transaction()?;
+    // From here on, one transaction: all of the repo or none of it. It takes
+    // the write lock at the start, so that if another writer holds it this
+    // waits its turn, where a transaction that began by reading would fail
+    // the moment it tried to write.
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
     let exists: bool = tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM account WHERE did = ?1)",
         [&commit.did],
@@ -227,7 +303,14 @@ fn import(
     )?;
     let account = tx.last_insert_rowid();
 
-    let (mut nodes, mut records) = (0u64, 0u64);
+    // Records are stored once per path. A file that names one large record
+    // at thousands of paths would otherwise turn a megabyte into gigabytes,
+    // so what is stored may not pass twice what was sent.
+    let allowance = parked
+        .bytes
+        .saturating_mul(2)
+        .saturating_add(REPETITION_SLACK);
+    let (mut nodes, mut records, mut untyped, mut stored) = (0u64, 0u64, 0u64, 0u64);
     let mut failure: Option<ImportError> = None;
     {
         let mut tree = Parked {
@@ -248,6 +331,7 @@ fn import(
                     Visit::Node { cid, bytes, .. } => {
                         put_node.execute((account, cid.as_bytes().as_slice(), bytes, rev))?;
                         nodes += 1;
+                        stored += bytes.len() as u64;
                     }
                     Visit::Leaf { key, value } => {
                         let path = core::str::from_utf8(key)
@@ -262,10 +346,13 @@ fn import(
                                 cid: *value,
                             });
                         }
-                        validate(&scratch).map_err(|error| ImportError::Record {
+                        let kind = record_type(&scratch).map_err(|error| ImportError::Record {
                             path: path.as_str().to_owned(),
                             error,
                         })?;
+                        if kind.is_none() {
+                            untyped += 1;
+                        }
                         put_record.execute((
                             account,
                             path.collection(),
@@ -275,7 +362,11 @@ fn import(
                             rev,
                         ))?;
                         records += 1;
+                        stored += scratch.len() as u64;
                     }
+                }
+                if stored > allowance {
+                    return Err(ImportError::TooMuchRepetition);
                 }
                 Ok(())
             })();
@@ -290,19 +381,19 @@ fn import(
         if let Some(e) = failure {
             return Err(e);
         }
-        walked.map_err(|e| ImportError::Tree(e.to_string()))?;
+        match walked {
+            Ok(()) => {}
+            // The scratch database failing is the store failing, not the
+            // repo being wrong.
+            Err(TreeError::Store(e)) => return Err(e.into()),
+            Err(e) => return Err(ImportError::Tree(e.to_string())),
+        }
     }
     drop(lookup);
+    // Nothing after this line can fail the import: once the transaction is
+    // committed the repo is in, and the caller must be told so.
     tx.commit()?;
 
-    // How many distinct blocks the repo used: the commit, each node, and
-    // each record, where a record at two paths is still one block.
-    let distinct_records: i64 = conn.query_row(
-        "SELECT count(DISTINCT cid) FROM record WHERE account = ?1",
-        [account],
-        |row| row.get(0),
-    )?;
-    let used = 1 + nodes + u64::try_from(distinct_records).unwrap_or(0);
     Ok(ImportReport {
         account: Account {
             id: account,
@@ -313,6 +404,8 @@ fn import(
         },
         nodes,
         records,
-        unused_blocks: parked.saturating_sub(used),
+        records_without_type: untyped,
+        blocks_received: parked.blocks,
+        unused_blocks: parked.blocks.saturating_sub(1 + nodes + records),
     })
 }

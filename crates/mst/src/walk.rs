@@ -28,6 +28,11 @@ pub enum Error<E> {
     /// A key to insert that is empty or longer than
     /// [`MAX_KEY_LEN`](crate::MAX_KEY_LEN).
     InvalidKey,
+    /// The change would leave a node with more than
+    /// [`MAX_NODE_ENTRIES`](crate::MAX_NODE_ENTRIES) keys. Nothing could read
+    /// such a node back, so it is never written. Only a repo whose keys were
+    /// chosen to land on one layer can get here.
+    NodeTooWide,
     /// The caller's visitor asked to stop.
     Stopped,
     /// An earlier operation on this [`Tree`](crate::Tree) failed part way, so
@@ -51,6 +56,7 @@ impl<E: fmt::Display> fmt::Display for Error<E> {
             Error::EmptyNode(cid) => write!(f, "tree node {cid} is empty where it may not be"),
             Error::KeyOrder(cid) => write!(f, "tree node {cid} has a key out of order"),
             Error::InvalidKey => f.write_str("key is empty or too long"),
+            Error::NodeTooWide => f.write_str("the change would make a tree node too wide"),
             Error::Stopped => f.write_str("stopped by the caller"),
             Error::Failed => f.write_str("an earlier operation on this tree failed"),
             Error::Internal => f.write_str("tree bookkeeping is inconsistent"),

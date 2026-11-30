@@ -1,7 +1,7 @@
 //! Changing a tree: insert, replace and remove, loading only the nodes on the
 //! way to each key.
 
-use crate::node::{Entry, MAX_KEY_LEN, Node, key_layer};
+use crate::node::{Entry, MAX_KEY_LEN, MAX_NODE_ENTRIES, Node, key_layer};
 use crate::store::BlockStore;
 use crate::walk::{Error, load};
 use alloc::boxed::Box;
@@ -262,6 +262,9 @@ fn merge<S: BlockStore>(
     {
         return Err(Error::Internal);
     }
+    if a.entries.len().saturating_add(b.entries.len()) > MAX_NODE_ENTRIES {
+        return Err(Error::NodeTooWide);
+    }
     a.entries.append(&mut b.entries);
     Ok(Child::Loaded(a))
 }
@@ -290,8 +293,11 @@ fn insert_at<S: BlockStore>(
                 changed,
             });
         }
-        // A new key on this layer. Whatever subtree sits in the gap it lands
-        // in gets divided around it.
+        // A new key on this layer.
+        if node.entries.len() >= MAX_NODE_ENTRIES {
+            return Err(Error::NodeTooWide);
+        }
+        // Whatever subtree sits in the gap it lands in gets divided around it.
         let gap = node.gap(at).ok_or(Error::Internal)?.take();
         let (before, after) = match gap {
             None => (None, None),
