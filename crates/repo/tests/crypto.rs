@@ -23,7 +23,11 @@ fn signature_fixtures() {
         };
         assert_eq!(key.curve(), want_curve, "{comment}");
         // Writing the key back out gives the same identifier.
-        assert_eq!(key.to_did_key(), f["publicKeyDid"].as_str().unwrap(), "{comment}");
+        assert_eq!(
+            key.to_did_key(),
+            f["publicKeyDid"].as_str().unwrap(),
+            "{comment}"
+        );
 
         let ok = key.verify(&message, &signature).is_ok();
         assert_eq!(ok, f["validSignature"].as_bool().unwrap(), "{comment}");
@@ -76,7 +80,10 @@ fn base58_encode(bytes: &[u8]) -> String {
             carry /= 58;
         }
     }
-    digits.iter().map(|d| char::from(ALPHABET[usize::from(*d)])).collect()
+    digits
+        .iter()
+        .map(|d| char::from(ALPHABET[usize::from(*d)]))
+        .collect()
 }
 
 #[test]
@@ -87,7 +94,10 @@ fn did_key_vectors() {
     for v in k256 {
         let secret = hex(v["privateKeyBytesHex"].as_str().unwrap());
         let key = SigningKey::from_bytes(Curve::K256, &secret).unwrap();
-        assert_eq!(key.public().to_did_key(), v["publicDidKey"].as_str().unwrap());
+        assert_eq!(
+            key.public().to_did_key(),
+            v["publicDidKey"].as_str().unwrap()
+        );
     }
     let p256 = read_json_vector("crypto/w3c_didkey_P256.json");
     let p256 = p256.as_array().unwrap();
@@ -95,7 +105,10 @@ fn did_key_vectors() {
     for v in p256 {
         let secret = base58(v["privateKeyBytesBase58"].as_str().unwrap());
         let key = SigningKey::from_bytes(Curve::P256, &secret).unwrap();
-        assert_eq!(key.public().to_did_key(), v["publicDidKey"].as_str().unwrap());
+        assert_eq!(
+            key.public().to_did_key(),
+            v["publicDidKey"].as_str().unwrap()
+        );
     }
 }
 
@@ -113,8 +126,12 @@ fn what_we_sign_we_can_verify_and_it_is_low_s() {
             // The other valid signature for the same message has S replaced
             // by the curve order minus S. It must be refused.
             let order: [u8; 32] = match curve {
-                Curve::K256 => hex("fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141"),
-                Curve::P256 => hex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"),
+                Curve::K256 => {
+                    hex("fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141")
+                }
+                Curve::P256 => {
+                    hex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")
+                }
             }
             .try_into()
             .unwrap();
@@ -126,7 +143,10 @@ fn what_we_sign_we_can_verify_and_it_is_low_s() {
                 high[32 + i] = (d + 256 * borrow) as u8;
             }
             assert_ne!(high, sig);
-            assert!(key.public().verify(&message, &high).is_err(), "{curve:?} seed {seed}: high-S accepted");
+            assert!(
+                key.public().verify(&message, &high).is_err(),
+                "{curve:?} seed {seed}: high-S accepted"
+            );
         }
     }
 }
@@ -136,7 +156,10 @@ fn keys_that_must_not_parse() {
     let good = "did:key:zQ3shqwJEJyMBsBXCWyCBpUBMqxcon9oHB7mCvx4sSpMdLJwc";
     assert!(PublicKey::from_did_key(good).is_ok());
     assert_eq!(PublicKey::from_did_key(&good[8..]), Err(KeyError::Encoding));
-    assert_eq!(PublicKey::from_multikey("QmNotMultibase"), Err(KeyError::Encoding));
+    assert_eq!(
+        PublicKey::from_multikey("QmNotMultibase"),
+        Err(KeyError::Encoding)
+    );
     assert_eq!(PublicKey::from_multikey("z0OIl"), Err(KeyError::Encoding));
     // An Ed25519 key, which atproto does not use for repos.
     assert_eq!(
@@ -149,9 +172,15 @@ fn keys_that_must_not_parse() {
     assert_eq!(&bytes[..2], &[0xe7, 0x01]);
     let mut short = bytes.clone();
     short.pop();
-    assert_eq!(PublicKey::from_multikey(&format!("z{}", base58_encode(&short))), Err(KeyError::InvalidKey));
+    assert_eq!(
+        PublicKey::from_multikey(&format!("z{}", base58_encode(&short))),
+        Err(KeyError::InvalidKey)
+    );
     bytes[2] = 0x05;
-    assert_eq!(PublicKey::from_multikey(&format!("z{}", base58_encode(&bytes))), Err(KeyError::InvalidKey));
+    assert_eq!(
+        PublicKey::from_multikey(&format!("z{}", base58_encode(&bytes))),
+        Err(KeyError::InvalidKey)
+    );
     // Sanity: the same bytes untouched do parse.
     let untouched = base58(&good[9..]);
     assert!(PublicKey::from_multikey(&format!("z{}", base58_encode(&untouched))).is_ok());

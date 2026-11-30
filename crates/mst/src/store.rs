@@ -74,7 +74,9 @@ impl MemoryStore {
 
     /// Every block, in CID order.
     pub fn iter(&self) -> impl Iterator<Item = (&Cid, &[u8])> {
-        self.blocks.iter().map(|(cid, bytes)| (cid, bytes.as_slice()))
+        self.blocks
+            .iter()
+            .map(|(cid, bytes)| (cid, bytes.as_slice()))
     }
 }
 

@@ -107,7 +107,12 @@ fn base58_encode(bytes: &[u8]) -> String {
         out.push('1');
     }
     for digit in digits {
-        out.push(BASE58.get(usize::from(digit)).copied().map_or('1', char::from));
+        out.push(
+            BASE58
+                .get(usize::from(digit))
+                .copied()
+                .map_or('1', char::from),
+        );
     }
     out
 }
@@ -192,14 +197,16 @@ impl PublicKey {
     pub fn verify(&self, message: &[u8], signature: &[u8]) -> Result<(), BadSignature> {
         match self {
             PublicKey::K256(key) => {
-                let sig = k256::ecdsa::Signature::from_slice(signature).map_err(|_| BadSignature)?;
+                let sig =
+                    k256::ecdsa::Signature::from_slice(signature).map_err(|_| BadSignature)?;
                 if sig.normalize_s().is_some() {
                     return Err(BadSignature);
                 }
                 key.verify(message, &sig).map_err(|_| BadSignature)
             }
             PublicKey::P256(key) => {
-                let sig = p256::ecdsa::Signature::from_slice(signature).map_err(|_| BadSignature)?;
+                let sig =
+                    p256::ecdsa::Signature::from_slice(signature).map_err(|_| BadSignature)?;
                 if sig.normalize_s().is_some() {
                     return Err(BadSignature);
                 }

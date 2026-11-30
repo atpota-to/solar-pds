@@ -2,8 +2,12 @@
 //! what that costs.
 //!
 //! ```text
-//! repocheck <export.car> [--key <multikey or did:key>]
+//! repocheck <export.car> [--key <multikey or did:key>] [--rebuild] [--bench <commits>]
 //! ```
+//!
+//! `--rebuild` builds the tree again from the export's keys, in shuffled
+//! order, and compares the root with the one in the commit. `--bench` applies
+//! single-record commits on top of the repo and reports what each one costs.
 //!
 //! An export from any PDS should pass. What this checks:
 //!
@@ -19,6 +23,8 @@
 //! their author's software wrote.
 
 mod alloc;
+mod bench;
+mod rebuild;
 
 use solarpds_drisl::{Cid, ErrorKind, validate};
 use solarpds_mst::{BlockStore, Visit, WalkOptions, walk};
@@ -33,9 +39,26 @@ use std::time::Instant;
 static ALLOC: alloc::Counting = alloc::Counting;
 
 /// The blocks of a CAR file, looked up in place.
-struct CarStore<'a> {
-    blocks: HashMap<Cid, &'a [u8]>,
-    reads: usize,
+pub struct CarStore<'a> {
+    pub blocks: HashMap<Cid, &'a [u8]>,
+    pub reads: usize,
+}
+
+/// A small seeded random source (SplitMix64), so runs can be repeated.
+pub struct Rng(pub u64);
+
+impl Rng {
+    pub fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    pub fn below(&mut self, n: usize) -> usize {
+        (self.next_u64() % n as u64) as usize
+    }
 }
 
 impl BlockStore for CarStore<'_> {
@@ -54,7 +77,7 @@ impl BlockStore for CarStore<'_> {
     }
 }
 
-fn mib(bytes: usize) -> String {
+pub fn mib(bytes: usize) -> String {
     format!("{:.2} MiB", bytes as f64 / (1024.0 * 1024.0))
 }
 
@@ -62,19 +85,33 @@ fn run() -> Result<bool, String> {
     let mut args = std::env::args().skip(1);
     let mut path = None;
     let mut key = None;
+    let mut rebuild = false;
+    let mut bench = None;
     while let Some(arg) = args.next() {
         if arg == "--key" {
             key = Some(args.next().ok_or("--key needs a value")?);
+        } else if arg == "--rebuild" {
+            rebuild = true;
+        } else if arg == "--bench" {
+            let n = args.next().ok_or("--bench needs a number of commits")?;
+            bench = Some(
+                n.parse::<usize>()
+                    .map_err(|e| format!("--bench {n}: {e}"))?,
+            );
         } else if path.is_none() {
             path = Some(arg);
         } else {
             return Err(format!("unexpected argument {arg:?}"));
         }
     }
-    let path = path.ok_or("usage: repocheck <export.car> [--key <multikey or did:key>]")?;
+    let path = path.ok_or("usage: repocheck <export.car> [--key <multikey or did:key>] [--rebuild] [--bench <commits>]")?;
     let file = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
     println!("file                 {path}");
-    println!("size                 {} bytes ({})", file.len(), mib(file.len()));
+    println!(
+        "size                 {} bytes ({})",
+        file.len(),
+        mib(file.len())
+    );
     let mut problems = 0usize;
     let mut problem = |what: String| {
         problems += 1;
@@ -112,7 +149,10 @@ fn run() -> Result<bool, String> {
 
     // The commit.
     let root = *roots.first().ok_or("the CAR header lists no root")?;
-    let commit_bytes = *store.blocks.get(&root).ok_or("the commit block is missing")?;
+    let commit_bytes = *store
+        .blocks
+        .get(&root)
+        .ok_or("the commit block is missing")?;
     let commit = Commit::decode(commit_bytes).map_err(|e| e.to_string())?;
     let mut again = Vec::new();
     commit.encode(&mut again);
@@ -161,7 +201,9 @@ fn run() -> Result<bool, String> {
     let started = Instant::now();
     let walked = walk(&mut store, &commit.data, WalkOptions::default(), |v| {
         match v {
-            Visit::Node { layer, bytes, node, .. } => {
+            Visit::Node {
+                layer, bytes, node, ..
+            } => {
                 nodes += 1;
                 node_bytes += bytes.len();
                 max_entries = max_entries.max(node.entries.len());
@@ -184,16 +226,29 @@ fn run() -> Result<bool, String> {
         problem("two walks of the same tree saw different things".into());
     }
     if node_mismatch > 0 {
-        problem(format!("{node_mismatch} tree nodes do not encode back to their own bytes"));
+        problem(format!(
+            "{node_mismatch} tree nodes do not encode back to their own bytes"
+        ));
     }
-    println!("tree                 {nodes} nodes, {}, walked and checked in {walk_time:.0?}", mib(node_bytes));
+    println!(
+        "tree                 {nodes} nodes, {}, walked and checked in {walk_time:.0?}",
+        mib(node_bytes)
+    );
     println!(
         "  layers             {}",
-        layers.iter().rev().map(|(l, n)| format!("L{l}:{n}")).collect::<Vec<_>>().join(" ")
+        layers
+            .iter()
+            .rev()
+            .map(|(l, n)| format!("L{l}:{n}"))
+            .collect::<Vec<_>>()
+            .join(" ")
     );
     println!("  largest node       {max_entries} keys");
     println!("  records            {}", leaves.len());
-    println!("  walk heap          peak {} bytes above where it started", usage.peak_bytes);
+    println!(
+        "  walk heap          peak {} bytes above where it started",
+        usage.peak_bytes
+    );
     println!(
         "  walk allocations   {} ({:.1} per node), {} in all",
         usage.allocations,
@@ -208,7 +263,9 @@ fn run() -> Result<bool, String> {
     let mut record_bytes = 0usize;
     let mut not_canonical: BTreeMap<String, (usize, String)> = BTreeMap::new();
     for (key, cid) in &leaves {
-        let path = std::str::from_utf8(key).ok().filter(|p| RepoPath::new(p).is_ok());
+        let path = std::str::from_utf8(key)
+            .ok()
+            .filter(|p| RepoPath::new(p).is_ok());
         if path.is_none() {
             bad_paths += 1;
             if bad_paths <= 5 {
@@ -225,17 +282,25 @@ fn run() -> Result<bool, String> {
                 ErrorKind::Float => "contains a float".to_owned(),
                 other => format!("{other:?}"),
             };
-            let entry = not_canonical.entry(kind).or_insert((0, String::from_utf8_lossy(key).into_owned()));
+            let entry = not_canonical
+                .entry(kind)
+                .or_insert((0, String::from_utf8_lossy(key).into_owned()));
             entry.0 += 1;
         }
     }
     if missing > 0 {
-        problem(format!("{missing} records are named by the tree but not in the file"));
+        problem(format!(
+            "{missing} records are named by the tree but not in the file"
+        ));
     }
     if bad_paths > 0 {
         problem(format!("{bad_paths} keys are not valid repo paths"));
     }
-    println!("records              {} of content, checked in {:.0?}", mib(record_bytes), started.elapsed());
+    println!(
+        "records              {} of content, checked in {:.0?}",
+        mib(record_bytes),
+        started.elapsed()
+    );
     if not_canonical.is_empty() {
         println!("  strict decoding    every record is canonical DRISL without floats");
     } else {
@@ -249,6 +314,13 @@ fn run() -> Result<bool, String> {
     let extra = store.blocks.len().saturating_sub(reachable);
     println!("unreferenced blocks  {extra}");
     println!("block reads          {} for the walk", store.reads);
+
+    if rebuild && let Err(e) = rebuild::run(&leaves, &commit.data) {
+        problem(e);
+    }
+    if let Some(commits) = bench {
+        bench::run(&mut store, &commit, &leaves, commits)?;
+    }
 
     if problems == 0 {
         println!("result               ok");

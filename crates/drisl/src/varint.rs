@@ -52,7 +52,17 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        for v in [0u64, 1, 127, 128, 300, 16_383, 16_384, u64::from(u32::MAX), (1 << 63) - 1] {
+        for v in [
+            0u64,
+            1,
+            127,
+            128,
+            300,
+            16_383,
+            16_384,
+            u64::from(u32::MAX),
+            (1 << 63) - 1,
+        ] {
             let mut buf = Vec::new();
             assert!(write(v, &mut buf));
             assert_eq!(read(&buf), Some((v, buf.len())));
@@ -75,7 +85,10 @@ mod tests {
         assert_eq!(read(&[0x80]), None); // ends early
         assert_eq!(read(&[0x80, 0x00]), None); // zero written in two bytes
         assert_eq!(read(&[0xff; 10]), None); // too long
-        assert_eq!(read(&[0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01]), None);
+        assert_eq!(
+            read(&[0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01]),
+            None
+        );
         let mut buf = Vec::new();
         assert!(!write(1 << 63, &mut buf));
         assert!(buf.is_empty());

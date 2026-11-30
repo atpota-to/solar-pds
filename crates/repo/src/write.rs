@@ -43,7 +43,9 @@ pub enum Write<'a> {
 impl<'a> Write<'a> {
     fn path(&self) -> &'a str {
         match self {
-            Write::Create { path, .. } | Write::Update { path, .. } | Write::Delete { path } => path,
+            Write::Create { path, .. } | Write::Update { path, .. } | Write::Delete { path } => {
+                path
+            }
         }
     }
 }
@@ -81,7 +83,9 @@ impl RepoOp {
     /// The path the operation is about.
     pub fn path(&self) -> &str {
         match self {
-            RepoOp::Create { path, .. } | RepoOp::Update { path, .. } | RepoOp::Delete { path, .. } => path,
+            RepoOp::Create { path, .. }
+            | RepoOp::Update { path, .. }
+            | RepoOp::Delete { path, .. } => path,
         }
     }
 }
@@ -119,7 +123,9 @@ impl<E: fmt::Display> fmt::Display for WriteError<E> {
             WriteError::DuplicatePath(i) => write!(f, "write {i}: path used twice in one commit"),
             WriteError::AlreadyExists(i) => write!(f, "write {i}: a record already exists there"),
             WriteError::NotFound(i) => write!(f, "write {i}: no record there"),
-            WriteError::NotInvertible => f.write_str("operations do not lead back to the previous tree"),
+            WriteError::NotInvertible => {
+                f.write_str("operations do not lead back to the previous tree")
+            }
         }
     }
 }
@@ -201,7 +207,11 @@ pub fn apply_writes<S: BlockStore>(
         if RepoPath::new(write.path()).is_err() {
             return Err(WriteError::InvalidPath(i));
         }
-        if writes.iter().take(i).any(|earlier| earlier.path() == write.path()) {
+        if writes
+            .iter()
+            .take(i)
+            .any(|earlier| earlier.path() == write.path())
+        {
             return Err(WriteError::DuplicatePath(i));
         }
     }
@@ -294,11 +304,15 @@ pub fn invert<S: BlockStore>(
     // Undo in the opposite order to the one things were done in.
     for op in ops.iter().rev() {
         let undone = match op {
-            RepoOp::Create { path, cid } => tree.remove(&mut recorder, path.as_bytes())? == Some(*cid),
+            RepoOp::Create { path, cid } => {
+                tree.remove(&mut recorder, path.as_bytes())? == Some(*cid)
+            }
             RepoOp::Update { path, cid, prev } => {
                 tree.insert(&mut recorder, path.as_bytes(), *prev)? == Some(*cid)
             }
-            RepoOp::Delete { path, prev } => tree.insert(&mut recorder, path.as_bytes(), *prev)?.is_none(),
+            RepoOp::Delete { path, prev } => tree
+                .insert(&mut recorder, path.as_bytes(), *prev)?
+                .is_none(),
         };
         if !undone {
             return Err(WriteError::NotInvertible);

@@ -3,7 +3,9 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use solarpds_drisl::{Cid, Encoder, ErrorKind, Value, validate};
-use solarpds_repo::{CarError, CarReader, Commit, CommitError, Curve, SigningKey, write_block, write_header};
+use solarpds_repo::{
+    CarError, CarReader, Commit, CommitError, Curve, SigningKey, write_block, write_header,
+};
 use solarpds_syntax::Tid;
 use solarpds_testkit::Rng;
 
@@ -13,7 +15,13 @@ fn key() -> SigningKey {
 
 fn sample() -> Commit {
     let rev = Tid::from_parts(1_700_000_000_000_000, 3).unwrap();
-    Commit::sign("did:plc:ewvi7nxzyoun6zhxrhs64oiz", rev, Cid::of_drisl(b"tree"), None, &key())
+    Commit::sign(
+        "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+        rev,
+        Cid::of_drisl(b"tree"),
+        None,
+        &key(),
+    )
 }
 
 fn encoded(c: &Commit) -> Vec<u8> {
@@ -31,12 +39,20 @@ fn commit_round_trip_and_signature() {
     commit.verify(&key().public()).unwrap();
 
     // The field order on the wire is the canonical one.
-    let Value::Map(map) = Value::decode(&bytes).unwrap() else { panic!("not a map") };
+    let Value::Map(map) = Value::decode(&bytes).unwrap() else {
+        panic!("not a map")
+    };
     let keys: Vec<&str> = map.keys().map(|k| k.0.as_str()).collect();
     assert_eq!(keys, ["did", "rev", "sig", "data", "prev", "version"]);
 
     // With a previous commit set.
-    let with_prev = Commit::sign(&commit.did, commit.rev, commit.data, Some(Cid::of_drisl(b"p")), &key());
+    let with_prev = Commit::sign(
+        &commit.did,
+        commit.rev,
+        commit.data,
+        Some(Cid::of_drisl(b"p")),
+        &key(),
+    );
     assert_eq!(Commit::decode(&encoded(&with_prev)).unwrap(), with_prev);
     with_prev.verify(&key().public()).unwrap();
     assert_ne!(with_prev.sig, commit.sig);
@@ -117,7 +133,14 @@ fn commits_that_must_not_decode() {
     let v3: &dyn Fn(&mut Encoder<'_>) = &|e| {
         e.int(3);
     };
-    let ok = handmade(&[("did", did), ("rev", rev), ("sig", sig), ("data", tree), ("prev", null), ("version", v3)]);
+    let ok = handmade(&[
+        ("did", did),
+        ("rev", rev),
+        ("sig", sig),
+        ("data", tree),
+        ("prev", null),
+        ("version", v3),
+    ]);
     assert!(Commit::decode(&ok).is_ok());
 
     let case = |fields: &[Field<'_>]| Commit::decode(&handmade(fields)).unwrap_err();
@@ -127,29 +150,76 @@ fn commits_that_must_not_decode() {
         e.int(2);
     };
     assert_eq!(
-        case(&[("did", did), ("rev", rev), ("sig", sig), ("data", tree), ("prev", null), ("version", v2)]),
+        case(&[
+            ("did", did),
+            ("rev", rev),
+            ("sig", sig),
+            ("data", tree),
+            ("prev", null),
+            ("version", v2)
+        ]),
         CommitError::Version
     );
     // The prev field left out, as early version 3 commits did.
-    assert_eq!(case(&[("did", did), ("rev", rev), ("sig", sig), ("data", tree), ("version", v3)]), CommitError::Fields);
+    assert_eq!(
+        case(&[
+            ("did", did),
+            ("rev", rev),
+            ("sig", sig),
+            ("data", tree),
+            ("version", v3)
+        ]),
+        CommitError::Fields
+    );
     // An unsigned commit.
-    assert_eq!(case(&[("did", did), ("rev", rev), ("data", tree), ("prev", null), ("version", v3)]), CommitError::Fields);
+    assert_eq!(
+        case(&[
+            ("did", did),
+            ("rev", rev),
+            ("data", tree),
+            ("prev", null),
+            ("version", v3)
+        ]),
+        CommitError::Fields
+    );
     // An extra field the signature would not cover.
-    let extra = case(&[("did", did), ("rev", rev), ("sig", sig), ("data", tree), ("prev", null), ("extra", v3), ("version", v3)]);
+    let extra = case(&[
+        ("did", did),
+        ("rev", rev),
+        ("sig", sig),
+        ("data", tree),
+        ("prev", null),
+        ("extra", v3),
+        ("version", v3),
+    ]);
     assert_eq!(extra, CommitError::Fields);
     // A DID that is not one, and a revision that is not a TID.
     let bad_did: &dyn Fn(&mut Encoder<'_>) = &|e| {
         e.text("alice.example.com");
     };
     assert_eq!(
-        case(&[("did", bad_did), ("rev", rev), ("sig", sig), ("data", tree), ("prev", null), ("version", v3)]),
+        case(&[
+            ("did", bad_did),
+            ("rev", rev),
+            ("sig", sig),
+            ("data", tree),
+            ("prev", null),
+            ("version", v3)
+        ]),
         CommitError::Did
     );
     let bad_rev: &dyn Fn(&mut Encoder<'_>) = &|e| {
         e.text("2024-01-01");
     };
     assert_eq!(
-        case(&[("did", did), ("rev", bad_rev), ("sig", sig), ("data", tree), ("prev", null), ("version", v3)]),
+        case(&[
+            ("did", did),
+            ("rev", bad_rev),
+            ("sig", sig),
+            ("data", tree),
+            ("prev", null),
+            ("version", v3)
+        ]),
         CommitError::Rev
     );
     // A tree link that points at raw bytes.
@@ -158,16 +228,35 @@ fn commits_that_must_not_decode() {
         e.cid(&raw);
     };
     assert_eq!(
-        case(&[("did", did), ("rev", rev), ("sig", sig), ("data", raw_link), ("prev", null), ("version", v3)]),
+        case(&[
+            ("did", did),
+            ("rev", rev),
+            ("sig", sig),
+            ("data", raw_link),
+            ("prev", null),
+            ("version", v3)
+        ]),
         CommitError::LinkCodec
     );
     // Fields in a non-canonical order.
-    let unordered = case(&[("rev", rev), ("did", did), ("sig", sig), ("data", tree), ("prev", null), ("version", v3)]);
-    assert!(matches!(unordered, CommitError::Fields | CommitError::Encoding(_)));
+    let unordered = case(&[
+        ("rev", rev),
+        ("did", did),
+        ("sig", sig),
+        ("data", tree),
+        ("prev", null),
+        ("version", v3),
+    ]);
+    assert!(matches!(
+        unordered,
+        CommitError::Fields | CommitError::Encoding(_)
+    ));
     // Trailing bytes.
     let mut trailing = ok.clone();
     trailing.push(0);
-    assert!(matches!(Commit::decode(&trailing), Err(CommitError::Encoding(e)) if e.kind == ErrorKind::TrailingBytes));
+    assert!(
+        matches!(Commit::decode(&trailing), Err(CommitError::Encoding(e)) if e.kind == ErrorKind::TrailingBytes)
+    );
 }
 
 #[test]
@@ -189,7 +278,9 @@ fn car_round_trip() {
 
     let reader = CarReader::new(&car).unwrap();
     assert_eq!(reader.roots(), &[root]);
-    let read: Vec<(Cid, Vec<u8>)> = reader.map(|b| b.map(|(c, d)| (c, d.to_vec())).unwrap()).collect();
+    let read: Vec<(Cid, Vec<u8>)> = reader
+        .map(|b| b.map(|(c, d)| (c, d.to_vec())).unwrap())
+        .collect();
     assert_eq!(read, blocks);
 
     // The header is the same bytes other implementations write for one root.
@@ -216,21 +307,31 @@ fn cars_that_must_not_read() {
     // Cut anywhere inside the block: the header reads, the block fails.
     for cut in car.len() - 37..car.len() {
         let mut r = CarReader::new(&car[..cut]).unwrap();
-        assert_eq!(r.next().unwrap().unwrap_err(), CarError::Truncated, "cut at {cut}");
+        assert_eq!(
+            r.next().unwrap().unwrap_err(),
+            CarError::Truncated,
+            "cut at {cut}"
+        );
         assert!(r.next().is_none(), "the reader must stop after an error");
     }
     // A block shorter than a CID.
     let mut short = Vec::new();
     write_header(&mut short, &root);
     short.extend_from_slice(&[3, 1, 2, 3]);
-    assert_eq!(CarReader::new(&short).unwrap().next().unwrap().unwrap_err(), CarError::BlockTooShort);
+    assert_eq!(
+        CarReader::new(&short).unwrap().next().unwrap().unwrap_err(),
+        CarError::BlockTooShort
+    );
     // A block named by a version 0 CID.
     let mut v0 = Vec::new();
     write_header(&mut v0, &root);
     v0.push(36);
     v0.extend_from_slice(&[0x12, 0x20]);
     v0.extend_from_slice(&[0u8; 34]);
-    assert!(matches!(CarReader::new(&v0).unwrap().next().unwrap(), Err(CarError::Cid(_))));
+    assert!(matches!(
+        CarReader::new(&v0).unwrap().next().unwrap(),
+        Err(CarError::Cid(_))
+    ));
 
     // Headers: version 2, no roots, roots that are not CIDs, not a map.
     let header = |write: &dyn Fn(&mut Encoder<'_>)| {
@@ -242,7 +343,12 @@ fn cars_that_must_not_read() {
     };
     let cases: [&dyn Fn(&mut Encoder<'_>); 5] = [
         &|e| {
-            e.map(2).text("roots").array(1).cid(&root).text("version").int(2);
+            e.map(2)
+                .text("roots")
+                .array(1)
+                .cid(&root)
+                .text("version")
+                .int(2);
         },
         &|e| {
             e.map(1).text("version").int(1);
@@ -251,7 +357,12 @@ fn cars_that_must_not_read() {
             e.map(1).text("roots").array(0);
         },
         &|e| {
-            e.map(2).text("roots").array(1).text("bafy").text("version").int(1);
+            e.map(2)
+                .text("roots")
+                .array(1)
+                .text("bafy")
+                .text("version")
+                .int(1);
         },
         &|e| {
             e.array(0);
@@ -262,7 +373,13 @@ fn cars_that_must_not_read() {
     }
     // An empty list of roots and extra metadata are both allowed.
     let ok = header(&|e| {
-        e.map(3).text("note").text("hi").text("roots").array(0).text("version").int(1);
+        e.map(3)
+            .text("note")
+            .text("hi")
+            .text("roots")
+            .array(0)
+            .text("version")
+            .int(1);
     });
     assert_eq!(CarReader::new(&ok).unwrap().roots(), &[]);
 }

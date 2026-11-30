@@ -321,7 +321,10 @@ mod tests {
         // Same CID with the two spare bits set: must not parse.
         let mut spare = s.clone();
         let last = spare.pop().unwrap();
-        assert!(matches!(last, 'a' | 'e' | 'i' | 'm' | 'q' | 'u' | 'y' | '4'));
+        assert!(matches!(
+            last,
+            'a' | 'e' | 'i' | 'm' | 'q' | 'u' | 'y' | '4'
+        ));
         spare.push(char::from(last as u8 + 1));
         assert_eq!(Cid::parse(&spare), Err(CidError::Encoding));
         // CIDv0 and other bases are not accepted.

@@ -32,6 +32,9 @@ fn data_model_fixtures() {
         assert_eq!(from_json, decoded, "fixture {i}");
         let mut from_json_bytes = Vec::new();
         assert!(from_json.encode(&mut from_json_bytes));
-        assert_eq!(from_json_bytes, bytes, "fixture {i}: encoding from JSON differs");
+        assert_eq!(
+            from_json_bytes, bytes,
+            "fixture {i}: encoding from JSON differs"
+        );
     }
 }
