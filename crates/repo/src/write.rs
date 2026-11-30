@@ -14,6 +14,11 @@ pub const MAX_OPS: usize = 200;
 
 /// The most bytes of blocks one commit event may carry, by the same schema.
 /// It covers the commit, the tree nodes and the records together.
+///
+/// [`apply_writes`] does not enforce this: it sees CIDs, not records, so it
+/// cannot know the total. Whoever assembles the event has to add up the
+/// commit, [`TreeChange::added`], the nodes named in [`TreeChange::proof`]
+/// and the new records, and refuse the write if the sum is over.
 pub const MAX_EVENT_BLOCK_BYTES: usize = 2_000_000;
 
 /// One requested change to a repo.
@@ -190,7 +195,8 @@ impl<S: BlockStore> BlockStore for Overlay<'_, S> {
 ///
 /// Nothing is written: the result lists what to store and what to delete.
 /// Before returning, the change is run backwards the way a relay will run
-/// it, which confirms the relay will accept it.
+/// it, which confirms that the tree and the list of operations agree. It
+/// does not check the event's size: see [`MAX_EVENT_BLOCK_BYTES`].
 ///
 /// Reads are limited to the nodes on the way to each path and to its
 /// neighbours, so the work depends on the tree's height and not on how many

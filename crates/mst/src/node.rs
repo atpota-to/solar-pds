@@ -11,6 +11,10 @@ use solarpds_drisl::{Cid, Codec, Decoder, Encoder, Error as DrislError, sha256};
 /// hostile node can make us buffer.
 pub const MAX_KEY_LEN: usize = 1024;
 
+/// How many entries to make room for before any have been read. Real nodes
+/// average about four and the widest seen in the wild had 35.
+const RESERVE_ENTRIES: usize = 32;
+
 /// The layer a key lives on: half the number of leading zero bits of its
 /// SHA-256 hash, rounded down. Each layer up holds about a quarter as many
 /// keys as the one below.
@@ -115,6 +119,14 @@ impl Node {
     /// A node that passes encodes back to the same bytes. What cannot be
     /// checked here, such as whether keys are on the right layer, is checked
     /// by [`crate::walk`].
+    ///
+    /// Two choices here are stricter than the spec requires. Unknown fields
+    /// are refused, since a node with extra fields could not be reproduced
+    /// from its contents. And a record must be named by a CID in the blessed
+    /// form (SHA-256, raw or DRISL), where the spec asks implementations to
+    /// keep whatever link is there. A repo that names a record by another
+    /// hash cannot be read: we would have no way to check that record
+    /// against its name.
     pub fn decode(bytes: &[u8]) -> Result<Node, NodeError> {
         let mut d = Decoder::new(bytes);
         // Canonical key order puts "e" before "l".
@@ -123,9 +135,11 @@ impl Node {
         }
         expect_key(&mut d, "e")?;
         let count = d.array_len()?;
-        // The decoder has checked that `count` items fit in the input, so
-        // this cannot reserve more than the input's own size allows.
-        let mut entries: Vec<Entry> = Vec::with_capacity(count);
+        // `count` is only what the input claims. An entry in memory is about
+        // twice the size of the smallest one on the wire, so reserving for
+        // the claim would let a block ask for a hundred times its own size.
+        // Reserve for a node of ordinary width and let real entries grow it.
+        let mut entries: Vec<Entry> = Vec::with_capacity(count.min(RESERVE_ENTRIES));
         for _ in 0..count {
             if d.map_len()? != 4 {
                 return Err(NodeError::Fields);

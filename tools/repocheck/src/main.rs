@@ -393,3 +393,80 @@ fn main() -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    //! Checks that need the counting allocator, which only this crate has:
+    //! the core forbids the `unsafe` an allocator takes.
+
+    use crate::alloc;
+    use solarpds_drisl::Value;
+    use solarpds_mst::Node;
+    use solarpds_repo::CarReader;
+
+    /// A decoder must not set memory aside on the strength of a count the
+    /// input merely claims. Each input here claims far more items than it
+    /// holds and then turns to garbage, so decoding fails at the first item.
+    /// Before it fails, almost nothing may have been reserved.
+    ///
+    /// This is one test on purpose: the counters are shared by the whole
+    /// process, and a second test running alongside would disturb them.
+    #[test]
+    fn claimed_counts_do_not_reserve_memory() {
+        const CLAIM: u32 = 2_000_000;
+        const LIMIT: usize = 64 * 1024;
+
+        // A tree node whose entry list claims two million entries.
+        let mut node = vec![0xa2, 0x61, 0x65, 0x9a];
+        node.extend_from_slice(&CLAIM.to_be_bytes());
+        node.resize(node.len() + CLAIM as usize, 0);
+        let mark = alloc::mark();
+        assert!(Node::decode(&node).is_err());
+        let peak = alloc::since(mark).peak_bytes;
+        assert!(
+            peak < LIMIT,
+            "decoding a node reserved {peak} bytes for a {} byte input",
+            node.len()
+        );
+
+        // Thirty-one arrays, one inside the next, each claiming a million items.
+        let mut nested = Vec::new();
+        for _ in 0..31 {
+            nested.push(0x9a);
+            nested.extend_from_slice(&1_000_000u32.to_be_bytes());
+        }
+        nested.resize(nested.len() + 1_000_000, 0xff);
+        let mark = alloc::mark();
+        assert!(Value::decode(&nested).is_err());
+        let peak = alloc::since(mark).peak_bytes;
+        assert!(
+            peak < LIMIT,
+            "decoding a value reserved {peak} bytes for a {} byte input",
+            nested.len()
+        );
+
+        // A CAR header that claims a million roots.
+        let mut header = vec![0xa2, 0x65];
+        header.extend_from_slice(b"roots");
+        header.push(0x9a);
+        header.extend_from_slice(&1_000_000u32.to_be_bytes());
+        header.resize(header.len() + 1_000_000, 0);
+        let mut car = Vec::new();
+        solarpds_drisl::varint::write(header.len() as u64, &mut car);
+        car.extend_from_slice(&header);
+        let mark = alloc::mark();
+        assert!(CarReader::new(&car).is_err());
+        let peak = alloc::since(mark).peak_bytes;
+        assert!(
+            peak < LIMIT,
+            "reading a CAR header reserved {peak} bytes for a {} byte input",
+            car.len()
+        );
+
+        // Real, wide input still decodes: a list of 100,000 small integers.
+        let mut wide = vec![0x9a];
+        wide.extend_from_slice(&100_000u32.to_be_bytes());
+        wide.resize(wide.len() + 100_000, 0x01);
+        assert!(matches!(Value::decode(&wide), Ok(Value::Array(items)) if items.len() == 100_000));
+    }
+}
