@@ -1,0 +1,25 @@
+# Not a member of the main workspace: this only builds for a bare-metal
+# target. `tools/budget.py` builds it and reads the size of the result.
+[package]
+name = "solarpds-footprint"
+description = "Links every part of the core into a bare-metal image, to measure how much flash it needs"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+solarpds-syntax = { path = "../../crates/syntax" }
+solarpds-drisl = { path = "../../crates/drisl" }
+solarpds-mst = { path = "../../crates/mst" }
+solarpds-repo = { path = "../../crates/repo" }
+
+# Keep in step with the main workspace's release profile.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = false

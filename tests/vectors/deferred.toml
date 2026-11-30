@@ -1,0 +1,38 @@
+# Official test files that no test uses yet, each with the reason.
+#
+# `tools/check-vectors.py` fails if a file in atproto-interop-tests is neither
+# named in a test nor listed here, so a new upstream file cannot be missed and
+# nothing is skipped without saying so. When the code a file needs is built,
+# its entry comes out of this list.
+
+[deferred]
+"data-model/data-model-valid.json" = "needs the JSON layer, which arrives with the server"
+"data-model/data-model-invalid.json" = "needs the JSON layer, which arrives with the server"
+
+"syntax/aturi_syntax_valid.txt" = "the base server never parses AT URIs; belongs with Lexicon validation"
+"syntax/aturi_syntax_invalid.txt" = "the base server never parses AT URIs; belongs with Lexicon validation"
+"syntax/cid_syntax_valid.txt" = "the loose `cid` string format; belongs with Lexicon validation"
+"syntax/cid_syntax_invalid.txt" = "the loose `cid` string format; belongs with Lexicon validation"
+"syntax/datetime_syntax_valid.txt" = "belongs with Lexicon validation"
+"syntax/datetime_syntax_invalid.txt" = "belongs with Lexicon validation"
+"syntax/datetime_parse_invalid.txt" = "belongs with Lexicon validation"
+"syntax/language_syntax_valid.txt" = "belongs with Lexicon validation"
+"syntax/language_syntax_invalid.txt" = "belongs with Lexicon validation"
+"syntax/language_parse_invalid.txt" = "belongs with Lexicon validation"
+"syntax/uri_syntax_valid.txt" = "belongs with Lexicon validation"
+"syntax/uri_syntax_invalid.txt" = "belongs with Lexicon validation"
+
+"lexicon/lexicon-valid.json" = "the lexicon module is not built"
+"lexicon/lexicon-invalid.json" = "the lexicon module is not built"
+"lexicon/record-data-valid.json" = "the lexicon module is not built"
+"lexicon/record-data-invalid.json" = "the lexicon module is not built"
+"lexicon/catalog/permission-set.json" = "the lexicon module is not built"
+"lexicon/catalog/procedure.json" = "the lexicon module is not built"
+"lexicon/catalog/query.json" = "the lexicon module is not built"
+"lexicon/catalog/record.json" = "the lexicon module is not built"
+"lexicon/catalog/subscription.json" = "the lexicon module is not built"
+
+[not-vectors]
+"README.md" = "ours"
+"LICENSE-CC0" = "the licence"
+"mst/gen_keys.py" = "the script that made example_keys.txt"

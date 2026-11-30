@@ -86,7 +86,32 @@ fn mean_max(v: &[usize]) -> String {
     format!("{mean:>8.1} {:>7}", v.iter().max().copied().unwrap_or(0))
 }
 
+fn mean(v: &[usize]) -> f64 {
+    v.iter().sum::<usize>() as f64 / v.len().max(1) as f64
+}
+
 impl Samples {
+    /// The same numbers in a form `tools/budget.py` reads.
+    fn metrics(&self, name: &str) {
+        println!("METRIC {name}_blocks_read_mean {:.2}", mean(&self.reads));
+        println!(
+            "METRIC {name}_bytes_written_mean {:.0}",
+            mean(&self.bytes_written)
+        );
+        println!(
+            "METRIC {name}_event_bytes_mean {:.0}",
+            mean(&self.event_bytes)
+        );
+        println!(
+            "METRIC {name}_allocations_mean {:.1}",
+            mean(&self.allocations)
+        );
+        println!(
+            "METRIC {name}_peak_heap_bytes_max {}",
+            self.peak.iter().max().copied().unwrap_or(0)
+        );
+    }
+
     fn report(&self, name: &str) {
         let mut times = self.time.clone();
         times.sort();
@@ -194,6 +219,7 @@ pub fn run(
             )?;
         }
         samples.report(name);
+        samples.metrics(&name.replace(' ', "_"));
     }
 
     // Anywhere in the tree: replace, then delete, records picked at random.
@@ -216,6 +242,7 @@ pub fn run(
         )?;
     }
     samples.report("edit, random");
+    samples.metrics("random_edit");
     let mut samples = Samples::default();
     for i in &picks[take..2 * take] {
         let path = String::from_utf8_lossy(&leaves[*i].0);
@@ -227,6 +254,7 @@ pub fn run(
         )?;
     }
     samples.report("delete, random");
+    samples.metrics("random_delete");
 
     // Ten records in one commit, as a client batching writes would send.
     let mut samples = Samples::default();
