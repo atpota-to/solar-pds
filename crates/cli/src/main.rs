@@ -19,6 +19,10 @@
 //! With `SOLARPDS_PEAK_MEMORY` set in the environment, each command ends by
 //! printing the most memory the process had resident at once and how many
 //! bytes it sent to storage.
+//!
+//! `SOLARPDS_CACHE_KIB` sets how much memory the store may use to cache
+//! pages, in KiB. The default is 2048. It is here for measuring how small
+//! the store can run; it will move into the server's settings.
 
 use solarpds_repo::PublicKey;
 use solarpds_store::{ImportOptions, Store};
@@ -36,6 +40,26 @@ const USAGE: &str = "usage:
 
 /// How far ahead of this machine's clock a repo's revision may be.
 const CLOCK_LEEWAY_MICROS: u64 = 5 * 60 * 1_000_000;
+
+/// Opens a store, creating it if `create` allows, and applies the settings
+/// taken from the environment.
+fn open(path: &str, create: bool) -> Result<Store, String> {
+    let path = Path::new(path);
+    let mut store = if create {
+        Store::open(path)
+    } else {
+        Store::open_existing(path)
+    }
+    .map_err(|e| e.to_string())?;
+    if let Some(value) = std::env::var_os("SOLARPDS_CACHE_KIB") {
+        let kib = value
+            .to_str()
+            .and_then(|v| v.parse::<u32>().ok())
+            .ok_or("SOLARPDS_CACHE_KIB must be a whole number of KiB")?;
+        store.set_cache_kib(kib).map_err(|e| e.to_string())?;
+    }
+    Ok(store)
+}
 
 fn import(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
@@ -76,7 +100,7 @@ fn import(args: &[String]) -> Result<(), String> {
     };
     // Open the input first: a mistyped file name should not create a store.
     let mut input = File::open(car).map_err(|e| format!("{car}: {e}"))?;
-    let mut store = Store::open(Path::new(store)).map_err(|e| e.to_string())?;
+    let mut store = open(store, true)?;
     let options = ImportOptions {
         expect_did: did,
         key: key.as_ref(),
@@ -114,7 +138,7 @@ fn export(args: &[String]) -> Result<(), String> {
     let [store, did, out] = args else {
         return Err(USAGE.into());
     };
-    let store = Store::open_existing(Path::new(store)).map_err(|e| e.to_string())?;
+    let store = open(store, false)?;
     if store.account(did).map_err(|e| e.to_string())?.is_none() {
         return Err(format!("no account {did} in that store"));
     }
@@ -157,7 +181,7 @@ fn accounts(args: &[String]) -> Result<(), String> {
     let [store] = args else {
         return Err(USAGE.into());
     };
-    let store = Store::open_existing(Path::new(store)).map_err(|e| e.to_string())?;
+    let store = open(store, false)?;
     for did in store.account_dids().map_err(|e| e.to_string())? {
         if let Some(account) = store.account(&did).map_err(|e| e.to_string())? {
             println!("{did}  revision {}  commit {}", account.rev, account.commit);
@@ -171,7 +195,7 @@ fn record(args: &[String]) -> Result<(), String> {
     let [store, did, collection, rkey] = args else {
         return Err(USAGE.into());
     };
-    let store = Store::open_existing(Path::new(store)).map_err(|e| e.to_string())?;
+    let store = open(store, false)?;
     let account = store
         .account(did)
         .map_err(|e| e.to_string())?

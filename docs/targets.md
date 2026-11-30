@@ -1,0 +1,155 @@
+# where it builds, and what was checked there
+
+> **Status, 30 November 2026.** Everything here was built and run on one
+> x86-64 machine. ARM was reached through emulation, which tells you whether
+> the code is right and nothing about speed or power. No board has run any of
+> it. Nothing was built for the ESP32-S3's processor: that needs a compiler
+> that is not installed here.
+
+## the short version
+
+| target | built | tests | what was measured |
+| --- | --- | --- | --- |
+| x86-64 Linux | yes | all, on every change | everything in [`budgets.toml`](../budgets.toml) |
+| 64-bit ARM Linux (Pi Zero 2 W, Pi 3, 4, 5) | yes | all, under emulation, on every change | static binary size; the core's heap |
+| 32-bit ARM Linux (ARMv7) | yes | all, under emulation, on every change | static binary size; the core's heap |
+| 32-bit RISC-V, no operating system (the ESP32-C3's kind of processor) | the core only | none | flash size |
+| ESP32-S3 (Xtensa) | no | none | nothing |
+
+## ARM Linux
+
+[`tools/test-arm.sh`](../tools/test-arm.sh) builds the whole workspace for
+64-bit and 32-bit ARM and runs every test under QEMU's user-mode emulation.
+All 129 pass on both. The 32-bit run is there mostly because a 32-bit word is
+where arithmetic on lengths goes wrong, and none did.
+
+[`tools/build-static.sh`](../tools/build-static.sh) builds the two programs as
+single static files, the form they would be copied onto a board in, and puts
+each through a round trip under emulation: make a repo, import it, export it,
+check the export.
+
+| | 64-bit ARM | 32-bit ARM |
+| --- | --- | --- |
+| `solarpds`: the command line, the store and SQLite | 1,685,512 bytes | 1,681,084 bytes |
+| `repocheck`: the core and no SQLite | 581,288 bytes | 604,800 bytes |
+
+The build plan's ceiling for the finished server is 6 MB. This is not the
+finished server: there is no HTTP, no accounts and no firehose in it. The
+budget is set just above today's figure so that each of those has to raise it
+on purpose.
+
+The static builds were also given the largest real repo there is to hand,
+220,262 records in 84 MB. Both imported it and exported a file that passes
+the full check with the same signed commit as the original.
+
+The synthetic repo that the budgets are measured on came out byte for byte
+the same on x86-64 and 32-bit ARM, and so did every count that does not
+depend on the size of a pointer.
+
+What emulation cannot say:
+
+- **Memory as the kernel sees it.** Under emulation the kernel counts the
+  emulator. The figures of 8 MiB to import and 5.5 MiB to export are from
+  x86-64 with glibc. The static ARM builds use musl, whose allocator behaves
+  differently, so the real figures on a Pi are not known.
+- **Time and power.** Not at all.
+- **Storage.** An SD card is slower than this machine's disk by a large
+  factor, and unevenly. The store's settings were chosen with that in mind
+  and have never met one.
+
+## what has to fit in RAM
+
+On a board with Linux the number that matters is the memory the kernel has
+resident for the process. On a microcontroller the program runs from flash,
+and what has to fit in RAM is the heap, the stack and the static data. Those
+were measured separately.
+
+**The core alone**, counted by an allocator that records every request
+([`tools/repocheck`](../tools/repocheck)), on a 20,001-record repo:
+
+| | 64-bit | 32-bit ARM |
+| --- | --- | --- |
+| checking the whole tree, at its highest | 13,089 bytes | 11,793 bytes |
+| one commit, the worst of 2,000 | 51,635 bytes | 48,156 bytes |
+
+**With the store**, counted by Valgrind's heap profiler
+([`tools/measure-heap.py`](../tools/measure-heap.py)) on x86-64: heap, the
+allocator's bookkeeping and stack together at their highest. The cache is
+SQLite's page cache, which is the one setting that matters here. It can now
+be set (`Store::set_cache_kib`, or `SOLARPDS_CACHE_KIB` for the command).
+
+| | cache 2 MiB (the default) | 256 KiB | 64 KiB | 16 KiB |
+| --- | --- | --- | --- | --- |
+| open the store and read one record | 193,992 | 193,976 | 193,976 | 193,976 |
+| export 20,001 records | 2,273,896 | 365,296 | 193,056 | 193,056 |
+| import them | 4,459,200 | 655,320 | 479,640 | 479,640 |
+| deepest stack in any of these | 9,216 | 6,704 | 6,464 | 6,464 |
+
+Three things in that table are worth reading twice.
+
+- About 187 KB is spent before any question is asked. That is what SQLite
+  sets up when it opens a database. It has compile-time settings that should
+  lower it, and none has been tried.
+- Below 64 KiB the cache setting stops mattering. SQLite keeps what the
+  statement in hand needs whatever it is told.
+- A smaller cache cost no time on this machine: the import of the largest
+  real repo took five or six seconds at every size. That is this machine's disk and
+  its own cache behind SQLite's. On an SD card the small cache will cost
+  something, and how much is not known.
+
+The stack figure includes checking a signature. Signing was not in any of
+these runs.
+
+## the ESP32-S3
+
+The README's long-term dare is an ESP32-S3 with 8 MB of PSRAM. Here is what
+the measurements say about it, and what they cannot.
+
+The chip, from Espressif's datasheet and not from anything measured here: two
+240 MHz Xtensa cores, 512 KB of RAM on the chip, and modules that add 4 to
+32 MB of flash and, on some, 2 to 16 MB of slower external RAM (PSRAM). Wi-Fi
+and the TCP/IP stack take a share of the 512 KB. I have no figure for that
+share that I would vouch for.
+
+| | needs | has |
+| --- | --- | --- |
+| flash, core | about 145 KB (measured for 32-bit RISC-V; Xtensa should be near it, and has not been built) | megabytes |
+| flash, SQLite and the store | about 1.1 MB more, going by the two ARM programs above | megabytes |
+| RAM, core: one commit | 48 KB | 512 KB on the chip |
+| RAM, store: read or export | 194 KB | 512 KB less the radio's share: tight |
+| RAM, store: import | 480 KB | does not fit on the chip alone; fits in PSRAM |
+| stack | under 10 KB so far | set per task; this is an ordinary size |
+
+So far, then:
+
+- The protocol core fits with a great deal of room. Nothing about the repo
+  format, the tree or the signatures stands in the way.
+- The store as it is built fits a module with PSRAM, which is the one the
+  dare names, and does not fit one without. On the chip alone it would need
+  SQLite cut down, or a store written for flash that keeps no cache.
+- None of this includes Wi-Fi, TLS or the HTTP server. Those are the larger
+  unknowns now, and the reason the HTTP layer is being written so that its
+  parsing and routing need no operating system.
+
+What is not known, in rough order of how much it could hurt:
+
+1. **Nothing has been compiled for Xtensa.** Stock Rust has no Xtensa
+   back end. Espressif keeps a fork of the compiler for it. Until that is
+   installed, the flash figure is a RISC-V figure standing in.
+2. **TLS.** Relays connect over HTTPS on port 443 at a plain hostname.
+   Either the chip terminates TLS itself, which costs tens of KB of RAM per
+   connection and a certificate to renew, or something in front of it does.
+3. **SQLite on the chip.** It has been ported to ESP-IDF by others. Our use
+   of write-ahead logging assumes shared memory between connections, which
+   a microcontroller does not have; SQLite's exclusive locking mode is the
+   documented way round that, and it has not been tried.
+4. **The clock.** Revisions are timestamps and must only go up. A board with
+   no battery-backed clock has to learn the time before it signs anything.
+5. **Storage.** An SD card over SPI, a file system on it, and what a power
+   cut does to both.
+6. **Passwords.** The usual password hashes are built to need megabytes of
+   RAM. The settings have to be chosen with the chip in mind.
+
+The RISC-V members of the ESP32 family build with stock Rust today. Whether
+one of them has the RAM for the store is a question per chip, and has not
+been looked at.

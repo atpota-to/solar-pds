@@ -1,6 +1,5 @@
 //! Taking in a whole repo from a CAR file.
 
-use crate::schema::CACHE_KIB;
 use crate::{Account, Error, ImportError, Store, rev_value};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use solarpds_drisl::{Cid, Codec};
@@ -97,7 +96,7 @@ struct Staging<'c> {
 }
 
 impl<'c> Staging<'c> {
-    fn attach(conn: &'c Connection, store: &Path) -> Result<Self, Error> {
+    fn attach(conn: &'c Connection, store: &Path, cache_kib: u32) -> Result<Self, Error> {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         // A name of its own, so two imports never share a scratch file.
         let name = format!(
@@ -115,7 +114,7 @@ impl<'c> Staging<'c> {
         let staging = Staging { conn, path };
         conn.pragma_update(Some("staging"), "journal_mode", "OFF")?;
         conn.pragma_update(Some("staging"), "synchronous", "OFF")?;
-        conn.pragma_update(Some("staging"), "cache_size", -CACHE_KIB)?;
+        conn.pragma_update(Some("staging"), "cache_size", -i64::from(cache_kib))?;
         conn.execute_batch(
             "CREATE TABLE staging.block (cid BLOB PRIMARY KEY, bytes BLOB NOT NULL) STRICT, WITHOUT ROWID",
         )?;
@@ -174,7 +173,7 @@ impl Store {
         input: &mut dyn Read,
         options: &ImportOptions<'_>,
     ) -> Result<ImportReport, ImportError> {
-        let staging = Staging::attach(&self.conn, &self.path)?;
+        let staging = Staging::attach(&self.conn, &self.path, self.cache_kib)?;
         let result = import(&self.conn, input, options);
         drop(staging);
         result

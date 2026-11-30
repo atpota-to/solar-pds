@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "tools/*"]
+# The tools are named one by one: tools/ also holds scripts, and anything
+# else that turns up there must not be taken for a crate.
+members = ["crates/*", "tools/repocheck", "tools/testkit"]
 
 [workspace.package]
 version = "0.0.0"

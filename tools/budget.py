@@ -5,8 +5,11 @@
     tools/budget.py --json     the same measurements as JSON on stdout
 
 Needs the pinned Rust toolchain with the two extra targets listed in
-rust-toolchain.toml, and Python 3.11 or later. Nothing else: sizes are read
-straight from the ELF file, so no binutils for other architectures.
+rust-toolchain.toml, and Python 3.11 or later. Two of the measurements need
+a tool each: the static ARM build needs cargo-zigbuild (see
+tools/build-static.sh) and the heap figures need valgrind (see
+tools/measure-heap.py). Sizes are read straight from the files, so no
+binutils for other architectures.
 """
 
 import json
@@ -52,6 +55,24 @@ def footprint():
     manifest = os.path.join(ROOT, "probes", "footprint", "Cargo.toml")
     run(["cargo", "build", "--release", "--locked", "--target", target, "--manifest-path", manifest])
     return flash_bytes(os.path.join(ROOT, "probes", "footprint", "target", target, "release", "solarpds-footprint"))
+
+
+def static_binary_bytes():
+    """Size of the `solarpds` program built as one static file for 64-bit ARM."""
+    run([os.path.join(ROOT, "tools", "build-static.sh"), "aarch64"])
+    return os.path.getsize(os.path.join(ROOT, "target", "aarch64-unknown-linux-musl", "release", "solarpds"))
+
+
+def small_memory():
+    """Heap and stack with the store's cache at 64 KiB: what a microcontroller would have to hold."""
+    out = run([sys.executable, os.path.join(ROOT, "tools", "measure-heap.py"),
+               "--records", str(REPO_RECORDS), "--cache", "64", "--metrics"])
+    found = {}
+    for line in out.splitlines():
+        if line.startswith("METRIC "):
+            _, name, value = line.split()
+            found[name] = int(value)
+    return found
 
 
 def repo_metrics():
@@ -100,6 +121,7 @@ def main():
     with open(os.path.join(ROOT, "budgets.toml"), "rb") as f:
         budgets = tomllib.load(f)
     m = repo_metrics()
+    small = small_memory()
     cases = ["new_post", "new_like", "random_edit", "random_delete"]
 
     def worst(suffix):
@@ -109,6 +131,7 @@ def main():
         ("dependencies", "core_crates"): crates_of("solarpds-repo"),
         ("dependencies", "store_crates"): crates_of("solarpds-store"),
         ("footprint", "riscv32_flash_bytes"): footprint(),
+        ("footprint", "aarch64_static_bytes"): static_binary_bytes(),
         ("walk", "peak_heap_bytes"): m["walk_peak_heap_bytes"],
         ("walk", "allocations_per_node"): m["walk_allocations_per_node"],
         ("commit", "blocks_read_mean"): worst("blocks_read_mean"),
@@ -120,6 +143,10 @@ def main():
         ("store", "export_peak_kib"): m["store_export_rss_kib"],
         ("store", "store_bytes_per_file_byte"): m["store_store_bytes_per_file_byte"],
         ("store", "import_written_per_file_byte"): m["store_import_written_per_file_byte"],
+        ("small_memory", "read_bytes"): small["read_record_cache_64"],
+        ("small_memory", "export_bytes"): small["export_cache_64"],
+        ("small_memory", "import_bytes"): small["import_cache_64"],
+        ("small_memory", "stack_bytes"): max(v for k, v in small.items() if k.endswith("_stack")),
     }
 
     if "--json" in sys.argv:

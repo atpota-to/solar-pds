@@ -4,8 +4,9 @@
 > [build plan](build-plan.md). A repo export can be imported into a SQLite
 > file, read back record by record, and exported again, with memory use that
 > does not grow with the repo. There is no server on top of it yet, and no
-> write path: a stored repo cannot be changed. Nothing here has run on ARM or
-> on an SD card, and those are the conditions it is meant for.
+> write path: a stored repo cannot be changed. It has run on ARM only under
+> emulation ([targets.md](targets.md)) and never on an SD card, and those are
+> the conditions it is meant for.
 
 ## what is there
 
@@ -119,7 +120,9 @@ build plan's target is a 64 MiB peak for the heaviest job. On this platform
 the heaviest honest job so far peaks under 9, and the hostile files a
 reviewer built to break that are now refused at 11 to 16. The Pi will give
 different numbers, and SQLite's cache is set to 2 MiB here, which is a
-setting and not a law.
+setting and not a law. It can now be changed, and at 64 KiB the same import
+needs under half a megabyte of heap: the table is in
+[targets.md](targets.md#what-has-to-fit-in-ram).
 
 **Disk is not cheap.** Two numbers in that table are worse than hoped:
 

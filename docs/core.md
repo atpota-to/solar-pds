@@ -159,7 +159,7 @@ rewrites one node per layer. On the largest repo a single write puts 4.5 to
 a few hundred bytes. On an SD card that is the write load to plan for.
 
 **Size.** The whole core, both curves included, links into a bare-metal
-RISC-V image with 144,608 bytes of code and read-only data.
+RISC-V image with 144,746 bytes of code and read-only data.
 
 **Time,** for orientation only: on this x86-64 machine the tree work for one
 commit took 50 to 130 microseconds and a secp256k1 signature about 80. A Pi
