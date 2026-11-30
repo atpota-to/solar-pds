@@ -1,6 +1,11 @@
 # building the pds: a first plan
 
-> **Planning only.** Nothing here is built yet. This is the first plan for the
+> **Step 1 is built** (30 November 2026): see [the core](core.md) for what
+> exists, how it is checked and what it measured. Everything after step 1 is
+> still a plan. Notes marked *since* record where building step 1 changed or
+> sharpened something below.
+>
+> This is the first plan for the
 > software itself, written on 29 November 2026 from the
 > [research report](../research/pds-anatomy-and-implementations.md) on how a PDS
 > works and how the existing ones are built. Figures marked *target* are
@@ -18,7 +23,8 @@ stays out, how it is put together, and in what order.
 | who it hosts | a handful of accounts, each created by the owner from a command line. No public sign-up, invite codes, email or moderation queue in the base |
 | hardware | Linux first, on the Raspberry Pi Zero 2 W class. The protocol core is written so it does not assume an operating system, which keeps a microcontroller port realistic |
 | language | Rust |
-| license | MIT and Apache-2.0 together, the reader's choice of either. It is what the reference PDS and most Rust projects use. The license files go in with the first code, and need a copyright holder named |
+| license | MIT and Apache-2.0 together, the reader's choice of either. It is what the reference PDS and most Rust projects use. The copyright holder is atpotato, LLC |
+| name | Solar PDS, as a placeholder. Crates are named `solarpds-*` and are not published |
 | PLC rotation key | chosen per account. By default the box holds only the signing key and the owner keeps the rotation key elsewhere, so a stolen box cannot take the identity. An account that wants handle changes and migration to work through the standard endpoints can give the box a low-priority rotation key |
 | other people's code | read permissively licensed implementations to learn how they work; read only the docs of the three under AGPL (Tranquil, MetalBear, ezpds); copy from none |
 | originality | write the atproto-specific parts ourselves. Use other implementations as test oracles, not as dependencies |
@@ -127,7 +133,11 @@ ours small is what we leave out and how the base is put together:
   SQLite compiled in, `rustls` for outbound HTTPS, and a small HTTP/1.1 and
   WebSocket layer.
 - **A dependency budget.** The number of crates in the base build is tracked in
-  CI and has to be argued up. *Target: under 60.*
+  CI and has to be argued up. *Target: under 60.* *Since:* the list above
+  resolves to 52 crates for 64-bit ARM before a WebSocket layer or a JSON
+  parser, and this plan never said who writes the JSON parser. Both will have
+  to be ours, or the target moves. The core alone is 27 and has its own
+  ceiling in `budgets.toml`.
 - **One thread for the network.** A single-threaded event loop serves requests
   and the firehose. One helper thread takes the slow jobs (a full export, an
   import, hashing a large upload) so they never stall the relay's socket.
@@ -200,7 +210,7 @@ Tables, as a first sketch:
 | --- | --- | --- |
 | `account` | DID, handle, status, signing key, password hash, the current commit and revision | one row per account |
 | `record` | collection, record key, CID, the record's bytes, the revision that wrote it | reading or listing records never touches the tree (millipds's layout) |
-| `node` | tree nodes by CID, with the revision that wrote them | replaced nodes are deleted in the same transaction, so a full export is two table scans |
+| `node` | tree nodes by CID, with the revision that wrote them | replaced nodes are deleted in the same transaction, so a full export is two table scans. *Since:* the key has to be the account and the CID together. Two accounts can hold the same node (every empty repo is the same node, and so is every node of a repo imported twice), and one account deleting it must not take it from the other |
 | `event` | sequence number, the already-encoded firehose frame, the time | appended in the same transaction as the commit; serving the firehose is a read and a socket write |
 | `blob`, `record_blob` | blob metadata and which records reference each blob | bytes are files under `blobs/<did>/<cid>` |
 | `pref` | the Bluesky app's private preferences | not part of the repo |
@@ -230,7 +240,11 @@ previous sequence number" becomes a tested behaviour, not a runbook step.
 3. Run the change backwards on the new tree and confirm it arrives at the old
    root. This loads the neighbouring nodes a relay needs for its own check, and
    refuses to emit a commit that a relay could not verify. zds, pds.js, vlpds
-   and millipds all ended up with this step.
+   and millipds all ended up with this step. *Since:* the reverse run turned
+   out not to load everything a commit must carry. The official fixtures also
+   require the nodes leading to the records on either side of each changed
+   key, which is what the reference sends. Both are done: the neighbour rule
+   picks the blocks, and the reverse run is the check.
 4. Refuse the write if it exceeds 200 operations or 2,000,000 bytes of blocks,
    the limits Bluesky's relay enforces.
 5. Make a revision higher than the last, build the commit and sign it.
@@ -399,7 +413,7 @@ done when its check passes, not when the code is written.
 | | what | done when |
 | --- | --- | --- |
 | 0 | **Measure.** As the study says: a Pi Zero 2 W, a power board, a meter. Run Cocoon and zds on it as yardsticks, zds because it is the closest design and already builds for small ARM boards | a week of watt-hours logged; idle memory and wake-ups for both recorded; relays reconnect after the power is pulled |
-| 1 | **The core.** `syntax`, `drisl`, `mst`, `repo` | the official vectors, the model tests and the differential tests pass; the 220,000-record repo loads, verifies and re-exports unchanged |
+| 1 | **The core.** `syntax`, `drisl`, `mst`, `repo`. *Built, apart from firehose frames and the `auth` crate, which move to the steps that first use them* | the official vectors, the model tests and the differential tests pass; the 220,000-record repo loads, verifies and re-exports unchanged. *Met, with one caveat: the tree agrees with the reference TypeScript implementation, run side by side and on real repos, but has not been compared with a second implementation* |
 | 2 | **A read-only server.** Serve an imported repo: `describeServer`, `getRepo`, `getRecord`, `listRecords`, `getBlob`, the status calls, the handle check. Settles the HTTP layer | standard tools read a repo from it; idle memory and wake-ups are under target on the Pi |
 | 3 | **Writes and the firehose.** The commit transaction, the event log, `subscribeRepos`, crawl requests, fault injection | a local strict relay and the checker accept 10,000 random commits; a throwaway account's posts arrive through a real relay |
 | 4 | **The Bluesky app.** Sessions, app passwords, the proxy, preferences, blob upload, service tokens | a post with an image, a video upload, a custom feed and a DM all work from the official app |
@@ -446,8 +460,7 @@ first makes the box usable with more apps sooner.
 
 ## still to decide
 
-- **The name**, for the binary and the crates.
-- **Who the copyright holder is**, for the license files.
+- **The name**, for good. Solar PDS is a placeholder.
 - **`did:plc` or `did:web`** for an account born on the box.
 - **Whether OAuth belongs in the default build**, and whether it comes before
   or after the power work.
