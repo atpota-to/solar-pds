@@ -1,6 +1,6 @@
 [package]
 name = "solarpds"
-description = "Solar PDS: the command line. For now it imports and exports repos; the server comes later"
+description = "Solar PDS: the command line, and the server it starts"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -15,6 +15,7 @@ path = "src/main.rs"
 solarpds-drisl.workspace = true
 solarpds-repo.workspace = true
 solarpds-store.workspace = true
+solarpds-server.workspace = true
 
 [dev-dependencies]
 solarpds-mst.workspace = true

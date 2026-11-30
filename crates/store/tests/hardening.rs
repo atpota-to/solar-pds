@@ -474,7 +474,10 @@ fn listing_far_into_a_collection_does_not_reread_it() {
                     Some(want[start]),
                     reverse,
                     3,
-                    |rkey, _, _| page.push(rkey.to_owned()),
+                    |rkey, _, _| {
+                        page.push(rkey.to_owned());
+                        true
+                    },
                 )
                 .unwrap();
             let expect: Vec<&str> = want[start + 1..].iter().take(3).copied().collect();

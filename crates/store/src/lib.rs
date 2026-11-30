@@ -14,7 +14,7 @@ mod import;
 mod schema;
 
 pub use error::{Error, ImportError};
-pub use export::ExportReport;
+pub use export::{Export, ExportReport};
 pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
@@ -160,6 +160,29 @@ impl Store {
         }))
     }
 
+    /// Up to `limit` accounts in order of DID, starting just past `after`.
+    pub fn accounts_page(&self, after: Option<&str>, limit: usize) -> Result<Vec<Account>, Error> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT id, did, commit_cid, rev, data_cid FROM account
+             WHERE did > ?1 ORDER BY did LIMIT ?2",
+        )?;
+        // No DID is the empty string, so it stands for the place before the
+        // first.
+        let mut rows = stmt.query((after.unwrap_or_default(), limit))?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            out.push(Account {
+                id: row.get(0)?,
+                did: row.get(1)?,
+                commit: cid_column(row.get_ref(2)?.as_blob().map_err(rusqlite::Error::from)?)?,
+                rev: rev_column(row.get(3)?)?,
+                data: cid_column(row.get_ref(4)?.as_blob().map_err(rusqlite::Error::from)?)?,
+            });
+        }
+        Ok(out)
+    }
+
     /// The DID of every account in the store, in order.
     pub fn account_dids(&self) -> Result<Vec<String>, Error> {
         let mut stmt = self
@@ -225,7 +248,8 @@ impl Store {
     ///
     /// Keys come in rising order, or falling if `reverse`. `after` skips to
     /// just past a key, which is how a caller pages. At most `limit` records
-    /// are visited. Returns how many were.
+    /// are visited, and fewer if `each` returns `false`, which stops the
+    /// listing after that record. Returns how many were visited.
     pub fn list_records(
         &self,
         account: &Account,
@@ -233,7 +257,7 @@ impl Store {
         after: Option<&str>,
         reverse: bool,
         limit: usize,
-        mut each: impl FnMut(&str, &Cid, &[u8]),
+        mut each: impl FnMut(&str, &Cid, &[u8]) -> bool,
     ) -> Result<usize, Error> {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let mut stmt = self
@@ -246,12 +270,14 @@ impl Store {
         while let Some(row) = rows.next()? {
             let rkey = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
             let cid = cid_column(row.get_ref(1)?.as_blob().map_err(rusqlite::Error::from)?)?;
-            each(
+            count += 1;
+            if !each(
                 rkey,
                 &cid,
                 row.get_ref(2)?.as_blob().map_err(rusqlite::Error::from)?,
-            );
-            count += 1;
+            ) {
+                break;
+            }
         }
         Ok(count)
     }

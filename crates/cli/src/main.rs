@@ -5,6 +5,7 @@
 //! solarpds export <store> <did> <out.car>
 //! solarpds accounts <store>
 //! solarpds record <store> <did> <collection> <record key>
+//! solarpds serve <store> --hostname <name> [--listen <address:port>]
 //! ```
 //!
 //! `import` takes a repo export from any PDS and stores it as a new account,
@@ -16,6 +17,12 @@
 //!
 //! Only `import` creates a store. The other commands need one that exists.
 //!
+//! `serve` answers HTTP requests for what is in the store until it is
+//! stopped. It speaks plain HTTP and expects something in front of it to
+//! provide HTTPS, so it listens on this machine only unless told otherwise:
+//! `127.0.0.1:2583`. `--hostname` is the name the outside world reaches it
+//! by. Its first line of output is the address it is listening on.
+//!
 //! With `SOLARPDS_PEAK_MEMORY` set in the environment, each command ends by
 //! printing the most memory the process had resident at once and how many
 //! bytes it sent to storage.
@@ -25,9 +32,11 @@
 //! the store can run; it will move into the server's settings.
 
 use solarpds_repo::PublicKey;
+use solarpds_server::{App, Config, Limits};
 use solarpds_store::{ImportOptions, Store};
 use std::fs::File;
 use std::io::{BufWriter, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -36,7 +45,8 @@ const USAGE: &str = "usage:
   solarpds import <store> <repo.car> [--did <did>] [--key <multikey>] [--any-revision]
   solarpds export <store> <did> <out.car>
   solarpds accounts <store>
-  solarpds record <store> <did> <collection> <record key>";
+  solarpds record <store> <did> <collection> <record key>
+  solarpds serve <store> --hostname <name> [--listen <address:port>]";
 
 /// How far ahead of this machine's clock a repo's revision may be.
 const CLOCK_LEEWAY_MICROS: u64 = 5 * 60 * 1_000_000;
@@ -216,6 +226,36 @@ fn record(args: &[String]) -> Result<(), String> {
     std::io::stdout().write_all(&out).map_err(|e| e.to_string())
 }
 
+/// Serves the store over HTTP until the process is stopped.
+fn serve(args: &[String]) -> Result<(), String> {
+    let mut plain = Vec::new();
+    let (mut hostname, mut listen) = (None, "127.0.0.1:2583");
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--hostname" => hostname = Some(rest.next().ok_or("--hostname needs a value")?),
+            "--listen" => listen = rest.next().ok_or("--listen needs a value")?,
+            _ => plain.push(arg.as_str()),
+        }
+    }
+    let ([store], Some(hostname)) = (plain.as_slice(), hostname) else {
+        return Err(USAGE.into());
+    };
+    let store = open(store, false)?;
+    let app = App::new(
+        store,
+        Config {
+            hostname: hostname.clone(),
+        },
+    )?;
+    let listener = TcpListener::bind(listen).map_err(|e| format!("{listen}: {e}"))?;
+    let address = listener.local_addr().map_err(|e| e.to_string())?;
+    println!("listening on {address}");
+    // Standard output may be a pipe that someone is waiting on.
+    std::io::stdout().flush().map_err(|e| e.to_string())?;
+    Err(solarpds_server::serve(listener, app, Limits::default()).to_string())
+}
+
 /// One number from a `/proc/self` file whose lines look like `name: value`.
 /// Linux only; elsewhere there is no such file and this returns `None`.
 fn proc_value(file: &str, name: &str) -> Option<u64> {
@@ -253,6 +293,7 @@ fn run() -> ExitCode {
             "export" => export(rest),
             "accounts" => accounts(rest),
             "record" => record(rest),
+            "serve" => serve(rest),
             _ => Err(USAGE.into()),
         },
         Ok(None) => Err(USAGE.into()),

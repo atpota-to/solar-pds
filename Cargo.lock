@@ -213,6 +213,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "httparse"
+version = "1.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -417,12 +423,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
+name = "socket2"
+version = "0.6.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
+dependencies = [
+ "libc",
+ "windows-sys",
+]
+
+[[package]]
 name = "solarpds"
 version = "0.0.0"
 dependencies = [
  "solarpds-drisl",
  "solarpds-mst",
  "solarpds-repo",
+ "solarpds-server",
  "solarpds-store",
  "solarpds-syntax",
  "solarpds-testkit",
@@ -434,6 +451,14 @@ version = "0.0.0"
 dependencies = [
  "serde_json",
  "sha2",
+ "solarpds-testkit",
+]
+
+[[package]]
+name = "solarpds-http"
+version = "0.0.0"
+dependencies = [
+ "httparse",
  "solarpds-testkit",
 ]
 
@@ -466,6 +491,22 @@ dependencies = [
  "solarpds-mst",
  "solarpds-repo",
  "solarpds-syntax",
+]
+
+[[package]]
+name = "solarpds-server"
+version = "0.0.0"
+dependencies = [
+ "rusqlite",
+ "serde_json",
+ "socket2",
+ "solarpds-drisl",
+ "solarpds-http",
+ "solarpds-mst",
+ "solarpds-repo",
+ "solarpds-store",
+ "solarpds-syntax",
+ "solarpds-testkit",
 ]
 
 [[package]]
@@ -532,6 +573,21 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "windows-link"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-sys"
+version = "0.61.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
+dependencies = [
+ "windows-link",
+]
 
 [[package]]
 name = "zeroize"

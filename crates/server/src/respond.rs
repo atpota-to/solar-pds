@@ -1,0 +1,588 @@
+//! One request in, one response out.
+
+use solarpds_drisl::{Cid, json_string, to_json};
+use solarpds_http::{QueryError, Request, single};
+use solarpds_mst::BlockStore;
+use solarpds_repo::{write_block, write_header};
+use solarpds_store::{Account, Export, Store};
+use solarpds_syntax::{AtIdentifier, Did, Handle, Nsid, RecordKey, Tid};
+use std::borrow::Cow;
+
+/// What the server has to be told.
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// The host name clients reach this server at, such as `pds.example`.
+    /// The server's own DID is `did:web:` and this name.
+    pub hostname: String,
+}
+
+/// The store and the settings: everything a request is answered from.
+#[derive(Debug)]
+pub struct App {
+    store: Store,
+    did: String,
+}
+
+impl App {
+    /// Puts a store and settings together. Fails if the host name is not
+    /// a plain domain name: no port, no path, no address.
+    pub fn new(store: Store, config: Config) -> Result<App, String> {
+        // A handle is exactly that, and the rule is already written. A
+        // colon in particular would be read by `did:web` as a path.
+        let did = format!("did:web:{}", config.hostname);
+        if Handle::new(&config.hostname).is_err() || Did::new(&did).is_err() {
+            return Err(format!(
+                "{:?} is not a usable host name: it must be a plain domain name",
+                config.hostname
+            ));
+        }
+        Ok(App { store, did })
+    }
+
+    /// The store.
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+}
+
+/// The body of a response.
+#[derive(Debug)]
+pub enum Body {
+    /// All of it, ready to send.
+    Bytes(Vec<u8>),
+    /// A repo export, to be taken from the store a piece at a time with
+    /// [`Store::export_next`] and sent as it comes.
+    Repo(Export),
+}
+
+/// A response, short of how it is framed on the wire.
+#[derive(Debug)]
+pub struct Response {
+    /// The status code.
+    pub status: u16,
+    /// Headers that describe the body or say who may read it. The length
+    /// and the connection's fate are for whoever sends it to add.
+    pub headers: Vec<(&'static str, Cow<'static, str>)>,
+    /// The body.
+    pub body: Body,
+}
+
+const JSON: &str = "application/json";
+const CAR: &str = "application/vnd.ipld.car";
+const TEXT: &str = "text/plain; charset=utf-8";
+
+/// The most a listing's body may grow to before it stops adding records.
+/// A page may hold fewer records than were asked for; it may not hold an
+/// unbounded amount of memory.
+const MAX_LIST_BYTES: usize = 1024 * 1024;
+
+/// A request that cannot be answered, in the shape XRPC reports errors.
+struct Failure {
+    status: u16,
+    error: &'static str,
+    message: Cow<'static, str>,
+}
+
+type Handled = Result<Response, Failure>;
+
+fn invalid(message: impl Into<Cow<'static, str>>) -> Failure {
+    Failure {
+        status: 400,
+        error: "InvalidRequest",
+        message: message.into(),
+    }
+}
+
+fn named(error: &'static str, message: String) -> Failure {
+    Failure {
+        status: 400,
+        error,
+        message: message.into(),
+    }
+}
+
+/// Something went wrong on this side. The details go to the log and not to
+/// the client.
+fn internal(what: impl std::fmt::Display) -> Failure {
+    eprintln!("solarpds: {what}");
+    Failure {
+        status: 500,
+        error: "InternalServerError",
+        message: "Internal Server Error".into(),
+    }
+}
+
+impl From<solarpds_store::Error> for Failure {
+    fn from(e: solarpds_store::Error) -> Self {
+        internal(e)
+    }
+}
+
+fn with(status: u16, content_type: &'static str, body: Vec<u8>) -> Response {
+    Response {
+        status,
+        headers: vec![
+            ("content-type", content_type.into()),
+            // Everything served here is public, so any page may read it.
+            ("access-control-allow-origin", "*".into()),
+        ],
+        body: Body::Bytes(body),
+    }
+}
+
+fn error_body(error: &str, message: &str) -> Vec<u8> {
+    let mut body = b"{\"error\":".to_vec();
+    json_string(error, &mut body);
+    body.extend_from_slice(b",\"message\":");
+    json_string(message, &mut body);
+    body.push(b'}');
+    body
+}
+
+/// The response for a request that was refused before it reached a handler,
+/// such as one that is not valid HTTP.
+pub(crate) fn refusal(status: u16, error: &str, message: &str) -> Response {
+    with(status, JSON, error_body(error, message))
+}
+
+/// The parameters of a request.
+struct Params<'a>(&'a str);
+
+impl<'a> Params<'a> {
+    fn optional(&self, name: &str) -> Result<Option<Cow<'a, str>>, Failure> {
+        single(self.0, name).map_err(|e| match e {
+            QueryError::Encoding => invalid("the query string is not validly encoded"),
+            QueryError::Repeated => invalid(format!("{name} is given more than once")),
+        })
+    }
+
+    fn required(&self, name: &str) -> Result<Cow<'a, str>, Failure> {
+        self.optional(name)?
+            .ok_or_else(|| invalid(format!("the request needs a {name} parameter")))
+    }
+
+    fn integer(&self, name: &str, min: u64, max: u64, default: u64) -> Result<u64, Failure> {
+        let Some(text) = self.optional(name)? else {
+            return Ok(default);
+        };
+        // Digits only: no sign, no spaces, and short enough not to overflow.
+        if text.is_empty() || text.len() > 9 || !text.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(invalid(format!("{name} must be a whole number")));
+        }
+        let value: u64 = text
+            .parse()
+            .map_err(|_| invalid(format!("{name} must be a whole number")))?;
+        if value < min {
+            return Err(invalid(format!("{name} cannot be less than {min}")));
+        }
+        if value > max {
+            return Err(invalid(format!("{name} cannot be greater than {max}")));
+        }
+        Ok(value)
+    }
+
+    fn boolean(&self, name: &str) -> Result<bool, Failure> {
+        match self.optional(name)?.as_deref() {
+            None | Some("false") => Ok(false),
+            Some("true") => Ok(true),
+            Some(_) => Err(invalid(format!("{name} must be true or false"))),
+        }
+    }
+
+    /// A required parameter that names a repo by its DID.
+    fn did(&self) -> Result<Cow<'a, str>, Failure> {
+        let did = self.required("did")?;
+        if Did::new(&did).is_err() {
+            return Err(invalid("did must be a valid DID"));
+        }
+        Ok(did)
+    }
+
+    fn collection(&self) -> Result<Cow<'a, str>, Failure> {
+        let collection = self.required("collection")?;
+        if Nsid::new(&collection).is_err() {
+            return Err(invalid("collection must be a valid NSID"));
+        }
+        Ok(collection)
+    }
+
+    fn rkey(&self) -> Result<Cow<'a, str>, Failure> {
+        let rkey = self.required("rkey")?;
+        if RecordKey::new(&rkey).is_err() {
+            return Err(invalid("rkey must be a valid record key"));
+        }
+        Ok(rkey)
+    }
+}
+
+/// The account a sync call names by DID.
+fn repo_by_did(app: &App, did: &str) -> Result<Account, Failure> {
+    app.store.account(did)?.ok_or_else(|| {
+        named(
+            "RepoNotFound",
+            format!("Could not find repo for DID: {did}"),
+        )
+    })
+}
+
+/// The account a repo call names by handle or DID. Handles are not kept
+/// yet, so only a DID finds anything.
+fn repo_by_identifier(
+    app: &App,
+    params: &Params<'_>,
+) -> Result<Option<(Account, String)>, Failure> {
+    let repo = params.required("repo")?;
+    if AtIdentifier::new(&repo).is_err() {
+        return Err(invalid("repo must be a valid handle or DID"));
+    }
+    Ok(app
+        .store
+        .account(&repo)?
+        .map(|account| (account, repo.into_owned())))
+}
+
+fn field(out: &mut Vec<u8>, name: &str, value: &str) {
+    out.push(b'"');
+    out.extend_from_slice(name.as_bytes());
+    out.extend_from_slice(b"\":");
+    json_string(value, out);
+}
+
+/// Appends one record the way `getRecord` and `listRecords` show it.
+fn record_json(
+    out: &mut Vec<u8>,
+    did: &str,
+    collection: &str,
+    rkey: &str,
+    cid: &Cid,
+    bytes: &[u8],
+) -> Result<(), solarpds_drisl::Error> {
+    out.push(b'{');
+    field(out, "uri", &format!("at://{did}/{collection}/{rkey}"));
+    out.push(b',');
+    field(out, "cid", &cid.to_string());
+    out.extend_from_slice(b",\"value\":");
+    to_json(bytes, out)?;
+    out.push(b'}');
+    Ok(())
+}
+
+fn describe_server(app: &App, _: &Params<'_>) -> Handled {
+    // Accounts are made by the owner at the command line. Nobody signs up,
+    // so no handle suffix is on offer and an invitation would be needed.
+    let mut body = b"{".to_vec();
+    field(&mut body, "did", &app.did);
+    body.extend_from_slice(
+        b",\"availableUserDomains\":[],\"inviteCodeRequired\":true,\"links\":{},\"contact\":{}}",
+    );
+    Ok(with(200, JSON, body))
+}
+
+fn get_repo(app: &App, params: &Params<'_>) -> Handled {
+    let did = params.did()?;
+    let since = match params.optional("since")? {
+        Some(text) => Some(Tid::parse(&text).map_err(|_| invalid("since must be a valid TID"))?),
+        None => None,
+    };
+    let account = repo_by_did(app, &did)?;
+    let mut response = with(200, CAR, Vec::new());
+    response.body = Body::Repo(app.store.export_start(&account, since));
+    Ok(response)
+}
+
+/// Passes reads through to a store and copies every block found into a CAR
+/// file as it goes, which leaves exactly the blocks a lookup needed.
+struct IntoCar<'a, S> {
+    inner: S,
+    car: &'a mut Vec<u8>,
+}
+
+impl<S: BlockStore> BlockStore for IntoCar<'_, S> {
+    type Error = S::Error;
+
+    fn get(&mut self, cid: &Cid, buf: &mut Vec<u8>) -> Result<bool, Self::Error> {
+        let found = self.inner.get(cid, buf)?;
+        if found {
+            write_block(self.car, cid, buf);
+        }
+        Ok(found)
+    }
+}
+
+/// The blocks that prove a record is in the repo, or that it is not: the
+/// commit, the tree nodes on the way to where its key belongs, and the
+/// record itself if it is there.
+fn sync_get_record(app: &App, params: &Params<'_>) -> Handled {
+    let did = params.did()?;
+    let collection = params.collection()?;
+    let rkey = params.rkey()?;
+    let account = repo_by_did(app, &did)?;
+    let mut car = Vec::new();
+    write_header(&mut car, &account.commit);
+    write_block(
+        &mut car,
+        &account.commit,
+        &app.store.commit_bytes(&account)?,
+    );
+    let mut nodes = IntoCar {
+        inner: app.store.nodes(&account),
+        car: &mut car,
+    };
+    let key = format!("{collection}/{rkey}");
+    let found = solarpds_mst::get(&mut nodes, &account.data, key.as_bytes()).map_err(internal)?;
+    if let Some(cid) = found {
+        let record = app
+            .store
+            .record(&account, &collection, &rkey)?
+            .filter(|record| record.cid == cid)
+            .ok_or_else(|| internal("the tree names a record the store does not have"))?;
+        write_block(&mut car, &record.cid, &record.bytes);
+    }
+    Ok(with(200, CAR, car))
+}
+
+fn get_record(app: &App, params: &Params<'_>) -> Handled {
+    let found = repo_by_identifier(app, params)?;
+    let collection = params.collection()?;
+    let rkey = params.rkey()?;
+    let wanted = match params.optional("cid")? {
+        Some(text) => Some(Cid::parse(&text).map_err(|_| invalid("cid must be a valid CID"))?),
+        None => None,
+    };
+    let record = match &found {
+        Some((account, _)) => app.store.record(account, &collection, &rkey)?,
+        None => None,
+    };
+    // A CID asks for one version of the record. Only the current one is
+    // kept, so any other is not here.
+    let (Some((_, did)), Some(record)) = (
+        &found,
+        record.filter(|record| wanted.is_none_or(|cid| cid == record.cid)),
+    ) else {
+        let repo = params.required("repo")?;
+        return Err(named(
+            "RecordNotFound",
+            format!("Could not locate record: at://{repo}/{collection}/{rkey}"),
+        ));
+    };
+    let mut body = Vec::with_capacity(record.bytes.len() * 2 + 256);
+    record_json(
+        &mut body,
+        did,
+        &collection,
+        &rkey,
+        &record.cid,
+        &record.bytes,
+    )
+    .map_err(internal)?;
+    Ok(with(200, JSON, body))
+}
+
+fn list_records(app: &App, params: &Params<'_>) -> Handled {
+    let found = repo_by_identifier(app, params)?;
+    let collection = params.collection()?;
+    let limit = params.integer("limit", 1, 100, 50)? as usize;
+    let cursor = params.optional("cursor")?;
+    let reverse = params.boolean("reverse")?;
+    let Some((account, did)) = found else {
+        return Err(invalid(format!(
+            "Could not find repo: {}",
+            params.required("repo")?
+        )));
+    };
+    let mut body = b"{\"records\":[".to_vec();
+    let mut last = String::new();
+    let mut broken = None;
+    // Newest first unless asked otherwise, which with record keys made
+    // from the time is the highest key first.
+    let count = app.store.list_records(
+        &account,
+        &collection,
+        cursor.as_deref(),
+        !reverse,
+        limit,
+        |rkey, cid, bytes| {
+            if !last.is_empty() {
+                body.push(b',');
+            }
+            if let Err(e) = record_json(&mut body, &did, &collection, rkey, cid, bytes) {
+                broken = Some(e);
+                return false;
+            }
+            last.clear();
+            last.push_str(rkey);
+            body.len() < MAX_LIST_BYTES
+        },
+    )?;
+    if let Some(e) = broken {
+        return Err(internal(format!("a stored record cannot be read: {e}")));
+    }
+    body.push(b']');
+    // A full page, or one cut short for size, may have more behind it. The
+    // key of the last record is where the next page starts.
+    if count == limit || body.len() >= MAX_LIST_BYTES {
+        body.push(b',');
+        field(&mut body, "cursor", &last);
+    }
+    body.push(b'}');
+    Ok(with(200, JSON, body))
+}
+
+fn get_latest_commit(app: &App, params: &Params<'_>) -> Handled {
+    let account = repo_by_did(app, &params.did()?)?;
+    let mut body = b"{".to_vec();
+    field(&mut body, "cid", &account.commit.to_string());
+    body.push(b',');
+    field(&mut body, "rev", &account.rev.to_string());
+    body.push(b'}');
+    Ok(with(200, JSON, body))
+}
+
+/// One account as the sync calls describe it. Every account here is
+/// active: there is no way yet to make one anything else.
+fn repo_status(out: &mut Vec<u8>, account: &Account, head: bool) {
+    out.push(b'{');
+    field(out, "did", &account.did);
+    if head {
+        out.push(b',');
+        field(out, "head", &account.commit.to_string());
+    }
+    out.push(b',');
+    field(out, "rev", &account.rev.to_string());
+    out.extend_from_slice(b",\"active\":true}");
+}
+
+fn get_repo_status(app: &App, params: &Params<'_>) -> Handled {
+    let account = repo_by_did(app, &params.did()?)?;
+    let mut body = Vec::new();
+    repo_status(&mut body, &account, false);
+    Ok(with(200, JSON, body))
+}
+
+fn list_repos(app: &App, params: &Params<'_>) -> Handled {
+    let limit = params.integer("limit", 1, 1000, 500)? as usize;
+    let cursor = params.optional("cursor")?;
+    let accounts = app.store.accounts_page(cursor.as_deref(), limit)?;
+    let mut body = b"{\"repos\":[".to_vec();
+    for (i, account) in accounts.iter().enumerate() {
+        if i > 0 {
+            body.push(b',');
+        }
+        repo_status(&mut body, account, true);
+    }
+    body.push(b']');
+    if let Some(last) = accounts.last().filter(|_| accounts.len() == limit) {
+        body.push(b',');
+        field(&mut body, "cursor", &last.did);
+    }
+    body.push(b'}');
+    Ok(with(200, JSON, body))
+}
+
+/// Answers a browser asking, before a request from a web page, whether the
+/// page may make it.
+fn preflight(request: &Request<'_>) -> Response {
+    let mut headers: Vec<(&'static str, Cow<'static, str>)> = vec![
+        ("access-control-allow-origin", "*".into()),
+        (
+            "access-control-allow-methods",
+            "GET, HEAD, POST, OPTIONS".into(),
+        ),
+        ("access-control-max-age", "86400".into()),
+    ];
+    // Whatever headers the page wants to send, it may. The value is printable
+    // ASCII or it is left out; anything else could not be sent back safely.
+    if let Some(wanted) = request.header("access-control-request-headers")
+        && !wanted.is_empty()
+        && wanted.bytes().all(|b| (b' '..=b'~').contains(&b))
+    {
+        headers.push(("access-control-allow-headers", wanted.to_owned().into()));
+    }
+    Response {
+        status: 204,
+        headers,
+        body: Body::Bytes(Vec::new()),
+    }
+}
+
+fn health(_: &App, _: &Params<'_>) -> Handled {
+    Ok(with(
+        200,
+        JSON,
+        format!("{{\"version\":\"{}\"}}", env!("CARGO_PKG_VERSION")).into_bytes(),
+    ))
+}
+
+type Handler = fn(&App, &Params<'_>) -> Handled;
+
+/// The methods this server knows, all of them queries.
+fn handler(nsid: &str) -> Option<Handler> {
+    Some(match nsid {
+        "_health" => health,
+        "com.atproto.server.describeServer" => describe_server,
+        "com.atproto.sync.getRepo" => get_repo,
+        "com.atproto.sync.getRecord" => sync_get_record,
+        "com.atproto.sync.getLatestCommit" => get_latest_commit,
+        "com.atproto.sync.getRepoStatus" => get_repo_status,
+        "com.atproto.sync.listRepos" => list_repos,
+        "com.atproto.repo.getRecord" => get_record,
+        "com.atproto.repo.listRecords" => list_records,
+        _ => return None,
+    })
+}
+
+fn route(app: &App, request: &Request<'_>) -> Handled {
+    if request.method == "OPTIONS" {
+        return Ok(preflight(request));
+    }
+    let reading = matches!(request.method, "GET" | "HEAD");
+    if let Some(nsid) = request.path.strip_prefix("/xrpc/") {
+        // An unknown name is answered before the method is looked at, so
+        // that a client learns the call is not here whichever way it asks.
+        let handler = handler(nsid).ok_or_else(not_implemented)?;
+        if !reading {
+            return Err(invalid(format!(
+                "Incorrect HTTP method ({}) expected GET",
+                request.method
+            )));
+        }
+        return handler(app, &Params(request.query.unwrap_or_default()));
+    }
+    if !reading {
+        let mut response = refusal(405, "MethodNotAllowed", "Method Not Allowed");
+        response
+            .headers
+            .push(("allow", "GET, HEAD, OPTIONS".into()));
+        return Ok(response);
+    }
+    match request.path {
+        "/" => Ok(with(
+            200,
+            TEXT,
+            b"This is an atproto personal data server.\n\nMost of what it serves is under /xrpc/\n"
+                .to_vec(),
+        )),
+        _ => Err(Failure {
+            status: 404,
+            error: "NotFound",
+            message: "Not Found".into(),
+        }),
+    }
+}
+
+fn not_implemented() -> Failure {
+    Failure {
+        status: 501,
+        error: "MethodNotImplemented",
+        message: "Method Not Implemented".into(),
+    }
+}
+
+/// Answers one request.
+///
+/// The request's body, if it has one, is not looked at: nothing served here
+/// takes one.
+pub fn respond(app: &App, request: &Request<'_>) -> Response {
+    route(app, request)
+        .unwrap_or_else(|failure| refusal(failure.status, failure.error, &failure.message))
+}
