@@ -51,13 +51,16 @@ arranged by where the expected answer comes from.
   to, keys to add and delete, the root afterwards, and the exact tree nodes a
   commit event must carry. All six match on all three counts, with no node
   missing and none extra.
-- *Three real repo exports*, fetched from Bluesky's hosts, with the signing
-  key for each taken from the PLC directory. For each one every block matches
-  its hash, the commit's signature verifies, a strict walk of the tree passes,
-  and every tree node and the commit encode back to the same bytes. The
-  largest has 220,262 records in 58,724 nodes.
+- *Seven real repo exports*, with the signing key for each taken from the PLC
+  directory. Three are from Bluesky's hosts. Four are from servers that are
+  not: one reports itself as Cocoon and one as pegasus, and two give only a
+  version number, so what they run is not confirmed. For each of the seven,
+  every block matches its hash, the commit's signature verifies, a strict
+  walk of the tree passes, and every tree node and the commit encode back to
+  the same bytes. The largest has 220,262 records in 58,724 nodes.
 - *The same exports, rebuilt.* Inserting an export's keys in shuffled order
-  into an empty tree gives the root hash the original server signed. That was
+  into an empty tree gives the root hash the original server signed, for all
+  seven. That was
   done in one pass, and again as a run of commits of 1 to 200 inserts each,
   reopening the tree from storage every time (2,155 commits for the largest
   repo). That repo's store ends with exactly 58,724 nodes, so no stale node
@@ -113,7 +116,8 @@ notice them. That reading is ours and has not been checked by anyone else.
 
 ## what it costs
 
-Counts from `repocheck`, on the three real exports. The raw output is in
+Counts from `repocheck`, on the three exports from Bluesky's hosts. The raw
+output for all seven is in
 [`research/measurements/core`](../research/measurements/core).
 
 **Checking a whole repo.** A strict walk with every node re-hashed.
@@ -185,10 +189,14 @@ fails the build.
   random inputs and the mutation run had not, because a reservation that is
   too large changes no answer. The decoders now reserve a small fixed amount,
   and a test measures it with a counting allocator.
-- **Every real record was canonical.** All 235,208 records in the three
-  exports pass the strict decoder: no floats, no unsorted keys. Three accounts
-  on one implementation are not the network, but it means strict decoding on
-  import is not obviously going to turn real repos away.
+- **Every real record was canonical.** All 562,036 records in the seven
+  exports pass the strict decoder: no floats, no unsorted keys, and every
+  tree node has exactly the expected fields. Seven accounts are not the
+  network, and all seven belong to people who build on the protocol. But
+  across at least three implementations, nothing the strict choices refuse
+  showed up, so strict checking on import is a reasonable place to start.
+  One export carried eight blocks that are not part of the repo, which the
+  spec allows and an import should skip.
 
 ## what is not done, and what is not known
 
@@ -208,9 +216,12 @@ fails the build.
 - **Roots are compared side by side; block lists are not.** Which blocks a
   commit carries is checked against the six official fixtures and nothing
   larger.
-- **Only repos from the reference PDS.** All three exports came from Bluesky's
-  hosts. A repo written by another implementation may hold shapes these did
-  not.
+- **Other servers' repos are not a clean test of other servers' code.** The
+  four exports from outside Bluesky's hosts are from long-lived accounts.
+  Such accounts usually started on a Bluesky host and moved, so much of each
+  tree was first written by the reference and only kept by the new server.
+  They show what those servers hold and serve today. They do not show what
+  each writes from an empty repo.
 - **No limit on keys per node.** The spec suggests one, to bound what a
   hostile repo can cost. Keys are capped at 1,024 bytes and nesting at 32
   levels; node width is not capped yet.

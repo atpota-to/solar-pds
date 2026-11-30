@@ -1,0 +1,25 @@
+file                 export from pds.futur.blue
+size                 42209998 bytes (40.25 MiB)
+blocks               144636 (0 duplicates), 35.01 MiB of content, hashed in 143ms
+commit               bafyreielgcz3karfjfe7arrrfr6euto43q3v32tmc7rue27rqy3dv5tl6i
+  did                did:plc:uu5axsmbm2or2dngy4gwchec
+  rev                3n3knbfwnfhur
+  data               bafyreihi2l6hwfat3xqpzd74w6c6lbkzrwnmbcq6bw4bbcnxxw45ycdp3m
+  signature          valid (K256)
+tree                 30417 nodes, 8.75 MiB, walked and checked in 117ms
+  layers             L8:1 L7:3 L6:7 L5:23 L4:108 L3:434 L2:1747 L1:6674 L0:21420
+  largest node       34 keys
+  records            114218
+  walk heap          peak 16908 bytes above where it started
+  walk allocations   173165 (5.7 per node), 23.59 MiB in all
+records              26.26 MiB of content, checked in 64ms
+  strict decoding    every record is canonical DRISL without floats
+unreferenced blocks  0
+block reads          30417 for the walk
+rebuild              114218 keys inserted in shuffled order in 382ms
+  one pass           root matches the signed commit
+  as 1140 commits      in 3s; the store ends with 30417 nodes, 8.75 MiB
+  in batches         root matches the signed commit, and no stale node is left behind
+  delete half        57109 deleted in 2s; root and node count match a tree built from the rest
+  delete the rest    leaves the empty tree and nothing else
+result               ok

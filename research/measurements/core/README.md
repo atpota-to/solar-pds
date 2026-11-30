@@ -8,6 +8,7 @@ and none of it measures power.
 | file | what it is |
 | --- | --- |
 | `results/atproto.com.txt`, `results/bsky.app.txt`, `results/pfrazee.com.txt` | `repocheck <export> --key <key> --rebuild --bench 1000` for three public accounts on Bluesky's hosts, fetched the same day |
+| `results/cocoon.hailey.at.txt`, `results/pds.futur.blue.txt`, `results/blacksky.app.txt`, `results/monolith.chadtmiller.com.txt` | `repocheck <export> --key <key> --rebuild` for one public account on each of four servers that are not Bluesky's, fetched the same day. Their health endpoints answered `cocoon ec9eb18`, `pegasus 1cb3fc2-dirty`, `1.14.21` and `0.10.0`; what the last two run is not confirmed |
 | `results/budget.txt` | `tools/budget.py`, which uses a made-up 20,001-record repo |
 
 To repeat a run:
@@ -33,9 +34,10 @@ What to keep in mind when reading the results:
   counted.
 - **A commit here is tree work only.** No signature, no SQLite, no record
   encoding. Signing is timed separately, on the bottom line of each file.
-- **Three accounts are not a sample.** They were chosen because they are
-  public, official or well known, and span two orders of magnitude in size.
-  All three are hosted on the reference PDS.
+- **Seven accounts are not a sample.** The first three were chosen because
+  they are public, official or well known, and span two orders of magnitude
+  in size. The other four belong to people who run their own PDS software in
+  public, and were chosen for the server, not the account.
 - **Peak heap for the walk is the walk alone.** The tool holds the whole
   export in memory, as a tool can. The figure is how far the heap rose above
   that while the tree was walked with a visitor that keeps nothing.

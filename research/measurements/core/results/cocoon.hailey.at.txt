@@ -1,0 +1,25 @@
+file                 export from cocoon.hailey.at
+size                 68136765 bytes (64.98 MiB)
+blocks               229074 (0 duplicates), 56.68 MiB of content, hashed in 214ms
+commit               bafyreih4t4owbgtcemkj2hvsmr25psfpc5tua2koi73lyxmjjtamem2tna
+  did                did:plc:oisofpd7lj26yvgiivf3lxsi
+  rev                3n3kl6p5fbw22
+  data               bafyreia2rpd7sum7n3iqkewaktmqbc3s6x3zic3rrykdx6adseffcg67di
+  signature          valid (K256)
+tree                 48471 nodes, 13.89 MiB, walked and checked in 239ms
+  layers             L8:1 L7:4 L6:7 L5:40 L4:164 L3:704 L2:2815 L1:10808 L0:33928
+  largest node       41 keys
+  records            180594
+  walk heap          peak 19912 bytes above where it started
+  walk allocations   274467 (5.7 per node), 37.44 MiB in all
+records              42.79 MiB of content, checked in 124ms
+  strict decoding    every record is canonical DRISL without floats
+unreferenced blocks  8
+block reads          48471 for the walk
+rebuild              180594 keys inserted in shuffled order in 703ms
+  one pass           root matches the signed commit
+  as 1749 commits      in 5s; the store ends with 48471 nodes, 13.89 MiB
+  in batches         root matches the signed commit, and no stale node is left behind
+  delete half        90297 deleted in 3s; root and node count match a tree built from the rest
+  delete the rest    leaves the empty tree and nothing else
+result               ok
