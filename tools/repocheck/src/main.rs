@@ -16,6 +16,14 @@
 //! writes a made-up repo, the same every time, for running all of the above
 //! without a network. Lines starting with `METRIC` are for `tools/budget.py`.
 //!
+//! ```text
+//! repocheck --script <seed> <operations> <ops.txt> <roots.txt>
+//! ```
+//!
+//! writes a script of random tree operations and the root ours has at each
+//! checkpoint, for `tools/compare-reference.sh` to run through the reference
+//! implementation.
+//!
 //! An export from any PDS should pass. What this checks:
 //!
 //! - every block hashes to the CID that names it;
@@ -33,6 +41,7 @@ mod alloc;
 mod bench;
 mod make;
 mod rebuild;
+mod script;
 
 use solarpds_drisl::{Cid, ErrorKind, validate};
 use solarpds_mst::{BlockStore, Visit, WalkOptions, walk};
@@ -91,6 +100,27 @@ pub fn mib(bytes: usize) -> String {
 
 fn run() -> Result<bool, String> {
     let mut args = std::env::args().skip(1).peekable();
+    if args.peek().is_some_and(|a| a == "--script") {
+        args.next();
+        let usage = "usage: repocheck --script <seed> <operations> <ops.txt> <roots.txt>";
+        let seed = args
+            .next()
+            .ok_or(usage)?
+            .parse::<u64>()
+            .map_err(|e| e.to_string())?;
+        let operations = args
+            .next()
+            .ok_or(usage)?
+            .parse::<usize>()
+            .map_err(|e| e.to_string())?;
+        script::run(
+            seed,
+            operations,
+            &args.next().ok_or(usage)?,
+            &args.next().ok_or(usage)?,
+        )?;
+        return Ok(true);
+    }
     if args.peek().is_some_and(|a| a == "--make") {
         args.next();
         let usage = "usage: repocheck --make <records> <out.car>";

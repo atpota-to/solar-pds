@@ -37,3 +37,17 @@ jobs:
 
       - name: Budgets
         run: python3 tools/budget.py
+
+  # Random tree operations through ours and through the reference
+  # implementation from npm, comparing the root at every checkpoint.
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: rustup toolchain install
+
+      - name: Compare with the reference tree
+        run: tools/compare-reference.sh 20000 1 2 3
