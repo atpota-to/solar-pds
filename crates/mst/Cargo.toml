@@ -1,0 +1,17 @@
+[package]
+name = "solarpds-mst"
+description = "The Merkle search tree that atproto repos are built on"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+solarpds-drisl.workspace = true
+
+[dev-dependencies]
+solarpds-testkit.workspace = true
+
+[lints]
+workspace = true

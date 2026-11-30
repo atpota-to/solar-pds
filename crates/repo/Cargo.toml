@@ -1,0 +1,21 @@
+[package]
+name = "solarpds-repo"
+description = "atproto repos: signed commits, keys, and CAR files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+solarpds-syntax.workspace = true
+solarpds-drisl.workspace = true
+solarpds-mst.workspace = true
+k256.workspace = true
+p256.workspace = true
+
+[dev-dependencies]
+solarpds-testkit.workspace = true
+
+[lints]
+workspace = true
