@@ -148,7 +148,11 @@ pub fn write_header(out: &mut Vec<u8>, root: &Cid) {
 /// Returns `false`, writing nothing, if the block is too large for a length
 /// prefix. No real block comes anywhere near that.
 pub fn write_block(out: &mut Vec<u8>, cid: &Cid, data: &[u8]) -> bool {
-    let Some(len) = data.len().checked_add(Cid::LEN).and_then(|l| u64::try_from(l).ok()) else {
+    let Some(len) = data
+        .len()
+        .checked_add(Cid::LEN)
+        .and_then(|l| u64::try_from(l).ok())
+    else {
         return false;
     };
     if !varint::write(len, out) {

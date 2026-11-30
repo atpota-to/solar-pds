@@ -226,7 +226,10 @@ fn split<S: BlockStore>(
     };
     // Each side has keys, or a subtree that does: a side with neither was
     // handled above.
-    Ok(Split::Cut(Child::Loaded(node), Child::Loaded(Box::new(after))))
+    Ok(Split::Cut(
+        Child::Loaded(node),
+        Child::Loaded(Box::new(after)),
+    ))
 }
 
 /// Joins two neighbouring subtrees on the same layer, `a` before `b`, after

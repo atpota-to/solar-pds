@@ -1,10 +1,17 @@
 //! Batches of writes, and the reverse check a relay runs on them.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 
 use solarpds_drisl::Cid;
 use solarpds_mst::{Error as TreeError, MemoryStore, covering_proof, key_layer};
-use solarpds_repo::{MAX_OPS, RepoOp, TreeChange, Write, WriteError, apply_writes, empty_tree, invert};
+use solarpds_repo::{
+    MAX_OPS, RepoOp, TreeChange, Write, WriteError, apply_writes, empty_tree, invert,
+};
 use solarpds_testkit::{Rng, read_json_vector};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,7 +33,13 @@ fn event_blocks(store: &MemoryStore, change: &TreeChange) -> MemoryStore {
         out.put(*cid, bytes.clone());
     }
     for cid in &change.proof {
-        out.put(*cid, store.bytes(cid).expect("proof node is in the store").to_vec());
+        out.put(
+            *cid,
+            store
+                .bytes(cid)
+                .expect("proof node is in the store")
+                .to_vec(),
+        );
     }
     out
 }
@@ -41,7 +54,12 @@ fn commit_proof_fixtures() {
         let name = f["comment"].as_str().unwrap();
         let value = Cid::parse(f["leafValue"].as_str().unwrap()).unwrap();
         let strings = |field: &str| -> Vec<&str> {
-            f[field].as_array().unwrap().iter().map(|k| k.as_str().unwrap()).collect()
+            f[field]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|k| k.as_str().unwrap())
+                .collect()
         };
         let cid = |field: &str| Cid::parse(f[field].as_str().unwrap()).unwrap();
 
@@ -59,16 +77,35 @@ fn commit_proof_fixtures() {
         }
         assert_eq!(diff.root, cid("rootBeforeCommit"), "{name}");
 
-        let change = raw_change(&mut store, &diff.root, &strings("adds"), &strings("dels"), value);
+        let change = raw_change(
+            &mut store,
+            &diff.root,
+            &strings("adds"),
+            &strings("dels"),
+            value,
+        );
         assert_eq!(change.root, cid("rootAfterCommit"), "{name}");
 
-        let ours: BTreeSet<String> =
-            change.added.iter().map(|(c, _)| c.to_string()).chain(change.proof.iter().map(Cid::to_string)).collect();
-        let theirs: BTreeSet<String> = strings("blocksInProof").into_iter().map(str::to_owned).collect();
+        let ours: BTreeSet<String> = change
+            .added
+            .iter()
+            .map(|(c, _)| c.to_string())
+            .chain(change.proof.iter().map(Cid::to_string))
+            .collect();
+        let theirs: BTreeSet<String> = strings("blocksInProof")
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
         let missing: Vec<_> = theirs.difference(&ours).collect();
         let extra: Vec<_> = ours.difference(&theirs).collect();
-        assert!(missing.is_empty(), "{name}: blocks the fixture requires that we leave out: {missing:?}");
-        assert!(extra.is_empty(), "{name}: blocks we carry that the fixture does not: {extra:?}");
+        assert!(
+            missing.is_empty(),
+            "{name}: blocks the fixture requires that we leave out: {missing:?}"
+        );
+        assert!(
+            extra.is_empty(),
+            "{name}: blocks we carry that the fixture does not: {extra:?}"
+        );
 
         // And with only those blocks to hand, the check passes.
         let mut carried = event_blocks(&store, &change);
@@ -78,16 +115,28 @@ fn commit_proof_fixtures() {
 
 /// Like `apply_writes`, for keys that are not valid repo paths. It goes
 /// through the same tree and the same reverse check.
-fn raw_change(store: &mut MemoryStore, root: &Cid, adds: &[&str], dels: &[&str], value: Cid) -> TreeChange {
+fn raw_change(
+    store: &mut MemoryStore,
+    root: &Cid,
+    adds: &[&str],
+    dels: &[&str],
+    value: Cid,
+) -> TreeChange {
     let mut tree = solarpds_mst::Tree::open(*root);
     let mut ops = Vec::new();
     for key in adds {
         assert_eq!(tree.insert(store, key.as_bytes(), value).unwrap(), None);
-        ops.push(RepoOp::Create { path: (*key).to_owned(), cid: value });
+        ops.push(RepoOp::Create {
+            path: (*key).to_owned(),
+            cid: value,
+        });
     }
     for key in dels {
         assert_eq!(tree.remove(store, key.as_bytes()).unwrap(), Some(value));
-        ops.push(RepoOp::Delete { path: (*key).to_owned(), prev: value });
+        ops.push(RepoOp::Delete {
+            path: (*key).to_owned(),
+            prev: value,
+        });
     }
     let diff = tree.flush().unwrap();
     let mut view = store.clone();
@@ -96,21 +145,44 @@ fn raw_change(store: &mut MemoryStore, root: &Cid, adds: &[&str], dels: &[&str],
     }
     let mut carried = Vec::new();
     for op in &ops {
-        solarpds_mst::covering_proof(&mut view, &diff.root, op.path().as_bytes(), &mut carried).unwrap();
+        solarpds_mst::covering_proof(&mut view, &diff.root, op.path().as_bytes(), &mut carried)
+            .unwrap();
     }
     // The reverse check must not need anything beyond what the rule names
     // and what is new.
     for cid in invert(&mut view, &diff.root, &ops, root).unwrap() {
-        assert!(carried.contains(&cid) || diff.added.iter().any(|(a, _)| *a == cid), "reverse check read an unlisted node");
+        assert!(
+            carried.contains(&cid) || diff.added.iter().any(|(a, _)| *a == cid),
+            "reverse check read an unlisted node"
+        );
     }
-    let proof = carried.into_iter().filter(|c| !diff.added.iter().any(|(a, _)| a == c)).collect();
-    TreeChange { prev_root: *root, root: diff.root, ops, added: diff.added, removed: diff.removed, proof }
+    let proof = carried
+        .into_iter()
+        .filter(|c| !diff.added.iter().any(|(a, _)| a == c))
+        .collect();
+    TreeChange {
+        prev_root: *root,
+        root: diff.root,
+        ops,
+        added: diff.added,
+        removed: diff.removed,
+        proof,
+    }
 }
 
 fn path_on_layer(rng: &mut Rng, counter: &mut u64, tall: bool) -> String {
-    const COLLECTIONS: &[&str] = &["app.bsky.feed.post", "app.bsky.feed.like", "app.bsky.graph.follow", "com.example.thing"];
+    const COLLECTIONS: &[&str] = &[
+        "app.bsky.feed.post",
+        "app.bsky.feed.like",
+        "app.bsky.graph.follow",
+        "com.example.thing",
+    ];
     let collection = COLLECTIONS[rng.index(COLLECTIONS.len())];
-    let want = if tall { Some(rng.below(5) as u32) } else { None };
+    let want = if tall {
+        Some(rng.below(5) as u32)
+    } else {
+        None
+    };
     loop {
         *counter += 1;
         let path = format!("{collection}/{counter:013}");
@@ -139,7 +211,10 @@ fn random_commits_can_be_checked_from_their_own_blocks() {
             let mut scratch = model.clone();
             let mut owned: Vec<(u8, String, Cid)> = Vec::new();
             for _ in 0..1 + rng.index(8) {
-                let free: Vec<&String> = scratch.keys().filter(|k| !owned.iter().any(|o| &o.1 == *k)).collect();
+                let free: Vec<&String> = scratch
+                    .keys()
+                    .filter(|k| !owned.iter().any(|o| &o.1 == *k))
+                    .collect();
                 let pick = (!free.is_empty()).then(|| free[rng.index(free.len())].clone());
                 match (rng.below(10), pick) {
                     (0..=2, Some(path)) => {
@@ -152,7 +227,10 @@ fn random_commits_can_be_checked_from_their_own_blocks() {
                         owned.push((1, path, cid));
                     }
                     _ => {
-                        let (path, cid) = (path_on_layer(&mut rng, &mut counter, tall), record(&mut rng));
+                        let (path, cid) = (
+                            path_on_layer(&mut rng, &mut counter, tall),
+                            record(&mut rng),
+                        );
                         scratch.insert(path.clone(), cid);
                         owned.push((0, path, cid));
                     }
@@ -188,7 +266,10 @@ fn random_commits_can_be_checked_from_their_own_blocks() {
             // none of the context is something this commit removed.
             for p in &change.proof {
                 assert!(!change.added.iter().any(|(a, _)| a == p), "{what}");
-                assert!(store.contains(p), "{what}: proof node is not an existing node");
+                assert!(
+                    store.contains(p),
+                    "{what}: proof node is not an existing node"
+                );
             }
 
             // A reader holding only the event's blocks can check the commit.
@@ -204,38 +285,81 @@ fn random_commits_can_be_checked_from_their_own_blocks() {
                 after.put(*cid, bytes.clone());
             }
             for op in &change.ops {
-                covering_proof(&mut after, &change.root, op.path().as_bytes(), &mut by_rule).unwrap();
+                covering_proof(&mut after, &change.root, op.path().as_bytes(), &mut by_rule)
+                    .unwrap();
             }
             for cid in &read {
-                assert!(by_rule.contains(cid), "{what}: the reverse check read a node the rule does not name");
+                assert!(
+                    by_rule.contains(cid),
+                    "{what}: the reverse check read a node the rule does not name"
+                );
             }
             // Every new node is named by the rule too, so a commit event
             // carries nothing but what the rule asks for.
             for (cid, _) in &change.added {
-                assert!(by_rule.contains(cid), "{what}: a new node the rule does not name");
+                assert!(
+                    by_rule.contains(cid),
+                    "{what}: a new node the rule does not name"
+                );
             }
             // Take away any one node the check reads, and it fails cleanly.
             for cid in &read {
                 let mut lacking = carried.clone();
                 lacking.remove(cid);
-                let err = invert(&mut lacking, &change.root, &change.ops, &change.prev_root).unwrap_err();
-                assert_eq!(err, WriteError::Tree(TreeError::MissingNode(*cid)), "{what}");
+                let err =
+                    invert(&mut lacking, &change.root, &change.ops, &change.prev_root).unwrap_err();
+                assert_eq!(
+                    err,
+                    WriteError::Tree(TreeError::MissingNode(*cid)),
+                    "{what}"
+                );
             }
 
             // A reader given a false account of the change must notice.
             if let Some(first) = change.ops.first() {
                 let mut fewer = change.ops.clone();
                 fewer.remove(0);
-                assert!(invert(&mut carried.clone(), &change.root, &fewer, &change.prev_root).is_err(), "{what}: op left out");
+                assert!(
+                    invert(
+                        &mut carried.clone(),
+                        &change.root,
+                        &fewer,
+                        &change.prev_root
+                    )
+                    .is_err(),
+                    "{what}: op left out"
+                );
                 let mut wrong = change.ops.clone();
                 wrong[0] = match first.clone() {
-                    RepoOp::Create { path, .. } => RepoOp::Create { path, cid: record(&mut rng) },
-                    RepoOp::Update { path, cid, .. } => RepoOp::Update { path, cid, prev: record(&mut rng) },
-                    RepoOp::Delete { path, .. } => RepoOp::Delete { path, prev: record(&mut rng) },
+                    RepoOp::Create { path, .. } => RepoOp::Create {
+                        path,
+                        cid: record(&mut rng),
+                    },
+                    RepoOp::Update { path, cid, .. } => RepoOp::Update {
+                        path,
+                        cid,
+                        prev: record(&mut rng),
+                    },
+                    RepoOp::Delete { path, .. } => RepoOp::Delete {
+                        path,
+                        prev: record(&mut rng),
+                    },
                 };
-                assert!(invert(&mut carried.clone(), &change.root, &wrong, &change.prev_root).is_err(), "{what}: op falsified");
+                assert!(
+                    invert(
+                        &mut carried.clone(),
+                        &change.root,
+                        &wrong,
+                        &change.prev_root
+                    )
+                    .is_err(),
+                    "{what}: op falsified"
+                );
                 let other_root = record(&mut rng);
-                assert!(invert(&mut carried.clone(), &change.root, &change.ops, &other_root).is_err(), "{what}: wrong previous root");
+                assert!(
+                    invert(&mut carried.clone(), &change.root, &change.ops, &other_root).is_err(),
+                    "{what}: wrong previous root"
+                );
             }
 
             commit(&mut store, &change);
@@ -249,32 +373,87 @@ fn random_commits_can_be_checked_from_their_own_blocks() {
 fn writes_that_must_be_refused() {
     let mut store = MemoryStore::new();
     let cid = Cid::of_drisl(b"r");
-    let first = apply_writes(&mut store, None, &[Write::Create { path: "app.bsky.feed.post/3jzfcijpj2z2a", cid }]).unwrap();
+    let first = apply_writes(
+        &mut store,
+        None,
+        &[Write::Create {
+            path: "app.bsky.feed.post/3jzfcijpj2z2a",
+            cid,
+        }],
+    )
+    .unwrap();
     assert_eq!(first.prev_root, empty_tree().0);
     commit(&mut store, &first);
     let root = Some(first.root);
-    let refuse = |store: &mut MemoryStore, writes: &[Write<'_>]| apply_writes(store, root.as_ref(), writes).unwrap_err();
+    let refuse = |store: &mut MemoryStore, writes: &[Write<'_>]| {
+        apply_writes(store, root.as_ref(), writes).unwrap_err()
+    };
 
     assert_eq!(
-        refuse(&mut store, &[Write::Create { path: "app.bsky.feed.post/3jzfcijpj2z2a", cid }]),
+        refuse(
+            &mut store,
+            &[Write::Create {
+                path: "app.bsky.feed.post/3jzfcijpj2z2a",
+                cid
+            }]
+        ),
         WriteError::AlreadyExists(0)
     );
-    assert_eq!(refuse(&mut store, &[Write::Update { path: "app.bsky.feed.post/missing", cid }]), WriteError::NotFound(0));
-    assert_eq!(refuse(&mut store, &[Write::Delete { path: "app.bsky.feed.post/missing" }]), WriteError::NotFound(0));
-    for bad in ["", "nopath", "/self", "app.bsky.feed.post/", "app.bsky.feed.post/a/b", "not-an-nsid/self", "app.bsky.feed.post/.."] {
-        assert_eq!(refuse(&mut store, &[Write::Delete { path: bad }]), WriteError::InvalidPath(0), "{bad:?}");
+    assert_eq!(
+        refuse(
+            &mut store,
+            &[Write::Update {
+                path: "app.bsky.feed.post/missing",
+                cid
+            }]
+        ),
+        WriteError::NotFound(0)
+    );
+    assert_eq!(
+        refuse(
+            &mut store,
+            &[Write::Delete {
+                path: "app.bsky.feed.post/missing"
+            }]
+        ),
+        WriteError::NotFound(0)
+    );
+    for bad in [
+        "",
+        "nopath",
+        "/self",
+        "app.bsky.feed.post/",
+        "app.bsky.feed.post/a/b",
+        "not-an-nsid/self",
+        "app.bsky.feed.post/..",
+    ] {
+        assert_eq!(
+            refuse(&mut store, &[Write::Delete { path: bad }]),
+            WriteError::InvalidPath(0),
+            "{bad:?}"
+        );
     }
     // The same path twice in one commit, in any combination.
     assert_eq!(
         refuse(
             &mut store,
-            &[Write::Create { path: "a.b.c/x", cid }, Write::Delete { path: "a.b.c/y" }, Write::Delete { path: "a.b.c/x" }]
+            &[
+                Write::Create {
+                    path: "a.b.c/x",
+                    cid
+                },
+                Write::Delete { path: "a.b.c/y" },
+                Write::Delete { path: "a.b.c/x" }
+            ]
         ),
         WriteError::DuplicatePath(2)
     );
     // One past the limit, and exactly at it.
     let paths: Vec<String> = (0..=MAX_OPS).map(|i| format!("a.b.c/k{i}")).collect();
-    let many: Vec<Write<'_>> = paths.iter().map(|path| Write::Create { path, cid }).collect();
+    let many: Vec<Write<'_>> = paths
+        .iter()
+        .map(|path| Write::Create { path, cid })
+        .collect();
     assert_eq!(refuse(&mut store, &many), WriteError::TooManyOps);
     let change = apply_writes(&mut store, root.as_ref(), &many[..MAX_OPS]).unwrap();
     assert_eq!(change.ops.len(), MAX_OPS);
@@ -283,5 +462,13 @@ fn writes_that_must_be_refused() {
     assert_eq!(store.len(), first.added.len());
     // An empty batch is a commit with no operations: same root, nothing to store.
     let nothing = apply_writes(&mut store, root.as_ref(), &[]).unwrap();
-    assert_eq!((nothing.root, nothing.added.len(), nothing.removed.len(), nothing.proof.len()), (first.root, 0, 0, 0));
+    assert_eq!(
+        (
+            nothing.root,
+            nothing.added.len(),
+            nothing.removed.len(),
+            nothing.proof.len()
+        ),
+        (first.root, 0, 0, 0)
+    );
 }

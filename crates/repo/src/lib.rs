@@ -22,5 +22,6 @@ pub use car::{CarError, CarReader, write_block, write_header};
 pub use commit::{Commit, CommitError, VERSION};
 pub use keys::{BadSignature, Curve, KeyError, PublicKey, SigningKey};
 pub use write::{
-    MAX_EVENT_BLOCK_BYTES, MAX_OPS, RepoOp, TreeChange, Write, WriteError, apply_writes, empty_tree, invert,
+    MAX_EVENT_BLOCK_BYTES, MAX_OPS, RepoOp, TreeChange, Write, WriteError, apply_writes,
+    empty_tree, invert,
 };

@@ -1,6 +1,12 @@
 //! Shared by the tree tests.
 
-#![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+#![allow(
+    dead_code,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 
 use solarpds_drisl::Cid;
 use solarpds_mst::{Entry, MemoryStore, Node, Tree, Visit, WalkOptions, key_layer, walk};
@@ -14,9 +20,13 @@ use std::collections::{BTreeMap, BTreeSet};
 /// This is the oracle the incremental code is compared with.
 pub fn build_from_scratch(map: &BTreeMap<Vec<u8>, Cid>) -> (Cid, MemoryStore) {
     let mut store = MemoryStore::new();
-    let items: Vec<(&[u8], Cid, u32)> = map.iter().map(|(k, v)| (k.as_slice(), *v, key_layer(k))).collect();
+    let items: Vec<(&[u8], Cid, u32)> = map
+        .iter()
+        .map(|(k, v)| (k.as_slice(), *v, key_layer(k)))
+        .collect();
     let top = items.iter().map(|i| i.2).max().unwrap_or(0);
-    let root = build_layer(&items, top, &mut store).unwrap_or_else(|| put(&Node::default(), &mut store));
+    let root =
+        build_layer(&items, top, &mut store).unwrap_or_else(|| put(&Node::default(), &mut store));
     (root, store)
 }
 
@@ -49,7 +59,11 @@ fn build_layer(items: &[(&[u8], Cid, u32)], layer: u32, store: &mut MemoryStore)
                 Some(prev) => prev.right = gap,
                 None => node.left = gap,
             }
-            node.entries.push(Entry { key: key.to_vec(), value: *value, right: None });
+            node.entries.push(Entry {
+                key: key.to_vec(),
+                value: *value,
+                right: None,
+            });
             gap_start = i + 1;
         }
     }
@@ -68,7 +82,9 @@ pub fn read_back(store: &mut MemoryStore, root: &Cid) -> (Vec<(Vec<u8>, Cid)>, B
     let mut nodes = BTreeSet::new();
     walk(store, root, WalkOptions::default(), |v| {
         match v {
-            Visit::Node { cid, bytes, node, .. } => {
+            Visit::Node {
+                cid, bytes, node, ..
+            } => {
                 assert!(nodes.insert(*cid), "node {cid} appears twice");
                 // Every stored node must encode back to its own bytes.
                 let mut again = Vec::new();
@@ -87,11 +103,17 @@ pub fn read_back(store: &mut MemoryStore, root: &Cid) -> (Vec<(Vec<u8>, Cid)>, B
 pub fn apply(tree: &mut Tree, store: &mut MemoryStore) -> Cid {
     let diff = tree.flush().expect("tree has not failed");
     for cid in &diff.removed {
-        assert!(store.remove(cid).is_some(), "removed node {cid} was not in the store");
+        assert!(
+            store.remove(cid).is_some(),
+            "removed node {cid} was not in the store"
+        );
     }
     for (cid, bytes) in diff.added {
         assert!(cid.matches(&bytes), "added node does not match its CID");
-        assert!(!store.contains(&cid), "added node {cid} was already in the store");
+        assert!(
+            !store.contains(&cid),
+            "added node {cid} was already in the store"
+        );
         store.put(cid, bytes);
     }
     diff.root

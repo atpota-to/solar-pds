@@ -41,14 +41,26 @@ fn new_key(rng: &mut Rng, counter: &mut u64, tall: bool) -> Vec<u8> {
     key_on_layer(prefix, layer, counter)
 }
 
-fn check(tree: &mut Tree, store: &mut MemoryStore, model: &BTreeMap<Vec<u8>, Cid>, what: &str) -> Cid {
+fn check(
+    tree: &mut Tree,
+    store: &mut MemoryStore,
+    model: &BTreeMap<Vec<u8>, Cid>,
+    what: &str,
+) -> Cid {
     let root = apply(tree, store);
     let (want_root, _) = build_from_scratch(model);
-    assert_eq!(root, want_root, "{what}: root differs from a tree built from scratch");
+    assert_eq!(
+        root, want_root,
+        "{what}: root differs from a tree built from scratch"
+    );
     let (leaves, nodes) = read_back(store, &root);
     let want: Vec<(Vec<u8>, Cid)> = model.iter().map(|(k, v)| (k.clone(), *v)).collect();
     assert_eq!(leaves, want, "{what}: contents differ from the model");
-    assert_eq!(nodes.len(), store.len(), "{what}: the store holds nodes that are not in the tree");
+    assert_eq!(
+        nodes.len(),
+        store.len(),
+        "{what}: the store holds nodes that are not in the tree"
+    );
     root
 }
 
@@ -73,13 +85,25 @@ fn run(seed: u64, steps: usize, tall: bool) {
                 // Delete. Weighted up once the tree is large, so it also shrinks.
                 (0..=29, Some(key)) => {
                     let had = model.remove(&key);
-                    assert_eq!(tree.remove(&mut store, &key).unwrap(), had, "seed {seed} step {step}");
+                    assert_eq!(
+                        tree.remove(&mut store, &key).unwrap(),
+                        had,
+                        "seed {seed} step {step}"
+                    );
                 }
                 // Replace a value, sometimes with the same one.
                 (30..=44, Some(key)) => {
-                    let v = if rng.chance(1, 5) { model[&key] } else { value(&mut rng) };
+                    let v = if rng.chance(1, 5) {
+                        model[&key]
+                    } else {
+                        value(&mut rng)
+                    };
                     let had = model.insert(key.clone(), v);
-                    assert_eq!(tree.insert(&mut store, &key, v).unwrap(), had, "seed {seed} step {step}");
+                    assert_eq!(
+                        tree.insert(&mut store, &key, v).unwrap(),
+                        had,
+                        "seed {seed} step {step}"
+                    );
                 }
                 // Delete something that is not there.
                 (45..=49, _) => {
@@ -90,7 +114,11 @@ fn run(seed: u64, steps: usize, tall: bool) {
                     let key = new_key(&mut rng, &mut counter, tall);
                     let v = value(&mut rng);
                     model.insert(key.clone(), v);
-                    assert_eq!(tree.insert(&mut store, &key, v).unwrap(), None, "seed {seed} step {step}");
+                    assert_eq!(
+                        tree.insert(&mut store, &key, v).unwrap(),
+                        None,
+                        "seed {seed} step {step}"
+                    );
                 }
             }
             // Reads through the live tree agree with the model at every step.
@@ -100,7 +128,12 @@ fn run(seed: u64, steps: usize, tall: bool) {
                 assert_eq!(tree.get(&mut store, k).unwrap(), Some(*v));
             }
         }
-        let root = check(&mut tree, &mut store, &model, &format!("seed {seed} step {step}"));
+        let root = check(
+            &mut tree,
+            &mut store,
+            &model,
+            &format!("seed {seed} step {step}"),
+        );
 
         // Half the time, drop everything in memory and carry on from the
         // stored root, as a server does between commits.
@@ -111,7 +144,10 @@ fn run(seed: u64, steps: usize, tall: bool) {
         for (k, v) in model.iter().take(3) {
             assert_eq!(get(&mut store, &root, k).unwrap(), Some(*v));
         }
-        assert_eq!(get(&mut store, &root, b"no.such.collection/key").unwrap(), None);
+        assert_eq!(
+            get(&mut store, &root, b"no.such.collection/key").unwrap(),
+            None
+        );
     }
 
     // Take everything out again, in random order, down to the empty tree.
@@ -122,7 +158,12 @@ fn run(seed: u64, steps: usize, tall: bool) {
             let had = model.remove(&key);
             assert_eq!(tree.remove(&mut store, &key).unwrap(), had);
         }
-        check(&mut tree, &mut store, &model, &format!("seed {seed} draining"));
+        check(
+            &mut tree,
+            &mut store,
+            &model,
+            &format!("seed {seed} draining"),
+        );
     }
     assert_eq!(store.len(), 1, "an empty tree is one empty node");
 }
@@ -148,7 +189,10 @@ fn insertion_order_does_not_matter() {
     for round in 0..40 {
         let mut model = BTreeMap::new();
         for _ in 0..1 + rng.index(60) {
-            model.insert(new_key(&mut rng, &mut counter, round % 2 == 0), value(&mut rng));
+            model.insert(
+                new_key(&mut rng, &mut counter, round % 2 == 0),
+                value(&mut rng),
+            );
         }
         let (want, _) = build_from_scratch(&model);
         for _ in 0..4 {
@@ -188,8 +232,14 @@ fn a_change_that_is_undone_leaves_no_trace() {
         tree.remove(&mut store, &key).unwrap();
         let diff = tree.flush().unwrap();
         assert_eq!(diff.root, root, "layer {layer}");
-        assert!(diff.added.is_empty(), "layer {layer}: nodes reported as new");
-        assert!(diff.removed.is_empty(), "layer {layer}: nodes reported as gone");
+        assert!(
+            diff.added.is_empty(),
+            "layer {layer}: nodes reported as new"
+        );
+        assert!(
+            diff.removed.is_empty(),
+            "layer {layer}: nodes reported as gone"
+        );
     }
 
     // Replacing a value with itself changes nothing either.

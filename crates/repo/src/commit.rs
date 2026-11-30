@@ -121,7 +121,8 @@ impl Commit {
         e.map(if signed { 6 } else { 5 });
         e.text("did").text(&self.did);
         // A TID is always ASCII.
-        e.text("rev").text(core::str::from_utf8(&rev).unwrap_or_default());
+        e.text("rev")
+            .text(core::str::from_utf8(&rev).unwrap_or_default());
         if signed {
             e.text("sig").bytes(&self.sig);
         }

@@ -12,15 +12,38 @@ use solarpds_testkit::{Rng, b64, read_json_vector};
 use std::collections::BTreeMap;
 
 fn random_text(rng: &mut Rng) -> String {
-    const PIECES: &[&str] = &["a", "b", "z", "$type", "é", "☎", "😀", "\u{0}", " ", "key", "/", "\""];
-    (0..rng.index(6)).map(|_| PIECES[rng.index(PIECES.len())]).collect()
+    const PIECES: &[&str] = &[
+        "a", "b", "z", "$type", "é", "☎", "😀", "\u{0}", " ", "key", "/", "\"",
+    ];
+    (0..rng.index(6))
+        .map(|_| PIECES[rng.index(PIECES.len())])
+        .collect()
 }
 
 fn random_int(rng: &mut Rng) -> i64 {
     // Lean on the values where the encoding changes width.
     const EDGES: &[i64] = &[
-        0, 1, 23, 24, 255, 256, 65_535, 65_536, 4_294_967_295, 4_294_967_296, i64::MAX, -1, -24, -25,
-        -256, -257, -65_536, -65_537, -4_294_967_296, -4_294_967_297, i64::MIN,
+        0,
+        1,
+        23,
+        24,
+        255,
+        256,
+        65_535,
+        65_536,
+        4_294_967_295,
+        4_294_967_296,
+        i64::MAX,
+        -1,
+        -24,
+        -25,
+        -256,
+        -257,
+        -65_536,
+        -65_537,
+        -4_294_967_296,
+        -4_294_967_297,
+        i64::MIN,
     ];
     if rng.chance(2, 3) {
         EDGES[rng.index(EDGES.len())]
@@ -41,7 +64,11 @@ fn random_value(rng: &mut Rng, depth: usize) -> Value {
             Value::Bytes(rng.bytes(len))
         }
         5 => Value::Link(Cid::of_raw(&rng.bytes(4)).as_bytes().to_vec()),
-        6 => Value::Array((0..rng.index(5)).map(|_| random_value(rng, depth + 1)).collect()),
+        6 => Value::Array(
+            (0..rng.index(5))
+                .map(|_| random_value(rng, depth + 1))
+                .collect(),
+        ),
         _ => {
             let mut map = BTreeMap::new();
             for _ in 0..rng.index(5) {
@@ -126,12 +153,19 @@ fn whatever_is_accepted_is_canonical() {
         match decoded {
             Ok(value) => {
                 accepted += 1;
-                assert_eq!(encode(&value), bytes, "case {i}: accepted bytes are not canonical");
+                assert_eq!(
+                    encode(&value),
+                    bytes,
+                    "case {i}: accepted bytes are not canonical"
+                );
             }
             Err(e) => {
                 refused += 1;
                 assert_eq!(checked.unwrap_err(), e, "case {i}");
-                assert!(e.offset <= bytes.len(), "case {i}: error offset past the input");
+                assert!(
+                    e.offset <= bytes.len(),
+                    "case {i}: error offset past the input"
+                );
             }
         }
     }

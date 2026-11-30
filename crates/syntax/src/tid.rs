@@ -128,7 +128,12 @@ mod tests {
     #[test]
     fn zero_and_round_trip() {
         assert_eq!(Tid::parse("2222222222222").unwrap().as_u64(), 0);
-        for s in ["3jzfcijpj2z2a", "7777777777777", "3zzzzzzzzzzzz", "2222222222222"] {
+        for s in [
+            "3jzfcijpj2z2a",
+            "7777777777777",
+            "3zzzzzzzzzzzz",
+            "2222222222222",
+        ] {
             assert_eq!(Tid::parse(s).unwrap().to_string(), s);
         }
         // The largest value the syntax allows uses all 64 bits.

@@ -15,7 +15,11 @@ fn key_heights() {
     let cases = read_json_vector("mst/key_heights.json");
     for case in cases.as_array().unwrap() {
         let key = case["key"].as_str().unwrap();
-        assert_eq!(u64::from(key_layer(key.as_bytes())), case["height"].as_u64().unwrap(), "{key:?}");
+        assert_eq!(
+            u64::from(key_layer(key.as_bytes())),
+            case["height"].as_u64().unwrap(),
+            "{key:?}"
+        );
     }
 }
 
@@ -23,9 +27,16 @@ fn key_heights() {
 fn common_prefix() {
     let cases = read_json_vector("mst/common_prefix.json");
     for case in cases.as_array().unwrap() {
-        let (left, right) = (case["left"].as_str().unwrap(), case["right"].as_str().unwrap());
+        let (left, right) = (
+            case["left"].as_str().unwrap(),
+            case["right"].as_str().unwrap(),
+        );
         let want = case["len"].as_u64().unwrap() as usize;
-        assert_eq!(common_prefix_len(left.as_bytes(), right.as_bytes()), want, "{left:?} {right:?}");
+        assert_eq!(
+            common_prefix_len(left.as_bytes(), right.as_bytes()),
+            want,
+            "{left:?} {right:?}"
+        );
     }
 }
 
@@ -53,7 +64,12 @@ fn commit_fixture_roots() {
         let name = f["comment"].as_str().unwrap();
         let value = Cid::parse(f["leafValue"].as_str().unwrap()).unwrap();
         let strings = |field: &str| -> Vec<&str> {
-            f[field].as_array().unwrap().iter().map(|k| k.as_str().unwrap()).collect()
+            f[field]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|k| k.as_str().unwrap())
+                .collect()
         };
         let before = Cid::parse(f["rootBeforeCommit"].as_str().unwrap()).unwrap();
         let after = Cid::parse(f["rootAfterCommit"].as_str().unwrap()).unwrap();
@@ -62,41 +78,75 @@ fn commit_fixture_roots() {
         let mut store = MemoryStore::new();
         let mut tree = Tree::empty();
         for key in strings("keys") {
-            assert_eq!(tree.insert(&mut store, key.as_bytes(), value).unwrap(), None);
+            assert_eq!(
+                tree.insert(&mut store, key.as_bytes(), value).unwrap(),
+                None
+            );
             model.insert(key.as_bytes().to_vec(), value);
         }
         let root = apply(&mut tree, &mut store);
         assert_eq!(root, before, "{name}: root before the commit");
-        assert_eq!(build_from_scratch(&model).0, before, "{name}: from scratch, before");
+        assert_eq!(
+            build_from_scratch(&model).0,
+            before,
+            "{name}: from scratch, before"
+        );
 
         for key in strings("adds") {
-            assert_eq!(tree.insert(&mut store, key.as_bytes(), value).unwrap(), None);
+            assert_eq!(
+                tree.insert(&mut store, key.as_bytes(), value).unwrap(),
+                None
+            );
             model.insert(key.as_bytes().to_vec(), value);
         }
         for key in strings("dels") {
-            assert_eq!(tree.remove(&mut store, key.as_bytes()).unwrap(), Some(value));
+            assert_eq!(
+                tree.remove(&mut store, key.as_bytes()).unwrap(),
+                Some(value)
+            );
             model.remove(key.as_bytes());
         }
         let root = apply(&mut tree, &mut store);
         assert_eq!(root, after, "{name}: root after the commit");
-        assert_eq!(build_from_scratch(&model).0, after, "{name}: from scratch, after");
+        assert_eq!(
+            build_from_scratch(&model).0,
+            after,
+            "{name}: from scratch, after"
+        );
 
         // What is stored is exactly the new tree: nothing missing, nothing left over.
         let (leaves, nodes) = read_back(&mut store, &root);
         assert_eq!(leaves.len(), model.len(), "{name}");
-        assert_eq!(nodes.len(), store.len(), "{name}: stale nodes left in the store");
+        assert_eq!(
+            nodes.len(),
+            store.len(),
+            "{name}: stale nodes left in the store"
+        );
 
         // The same commit applied to a tree opened cold from the old root.
         let mut cold = Tree::open(before);
         let (_, mut cold_store) = build_from_scratch(
-            &strings("keys").iter().map(|k| (k.as_bytes().to_vec(), value)).collect(),
+            &strings("keys")
+                .iter()
+                .map(|k| (k.as_bytes().to_vec(), value))
+                .collect(),
         );
         for key in strings("dels") {
-            assert_eq!(cold.remove(&mut cold_store, key.as_bytes()).unwrap(), Some(value));
+            assert_eq!(
+                cold.remove(&mut cold_store, key.as_bytes()).unwrap(),
+                Some(value)
+            );
         }
         for key in strings("adds") {
-            assert_eq!(cold.insert(&mut cold_store, key.as_bytes(), value).unwrap(), None);
+            assert_eq!(
+                cold.insert(&mut cold_store, key.as_bytes(), value).unwrap(),
+                None
+            );
         }
-        assert_eq!(apply(&mut cold, &mut cold_store), after, "{name}: cold, deletes first");
+        assert_eq!(
+            apply(&mut cold, &mut cold_store),
+            after,
+            "{name}: cold, deletes first"
+        );
     }
 }
