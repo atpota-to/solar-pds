@@ -1,7 +1,7 @@
 //! Solar PDS: the command line.
 //!
 //! ```text
-//! solarpds import <store> <repo.car> [--did <did>] [--key <multikey>]
+//! solarpds import <store> <repo.car> [--did <did>] [--key <multikey>] [--any-revision]
 //! solarpds export <store> <did> <out.car>
 //! solarpds accounts <store>
 //! solarpds record <store> <did> <collection> <record key>
@@ -9,7 +9,12 @@
 //!
 //! `import` takes a repo export from any PDS and stores it as a new account,
 //! after checking all of it. `--did` and `--key` make it also check who the
-//! repo belongs to and that its commit is signed with that key.
+//! repo belongs to and that its commit is signed with that key. A repo whose
+//! revision is more than a few minutes ahead of this machine's clock is
+//! refused, since nothing could be written after it until the clock caught
+//! up; `--any-revision` skips that check, for a machine whose clock is wrong.
+//!
+//! Only `import` creates a store. The other commands need one that exists.
 //!
 //! With `SOLARPDS_PEAK_MEMORY` set in the environment, each command ends by
 //! printing the most memory the process had resident at once and how many
@@ -19,23 +24,28 @@ use solarpds_repo::PublicKey;
 use solarpds_store::{ImportOptions, Store};
 use std::fs::File;
 use std::io::{BufWriter, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const USAGE: &str = "usage:
-  solarpds import <store> <repo.car> [--did <did>] [--key <multikey>]
+  solarpds import <store> <repo.car> [--did <did>] [--key <multikey>] [--any-revision]
   solarpds export <store> <did> <out.car>
   solarpds accounts <store>
   solarpds record <store> <did> <collection> <record key>";
 
+/// How far ahead of this machine's clock a repo's revision may be.
+const CLOCK_LEEWAY_MICROS: u64 = 5 * 60 * 1_000_000;
+
 fn import(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
-    let (mut did, mut key) = (None, None);
+    let (mut did, mut key, mut any_revision) = (None, None, false);
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--did" => did = Some(rest.next().ok_or("--did needs a value")?.as_str()),
             "--key" => key = Some(rest.next().ok_or("--key needs a value")?.as_str()),
+            "--any-revision" => any_revision = true,
             _ => plain.push(arg.as_str()),
         }
     }
@@ -52,25 +62,47 @@ fn import(args: &[String]) -> Result<(), String> {
         ),
         None => None,
     };
-    let mut store = Store::open(Path::new(store)).map_err(|e| e.to_string())?;
+    let latest_rev_micros = if any_revision {
+        None
+    } else {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| "this machine's clock is set before 1970")?;
+        Some(
+            u64::try_from(now.as_micros())
+                .unwrap_or(u64::MAX)
+                .saturating_add(CLOCK_LEEWAY_MICROS),
+        )
+    };
+    // Open the input first: a mistyped file name should not create a store.
     let mut input = File::open(car).map_err(|e| format!("{car}: {e}"))?;
+    let mut store = Store::open(Path::new(store)).map_err(|e| e.to_string())?;
     let options = ImportOptions {
         expect_did: did,
         key: key.as_ref(),
-        latest_rev_micros: None,
+        latest_rev_micros,
     };
     let report = store
         .import_repo(&mut input, &options)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| match e {
+            solarpds_store::ImportError::RevOutOfRange if !any_revision => format!(
+                "{e}. The repo's revision is ahead of this machine's clock; \
+             check the clock, or pass --any-revision"
+            ),
+            other => other.to_string(),
+        })?;
     println!(
         "imported {}: {} records, {} tree nodes, revision {}",
         report.account.did, report.records, report.nodes, report.account.rev
     );
     if report.unused_blocks > 0 {
         println!(
-            "dropped {} blocks that are not part of the repo",
+            "dropped at least {} blocks that are not part of the repo",
             report.unused_blocks
         );
+    }
+    if report.records_without_type > 0 {
+        println!("{} records have no $type", report.records_without_type);
     }
     if key.is_none() {
         println!("the commit's signature was not checked (no --key)");
@@ -82,11 +114,38 @@ fn export(args: &[String]) -> Result<(), String> {
     let [store, did, out] = args else {
         return Err(USAGE.into());
     };
-    let store = Store::open(Path::new(store)).map_err(|e| e.to_string())?;
-    let file = File::create(out).map_err(|e| format!("{out}: {e}"))?;
-    let report = store
-        .export_repo(did, &mut BufWriter::new(file))
-        .map_err(|e| e.to_string())?;
+    let store = Store::open_existing(Path::new(store)).map_err(|e| e.to_string())?;
+    if store.account(did).map_err(|e| e.to_string())?.is_none() {
+        return Err(format!("no account {did} in that store"));
+    }
+    // Write beside the target and move it into place at the end, so a failed
+    // export never leaves half a file, and never empties a file that was
+    // already there.
+    let target = PathBuf::from(out);
+    let mut partial = target.clone().into_os_string();
+    partial.push(format!(".partial-{}", std::process::id()));
+    let partial = PathBuf::from(partial);
+    let file = File::create_new(&partial).map_err(|e| format!("{}: {e}", partial.display()))?;
+    let written = (|| {
+        let mut writer = BufWriter::new(file);
+        let report = store
+            .export_repo(did, &mut writer)
+            .map_err(|e| e.to_string())?;
+        let file = writer.into_inner().map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        Ok::<_, String>(report)
+    })();
+    let report = match written {
+        Ok(report) => report,
+        Err(e) => {
+            let _ = std::fs::remove_file(&partial);
+            return Err(e);
+        }
+    };
+    if let Err(e) = std::fs::rename(&partial, &target) {
+        let _ = std::fs::remove_file(&partial);
+        return Err(format!("{out}: {e}"));
+    }
     println!(
         "exported {did}: {} records, {} tree nodes, {} bytes",
         report.records, report.nodes, report.bytes
@@ -98,7 +157,7 @@ fn accounts(args: &[String]) -> Result<(), String> {
     let [store] = args else {
         return Err(USAGE.into());
     };
-    let store = Store::open(Path::new(store)).map_err(|e| e.to_string())?;
+    let store = Store::open_existing(Path::new(store)).map_err(|e| e.to_string())?;
     for did in store.account_dids().map_err(|e| e.to_string())? {
         if let Some(account) = store.account(&did).map_err(|e| e.to_string())? {
             println!("{did}  revision {}  commit {}", account.rev, account.commit);
@@ -112,7 +171,7 @@ fn record(args: &[String]) -> Result<(), String> {
     let [store, did, collection, rkey] = args else {
         return Err(USAGE.into());
     };
-    let store = Store::open(Path::new(store)).map_err(|e| e.to_string())?;
+    let store = Store::open_existing(Path::new(store)).map_err(|e| e.to_string())?;
     let account = store
         .account(did)
         .map_err(|e| e.to_string())?
@@ -158,16 +217,21 @@ fn main() -> ExitCode {
 }
 
 fn run() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let result = match args.split_first() {
-        Some((command, rest)) => match command.as_str() {
+    // Arguments that are not valid text are refused, not a crash.
+    let args: Result<Vec<String>, _> = std::env::args_os()
+        .skip(1)
+        .map(|a| a.into_string())
+        .collect();
+    let result = match args.as_deref().map(<[String]>::split_first) {
+        Err(_) => Err("arguments must be valid UTF-8".into()),
+        Ok(Some((command, rest))) => match command.as_str() {
             "import" => import(rest),
             "export" => export(rest),
             "accounts" => accounts(rest),
             "record" => record(rest),
             _ => Err(USAGE.into()),
         },
-        None => Err(USAGE.into()),
+        Ok(None) => Err(USAGE.into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

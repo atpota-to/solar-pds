@@ -11,6 +11,19 @@ use solarpds_drisl::{Cid, Codec, Decoder, Encoder, Error as DrislError, sha256};
 /// hostile node can make us buffer.
 pub const MAX_KEY_LEN: usize = 1024;
 
+/// The most keys one node may hold.
+///
+/// The spec asks for a limit that honest repos will never meet. A key lands on
+/// a higher layer one time in four, so a run of this many on one layer
+/// happens with probability (3/4)^256, about 1 in 10^32. The widest node in
+/// the real repos examined so far has 41.
+///
+/// Without a limit, one two-megabyte node could claim tens of thousands of
+/// keys and, with each key spelled out in full once decoded, need tens of
+/// megabytes of memory. With it, a decoded node is at most a few hundred
+/// kilobytes.
+pub const MAX_NODE_ENTRIES: usize = 256;
+
 /// How many entries to make room for before any have been read. Real nodes
 /// average about four and the widest seen in the wild had 35.
 const RESERVE_ENTRIES: usize = 32;
@@ -49,6 +62,8 @@ pub enum NodeError {
     Prefix,
     /// An empty key, or one longer than [`MAX_KEY_LEN`].
     KeyLength,
+    /// More than [`MAX_NODE_ENTRIES`] keys in one node.
+    TooManyEntries,
     /// Keys within the node that are not strictly increasing.
     KeyOrder,
 }
@@ -61,6 +76,7 @@ impl fmt::Display for NodeError {
             NodeError::LinkCodec => f.write_str("tree node links to something that is not DRISL"),
             NodeError::Prefix => f.write_str("tree node has a wrong key prefix length"),
             NodeError::KeyLength => f.write_str("tree node has an empty or oversized key"),
+            NodeError::TooManyEntries => f.write_str("tree node holds more keys than allowed"),
             NodeError::KeyOrder => f.write_str("tree node keys are not in order"),
         }
     }
@@ -135,6 +151,9 @@ impl Node {
         }
         expect_key(&mut d, "e")?;
         let count = d.array_len()?;
+        if count > MAX_NODE_ENTRIES {
+            return Err(NodeError::TooManyEntries);
+        }
         // `count` is only what the input claims. An entry in memory is about
         // twice the size of the smallest one on the wire, so reserving for
         // the claim would let a block ask for a hundred times its own size.

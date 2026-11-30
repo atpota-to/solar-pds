@@ -207,6 +207,12 @@ fails the build.
   rebuilt from its JSON, which matters for anything that edits a record by
   reading it and writing it back, and such a "link" is not one that blob
   tracking will see.
+- **A tree node needed a width limit.** The spec suggests one and the first
+  version had none. A review of the store showed why it matters: one
+  two-megabyte node could claim tens of thousands of keys and take tens of
+  megabytes to decode. A node now holds at most 256, at decode and in the
+  tree's own writes, since a node written wider could never be read back.
+  An honest repo meets that limit with probability about 1 in 10^32.
 - **Every real record was canonical.** All 562,036 records in the seven
   exports pass the strict decoder: no floats, no unsorted keys, and every
   tree node has exactly the expected fields. Seven accounts are not the
@@ -240,9 +246,6 @@ fails the build.
   tree was first written by the reference and only kept by the new server.
   They show what those servers hold and serve today. They do not show what
   each writes from an empty repo.
-- **No limit on keys per node.** The spec suggests one, to bound what a
-  hostile repo can cost. Keys are capped at 1,024 bytes and nesting at 32
-  levels; node width is not capped yet.
 - **Nothing on ARM, nothing about power.** The core builds for 64-bit ARM and
   for bare-metal RISC-V, and has run on neither.
 - **Signing speed is untuned.** The curves are built without precomputed

@@ -38,13 +38,15 @@ what path a record sits at.
    checked against its hash and written to a scratch database next to the
    store. The scratch file has no journal, so this is one cheap write per
    block, and it is a file, so a large repo costs disk and not memory.
-2. **Check the commit.** It must decode strictly. If the caller gave a DID, a
-   signing key or a latest allowed revision, each is checked.
+2. **Check the commit.** It must decode strictly, and its revision must leave
+   room for a later one. If the caller gave a DID, a signing key or a latest
+   allowed revision, each is checked.
 3. **Walk the tree, in one transaction.** The strict walk from the core reads
    nodes from the scratch file. Each node goes into `node`. For each key the
-   path must be valid, the record must be there, and the record must pass the
-   strict decoder; then it goes into `record`. Because the walk is in key
-   order, records are appended to their table and each page is written once.
+   path must be valid, the record must be there, and the record must be
+   canonical DRISL and a map; then it goes into `record`. Because the walk is
+   in key order, records are appended to their table and each page is written
+   once.
 4. **Commit, and throw the scratch file away.** Blocks the walk never reached
    are dropped with it.
 
@@ -56,6 +58,18 @@ The commit is kept as it came, signed by whoever signed it. That is right for
 serving a copy of a repo. Moving an account onto the box will also need a new
 commit signed with the box's key, which is step 5.
 
+Three limits keep a hostile file from costing more than its size:
+
+- **A block is at most 2 MiB**, refused from its length prefix before any of
+  it is buffered.
+- **A tree node holds at most 256 keys.** A key lands on a higher layer one
+  time in four, so an honest repo meets this with probability about 1 in
+  10^32; the widest real node seen has 41. Without it, one node could claim
+  tens of thousands of keys and need tens of megabytes once decoded.
+- **What is stored may not pass twice what was sent**, plus a megabyte.
+  Records are stored once per path, so a small file that names one large
+  record at thousands of paths would otherwise fill the disk.
+
 ## how it is checked
 
 - **Round trips on made-up repos.** A repo goes in and comes out with the
@@ -66,9 +80,9 @@ commit signed with the box's key, which is step 5.
 - **A refused import leaves nothing.** A changed block, a missing record, a
   missing node, a missing commit, a truncated file, a root that is not a
   commit, the wrong account, the wrong key, a revision too far ahead, a bad
-  path, a record that is not canonical, a tree that breaks a structural rule.
-  After each one the store has no rows and no scratch file, and a good import
-  still works afterwards.
+  path, a record that is not canonical or not a map, a tree that breaks a
+  structural rule. After each one the store has no rows and no scratch file,
+  and a good import still works afterwards.
 - **Two accounts with the same contents.** Every node and record is identical
   between them. Both are stored and both export correctly, which is the case
   that requires the account in the key of `node`.
@@ -78,6 +92,9 @@ commit signed with the box's key, which is step 5.
 - **Seven real repos.** Each was imported with its DID and signing key
   checked, exported, and the export put through `repocheck`. All seven come
   back as the same repo: same commit, same records, nothing left over.
+- **The command as a program.** A failed export leaves an existing file
+  untouched, a mistyped store path is an error and not a new store, and a
+  repo dated in the future has to be asked for.
 
 ## what it costs
 
@@ -87,20 +104,22 @@ code, SQLite and its cache, the C library.
 
 | export from | records | file | import peak | written during import | store size | export peak |
 | --- | --- | --- | --- | --- | --- | --- |
-| atproto.com | 1,906 | 0.8 MiB | 7.0 MiB | 4.8 MiB | 1.5 MiB | 4.5 MiB |
-| blacksky.app | 4,357 | 2.2 MiB | 7.9 MiB | 9.5 MiB | 3.1 MiB | 5.7 MiB |
-| bsky.app | 13,040 | 4.7 MiB | 8.0 MiB | 20.6 MiB | 7.0 MiB | 5.5 MiB |
-| monolith.chadtmiller.com | 27,659 | 21.4 MiB | 9.3 MiB | 97.5 MiB | 33.5 MiB | 5.9 MiB |
-| pds.futur.blue | 114,218 | 40.3 MiB | 10.0 MiB | 171.6 MiB | 56.6 MiB | 5.9 MiB |
-| cocoon.hailey.at | 180,594 | 65.0 MiB | 10.4 MiB | 276.8 MiB | 91.0 MiB | 6.1 MiB |
-| pfrazee.com | 220,262 | 80.6 MiB | 9.8 MiB | 355.9 MiB | 111.9 MiB | 5.5 MiB |
+| atproto.com | 1,906 | 0.8 MiB | 6.8 MiB | 4.7 MiB | 1.5 MiB | 4.5 MiB |
+| blacksky.app | 4,357 | 2.2 MiB | 8.0 MiB | 9.5 MiB | 3.1 MiB | 5.8 MiB |
+| bsky.app | 13,040 | 4.7 MiB | 7.9 MiB | 20.6 MiB | 7.0 MiB | 5.7 MiB |
+| monolith.chadtmiller.com | 27,659 | 21.4 MiB | 8.5 MiB | 97.5 MiB | 33.5 MiB | 6.1 MiB |
+| pds.futur.blue | 114,218 | 40.3 MiB | 8.3 MiB | 166.7 MiB | 56.6 MiB | 5.9 MiB |
+| cocoon.hailey.at | 180,594 | 65.0 MiB | 8.6 MiB | 268.9 MiB | 91.0 MiB | 6.1 MiB |
+| pfrazee.com | 220,262 | 80.6 MiB | 8.1 MiB | 346.3 MiB | 111.9 MiB | 5.6 MiB |
 
-**Memory is flat.** A hundred times the data took less than half as much
-memory again to import, and export stays between 4.5 and 6.1 MiB whatever
-the size. The build plan's
-target is a 64 MiB peak for the heaviest job. On this platform the heaviest
-job so far peaks at about 10. The Pi will give different numbers, and SQLite's
-cache is set to 2 MiB here, which is a setting and not a law.
+**Memory is flat.** A hundred times the data took at most a quarter more
+memory to import, and export stays between 4.5 and 6.1 MiB whatever the
+size. The
+build plan's target is a 64 MiB peak for the heaviest job. On this platform
+the heaviest honest job so far peaks under 9, and the hostile files a
+reviewer built to break that are now refused at 11 to 16. The Pi will give
+different numbers, and SQLite's cache is set to 2 MiB here, which is a
+setting and not a law.
 
 **Disk is not cheap.** Two numbers in that table are worse than hoped:
 
@@ -111,10 +130,10 @@ cache is set to 2 MiB here, which is a setting and not a law.
   header, on records that average 243 bytes, and 12% of its pages are
   unused. The node table is 30.2 MiB for 16.9 MiB of nodes, with a third of
   its pages unused, because rows keyed by a hash land all over the table.
-- *An import writes about 4.4 times the size of the export.* Once into the
+- *An import writes about 4.3 times the size of the export.* Once into the
   scratch file, once into the write-ahead log, once more when the log is
   folded into the database, and the database is larger than the export to
-  begin with. For the largest repo that is 356 MiB sent to storage. On an SD
+  begin with. For the largest repo that is 346 MiB sent to storage. On an SD
   card this is the number that decides how long an import takes and what it
   wears.
 
@@ -123,8 +142,8 @@ plan already says should wait for spare power. Both have ceilings in
 `budgets.toml` so they cannot get worse unnoticed, and the ways to bring them
 down are listed below.
 
-**Time,** for orientation only: the largest import took 5.6 seconds here and
-its export 0.2.
+**Time,** for orientation only: the largest import took 4.6 seconds here and
+its export 0.3.
 
 ## what building it turned up
 
@@ -142,6 +161,56 @@ its export 0.2.
 - **SQLite's statement cache is worth its two crates.** Without it every
   lookup of a tree node would parse its SQL again. With it, storage brings
   the dependency count from 27 to 36.
+- **Real records do not all have a `$type`.** The data model says every
+  record has one. Of 180,594 records in one long-lived repo, 40 have none,
+  written by apps through a server that did not insist. Across all seven
+  repos every record is a map, and three have a `$type` that is not their
+  collection. So an import requires a map and takes the rest as it finds it.
+  This was measured before the rule was written; the first version of the
+  rule would have refused a real repo.
+
+## what a second review found
+
+A second AI agent was asked to find bugs in the store without being shown
+the first one's conclusions. It confirmed that an import is atomic: it
+killed the process at 19 points through an 80 MiB import, filled the disk,
+and made the reader panic, and each time the store was either untouched or
+complete. It also found about a dozen real faults. Each is fixed and has a
+test, apart from two left as they are on purpose and described at the end,
+and its own hostile files are now refused.
+
+- **Memory was not bounded for hostile input.** A chain of fat tree nodes
+  took 392 MiB on an 18.9 MB file, and 517 MiB on a 25 MB one. The limit of
+  256 keys per node is the fix; the same files are now refused at 14 to
+  16 MiB.
+- **Disk was not bounded either.** One 1 MB record named at 2,000 paths
+  turned a 1.2 MB file into a 2.0 GB store. The limit on stored bytes is the
+  fix.
+- **`solarpds export` could destroy files.** It emptied its output file
+  before checking the account existed, and with its arguments swapped it
+  emptied the store. It now writes beside the target and moves the result
+  into place, and only `import` may create a store.
+- **Opening changed files that were not stores.** It switched somebody
+  else's database to write-ahead mode before noticing it was not ours, and
+  deleted a neighbouring file with the scratch file's name. Now nothing is
+  changed until the file is known to be a store.
+- **An import could report failure after succeeding.** A count taken after
+  the commit could fail for lack of temporary space. Nothing can fail after
+  the commit now.
+- **Paging through a collection read it from the start each time.** A page
+  at the far end of 172,953 records took 21 ms where the first took 24
+  microseconds. Each page is now a direct lookup, and a test checks the
+  query plan.
+- **Two processes did not get along.** A second import into the same store
+  failed the moment it tried to write, and two processes creating the same
+  new store raced. Writes now take their lock up front and wait their turn.
+- **Smaller ones:** a commit named by a raw link, a signature of any length
+  when no key was given, records that were not maps, the very last possible
+  revision, a store path that looks like a URL, a read interrupted part way.
+
+Two things it raised are left as they are, on purpose. A record may be named
+by a raw link, because the spec asks implementations to keep what they find
+there. And a record without a `$type` is accepted, for the reason given above.
 
 ## what is not done, and what is not known
 
@@ -150,7 +219,10 @@ its export 0.2.
   is step 3, and it is where the plan's durability targets get tested.
 - **No blobs.** A CAR file does not carry them. The tables for them are not
   there yet.
-- **Nothing on an SD card.** How long a sync takes there, and what 356 MiB of
+- **No limit on how large a repo may be.** Each block is limited and each
+  node is limited, but a file of a great many valid records is taken in full.
+  A quota belongs with the server.
+- **Nothing on an SD card.** How long a sync takes there, and what 346 MiB of
   writes costs in time and wear, is unknown until the hardware is on the
   bench.
 - **Ways to use less disk, none tried.** Importing into an empty store could
@@ -166,10 +238,14 @@ its export 0.2.
 - **One connection.** The plan calls for a second, read-only connection so a
   long export never holds up a write. With no writes yet there is nothing to
   hold up.
+- **Cleaning up after a crash leans on Unix.** Opening a store removes
+  scratch files left by imports that were cut short. If another process is
+  importing at that moment, its scratch file loses its name too. On Linux
+  that does no harm, since an open file stays usable. It would on Windows.
 - **The per-row revision is stored but not used.** It is there for exports
   "since" a revision, which nothing asks for yet.
-- **Not read by a person, and not yet by a second assistant either.** The
-  core was reviewed independently. The store has not been.
+- **Not read by a person.** Both reviews were by AI agents, and the counts
+  in the second one's report are its own claims.
 
 ## running it
 

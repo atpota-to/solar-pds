@@ -108,3 +108,53 @@ fn every_real_record_survives_the_trip_through_json() {
         );
     }
 }
+
+/// What real records look like against the rules an import applies to each
+/// one. Prints the counts, and fails if a record that an import would refuse
+/// turns up, so that tightening those rules is a decision and not a surprise.
+#[test]
+fn every_real_record_is_one_an_import_accepts() {
+    use solarpds_mst::{MemoryStore, Visit, WalkOptions, walk};
+    use solarpds_repo::record_type;
+    for path in exports() {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let file = std::fs::read(&path).unwrap();
+        let reader = CarReader::new(&file).unwrap();
+        let root = reader.roots()[0];
+        let mut blocks = MemoryStore::new();
+        for block in reader {
+            let (cid, bytes) = block.unwrap();
+            blocks.put(cid, bytes.to_vec());
+        }
+        let commit = Commit::decode(blocks.bytes(&root).unwrap()).unwrap();
+        let mut leaves = Vec::new();
+        walk(&mut blocks, &commit.data, WalkOptions::default(), |v| {
+            if let Visit::Leaf { key, value } = v {
+                leaves.push((String::from_utf8(key.to_vec()).unwrap(), *value));
+            }
+            true
+        })
+        .unwrap();
+        let (mut ok, mut other_type, mut no_type, mut refused, mut raw_named) =
+            (0u64, 0u64, 0u64, 0u64, 0u64);
+        for (path, cid) in &leaves {
+            let collection = path.split_once('/').unwrap().0;
+            if cid.codec() != solarpds_drisl::Codec::Drisl {
+                raw_named += 1;
+            }
+            match record_type(blocks.bytes(cid).unwrap()) {
+                Ok(Some(t)) if t == collection => ok += 1,
+                Ok(Some(_)) => other_type += 1,
+                Ok(None) => no_type += 1,
+                Err(e) => {
+                    refused += 1;
+                    println!("{name}: {path}: {e}");
+                }
+            }
+        }
+        println!(
+            "{name}: {ok} records whose $type is their collection, {other_type} with another $type, {no_type} with none, {refused} refused, {raw_named} named by a raw link"
+        );
+        assert_eq!(refused, 0, "{name}");
+    }
+}

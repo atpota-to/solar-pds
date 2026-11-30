@@ -17,7 +17,7 @@ pub use error::{Error, ImportError};
 pub use export::ExportReport;
 pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use solarpds_drisl::Cid;
 use solarpds_mst::BlockStore;
 use solarpds_syntax::Tid;
@@ -71,8 +71,9 @@ fn rev_column(value: i64) -> Result<Tid, Error> {
 }
 
 fn rev_value(rev: Tid) -> Option<i64> {
-    // `from_parts` refuses anything a later revision could not follow.
-    Tid::from_parts(rev.timestamp_micros(), rev.clock_id())?;
+    // A repo that can never be written to again is no use, so a revision is
+    // only stored if some later revision exists to follow it.
+    Tid::next(Some(rev), 0, 0)?;
     i64::try_from(rev.as_u64()).ok()
 }
 
@@ -80,16 +81,37 @@ impl Store {
     /// Opens the store at `path`, creating it if it is not there.
     ///
     /// Refuses a file that is not a store, and one written by a newer version
-    /// of this code.
+    /// of this code. A file that is refused is not changed in any way.
     pub fn open(path: &Path) -> Result<Store, Error> {
-        // An import that was cut short leaves its scratch file behind.
-        let _ = std::fs::remove_file(import::staging_path(path));
-        let conn = Connection::open(path)?;
-        schema::prepare(&conn)?;
-        Ok(Store {
-            conn,
-            path: path.to_path_buf(),
-        })
+        Self::open_with(path, true)
+    }
+
+    /// Opens the store at `path`, which must already be there. Use this for
+    /// anything that only reads, so that a mistyped path is an error and not
+    /// a new, empty store.
+    pub fn open_existing(path: &Path) -> Result<Store, Error> {
+        Self::open_with(path, false)
+    }
+
+    fn open_with(path: &Path, create: bool) -> Result<Store, Error> {
+        // An absolute path is never mistaken by SQLite for a `file:` URI, and
+        // it must be UTF-8 because the scratch database is attached by name.
+        let path = std::path::absolute(path)?;
+        if path.to_str().is_none() {
+            return Err(Error::Path);
+        }
+        let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        if create {
+            flags |= OpenFlags::SQLITE_OPEN_CREATE;
+        } else if !path.exists() {
+            return Err(Error::NoSuchStore);
+        }
+        let conn = Connection::open_with_flags(&path, flags)?;
+        schema::prepare(&conn, create)?;
+        // Now that the file is known to be a store: an import that was cut
+        // short leaves its scratch file behind.
+        import::clear_stale(&path);
+        Ok(Store { conn, path })
     }
 
     /// The account with this DID, if the store has it.
@@ -193,18 +215,13 @@ impl Store {
         limit: usize,
         mut each: impl FnMut(&str, &Cid, &[u8]),
     ) -> Result<usize, Error> {
-        let sql = if reverse {
-            "SELECT rkey, cid, bytes FROM record
-             WHERE account = ?1 AND collection = ?2 AND (?3 IS NULL OR rkey < ?3)
-             ORDER BY rkey DESC LIMIT ?4"
-        } else {
-            "SELECT rkey, cid, bytes FROM record
-             WHERE account = ?1 AND collection = ?2 AND (?3 IS NULL OR rkey > ?3)
-             ORDER BY rkey ASC LIMIT ?4"
-        };
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        let mut stmt = self.conn.prepare_cached(sql)?;
-        let mut rows = stmt.query((account.id, collection, after, limit))?;
+        let mut stmt = self
+            .conn
+            .prepare_cached(list_sql(after.is_some(), reverse))?;
+        // With no starting key the third parameter is unused; an empty key
+        // sorts before every real one and keeps the two cases the same shape.
+        let mut rows = stmt.query((account.id, collection, after.unwrap_or_default(), limit))?;
         let mut count = 0;
         while let Some(row) = rows.next()? {
             let rkey = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
@@ -240,6 +257,36 @@ impl Store {
     }
 }
 
+/// The query behind [`Store::list_records`].
+///
+/// There is one for each case, written so that the starting key is a plain
+/// bound on the primary key. A single query that tested "no starting key, or
+/// a key past it" would read the collection from its start on every page.
+fn list_sql(from_key: bool, reverse: bool) -> &'static str {
+    match (from_key, reverse) {
+        (false, false) => {
+            "SELECT rkey, cid, bytes FROM record
+             WHERE account = ?1 AND collection = ?2 AND ?3 = ?3
+             ORDER BY rkey ASC LIMIT ?4"
+        }
+        (false, true) => {
+            "SELECT rkey, cid, bytes FROM record
+             WHERE account = ?1 AND collection = ?2 AND ?3 = ?3
+             ORDER BY rkey DESC LIMIT ?4"
+        }
+        (true, false) => {
+            "SELECT rkey, cid, bytes FROM record
+             WHERE account = ?1 AND collection = ?2 AND rkey > ?3
+             ORDER BY rkey ASC LIMIT ?4"
+        }
+        (true, true) => {
+            "SELECT rkey, cid, bytes FROM record
+             WHERE account = ?1 AND collection = ?2 AND rkey < ?3
+             ORDER BY rkey DESC LIMIT ?4"
+        }
+    }
+}
+
 /// One account's rows of the node table.
 struct Nodes<'c> {
     conn: &'c Connection,
@@ -262,5 +309,67 @@ impl BlockStore for Nodes<'_> {
             }
             None => Ok(false),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each way of listing records must reach its first row through the
+    /// primary key, bounded by the starting key when there is one. A plan
+    /// that only bounds the collection reads every record before the page it
+    /// was asked for.
+    #[test]
+    fn listing_is_bounded_by_the_starting_key() {
+        let conn = Connection::open_in_memory().unwrap();
+        schema::prepare(&conn, true).unwrap();
+        for reverse in [false, true] {
+            for from_key in [false, true] {
+                let plan: String = conn
+                    .query_row(
+                        &format!("EXPLAIN QUERY PLAN {}", list_sql(from_key, reverse)),
+                        (1, "c", "k", 10),
+                        |row| row.get(3),
+                    )
+                    .unwrap();
+                assert!(
+                    plan.starts_with("SEARCH record USING PRIMARY KEY"),
+                    "{plan}"
+                );
+                assert!(plan.contains("account=? AND collection=?"), "{plan}");
+                let bound = if reverse { "rkey<?" } else { "rkey>?" };
+                assert_eq!(
+                    plan.contains(bound),
+                    from_key,
+                    "reverse {reverse}, from a key {from_key}: {plan}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn revisions_round_trip_and_the_last_one_is_refused() {
+        for text in [
+            "2222222222222",
+            "3jzfcijpj2z2a",
+            "bzzzzzzzzzy22",
+            "bzzzzzzzzzyzz",
+        ] {
+            let rev = Tid::parse(text).unwrap();
+            let stored = rev_value(rev).unwrap_or_else(|| panic!("{text} should be storable"));
+            assert_eq!(rev_column(stored).unwrap(), rev);
+        }
+        // The last microsecond there is, with any clock identifier, and
+        // anything with the top bit set.
+        for text in [
+            "bzzzzzzzzzz22",
+            "bzzzzzzzzzzzz",
+            "c222222222222",
+            "jzzzzzzzzzzzz",
+        ] {
+            assert!(rev_value(Tid::parse(text).unwrap()).is_none(), "{text}");
+        }
+        assert!(rev_column(-1).is_err());
     }
 }

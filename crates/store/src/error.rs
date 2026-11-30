@@ -13,6 +13,12 @@ pub enum Error {
     Io(std::io::Error),
     /// The file is a SQLite database, but not one this code made.
     NotAStore,
+    /// There is no store at that path, and the caller did not ask for one to
+    /// be created.
+    NoSuchStore,
+    /// The path cannot be used: it is not valid UTF-8, or cannot be made
+    /// absolute.
+    Path,
     /// The file was written by a newer version of this code.
     NewerSchema {
         /// The version the file says it is.
@@ -32,6 +38,8 @@ impl fmt::Display for Error {
             Error::Sqlite(e) => write!(f, "database: {e}"),
             Error::Io(e) => write!(f, "file: {e}"),
             Error::NotAStore => f.write_str("the file is a database, but not one of ours"),
+            Error::NoSuchStore => f.write_str("there is no store at that path"),
+            Error::Path => f.write_str("the store's path must be valid UTF-8"),
             Error::NewerSchema { found, supported } => write!(
                 f,
                 "the store was written by a newer version (schema {found}; this one knows up to {supported})"
@@ -83,6 +91,11 @@ pub enum ImportError {
     RevOutOfRange,
     /// The store already has a repo for this account.
     AccountExists(String),
+    /// The repo names the same records at so many paths that storing it
+    /// would take more than twice the size of what was sent. Records are
+    /// stored once per path, so a small file that repeats one large record
+    /// could otherwise fill the disk.
+    TooMuchRepetition,
     /// The tree is missing a node or breaks a structural rule.
     Tree(String),
     /// A key in the tree is not `<collection>/<record key>`.
@@ -94,12 +107,13 @@ pub enum ImportError {
         /// The CID the tree gives for it.
         cid: Cid,
     },
-    /// A record is not canonical DRISL, or contains a float.
+    /// A record is not canonical DRISL, contains a float, is not a map, or
+    /// has a `$type` that is not non-empty text.
     Record {
         /// The record's path.
         path: String,
         /// What is wrong with it.
-        error: solarpds_drisl::Error,
+        error: solarpds_repo::RecordError,
     },
 }
 
@@ -118,6 +132,9 @@ impl fmt::Display for ImportError {
             ImportError::BadSignature => f.write_str("the commit's signature does not verify"),
             ImportError::RevOutOfRange => f.write_str("the commit's revision is out of range"),
             ImportError::AccountExists(did) => write!(f, "the store already has a repo for {did}"),
+            ImportError::TooMuchRepetition => {
+                f.write_str("the repo repeats records at too many paths to store safely")
+            }
             ImportError::Tree(e) => write!(f, "{e}"),
             ImportError::InvalidPath(path) => write!(f, "{path:?} is not a valid repo path"),
             ImportError::MissingRecord { path, cid } => {

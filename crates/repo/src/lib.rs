@@ -16,11 +16,13 @@ extern crate alloc;
 mod car;
 mod commit;
 mod keys;
+mod record;
 mod write;
 
 pub use car::{CarError, CarItem, CarReader, CarStream, CarStreamError, write_block, write_header};
-pub use commit::{Commit, CommitError, VERSION};
+pub use commit::{Commit, CommitError, SIGNATURE_LEN, VERSION};
 pub use keys::{BadSignature, Curve, KeyError, PublicKey, SigningKey};
+pub use record::{RecordError, record_type};
 pub use write::{
     MAX_EVENT_BLOCK_BYTES, MAX_OPS, RepoOp, TreeChange, Write, WriteError, apply_writes,
     empty_tree, invert,

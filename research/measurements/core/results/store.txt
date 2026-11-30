@@ -1,8 +1,8 @@
 export from                 records      file | import peak   time    written      store | export peak   time | round trip
-atproto.com                   1,906   0.8 MiB |     7.0 MiB   0.1s    4.8 MiB    1.5 MiB |     4.5 MiB   0.0s | same repo
-bsky.app                     13,040   4.7 MiB |     8.0 MiB   0.2s   20.6 MiB    7.0 MiB |     5.5 MiB   0.0s | same repo
-blacksky.app                  4,357   2.2 MiB |     7.9 MiB   0.1s    9.5 MiB    3.1 MiB |     5.7 MiB   0.0s | same repo
-monolith.chadtmiller.com     27,659  21.4 MiB |     9.3 MiB   0.7s   97.5 MiB   33.5 MiB |     5.9 MiB   0.0s | same repo
-pds.futur.blue              114,218  40.3 MiB |    10.0 MiB   2.6s  171.6 MiB   56.6 MiB |     5.9 MiB   0.1s | same repo
-cocoon.hailey.at            180,594  65.0 MiB |    10.4 MiB   4.7s  276.8 MiB   91.0 MiB |     6.1 MiB   0.1s | same repo, stray blocks dropped
-pfrazee.com                 220,262  80.6 MiB |     9.8 MiB   5.6s  355.9 MiB  111.9 MiB |     5.5 MiB   0.2s | same repo
+atproto.com                   1,906   0.8 MiB |     6.8 MiB   0.2s    4.7 MiB    1.5 MiB |     4.5 MiB   0.0s | same repo
+bsky.app                     13,040   4.7 MiB |     7.9 MiB   0.2s   20.6 MiB    7.0 MiB |     5.7 MiB   0.0s | same repo
+blacksky.app                  4,357   2.2 MiB |     8.0 MiB   0.1s    9.5 MiB    3.1 MiB |     5.8 MiB   0.0s | same repo
+monolith.chadtmiller.com     27,659  21.4 MiB |     8.5 MiB   0.6s   97.5 MiB   33.5 MiB |     6.1 MiB   0.1s | same repo
+pds.futur.blue              114,218  40.3 MiB |     8.3 MiB   2.3s  166.7 MiB   56.6 MiB |     5.9 MiB   0.1s | same repo
+cocoon.hailey.at            180,594  65.0 MiB |     8.6 MiB   4.0s  268.9 MiB   91.0 MiB |     6.1 MiB   0.2s | same repo, stray blocks dropped
+pfrazee.com                 220,262  80.6 MiB |     8.1 MiB   4.6s  346.3 MiB  111.9 MiB |     5.6 MiB   0.3s | same repo

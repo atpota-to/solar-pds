@@ -53,12 +53,12 @@ peak_heap_bytes_max = 64000
 # the kernel counted it, in KiB, on x86-64 Linux with glibc. Unlike the
 # numbers above it depends on the platform, so the ceilings are loose. What
 # they guard is the shape: neither figure may grow with the size of the repo.
-# On real repos from 1,906 to 220,262 records, import peaked between 7.0 and
-# 10.4 MiB and export between 4.5 and 6.1 MiB.
+# On real repos from 1,906 to 220,262 records, import peaked between 6.8 and
+# 8.6 MiB and export between 4.5 and 6.1 MiB.
 #
-# Measured: 8,860.
+# Measured: 8,044.
 import_peak_kib = 14000
-# Measured: 5,628.
+# Measured: 5,752.
 export_peak_kib = 9000
 # Bytes the store takes on disk for each byte of the export it holds.
 # Measured: 1.44.

@@ -686,3 +686,115 @@ fn errors_say_something() {
     // Errors about a node name it.
     assert!(messages[0].contains(&cid.to_string()));
 }
+
+/// A node may hold only so many keys. Without the limit one block could claim
+/// tens of thousands and cost tens of megabytes once decoded.
+#[test]
+fn nodes_have_a_width_limit() {
+    use solarpds_mst::MAX_NODE_ENTRIES;
+    let v = value();
+    let node_of = |count: usize| {
+        raw_node(|e| {
+            e.map(2).text("e").array(count);
+            for i in 0..count {
+                // Keys k00000, k00001 and so on. Each is written as what it
+                // does not share with the one before, as a real node is.
+                let key = format!("k{i:05}");
+                let prev = if i == 0 {
+                    String::new()
+                } else {
+                    format!("k{:05}", i - 1)
+                };
+                let shared = prev
+                    .bytes()
+                    .zip(key.bytes())
+                    .take_while(|(a, b)| a == b)
+                    .count();
+                raw_entry(e, &key.as_bytes()[shared..], shared as i64, None, &v);
+            }
+            e.text("l").null();
+        })
+    };
+    assert_eq!(
+        Node::decode(&node_of(MAX_NODE_ENTRIES))
+            .unwrap()
+            .entries
+            .len(),
+        MAX_NODE_ENTRIES
+    );
+    assert_eq!(
+        Node::decode(&node_of(MAX_NODE_ENTRIES + 1)),
+        Err(NodeError::TooManyEntries)
+    );
+    // The count is refused as soon as it is read, before anything is set
+    // aside for it. The padding is there so the claim is one the input is
+    // long enough to back.
+    let mut claims_many = raw_node(|e| {
+        e.map(2).text("e").array(1_000_000);
+    });
+    claims_many.resize(claims_many.len() + 1_000_000, 0);
+    assert_eq!(Node::decode(&claims_many), Err(NodeError::TooManyEntries));
+}
+
+/// The tree's own writes keep to the same limit, since a node it wrote wider
+/// could never be read back.
+#[test]
+fn the_tree_never_writes_a_node_wider_than_it_can_read() {
+    use solarpds_mst::MAX_NODE_ENTRIES;
+    let mut n = 0;
+    // Keys that all land on the bottom layer, so they pile into one node.
+    let keys: Vec<Vec<u8>> = (0..MAX_NODE_ENTRIES + 1)
+        .map(|_| key_on_layer("w", 0, &mut n))
+        .collect();
+    let mut store = MemoryStore::new();
+    let mut tree = Tree::empty();
+    for key in &keys[..MAX_NODE_ENTRIES] {
+        assert_eq!(tree.insert(&mut store, key, value()), Ok(None));
+    }
+    let full = tree.flush().unwrap();
+    assert_eq!(full.added.len(), 1);
+    assert_eq!(
+        Node::decode(&full.added[0].1).unwrap().entries.len(),
+        MAX_NODE_ENTRIES
+    );
+    // One more is refused, and the tree is not left half changed.
+    assert_eq!(
+        tree.insert(&mut store, &keys[MAX_NODE_ENTRIES], value()),
+        Err(Error::NodeTooWide)
+    );
+    assert!(tree.flush().is_none());
+
+    // Two nodes that are each within the limit, held apart by one key on the
+    // layer above. Taking that key away would join them into one too wide.
+    let mut n = 0;
+    let mut bottom: Vec<Vec<u8>> = (0..300).map(|_| key_on_layer("w", 0, &mut n)).collect();
+    bottom.sort();
+    let middle = bottom[150].clone();
+    // A separator on layer 1 that sorts between the two halves.
+    let mut m = 0;
+    let separator = loop {
+        m += 1;
+        let mut key = middle.clone();
+        key.extend_from_slice(format!("~{m}").as_bytes());
+        if solarpds_mst::key_layer(&key) == 1 && key > middle && key < bottom[151] {
+            break key;
+        }
+    };
+    let mut store = MemoryStore::new();
+    let mut tree = Tree::empty();
+    // The separator goes in first, so the two halves never share a node.
+    for key in [&separator].into_iter().chain(bottom.iter()) {
+        tree.insert(&mut store, key, value()).unwrap();
+    }
+    let diff = tree.flush().unwrap();
+    for (cid, bytes) in diff.added {
+        store.put(cid, bytes);
+    }
+    assert_eq!(check(&mut store, &diff.root).unwrap(), 301);
+    let mut tree = Tree::open(diff.root);
+    assert_eq!(tree.remove(&mut store, &separator), Err(Error::NodeTooWide));
+    assert!(tree.flush().is_none());
+    // Any other key can still be removed.
+    let mut tree = Tree::open(diff.root);
+    assert_eq!(tree.remove(&mut store, &bottom[0]), Ok(Some(value())));
+}
