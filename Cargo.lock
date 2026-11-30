@@ -420,6 +420,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 name = "solarpds"
 version = "0.0.0"
 dependencies = [
+ "solarpds-drisl",
  "solarpds-repo",
  "solarpds-store",
 ]
@@ -428,6 +429,7 @@ dependencies = [
 name = "solarpds-drisl"
 version = "0.0.0"
 dependencies = [
+ "serde_json",
  "sha2",
  "solarpds-testkit",
 ]
@@ -446,6 +448,7 @@ version = "0.0.0"
 dependencies = [
  "k256",
  "p256",
+ "serde_json",
  "solarpds-drisl",
  "solarpds-mst",
  "solarpds-syntax",

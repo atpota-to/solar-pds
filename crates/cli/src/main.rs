@@ -4,6 +4,7 @@
 //! solarpds import <store> <repo.car> [--did <did>] [--key <multikey>]
 //! solarpds export <store> <did> <out.car>
 //! solarpds accounts <store>
+//! solarpds record <store> <did> <collection> <record key>
 //! ```
 //!
 //! `import` takes a repo export from any PDS and stores it as a new account,
@@ -17,14 +18,15 @@
 use solarpds_repo::PublicKey;
 use solarpds_store::{ImportOptions, Store};
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = "usage:
   solarpds import <store> <repo.car> [--did <did>] [--key <multikey>]
   solarpds export <store> <did> <out.car>
-  solarpds accounts <store>";
+  solarpds accounts <store>
+  solarpds record <store> <did> <collection> <record key>";
 
 fn import(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
@@ -105,6 +107,32 @@ fn accounts(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Prints one record the way `com.atproto.repo.getRecord` answers.
+fn record(args: &[String]) -> Result<(), String> {
+    let [store, did, collection, rkey] = args else {
+        return Err(USAGE.into());
+    };
+    let store = Store::open(Path::new(store)).map_err(|e| e.to_string())?;
+    let account = store
+        .account(did)
+        .map_err(|e| e.to_string())?
+        .ok_or("no account with that DID")?;
+    let record = store
+        .record(&account, collection, rkey)
+        .map_err(|e| e.to_string())?
+        .ok_or("no such record")?;
+    // The DID, collection and record key have a syntax that needs no
+    // escaping in JSON, and the store only holds ones that passed it.
+    let mut out = format!(
+        "{{\"uri\":\"at://{did}/{collection}/{rkey}\",\"cid\":\"{}\",\"value\":",
+        record.cid
+    )
+    .into_bytes();
+    solarpds_drisl::to_json(&record.bytes, &mut out).map_err(|e| e.to_string())?;
+    out.extend_from_slice(b"}\n");
+    std::io::stdout().write_all(&out).map_err(|e| e.to_string())
+}
+
 /// One number from a `/proc/self` file whose lines look like `name: value`.
 /// Linux only; elsewhere there is no such file and this returns `None`.
 fn proc_value(file: &str, name: &str) -> Option<u64> {
@@ -136,6 +164,7 @@ fn run() -> ExitCode {
             "import" => import(rest),
             "export" => export(rest),
             "accounts" => accounts(rest),
+            "record" => record(rest),
             _ => Err(USAGE.into()),
         },
         None => Err(USAGE.into()),

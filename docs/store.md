@@ -12,7 +12,7 @@
 | | |
 | --- | --- |
 | [`crates/store`](../crates/store) | The SQLite file: its tables, importing a repo, exporting one, and reading records and tree nodes from it |
-| [`crates/cli`](../crates/cli) | The `solarpds` command, which for now has `import`, `export` and `accounts` |
+| [`crates/cli`](../crates/cli) | The `solarpds` command, which for now has `import`, `export`, `accounts` and `record`, which prints one record as JSON the way `getRecord` answers |
 | `CarStream` in [`crates/repo`](../crates/repo) | A CAR reader that takes its input in pieces, so a file never has to be in memory whole |
 | [`tools/measure-store.py`](../tools/measure-store.py) | Imports and exports real repos and reports what each step cost |
 
@@ -177,6 +177,7 @@ its export 0.2.
 cargo build --release -p solarpds
 target/release/solarpds import store.db repo.car --did <did> --key <publicKeyMultibase>
 target/release/solarpds accounts store.db
+target/release/solarpds record store.db <did> app.bsky.actor.profile self
 target/release/solarpds export store.db <did> out.car
 ```
 
