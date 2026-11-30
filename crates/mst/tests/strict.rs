@@ -296,6 +296,56 @@ fn keys_out_of_order_across_nodes() {
     assert!(check(&mut store, &twice).is_err());
 }
 
+/// Reading one node at a time cannot tell that two subtrees are the wrong
+/// way round. Joining them can, and must not write the result.
+#[test]
+fn joining_misordered_subtrees_is_refused() {
+    let [a0, m1, z0, _, _] = keys();
+    let mut store = MemoryStore::new();
+    let low = put(
+        &mut store,
+        &Node {
+            left: None,
+            entries: vec![entry(&a0, None)],
+        },
+    );
+    let high = put(
+        &mut store,
+        &Node {
+            left: None,
+            entries: vec![entry(&z0, None)],
+        },
+    );
+    // The high keys on the left of m1 and the low keys on its right.
+    let crossed = put(
+        &mut store,
+        &Node {
+            left: Some(high),
+            entries: vec![entry(&m1, Some(low))],
+        },
+    );
+    assert!(check(&mut store, &crossed).is_err());
+
+    let mut tree = Tree::open(crossed);
+    assert_eq!(tree.remove(&mut store, &m1), Err(Error::Internal));
+    assert!(tree.flush().is_none());
+
+    // The same shape the right way round joins into one sorted node.
+    let straight = put(
+        &mut store,
+        &Node {
+            left: Some(low),
+            entries: vec![entry(&m1, Some(high))],
+        },
+    );
+    let mut tree = Tree::open(straight);
+    assert_eq!(tree.remove(&mut store, &m1), Ok(Some(value())));
+    let diff = tree.flush().unwrap();
+    let joined =
+        Node::decode(&diff.added.iter().find(|(c, _)| *c == diff.root).unwrap().1).unwrap();
+    assert_eq!(joined.entries.len(), 2);
+}
+
 #[test]
 fn missing_and_altered_blocks() {
     let [a0, m1, z0, _, _] = keys();

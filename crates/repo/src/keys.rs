@@ -60,6 +60,9 @@ impl fmt::Display for BadSignature {
 
 impl core::error::Error for BadSignature {}
 
+/// The longest multikey string accepted, in bytes.
+const MAX_MULTIKEY_LEN: usize = 64;
+
 const BASE58: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
 /// Decodes base58 in the Bitcoin alphabet. Keys are short, so the simple
@@ -130,6 +133,12 @@ impl PublicKey {
     /// Reads a key in multikey form: `z`, then base58 of a curve marker and
     /// the 33-byte compressed point. This is what DID documents carry.
     pub fn from_multikey(s: &str) -> Result<PublicKey, KeyError> {
+        // A key for either curve is 48 or 49 characters. Refusing anything
+        // much longer keeps a huge string away from the base58 decoder,
+        // whose work grows with the square of the length.
+        if s.len() > MAX_MULTIKEY_LEN {
+            return Err(KeyError::Encoding);
+        }
         let body = s.strip_prefix('z').ok_or(KeyError::Encoding)?;
         let bytes = base58_decode(body).ok_or(KeyError::Encoding)?;
         let (codec, n) = varint::read(&bytes).ok_or(KeyError::Encoding)?;

@@ -1,6 +1,6 @@
 file                 atproto.com.car
 size                 884496 bytes (0.84 MiB)
-blocks               2434 (0 duplicates), 0.76 MiB of content, hashed in 2ms
+blocks               2434 (0 duplicates), 0.76 MiB of content, hashed in 6ms
 commit               bafyreift3rugqdkxzrwxvibruoyqvrumzwprmnlb32emy5b6pgu4dqblma
   did                did:plc:ewvi7nxzyoun6zhxrhs64oiz
   rev                3n35khf2tnk2m
@@ -18,16 +18,16 @@ unreferenced blocks  0
 block reads          527 for the walk
 rebuild              1906 keys inserted in shuffled order in 2ms
   one pass           root matches the signed commit
-  as 16 commits      in 9ms; the store ends with 527 nodes, 0.15 MiB
+  as 16 commits      in 8ms; the store ends with 527 nodes, 0.15 MiB
   in batches         root matches the signed commit, and no stale node is left behind
   delete half        953 deleted in 7ms; root and node count match a tree built from the rest
   delete the rest    leaves the empty tree and nothing else
 cost per commit      1000 commits per row; each cell is mean and max
                           blocks read |    nodes written    bytes written |    nodes deleted |      event nodes      event bytes |  peak heap bytes |      allocations |  median
-  new post                7.0       9 |      7.2      13   2826.6    4711 |      7.0       7 |      7.3      13   2831.3    4711 |  19334.9   36331 |    164.5     251 |    49µs
-  new like                7.1       9 |      7.2      11   3543.2    5199 |      6.9       7 |      7.3      11   3557.4    5199 |  23890.8   38527 |    189.9     268 |    61µs
-  edit, random            7.2      11 |      6.7       7   2982.1    4757 |      6.7       7 |      7.2      11   3129.2    5589 |  20028.3   32440 |    163.6     241 |    56µs
-  delete, random          7.3      13 |      6.8       7   2889.5    4821 |      7.1      13 |      6.9       7   2919.0    4821 |  21052.1   37594 |    168.3     264 |    56µs
-  ten likes at once       7.1       9 |      9.6      14   3920.9    5681 |      6.9       7 |      9.6      14   3933.9    5681 |  29275.1   44313 |    595.0     800 |   169µs
-  signing            84µs per commit on this machine (secp256k1); a signed commit is 188 bytes
+  new post                7.0       9 |      7.2      13   2826.6    4711 |      7.0       7 |      7.3      13   2831.3    4711 |  19334.9   36331 |    164.5     251 |    50µs
+  new like                7.1       9 |      7.2      11   3543.2    5199 |      6.9       7 |      7.3      11   3557.4    5199 |  23890.8   38527 |    189.9     268 |    60µs
+  edit, random            7.2      11 |      6.7       7   2982.1    4757 |      6.7       7 |      7.2      11   3129.2    5589 |  20028.3   32440 |    163.6     241 |    54µs
+  delete, random          7.3      13 |      6.8       7   2889.5    4821 |      7.1      13 |      6.9       7   2919.0    4821 |  21052.1   37594 |    168.3     264 |    52µs
+  ten likes at once       7.1       9 |      9.6      14   3920.9    5681 |      6.9       7 |      9.6      14   3933.9    5681 |  29275.1   44313 |    595.0     800 |   153µs
+  signing            77µs per commit on this machine (secp256k1); a signed commit is 188 bytes
 result               ok

@@ -254,6 +254,14 @@ fn merge<S: BlockStore>(
         (None, y) => y,
     };
     *a.gap(seam).ok_or(Error::Internal)? = joined;
+    // In a well-formed tree everything in `a` sorts before everything in
+    // `b`. A stored tree that breaks that rule would otherwise leave here
+    // as a node with its keys out of order, which no reader accepts.
+    if let (Some(last), Some(first)) = (a.entries.last(), b.entries.first())
+        && last.key >= first.key
+    {
+        return Err(Error::Internal);
+    }
     a.entries.append(&mut b.entries);
     Ok(Child::Loaded(a))
 }

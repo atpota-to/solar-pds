@@ -18,7 +18,7 @@ core_crates = 30
 [footprint]
 # Bytes of flash the whole core needs on a 32-bit RISC-V microcontroller with
 # no operating system: code and read-only data of probes/footprint, which
-# links every part of the core. Measured: 144,272.
+# links every part of the core. Measured: 144,458.
 riscv32_flash_bytes = 152000
 
 [walk]

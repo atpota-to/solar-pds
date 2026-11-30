@@ -1,22 +1,22 @@
 file                 pfrazee.com.car
 size                 84511836 bytes (80.60 MiB)
-blocks               278987 (0 duplicates), 70.49 MiB of content, hashed in 374ms
+blocks               278987 (0 duplicates), 70.49 MiB of content, hashed in 302ms
 commit               bafyreidiiozjzwnnrxiyzrvqxboguystmaavpacgtlmbbkkcjyzyulzrdu
   did                did:plc:ragtjsm2j2vknwkz3zp4oxrd
   rev                3n3kfg335rh2f
   data               bafyreiekhxa3hxsxy4btpylllo4ctwmaix67b3ohmtgfv4wafnolb2tfoq
   signature          valid (K256)
-tree                 58724 nodes, 16.89 MiB, walked and checked in 275ms
+tree                 58724 nodes, 16.89 MiB, walked and checked in 228ms
   layers             L9:1 L8:2 L7:6 L6:14 L5:42 L4:219 L3:841 L2:3356 L1:12866 L0:41377
   largest node       35 keys
   records            220262
-  walk heap          peak 17555 bytes above where it started
-  walk allocations   334087 (5.7 per node), 45.48 MiB in all
-records              53.60 MiB of content, checked in 174ms
+  walk heap          peak 19230 bytes above where it started
+  walk allocations   334092 (5.7 per node), 45.51 MiB in all
+records              53.60 MiB of content, checked in 169ms
   strict decoding    every record is canonical DRISL without floats
 unreferenced blocks  0
 block reads          58724 for the walk
-rebuild              220262 keys inserted in shuffled order in 991ms
+rebuild              220262 keys inserted in shuffled order in 972ms
   one pass           root matches the signed commit
   as 2155 commits      in 7s; the store ends with 58724 nodes, 16.89 MiB
   in batches         root matches the signed commit, and no stale node is left behind
@@ -24,10 +24,10 @@ rebuild              220262 keys inserted in shuffled order in 991ms
   delete the rest    leaves the empty tree and nothing else
 cost per commit      1000 commits per row; each cell is mean and max
                           blocks read |    nodes written    bytes written |    nodes deleted |      event nodes      event bytes |  peak heap bytes |      allocations |  median
-  new post               10.1      12 |     10.2      14   4565.2    6970 |      9.9      10 |     10.3      14   4601.0    6970 |  31345.6   49112 |    248.9     346 |    78µs
-  new like               10.1      12 |     10.2      14   7944.6    9838 |      9.9      10 |     10.3      14   7950.9    9838 |  50200.8   61409 |    342.8     418 |   124µs
-  edit, random           10.2      15 |      9.7      10   5303.8   11544 |      9.7      10 |     10.2      15   5460.3   11823 |  34901.7   71457 |    264.6     466 |    93µs
-  delete, random         10.3      14 |      9.8      10   5385.8   11612 |     10.1      14 |      9.9      10   5415.0   11612 |  36607.5   75185 |    271.9     465 |    93µs
-  ten likes at once      10.3      14 |     12.6      17   9368.9   11023 |      9.9      10 |     12.7      17   9380.5   11023 |  58930.4   71162 |   1272.1    1460 |   379µs
-  signing            78µs per commit on this machine (secp256k1); a signed commit is 188 bytes
+  new post               10.1      12 |     10.2      14   4565.2    6970 |      9.9      10 |     10.3      14   4601.0    6970 |  31345.6   49112 |    248.9     346 |   116µs
+  new like               10.1      12 |     10.2      14   7944.6    9838 |      9.9      10 |     10.3      14   7950.9    9838 |  50200.8   61409 |    342.8     418 |   127µs
+  edit, random           10.2      15 |      9.7      10   5303.8   11544 |      9.7      10 |     10.2      15   5460.3   11823 |  34933.9   71457 |    264.6     466 |    95µs
+  delete, random         10.3      14 |      9.8      10   5385.8   11612 |     10.1      14 |      9.9      10   5415.0   11612 |  36668.4   81633 |    271.9     468 |    96µs
+  ten likes at once      10.3      14 |     12.6      17   9368.9   11023 |      9.9      10 |     12.7      17   9380.5   11023 |  58930.4   71162 |   1272.1    1460 |   385µs
+  signing            79µs per commit on this machine (secp256k1); a signed commit is 188 bytes
 result               ok

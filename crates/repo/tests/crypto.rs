@@ -184,6 +184,20 @@ fn keys_that_must_not_parse() {
     // Sanity: the same bytes untouched do parse.
     let untouched = base58(&good[9..]);
     assert!(PublicKey::from_multikey(&format!("z{}", base58_encode(&untouched))).is_ok());
+    // Absurdly long input is refused before any decoding is tried. Without
+    // that, a megabyte of it would take minutes.
+    assert_eq!(
+        PublicKey::from_multikey(&format!("z{}", "1".repeat(1_000_000))),
+        Err(KeyError::Encoding)
+    );
+    assert_eq!(
+        PublicKey::from_did_key(&format!("did:key:z{}", "Q".repeat(1_000_000))),
+        Err(KeyError::Encoding)
+    );
+    assert_eq!(
+        PublicKey::from_multikey(&format!("z{}", "1".repeat(64))),
+        Err(KeyError::Encoding)
+    );
     // Zero is not a private key.
     assert!(SigningKey::from_bytes(Curve::K256, &[0u8; 32]).is_err());
     assert!(SigningKey::from_bytes(Curve::P256, &[1u8; 31]).is_err());

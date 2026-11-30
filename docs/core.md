@@ -122,10 +122,10 @@ Counts from `repocheck`, on the three real exports. The raw output is in
 | --- | --- | --- | --- | --- |
 | atproto.com | 1,906 | 527 | 7 | 8,552 bytes |
 | bsky.app | 13,040 | 3,490 | 6 | 11,649 bytes |
-| pfrazee.com | 220,262 | 58,724 | 10 | 17,555 bytes |
+| pfrazee.com | 220,262 | 58,724 | 10 | 19,230 bytes |
 
-Memory follows the tree's height, not its size: 115 times the records took
-twice the memory.
+Memory follows the tree's height, not its size: 115 times the records took a
+little over twice the memory.
 
 **One commit.** The tree work only: no signing, no storage. Mean over 1,000
 commits of each kind, taking the costliest of four kinds (a new post, a new
@@ -134,8 +134,8 @@ like, an edit and a delete at random places).
 | repo | blocks read | tree nodes written | bytes of nodes written | peak heap, worst commit | allocations |
 | --- | --- | --- | --- | --- | --- |
 | atproto.com (7 layers) | 7.3 | 7.2 | 3,543 | 38,527 bytes | 190 |
-| bsky.app (6 layers) | 6.3 | 5.8 | 5,671 | 54,552 bytes | 233 |
-| pfrazee.com (10 layers) | 10.3 | 10.2 | 7,945 | 75,185 bytes | 343 |
+| bsky.app (6 layers) | 6.3 | 5.8 | 5,671 | 57,152 bytes | 233 |
+| pfrazee.com (10 layers) | 10.3 | 10.2 | 7,945 | 81,633 bytes | 343 |
 
 This is the build plan's "work per write proportional to the tree's height"
 target, measured: one block read per layer.
@@ -146,10 +146,10 @@ rewrites one node per layer. On the largest repo a single write puts 4.5 to
 a few hundred bytes. On an SD card that is the write load to plan for.
 
 **Size.** The whole core, both curves included, links into a bare-metal
-RISC-V image with 144,272 bytes of code and read-only data.
+RISC-V image with 144,458 bytes of code and read-only data.
 
 **Time,** for orientation only: on this x86-64 machine the tree work for one
-commit took 50 to 125 microseconds and a secp256k1 signature about 80. A Pi
+commit took 50 to 130 microseconds and a secp256k1 signature about 80. A Pi
 Zero 2 W will be slower by a factor nobody has measured yet.
 
 `budgets.toml` holds a ceiling for each of these counts, measured on a made-up
@@ -177,6 +177,14 @@ fails the build.
   resolves to 52 crates for 64-bit ARM, against a target of under 60, before a
   WebSocket layer or a JSON parser. The plan does not say who writes the JSON
   parser. Both will have to be ours or the target has to move.
+- **A count is not a size.** Three decoders set memory aside for as many
+  items as their input claimed to hold, and a comment in the code said that
+  could never exceed the input's own size. It could: by a hundred times for a
+  tree node, and by nearly a thousand for nested arrays, enough to stop a
+  process with a small heap. The independent review found it. Half a million
+  random inputs and the mutation run had not, because a reservation that is
+  too large changes no answer. The decoders now reserve a small fixed amount,
+  and a test measures it with a counting allocator.
 - **Every real record was canonical.** All 235,208 records in the three
   exports pass the strict decoder: no floats, no unsorted keys. Three accounts
   on one implementation are not the network, but it means strict decoding on
@@ -212,11 +220,34 @@ fails the build.
   tables to keep them small. Whether that matters on the Pi needs measuring.
 - **Timing side channels were not examined.** Signing relies on the RustCrypto
   crates' constant-time arithmetic. We have not audited that.
-- **Not reviewed by a person.** The code was written by an AI assistant in
-  one session and no person has read it yet. A second assistant was asked to
-  look for bugs without being shown the first one's conclusions. Its report
-  is not in yet, and it would not be a substitute for a person reading the
-  code either.
+- **Records named by other hashes cannot be read.** The spec asks
+  implementations to keep whatever link a tree node uses for a record. We
+  accept only SHA-256, raw or DRISL, since we could not check a record
+  against any other kind of name. A repo that uses one fails to load.
+- **The owned value type is memory-hungry.** Decoded into `Value`, input can
+  take up to about 60 times its encoded size, because every small item
+  becomes a full value. The hot paths do not use it. The JSON layer will,
+  and has to cap what it decodes or avoid the type.
+- **The 2,000,000-byte limit on a commit event is not enforced yet.** The
+  tree code sees CIDs, not records, so it cannot add up the total. Whoever
+  assembles the event must.
+- **Not read by a person.** The code was written by an AI assistant in one
+  session. A second assistant was then asked to find bugs in it, without
+  being shown the first one's conclusions. Its report, in short:
+  - It found no fault in tree mutation, in the choice of proof blocks or in
+    signature checking. It says it ran 2.8 million tree flushes against its
+    own from-scratch builder, 2.9 million proof comparisons against its own
+    port of the reference's rule, and several million mutated inputs.
+  - It found the memory reservations described above, a key parser whose
+    work grew with the square of its input and had no length limit, and a way
+    for the tree to write a node with its keys out of order when the stored
+    tree was already corrupt. All three are fixed and tested, and its own
+    reproductions no longer reproduce.
+  - It pointed out the two limits listed just above this one, and a comment
+    that claimed more than the code checked. The comment is corrected.
+
+  This is one more pair of eyes of the same kind, and its counts are its own
+  claims. It is not a substitute for a person reading the code.
 
 ## running it
 

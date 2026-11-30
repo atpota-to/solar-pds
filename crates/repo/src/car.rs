@@ -70,7 +70,9 @@ impl<'a> CarReader<'a> {
             match d.text().map_err(CarError::Header)? {
                 "roots" => {
                     let count = d.array_len().map_err(|_| CarError::HeaderFields)?;
-                    let mut list = Vec::with_capacity(count);
+                    // `count` is only what the header claims. One root is the
+                    // usual case; more are read as they come.
+                    let mut list = Vec::with_capacity(count.min(4));
                     for _ in 0..count {
                         list.push(d.cid().map_err(|_| CarError::HeaderFields)?);
                     }

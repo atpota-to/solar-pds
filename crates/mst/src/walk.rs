@@ -247,6 +247,9 @@ struct Walker<'a, S, F> {
 /// there are no empty nodes except the root of an empty tree and the
 /// in-between nodes that keep layers from being skipped.
 ///
+/// Keys are treated as bytes. Whether each one is a valid repo path is for
+/// the caller to check in `visit`, and an import has to.
+///
 /// `visit` is called for every node and every key. Return `false` from it to
 /// stop early.
 ///

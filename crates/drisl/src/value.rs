@@ -7,6 +7,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
 
+/// How many array items to make room for before any have been read.
+const RESERVE_ITEMS: usize = 16;
+
 /// A map key, ordered the way DRISL orders keys: shorter first, then byte by
 /// byte. A map built on this iterates in canonical order.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -41,6 +44,10 @@ impl From<&str> for Key {
 ///
 /// This allocates, so the hot paths use [`Decoder`] directly. It is here for
 /// converting to and from JSON, and for tests.
+///
+/// Decoded, a value can take a few dozen times the memory of its encoding:
+/// every item, however small on the wire, is a full [`Value`] in memory.
+/// Limit the size of what is decoded into one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
     /// Null.
@@ -81,8 +88,10 @@ impl Value {
             Item::Bytes(b) => Value::Bytes(Vec::from(b)),
             Item::Link(l) => Value::Link(Vec::from(l.as_bytes())),
             Item::Array(n) => {
-                // The decoder has checked that n items can fit in the input.
-                let mut items = Vec::with_capacity(n);
+                // `n` is only what the input claims, and a value in memory
+                // is many times the size of the smallest one on the wire.
+                // Reserve a little and let real items grow the list.
+                let mut items = Vec::with_capacity(n.min(RESERVE_ITEMS));
                 for _ in 0..n {
                     items.push(Self::read(d)?);
                 }
