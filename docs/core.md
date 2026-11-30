@@ -14,7 +14,7 @@ linted so that indexing, `unwrap` and `panic!` have to be written on purpose.
 | crate | what it does | depends on |
 | --- | --- | --- |
 | [`crates/syntax`](../crates/syntax) | DIDs, handles, NSIDs, record keys, TIDs, repo paths. Checked views over strings the caller holds; nothing allocates | nothing |
-| [`crates/drisl`](../crates/drisl) | Content identifiers; a strict DRISL decoder that borrows from its input; an encoder; an owned value type | `sha2` |
+| [`crates/drisl`](../crates/drisl) | Content identifiers; a strict DRISL decoder that borrows from its input; an encoder; an owned value type; a writer for the JSON form the HTTP API uses | `sha2` |
 | [`crates/mst`](../crates/mst) | The repo tree: a strict node decoder, lookup, a full structural walk, the nodes a commit must carry, and a tree that can be changed while reading only the nodes on the way to each key | `drisl` |
 | [`crates/repo`](../crates/repo) | Signed commits, keys and signatures on both curves, CAR files, and applying a batch of writes with the check a relay will run on it | the three above, `k256`, `p256` |
 
@@ -71,6 +71,15 @@ arranged by where the expected answer comes from.
   it again. It runs the script through our tree and through the reference
   TypeScript tree from npm, and compares the root hash at every checkpoint.
   Three seeds, 64,745 operations, 10,136 checkpoints: every root matches.
+
+- *Records as JSON, against the servers that hold them.* `to_json` writes a
+  stored record as the JSON that `getRecord` returns. For 720 records
+  spread over four servers and every collection in four repos, what we would
+  serve is the same JSON value, with the same CID, as what the record's own
+  server serves. `tools/compare-getrecord.py` repeats this.
+- *Every real record through JSON and back.* All 561,898 distinct records in
+  the seven exports are written as JSON, read by a separate parser, turned
+  back into bytes and compared with the original.
 
 **Answers from a second, simpler implementation of ours.**
 
@@ -189,6 +198,15 @@ fails the build.
   random inputs and the mutation run had not, because a reservation that is
   too large changes no answer. The decoders now reserve a small fixed amount,
   and a test measures it with a counting allocator.
+- **JSON cannot tell a link from a map that looks like one.** One real repo
+  holds 3,642 records in which a link or a byte string was stored the way
+  JSON writes it: a map with the single key `$link` or `$bytes`. Written out
+  as JSON these are indistinguishable from real links, for us and for every
+  other server, and the record's own server serves them the same way we do.
+  Nothing is lost when serving. But it means a record cannot always be
+  rebuilt from its JSON, which matters for anything that edits a record by
+  reading it and writing it back, and such a "link" is not one that blob
+  tracking will see.
 - **Every real record was canonical.** All 562,036 records in the seven
   exports pass the strict decoder: no floats, no unsorted keys, and every
   tree node has exactly the expected fields. Seven accounts are not the
@@ -200,10 +218,11 @@ fails the build.
 
 ## what is not done, and what is not known
 
-- **No server and no JSON.** Records are bytes and CIDs here. Turning JSON
-  into records, checking `$type` and blob references, and the HTTP layer are
-  still to come. The data-model vectors that need JSON are deferred. Storage
-  has since been started: see [the store](store.md).
+- **No server, and JSON in one direction only.** Records can be written out
+  as JSON. Reading JSON in, which a write needs, is not built, and nor is
+  checking `$type` and blob references. The data-model vectors that need a
+  JSON reader are deferred. Storage has since been started: see
+  [the store](store.md).
 - **Firehose frames and tokens.** The plan lists both in the core. Neither is
   written.
 - **One outside implementation, not two.** The build plan asks for agreement
