@@ -1,0 +1,753 @@
+//! What each request is answered with, checked without a socket in sight.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+#[path = "../../store/tests/common/mod.rs"]
+mod common;
+
+use common::{Repo, TempDir};
+use serde_json::Value as Json;
+use solarpds_drisl::{Cid, Encoder};
+use solarpds_http::{Head, Length, parse, write_head};
+use solarpds_mst::MemoryStore;
+use solarpds_repo::{CarReader, Commit};
+use solarpds_server::{App, Body, Config, Response, respond};
+use solarpds_store::{ImportOptions, Store};
+use solarpds_syntax::Tid;
+use solarpds_testkit::json_to_value;
+use std::collections::BTreeMap;
+
+const DID: &str = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const XRPC: &str = "/xrpc/com.atproto";
+
+fn app_with(dir: &TempDir, repos: &[&Repo]) -> App {
+    let mut store = Store::open(&dir.file("s.db")).unwrap();
+    for repo in repos {
+        store
+            .import_repo(&mut &repo.car()[..], &ImportOptions::default())
+            .unwrap();
+    }
+    App::new(
+        store,
+        Config {
+            hostname: "pds.test".into(),
+        },
+    )
+    .unwrap()
+}
+
+fn send(app: &App, method: &str, target: &str, headers: &str) -> Response {
+    let bytes = format!("{method} {target} HTTP/1.1\r\nHost: pds.test\r\n{headers}\r\n");
+    let (request, _) = parse(bytes.as_bytes(), 16 * 1024)
+        .unwrap_or_else(|e| panic!("{target}: {e}"))
+        .unwrap();
+    let response = respond(app, &request);
+    // Whatever it is, it can be put on the wire.
+    let headers: Vec<(&str, &str)> = response
+        .headers
+        .iter()
+        .map(|(n, v)| (*n, v.as_ref()))
+        .collect();
+    let head = Head {
+        status: response.status,
+        length: Length::Known(0),
+        keep_alive: true,
+        date: None,
+        headers: &headers,
+    };
+    assert!(write_head(&mut Vec::new(), &head), "{target}: {headers:?}");
+    // And anyone may read it.
+    assert_eq!(header(&response, "access-control-allow-origin"), Some("*"));
+    response
+}
+
+fn get(app: &App, target: &str) -> Response {
+    send(app, "GET", target, "")
+}
+
+fn header<'a>(response: &'a Response, name: &str) -> Option<&'a str> {
+    response
+        .headers
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, v)| v.as_ref())
+}
+
+fn bytes(response: &Response) -> &[u8] {
+    match &response.body {
+        Body::Bytes(bytes) => bytes,
+        Body::Repo(_) => panic!("a repo export where bytes were expected"),
+    }
+}
+
+fn json(response: &Response) -> Json {
+    assert_eq!(header(response, "content-type"), Some("application/json"));
+    serde_json::from_slice(bytes(response))
+        .unwrap_or_else(|e| panic!("{e}: {:?}", String::from_utf8_lossy(bytes(response))))
+}
+
+/// Checks a refusal: its status, its error name, and that it says something.
+fn refused(response: &Response, status: u16, error: &str) -> String {
+    assert_eq!(
+        response.status,
+        status,
+        "{:?}",
+        String::from_utf8_lossy(bytes(response))
+    );
+    let body = json(response);
+    assert_eq!(body["error"], error);
+    let message = body["message"].as_str().unwrap().to_owned();
+    assert!(!message.is_empty());
+    assert_eq!(body.as_object().unwrap().len(), 2);
+    message
+}
+
+#[test]
+fn the_server_describes_itself() {
+    let dir = TempDir::new("describe");
+    let app = app_with(&dir, &[]);
+    let response = get(&app, "/xrpc/com.atproto.server.describeServer");
+    assert_eq!(response.status, 200);
+    let body = json(&response);
+    assert_eq!(body["did"], "did:web:pds.test");
+    assert_eq!(body["availableUserDomains"], Json::Array(vec![]));
+    assert_eq!(body["inviteCodeRequired"], true);
+
+    let health = get(&app, "/xrpc/_health");
+    assert_eq!(json(&health)["version"], env!("CARGO_PKG_VERSION"));
+
+    let front = get(&app, "/");
+    assert_eq!(front.status, 200);
+    assert!(
+        header(&front, "content-type")
+            .unwrap()
+            .starts_with("text/plain")
+    );
+    assert!(
+        std::str::from_utf8(bytes(&front))
+            .unwrap()
+            .contains("atproto")
+    );
+}
+
+#[test]
+fn a_host_name_that_could_not_be_in_a_did_is_refused() {
+    for hostname in [
+        "",
+        "a b",
+        "pds.test/",
+        "pds.test:2583",
+        "caf\u{e9}.test",
+        "a\r\nb",
+    ] {
+        let dir = TempDir::new("hostname");
+        let store = Store::open(&dir.file("s.db")).unwrap();
+        let config = Config {
+            hostname: hostname.into(),
+        };
+        assert!(App::new(store, config).is_err(), "{hostname:?}");
+    }
+}
+
+#[test]
+fn every_record_can_be_fetched() {
+    let dir = TempDir::new("get-record");
+    let repo = Repo::build(DID, 300, 11);
+    let app = app_with(&dir, &[&repo]);
+    for (path, (cid, stored)) in &repo.records {
+        let (collection, rkey) = path.split_once('/').unwrap();
+        // The DID's colons encoded, as a careful client sends them.
+        let target = format!(
+            "{XRPC}.repo.getRecord?repo={}&collection={collection}&rkey={rkey}",
+            DID.replace(':', "%3A")
+        );
+        let response = get(&app, &target);
+        assert_eq!(response.status, 200, "{path}");
+        let body = json(&response);
+        assert_eq!(body["uri"], format!("at://{DID}/{path}"));
+        assert_eq!(body["cid"], cid.to_string());
+        assert_eq!(body.as_object().unwrap().len(), 3);
+        // The value, turned back into the binary form, is the stored record.
+        let mut again = Vec::new();
+        assert!(json_to_value(&body["value"]).unwrap().encode(&mut again));
+        assert_eq!(&again, stored, "{path}");
+
+        // Asking for the version it is gives the same; any other, nothing.
+        let same = get(&app, &format!("{target}&cid={cid}"));
+        assert_eq!(bytes(&same), bytes(&response));
+        let other = get(&app, &format!("{target}&cid={}", repo.commit_cid));
+        refused(&other, 400, "RecordNotFound");
+    }
+}
+
+#[test]
+fn a_record_that_is_not_there() {
+    let dir = TempDir::new("no-record");
+    let repo = Repo::build(DID, 20, 12);
+    let app = app_with(&dir, &[&repo]);
+    let at = |repo: &str, collection: &str, rkey: &str| {
+        format!("{XRPC}.repo.getRecord?repo={repo}&collection={collection}&rkey={rkey}")
+    };
+    for target in [
+        at(DID, "app.bsky.feed.post", "3jzfcijpj2z2a"),
+        at(DID, "app.bsky.feed.nothing", "self"),
+        at(DID, "app.bsky.actor.profile", "selfish"),
+        // An account that is not here, and a handle, which is not yet a way
+        // to find one.
+        at(
+            "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+            "app.bsky.actor.profile",
+            "self",
+        ),
+        at("alice.test", "app.bsky.actor.profile", "self"),
+    ] {
+        let message = refused(&get(&app, &target), 400, "RecordNotFound");
+        assert!(message.contains("at://"), "{message}");
+    }
+    for (target, about) in [
+        (
+            format!("{XRPC}.repo.getRecord?collection=a.b.c&rkey=x"),
+            "repo",
+        ),
+        (
+            format!("{XRPC}.repo.getRecord?repo={DID}&rkey=x"),
+            "collection",
+        ),
+        (
+            format!("{XRPC}.repo.getRecord?repo={DID}&collection=a.b.c"),
+            "rkey",
+        ),
+        (at("not%20a%20did", "a.b.c", "x"), "repo"),
+        (at("did:plc:", "a.b.c", "x"), "repo"),
+        (at(DID, "notansid", "x"), "collection"),
+        (at(DID, "a.b.c", "has%2Fslash"), "rkey"),
+        (at(DID, "a.b.c", ".."), "rkey"),
+        (at(DID, "a.b.c", "x") + "&cid=notacid", "cid"),
+        (at(DID, "a.b.c", "x") + "&rkey=y", "rkey"),
+        (at(DID, "a.b.c", "x") + "&repo=%ff", "encoded"),
+    ] {
+        let message = refused(&get(&app, &target), 400, "InvalidRequest");
+        assert!(message.contains(about), "{target}: {message}");
+    }
+}
+
+/// Follows a listing page by page. Returns the record keys in the order
+/// they came, and how many pages it took.
+fn list(app: &App, did: &str, collection: &str, extra: &str) -> (Vec<String>, usize) {
+    let (mut keys, mut pages) = (Vec::new(), 0);
+    let mut cursor: Option<String> = None;
+    loop {
+        let mut target =
+            format!("{XRPC}.repo.listRecords?repo={did}&collection={collection}{extra}");
+        if let Some(cursor) = &cursor {
+            target += &format!("&cursor={cursor}");
+        }
+        let response = get(app, &target);
+        assert_eq!(response.status, 200, "{target}");
+        let body = json(&response);
+        pages += 1;
+        for record in body["records"].as_array().unwrap() {
+            let uri = record["uri"].as_str().unwrap();
+            let rkey = uri.rsplit('/').next().unwrap();
+            assert_eq!(uri, format!("at://{did}/{collection}/{rkey}"));
+            assert!(record["cid"].is_string() && record["value"].is_object());
+            keys.push(rkey.to_owned());
+        }
+        match body.get("cursor") {
+            Some(next) => {
+                // A cursor is the key of the last record on its page.
+                assert_eq!(next.as_str(), keys.last().map(String::as_str));
+                cursor = Some(next.as_str().unwrap().to_owned());
+            }
+            None => return (keys, pages),
+        }
+        assert!(pages < 10_000);
+    }
+}
+
+#[test]
+fn listings_page_through_a_collection() {
+    let dir = TempDir::new("list");
+    let repo = Repo::build(DID, 400, 13);
+    let app = app_with(&dir, &[&repo]);
+    let collection = "app.bsky.feed.like";
+    let mut rising: Vec<String> = repo
+        .records
+        .keys()
+        .filter_map(|path| path.strip_prefix("app.bsky.feed.like/"))
+        .map(str::to_owned)
+        .collect();
+    rising.sort();
+    let mut falling = rising.clone();
+    falling.reverse();
+    assert!(rising.len() > 100);
+
+    // Newest first unless asked otherwise.
+    assert_eq!(list(&app, DID, collection, "&limit=7").0, falling);
+    assert_eq!(
+        list(&app, DID, collection, "&limit=7&reverse=false").0,
+        falling
+    );
+    assert_eq!(
+        list(&app, DID, collection, "&limit=7&reverse=true").0,
+        rising
+    );
+    // The default page is 50 and the largest 100.
+    let (keys, pages) = list(&app, DID, collection, "");
+    assert_eq!((keys, pages), (falling.clone(), rising.len() / 50 + 1));
+    assert_eq!(
+        list(&app, DID, collection, "&limit=100").1,
+        rising.len() / 100 + 1
+    );
+    assert_eq!(list(&app, DID, collection, "&limit=1").0, falling);
+
+    // A page holds what the single-record call would give for each.
+    let page = json(&get(
+        &app,
+        &format!("{XRPC}.repo.listRecords?repo={DID}&collection={collection}&limit=3"),
+    ));
+    for record in page["records"].as_array().unwrap() {
+        let rkey = record["uri"].as_str().unwrap().rsplit('/').next().unwrap();
+        let one = json(&get(
+            &app,
+            &format!("{XRPC}.repo.getRecord?repo={DID}&collection={collection}&rkey={rkey}"),
+        ));
+        assert_eq!(&one, record);
+    }
+
+    // Nothing there is an empty list, not an error.
+    let none = json(&get(
+        &app,
+        &format!("{XRPC}.repo.listRecords?repo={DID}&collection=app.bsky.feed.nothing"),
+    ));
+    assert_eq!(none, serde_json::json!({ "records": [] }));
+    // A cursor past the end, or one that is no key at all, likewise.
+    for cursor in ["2222222222222", "%00", "zzzzzzzzzzzzzzzz&reverse=true"] {
+        let target =
+            format!("{XRPC}.repo.listRecords?repo={DID}&collection={collection}&cursor={cursor}");
+        assert_eq!(
+            json(&get(&app, &target))["records"],
+            Json::Array(vec![]),
+            "{cursor}"
+        );
+    }
+}
+
+#[test]
+fn a_listing_that_cannot_be_given() {
+    let dir = TempDir::new("list-refused");
+    let repo = Repo::build(DID, 20, 14);
+    let app = app_with(&dir, &[&repo]);
+    let base = format!("{XRPC}.repo.listRecords?repo={DID}&collection=app.bsky.feed.like");
+    for (extra, about) in [
+        ("&limit=0", "less than 1"),
+        ("&limit=101", "greater than 100"),
+        ("&limit=99999999999999999999", "whole number"),
+        ("&limit=-1", "whole number"),
+        ("&limit=1.5", "whole number"),
+        ("&limit=ten", "whole number"),
+        ("&limit=", "whole number"),
+        ("&limit=%2B5", "whole number"),
+        ("&limit=5&limit=5", "more than once"),
+        ("&reverse=yes", "true or false"),
+        ("&reverse=1", "true or false"),
+        ("&reverse=TRUE", "true or false"),
+        ("&cursor=a&cursor=b", "more than once"),
+    ] {
+        let message = refused(&get(&app, &format!("{base}{extra}")), 400, "InvalidRequest");
+        assert!(message.contains(about), "{extra}: {message}");
+    }
+    let unknown = format!(
+        "{XRPC}.repo.listRecords?repo=did:plc:bbbbbbbbbbbbbbbbbbbbbbbb&collection=app.bsky.feed.like"
+    );
+    let message = refused(&get(&app, &unknown), 400, "InvalidRequest");
+    assert!(message.contains("Could not find repo"), "{message}");
+}
+
+/// A hundred large records would make a hundred megabytes of JSON. The page
+/// stops when it is big enough, and nothing is lost by that: the cursor
+/// carries on from where it stopped.
+#[test]
+fn a_listing_of_large_records_stays_small() {
+    let dir = TempDir::new("list-large");
+    let mut records = BTreeMap::new();
+    for n in 0..60u64 {
+        // Each one different, so each has its own CID.
+        let mut bytes = Vec::new();
+        Encoder::new(&mut bytes)
+            .map(3)
+            .text("n")
+            .int(n as i64)
+            .text("text")
+            .text(&"x".repeat(100_000))
+            .text("$type")
+            .text("app.bsky.feed.post");
+        let rkey = Tid::from_parts(1_700_000_000_000_000 + n, 0).unwrap();
+        records.insert(
+            format!("app.bsky.feed.post/{rkey}"),
+            (Cid::of_drisl(&bytes), bytes),
+        );
+    }
+    let repo = Repo::from_records(
+        DID,
+        records,
+        Tid::from_parts(1_800_000_000_000_000, 0).unwrap(),
+    );
+    let app = app_with(&dir, &[&repo]);
+    let target =
+        format!("{XRPC}.repo.listRecords?repo={DID}&collection=app.bsky.feed.post&limit=100");
+    let first = get(&app, &target);
+    let size = bytes(&first).len();
+    assert!(size < 1_200_000, "{size}");
+    let page = json(&first);
+    assert!(page["records"].as_array().unwrap().len() < 20);
+    assert!(page["cursor"].is_string());
+    // Every record still turns up exactly once.
+    let (keys, pages) = list(&app, DID, "app.bsky.feed.post", "&limit=100");
+    assert_eq!(keys.len(), 60);
+    assert!(pages >= 6, "{pages}");
+    let mut sorted = keys.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(sorted.len(), 60);
+}
+
+/// Reads a CAR file into its root and its blocks.
+fn car(bytes: &[u8]) -> (Cid, Vec<(Cid, Vec<u8>)>) {
+    let reader = CarReader::new(bytes).unwrap();
+    assert_eq!(reader.roots().len(), 1);
+    let root = reader.roots()[0];
+    let blocks = reader
+        .map(|block| {
+            let (cid, data) = block.unwrap();
+            assert!(cid.matches(data));
+            (cid, data.to_vec())
+        })
+        .collect();
+    (root, blocks)
+}
+
+/// The proof for a record is enough, with nothing else, to find the record
+/// from the signed commit; and for a record that is not there, enough to
+/// see that it is not.
+#[test]
+fn proofs_stand_on_their_own() {
+    let dir = TempDir::new("proof");
+    let repo = Repo::build(DID, 500, 15);
+    let app = app_with(&dir, &[&repo]);
+    let prove = |collection: &str, rkey: &str| {
+        let response = get(
+            &app,
+            &format!("{XRPC}.sync.getRecord?did={DID}&collection={collection}&rkey={rkey}"),
+        );
+        assert_eq!(response.status, 200);
+        assert_eq!(
+            header(&response, "content-type"),
+            Some("application/vnd.ipld.car")
+        );
+        let (root, blocks) = car(bytes(&response));
+        assert_eq!(root, repo.commit_cid);
+        assert_eq!(blocks[0].0, repo.commit_cid);
+        let commit = Commit::decode(&blocks[0].1).unwrap();
+        commit.verify(&repo.key.public()).unwrap();
+        let mut held = MemoryStore::new();
+        for (cid, data) in &blocks {
+            held.put(*cid, data.clone());
+        }
+        let key = format!("{collection}/{rkey}");
+        // With only these blocks: no "missing node" on the way.
+        let found = solarpds_mst::get(&mut held, &commit.data, key.as_bytes()).unwrap();
+        (found, held, blocks.len())
+    };
+    for (path, (cid, stored)) in repo.records.iter().step_by(7) {
+        let (collection, rkey) = path.split_once('/').unwrap();
+        let (found, held, count) = prove(collection, rkey);
+        assert_eq!(found, Some(*cid), "{path}");
+        assert_eq!(held.bytes(cid), Some(stored.as_slice()));
+        // The commit, the record, and one node per layer of a small tree.
+        assert!((3..=10).contains(&count), "{count} blocks for {path}");
+    }
+    for (collection, rkey) in [
+        ("app.bsky.feed.post", "2222222222222"),
+        ("app.bsky.feed.post", "zzzzzzzzzzzzz"),
+        ("a.b.c", "self"),
+        ("zz.zz.zz", "self"),
+    ] {
+        let (found, _, count) = prove(collection, rkey);
+        assert_eq!(found, None);
+        assert!((2..=9).contains(&count));
+    }
+    let missing = get(
+        &app,
+        &format!(
+            "{XRPC}.sync.getRecord?did=did:plc:bbbbbbbbbbbbbbbbbbbbbbbb&collection=a.b.c&rkey=x"
+        ),
+    );
+    refused(&missing, 400, "RepoNotFound");
+    refused(
+        &get(
+            &app,
+            &format!("{XRPC}.sync.getRecord?did={DID}&collection=a.b.c"),
+        ),
+        400,
+        "InvalidRequest",
+    );
+}
+
+/// Takes all of a repo export out of the store, as the listener would.
+fn drain(app: &App, response: Response) -> Vec<u8> {
+    assert_eq!(response.status, 200);
+    assert_eq!(
+        header(&response, "content-type"),
+        Some("application/vnd.ipld.car")
+    );
+    let Body::Repo(mut export) = response.body else {
+        panic!("not a repo export");
+    };
+    let mut out = Vec::new();
+    while app
+        .store()
+        .export_next(&mut export, &mut out, 10_000)
+        .unwrap()
+    {}
+    out
+}
+
+#[test]
+fn a_repo_is_served_whole_or_since_a_revision() {
+    let dir = TempDir::new("get-repo");
+    let repo = Repo::build(DID, 300, 16);
+    let app = app_with(&dir, &[&repo]);
+    let mut whole = Vec::new();
+    app.store().export_repo(DID, &mut whole).unwrap();
+    let base = format!("{XRPC}.sync.getRepo?did={DID}");
+    assert_eq!(drain(&app, get(&app, &base)), whole);
+    let (root, blocks) = car(&whole);
+    assert_eq!(root, repo.commit_cid);
+    assert_eq!(blocks.len(), repo.blocks().len());
+
+    // Since a revision before the repo's own: everything. Since its own:
+    // the commit alone.
+    assert_eq!(
+        drain(&app, get(&app, &format!("{base}&since=2222222222222"))),
+        whole
+    );
+    let newest = drain(
+        &app,
+        get(&app, &format!("{base}&since={}", repo.commit.rev)),
+    );
+    let (root, blocks) = car(&newest);
+    assert_eq!((root, blocks.len()), (repo.commit_cid, 1));
+
+    refused(
+        &get(&app, &format!("{base}&since=yesterday")),
+        400,
+        "InvalidRequest",
+    );
+    refused(
+        &get(&app, &format!("{XRPC}.sync.getRepo")),
+        400,
+        "InvalidRequest",
+    );
+    refused(
+        &get(&app, &format!("{XRPC}.sync.getRepo?did=nope")),
+        400,
+        "InvalidRequest",
+    );
+    let message = refused(
+        &get(
+            &app,
+            &format!("{XRPC}.sync.getRepo?did=did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"),
+        ),
+        400,
+        "RepoNotFound",
+    );
+    assert!(message.contains("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"));
+}
+
+#[test]
+fn what_is_hosted_here() {
+    let dir = TempDir::new("hosted");
+    let dids = [
+        "did:plc:cccccccccccccccccccccccc",
+        "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+        "did:web:example.com",
+        "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+    ];
+    let repos: Vec<Repo> = dids
+        .iter()
+        .enumerate()
+        .map(|(i, did)| Repo::build(did, 5, i as u64))
+        .collect();
+    let app = app_with(&dir, &repos.iter().collect::<Vec<_>>());
+    for repo in &repos {
+        let latest = json(&get(
+            &app,
+            &format!("{XRPC}.sync.getLatestCommit?did={}", repo.did),
+        ));
+        assert_eq!(
+            latest,
+            serde_json::json!({ "cid": repo.commit_cid.to_string(), "rev": repo.commit.rev.to_string() })
+        );
+        let status = json(&get(
+            &app,
+            &format!("{XRPC}.sync.getRepoStatus?did={}", repo.did),
+        ));
+        assert_eq!(
+            status,
+            serde_json::json!({ "did": repo.did, "active": true, "rev": repo.commit.rev.to_string() })
+        );
+    }
+    for call in ["getLatestCommit", "getRepoStatus"] {
+        let unknown = get(
+            &app,
+            &format!("{XRPC}.sync.{call}?did=did:plc:dddddddddddddddddddddddd"),
+        );
+        refused(&unknown, 400, "RepoNotFound");
+        refused(
+            &get(&app, &format!("{XRPC}.sync.{call}")),
+            400,
+            "InvalidRequest",
+        );
+    }
+
+    // All of them, then two at a time.
+    let all = json(&get(&app, &format!("{XRPC}.sync.listRepos")));
+    let listed = all["repos"].as_array().unwrap();
+    assert_eq!(listed.len(), 4);
+    assert!(all.get("cursor").is_none());
+    for entry in listed {
+        let repo = repos.iter().find(|r| entry["did"] == r.did).unwrap();
+        assert_eq!(
+            entry,
+            &serde_json::json!({
+                "did": repo.did,
+                "head": repo.commit_cid.to_string(),
+                "rev": repo.commit.rev.to_string(),
+                "active": true,
+            })
+        );
+    }
+    let mut seen = Vec::new();
+    let mut cursor = String::new();
+    for expected in [2, 2, 0] {
+        let page = json(&get(
+            &app,
+            &format!("{XRPC}.sync.listRepos?limit=2{cursor}"),
+        ));
+        let repos = page["repos"].as_array().unwrap();
+        assert_eq!(repos.len(), expected);
+        seen.extend(repos.iter().map(|r| r["did"].as_str().unwrap().to_owned()));
+        match page.get("cursor") {
+            Some(next) => cursor = format!("&cursor={}", next.as_str().unwrap()),
+            None => assert_eq!(expected, 0),
+        }
+    }
+    let mut sorted: Vec<&str> = dids.to_vec();
+    sorted.sort();
+    assert_eq!(seen, sorted);
+    refused(
+        &get(&app, &format!("{XRPC}.sync.listRepos?limit=1001")),
+        400,
+        "InvalidRequest",
+    );
+    refused(
+        &get(&app, &format!("{XRPC}.sync.listRepos?limit=0")),
+        400,
+        "InvalidRequest",
+    );
+}
+
+#[test]
+fn requests_for_what_is_not_here() {
+    let dir = TempDir::new("routing");
+    let repo = Repo::build(DID, 5, 17);
+    let app = app_with(&dir, &[&repo]);
+    // Calls this server does not have, whichever way they are asked.
+    for method in ["GET", "POST", "PUT"] {
+        for target in [
+            "/xrpc/com.atproto.server.createSession",
+            "/xrpc/app.bsky.feed.getTimeline?limit=5",
+            "/xrpc/",
+            "/xrpc/com.atproto.sync.getRepo/",
+            "/xrpc/COM.ATPROTO.SYNC.GETREPO",
+        ] {
+            refused(&send(&app, method, target, ""), 501, "MethodNotImplemented");
+        }
+    }
+    // A call it does have, asked the wrong way.
+    let wrong = send(&app, "POST", &format!("{XRPC}.sync.getRepo?did={DID}"), "");
+    let message = refused(&wrong, 400, "InvalidRequest");
+    assert_eq!(message, "Incorrect HTTP method (POST) expected GET");
+    // HEAD is GET without the body, which is the listener's doing; the
+    // answer here is the same.
+    let head = send(
+        &app,
+        "HEAD",
+        &format!("{XRPC}.sync.getLatestCommit?did={DID}"),
+        "",
+    );
+    let full = get(&app, &format!("{XRPC}.sync.getLatestCommit?did={DID}"));
+    assert_eq!(bytes(&head), bytes(&full));
+
+    for target in [
+        "/nothing",
+        "/xrpc",
+        "/.well-known/atproto-did",
+        "/xrpcx/_health",
+        "//",
+    ] {
+        refused(&get(&app, target), 404, "NotFound");
+    }
+    let not_allowed = send(&app, "DELETE", "/", "");
+    refused(&not_allowed, 405, "MethodNotAllowed");
+    assert_eq!(header(&not_allowed, "allow"), Some("GET, HEAD, OPTIONS"));
+}
+
+#[test]
+fn a_browser_is_told_it_may_ask() {
+    let dir = TempDir::new("cors");
+    let app = app_with(&dir, &[]);
+    for target in [
+        "/xrpc/com.atproto.repo.getRecord",
+        "/xrpc/anything.at.all",
+        "/",
+        "*",
+    ] {
+        let response = send(
+            &app,
+            "OPTIONS",
+            target,
+            "Origin: https://app.example\r\nAccess-Control-Request-Method: POST\r\n\
+             Access-Control-Request-Headers: authorization, content-type, atproto-proxy\r\n",
+        );
+        assert_eq!(response.status, 204);
+        assert!(bytes(&response).is_empty());
+        assert_eq!(
+            header(&response, "access-control-allow-headers"),
+            Some("authorization, content-type, atproto-proxy")
+        );
+        assert!(
+            header(&response, "access-control-allow-methods")
+                .unwrap()
+                .contains("POST")
+        );
+        assert!(header(&response, "access-control-max-age").is_some());
+    }
+    // With no headers asked about, none are named. With some that could not
+    // be sent back as they are, likewise.
+    for headers in [
+        "",
+        "Access-Control-Request-Headers: caf\u{e9}\r\n",
+        "Access-Control-Request-Headers:\r\n",
+    ] {
+        let response = send(&app, "OPTIONS", "/", headers);
+        assert_eq!(response.status, 204);
+        assert_eq!(header(&response, "access-control-allow-headers"), None);
+    }
+}

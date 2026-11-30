@@ -67,7 +67,7 @@ fn write(drisl: &[u8], out: &mut Vec<u8>) -> Result<(), Error> {
             Item::Bool(true) => out.extend_from_slice(b"true"),
             Item::Bool(false) => out.extend_from_slice(b"false"),
             Item::Int(v) => integer(v, out),
-            Item::Text(s) => string(s, out),
+            Item::Text(s) => json_string(s, out),
             Item::Bytes(b) => {
                 out.extend_from_slice(b"{\"$bytes\":\"");
                 base64(b, out);
@@ -142,7 +142,8 @@ fn integer(v: i64, out: &mut Vec<u8>) {
     out.extend_from_slice(digits.get(at..).unwrap_or_default());
 }
 
-fn string(s: &str, out: &mut Vec<u8>) {
+/// Appends `s` to `out` as a JSON string, quoted and escaped.
+pub fn json_string(s: &str, out: &mut Vec<u8>) {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     out.push(b'"');
     for byte in s.bytes() {

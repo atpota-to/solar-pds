@@ -132,6 +132,90 @@ fn the_cache_size_can_be_set_and_must_be_a_number() {
     }
 }
 
+/// Stops the server when the test is over, however it ends.
+struct Running(std::process::Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn serve_answers_over_http() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let (dir, repo) = with_store("serve");
+    let child = program()
+        .current_dir(&dir.0)
+        .args([
+            "serve",
+            "s.db",
+            "--hostname",
+            "pds.test",
+            "--listen",
+            "127.0.0.1:0",
+        ])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut running = Running(child);
+    // Its first line says where it is listening.
+    let mut line = String::new();
+    BufReader::new(running.0.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let address = line
+        .trim()
+        .strip_prefix("listening on ")
+        .unwrap_or_else(|| panic!("{line:?}"));
+    let mut stream = std::net::TcpStream::connect(address).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+        .unwrap();
+    write!(
+        stream,
+        "GET /xrpc/com.atproto.sync.getLatestCommit?did={DID} HTTP/1.1\r\nHost: pds.test\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).unwrap();
+    assert!(reply.starts_with("HTTP/1.1 200 OK\r\n"), "{reply}");
+    assert!(
+        reply.ends_with(&format!(
+            "{{\"cid\":\"{}\",\"rev\":\"{}\"}}",
+            repo.commit_cid, repo.commit.rev
+        )),
+        "{reply}"
+    );
+}
+
+#[test]
+fn serve_needs_a_store_and_a_host_name() {
+    let (dir, _repo) = with_store("serve-refused");
+    for args in [
+        &["serve", "s.db"][..],
+        &["serve", "--hostname", "pds.test"],
+        &["serve", "missing.db", "--hostname", "pds.test"],
+        &["serve", "s.db", "--hostname", "pds.test:443"],
+        &[
+            "serve",
+            "s.db",
+            "--hostname",
+            "pds.test",
+            "--listen",
+            "nowhere",
+        ],
+        &["serve", "s.db", "--hostname"],
+    ] {
+        let done = solarpds(&dir, args);
+        assert!(!done.status.success(), "{args:?}");
+        assert!(text(&done).starts_with("solarpds: "), "{}", text(&done));
+    }
+    // A mistyped path made no store.
+    assert!(!dir.file("missing.db").exists());
+}
+
 #[test]
 fn a_failed_export_does_not_touch_what_was_there() {
     let (dir, _) = with_store("export");

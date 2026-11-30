@@ -30,5 +30,5 @@ pub mod varint;
 pub use cid::{Cid, CidError, CidHasher, Codec, sha256};
 pub use decode::{Decoder, Error, ErrorKind, Item, Link, MAX_DEPTH, MAX_LINK_LEN, validate};
 pub use encode::Encoder;
-pub use json::to_json;
+pub use json::{json_string, to_json};
 pub use value::{Key, Value};

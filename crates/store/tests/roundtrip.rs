@@ -234,6 +234,7 @@ fn reads() {
                             (*cid, bytes.to_vec())
                         );
                         page.push(rkey.to_owned());
+                        true
                     },
                 )
                 .unwrap();
@@ -255,11 +256,27 @@ fn reads() {
                 None,
                 false,
                 10,
-                |_, _, _| {}
+                |_, _, _| true
             )
             .unwrap(),
         0
     );
+    // A listing can be stopped part way; the record it stopped on counts.
+    let mut visited = 0;
+    let n = store
+        .list_records(
+            &account,
+            "app.bsky.feed.like",
+            None,
+            false,
+            17,
+            |_, _, _| {
+                visited += 1;
+                visited < 5
+            },
+        )
+        .unwrap();
+    assert_eq!((n, visited), (5, 5));
 
     // The tree is readable in place, through the store.
     let mut nodes = store.nodes(&account);
@@ -643,4 +660,148 @@ fn a_small_cache_changes_nothing_but_the_memory() {
         let found = small.record(&account, collection, rkey).unwrap().unwrap();
         assert_eq!((&found.cid, &found.bytes), (cid, bytes));
     }
+}
+
+/// Takes an export in pieces of about `target` bytes.
+fn in_pieces(store: &Store, did: &str, since: Option<Tid>, target: usize) -> (Vec<u8>, usize) {
+    let account = store.account(did).unwrap().unwrap();
+    let mut export = store.export_start(&account, since);
+    let (mut out, mut pieces) = (Vec::new(), 0);
+    loop {
+        let before = out.len();
+        let more = store.export_next(&mut export, &mut out, target).unwrap();
+        pieces += 1;
+        assert_eq!(export.is_done(), !more);
+        assert_eq!(export.report().bytes as usize, out.len());
+        if !more {
+            return (out, pieces);
+        }
+        // Every piece but the last moves forward, and by no more than the
+        // target and one block.
+        assert!(out.len() > before, "a piece of nothing at {before}");
+        assert!(pieces < 1_000_000);
+    }
+}
+
+/// An export taken a piece at a time is the same file, whatever the size of
+/// the pieces.
+#[test]
+fn an_export_in_pieces_is_the_same_export() {
+    let dir = TempDir::new("pieces");
+    let repo = Repo::build(DID, 1500, 3);
+    let mut store = Store::open(&dir.file("a.db")).unwrap();
+    import(&mut store, &repo.car()).unwrap();
+    let whole = export(&store, DID);
+    check_export(&whole);
+    let blocks = repo.blocks().len();
+    for target in [0, 1, 37, 500, 4096, 65_536, usize::MAX] {
+        let (out, pieces) = in_pieces(&store, DID, None, target);
+        assert_eq!(out, whole, "pieces of {target}");
+        match target {
+            // One block at a time, the header going with the commit, and a
+            // last call to find there is no more.
+            0 | 1 => assert!(
+                pieces >= blocks && pieces <= blocks + 3,
+                "{pieces} for {blocks}"
+            ),
+            usize::MAX => assert_eq!(pieces, 1),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn an_export_since_a_revision_holds_only_what_is_newer() {
+    let dir = TempDir::new("since");
+    let repo = Repo::build(DID, 300, 4);
+    let mut store = Store::open(&dir.file("a.db")).unwrap();
+    import(&mut store, &repo.car()).unwrap();
+    let whole = export(&store, DID);
+    let rev = repo.commit.rev;
+    let before = Tid::from_parts(rev.timestamp_micros() - 1, 0).unwrap();
+    let after = Tid::next(Some(rev), 0, 0).unwrap();
+    let last = Tid::parse("bzzzzzzzzzzzz").unwrap_or(after);
+
+    assert_eq!(in_pieces(&store, DID, Some(before), 4096).0, whole);
+    // From its own revision on there is nothing new: the commit alone.
+    for since in [rev, after, last] {
+        let (out, _) = in_pieces(&store, DID, Some(since), 4096);
+        let reader = CarReader::new(&out).unwrap();
+        assert_eq!(reader.roots(), &[repo.commit_cid]);
+        let blocks: Vec<_> = reader.map(|b| b.unwrap()).collect();
+        assert_eq!(blocks.len(), 1, "since {since}");
+        assert_eq!(blocks[0].0, repo.commit_cid);
+    }
+}
+
+/// Pieces taken either side of a write would not fit together, so the
+/// export stops.
+#[test]
+fn an_export_stops_if_the_repo_changes_under_it() {
+    let dir = TempDir::new("changed");
+    let repo = Repo::build(DID, 300, 5);
+    let path = dir.file("a.db");
+    let mut store = Store::open(&path).unwrap();
+    import(&mut store, &repo.car()).unwrap();
+    let account = store.account(DID).unwrap().unwrap();
+    let mut export = store.export_start(&account, None);
+    let mut out = Vec::new();
+    assert!(store.export_next(&mut export, &mut out, 2000).unwrap());
+    let so_far = out.clone();
+
+    // Stand in for a write: another commit becomes the account's head.
+    let other = Repo::build(DID, 5, 6);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute(
+        "UPDATE account SET commit_cid = ?1",
+        [other.commit_cid.as_bytes().as_slice()],
+    )
+    .unwrap();
+    drop(conn);
+
+    let result = store.export_next(&mut export, &mut out, 2000);
+    assert!(matches!(result, Err(Error::Changed)), "{result:?}");
+    // Nothing was added by the call that failed.
+    assert_eq!(out, so_far);
+    assert!(!export.is_done());
+
+    // And an account that is gone altogether.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute("DELETE FROM account", []).unwrap();
+    drop(conn);
+    let result = store.export_next(&mut export, &mut out, 2000);
+    assert!(matches!(result, Err(Error::Changed)), "{result:?}");
+}
+
+#[test]
+fn accounts_come_a_page_at_a_time() {
+    let dir = TempDir::new("pages");
+    let mut store = Store::open(&dir.file("a.db")).unwrap();
+    // Seven DIDs, not in order.
+    let dids: Vec<String> = [3, 0, 6, 1, 5, 2, 4]
+        .iter()
+        .map(|i| format!("did:plc:{}", "abcdefg".repeat(5)[*i..*i + 24].to_owned()))
+        .collect();
+    let mut sorted = dids.clone();
+    sorted.sort();
+    for (i, did) in dids.iter().enumerate() {
+        import(&mut store, &Repo::build(did, 3, i as u64).car()).unwrap();
+    }
+    let mut seen = Vec::new();
+    let mut after: Option<String> = None;
+    loop {
+        let page = store.accounts_page(after.as_deref(), 3).unwrap();
+        if page.is_empty() {
+            break;
+        }
+        assert!(page.len() <= 3);
+        for account in &page {
+            assert_eq!(store.account(&account.did).unwrap().as_ref(), Some(account));
+        }
+        after = page.last().map(|a| a.did.clone());
+        seen.extend(page.into_iter().map(|a| a.did));
+    }
+    assert_eq!(seen, sorted);
+    assert_eq!(store.accounts_page(None, 0).unwrap(), vec![]);
+    assert_eq!(store.accounts_page(None, usize::MAX).unwrap().len(), 7);
 }
