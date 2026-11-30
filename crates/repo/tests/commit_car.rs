@@ -1,0 +1,300 @@
+//! Commits and CAR files: round trips, strictness, and tampering.
+
+#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+
+use solarpds_drisl::{Cid, Encoder, ErrorKind, Value, validate};
+use solarpds_repo::{CarError, CarReader, Commit, CommitError, Curve, SigningKey, write_block, write_header};
+use solarpds_syntax::Tid;
+use solarpds_testkit::Rng;
+
+fn key() -> SigningKey {
+    SigningKey::from_bytes(Curve::K256, &[9u8; 32]).unwrap()
+}
+
+fn sample() -> Commit {
+    let rev = Tid::from_parts(1_700_000_000_000_000, 3).unwrap();
+    Commit::sign("did:plc:ewvi7nxzyoun6zhxrhs64oiz", rev, Cid::of_drisl(b"tree"), None, &key())
+}
+
+fn encoded(c: &Commit) -> Vec<u8> {
+    let mut out = Vec::new();
+    c.encode(&mut out);
+    out
+}
+
+#[test]
+fn commit_round_trip_and_signature() {
+    let commit = sample();
+    let bytes = encoded(&commit);
+    validate(&bytes).unwrap();
+    assert_eq!(Commit::decode(&bytes).unwrap(), commit);
+    commit.verify(&key().public()).unwrap();
+
+    // The field order on the wire is the canonical one.
+    let Value::Map(map) = Value::decode(&bytes).unwrap() else { panic!("not a map") };
+    let keys: Vec<&str> = map.keys().map(|k| k.0.as_str()).collect();
+    assert_eq!(keys, ["did", "rev", "sig", "data", "prev", "version"]);
+
+    // With a previous commit set.
+    let with_prev = Commit::sign(&commit.did, commit.rev, commit.data, Some(Cid::of_drisl(b"p")), &key());
+    assert_eq!(Commit::decode(&encoded(&with_prev)).unwrap(), with_prev);
+    with_prev.verify(&key().public()).unwrap();
+    assert_ne!(with_prev.sig, commit.sig);
+
+    // P-256 works the same way.
+    let p = SigningKey::from_bytes(Curve::P256, &[5u8; 32]).unwrap();
+    let c = Commit::sign(&commit.did, commit.rev, commit.data, None, &p);
+    c.verify(&p.public()).unwrap();
+    assert!(c.verify(&key().public()).is_err());
+}
+
+#[test]
+fn any_change_to_a_commit_breaks_its_signature() {
+    let commit = sample();
+    let public = key().public();
+    let mut c = commit.clone();
+    c.did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa".into();
+    assert!(c.verify(&public).is_err());
+    let mut c = commit.clone();
+    c.rev = Tid::from_parts(1_700_000_000_000_001, 3).unwrap();
+    assert!(c.verify(&public).is_err());
+    let mut c = commit.clone();
+    c.data = Cid::of_drisl(b"other tree");
+    assert!(c.verify(&public).is_err());
+    let mut c = commit.clone();
+    c.prev = Some(commit.data);
+    assert!(c.verify(&public).is_err());
+    // Any single bit of the signature.
+    let mut rng = Rng::new(11);
+    for _ in 0..64 {
+        let mut c = commit.clone();
+        let at = rng.index(c.sig.len());
+        c.sig[at] ^= 1 << rng.below(8);
+        assert!(c.verify(&public).is_err());
+    }
+    let mut c = commit.clone();
+    c.sig.push(0);
+    assert!(c.verify(&public).is_err());
+    let mut c = commit;
+    c.sig.clear();
+    assert!(c.verify(&public).is_err());
+}
+
+/// A field name and something that writes its value.
+type Field<'a> = (&'a str, &'a dyn Fn(&mut Encoder<'_>));
+
+/// Writes a commit-like map by hand, to make the shapes the decoder must refuse.
+fn handmade(fields: &[Field<'_>]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut e = Encoder::new(&mut out);
+    e.map(fields.len());
+    for (name, write) in fields {
+        e.text(name);
+        write(&mut e);
+    }
+    out
+}
+
+#[test]
+fn commits_that_must_not_decode() {
+    let good = sample();
+    let data = good.data;
+    let did: &dyn Fn(&mut Encoder<'_>) = &|e| {
+        e.text("did:plc:ewvi7nxzyoun6zhxrhs64oiz");
+    };
+    let rev: &dyn Fn(&mut Encoder<'_>) = &|e| {
+        e.text("3jzfcijpj2z2a");
+    };
+    let sig: &dyn Fn(&mut Encoder<'_>) = &|e| {
+        e.bytes(&[1; 64]);
+    };
+    let tree: &dyn Fn(&mut Encoder<'_>) = &|e| {
+        e.cid(&data);
+    };
+    let null: &dyn Fn(&mut Encoder<'_>) = &|e| {
+        e.null();
+    };
+    let v3: &dyn Fn(&mut Encoder<'_>) = &|e| {
+        e.int(3);
+    };
+    let ok = handmade(&[("did", did), ("rev", rev), ("sig", sig), ("data", tree), ("prev", null), ("version", v3)]);
+    assert!(Commit::decode(&ok).is_ok());
+
+    let case = |fields: &[Field<'_>]| Commit::decode(&handmade(fields)).unwrap_err();
+
+    // Version 2, and a version that is not a number.
+    let v2: &dyn Fn(&mut Encoder<'_>) = &|e| {
+        e.int(2);
+    };
+    assert_eq!(
+        case(&[("did", did), ("rev", rev), ("sig", sig), ("data", tree), ("prev", null), ("version", v2)]),
+        CommitError::Version
+    );
+    // The prev field left out, as early version 3 commits did.
+    assert_eq!(case(&[("did", did), ("rev", rev), ("sig", sig), ("data", tree), ("version", v3)]), CommitError::Fields);
+    // An unsigned commit.
+    assert_eq!(case(&[("did", did), ("rev", rev), ("data", tree), ("prev", null), ("version", v3)]), CommitError::Fields);
+    // An extra field the signature would not cover.
+    let extra = case(&[("did", did), ("rev", rev), ("sig", sig), ("data", tree), ("prev", null), ("extra", v3), ("version", v3)]);
+    assert_eq!(extra, CommitError::Fields);
+    // A DID that is not one, and a revision that is not a TID.
+    let bad_did: &dyn Fn(&mut Encoder<'_>) = &|e| {
+        e.text("alice.example.com");
+    };
+    assert_eq!(
+        case(&[("did", bad_did), ("rev", rev), ("sig", sig), ("data", tree), ("prev", null), ("version", v3)]),
+        CommitError::Did
+    );
+    let bad_rev: &dyn Fn(&mut Encoder<'_>) = &|e| {
+        e.text("2024-01-01");
+    };
+    assert_eq!(
+        case(&[("did", did), ("rev", bad_rev), ("sig", sig), ("data", tree), ("prev", null), ("version", v3)]),
+        CommitError::Rev
+    );
+    // A tree link that points at raw bytes.
+    let raw = Cid::of_raw(b"blob");
+    let raw_link: &dyn Fn(&mut Encoder<'_>) = &|e| {
+        e.cid(&raw);
+    };
+    assert_eq!(
+        case(&[("did", did), ("rev", rev), ("sig", sig), ("data", raw_link), ("prev", null), ("version", v3)]),
+        CommitError::LinkCodec
+    );
+    // Fields in a non-canonical order.
+    let unordered = case(&[("rev", rev), ("did", did), ("sig", sig), ("data", tree), ("prev", null), ("version", v3)]);
+    assert!(matches!(unordered, CommitError::Fields | CommitError::Encoding(_)));
+    // Trailing bytes.
+    let mut trailing = ok.clone();
+    trailing.push(0);
+    assert!(matches!(Commit::decode(&trailing), Err(CommitError::Encoding(e)) if e.kind == ErrorKind::TrailingBytes));
+}
+
+#[test]
+fn car_round_trip() {
+    let mut rng = Rng::new(3);
+    let blocks: Vec<(Cid, Vec<u8>)> = (0..50)
+        .map(|i| {
+            let len = if i == 7 { 0 } else { rng.index(400) };
+            let data = rng.bytes(len);
+            (Cid::of_drisl(&data), data)
+        })
+        .collect();
+    let root = blocks[0].0;
+    let mut car = Vec::new();
+    write_header(&mut car, &root);
+    for (cid, data) in &blocks {
+        assert!(write_block(&mut car, cid, data));
+    }
+
+    let reader = CarReader::new(&car).unwrap();
+    assert_eq!(reader.roots(), &[root]);
+    let read: Vec<(Cid, Vec<u8>)> = reader.map(|b| b.map(|(c, d)| (c, d.to_vec())).unwrap()).collect();
+    assert_eq!(read, blocks);
+
+    // The header is the same bytes other implementations write for one root.
+    assert_eq!(car[0], 0x3a);
+    assert_eq!(&car[1..9], b"\xa2eroots\x81");
+
+    // A file with only a header has no blocks.
+    let mut empty = Vec::new();
+    write_header(&mut empty, &root);
+    assert_eq!(CarReader::new(&empty).unwrap().count(), 0);
+}
+
+#[test]
+fn cars_that_must_not_read() {
+    let root = Cid::of_drisl(b"x");
+    let mut car = Vec::new();
+    write_header(&mut car, &root);
+    write_block(&mut car, &root, b"x");
+
+    assert_eq!(CarReader::new(&[]).unwrap_err(), CarError::Truncated);
+    assert_eq!(CarReader::new(&[0]).unwrap_err(), CarError::HeaderFields);
+    assert_eq!(CarReader::new(&car[..10]).unwrap_err(), CarError::Truncated);
+
+    // Cut anywhere inside the block: the header reads, the block fails.
+    for cut in car.len() - 37..car.len() {
+        let mut r = CarReader::new(&car[..cut]).unwrap();
+        assert_eq!(r.next().unwrap().unwrap_err(), CarError::Truncated, "cut at {cut}");
+        assert!(r.next().is_none(), "the reader must stop after an error");
+    }
+    // A block shorter than a CID.
+    let mut short = Vec::new();
+    write_header(&mut short, &root);
+    short.extend_from_slice(&[3, 1, 2, 3]);
+    assert_eq!(CarReader::new(&short).unwrap().next().unwrap().unwrap_err(), CarError::BlockTooShort);
+    // A block named by a version 0 CID.
+    let mut v0 = Vec::new();
+    write_header(&mut v0, &root);
+    v0.push(36);
+    v0.extend_from_slice(&[0x12, 0x20]);
+    v0.extend_from_slice(&[0u8; 34]);
+    assert!(matches!(CarReader::new(&v0).unwrap().next().unwrap(), Err(CarError::Cid(_))));
+
+    // Headers: version 2, no roots, roots that are not CIDs, not a map.
+    let header = |write: &dyn Fn(&mut Encoder<'_>)| {
+        let mut h = Vec::new();
+        write(&mut Encoder::new(&mut h));
+        let mut out = vec![h.len() as u8];
+        out.extend_from_slice(&h);
+        out
+    };
+    let cases: [&dyn Fn(&mut Encoder<'_>); 5] = [
+        &|e| {
+            e.map(2).text("roots").array(1).cid(&root).text("version").int(2);
+        },
+        &|e| {
+            e.map(1).text("version").int(1);
+        },
+        &|e| {
+            e.map(1).text("roots").array(0);
+        },
+        &|e| {
+            e.map(2).text("roots").array(1).text("bafy").text("version").int(1);
+        },
+        &|e| {
+            e.array(0);
+        },
+    ];
+    for (i, case) in cases.iter().enumerate() {
+        assert!(CarReader::new(&header(case)).is_err(), "header case {i}");
+    }
+    // An empty list of roots and extra metadata are both allowed.
+    let ok = header(&|e| {
+        e.map(3).text("note").text("hi").text("roots").array(0).text("version").int(1);
+    });
+    assert_eq!(CarReader::new(&ok).unwrap().roots(), &[]);
+}
+
+#[test]
+fn random_car_bytes_never_panic() {
+    let root = Cid::of_drisl(b"x");
+    let mut car = Vec::new();
+    write_header(&mut car, &root);
+    for i in 0..5u8 {
+        write_block(&mut car, &Cid::of_drisl(&[i]), &[i; 20]);
+    }
+    let mut rng = Rng::new(99);
+    for _ in 0..50_000 {
+        let mut bytes = car.clone();
+        for _ in 0..1 + rng.index(3) {
+            let at = rng.index(bytes.len());
+            match rng.below(3) {
+                0 => bytes[at] = rng.next_u64() as u8,
+                1 => bytes.truncate(at),
+                _ => bytes.insert(at, rng.next_u64() as u8),
+            }
+            if bytes.is_empty() {
+                break;
+            }
+        }
+        if let Ok(reader) = CarReader::new(&bytes) {
+            for block in reader {
+                if block.is_err() {
+                    break;
+                }
+            }
+        }
+    }
+}
