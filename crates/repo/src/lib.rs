@@ -5,6 +5,8 @@
 //!   curves atproto uses.
 //! - [`CarReader`], [`write_header`] and [`write_block`] read and write CAR
 //!   files, the format repos are exported and synchronised in.
+//! - [`apply_writes`] turns a batch of record changes into a change to the
+//!   tree, and [`invert`] checks such a change the way a relay does.
 //!
 //! Like the crates below it, this does no I/O and needs no operating system.
 #![no_std]
@@ -14,7 +16,11 @@ extern crate alloc;
 mod car;
 mod commit;
 mod keys;
+mod write;
 
 pub use car::{CarError, CarReader, write_block, write_header};
 pub use commit::{Commit, CommitError, VERSION};
 pub use keys::{BadSignature, Curve, KeyError, PublicKey, SigningKey};
+pub use write::{
+    MAX_EVENT_BLOCK_BYTES, MAX_OPS, RepoOp, TreeChange, Write, WriteError, apply_writes, empty_tree, invert,
+};

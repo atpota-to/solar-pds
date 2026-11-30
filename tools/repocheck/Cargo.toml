@@ -1,0 +1,18 @@
+[package]
+name = "solarpds-repocheck"
+description = "Checks a repo export against every rule the core enforces, and measures what that costs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "repocheck"
+path = "src/main.rs"
+
+[dependencies]
+solarpds-syntax.workspace = true
+solarpds-drisl.workspace = true
+solarpds-mst.workspace = true
+solarpds-repo.workspace = true

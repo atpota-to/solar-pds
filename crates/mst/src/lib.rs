@@ -24,4 +24,4 @@ mod walk;
 pub use node::{Entry, MAX_KEY_LEN, Node, NodeError, common_prefix_len, key_layer};
 pub use store::{BlockStore, MemoryStore, Recorder};
 pub use tree::{Diff, Tree};
-pub use walk::{Error, Visit, WalkOptions, get, walk};
+pub use walk::{Error, Visit, WalkOptions, covering_proof, get, walk};
