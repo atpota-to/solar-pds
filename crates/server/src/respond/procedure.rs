@@ -96,7 +96,7 @@ pub(crate) struct Auth {
     pub token_id: Option<String>,
 }
 
-fn now_secs() -> u64 {
+pub(crate) fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -232,7 +232,7 @@ fn tokens(
 }
 
 /// A new refresh token's id: 32 random bytes.
-fn new_token_id() -> Result<String, Failure> {
+pub(crate) fn new_token_id() -> Result<String, Failure> {
     let mut bytes = [0u8; 32];
     use std::io::Read;
     std::fs::File::open("/dev/urandom")
@@ -387,7 +387,7 @@ fn get_preferences(app: &App, auth: &Auth, _: &Params<'_>) -> Handled {
 
 /// Methods a service token may never be made for: account management, which
 /// is asked of this server directly. The reference's list.
-const PROTECTED_METHODS: [&str; 16] = [
+pub(crate) const PROTECTED_METHODS: [&str; 16] = [
     "com.atproto.admin.sendEmail",
     "com.atproto.identity.requestPlcOperationSignature",
     "com.atproto.identity.signPlcOperation",
@@ -407,7 +407,7 @@ const PROTECTED_METHODS: [&str; 16] = [
 ];
 
 /// Whether a method needs a privileged app password, as direct messages do.
-fn privileged_method(lxm: &str) -> bool {
+pub(crate) fn privileged_method(lxm: &str) -> bool {
     lxm.starts_with("chat.bsky.") || lxm == "com.atproto.server.createAccount"
 }
 

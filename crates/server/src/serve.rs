@@ -12,16 +12,17 @@
 //! place when someone new needs it.
 
 use crate::respond::{
-    App, Body, Call, Needs, Response, Takes, answer_procedure, authenticate_call, begin_upload,
-    body_refused, finish_upload, log, procedure_call, refusal, respond, write_response_head,
-    write_whole_response,
+    App, Body, Call, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Needs, ProxyCall, Response, Takes,
+    answer_procedure, authenticate_call, begin_upload, body_refused, finish_upload, log,
+    not_passed_back, passed_back, prepare_proxy, procedure_call, proxy_call, refusal, respond,
+    write_response_head, write_whole_response,
 };
 use solarpds_http::{Length, begin_chunk, end_chunk, parse, websocket, write_last_chunk};
 use solarpds_repo::{encode_error, encode_info};
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The bounds a connection is held to.
@@ -40,6 +41,13 @@ pub struct Limits {
     /// place can go to a newcomer, when every place is taken. A reader that
     /// has stopped keeps its place only while nobody else wants it.
     pub stall: Duration,
+    /// Requests passed on to another service at once, such as the AppView.
+    /// Each holds its answer whole, up to 2 MiB, until it is sent back. One
+    /// more waits up to [`Limits::proxy_wait`] for one of them to finish,
+    /// and is then told the server is busy.
+    pub max_proxied: usize,
+    /// How long a request for another service waits for its turn.
+    pub proxy_wait: Duration,
     /// Firehose subscribers at once. Each holds two threads for as long as
     /// it stays, about 50 KiB between them. When all are taken, a new
     /// subscriber takes the place of the one whose client has said nothing
@@ -106,6 +114,8 @@ impl Default for Limits {
         Limits {
             max_connections: 64,
             max_streams: 4,
+            max_proxied: 8,
+            proxy_wait: Duration::from_secs(10),
             stall: Duration::from_secs(1),
             max_subscribers: 16,
             subscribers_per_address: 2,
@@ -211,6 +221,25 @@ struct Shared {
     subscribers: Mutex<Subscribers>,
     /// The store's `data_version` when it was last looked at for news.
     version: Mutex<Option<i64>>,
+    /// Requests being passed on to another service, and where those waiting
+    /// for a turn wait.
+    proxying: Mutex<usize>,
+    proxy_turn: Condvar,
+}
+
+/// A turn to pass a request on, given back when dropped.
+struct ProxyTurn<'a>(&'a Shared);
+
+impl Drop for ProxyTurn<'_> {
+    fn drop(&mut self) {
+        let mut proxying = self
+            .0
+            .proxying
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *proxying = proxying.saturating_sub(1);
+        self.0.proxy_turn.notify_one();
+    }
 }
 
 impl Shared {
@@ -219,6 +248,22 @@ impl Shared {
     /// on: the store's own transactions see to that.
     fn app(&self) -> MutexGuard<'_, App> {
         self.app.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits for a turn to pass a request on, up to [`Limits::proxy_wait`].
+    fn proxy_turn(&self) -> Option<ProxyTurn<'_>> {
+        let proxying = self.proxying.lock().unwrap_or_else(PoisonError::into_inner);
+        let (mut proxying, _) = self
+            .proxy_turn
+            .wait_timeout_while(proxying, self.limits.proxy_wait, |n| {
+                *n >= self.limits.max_proxied
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        if *proxying >= self.limits.max_proxied {
+            return None;
+        }
+        *proxying += 1;
+        Some(ProxyTurn(self))
     }
 
     fn places(&self) -> MutexGuard<'_, Places> {
@@ -653,6 +698,8 @@ pub fn serve(listener: TcpListener, app: App, limits: Limits) -> io::Error {
         places: Mutex::new(Places::default()),
         subscribers: Mutex::new(Subscribers::default()),
         version: Mutex::new(None),
+        proxying: Mutex::new(0),
+        proxy_turn: Condvar::new(),
     });
     listen_for_news(&shared);
     let mut failures = 0u32;
@@ -836,6 +883,16 @@ enum Next {
         expect_continue: bool,
         keep_alive: bool,
     },
+    /// A request for another service, to pass on once its body, if it has
+    /// one, has been read.
+    Proxy {
+        call: ProxyCall,
+        used: usize,
+        framing: solarpds_http::Body,
+        expect_continue: bool,
+        keep_alive: bool,
+        head_only: bool,
+    },
     /// The connection is finished with, and there is nothing to send.
     Close,
 }
@@ -885,6 +942,18 @@ fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, place: &Place, first: bool) -
                         framing: request.body,
                         expect_continue: request.expect_continue,
                         keep_alive: request.keep_alive,
+                    });
+                }
+                // So is a request for another service: the answer is waited
+                // for with the store not taken.
+                if let Some(call) = proxy_call(&request) {
+                    return Ok(Next::Proxy {
+                        call,
+                        used,
+                        framing: request.body,
+                        expect_continue: request.expect_continue,
+                        keep_alive: request.keep_alive,
+                        head_only: request.method == "HEAD",
                     });
                 }
                 let response = respond(&shared.app(), &request);
@@ -1115,6 +1184,45 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                             body,
                             keep_alive,
                             false,
+                            limits,
+                        )?;
+                    }
+                    if !keep_alive {
+                        close_gently(&mut stream);
+                        return Ok(());
+                    }
+                    if !place.waiting() {
+                        return Ok(());
+                    }
+                    continue;
+                }
+                Next::Proxy {
+                    call,
+                    used,
+                    framing,
+                    expect_continue,
+                    keep_alive,
+                    head_only,
+                } => {
+                    first = false;
+                    buf.drain(..used.min(buf.len()));
+                    let (response, whole_body) = run_proxy(
+                        &mut stream,
+                        &mut buf,
+                        place,
+                        &call,
+                        framing,
+                        expect_continue,
+                    )?;
+                    let keep_alive = keep_alive && whole_body;
+                    if let Body::Bytes(body) = &response.body {
+                        send_bytes(
+                            &mut stream,
+                            &mut out,
+                            &response,
+                            body,
+                            keep_alive,
+                            head_only,
                             limits,
                         )?;
                     }
@@ -1527,44 +1635,25 @@ fn run_procedure(
         Ok(auth) => auth,
         Err(refused) => return Ok((*refused, false)),
     };
-    let known = match framing {
-        solarpds_http::Body::Length(length) => Some(length),
-        solarpds_http::Body::None => Some(0),
-        solarpds_http::Body::Chunked => None,
-    };
-    if let (Takes::Json(max), Some(length)) = (takes, known)
-        && length > max as u64
-    {
-        return Ok((
-            body_refused(&format!("the body is larger than {max} bytes")),
-            false,
-        ));
-    }
-    if expect_continue && known != Some(0) {
-        send(stream, b"HTTP/1.1 100 Continue\r\n\r\n", limits)?;
-    }
-    let mut body = BodyReader::new(stream, buf, framing, limits);
     match takes {
         Takes::Json(max) => {
-            let mut bytes = Vec::new();
-            let mut piece = [0u8; 8192];
-            loop {
-                let n = body.read(&mut piece)?;
-                if n == 0 {
-                    break;
-                }
-                bytes.extend_from_slice(piece.get(..n).unwrap_or_default());
-                if bytes.len() > max {
-                    return Ok((
-                        body_refused(&format!("the body is larger than {max} bytes")),
-                        false,
-                    ));
-                }
-            }
+            let bytes = match read_small_body(stream, buf, framing, expect_continue, max, limits)? {
+                Ok(bytes) => bytes,
+                Err(refused) => return Ok((*refused, false)),
+            };
             let answer = answer_procedure(&shared.app(), call, auth.as_ref(), &bytes);
             Ok((answer, true))
         }
         Takes::Blob => {
+            if expect_continue
+                && !matches!(
+                    framing,
+                    solarpds_http::Body::None | solarpds_http::Body::Length(0)
+                )
+            {
+                send(stream, b"HTTP/1.1 100 Continue\r\n\r\n", limits)?;
+            }
+            let mut body = BodyReader::new(stream, buf, framing, limits);
             let Some(auth) = auth else {
                 return Ok((body_refused("an upload needs a token"), false));
             };
@@ -1595,6 +1684,120 @@ fn run_procedure(
             Ok((answer, true))
         }
     }
+}
+
+/// Reads a body of at most `max` bytes whole, first telling a client that
+/// waits for it to go on. A body said to be larger is refused unread.
+fn read_small_body(
+    stream: &mut TcpStream,
+    buf: &mut Vec<u8>,
+    framing: solarpds_http::Body,
+    expect_continue: bool,
+    max: usize,
+    limits: &Limits,
+) -> io::Result<Result<Vec<u8>, Box<Response>>> {
+    let too_large = || {
+        Box::new(body_refused(&format!(
+            "the body is larger than {max} bytes"
+        )))
+    };
+    let known = match framing {
+        solarpds_http::Body::Length(length) => Some(length),
+        solarpds_http::Body::None => Some(0),
+        solarpds_http::Body::Chunked => None,
+    };
+    if known.is_some_and(|length| length > max as u64) {
+        return Ok(Err(too_large()));
+    }
+    if expect_continue && known != Some(0) {
+        send(stream, b"HTTP/1.1 100 Continue\r\n\r\n", limits)?;
+    }
+    let mut body = BodyReader::new(stream, buf, framing, limits);
+    let mut bytes = Vec::new();
+    let mut piece = [0u8; 8192];
+    loop {
+        let n = body.read(&mut piece)?;
+        if n == 0 {
+            break;
+        }
+        bytes.extend_from_slice(piece.get(..n).unwrap_or_default());
+        if bytes.len() > max {
+            return Ok(Err(too_large()));
+        }
+    }
+    Ok(Ok(bytes))
+}
+
+/// Passes a request on to the service it is for and returns the service's
+/// answer, and whether the request's body was read to its end. The store is
+/// taken only to check the token and sign the service token; the answer is
+/// waited for without it.
+fn run_proxy(
+    stream: &mut TcpStream,
+    buf: &mut Vec<u8>,
+    place: &Place,
+    call: &ProxyCall,
+    framing: solarpds_http::Body,
+    expect_continue: bool,
+) -> io::Result<(Response, bool)> {
+    let shared = &place.shared;
+    let limits = &shared.limits;
+    // The token first: a request that is refused is not read.
+    let prepared = prepare_proxy(&shared.app(), call);
+    let prepared = match prepared {
+        Ok(prepared) => prepared,
+        Err(refused) => return Ok((*refused, false)),
+    };
+    // Only a procedure's body is passed on. Any other request's body is
+    // left unread, and the connection ends with the answer.
+    let (body, whole_body) = if prepared.method == "POST" {
+        match read_small_body(
+            stream,
+            buf,
+            framing,
+            expect_continue,
+            MAX_PROXY_BODY,
+            limits,
+        )? {
+            Ok(bytes) => (bytes, true),
+            Err(refused) => return Ok((*refused, false)),
+        }
+    } else {
+        (Vec::new(), matches!(framing, solarpds_http::Body::None))
+    };
+    let Some(_turn) = shared.proxy_turn() else {
+        return Ok((
+            refusal(
+                503,
+                "ServiceUnavailable",
+                "too many requests are being passed on to other services: try again soon",
+            ),
+            whole_body,
+        ));
+    };
+    let headers: Vec<(&str, &str)> = prepared
+        .headers
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    let fetch_limits = solarpds_fetch::Limits {
+        max_answer: MAX_PROXY_ANSWER,
+        ..solarpds_fetch::Limits::default()
+    };
+    let response = match solarpds_fetch::request(
+        prepared.method,
+        &prepared.url,
+        &headers,
+        &body,
+        &fetch_limits,
+    ) {
+        Ok(answer) => passed_back(answer),
+        Err(e) => {
+            log(format_args!("passing on {}: {e}", call.nsid));
+            not_passed_back(&e)
+        }
+    };
+    Ok((response, whole_body))
 }
 
 /// A body that broke off, came too slowly, or was not well formed.

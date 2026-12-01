@@ -20,3 +20,12 @@ reference consumer, and the relay's own check, which is the one that decides
 whether the network takes a commit. The relay's check came in with the
 review of step 3 (`research/reviews/2026-12-01-step3`), which wrote it and
 found with it an update the reference consumer passed and a relay refuses.
+
+`tools/compare-client.sh` has the reference's client library sign in to a
+running server and use it as the Bluesky app does
+(`reference-ts/client-oracle.mjs`). What the client asks the AppView and
+the chat service goes through the server to a stand-in on the same machine
+(`reference-ts/appview-standin.mjs`), which checks each service token the
+server makes with the reference's own verifier from
+`@atproto/xrpc-server`. The relay's check then reads every commit the
+client's writes made.

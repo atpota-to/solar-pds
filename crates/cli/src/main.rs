@@ -13,6 +13,7 @@
 //! solarpds write <store> <did> update <collection> <record key> <record.json>
 //! solarpds write <store> <did> delete <collection> <record key>
 //! solarpds serve <store> --hostname <name> [--listen <address:port>] [--crawl <relay>]...
+//!                [--service <did#service>=<url>]...
 //! solarpds request-crawl <relay> --hostname <name>
 //! solarpds app-password <store> <did> create <name> [--privileged]
 //! solarpds app-password <store> <did> list
@@ -80,6 +81,12 @@
 //! `127.0.0.1:2583`. `--hostname` is the name the outside world reaches it
 //! by. Its first line of output is the address it is listening on.
 //!
+//! Requests from the Bluesky app for the AppView, its chat service and its
+//! moderation service are passed on to them, as the account. `--service`
+//! gives another service's address, or another address for one of those,
+//! by the name clients give it: `did:web:api.bsky.app#bsky_appview=https://
+//! api.bsky.app` is what is used when nothing is said.
+//!
 //! With `SOLARPDS_PEAK_MEMORY` set in the environment, each command ends by
 //! printing the most memory the process had resident at once and how many
 //! bytes it sent to storage.
@@ -113,6 +120,7 @@ const USAGE: &str = "usage:
   solarpds write <store> <did> update <collection> <record key> <record.json>
   solarpds write <store> <did> delete <collection> <record key>
   solarpds serve <store> --hostname <name> [--listen <address:port>] [--crawl <relay>]...
+                 [--service <did#service>=<url>]...
   solarpds request-crawl <relay> --hostname <name>
   solarpds app-password <store> <did> create <name> [--privileged]
   solarpds app-password <store> <did> list
@@ -747,12 +755,20 @@ fn serve(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
     let (mut hostname, mut listen) = (None, "127.0.0.1:2583");
     let mut crawl = Vec::new();
+    let mut services = Vec::new();
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--hostname" => hostname = Some(rest.next().ok_or("--hostname needs a value")?),
             "--listen" => listen = rest.next().ok_or("--listen needs a value")?,
             "--crawl" => crawl.push(rest.next().ok_or("--crawl needs a relay")?.clone()),
+            "--service" => {
+                let given = rest.next().ok_or("--service needs <did#service>=<url>")?;
+                let (target, url) = given
+                    .split_once('=')
+                    .ok_or("--service needs <did#service>=<url>")?;
+                services.push((target, url));
+            }
             _ => plain.push(arg.as_str()),
         }
     }
@@ -760,12 +776,15 @@ fn serve(args: &[String]) -> Result<(), String> {
         return Err(USAGE.into());
     };
     let store = open(store, false)?;
-    let app = App::new(
+    let mut app = App::new(
         store,
         Config {
             hostname: hostname.clone(),
         },
     )?;
+    for (target, url) in services {
+        app.set_service(target, url)?;
+    }
     let listener = TcpListener::bind(listen).map_err(|e| format!("{listen}: {e}"))?;
     let address = listener.local_addr().map_err(|e| e.to_string())?;
     println!("listening on {address}");

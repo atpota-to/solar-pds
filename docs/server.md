@@ -8,8 +8,9 @@
 > firehose. An account signs in with an app password and writes, uploads
 > and keeps its preferences over the network; the reference's own client
 > library has done all of that against it. What the app asks the AppView
-> through its server is not passed on yet, so the Bluesky app cannot show
-> a timeline. It has run on x86-64 and, for its tests, on ARM under
+> through its server is passed on to it as the account, as are direct
+> messages; this has been tested against stand-in services, not the real
+> AppView. It has run on x86-64 and, for its tests, on ARM under
 > emulation. Nothing has asked it anything from outside this machine, and
 > no board has run it.
 
@@ -109,8 +110,73 @@ over real connections, and by the reference's own client library,
 posted, uploaded an image and posted it, edited the profile twice as the
 app does, liked and unliked, deleted a post, kept preferences through its
 own helpers, asked for a service token, which the reference's own
-verifier accepted, refreshed and signed out, twelve checks in all; then
-Bluesky's relay code read every commit it made, with no failures.
+verifier accepted, read its timeline and its direct messages through the
+server (see [passing requests on](#passing-requests-on)), refreshed and
+signed out, fourteen checks in all; then Bluesky's relay code read every
+commit it made, with no failures.
+
+## passing requests on
+
+Most of what the Bluesky app shows comes from the AppView, and it asks for
+it through the account's own server, which passes the request on as the
+account. Solar PDS does this as the reference does. A request is passed on
+when it is for a method this server does not answer itself and either
+names a service in an `atproto-proxy` header, as `did#service`, or is one
+of those the reference sends somewhere by default: `app.bsky.*` and
+`chat.bsky.*` go to the AppView, `com.atproto.moderation.createReport` to
+Bluesky's moderation service, and `tools.ozone.*` nowhere, since no
+moderation service of one's own is configured. A method this server does
+answer, such as `app.bsky.actor.getPreferences`, is answered here whatever
+service the request names. Any other unknown method is still 501.
+
+Before anything is sent, the access token is checked as for any signed-in
+request, the account-management methods no service token may be made for
+are refused, and `chat.bsky.*` needs a privileged app password. The
+request then goes on with a new service token in place of the session's:
+signed with the account's own key, for that service's DID and that one
+method, for a minute, as the reference makes them. The store is taken only
+for that; the answer is waited for with it free.
+
+Only services whose address this server has been given are reached:
+
+| service, as clients name it | address |
+| --- | --- |
+| `did:web:api.bsky.app#bsky_appview` | `https://api.bsky.app` |
+| `did:web:api.bsky.app#bsky_notif` | `https://api.bsky.app` |
+| `did:web:api.bsky.chat#bsky_chat` | `https://api.bsky.chat` |
+| `did:plc:ar7c4by46qjdydhdevvrndac#atproto_labeler` | `https://mod.bsky.app` |
+
+These are what the services' DID documents gave on 1 December 2026.
+`solarpds serve --service <did#service>=<url>` adds one or changes one. The
+reference also looks up any other DID to find its service; that is not
+done here yet, and such a request is refused with a reason (see
+[not done](#not-done)).
+
+What goes on: the method, `GET` or `POST` (`HEAD` goes as `GET`, so the
+length sent back is the body's), the query as given, the headers
+`accept-encoding`, `accept-language`, `atproto-accept-labelers`,
+`x-bsky-topics` and any starting `x-atproto-`, and for a `POST` its body,
+up to 150 KiB, with its type and encoding. Cookies and anything else stay
+here. What comes back: the status, the body as it was given, compressed if
+the client asked for that, and the headers `content-type`,
+`content-encoding`, `content-language`, `atproto-repo-rev`,
+`atproto-content-labelers` and `retry-after`. A service that cannot be
+reached is 502 `UpstreamFailure`, one that takes longer than 30 s for any
+read is 504 `UpstreamTimeout`.
+
+The answer is held whole until it is sent back, up to 2 MiB; a larger one
+is 502. Eight requests are passed on at once at most. One more waits up to
+ten seconds for a turn and is then told 503, so that at most about 16 MiB
+of memory goes to answers in transit. Each request opens its own
+connection and TLS session to the service.
+
+Checked by [`crates/server/tests/proxy.rs`](../crates/server/tests/proxy.rs)
+against a stand-in service on this machine, which checks each service
+token's signature against the account's key, and by the reference's
+client library through [`tools/compare-client.sh`](../tools/compare-client.sh),
+with a stand-in AppView that checks the tokens with the reference's own
+verifier. The real AppView has not been asked: it would look up the
+account's DID, and the test accounts here are not in the PLC directory.
 
 ## what it refuses
 
@@ -425,17 +491,21 @@ release of the program.
   refuse a certificate authority that is not Mozilla's, which is all this
   session's network allowed; a request that a real relay answers is still
   to be seen.
-- **The rest of step 4.** Passing on what the app asks the AppView
-  (`app.bsky.*` and `chat.bsky.*` with the `atproto-proxy` header), which
-  is the timeline, notifications, feeds and direct messages; taking an
-  upload from the video service, which comes with a service token rather
-  than a session; checking records and preferences against their
-  lexicons. Until the first is here the Bluesky app can sign in and post,
-  and shows nothing else.
-- **Looking things up.** The server makes no requests of its own yet, so
-  a DID document is only what the owner gave, and goes stale if the
-  account's key or handle changes elsewhere. `identity.resolveHandle` is
-  not here.
+- **The rest of step 4.** Taking an upload from the video service, which
+  comes with a service token rather than a session; checking records and
+  preferences against their lexicons.
+- **Passing requests on, more fully.** Services are reached only at
+  addresses this server was given; the reference looks up any DID a client
+  names, which needs a check that the address found is not on this
+  machine or its network. Answers are held whole rather than passed along
+  as they arrive, and each request opens a new TLS connection; keeping one
+  open to the AppView would save a handshake each time. The reference
+  also patches a few AppView answers with the account's own writes that
+  the AppView has not seen yet; here a post may take a moment to show up
+  in one's own timeline.
+- **Looking things up.** A DID document is only what the owner gave, and
+  goes stale if the account's key or handle changes elsewhere.
+  `identity.resolveHandle` is not here.
 - **Fetching blobs.** After an import, the blobs the records need are
   listed and not held. They are taken in from files.
 - **Stores on a disk without Unix permissions**, such as a USB stick
@@ -450,7 +520,6 @@ release of the program.
   no final chunk. That is correct and crude, and now that there are writes
   it will happen to long exports of busy accounts. A long export will want a
   snapshot of its own, which means a second connection to the store.
-- **Request bodies.** There is no reader for them yet, chunked or otherwise.
 - **Stopping cleanly.** The process ends when it is killed. With nothing
   written, nothing is lost by that.
 - **Account status.** Nothing is ever reported as taken down, suspended or

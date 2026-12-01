@@ -4,16 +4,18 @@
 // the profile, likes and unlikes, keeps preferences, refreshes the session
 // and signs out. Each answer is read back and checked.
 //
-//   node client-oracle.mjs <http:// base URL> <handle> <app password> <did> <did:key>
+//   node client-oracle.mjs <http:// base URL> <handle> <app password> <did> <did:key> <privileged app password>
 //
-// Test use only. Nothing but the server is asked: the client is pointed at
-// it, and what it would ask the AppView is not asked here.
+// What the client asks the AppView and the chat service goes through the
+// server to `appview-standin.mjs`, which the server must have been pointed
+// at: it checks each service token the server makes with the reference's
+// own verifier. Test use only: nothing but this machine is asked.
 
 import assert from 'node:assert/strict'
 import { AtpAgent } from '@atproto/api'
 import { verifyJwt } from '@atproto/xrpc-server'
 
-const [, , service, handle, password, did, didKey] = process.argv
+const [, , service, handle, password, did, didKey, privilegedPassword] = process.argv
 if (!service || !handle || !password || !did || !didKey) {
   console.error('usage: node client-oracle.mjs <http:// base> <handle> <app password> <did> <did:key>')
   process.exit(2)
@@ -112,6 +114,48 @@ const verified = await verifyJwt(serviceAuth.data.token, audience, 'com.atproto.
 assert.equal(verified.iss, did)
 assert.equal(verified.aud, audience)
 check('a service token, verified by the reference')
+
+// The AppView, through the server, as the app asks it: naming the service
+// in the atproto-proxy header, and not naming it.
+const appview = agent.withProxy('bsky_appview', 'did:web:api.bsky.app')
+const timeline = await appview.app.bsky.feed.getTimeline({ limit: 5 })
+assert.deepEqual(timeline.data.feed, [])
+assert.equal(timeline.data.cursor, 'standin')
+assert.equal(timeline.data.seen.iss, did)
+assert.equal(timeline.data.seen.aud, 'did:web:api.bsky.app')
+assert.equal(timeline.data.seen.lxm, 'app.bsky.feed.getTimeline')
+assert.equal(timeline.data.seen.query, '?limit=5')
+assert.equal(timeline.data.seen.proxyHeader, null)
+const unnamed = await agent.app.bsky.feed.getTimeline({ limit: 7 })
+assert.equal(unnamed.data.seen.query, '?limit=7')
+assert.equal(unnamed.data.seen.aud, 'did:web:api.bsky.app')
+const seenAt = new Date().toISOString()
+const updated = await appview.app.bsky.notification.updateSeen({ seenAt })
+assert.equal(updated.success, true)
+check('the AppView through the server, its service tokens verified by the reference')
+
+// Direct messages: refused with an ordinary app password, passed on with a
+// privileged one, which must be given.
+await assert.rejects(
+  agent.withProxy('bsky_chat', 'did:web:api.bsky.chat').chat.bsky.convo.listConvos({}),
+  (err) => {
+    assert.equal(err.status, 400)
+    assert.equal(err.error, 'InvalidToken')
+    return true
+  },
+)
+if (privilegedPassword) {
+  const owner = new AtpAgent({ service })
+  await owner.login({ identifier: handle, password: privilegedPassword })
+  const convos = await owner.withProxy('bsky_chat', 'did:web:api.bsky.chat').chat.bsky.convo.listConvos({})
+  assert.deepEqual(convos.data.convos, [])
+  assert.equal(convos.data.seen.aud, 'did:web:api.bsky.chat')
+  assert.equal(convos.data.seen.lxm, 'chat.bsky.convo.listConvos')
+  await owner.logout()
+  check('direct messages: refused, then passed on with a privileged password')
+} else {
+  throw new Error('no privileged app password was given')
+}
 
 // Refreshing the session, then using it.
 const before = agent.session.refreshJwt

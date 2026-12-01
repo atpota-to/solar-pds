@@ -1,8 +1,12 @@
 //! One request in, one response out.
 
 mod procedure;
+mod proxy;
 
 pub(crate) use procedure::{Auth, Call, Needs, Takes, begin_upload, body_refused, finish_upload};
+pub(crate) use proxy::{
+    MAX_PROXY_ANSWER, MAX_PROXY_BODY, Prepared, ProxyCall, not_passed_back, passed_back, proxy_call,
+};
 
 use solarpds_drisl::{Cid, Value, json_string, to_json};
 use solarpds_http::websocket;
@@ -31,6 +35,9 @@ pub struct App {
     events: Arc<Events>,
     /// What session tokens are signed with.
     secret: [u8; 32],
+    /// The services requests are passed on to, by `did#service`, and their
+    /// addresses.
+    services: Vec<(String, String)>,
 }
 
 /// Where firehose subscribers wait for news.
@@ -93,7 +100,33 @@ impl App {
             did,
             events: Arc::new(Events::default()),
             secret,
+            services: proxy::KNOWN_SERVICES
+                .iter()
+                .map(|(target, url)| ((*target).to_owned(), (*url).to_owned()))
+                .collect(),
         })
+    }
+
+    /// Gives the address of a service that requests are passed on to, named
+    /// as clients name it, `did#service`, such as
+    /// `did:web:api.bsky.app#bsky_appview`. It replaces any address the
+    /// service had. Fails if either is not of the right shape.
+    pub fn set_service(&mut self, target: &str, url: &str) -> Result<(), String> {
+        proxy::check_service(target, url)?;
+        let url = url.trim_end_matches('/').to_owned();
+        match self.services.iter_mut().find(|(t, _)| t == target) {
+            Some((_, known)) => *known = url,
+            None => self.services.push((target.to_owned(), url)),
+        }
+        Ok(())
+    }
+
+    /// The address of a service requests are passed on to.
+    fn service(&self, target: &str) -> Option<&str> {
+        self.services
+            .iter()
+            .find(|(t, _)| t == target)
+            .map(|(_, url)| url.as_str())
     }
 
     /// The store.
@@ -824,6 +857,15 @@ fn handler(nsid: &str) -> Option<Handler> {
     })
 }
 
+/// Whether this server answers a method itself, whatever service a request
+/// for it names.
+fn answered_here(nsid: &str) -> bool {
+    nsid == "com.atproto.sync.subscribeRepos"
+        || handler(nsid).is_some()
+        || procedure::procedure(nsid).is_some()
+        || procedure::signed_in_query(nsid).is_some()
+}
+
 fn route(app: &App, request: &Request<'_>) -> Handled {
     if request.method == "OPTIONS" {
         return Ok(preflight(request));
@@ -1000,6 +1042,12 @@ pub(crate) fn authenticate_call(
         .map_err(|failure| Box::new(refusal(failure.status, failure.error, &failure.message)))
 }
 
+/// Checks a request for another service, and makes what it is sent with.
+pub(crate) fn prepare_proxy(app: &App, call: &ProxyCall) -> Result<Prepared, Box<Response>> {
+    proxy::prepare(app, call)
+        .map_err(|failure| Box::new(refusal(failure.status, failure.error, &failure.message)))
+}
+
 /// Answers a procedure whose body is JSON, read whole.
 pub(crate) fn answer_procedure(
     app: &App,
@@ -1012,7 +1060,9 @@ pub(crate) fn answer_procedure(
 
 /// Answers one request that has no body to read: a query, a refusal, or
 /// a procedure asked for the wrong way. Procedures with a body are answered
-/// through [`answer_procedure`] once the body has been read.
+/// through [`answer_procedure`] once the body has been read. Requests for
+/// another service are the listener's to pass on; here they are answered
+/// as not implemented.
 pub fn respond(app: &App, request: &Request<'_>) -> Response {
     route(app, request)
         .unwrap_or_else(|failure| refusal(failure.status, failure.error, &failure.message))
