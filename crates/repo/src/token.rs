@@ -55,7 +55,7 @@ pub enum TokenError {
     /// It is not three parts of base64url, or its header is not one this
     /// signs.
     Malformed,
-    /// The signature is not this secret's.
+    /// The signature is not this secret's, or this key's.
     BadSignature,
 }
 
@@ -63,7 +63,7 @@ impl fmt::Display for TokenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             TokenError::Malformed => "the token is malformed",
-            TokenError::BadSignature => "the token's signature is not this server's",
+            TokenError::BadSignature => "the token's signature does not check",
         })
     }
 }
@@ -138,6 +138,62 @@ pub fn sign_service(claims_json: &[u8], key: &crate::SigningKey) -> String {
     token.push('.');
     token.push_str(&base64url(&signature));
     token
+}
+
+/// The claims of a token, as the JSON object they were signed as, taken out
+/// without checking anything: only to see which kind of token it is.
+pub fn claims_unchecked(token: &str) -> Option<Vec<u8>> {
+    let mut parts = token.split('.');
+    let (Some(_), Some(claims), Some(_), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return None;
+    };
+    from_base64url(claims)
+}
+
+/// Checks a service token's signature against an account's key, as a
+/// service checks one, and returns its claims, as the JSON object they were
+/// signed as. The algorithm named must be the key's: ES256K for secp256k1,
+/// ES256 for P-256. A token typed as a session's access or refresh token,
+/// or as a DPoP proof, is refused, as the reference refuses them. What the
+/// claims say is for the caller to check.
+///
+/// The signature must be the low-S one. The reference also takes the other,
+/// but every token an account signs is made by its server, and this one
+/// makes only low-S signatures.
+pub fn verify_service(token: &str, key: &crate::PublicKey) -> Result<Vec<u8>, TokenError> {
+    let mut parts = token.split('.');
+    let (Some(header), Some(claims), Some(signature), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(TokenError::Malformed);
+    };
+    let header_bytes = from_base64url(header).ok_or(TokenError::Malformed)?;
+    let header_value =
+        solarpds_drisl::from_json(&header_bytes).map_err(|_| TokenError::Malformed)?;
+    use solarpds_drisl::Value;
+    let want = match key.curve() {
+        crate::Curve::K256 => "ES256K",
+        crate::Curve::P256 => "ES256",
+    };
+    if header_value.get("alg") != Some(&Value::Text(want.into())) {
+        return Err(TokenError::Malformed);
+    }
+    if let Some(typ) = header_value.get("typ") {
+        let Value::Text(typ) = typ else {
+            return Err(TokenError::Malformed);
+        };
+        if ["at+jwt", "refresh+jwt", "dpop+jwt"].contains(&typ.as_str()) {
+            return Err(TokenError::Malformed);
+        }
+    }
+    let signed_len = header.len() + 1 + claims.len();
+    let signed = token.get(..signed_len).ok_or(TokenError::Malformed)?;
+    let signature = from_base64url(signature).ok_or(TokenError::Malformed)?;
+    key.verify(signed.as_bytes(), &signature)
+        .map_err(|_| TokenError::BadSignature)?;
+    from_base64url(claims).ok_or(TokenError::Malformed)
 }
 
 #[cfg(test)]

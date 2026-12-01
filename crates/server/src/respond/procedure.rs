@@ -43,6 +43,9 @@ pub(crate) enum Needs {
     Nothing,
     /// An access token.
     Access,
+    /// An access token, or a service token the account signed for this
+    /// method and this server, as the video service brings with an upload.
+    AccessOrService,
     /// A refresh token.
     Refresh,
 }
@@ -57,7 +60,7 @@ pub(crate) fn procedure(nsid: &str) -> Option<(Takes, Needs)> {
         | "com.atproto.repo.putRecord"
         | "com.atproto.repo.deleteRecord"
         | "com.atproto.repo.applyWrites" => (Takes::Json(MAX_WRITE_BODY), Needs::Access),
-        "com.atproto.repo.uploadBlob" => (Takes::Blob, Needs::Access),
+        "com.atproto.repo.uploadBlob" => (Takes::Blob, Needs::AccessOrService),
         "app.bsky.actor.putPreferences" => (Takes::Json(MAX_WRITE_BODY), Needs::Access),
         _ => return None,
     })
@@ -152,7 +155,7 @@ pub(crate) fn authenticate(
     let (typ, claims) = token::verify(bearer, &app.secret).map_err(|_| bad())?;
     let claims = from_json(&claims).map_err(|_| bad())?;
     let (want_typ, scopes): (&str, &[&str]) = match needs {
-        Needs::Access => (
+        Needs::Access | Needs::AccessOrService => (
             "at+jwt",
             &["com.atproto.appPass", "com.atproto.appPassPrivileged"],
         ),
@@ -171,7 +174,7 @@ pub(crate) fn authenticate(
     let did = text(&claims, "sub").ok_or_else(bad)?;
     let account = app.store.account(did)?.ok_or_else(bad)?;
     let token_id = match needs {
-        Needs::Access => {
+        Needs::Access | Needs::AccessOrService => {
             let name = text(&claims, "app").ok_or_else(bad)?;
             // Revoking an app password ends its sessions at once.
             if !app.store.has_app_password(&account, name)? {
@@ -187,6 +190,86 @@ pub(crate) fn authenticate(
         privileged,
         token_id,
     }))
+}
+
+/// Checks the token a request for `nsid` carries, as `needs` says, taking
+/// for [`Needs::AccessOrService`] a service token too, told apart as the
+/// reference tells them apart: by its naming a method.
+pub(crate) fn authenticate_for(
+    app: &App,
+    authorization: Option<&str>,
+    needs: Needs,
+    nsid: &str,
+) -> Result<Option<Auth>, Failure> {
+    if needs == Needs::AccessOrService
+        && let Some(bearer) = bearer(authorization)
+        && token::claims_unchecked(bearer)
+            .and_then(|claims| from_json(&claims).ok())
+            .is_some_and(|claims| claims.get("lxm").is_some())
+    {
+        return service_auth(app, bearer, nsid).map(Some);
+    }
+    authenticate(app, authorization, needs)
+}
+
+/// The token of an `Authorization: Bearer` header.
+fn bearer(authorization: Option<&str>) -> Option<&str> {
+    authorization?
+        .split_once(' ')
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .map(|(_, token)| token.trim())
+}
+
+/// Checks a service token as the reference does for an upload from another
+/// service: signed with the key of an account hosted here, for this server,
+/// for this method, and not expired. The account it names is the one the
+/// request is from. Errors are the reference's: 401 with a reason.
+fn service_auth(app: &App, bearer: &str, nsid: &str) -> Result<Auth, Failure> {
+    let refused = |error: &'static str, message: &'static str| auth_failure(401, error, message);
+    let claims = token::claims_unchecked(bearer)
+        .and_then(|claims| from_json(&claims).ok())
+        .ok_or_else(|| refused("BadJwt", "poorly formatted jwt"))?;
+    let iss = text(&claims, "iss").ok_or_else(|| refused("BadJwtIss", "jwt has no issuer"))?;
+    let account = app
+        .store
+        .account(iss)?
+        .ok_or_else(|| refused("BadJwtIss", "the issuer has no account here"))?;
+    let key = app
+        .store
+        .service_token_key(&account)?
+        .ok_or_else(|| refused("BadJwtIss", "missing or bad key in did doc"))?;
+    let claims = token::verify_service(bearer, &key).map_err(|e| match e {
+        token::TokenError::Malformed => refused("BadJwt", "poorly formatted jwt"),
+        token::TokenError::BadSignature => {
+            refused("BadJwtSignature", "jwt signature does not match jwt issuer")
+        }
+    })?;
+    let claims = from_json(&claims).map_err(|_| refused("BadJwt", "poorly formatted jwt"))?;
+    // The claims checked are those signed, which are the ones read above.
+    if text(&claims, "iss") != Some(iss) {
+        return Err(refused("BadJwt", "poorly formatted jwt"));
+    }
+    let exp = number(&claims, "exp").ok_or_else(|| refused("BadJwt", "jwt has no expiry"))?;
+    if exp <= now_secs() {
+        return Err(refused("JwtExpired", "jwt expired"));
+    }
+    if text(&claims, "aud") != Some(app.did.as_str()) {
+        return Err(refused(
+            "BadJwtAudience",
+            "jwt audience does not match service did",
+        ));
+    }
+    if text(&claims, "lxm") != Some(nsid) {
+        return Err(refused(
+            "BadJwtLexiconMethod",
+            "bad jwt lexicon method (\"lxm\")",
+        ));
+    }
+    Ok(Auth {
+        account,
+        privileged: false,
+        token_id: None,
+    })
 }
 
 /// A token pair for a session, and the refresh token kept.

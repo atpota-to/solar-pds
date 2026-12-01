@@ -157,6 +157,32 @@ if (privilegedPassword) {
   throw new Error('no privileged app password was given')
 }
 
+// A video, as the app hands one to the video service: a service token for
+// this server and for uploads, and the upload made with it, with no session,
+// as the video service makes it.
+const { data: described } = await agent.com.atproto.server.describeServer()
+const uploadAuth = await agent.com.atproto.server.getServiceAuth({
+  aud: described.did,
+  lxm: 'com.atproto.repo.uploadBlob',
+  exp: Math.floor(Date.now() / 1000) + 30 * 60,
+})
+const video = new Uint8Array(200_000)
+for (let i = 0; i < video.length; i++) video[i] = (i * 17 + 3) % 249
+const videoService = new AtpAgent({ service })
+const videoUpload = await videoService.com.atproto.repo.uploadBlob(video, {
+  encoding: 'video/mp4',
+  headers: { authorization: `Bearer ${uploadAuth.data.token}` },
+})
+assert.equal(videoUpload.data.blob.mimeType, 'video/mp4')
+assert.equal(videoUpload.data.blob.size, video.length)
+const withVideo = await agent.post({
+  text: 'with a video',
+  createdAt,
+  embed: { $type: 'app.bsky.embed.video', video: videoUpload.data.blob },
+})
+assert.match(withVideo.uri, /app\.bsky\.feed\.post/)
+check('a video uploaded as the video service uploads it, and posted')
+
 // Refreshing the session, then using it.
 const before = agent.session.refreshJwt
 await agent.sessionManager.refreshSession()

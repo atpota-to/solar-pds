@@ -1038,7 +1038,7 @@ pub(crate) fn authenticate_call(
     call: &Call,
     needs: Needs,
 ) -> Result<Option<Auth>, Box<Response>> {
-    procedure::authenticate(app, call.authorization.as_deref(), needs)
+    procedure::authenticate_for(app, call.authorization.as_deref(), needs, &call.nsid)
         .map_err(|failure| Box::new(refusal(failure.status, failure.error, &failure.message)))
 }
 

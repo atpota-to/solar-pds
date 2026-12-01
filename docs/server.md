@@ -86,7 +86,7 @@ person chooses comes with OAuth, in step 7.
 | `com.atproto.server.refreshSession` | new tokens for a refresh token, which is used up; one used twice at once, as by two requests racing, gives the same replacement both times |
 | `com.atproto.server.getSession`, `deleteSession` | who is signed in; signing out, which ends the refresh token |
 | `com.atproto.repo.createRecord`, `putRecord`, `deleteRecord`, `applyWrites` | one commit each, as the command line makes them, with `swapCommit` and `swapRecord` checked inside the commit's transaction. A record must name its collection as its `$type` and keep to the data model; it is not checked against its lexicon, and `validationStatus` says `unknown` |
-| `com.atproto.repo.uploadBlob` | the bytes, streamed to a file as they arrive, kept for an hour for the record about to refer to them |
+| `com.atproto.repo.uploadBlob` | the bytes, streamed to a file as they arrive, kept for an hour for the record about to refer to them. Also taken with a service token in place of a session, as Bluesky's video service uploads a video: one the account signed (see `getServiceAuth`) for this server and this method, not expired, checked against the key the account's DID document names, as the reference checks it |
 | `app.bsky.actor.getPreferences`, `putPreferences` | the app's preferences, kept as given. Each must name its kind; unlike the reference, they are not checked against the lexicon |
 | `com.atproto.server.getServiceAuth` | a token for another service to accept as the account, such as the video service before an upload: a JWT signed with the account's own key, which never leaves the store, with the reference's rules. A minute by default, an hour at most, a minute without a method; never for account management; for direct messages, only with a privileged app password |
 
@@ -111,9 +111,11 @@ posted, uploaded an image and posted it, edited the profile twice as the
 app does, liked and unliked, deleted a post, kept preferences through its
 own helpers, asked for a service token, which the reference's own
 verifier accepted, read its timeline and its direct messages through the
-server (see [passing requests on](#passing-requests-on)), refreshed and
-signed out, fourteen checks in all; then Bluesky's relay code read every
-commit it made, with no failures.
+server (see [passing requests on](#passing-requests-on)), uploaded a video
+with a service token and no session, as the video service does, and
+posted it, refreshed and signed out, fifteen checks in all; then Bluesky's
+relay code read every commit it made, with no failures. The video service
+itself has not been asked: it would look up the account's DID.
 
 ## passing requests on
 
@@ -491,9 +493,8 @@ release of the program.
   refuse a certificate authority that is not Mozilla's, which is all this
   session's network allowed; a request that a real relay answers is still
   to be seen.
-- **The rest of step 4.** Taking an upload from the video service, which
-  comes with a service token rather than a session; checking records and
-  preferences against their lexicons.
+- **The rest of step 4.** Checking records and preferences against their
+  lexicons.
 - **Passing requests on, more fully.** Services are reached only at
   addresses this server was given; the reference looks up any DID a client
   names, which needs a check that the address found is not on this

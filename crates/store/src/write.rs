@@ -13,7 +13,7 @@ use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_drisl::{Cid, Value};
 use solarpds_mst::BlockStore;
 use solarpds_repo::{
-    Commit, CommitEvent, Curve, Event, MAX_EVENT_BLOCK_BYTES, RepoOp, SigningKey, Write,
+    Commit, CommitEvent, Curve, Event, MAX_EVENT_BLOCK_BYTES, PublicKey, RepoOp, SigningKey, Write,
     WriteError as TreeWriteError, apply_writes, atproto_key, blob_refs, empty_tree, encode_event,
     record_type, write_block, write_header,
 };
@@ -350,6 +350,26 @@ impl Store {
         };
         let key = key_from_bytes(&key)?;
         Ok(Some(solarpds_repo::token::sign_service(claims_json, &key)))
+    }
+
+    /// The key the account's service tokens are checked against: the
+    /// `#atproto` key of its DID document, as a service finds it, or, with no
+    /// document stored, the public half of the key the store signs with.
+    /// `None` if there is neither, or the document names no usable key.
+    pub fn service_token_key(&self, account: &Account) -> Result<Option<PublicKey>, Error> {
+        if let Some(doc) = self.did_doc(account)? {
+            let doc = Value::decode(&doc)
+                .map_err(|_| Error::Corrupt("a stored DID document is malformed"))?;
+            return Ok(atproto_key(&doc));
+        }
+        let key: Option<Vec<u8>> = self
+            .conn
+            .prepare_cached("SELECT signing_key FROM account WHERE id = ?1")?
+            .query_row([account.id], |row| row.get(0))
+            .optional()?
+            .flatten();
+        key.map(|key| key_from_bytes(&key).map(|key| key.public()))
+            .transpose()
     }
 
     /// Keeps the account's signing key, so that the store can sign its
