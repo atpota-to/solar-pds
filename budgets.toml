@@ -48,7 +48,10 @@ riscv32_with_http_flash_bytes = 183000
 # build is about the same size.
 # Handles, blobs and the JSON reader added 53,888 bytes. Writes, the
 # firehose, WebSocket and the commands that write added 119,040, which is
-# what this ceiling was set low to make visible. Measured: 2,007,424.
+# what this ceiling was set low to make visible. The fixes from the review
+# of step 3 added 26,752: blobs that come before their record, the socket
+# that hears of other processes' commits, and the subscribers' places.
+# Measured: 2,034,176.
 aarch64_static_bytes = 2100000
 
 [walk]
@@ -83,9 +86,9 @@ peak_heap_bytes_max = 64000
 # On real repos from 1,906 to 220,262 records, import peaked between 6.8 and
 # 8.6 MiB and export between 4.5 and 6.1 MiB.
 #
-# Measured: 8,352.
+# Measured: 8,348.
 import_peak_kib = 14000
-# Measured: 5,988.
+# Measured: 5,968.
 export_peak_kib = 9000
 # Bytes the store takes on disk for each byte of the export it holds. The
 # indexes on revision, which let a diff read only what it holds, took this
@@ -105,7 +108,7 @@ import_written_per_file_byte = 5.5
 # little; the static ARM builds are the same code and the same C library.
 #
 # After 200 requests, with nothing connected. The plan's target for idle
-# memory on the board is 8 MiB. Measured: 2,296.
+# memory on the board is 8 MiB. Measured: 2,196.
 settled_kib = 2600
 # With 16 connections open and idle, after each has taken a page of 100
 # records and a whole export. Each has a thread, and a thread that is
@@ -113,7 +116,7 @@ settled_kib = 2600
 # which is most of the difference from the figure above. This is here
 # because of a real failure: each connection used to keep the room its
 # largest answer needed while it waited, and the same routine measured
-# 5,744 then. Measured: 4,840.
+# 5,744 then. Measured: 4,740.
 held_16_kib = 5000
 # Times any thread of the process was run during 20 seconds with those 16
 # connections open and nothing asked of them. A timer or a poll anywhere in
@@ -122,7 +125,7 @@ held_16_kib = 5000
 # window. Measured: 0.
 idle_switches = 0
 # The most memory ever resident, after 50 whole-repo exports, two at a
-# time. Measured: 4,856.
+# time. Measured: 4,740.
 peak_kib = 6000
 # How much the server's own memory grew between the fifth round of exports
 # and the twenty-fifth. This is here because of a real failure: built with
@@ -142,11 +145,11 @@ export_growth_kib = 128
 # are all still to come on top.
 #
 # Reading one record. Nearly all of it is what SQLite sets up when it opens
-# a database, before any question is asked. Measured: 198,992.
+# a database, before any question is asked. Measured: 199,160.
 read_bytes = 215000
-# Exporting the 20,001-record repo. Measured: 200,296.
+# Exporting the 20,001-record repo. Measured: 200,416.
 export_bytes = 215000
-# Importing it. Measured: 485,480.
+# Importing it. Measured: 486,200.
 import_bytes = 520000
 # The deepest the stack got in any of them, signature checks included.
 # Import now reads each record a second time to find the blobs it refers
