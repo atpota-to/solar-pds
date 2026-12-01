@@ -3,12 +3,14 @@
 # consumer read them from the server and verify each one: the message
 # against the lexicon, and every operation against a proof signed with the
 # account's key. Most of the commits are replayed from cursor 0; the last
-# ones are made while the consumer is connected.
+# ones are made while the consumer is connected. Then Bluesky's relay code
+# reads them all again and makes the check a relay makes of each commit.
 #
 #   tools/compare-firehose.sh [commits before] [commits while connected]
 #
-# Needs Node, and Python 3. Fetches the reference packages from npm the first
-# time. Each commit is one run of `solarpds write`, as the owner would make it.
+# Needs Node, Go and Python 3. Fetches the reference packages from npm and
+# the relay code from the Go module proxy the first time. Each commit is one
+# run of `solarpds write`, as the owner would make it.
 set -eu
 cd "$(dirname "$0")/.."
 before="${1:-1000}"
@@ -34,3 +36,7 @@ consumer=$!
 sleep 2
 python3 tools/random-commits.py target/release/solarpds "$work/store.db" "$did" "$during" 2 "$work"
 wait "$consumer"
+# Every event again, from the start: the commits, and the account's
+# #identity and #account.
+(cd tests/oracles/indigo-go && go build -o "$work/invertcheck" .)
+"$work/invertcheck" ws "ws://$address" 0 "$((before + during + 3))" "$key"

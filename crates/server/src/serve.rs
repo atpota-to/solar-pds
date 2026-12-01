@@ -1140,7 +1140,11 @@ fn subscription(
                     match frame.opcode {
                         websocket::PING => {
                             websocket::write_frame(&mut out, websocket::PONG, &frame.payload);
-                            let _ = send(&mut lock(&writer), &out, &limits);
+                            // A client that cannot be answered has gone,
+                            // whatever it left unread behind it.
+                            if send(&mut lock(&writer), &out, &limits).is_err() {
+                                break 'reading;
+                            }
                         }
                         websocket::CLOSE => {
                             websocket::write_close(&mut out, 1000, "");

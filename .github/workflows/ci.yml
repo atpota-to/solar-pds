@@ -98,8 +98,14 @@ jobs:
       - name: Have the reference verify what the server sends
         run: tools/compare-server.sh
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tests/oracles/indigo-go/go.mod
+          cache-dependency-path: tests/oracles/indigo-go/go.sum
+
       # Random commits, read from the firehose by the reference's own
       # consumer, which checks each against the lexicon and against proofs
-      # signed with the account's key.
-      - name: Have the reference read the firehose
+      # signed with the account's key, and then by Bluesky's relay code,
+      # which makes the check a relay makes before it takes a commit.
+      - name: Have the reference and a relay read the firehose
         run: tools/compare-firehose.sh 1000 100
