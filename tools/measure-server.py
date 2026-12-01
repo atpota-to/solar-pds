@@ -8,8 +8,10 @@ unless told otherwise) and puts it through a fixed routine on this machine's
 loopback:
 
   settled        200 requests on one connection, then resident memory
-  held           16 connections that have each made a request and stay open:
-                 resident memory, and threads
+  held           16 connections that have each taken a page of 100 records
+                 and a whole export, and stay open: resident memory, and
+                 threads. A connection that kept what it needed for a large
+                 answer while it waited for the next would show here.
   idle           with those 16 still open, the context switches of every
                  thread over the idle period. A switch is the process being
                  run, which is what a timer or a poll would cause. The
@@ -125,7 +127,8 @@ def main():
 
             held = [connect() for _ in range(16)]
             for c in held:
-                get(c, "/xrpc/_health")
+                get(c, listing)
+                get(c, f"/xrpc/com.atproto.sync.getRepo?did={did}")
             time.sleep(0.5)
             with_held = status(pid)
             before = switches(pid)

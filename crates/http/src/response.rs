@@ -165,6 +165,10 @@ pub fn write_chunk(out: &mut Vec<u8>, data: &[u8]) {
     out.extend_from_slice(b"\r\n");
 }
 
+/// What [`begin_chunk`] writes: room for the length, which may be written
+/// with leading zeros.
+const CHUNK_START: &[u8; 10] = b"00000000\r\n";
+
 /// Starts a chunk whose length is not known yet. Append the chunk's data to
 /// `out` and then call [`end_chunk`] with the number this returns.
 ///
@@ -172,22 +176,26 @@ pub fn write_chunk(out: &mut Vec<u8>, data: &[u8]) {
 /// with no second copy of the data.
 pub fn begin_chunk(out: &mut Vec<u8>) -> usize {
     let at = out.len();
-    // Room for the length, which may be written with leading zeros.
-    out.extend_from_slice(b"00000000\r\n");
+    out.extend_from_slice(CHUNK_START);
     at
 }
 
 /// Finishes a chunk started with [`begin_chunk`], given what it returned.
 ///
 /// If no data was added the chunk is removed again, since an empty chunk
-/// would end the body. Returns `false`, leaving `out` as it is, if `at` is
-/// not where a chunk was begun or the data is too long for one chunk, which
-/// is 4 GiB.
+/// would end the body. Returns `false`, leaving `out` as it is, if the data
+/// is too long for one chunk, which is 4 GiB, or if `at` does not hold what
+/// [`begin_chunk`] wrote. That is as near as it can come to knowing a chunk
+/// was begun there: data that happens to hold the same ten bytes at the
+/// wrong place is not caught.
 pub fn end_chunk(out: &mut Vec<u8>, at: usize) -> bool {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let Some(data_start) = at.checked_add(10).filter(|start| *start <= out.len()) else {
         return false;
     };
+    if out.get(at..data_start) != Some(CHUNK_START.as_slice()) {
+        return false;
+    }
     let len = out.len() - data_start;
     let Ok(mut n) = u32::try_from(len) else {
         return false;

@@ -234,11 +234,23 @@ fn once(server: &Server, target: &str) -> Reply {
     ask(&mut connect(server), &mut Vec::new(), target)
 }
 
-/// Whether the server has closed the connection: the next read ends at once
-/// with nothing.
+/// Whether the server has closed the connection: with nothing left unread,
+/// the next read finds the end of the connection, or that it was reset.
+/// Waiting five seconds and hearing nothing is not the connection closing.
 fn closed(stream: &mut TcpStream, pending: &[u8]) -> bool {
     let mut byte = [0u8; 1];
-    pending.is_empty() && matches!(stream.read(&mut byte), Ok(0) | Err(_))
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let ended = match stream.read(&mut byte) {
+        Ok(0) => true,
+        Ok(_) => false,
+        Err(e) => matches!(
+            e.kind(),
+            ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe
+        ),
+    };
+    pending.is_empty() && ended
 }
 
 fn latest(server: &Server) -> String {
@@ -306,16 +318,24 @@ fn a_repo_arrives_in_chunks_or_until_the_connection_ends() {
     }
     assert_eq!(ask(&mut stream, &mut pending, LATEST).status, 200);
 
-    // An HTTP/1.0 client knows nothing of chunks. It gets the bytes and then
-    // the end of the connection.
-    let mut old = connect(&server);
-    write!(old, "GET {REPO} HTTP/1.0\r\n\r\n").unwrap();
-    let mut pending = Vec::new();
-    let reply = read_reply(&mut old, &mut pending, false).unwrap();
-    assert_eq!(reply.header("transfer-encoding"), None);
-    assert_eq!(reply.header("connection"), Some("close"));
-    assert_eq!(reply.body, server.whole);
-    assert!(closed(&mut old, &pending));
+    // An HTTP/1.0 client knows nothing of chunks, and a body that ends with
+    // the connection could not show that an export was cut short. It is
+    // told to ask again with HTTP/1.1, whether it asked for the body or
+    // only the head.
+    for method in ["GET", "HEAD"] {
+        let mut old = connect(&server);
+        write!(old, "{method} {REPO} HTTP/1.0\r\n\r\n").unwrap();
+        let mut pending = Vec::new();
+        let reply = read_reply(&mut old, &mut pending, method == "HEAD").unwrap();
+        assert_eq!(reply.status, 426, "{method}");
+        assert_eq!(reply.header("upgrade"), Some("HTTP/1.1"));
+        assert_eq!(reply.header("transfer-encoding"), None);
+        assert_eq!(reply.header("connection"), Some("close"));
+        if method == "GET" {
+            assert_eq!(reply.json()["error"], "InvalidRequest");
+        }
+        assert!(closed(&mut old, &pending), "{method}");
+    }
     // And any other answer to it ends the connection too.
     let mut old = connect(&server);
     write!(
@@ -457,7 +477,8 @@ fn a_request_with_a_body_is_answered_and_the_connection_ends() {
 fn a_request_that_dawdles_is_given_up_on() {
     let limits = Limits {
         head: Duration::from_millis(400),
-        idle: Duration::from_millis(900),
+        first: Duration::from_millis(900),
+        idle: Duration::from_millis(2500),
         ..Limits::default()
     };
     let server = start("slow", limits);
@@ -496,9 +517,10 @@ fn a_request_that_dawdles_is_given_up_on() {
         began.elapsed()
     );
 
-    // A connection with nothing on it is closed without a word, after the
-    // longer wait, and one that has been used likewise.
-    for used in [false, true] {
+    // A connection with nothing on it is closed without a word: a new one
+    // after the wait for a first request, one that has been used after the
+    // longer wait between requests.
+    for (used, least, most) in [(false, 700, 2000), (true, 2200, 5000)] {
         let mut stream = connect(&server);
         let mut pending = Vec::new();
         if used {
@@ -508,10 +530,29 @@ fn a_request_that_dawdles_is_given_up_on() {
         assert!(read_reply(&mut stream, &mut pending, false).is_none());
         let waited = began.elapsed();
         assert!(
-            waited > Duration::from_millis(600) && waited < Duration::from_secs(5),
-            "{waited:?}"
+            waited > Duration::from_millis(least) && waited < Duration::from_millis(most),
+            "used {used}: {waited:?}"
         );
     }
+}
+
+/// Opens a connection and sends the start of a request, so that it is busy
+/// reading a request and holds its place.
+fn connect_mid_request(server: &Server) -> TcpStream {
+    let mut stream = connect(server);
+    stream
+        .write_all(b"GET /xrpc/_health HTTP/1.1\r\nHost: a\r\n")
+        .unwrap();
+    stream
+}
+
+/// Sends a request on a new connection and reads the answer, if there is
+/// one. The server may have answered and closed before the request is
+/// written, so a failed write is not a failure.
+fn try_once(server: &Server, target: &str) -> Option<Reply> {
+    let mut stream = connect(server);
+    let _ = write!(stream, "GET {target} HTTP/1.1\r\nHost: a\r\n\r\n");
+    read_reply(&mut stream, &mut Vec::new(), false)
 }
 
 #[test]
@@ -521,40 +562,130 @@ fn more_connections_than_there_is_room_for() {
         ..Limits::default()
     };
     let server = start("full", limits);
-    let mut held: Vec<(TcpStream, Vec<u8>)> =
-        (0..3).map(|_| (connect(&server), Vec::new())).collect();
-    for (stream, pending) in &mut held {
-        assert_eq!(ask(stream, pending, LATEST).status, 200);
-    }
-    // The fourth is told there is no room, at once, and let go.
-    for _ in 0..3 {
+    // Three connections, each part way through a request: all busy.
+    let mut held: Vec<TcpStream> = (0..3).map(|_| connect_mid_request(&server)).collect();
+    std::thread::sleep(Duration::from_millis(100));
+    // A fourth is told there is no room, at once, and let go, whether or not
+    // it has asked anything yet.
+    for asks in [false, true, true] {
         let mut extra = connect(&server);
+        if asks {
+            let _ = write!(extra, "GET {LATEST} HTTP/1.1\r\nHost: a\r\n\r\n");
+        }
         let mut pending = Vec::new();
         let reply = read_reply(&mut extra, &mut pending, false).unwrap();
         assert_eq!(reply.status, 503);
         assert_eq!(reply.json()["error"], "ServiceUnavailable");
         assert!(closed(&mut extra, &pending));
     }
-    // Those already in are untouched.
-    for (stream, pending) in &mut held {
-        assert_eq!(ask(stream, pending, LATEST).status, 200);
+    // Those already in are untouched: each request finishes and is answered.
+    for stream in &mut held {
+        stream.write_all(b"\r\n").unwrap();
+        let reply = read_reply(stream, &mut Vec::new(), false).unwrap();
+        assert_eq!(reply.status, 200);
     }
     // When one leaves, there is room again. The server notices on its own
     // time, so allow it a moment.
     held.pop();
     let began = Instant::now();
-    loop {
-        let mut next = connect(&server);
-        let mut pending = Vec::new();
-        write!(next, "GET {LATEST} HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
-        match read_reply(&mut next, &mut pending, false) {
-            Some(reply) if reply.status == 200 => break,
-            _ => assert!(
-                began.elapsed() < Duration::from_secs(5),
-                "no room was ever made"
-            ),
-        }
+    while !matches!(try_once(&server, LATEST), Some(reply) if reply.status == 200) {
+        assert!(
+            began.elapsed() < Duration::from_secs(5),
+            "no room was ever made"
+        );
         std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A connection that is only waiting for its next request does not keep its
+/// place from someone who needs it. The one that has waited longest gives
+/// way first, and one in the middle of a request never does.
+#[test]
+fn a_connection_waiting_for_nothing_gives_up_its_place() {
+    let limits = Limits {
+        max_connections: 3,
+        ..Limits::default()
+    };
+    let server = start("displaced", limits);
+    // The oldest has never asked anything; the next has asked one thing and
+    // is waiting; the third is part way through a request.
+    let mut silent = connect(&server);
+    std::thread::sleep(Duration::from_millis(50));
+    let mut used = connect(&server);
+    let mut used_pending = Vec::new();
+    assert_eq!(ask(&mut used, &mut used_pending, LATEST).status, 200);
+    std::thread::sleep(Duration::from_millis(50));
+    let mut busy = connect_mid_request(&server);
+    std::thread::sleep(Duration::from_millis(50));
+
+    // A newcomer is served, and the silent one has lost its place. The
+    // newcomer stays, waiting, so the places stay full.
+    let mut newcomers = Vec::new();
+    let mut newcomer = connect(&server);
+    assert_eq!(ask(&mut newcomer, &mut Vec::new(), LATEST).status, 200);
+    newcomers.push(newcomer);
+    assert!(closed(&mut silent, &[]));
+    // Another: now the used one, which has waited longest of those left.
+    let mut newcomer = connect(&server);
+    assert_eq!(ask(&mut newcomer, &mut Vec::new(), LATEST).status, 200);
+    newcomers.push(newcomer);
+    assert!(closed(&mut used, &used_pending));
+    // The one part way through a request kept its place throughout, and is
+    // answered when it finishes.
+    busy.write_all(b"\r\n").unwrap();
+    assert_eq!(
+        read_reply(&mut busy, &mut Vec::new(), false)
+            .unwrap()
+            .status,
+        200
+    );
+
+    // A crowd that only ever opens connections and waits cannot keep anyone
+    // out.
+    let crowd: Vec<TcpStream> = (0..20).map(|_| connect(&server)).collect();
+    for _ in 0..5 {
+        assert_eq!(try_once(&server, LATEST).unwrap().status, 200);
+    }
+    drop((crowd, newcomers));
+}
+
+/// Exports are capped below the number of connections, so that clients
+/// reading them slowly leave room for everything else.
+#[test]
+fn exports_at_once_are_limited() {
+    let limits = Limits {
+        max_exports: 1,
+        ..Limits::default()
+    };
+    let server = start_with("exports", large_repo(), limits);
+    let mut stalled = connect_reluctantly(&server);
+    write!(stalled, "GET {REPO} HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    // A second export is refused for now; the connection stays usable.
+    let mut stream = connect(&server);
+    let mut pending = Vec::new();
+    let refused = ask(&mut stream, &mut pending, REPO);
+    assert_eq!(refused.status, 503);
+    assert_eq!(refused.json()["error"], "ServiceUnavailable");
+    assert_eq!(ask(&mut stream, &mut pending, LATEST).status, 200);
+    // Asking only for the head of one needs no place.
+    write!(stream, "HEAD {REPO} HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
+    assert_eq!(
+        read_reply(&mut stream, &mut pending, true).unwrap().status,
+        200
+    );
+    // When the first is done, the place is free again.
+    drop(stalled);
+    let began = Instant::now();
+    loop {
+        let reply = ask(&mut stream, &mut pending, REPO);
+        if reply.status == 200 {
+            assert!(reply.complete);
+            assert_eq!(reply.body, server.whole);
+            break;
+        }
+        assert!(began.elapsed() < Duration::from_secs(5), "{}", reply.status);
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
@@ -627,7 +758,13 @@ fn an_export_overtaken_by_a_write_ends_without_its_last_chunk() {
 
 #[test]
 fn many_clients_at_once() {
-    let server = std::sync::Arc::new(start("crowd", Limits::default()));
+    // Room for every client's export at once: the cap on exports has a test
+    // of its own.
+    let limits = Limits {
+        max_exports: 16,
+        ..Limits::default()
+    };
+    let server = std::sync::Arc::new(start("crowd", limits));
     let paths: Vec<String> = server.repo.records.keys().cloned().collect();
     let threads: Vec<_> = (0..16)
         .map(|t| {

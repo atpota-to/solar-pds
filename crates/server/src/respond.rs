@@ -154,10 +154,20 @@ fn named(error: &'static str, message: String) -> Failure {
     }
 }
 
+/// Writes a line to the log, which is standard error.
+///
+/// `eprintln!` panics if standard error has gone away, and a panic here
+/// would end the whole process. A log line that cannot be written is lost
+/// instead.
+pub(crate) fn log(what: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "solarpds: {what}");
+}
+
 /// Something went wrong on this side. The details go to the log and not to
 /// the client.
 fn internal(what: impl std::fmt::Display) -> Failure {
-    eprintln!("solarpds: {what}");
+    log(format_args!("{what}"));
     Failure {
         status: 500,
         error: "InternalServerError",
@@ -203,11 +213,16 @@ pub fn refusal(status: u16, error: &str, message: &str) -> Response {
 struct Params<'a>(&'a str);
 
 impl<'a> Params<'a> {
+    /// A parameter's value, if it has one. An empty value is the same as
+    /// none, as the reference implementation reads it: a client that always
+    /// writes `cursor=` into its URL means the first page.
     fn optional(&self, name: &str) -> Result<Option<Cow<'a, str>>, Failure> {
-        single(self.0, name).map_err(|e| match e {
-            QueryError::Encoding => invalid("the query string is not validly encoded"),
-            QueryError::Repeated => invalid(format!("{name} is given more than once")),
-        })
+        single(self.0, name)
+            .map(|value| value.filter(|v| !v.is_empty()))
+            .map_err(|e| match e {
+                QueryError::Encoding => invalid("the query string is not validly encoded"),
+                QueryError::Repeated => invalid(format!("{name} is given more than once")),
+            })
     }
 
     fn required(&self, name: &str) -> Result<Cow<'a, str>, Failure> {

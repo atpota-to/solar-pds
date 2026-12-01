@@ -165,11 +165,21 @@ fn chunks_filled_in_place() {
     assert_eq!(unchunk(&out[4..]), all);
     assert_eq!(&out[..4], b"head");
 
-    // A place where no chunk was begun.
+    // A place where no chunk was begun: past the end, or anywhere inside the
+    // buffer but the one place.
     let mut out = b"short".to_vec();
     assert!(!end_chunk(&mut out, 0));
     assert!(!end_chunk(&mut out, usize::MAX));
     assert_eq!(out, b"short");
+    let mut out = b"a head of some length".to_vec();
+    let at = begin_chunk(&mut out);
+    out.extend_from_slice(b"some data that runs on for a while");
+    let before = out.clone();
+    for wrong in (0..out.len()).filter(|&i| i != at) {
+        assert!(!end_chunk(&mut out, wrong), "{wrong}");
+        assert_eq!(out, before, "{wrong}");
+    }
+    assert!(end_chunk(&mut out, at));
 }
 
 fn date(seconds: u64) -> String {

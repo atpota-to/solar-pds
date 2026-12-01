@@ -338,6 +338,49 @@ fn listings_page_through_a_collection() {
     }
 }
 
+/// An empty value is the same as none, as the reference implementation
+/// reads it. Asked with nothing in it, every parameter that may be left out
+/// gives what leaving it out gives; one that may not is still missing.
+#[test]
+fn an_empty_parameter_is_no_parameter() {
+    let dir = TempDir::new("empty-params");
+    let repo = Repo::build(DID, 120, 16);
+    let app = app_with(&dir, &[&repo]);
+    let (path, _) = repo.records.iter().nth(3).unwrap();
+    let (collection, rkey) = path.split_once('/').unwrap();
+    let list = format!("{XRPC}.repo.listRecords?repo={DID}&collection={collection}&limit=5");
+    let record = format!("{XRPC}.repo.getRecord?repo={DID}&collection={collection}&rkey={rkey}");
+    for (plain, empty) in [
+        (list.clone(), format!("{list}&cursor=")),
+        (list.clone(), format!("{list}&reverse=")),
+        (
+            list.replace("&limit=5", ""),
+            list.replace("&limit=5", "&limit="),
+        ),
+        (record.clone(), format!("{record}&cid=")),
+        (
+            format!("{XRPC}.sync.listRepos"),
+            format!("{XRPC}.sync.listRepos?cursor=&limit="),
+        ),
+    ] {
+        let (plain, empty) = (get(&app, &plain), get(&app, &empty));
+        assert_eq!(plain.status, 200);
+        assert_eq!(bytes(&plain), bytes(&empty));
+    }
+    let repo_target = format!("{XRPC}.sync.getRepo?did={DID}");
+    assert_eq!(
+        drain(&app, get(&app, &format!("{repo_target}&since="))),
+        drain(&app, get(&app, &repo_target))
+    );
+    for target in [
+        format!("{XRPC}.sync.getRepo?did="),
+        format!("{XRPC}.repo.getRecord?repo={DID}&collection={collection}&rkey="),
+    ] {
+        let message = refused(&get(&app, &target), 400, "InvalidRequest");
+        assert!(message.contains("needs a"), "{target}: {message}");
+    }
+}
+
 #[test]
 fn a_listing_that_cannot_be_given() {
     let dir = TempDir::new("list-refused");
@@ -351,7 +394,6 @@ fn a_listing_that_cannot_be_given() {
         ("&limit=-1", "whole number"),
         ("&limit=1.5", "whole number"),
         ("&limit=ten", "whole number"),
-        ("&limit=", "whole number"),
         ("&limit=%2B5", "whole number"),
         ("&limit=5&limit=5", "more than once"),
         ("&reverse=yes", "true or false"),

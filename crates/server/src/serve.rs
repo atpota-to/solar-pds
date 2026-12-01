@@ -6,11 +6,13 @@
 //! there is no timer, no polling and nothing to wake it but a packet.
 //!
 //! The limits below are what keep a careless or hostile client from taking
-//! more than its share: a cap on connections, on the size of a request's
-//! head, and on how long each step may take.
+//! more than its share: a cap on connections and on exports at once, on the
+//! size of a request's head, and on how long each step may take. A
+//! connection that is only waiting for its next request does not keep its
+//! place when someone new needs it.
 
 use crate::respond::{
-    App, Body, Response, refusal, respond, write_response_head, write_whole_response,
+    App, Body, Response, log, refusal, respond, write_response_head, write_whole_response,
 };
 use solarpds_http::{Length, begin_chunk, end_chunk, parse, write_last_chunk};
 use std::io::{self, ErrorKind, Read, Write};
@@ -22,13 +24,22 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// The bounds a connection is held to.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
-    /// Connections served at once. One more is told the server is busy and
-    /// closed.
+    /// Connections served at once. When all are taken, a new connection
+    /// takes the place of the one that has waited longest for its next
+    /// request. If every one is in the middle of a request or a response,
+    /// the new one is told the server is busy and closed.
     pub max_connections: usize,
+    /// Repo exports sent at once. One more is told the server is busy. An
+    /// export can take minutes to a slow reader, and this keeps a few of
+    /// them from taking every place.
+    pub max_exports: usize,
     /// The largest head a request may have, in bytes.
     pub max_head: usize,
-    /// How long a connection may sit with no request on it before it is
-    /// closed.
+    /// How long a new connection may take to begin its first request. A
+    /// proxy opens a connection when it has a request to send.
+    pub first: Duration,
+    /// How long a connection may sit with no request on it, between one
+    /// request and the next, before it is closed.
     pub idle: Duration,
     /// How long a request's head may take to arrive, from its first byte.
     pub head: Duration,
@@ -49,7 +60,9 @@ impl Default for Limits {
     fn default() -> Self {
         Limits {
             max_connections: 64,
+            max_exports: 4,
             max_head: 16 * 1024,
+            first: Duration::from_secs(10),
             idle: Duration::from_secs(120),
             head: Duration::from_secs(30),
             write: Duration::from_secs(30),
@@ -59,10 +72,60 @@ impl Default for Limits {
     }
 }
 
+/// The amount of a response the client has [`Limits::write`] to take.
+const SLICE: usize = 64 * 1024;
+
+/// A body larger than this is written from where it is, not copied in
+/// behind its head first.
+const COPY_LIMIT: usize = 16 * 1024;
+
+/// What a connection may keep of the buffer it writes from while it waits
+/// for the next request. Anything larger was for one large response, and is
+/// given back.
+const KEEP: usize = 16 * 1024;
+
+/// How long, in all, to go on taking input that will not be read, when
+/// closing a connection the client may still be writing to.
+const PATIENCE: Duration = Duration::from_secs(2);
+
+/// One connection's entry in the list of places.
+#[derive(Debug)]
+struct Entry {
+    id: u64,
+    /// A second handle on the connection's socket, so that the place can be
+    /// taken back from another thread.
+    socket: TcpStream,
+    /// When the connection began waiting for its next request, if it is.
+    /// A connection that is reading a request or sending a response has
+    /// none, and keeps its place.
+    waiting_since: Option<Instant>,
+    /// Its place was given to a newer connection. The thread sees this,
+    /// or the end of its socket, and stops.
+    displaced: bool,
+}
+
+/// Who holds the places.
+#[derive(Debug, Default)]
+struct Places {
+    entries: Vec<Entry>,
+    next_id: u64,
+}
+
+impl Places {
+    fn held(&self) -> usize {
+        self.entries.iter().filter(|e| !e.displaced).count()
+    }
+
+    fn entry(&mut self, id: u64) -> Option<&mut Entry> {
+        self.entries.iter_mut().find(|e| e.id == id)
+    }
+}
+
 struct Shared {
     app: Mutex<App>,
     limits: Limits,
-    open: AtomicUsize,
+    places: Mutex<Places>,
+    exports: AtomicUsize,
 }
 
 impl Shared {
@@ -72,14 +135,104 @@ impl Shared {
     fn app(&self) -> MutexGuard<'_, App> {
         self.app.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    fn places(&self) -> MutexGuard<'_, Places> {
+        self.places.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Finds a place for a new connection: a free one, or the place of the
+    /// connection that has waited longest for its next request. `None` if
+    /// every place is in use.
+    fn admit(self: &Arc<Self>, stream: &TcpStream) -> Option<Place> {
+        let socket = stream.try_clone().ok()?;
+        let mut places = self.places();
+        if places.held() >= self.limits.max_connections {
+            let longest = places
+                .entries
+                .iter_mut()
+                .filter(|e| !e.displaced)
+                .filter_map(|e| e.waiting_since.map(|since| (since, e)))
+                .min_by_key(|(since, _)| *since)
+                .map(|(_, e)| e)?;
+            longest.displaced = true;
+            // Wakes its thread, which is asleep reading from the socket.
+            let _ = longest.socket.shutdown(Shutdown::Both);
+        }
+        let id = places.next_id;
+        places.next_id += 1;
+        places.entries.push(Entry {
+            id,
+            socket,
+            waiting_since: Some(Instant::now()),
+            displaced: false,
+        });
+        Some(Place {
+            shared: self.clone(),
+            id,
+        })
+    }
 }
 
-/// Gives a connection's place back when its thread ends, however it ends.
-struct Place(Arc<Shared>);
+/// A connection's place. Given back when its thread ends, however it ends.
+struct Place {
+    shared: Arc<Shared>,
+    id: u64,
+}
+
+impl Place {
+    /// Marks the connection as waiting for its next request, which lets a
+    /// newer one take its place. Returns `false` if that has happened
+    /// already.
+    fn waiting(&self) -> bool {
+        let mut places = self.shared.places();
+        match places.entry(self.id) {
+            Some(entry) if !entry.displaced => {
+                entry.waiting_since.get_or_insert_with(Instant::now);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Marks the connection as busy with a request, which keeps its place.
+    /// Returns `false` if its place was taken while it waited: the request
+    /// that has just begun to arrive is not answered.
+    fn busy(&self) -> bool {
+        let mut places = self.shared.places();
+        match places.entry(self.id) {
+            Some(entry) if !entry.displaced => {
+                entry.waiting_since = None;
+                true
+            }
+            _ => false,
+        }
+    }
+}
 
 impl Drop for Place {
     fn drop(&mut self) {
-        self.0.open.fetch_sub(1, Ordering::Relaxed);
+        let mut places = self.shared.places();
+        places.entries.retain(|e| e.id != self.id);
+    }
+}
+
+/// One of the places for an export.
+struct ExportPlace<'a>(&'a AtomicUsize);
+
+impl<'a> ExportPlace<'a> {
+    fn take(count: &'a AtomicUsize, max: usize) -> Option<Self> {
+        count
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                (n < max).then_some(n + 1)
+            })
+            .ok()
+            .map(|_| ExportPlace(count))
+    }
+}
+
+impl Drop for ExportPlace<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -90,7 +243,8 @@ pub fn serve(listener: TcpListener, app: App, limits: Limits) -> io::Error {
     let shared = Arc::new(Shared {
         app: Mutex::new(app),
         limits,
-        open: AtomicUsize::new(0),
+        places: Mutex::new(Places::default()),
+        exports: AtomicUsize::new(0),
     });
     let mut failures = 0u32;
     loop {
@@ -114,29 +268,26 @@ pub fn serve(listener: TcpListener, app: App, limits: Limits) -> io::Error {
                 if failures > 50 {
                     return e;
                 }
-                eprintln!("solarpds: accepting a connection: {e}");
+                log(format_args!("accepting a connection: {e}"));
                 std::thread::sleep(Duration::from_millis(200));
                 continue;
             }
         };
         failures = 0;
-        if shared.open.fetch_add(1, Ordering::Relaxed) >= shared.limits.max_connections {
-            let place = Place(shared.clone());
+        let Some(place) = shared.admit(&stream) else {
             busy(stream);
-            drop(place);
             continue;
-        }
-        let place = Place(shared.clone());
+        };
         let spawned = std::thread::Builder::new()
             .name("connection".into())
             .stack_size(shared.limits.stack)
             .spawn(move || {
                 // Errors here are the client's connection failing, which is
                 // the client's business.
-                let _ = connection(stream, &place.0);
+                let _ = connection(stream, &place);
             });
         if let Err(e) = spawned {
-            eprintln!("solarpds: starting a thread: {e}");
+            log(format_args!("starting a thread: {e}"));
         }
     }
 }
@@ -199,14 +350,30 @@ enum Next {
         keep_alive: bool,
         http11: bool,
     },
-    /// The request was no good. Send this and close.
-    Refuse(Response),
+    /// The request was no good. Send this and close. Whether the request
+    /// was `HEAD`, as far as can be told.
+    Refuse(Response, bool),
     /// The connection is finished with, and there is nothing to send.
     Close,
 }
 
+/// Whether what has arrived of a request that cannot be read says it is a
+/// `HEAD` request, whose answer must have no body.
+fn asks_for_head(buf: &[u8]) -> bool {
+    // Empty lines before a request are allowed, and skipped.
+    let start = buf
+        .iter()
+        .position(|b| !matches!(b, b'\r' | b'\n'))
+        .unwrap_or(buf.len());
+    buf.get(start..)
+        .is_some_and(|rest| rest.starts_with(b"HEAD "))
+}
+
 /// Reads until `buf` holds the head of a request, and answers it.
-fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, shared: &Shared) -> io::Result<Next> {
+///
+/// `first` says whether this would be the connection's first request.
+fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, place: &Place, first: bool) -> io::Result<Next> {
+    let shared = &place.shared;
     let limits = &shared.limits;
     // If part of a request is already here, its time has started.
     let mut began = (!buf.is_empty()).then(Instant::now);
@@ -227,18 +394,23 @@ fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, shared: &Shared) -> io::Resul
             }
             Ok(None) => {}
             Err(e) => {
-                return Ok(Next::Refuse(refusal(
-                    e.status(),
-                    "InvalidRequest",
-                    &e.to_string(),
-                )));
+                return Ok(Next::Refuse(
+                    refusal(e.status(), "InvalidRequest", &e.to_string()),
+                    asks_for_head(buf),
+                ));
             }
         }
         let wait = match began {
-            None => limits.idle,
+            None => {
+                // Between requests the place is anyone's who needs it.
+                if !place.waiting() {
+                    return Ok(Next::Close);
+                }
+                if first { limits.first } else { limits.idle }
+            }
             Some(began) => match limits.head.checked_sub(began.elapsed()) {
                 Some(left) if !left.is_zero() => left,
-                _ => return Ok(late()),
+                _ => return Ok(late(buf)),
             },
         };
         stream.set_read_timeout(Some(wait))?;
@@ -246,6 +418,9 @@ fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, shared: &Shared) -> io::Resul
         match stream.read(&mut piece) {
             Ok(0) => return Ok(Next::Close),
             Ok(n) => {
+                if began.is_none() && !place.busy() {
+                    return Ok(Next::Close);
+                }
                 buf.extend_from_slice(piece.get(..n).unwrap_or_default());
                 began.get_or_insert_with(Instant::now);
             }
@@ -253,7 +428,11 @@ fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, shared: &Shared) -> io::Resul
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
                 // Nothing came in time. With no request begun that is an
                 // idle connection, closed quietly.
-                return Ok(if began.is_some() { late() } else { Next::Close });
+                return Ok(if began.is_some() {
+                    late(buf)
+                } else {
+                    Next::Close
+                });
             }
             Err(e) => return Err(e),
         }
@@ -261,11 +440,15 @@ fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, shared: &Shared) -> io::Resul
 }
 
 /// Writes all of `data`, giving up if the client does not take it at the
-/// rate the limits ask for.
-fn send(stream: &mut TcpStream, mut data: &[u8], limits: &Limits) -> io::Result<()> {
-    let allowed = limits
-        .write
-        .saturating_mul(1 + u32::try_from(data.len() / (64 * 1024)).unwrap_or(u32::MAX - 1));
+/// rate the limits ask for: each 64 KiB within [`Limits::write`].
+fn send(stream: &mut TcpStream, data: &[u8], limits: &Limits) -> io::Result<()> {
+    for slice in data.chunks(SLICE) {
+        send_slice(stream, slice, limits.write)?;
+    }
+    Ok(())
+}
+
+fn send_slice(stream: &mut TcpStream, mut data: &[u8], allowed: Duration) -> io::Result<()> {
     let began = Instant::now();
     while !data.is_empty() {
         // The kernel's own timeout only covers a write that moves nothing
@@ -285,12 +468,11 @@ fn send(stream: &mut TcpStream, mut data: &[u8], limits: &Limits) -> io::Result<
     Ok(())
 }
 
-fn late() -> Next {
-    Next::Refuse(refusal(
-        408,
-        "RequestTimeout",
-        "the request took too long to arrive",
-    ))
+fn late(buf: &[u8]) -> Next {
+    Next::Refuse(
+        refusal(408, "RequestTimeout", "the request took too long to arrive"),
+        asks_for_head(buf),
+    )
 }
 
 /// Closes a connection the client may still be writing to.
@@ -298,42 +480,48 @@ fn late() -> Next {
 /// Closing with unread input makes the kernel reset the connection, and a
 /// reset can overtake the response and destroy it before the client reads
 /// it. So: say there is no more to come, then take in and discard what the
-/// client sends for a short while, then close.
+/// client sends for a short while, then close. The while is bounded by
+/// time and not by bytes: a proxy passing on a large body takes a moment
+/// to stop, and closing on it before then loses the answer.
 fn close_gently(stream: &mut TcpStream) {
-    /// How long, in all, to go on taking input that will not be read.
-    const PATIENCE: Duration = Duration::from_secs(2);
     let _ = stream.shutdown(Shutdown::Write);
     let began = Instant::now();
     let mut scrap = [0u8; 4096];
-    let mut taken = 0usize;
-    while taken < 256 * 1024 {
-        let Some(left) = PATIENCE
-            .checked_sub(began.elapsed())
-            .filter(|d| !d.is_zero())
-        else {
-            break;
-        };
+    while let Some(left) = PATIENCE
+        .checked_sub(began.elapsed())
+        .filter(|d| !d.is_zero())
+    {
         if stream.set_read_timeout(Some(left)).is_err() {
             break;
         }
         match stream.read(&mut scrap) {
             Ok(0) | Err(_) => break,
-            Ok(n) => taken += n,
+            Ok(_) => {}
         }
     }
 }
 
-fn connection(mut stream: TcpStream, shared: &Shared) -> io::Result<()> {
+fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
+    let shared = &place.shared;
     let limits = &shared.limits;
     // Responses are written whole, so there is nothing to gain from the
     // kernel holding a small one back in the hope of more.
     stream.set_nodelay(true)?;
     let mut buf = Vec::new();
     let mut out = Vec::new();
+    let mut first = true;
     loop {
+        // What one large request or response needed is not kept while
+        // waiting for the next.
+        if out.capacity() > KEEP {
+            out = Vec::new();
+        }
         out.clear();
+        if buf.is_empty() && buf.capacity() > KEEP {
+            buf = Vec::new();
+        }
         let (response, used, head_only, keep_alive, http11) =
-            match next(&mut stream, &mut buf, shared)? {
+            match next(&mut stream, &mut buf, place, first)? {
                 Next::Respond {
                     response,
                     used,
@@ -341,9 +529,9 @@ fn connection(mut stream: TcpStream, shared: &Shared) -> io::Result<()> {
                     keep_alive,
                     http11,
                 } => (response, used, head_only, keep_alive, http11),
-                Next::Refuse(response) => {
+                Next::Refuse(response, head_only) => {
                     if let Body::Bytes(body) = &response.body {
-                        whole(&mut out, &response, body, false, false)?;
+                        whole(&mut out, &response, body, false, head_only)?;
                         send(&mut stream, &out, limits)?;
                     }
                     close_gently(&mut stream);
@@ -351,62 +539,132 @@ fn connection(mut stream: TcpStream, shared: &Shared) -> io::Result<()> {
                 }
                 Next::Close => return Ok(()),
             };
+        first = false;
         buf.drain(..used.min(buf.len()));
 
         let keep_alive = match &response.body {
             Body::Bytes(body) => {
-                whole(&mut out, &response, body, keep_alive, head_only)?;
-                send(&mut stream, &out, limits)?;
+                send_bytes(
+                    &mut stream,
+                    &mut out,
+                    &response,
+                    body,
+                    keep_alive,
+                    head_only,
+                    limits,
+                )?;
                 keep_alive
             }
             Body::Repo(export) => {
                 // The length is not known until it has all been read, so it
-                // goes out in chunks, or to an HTTP/1.0 client as a body that
-                // ends with the connection.
-                let length = if http11 {
-                    Length::Chunked
-                } else {
-                    Length::UntilClose
-                };
-                head(&mut out, &response, length, keep_alive)?;
-                if !head_only {
-                    let mut export = export.clone();
-                    loop {
-                        let at = if http11 {
-                            begin_chunk(&mut out)
-                        } else {
-                            out.len()
-                        };
-                        // The store is held for one piece at a time, never
-                        // while waiting on the client.
-                        let more = shared
-                            .app()
-                            .store()
-                            .export_next(&mut export, &mut out, limits.piece)
-                            // The head has gone, so there is no way left to
-                            // report this but to stop short. A client sees
-                            // a body that ends without its final chunk.
-                            .map_err(io::Error::other)?;
-                        if http11 {
-                            end_chunk(&mut out, at);
-                            if !more {
-                                write_last_chunk(&mut out);
-                            }
-                        }
-                        send(&mut stream, &out, limits)?;
-                        out.clear();
-                        if !more {
-                            break;
-                        }
+                // goes out in chunks. HTTP/1.0 has no chunks, and a body
+                // that ends with the connection cannot show it was cut
+                // short, which an export can be.
+                if !http11 {
+                    let mut refused = refusal(
+                        426,
+                        "InvalidRequest",
+                        "A repo is sent in chunks, which needs HTTP/1.1",
+                    );
+                    refused.headers.push(("upgrade", "HTTP/1.1".into()));
+                    if let Body::Bytes(body) = &refused.body {
+                        send_bytes(
+                            &mut stream,
+                            &mut out,
+                            &refused,
+                            body,
+                            false,
+                            head_only,
+                            limits,
+                        )?;
                     }
-                } else {
+                    false
+                } else if head_only {
+                    head(&mut out, &response, Length::Chunked, keep_alive)?;
                     send(&mut stream, &out, limits)?;
+                    keep_alive
+                } else if let Some(_held) = ExportPlace::take(&shared.exports, limits.max_exports) {
+                    head(&mut out, &response, Length::Chunked, keep_alive)?;
+                    send_export(&mut stream, &mut out, export, shared)?;
+                    keep_alive
+                } else {
+                    let refused = refusal(
+                        503,
+                        "ServiceUnavailable",
+                        "Too many repos are being sent at once; try again shortly",
+                    );
+                    if let Body::Bytes(body) = &refused.body {
+                        send_bytes(
+                            &mut stream,
+                            &mut out,
+                            &refused,
+                            body,
+                            keep_alive,
+                            false,
+                            limits,
+                        )?;
+                    }
+                    keep_alive
                 }
-                keep_alive && http11
             }
         };
         if !keep_alive {
             close_gently(&mut stream);
+            return Ok(());
+        }
+    }
+}
+
+/// Sends a response whose body is all there. A small body goes out with the
+/// head in one write. A large one is written from where it is, so that it
+/// is never held twice.
+fn send_bytes(
+    stream: &mut TcpStream,
+    out: &mut Vec<u8>,
+    response: &Response,
+    body: &[u8],
+    keep_alive: bool,
+    head_only: bool,
+    limits: &Limits,
+) -> io::Result<()> {
+    if body.len() <= COPY_LIMIT || head_only {
+        whole(out, response, body, keep_alive, head_only)?;
+        return send(stream, out, limits);
+    }
+    head(out, response, Length::Known(body.len() as u64), keep_alive)?;
+    send(stream, out, limits)?;
+    send(stream, body, limits)
+}
+
+/// Sends a repo export a piece at a time, each piece one chunk, after the
+/// head already in `out`.
+fn send_export(
+    stream: &mut TcpStream,
+    out: &mut Vec<u8>,
+    export: &solarpds_store::Export,
+    shared: &Shared,
+) -> io::Result<()> {
+    let limits = &shared.limits;
+    let mut export = export.clone();
+    loop {
+        let at = begin_chunk(out);
+        // The store is held for one piece at a time, never while waiting
+        // on the client.
+        let more = shared
+            .app()
+            .store()
+            .export_next(&mut export, out, limits.piece)
+            // The head has gone, so there is no way left to report this but
+            // to stop short. A client sees a body that ends without its
+            // final chunk.
+            .map_err(io::Error::other)?;
+        end_chunk(out, at);
+        if !more {
+            write_last_chunk(out);
+        }
+        send(stream, out, limits)?;
+        out.clear();
+        if !more {
             return Ok(());
         }
     }
