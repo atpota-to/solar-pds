@@ -1,0 +1,38 @@
+import sys
+sys.path.insert(0, ".")
+from raw import raw
+A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa"
+REPO = f"/xrpc/com.atproto.sync.getRepo?did={A}"
+def t(label, data, n=600, **kw):
+    out, end, dt = raw(data if isinstance(data, bytes) else data.encode("latin1"), **kw)
+    print(f"## {label}\n>>> {data[:300]!r}{'...' if len(data) > 300 else ''}\n<<< [{len(out)} bytes] {out[:n]!r}\n--- {end} after {dt:.2f}s\n")
+    return out
+t("HEAD getRepo 1.1", f"HEAD {REPO} HTTP/1.1\r\nHost: a\r\n\r\n", timeout=1)
+t("HEAD getRepo 1.0", f"HEAD {REPO} HTTP/1.0\r\n\r\n", timeout=1)
+o = t("GET getRepo 1.0", f"GET {REPO} HTTP/1.0\r\n\r\n", n=250)
+o = t("GET getRepo 1.1 + close", f"GET {REPO} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", n=250)
+print("   tail:", o[-40:])
+t("GET getRepo since=rev", f"GET {REPO}&since=3ke6kix7fki22 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", n=900)
+t("GET getRepo since=before", f"HEAD {REPO}&since=2222222222222 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", n=900)
+t("HEAD bad target (fragment)", "HEAD /x#y HTTP/1.1\r\nHost: a\r\n\r\n")
+t("HEAD too many headers", "HEAD / HTTP/1.1\r\nHost: a\r\n" + "X: y\r\n" * 70 + "\r\n")
+t("HEAD no host", "HEAD / HTTP/1.1\r\n\r\n")
+t("OPTIONS *", "OPTIONS * HTTP/1.1\r\nHost: a\r\n\r\n", timeout=1)
+t("OPTIONS preflight", "OPTIONS /xrpc/com.atproto.repo.getRecord HTTP/1.1\r\nHost: a\r\nOrigin: https://x\r\nAccess-Control-Request-Method: GET\r\nAccess-Control-Request-Headers: atproto-accept-labelers, x\r\n\r\n", timeout=1)
+t("OPTIONS with body", "OPTIONS / HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\n\r\nabcGET /xrpc/_health HTTP/1.1\r\nHost: a\r\n\r\n", timeout=3)
+t("POST query method", f"POST /xrpc/com.atproto.sync.getLatestCommit?did={A} HTTP/1.1\r\nHost: a\r\n\r\n", timeout=1)
+t("PUT /", "PUT / HTTP/1.1\r\nHost: a\r\n\r\n", timeout=1)
+t("unknown xrpc", "GET /xrpc/com.atproto.server.createSession HTTP/1.1\r\nHost: a\r\n\r\n", timeout=1)
+t("xrpc nothing", "GET /xrpc/ HTTP/1.1\r\nHost: a\r\n\r\n", timeout=1)
+t("root", "GET / HTTP/1.1\r\nHost: a\r\n\r\n", timeout=1)
+t("long path 15k", "GET /" + "a" * 15000 + " HTTP/1.1\r\nHost: a\r\n\r\n", timeout=3, n=300)
+t("long path 17k", "GET /" + "a" * 17000 + " HTTP/1.1\r\nHost: a\r\n\r\n", timeout=3, n=300)
+t("long query 16k", f"GET /xrpc/com.atproto.sync.listRepos?cursor=" + "a" * 16300 + " HTTP/1.1\r\nHost: a\r\n\r\n", timeout=3, n=300)
+t("long query pct 15k", f"GET /xrpc/com.atproto.sync.listRepos?cursor=" + "%00" * 5000 + " HTTP/1.1\r\nHost: a\r\n\r\n", timeout=3, n=300)
+t("many params", f"GET /xrpc/com.atproto.sync.listRepos?" + "&".join(f"a{i}=1" for i in range(2500)) + " HTTP/1.1\r\nHost: a\r\n\r\n", timeout=3, n=300)
+t("HTTP/1.0 keep-alive", f"GET /xrpc/_health HTTP/1.0\r\nConnection: keep-alive\r\n\r\nGET /xrpc/_health HTTP/1.0\r\n\r\n", timeout=1)
+t("half-closed after request", f"GET /xrpc/_health HTTP/1.1\r\nHost: a\r\n\r\n", half_close=True, timeout=3)
+t("half-closed mid-head", f"GET /xrpc/_health HTTP/1.1\r\nHost: a\r\n", half_close=True, timeout=3)
+t("pipelined 2 + half-close", f"GET /xrpc/_health HTTP/1.1\r\nHost: a\r\n\r\nGET /xrpc/_health HTTP/1.1\r\nHost: a\r\n\r\n", half_close=True, timeout=3)
+t("expect 100", f"POST /xrpc/_health HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 5\r\n\r\n", timeout=4)
+t("upgrade h2c", f"GET /xrpc/_health HTTP/1.1\r\nHost: a\r\nConnection: Upgrade, HTTP2-Settings\r\nUpgrade: h2c\r\nHTTP2-Settings: AAMAAABkAAQCAAAAAAIAAAAA\r\n\r\n", timeout=1)

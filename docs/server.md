@@ -85,7 +85,8 @@ These limits assume the proxy in front is the only thing that connects. A
 proxy keeps a few connections open and shares them among everyone it serves.
 A client that could reach the port directly could take all 64 places and
 hold each for two minutes at a time by doing nothing, and nothing here
-would stop it. The server listens on this machine only for that reason.
+would stop it. The server listens on this machine only for that reason. The review below
+found that slow readers do reach through at least one kind of proxy.
 
 ## how it is checked
 
@@ -199,5 +200,48 @@ this machine's disk.
   written, nothing is lost by that.
 - **Account status.** Nothing is ever reported as taken down, suspended or
   deactivated.
-- **A second pair of eyes.** The core and the store were each reviewed
-  independently before they were merged. This has not been.
+## what an independent review found
+
+A reviewer was given the code and not these notes, and asked to find what
+was wrong and prove it. Its report, the tests it wrote and the scripts it
+used are in
+[`research/reviews/2026-12-01-server`](../research/reviews/2026-12-01-server).
+**None of this is fixed yet.**
+
+What held: it found no request the server and a proxy would frame
+differently, after putting 33,465 awkward request heads through this parser
+and through three others (h11, Node's, Go's), and no way to make the process
+panic, abort or hang. 320,000 random requests produced no panic and no 5xx.
+
+What did not, most serious first:
+
+1. **`getRepo?since=` with nothing newer reads the whole repo in one call,
+   holding the store.** A 119-byte request costs a full scan and returns 477
+   bytes. Sixty connections repeating it took another client's
+   `getLatestCommit` from 0.1 ms to a median of 853 ms.
+2. **All 64 places can be held for next to nothing.** Each limit holds as
+   written, but nothing bounds how long a connection lives: 64 silent
+   connections lock everyone out for two minutes, one small request per
+   connection every 100 s holds them for ever, and a reader taking 1.2 kB/s
+   keeps an export's place for hours.
+3. **A connection keeps its largest response buffer while it stays open.**
+   Sixty idle connections after one 1.1 MB listing each: 115 MB resident.
+4. **An empty `cursor=` on `listRecords` gives an empty page**, not the first
+   one. The reference treats an empty parameter as absent; here `limit=`,
+   `reverse=`, `since=` and `cid=` are a 400, and `cursor=` is silently wrong.
+5. **An export that fails part way looks complete to an HTTP/1.0 client**,
+   because the connection then closes in good order. nginx speaks HTTP/1.0 to
+   what is behind it unless told otherwise.
+6. **One piece of an export is not read from one moment.** The check that
+   the repo has not changed and the reads that follow are separate
+   statements. Nothing can write to an existing account yet, so this is
+   waiting for the write path.
+7. **The write limit allows a stalled reader twice what it says**: 60 s, not
+   30 s.
+8. **A request refused before routing gets a body even if it was `HEAD`.**
+9. **Behind a Go reverse proxy, the answer to a refused POST with a large
+   body is sometimes lost** and the client sees a 502.
+
+It also lists eight places where the tests assert less than they seem to.
+The first is that the helper deciding whether a connection has closed
+counts a read that timed out as closed.
