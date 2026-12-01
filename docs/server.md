@@ -4,7 +4,8 @@
 > [build plan](build-plan.md). `solarpds serve` answers the calls that need
 > no signing in: a repo as a CAR file, single records and listings as JSON,
 > proofs, handles, blobs, and what relays and indexers ask to see what is
-> hosted. It cannot write. It has run on x86-64 and, for
+> hosted, and it serves the firehose. Writes come from the owner's command
+> line; nobody signs in over the network yet. It has run on x86-64 and, for
 > its tests, on ARM under emulation. Nothing has asked it anything from
 > outside this machine, and no board has run it. The nine findings of the
 > [independent review](#what-an-independent-review-found) are fixed.
@@ -41,6 +42,7 @@ as the plan says.
 | `com.atproto.sync.listBlobs` | the blobs the account's records refer to, in order of CID, 500 at a time unless `limit` says otherwise, up to 1,000. With `since`, those referred to by records written after that revision. Whether each blob is here is not asked |
 | `com.atproto.sync.getBlob` | a blob's bytes, sent from its file as they are read, if they are here and a record refers to them. With the reference's headers against a browser running it: `nosniff`, a download and not a page, and a policy that allows nothing |
 | `/.well-known/atproto-did` | the handle check: for the handle the request's `Host` names, its DID as plain text, or 404 |
+| `com.atproto.sync.subscribeRepos` | the firehose, over a WebSocket: every event after `cursor`, then each as it happens; with no cursor, from now on. See below |
 | `/xrpc/_health`, `/` | a version; a line of text |
 | `OPTIONS` anything | permission for a web page to ask |
 | any other `/xrpc/` name | 501 `MethodNotImplemented` |
@@ -100,6 +102,30 @@ tunnel, Caddy and Go's reverse proxy speak HTTP/1.1.
 A `HEAD` request gets no body, including when it is refused before it
 reaches a handler. The one exception is the 503 sent when every place is
 taken, which goes out before anything has been read.
+
+## the firehose
+
+Each commit's event is written in the same transaction as the commit, as
+the frame the firehose sends, so the log and the repo cannot disagree and
+serving the firehose is reading frames back. A subscriber gets every event
+after its cursor, then each new one. A cursor ahead of the newest event gets
+`FutureCursor` and the close; one older than the oldest kept, `OutdatedCursor`
+and everything from the oldest on. Events are kept for three days.
+
+A subscription is two threads. One reads what the client sends: it answers
+pings and honours the close. The other sends events, and when there are
+none it waits on a condition variable with no timeout, so a quiet firehose
+costs no wake-ups; the measurement below holds a silent subscriber through
+its idle window. A write made in the server's own process wakes it at once.
+A write made by another process, as the command line's are, is found the
+next time the client sends anything. A relay pings every 30 seconds, and the
+reference consumer every 10, so such an event is at most that late, and
+finding it costs no wake-up the ping did not cause already.
+
+The server sends no pings of its own and has no timeout on reading from a
+subscriber, since a reader may legitimately say nothing for hours. A client
+that vanishes without closing holds its place until a write to it fails.
+There are at most 8 subscribers.
 
 ## limits
 
@@ -171,6 +197,20 @@ this machine only, and expects a proxy to be the only thing that connects.
   at once.
 - **A proof under writes**: proofs asked for while another connection keeps
   swapping the account between two repos each stand on their own blocks.
+- **The firehose** ([`crates/server/tests/firehose.rs`](../crates/server/tests/firehose.rs)),
+  with a WebSocket client written for the test: replay from a cursor, an
+  event from this process arriving at once, events from another process
+  found on the client's ping, which is answered, the close, both kinds of
+  cursor out of range, the cap on subscribers, refused handshakes, and a
+  frame a client may not send ending the subscription.
+- **The reference's firehose consumer**
+  ([`tools/compare-firehose.sh`](../tools/compare-firehose.sh)):
+  `@atproto/sync` reads random commits from the server, checks each message
+  against the lexicon and each operation against a proof signed with the
+  account's key. Run by hand with 10,000 commits replayed from cursor 0 and
+  100 more while connected, it verified all 10,101. CI runs 1,100. It does
+  not run the tree backwards as a relay does; the store's own tests do that
+  for every commit they make.
 - All of it runs for 64-bit and 32-bit ARM under emulation as well.
 - **The reference implementation as the client**
   ([`tools/compare-server.sh`](../tools/compare-server.sh)). Bluesky's own
@@ -197,7 +237,7 @@ ceilings in [`budgets.toml`](../budgets.toml):
 | --- | --- | --- |
 | resident after 200 requests, nothing connected | 2.0 MiB | 8 MiB idle |
 | resident with 16 connections open, after each has taken a listing and a whole export | 4.5 MiB, of which about 2 MiB is SQLite's cache | |
-| times any thread ran in 20 s idle, 16 connections open | 0 | none |
+| times any thread ran in 20 s idle, 16 connections and a firehose subscriber open | 0 | none |
 | most ever resident, after 50 whole-repo exports | 4.6 MiB | 64 MiB peak |
 | growth in memory from the 5th round of exports to the 25th | 4 KiB | |
 | the static binary for 64-bit ARM | 1,891,328 bytes | 6 MB |
@@ -252,16 +292,26 @@ been traced. The board runs the static build.
 
 ## not done
 
+- **Crawl requests.** A relay starts reading a server's firehose when the
+  server asks it to, with one HTTPS request. The server has no HTTPS client:
+  `rustls` with `ring` and the root certificates would add 8 crates, taking
+  the program from 38 to 46 against a ceiling of 39, and by the plan's
+  earlier measurement about 1 MB. Until that is decided, the owner can ask
+  once with curl: `curl -X POST https://<relay>/xrpc/com.atproto.sync.requestCrawl
+  -H 'content-type: application/json' -d '{"hostname":"<host>"}'`.
+- **Writes over the network.** `createRecord`, `putRecord`, `deleteRecord`
+  and `applyWrites` need someone signed in, which is step 4. The store's
+  write path is what they will call.
 - **Looking things up.** The server makes no requests of its own yet, so
   a DID document is only what the owner gave, and goes stale if the
   account's key or handle changes elsewhere. `identity.resolveHandle` is
   not here.
 - **Fetching blobs.** After an import, the blobs the records need are
   listed and not held. They are taken in from files.
-- **Anything that changes with a write.** An export in progress stops if
-  the repo's head changes under it, and the client sees a body with no
-  final chunk. That is correct and crude. When writes exist, a long export
-  will want a snapshot of its own.
+- **An export overtaken by a write** stops, and the client sees a body with
+  no final chunk. That is correct and crude, and now that there are writes
+  it will happen to long exports of busy accounts. A long export will want a
+  snapshot of its own, which means a second connection to the store.
 - **Request bodies.** There is no reader for them yet, chunked or otherwise.
 - **Stopping cleanly.** The process ends when it is killed. With nothing
   written, nothing is lost by that.

@@ -1,12 +1,11 @@
 # the store: repos on disk
 
-> **Status, 30 November 2026.** The first part of step 2 of the
-> [build plan](build-plan.md). A repo export can be imported into a SQLite
-> file, read back record by record, and exported again, with memory use that
-> does not grow with the repo. There is no server on top of it yet, and no
-> write path: a stored repo cannot be changed. It has run on ARM only under
-> emulation ([targets.md](targets.md)) and never on an SD card, and those are
-> the conditions it is meant for.
+> **Status, 1 December 2026.** A repo export can be imported into a SQLite
+> file, read back record by record, exported again, and written to, one
+> commit to a transaction with its firehose event, with memory use that does
+> not grow with the repo. The [server](server.md) sits on top of it. It has
+> run on ARM only under emulation ([targets.md](targets.md)) and never on an
+> SD card, and those are the conditions it is meant for.
 
 ## what is there
 
@@ -17,7 +16,7 @@
 | `CarStream` in [`crates/repo`](../crates/repo) | A CAR reader that takes its input in pieces, so a file never has to be in memory whole |
 | [`tools/measure-store.py`](../tools/measure-store.py) | Imports and exports real repos and reports what each step cost |
 
-The tables follow the build plan, and so far there are five:
+The tables follow the build plan, and so far there are six:
 
 | table | holds | key |
 | --- | --- | --- |
@@ -26,6 +25,7 @@ The tables follow the build plan, and so far there are five:
 | `node` | each tree node | account, CID |
 | `record_blob` | which records refer to which blobs, with the type and size each gives | account, blob CID, collection, record key |
 | `blob` | the blobs whose bytes are here | account, CID |
+| `event` | each firehose event, as the frame that is sent | a number that only goes up and is never used twice, even after old events are trimmed |
 
 Reading or listing records uses the `record` table alone and never touches
 the tree. An export is the commit and two table scans. Both tables of
@@ -41,7 +41,39 @@ The schema has a version, and a store made by older code is brought up to
 date when it is opened, a step at a time, each in a transaction of its own.
 Version 2 added the indexes on revision; version 3 the handle, the DID
 document and the two blob tables, and its upgrade reads every record once to
-find the blobs it refers to.
+find the blobs it refers to; version 4 the signing key and the event log.
+
+## one write
+
+`Store::write` follows the plan's "one write" closely. In one transaction:
+the tree nodes on the way to each changed key are read, the change is made
+by the core and checked by running it backwards, the commit is signed with
+the key the store holds, the new nodes and records go in and the replaced
+ones come out, blob references follow their records, the account's head
+moves, and the event is appended, carrying the commit, the new nodes, the
+unchanged nodes that prove the change, and the new records. A record must
+name its collection as its `$type`, and every blob it refers to must be
+here. A commit whose blocks would come to more than 2,000,000 bytes, the
+firehose's limit, is refused. Up to 64 events older than three days are
+trimmed by each commit, so a commit's cost stays bounded however long the
+log was left.
+
+The signing key is kept in the store as it is, 33 bytes in the account's
+row. Whoever has the store file can sign as the account. The plan's default
+is that the box holds the signing key and not the rotation key, which is
+what makes this tolerable: a stolen box can be cut off by the owner.
+
+How it is checked: 300 batches of random creates, updates and deletes
+against a plain map, every event decoded and checked as a relay checks it
+with only the blocks it carries; refused writes leaving the account and the
+log as they were; a diff after real writes; trimming; and the command-line
+`write` killed with SIGKILL at a random moment 120 times, each time leaving
+a whole repo, the tree's nodes and records and nothing else, and a log
+whose commits chain to the head. Which of those kills landed inside the
+transaction is not known; both outcomes, written and not written, happened
+often. A killed process is not a power cut, which can also lose what the
+disk had not yet written. That is left to SQLite's own testing until there
+is hardware to cut the power of.
 
 ## how an import works
 
@@ -232,9 +264,8 @@ there. And a record without a `$type` is accepted, for the reason given above.
 
 ## what is not done, and what is not known
 
-- **No writes.** A stored repo cannot be changed. The commit transaction,
-  where new nodes and records go in and replaced ones come out with one sync,
-  is step 3, and it is where the plan's durability targets get tested.
+- **Writes have not met an SD card.** Each commit is one transaction and
+  one sync. What that costs on a card, in time and wear, is not known.
 - **Blobs come in by hand.** A CAR file does not carry them, so an import
   knows which blobs its records need and holds none. `solarpds blobs` takes
   them in from files. Nothing yet fetches them from the account's old
@@ -258,14 +289,15 @@ there. And a record without a `$type` is accepted, for the reason given above.
   `solarpds` binary is 1.6 MB on x86-64 as a result. Trimming it is a build
   setting, not yet set.
 - **One connection.** The plan calls for a second, read-only connection so a
-  long export never holds up a write. With no writes yet there is nothing to
-  hold up.
+  long export never holds up a write. Now that there are writes, a long
+  export is stopped by the first one to the same account.
 - **Cleaning up after a crash leans on Unix.** Opening a store removes
   scratch files left by imports that were cut short. If another process is
   importing at that moment, its scratch file loses its name too. On Linux
   that does no harm, since an open file stays usable. It would on Windows.
-- **The per-row revision is used by exports "since" a revision**, but until
-  there are writes every row of an account has the same one.
+- **The sequence floor.** The plan asks that event numbers never go back,
+  even after a restore from backup. They never go back in one store; a
+  restored copy carries on from wherever the copy was taken.
 - **Not read by a person.** Both reviews were by AI agents, and the counts
   in the second one's report are its own claims.
 
@@ -277,6 +309,8 @@ target/release/solarpds import store.db repo.car --did <did> --key <publicKeyMul
 target/release/solarpds accounts store.db
 target/release/solarpds record store.db <did> app.bsky.actor.profile self
 target/release/solarpds identity store.db did-document.json
+target/release/solarpds create-account store.db <did>
+target/release/solarpds write store.db <did> create app.bsky.feed.post post.json
 target/release/solarpds blobs store.db <did> blobs/*
 target/release/solarpds export store.db <did> out.car
 ```

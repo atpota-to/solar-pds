@@ -8,9 +8,11 @@ cuts out.
 > **Early.** The protocol core is written and tested: identifiers, the binary
 > encoding, the repo tree, signed commits and CAR files. Repos can be imported
 > into a store, read and exported, and `solarpds serve` answers the calls
-> that need no signing in. It builds for 64-bit and 32-bit ARM and passes its
-> tests there under emulation. It cannot write yet, and nothing has run on a
-> board. [`docs/core.md`](docs/core.md), [`docs/store.md`](docs/store.md) and
+> that need no signing in, blobs and handles included, and serves the
+> firehose. The owner can make an account and write to it from the command
+> line; nobody can sign in over the network yet. It builds for 64-bit and
+> 32-bit ARM and passes its tests there under emulation. Nothing has run on
+> a board. [`docs/core.md`](docs/core.md), [`docs/store.md`](docs/store.md) and
 > [`docs/server.md`](docs/server.md) say what is built, how it is checked and
 > what it costs; [`docs/targets.md`](docs/targets.md) says where it builds
 > and how far it is from fitting an ESP32-S3.
@@ -29,7 +31,7 @@ the only thing that changes between them is how it learns about its power.
 | [`docs/build-plan.md`](docs/build-plan.md) | The first plan for the server itself (November 2026): what goes in the base and what is a module, how it is laid out, how it stays asleep, how it gets tested, and in what order to build it |
 | [`docs/core.md`](docs/core.md) | Where the code stands: what the core does, the outside answers it is tested against, what a commit costs on real repos, what building it turned up, and what is still unknown |
 | [`docs/store.md`](docs/store.md) | Storage: how a repo is imported into one SQLite file and exported again with flat memory, what that costs on seven real repos, and what is not done |
-| [`docs/server.md`](docs/server.md) | The read-only server: what it answers, what it refuses and why, its limits, how it is tested, what it costs at rest and under load, and what building it turned up |
+| [`docs/server.md`](docs/server.md) | The server: what it answers, the firehose, what it refuses and why, its limits, how it is tested, what it costs at rest and under load, and what building it turned up |
 | [`docs/targets.md`](docs/targets.md) | Where it builds and what was checked there: ARM under emulation, the static binaries and their size, the heap and stack the store needs at small cache sizes, and what the measurements say about an ESP32-S3 |
 | [`crates/`](crates) | The core, in four crates that need no operating system: `syntax`, `drisl`, `mst` and `repo`. `http`, which reads requests and writes responses and needs none either. Then `store`, which puts repos in a SQLite file, `server`, which answers requests from it, and `cli`, the `solarpds` command |
 | [`tools/`](tools), [`probes/`](probes), [`budgets.toml`](budgets.toml) | `repocheck` verifies and measures real repo exports; the footprint probe and the budget script keep size, memory and idle wake-ups from creeping up, and CI fails a change that pushes one over |
@@ -112,8 +114,9 @@ and wall power ask less of it.
 Adapted from the study, which has the effort guesses for each phase. The
 [build plan](docs/build-plan.md) breaks phases 0 to 3 into eight smaller steps,
 each with a check that says when it is done. Step 1 of those, the protocol
-core, is built, and step 2 is under way with storage. Step 0, measuring on
-the hardware, has not started.
+core, is built, and so is step 2, the read-only server. Step 3, writes and
+the firehose, is built apart from crawl requests. Step 0, measuring on the
+hardware, has not started.
 
 0. **Measure.** A Pi Zero 2 W, a power board, a USB meter and
    [Cocoon](https://github.com/haileyok/cocoon) with a throwaway account. Done
