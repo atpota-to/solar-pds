@@ -986,13 +986,16 @@ fn route(app: &App, request: &Request<'_>) -> Handled {
             )));
         }
         // A good access token lets its account read its own repo while it
-        // is deactivated, as in the reference. Any other token is not
-        // needed, and is not looked at further.
+        // is deactivated, as in the reference. A token given to a sync call
+        // that is not good is refused, as there, so that an owner whose
+        // token has run out is told to refresh it; elsewhere it is not
+        // needed, and not looked at further.
         let reader = match request.header("authorization") {
-            Some(header) => procedure::authenticate(app, Some(header), Needs::Access)
-                .ok()
-                .flatten()
-                .map(|auth| auth.account.did),
+            Some(header) => match procedure::authenticate(app, Some(header), Needs::Access) {
+                Ok(auth) => auth.map(|auth| auth.account.did),
+                Err(refused) if nsid.starts_with("com.atproto.sync.") => return Err(refused),
+                Err(_) => None,
+            },
             None => None,
         };
         // Some answers take several reads (a proof is the commit, the tree

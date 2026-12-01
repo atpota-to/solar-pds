@@ -54,7 +54,10 @@ struct Writer {
 
 impl Writer {
     fn start() -> Writer {
-        let dir = TempDir::new("validation");
+        // A directory of its own for each test in this file.
+        static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = TempDir::new(&format!("validation-{n}"));
         let store = Store::open(&dir.file("s.db")).unwrap();
         let key = SigningKey::from_bytes(Curve::K256, &[0x5e; 32]).unwrap();
         store.create_account(DID, &key, NOW).unwrap();
@@ -255,4 +258,36 @@ fn records_checked_as_written() {
     assert_eq!(status, 400, "{message}");
     let (_, after) = writer.get(&format!("com.atproto.sync.getLatestCommit?did={DID}"));
     assert_eq!(before, after, "a refused batch wrote something");
+}
+
+#[test]
+fn a_batch_of_more_than_200_and_integers_past_53_bits() {
+    let writer = Writer::start();
+    let create = |text: &str| json!({"$type": "com.atproto.repo.applyWrites#create", "collection": "app.bsky.feed.post", "value": post(text)});
+    let batch = |n: usize| {
+        writer.post(
+            "com.atproto.repo.applyWrites",
+            &json!({"repo": DID, "writes": (0..n).map(|i| create(&format!("{i}"))).collect::<Vec<_>>()}),
+        )
+    };
+    let (status, done) = batch(200);
+    assert_eq!(status, 200, "{done}");
+    let (status, _, message) = refused(batch(201));
+    assert_eq!(
+        (status, message.as_str()),
+        (400, "Too many writes. Max: 200")
+    );
+
+    // A facet's byte index, an integer: as far as a JavaScript number holds
+    // exactly, and no further, as the reference checks it.
+    let faceted = |at: i64| {
+        let mut record = post("hi");
+        record["facets"] = json!([{
+            "index": {"byteStart": 0, "byteEnd": at},
+            "features": [{"$type": "app.bsky.richtext.facet#tag", "tag": "x"}],
+        }]);
+        writer.create("app.bsky.feed.post", record, None)
+    };
+    assert_eq!(faceted((1 << 53) - 1).0, 200);
+    assert_eq!(refused(faceted(1 << 53)).0, 400);
 }

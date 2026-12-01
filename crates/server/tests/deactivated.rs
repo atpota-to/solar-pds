@@ -162,6 +162,19 @@ fn a_deactivated_account_and_activated_again() {
         (401, Some("AccountDeactivated"))
     );
 
+    // A token that is no good, given to a sync call, is refused, as the
+    // reference refuses it, rather than taken as no token.
+    let (status, json) = call(
+        address,
+        &format!(
+            "GET /xrpc/com.atproto.sync.getLatestCommit?did={DID} HTTP/1.1\r\n\
+             Authorization: Bearer not.a.token\r\n"
+        ),
+        "",
+    );
+    assert_eq!(status, 400, "{json}");
+    assert_ne!(json["error"], json!("RepoDeactivated"), "{json}");
+
     // Activated from another connection to the store, as the command line
     // does it: served again, and written to.
     Store::open(&path).unwrap().activate(DID, NOW + 2).unwrap();

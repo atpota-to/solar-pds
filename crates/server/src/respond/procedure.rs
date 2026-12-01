@@ -969,6 +969,10 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
             let Some(Value::Array(writes)) = body.get("writes") else {
                 return Err(invalid("writes must be an array"));
             };
+            // As the reference limits a batch.
+            if writes.len() > 200 {
+                return Err(invalid("Too many writes. Max: 200"));
+            }
             for write in writes {
                 let action = match text(write, "$type") {
                     Some("com.atproto.repo.applyWrites#create") => "create",
