@@ -600,7 +600,10 @@ fn route(app: &App, request: &Request<'_>) -> Handled {
                 request.method
             )));
         }
-        return handler(app, &Params(request.query.unwrap_or_default()));
+        // Some answers take several reads (a proof is the commit, the tree
+        // and the record), and all of them must be of the same repo.
+        let params = Params(request.query.unwrap_or_default());
+        return app.store.snapshot(|_| handler(app, &params));
     }
     if !reading {
         let mut response = refusal(405, "MethodNotAllowed", "Method Not Allowed");

@@ -751,3 +751,133 @@ fn a_browser_is_told_it_may_ask() {
         assert_eq!(header(&response, "access-control-allow-headers"), None);
     }
 }
+
+/// A proof is several reads: the commit, the tree on the way to the key,
+/// and the record. Another connection committing between two of them must
+/// not leave a proof that mixes two states of the repo.
+#[test]
+fn a_proof_is_read_from_one_moment() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    let dir = TempDir::new("proof-race");
+    // Two states of the same account. Every key is in both, with different
+    // records, so each state's proof needs its own nodes and record.
+    let one = Repo::build(DID, 60, 1);
+    let mut records = BTreeMap::new();
+    for (n, path) in one.records.keys().enumerate() {
+        let bytes = common::record_bytes(&format!("the other state, {n}"));
+        records.insert(path.clone(), (Cid::of_drisl(&bytes), bytes));
+    }
+    let two = Repo::from_records(
+        DID,
+        records,
+        Tid::from_parts(1_800_000_000_000_000, 0).unwrap(),
+    );
+    let app = app_with(&dir, &[&one]);
+    let path = dir.file("s.db");
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let writer = {
+        let stop = stop.clone();
+        let states: Vec<_> = [&one, &two]
+            .iter()
+            .map(|repo| {
+                (
+                    repo.commit_cid,
+                    repo.commit_bytes.clone(),
+                    repo.commit.data,
+                    repo.nodes.clone(),
+                    repo.records.clone(),
+                )
+            })
+            .collect();
+        std::thread::spawn(move || {
+            let mut conn = rusqlite::Connection::open(&path).unwrap();
+            conn.busy_timeout(Duration::from_secs(10)).unwrap();
+            conn.pragma_update(None, "synchronous", "OFF").unwrap();
+            let mut turn = 1;
+            while !stop.load(Ordering::Relaxed) {
+                let (commit, commit_bytes, data, nodes, records) = &states[turn % 2];
+                turn += 1;
+                let tx = conn.transaction().unwrap();
+                tx.execute(
+                    "UPDATE account SET commit_cid = ?1, commit_bytes = ?2, data_cid = ?3",
+                    (
+                        commit.as_bytes().as_slice(),
+                        commit_bytes.as_slice(),
+                        data.as_bytes().as_slice(),
+                    ),
+                )
+                .unwrap();
+                tx.execute("DELETE FROM node", []).unwrap();
+                tx.execute("DELETE FROM record", []).unwrap();
+                for (cid, bytes) in nodes {
+                    tx.execute(
+                        "INSERT INTO node (account, cid, bytes, rev) VALUES (1, ?1, ?2, 5)",
+                        (cid.as_bytes().as_slice(), bytes.as_slice()),
+                    )
+                    .unwrap();
+                }
+                for (path, (cid, bytes)) in records {
+                    let (collection, rkey) = path.split_once('/').unwrap();
+                    tx.execute(
+                        "INSERT INTO record (account, collection, rkey, cid, bytes, rev) \
+                         VALUES (1, ?1, ?2, ?3, ?4, 5)",
+                        (
+                            collection,
+                            rkey,
+                            cid.as_bytes().as_slice(),
+                            bytes.as_slice(),
+                        ),
+                    )
+                    .unwrap();
+                }
+                tx.commit().unwrap();
+            }
+        })
+    };
+
+    let keys: Vec<&String> = one.records.keys().collect();
+    let began = Instant::now();
+    let mut asked = 0usize;
+    let mut problem = None;
+    while began.elapsed() < Duration::from_secs(3) && problem.is_none() {
+        let (collection, rkey) = keys[asked % keys.len()].split_once('/').unwrap();
+        asked += 1;
+        let response = get(
+            &app,
+            &format!("{XRPC}.sync.getRecord?did={DID}&collection={collection}&rkey={rkey}"),
+        );
+        if response.status != 200 {
+            problem = Some(format!(
+                "status {} after {asked}: {}",
+                response.status,
+                String::from_utf8_lossy(bytes(&response))
+            ));
+            break;
+        }
+        let (root, blocks) = car(bytes(&response));
+        let commit = Commit::decode(&blocks[0].1).unwrap();
+        let mut held = MemoryStore::new();
+        for (cid, data) in &blocks {
+            held.put(*cid, data.clone());
+        }
+        let key = format!("{collection}/{rkey}");
+        match solarpds_mst::get(&mut held, &commit.data, key.as_bytes()) {
+            Ok(Some(cid)) if held.bytes(&cid).is_some() && root == blocks[0].0 => {}
+            other => {
+                problem = Some(format!(
+                    "after {asked} proofs, one did not stand on its own blocks: {other:?}"
+                ));
+            }
+        }
+    }
+    stop.store(true, Ordering::Relaxed);
+    writer.join().unwrap();
+    if let Some(problem) = problem {
+        panic!("{problem}");
+    }
+    assert!(asked > 50, "only {asked} proofs in three seconds");
+}

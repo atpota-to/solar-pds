@@ -7,7 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 const APPLICATION_ID: i64 = 0x7350_4453;
 
 /// The newest schema this code understands.
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 
 /// How much memory SQLite may use for its page cache unless told otherwise,
 /// in KiB. Everything beyond this lives on disk, which is what keeps a large
@@ -46,6 +46,19 @@ CREATE TABLE record (
 ) STRICT, WITHOUT ROWID;
 ";
 
+/// What takes a store from each version to the next: the first entry from 1
+/// to 2, and so on. A new store is made at version 1 and brought up through
+/// all of them, so there is one path to the newest schema, not two.
+const MIGRATIONS: [&str; 1] = [
+    // An export of what is new since a revision reads these, so its cost
+    // follows the size of the difference and not of the repo. Each also
+    // holds the table's own key, which is the order a piece resumes in.
+    "
+CREATE INDEX node_by_rev ON node (account, rev);
+CREATE INDEX record_by_rev ON record (account, rev);
+",
+];
+
 /// What the file says about itself: three separate questions, so they have
 /// to be asked inside one transaction to get one consistent answer.
 fn read_identity(conn: &Connection) -> Result<(i64, i64, i64), Error> {
@@ -79,6 +92,7 @@ pub(crate) fn prepare(conn: &Connection, create: bool) -> Result<(), Error> {
                 supported: VERSION,
             });
         }
+        (APPLICATION_ID, found, _) if found >= 1 => upgrade(conn)?,
         (APPLICATION_ID, _, _) => return Err(Error::Corrupt("unknown schema version")),
         (0, 0, 0) if create => {
             // A new, empty file. Take the write lock before looking again:
@@ -87,12 +101,13 @@ pub(crate) fn prepare(conn: &Connection, create: bool) -> Result<(), Error> {
             if read_identity(&tx)? == (0, 0, 0) {
                 tx.execute_batch(V1)?;
                 tx.pragma_update(None, "application_id", APPLICATION_ID)?;
-                tx.pragma_update(None, "user_version", VERSION)?;
+                tx.pragma_update(None, "user_version", 1)?;
             }
             tx.commit()?;
-            if !matches!(identity(conn)?, (APPLICATION_ID, VERSION, _)) {
+            if !matches!(identity(conn)?, (APPLICATION_ID, 1..=VERSION, _)) {
                 return Err(Error::NotAStore);
             }
+            upgrade(conn)?;
         }
         (0, 0, 0) => return Err(Error::NoSuchStore),
         _ => return Err(Error::NotAStore),
@@ -109,6 +124,30 @@ pub(crate) fn prepare(conn: &Connection, create: bool) -> Result<(), Error> {
     // temporary directory that on a small board is often memory.
     conn.pragma_update(None, "temp_store", "FILE")?;
     Ok(())
+}
+
+/// Brings a store made by an older version up to this one, a step at a
+/// time, each step in a transaction of its own.
+///
+/// Another process may be upgrading the same file at this moment, so each
+/// step takes the write lock and then looks at the version again: whoever is
+/// second finds the work done.
+fn upgrade(conn: &Connection) -> Result<(), Error> {
+    loop {
+        let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+        let (_, found, _) = read_identity(&tx)?;
+        if found >= VERSION {
+            tx.commit()?;
+            return Ok(());
+        }
+        let step = usize::try_from(found - 1)
+            .ok()
+            .and_then(|i| MIGRATIONS.get(i))
+            .ok_or(Error::Corrupt("unknown schema version"))?;
+        tx.execute_batch(step)?;
+        tx.pragma_update(None, "user_version", found + 1)?;
+        tx.commit()?;
+    }
 }
 
 /// Puts the file in write-ahead mode if it is not already.

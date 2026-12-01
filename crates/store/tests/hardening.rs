@@ -485,3 +485,66 @@ fn listing_far_into_a_collection_does_not_reread_it() {
         }
     }
 }
+
+/// A store made before the indexes on revision existed is brought up to
+/// date when it is next opened, by however many openers at once, and keeps
+/// everything it held.
+#[test]
+fn a_store_from_the_first_version_is_upgraded_in_place() {
+    let dir = TempDir::new("upgrade");
+    let repo = Repo::build(DID, 200, 40);
+    for round in 0..10 {
+        let path = dir.file(&format!("old-{round}.db"));
+        let mut store = Store::open(&path).unwrap();
+        import(&mut store, &repo.car()).unwrap();
+        let mut before = Vec::new();
+        store.export_repo(DID, &mut before).unwrap();
+        drop(store);
+        // Take it back to how the first version left a store.
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "DROP INDEX node_by_rev; DROP INDEX record_by_rev; PRAGMA user_version = 1;",
+        )
+        .unwrap();
+        drop(conn);
+
+        let handles: Vec<_> = (0..3)
+            .map(|i| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let store = if i == 0 {
+                        Store::open_existing(&path)
+                    } else {
+                        Store::open(&path)
+                    };
+                    let store = store.map_err(|e| e.to_string())?;
+                    let mut out = Vec::new();
+                    store
+                        .export_repo(DID, &mut out)
+                        .map_err(|e| e.to_string())?;
+                    Ok::<_, String>(out)
+                })
+            })
+            .collect();
+        for handle in handles {
+            assert_eq!(
+                handle.join().unwrap().as_ref(),
+                Ok(&before),
+                "round {round}"
+            );
+        }
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 2);
+        let indexes: Vec<String> = conn
+            .prepare("SELECT name FROM sqlite_schema WHERE type = 'index' AND name LIKE '%_by_rev' ORDER BY name")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(indexes, ["node_by_rev", "record_by_rev"]);
+    }
+}

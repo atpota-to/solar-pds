@@ -134,6 +134,21 @@ impl Store {
         Ok(())
     }
 
+    /// Runs `read` with every read it makes seeing the store as it stood at
+    /// one moment, whatever another connection commits meanwhile.
+    ///
+    /// Not for writing, and not to be nested: the store has one connection,
+    /// and SQLite has one transaction per connection.
+    pub fn snapshot<T, E: From<Error>>(
+        &self,
+        read: impl FnOnce(&Store) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let tx = self.conn.unchecked_transaction().map_err(Error::from)?;
+        let result = read(self)?;
+        tx.commit().map_err(Error::from)?;
+        Ok(result)
+    }
+
     /// The account with this DID, if the store has it.
     pub fn account(&self, did: &str) -> Result<Option<Account>, Error> {
         let row = self

@@ -677,10 +677,226 @@ fn in_pieces(store: &Store, did: &str, since: Option<Tid>, target: usize) -> (Ve
             return (out, pieces);
         }
         // Every piece but the last moves forward, and by no more than the
-        // target and one block.
+        // target and one block: without its last block, a piece had not
+        // reached the target.
         assert!(out.len() > before, "a piece of nothing at {before}");
+        let mut frames = frames(&out[before..]);
+        if before == 0 {
+            // The header always goes with the commit.
+            frames.remove(0);
+        }
+        let short_of_last: usize = frames[..frames.len() - 1].iter().sum();
+        assert!(
+            short_of_last < target.max(1),
+            "a piece of {} frames went on past {target} bytes",
+            frames.len()
+        );
         assert!(pieces < 1_000_000);
     }
+}
+
+/// The lengths of the frames in a stretch of a CAR file, each counted with
+/// the length that leads it. A piece of an export is a whole number of
+/// frames: the header, or a block.
+fn frames(mut bytes: &[u8]) -> Vec<usize> {
+    let mut out = Vec::new();
+    while !bytes.is_empty() {
+        let (mut len, mut shift, mut used) = (0usize, 0, 0);
+        loop {
+            let byte = bytes[used];
+            used += 1;
+            len |= usize::from(byte & 0x7f) << shift;
+            shift += 7;
+            if byte & 0x80 == 0 {
+                break;
+            }
+        }
+        out.push(used + len);
+        bytes = &bytes[used + len..];
+    }
+    out
+}
+
+/// Gives every tree node and record of the account a revision of its own,
+/// drawn from `revs`, as writes over time would have left them. The commit
+/// keeps its own, which is later than all of them. Returns the revision of
+/// each block.
+fn stamp_revisions(path: &std::path::Path, revs: &[Tid], seed: u64) -> BTreeMap<Cid, i64> {
+    let mut rng = Rng::new(seed);
+    let conn = rusqlite::Connection::open(path).unwrap();
+    let mut stamped = BTreeMap::new();
+    let tx = conn.unchecked_transaction().unwrap();
+    for table in ["node", "record"] {
+        let cids: Vec<Vec<u8>> = tx
+            .prepare(&format!("SELECT cid FROM {table}"))
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        for cid in cids {
+            let rev = revs[rng.below(revs.len() as u64) as usize].as_u64() as i64;
+            tx.execute(
+                &format!("UPDATE {table} SET rev = ?1 WHERE cid = ?2"),
+                (rev, &cid),
+            )
+            .unwrap();
+            stamped.insert(Cid::from_bytes(&cid).unwrap(), rev);
+        }
+    }
+    tx.commit().unwrap();
+    stamped
+}
+
+/// A diff holds the commit and exactly the blocks written after the
+/// revision asked about, whatever revisions the rest were written in, and
+/// comes out the same in pieces of any size.
+#[test]
+fn an_export_since_a_revision_holds_what_was_written_after_it() {
+    let dir = TempDir::new("since-mixed");
+    let path = dir.file("a.db");
+    let repo = Repo::build(DID, 800, 11);
+    let mut store = Store::open(&path).unwrap();
+    import(&mut store, &repo.car()).unwrap();
+    let head = repo.commit.rev.timestamp_micros();
+    // Six earlier revisions, some sharing a microsecond.
+    let revs: Vec<Tid> = [(6000, 0), (5000, 0), (5000, 7), (900, 0), (20, 3), (1, 0)]
+        .iter()
+        .map(|&(back, clock)| Tid::from_parts(head - back, clock).unwrap())
+        .collect();
+    let stamped = stamp_revisions(&path, &revs, 12);
+    let mut asked: Vec<Tid> = revs.clone();
+    asked.push(Tid::from_parts(head - 7000, 0).unwrap());
+    asked.push(Tid::from_parts(head - 3000, 0).unwrap());
+    for since in asked {
+        let expected: BTreeSet<Cid> = stamped
+            .iter()
+            .filter(|&(_, &rev)| rev > since.as_u64() as i64)
+            .map(|(cid, _)| *cid)
+            .collect();
+        let (whole, _) = in_pieces(&store, DID, Some(since), usize::MAX);
+        for target in [0, 1, 300, 4096] {
+            assert_eq!(
+                in_pieces(&store, DID, Some(since), target).0,
+                whole,
+                "since {since}, pieces of {target}"
+            );
+        }
+        let reader = CarReader::new(&whole).unwrap();
+        assert_eq!(reader.roots(), &[repo.commit_cid]);
+        let mut blocks = reader.map(|b| b.unwrap());
+        assert_eq!(blocks.next().unwrap().0, repo.commit_cid);
+        let mut got = BTreeSet::new();
+        for (cid, bytes) in blocks {
+            assert!(cid.matches(bytes));
+            // A record at two paths would come twice; this repo has none.
+            assert!(got.insert(cid), "{cid} came twice");
+        }
+        assert_eq!(got, expected, "since {since}");
+    }
+}
+
+/// What one piece of a diff costs follows what the diff holds, not the size
+/// of the repo. A diff of a few blocks in a repo twenty times larger must
+/// not take many times as long.
+#[test]
+fn a_small_diff_of_a_large_repo_costs_what_it_holds() {
+    fn time_of_a_small_diff(name: &str, count: usize) -> (std::time::Duration, usize) {
+        let dir = TempDir::new(name);
+        let path = dir.file("a.db");
+        let repo = Repo::build(DID, count, 13);
+        let mut store = Store::open(&path).unwrap();
+        import(&mut store, &repo.car()).unwrap();
+        // Everything but the last few records was written long ago.
+        let head = repo.commit.rev.as_u64() as i64;
+        let old = Tid::from_parts(repo.commit.rev.timestamp_micros() - 10_000_000, 0).unwrap();
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute("UPDATE node SET rev = ?1", [old.as_u64() as i64])
+            .unwrap();
+        conn.execute(
+            "UPDATE record SET rev = ?1 WHERE rkey NOT IN \
+             (SELECT rkey FROM record ORDER BY rkey DESC LIMIT 5)",
+            [old.as_u64() as i64],
+        )
+        .unwrap();
+        assert_eq!(
+            conn.query_row(
+                "SELECT count(*) FROM record WHERE rev = ?1",
+                [head],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
+            5
+        );
+        drop(conn);
+        let account = store.account(DID).unwrap().unwrap();
+        let mut best = std::time::Duration::MAX;
+        let mut size = 0;
+        for _ in 0..7 {
+            let mut export = store.export_start(&account, Some(old));
+            let mut out = Vec::new();
+            let began = std::time::Instant::now();
+            let more = store.export_next(&mut export, &mut out, 64 * 1024).unwrap();
+            best = best.min(began.elapsed());
+            assert!(!more);
+            assert_eq!(export.report().records, 5);
+            size = out.len();
+        }
+        (best, size)
+    }
+    let (small, _) = time_of_a_small_diff("diff-small", 2_000);
+    let (large, size) = time_of_a_small_diff("diff-large", 40_000);
+    let ratio = large.as_secs_f64() / small.as_secs_f64();
+    assert!(
+        ratio < 5.0,
+        "a diff of {size} bytes took {large:?} in a repo of 40,000 records and {small:?} in one \
+         of 2,000: {ratio:.1} times as long"
+    );
+}
+
+/// A piece that fails leaves the export where it was, so that it could go
+/// on from there if the reason went away.
+#[test]
+fn a_piece_that_fails_moves_nothing() {
+    let dir = TempDir::new("failed-piece");
+    let path = dir.file("a.db");
+    let repo = Repo::build(DID, 300, 14);
+    let mut store = Store::open(&path).unwrap();
+    import(&mut store, &repo.car()).unwrap();
+    let whole = export(&store, DID);
+    let account = store.account(DID).unwrap().unwrap();
+    let mut export = store.export_start(&account, None);
+    let mut out = Vec::new();
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let mut failed = 0;
+    let mut turn = 0u32;
+    loop {
+        // Every third piece, the head is somewhere else for a moment.
+        turn += 1;
+        let moved = turn.is_multiple_of(3);
+        if moved {
+            conn.execute("UPDATE account SET commit_cid = x'01'", [])
+                .unwrap();
+        }
+        let before = (out.len(), export.report());
+        let result = store.export_next(&mut export, &mut out, 700);
+        if moved {
+            assert!(matches!(result, Err(Error::Changed)), "{result:?}");
+            assert_eq!((out.len(), export.report()), before);
+            failed += 1;
+            conn.execute(
+                "UPDATE account SET commit_cid = ?1",
+                [repo.commit_cid.as_bytes().as_slice()],
+            )
+            .unwrap();
+            continue;
+        }
+        if !result.unwrap() {
+            break;
+        }
+    }
+    assert!(failed > 3);
+    assert_eq!(out, whole);
 }
 
 /// An export taken a piece at a time is the same file, whatever the size of
