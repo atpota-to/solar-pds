@@ -3,8 +3,10 @@
 > **Status, 1 December 2026.** Everything here was built and run on one
 > x86-64 machine. ARM was reached through emulation, which tells you whether
 > the code is right and nothing about speed or power. No board has run any of
-> it. Nothing was built for the ESP32-S3's processor: that needs a compiler
-> that is not installed here.
+> it. Nothing was built for the ESP32-S3's processor. Espressif's compiler
+> for it could not be installed in the session that tried (1 December), and
+> stock Rust's own Xtensa back end could not link the core: see
+> [the ESP32-S3](#the-esp32-s3).
 
 ## the short version
 
@@ -14,7 +16,7 @@
 | 64-bit ARM Linux (Pi Zero 2 W, Pi 3, 4, 5) | yes | all, under emulation, on every change | static binary size; the core's heap |
 | 32-bit ARM Linux (ARMv7) | yes | all, under emulation, on every change | static binary size; the core's heap |
 | 32-bit RISC-V, no operating system (the ESP32-C3's kind of processor) | the core and the HTTP layer | none | flash size |
-| ESP32-S3 (Xtensa) | no | none | nothing |
+| ESP32-S3 (Xtensa) | no: tried, see below | none | nothing |
 
 ## ARM Linux
 
@@ -31,7 +33,7 @@ check the export.
 
 | | 64-bit ARM | 32-bit ARM |
 | --- | --- | --- |
-| `solarpds`: the command line, the store, SQLite and the read-only server | 1,829,888 bytes | 1,796,448 bytes |
+| `solarpds`: the command line, the store, SQLite and the read-only server | 1,837,440 bytes | 1,796,448 bytes |
 | `repocheck`: the core and no SQLite | 613,312 bytes | 669,916 bytes |
 
 The build plan's ceiling for the finished server is 6 MB. This is not the
@@ -151,9 +153,8 @@ So far, then:
 
 What is not known, in rough order of how much it could hurt:
 
-1. **Nothing has been compiled for Xtensa.** Stock Rust has no Xtensa
-   back end. Espressif keeps a fork of the compiler for it. Until that is
-   installed, the flash figure is a RISC-V figure standing in.
+1. **Nothing has been compiled for Xtensa.** Until it is, the flash figure
+   is a RISC-V figure standing in. What was tried is below.
 2. **TLS.** Relays connect over HTTPS on port 443 at a plain hostname.
    Either the chip terminates TLS itself, which costs tens of KB of RAM per
    connection and a certificate to renew, or something in front of it does.
@@ -171,3 +172,36 @@ What is not known, in rough order of how much it could hurt:
 The RISC-V members of the ESP32 family build with stock Rust today. Whether
 one of them has the RAM for the store is a question per chip, and has not
 been looked at.
+
+### building for Xtensa: what was tried
+
+Espressif's fork of the Rust compiler is the usual way to build for the
+S3, installed with their `espup` tool. On 1 December it could not be
+installed in the session doing this work. `espup` downloads the fork from
+the releases of `esp-rs/rust-build` on GitHub, and that session's network
+reached GitHub only for this project's own repository. Espressif's own
+download server (`dl.espressif.com`) mirrors their GCC and LLVM releases,
+but not the Rust fork.
+
+Stock Rust 1.97 was tried instead. Its LLVM (22.1.6) has an Xtensa back end
+that knows two processors, `esp32` and `esp8266`, and not the S3. In order:
+
+- Rust's own `xtensa-esp32s3-none-elf` target is rejected, because its
+  data layout is the fork's and differs from the upstream back end's.
+- With a target of the same shape but upstream's layout, set to the
+  `esp32` processor, compiling `core` and `compiler_builtins` from source
+  stopped with an LLVM error ("Cannot select") on a float constant in
+  `compiler_builtins`.
+- With the floating-point unit turned off, everything compiled, and the
+  link with Espressif's GCC 14.2 linker failed: 3,023 "l32r: misaligned
+  literal target" and 170 "literal placed after use". The upstream back end
+  places literal pools in a way the linker refuses.
+
+So the upstream back end cannot build this code yet, and a size from it
+would not have stood for what the fork produces in any case. The figure
+needs the fork, on a machine or in CI where `espup` can reach GitHub. The
+command expected to do it, not yet run with the fork, is `cargo +esp build
+--release --target xtensa-esp32s3-none-elf -Zbuild-std=core,alloc` in
+`probes/footprint`, with `-C link-arg=-nostartfiles` so that GCC's start-up
+file does not clash with the probe's own `_start`. The need for that flag
+was found with stock Rust, and may or may not hold with the fork.
