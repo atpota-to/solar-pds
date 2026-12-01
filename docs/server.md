@@ -176,8 +176,12 @@ to 3.93 ms. It is now 0.19 ms against 0.11 ms with nobody pinging.
 
 The server sends no pings of its own and has no timeout on reading from a
 subscriber, since a reader may legitimately say nothing for hours. The
-kernel's keepalive probes find a client that has vanished without closing,
-after two quiet minutes; no thread runs for them.
+kernel's keepalive probes find a client that has vanished without closing:
+they begin after two quiet minutes and four unanswered end the connection,
+about four minutes in all, and no thread runs for them. Behind a proxy on
+the same machine they reach only the proxy, which answers them, so there it
+is the proxy that must notice a vanished client; the quiet rule below frees
+the place whenever it is wanted.
 
 There are at most 16 subscribers: at most 2 from one address, an IPv6
 address counting by its /64, and at most 4 from one group, an IPv4 /24 or
@@ -189,7 +193,11 @@ adds the address it was reached from, so the entries are read from the
 nearest, past every local hop, and what the client wrote further out is
 not believed. A newcomer from an address or group at its limit takes the
 place of that address's or group's subscriber heard from least recently,
-most likely the same client after its connection died.
+if that one has said nothing for longer than the quiet limit: most likely
+the same client, after its connection died. Otherwise it is refused. A
+place still in use is never taken this way, or clients behind one address,
+or neighbours in one block of addresses, would throw each other out for
+ever.
 
 When all 16 places are taken, a newcomer takes the place of the subscriber
 whose client has said nothing for longest, if that is over a minute. A
@@ -718,3 +726,53 @@ not take it over when that one stops, and two servers starting at the same
 moment can both remove a stale socket. Its descriptions of how particular
 proxies behave are from memory, as it says, and so are the claims above
 about `cloudflared` and Caddy.
+
+## what a review of 31de3cc found
+
+A seventh reviewer took 31de3cc, the commit with the fixes above, and
+wrote [`research/reviews/2026-12-01-31de3cc`](../research/reviews/2026-12-01-31de3cc).
+Eleven findings; three were made worse by that commit, and all are dealt
+with:
+
+1. **A neighbour could end a relay's subscription.** A newcomer from the
+   relay's /24 or /48, at the group's limit, took the place heard from least
+   recently, which could be the relay's, with twelve of sixteen places free.
+   It now takes only a place that has been quiet past the limit.
+2. **Clients behind one address threw each other out without end**, by the
+   same rule at the address's limit. Fixed the same way.
+3. **A blob cleanup cut short could leave rows without files**, and a
+   long-running server would then let a post take one up and serve a file
+   that was not there. A row whose file is gone now counts as a blob that
+   is not here, so the post is refused and the client takes it in again.
+4. **Two processes with the same number, as in two containers, could share
+   a scratch file name**, and the second emptied the first's file: a 100 MB
+   blob was kept with 6,881,280 zero bytes at its start. Scratch files now
+   carry something random in their names and are made only where nothing
+   is.
+5. **Keepalive does not find a vanished client behind a local proxy.** Said
+   above; the probes now stop after four, not nine.
+6. **A limit of zero for an address or a group turned off the overall
+   limit.** It now refuses as a zero should.
+7. **Trimming could read 20,000 events in every commit** for three days
+   after a clock was wrong; the look for the end of a run of far-ahead
+   events now stops after 1,024.
+8. **The store signed commits for a document whose `#atproto` method had no
+   key it could read.** With the account's document here, the store now
+   signs only with the key it names.
+9. **The key was read without regard to the method's `type`.** It is now
+   read as the reference and indigo read it, `Multikey` and the two older
+   types; a method under another DID's control gives no key, where the
+   two disagree.
+10. **The server's own address was not recognised behind a proxy when the
+    server listened on `[::]`**, where it sees itself as IPv4-mapped IPv6.
+    Addresses are now compared in their plain form.
+11. **Notes on the proxy path.** Where the hop next to the server is a
+    plain TCP forwarder, such as Docker's port forwarding, it writes no
+    `X-Forwarded-For`, and what the client wrote is taken as its address.
+    A connection the proxies give no address for is not limited by address
+    at all. Both are as before; they are why the server is meant to be
+    reached only through a proxy that writes the header.
+
+Three of its tests, and two of the earlier reviews', set up more
+subscribers from one block than the group limit now lets in, or stored a
+document naming no key; each is changed in its setup and says so.

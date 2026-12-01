@@ -52,15 +52,15 @@ gives its `-wal` and `-shm` files the same mode. A signing key is refused in
 a store that other users can read, such as one made before this was so, and
 so is a write; `chmod 600` on the three files puts that right.
 
-A blob is taken in through a scratch file, `.incoming-<process>-<n>`, which
-is locked while it is written. Opening the store removes scratch files left
+A blob is taken in through a scratch file, `.incoming-<process>-<n>-<random>`,
+made only where nothing is, and locked while it is written. Opening the store removes scratch files left
 by uploads that were cut short, and only those it can lock: one being
 written by another process, in another container or not, is left alone.
 The finished file goes into place and its row in under the store's write
 lock, and an unused blob's row and file go together under the same lock,
-so the two cannot cross. A crash part way through removing one leaves a row
-that no record refers to, which is never served and goes at the next
-opening.
+so the two cannot cross. A crash part way through removing one can leave a
+row whose file is gone; such a row counts as a blob that is not here, so no
+record can take it up, and it goes at the next opening.
 
 The schema has a version, and a store made by older code is brought up to
 date when it is opened, a step at a time, each in a transaction of its own.
@@ -103,8 +103,10 @@ though, so once the first event after such a run is older than the log
 keeps, the run is older still and goes. For a clock once ahead, that is
 three days after it was put right; for a clock behind now, it is after
 that clock has run three days on its own, when the run really is that old.
-The log keeps at most 20,000 events whatever their times say, a few times
-what three days of a busy account makes.
+The look for the end of such a run stops after 1,024 events, so that a
+commit's cost stays bounded, and a longer run is left to the count. The log
+keeps at most 20,000 events whatever their times say, a few times what
+three days of a busy account makes.
 
 After a commit, a server running on the same store is told through its
 socket, `<store>.poke` ([server](server.md#the-firehose)).

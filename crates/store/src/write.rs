@@ -35,6 +35,10 @@ const TRIM_PER_COMMIT: i64 = 64;
 /// old.
 pub const MAX_EVENTS_KEPT: i64 = 20_000;
 
+/// How many events past the start of a run stamped far ahead trimming looks
+/// for its end. Each is a few kilobytes read inside the commit.
+const RUN_LOOK: i64 = 1024;
+
 /// How far ahead of the clock the newest event's time may be and still be
 /// carried forward to the next event, in microseconds: five minutes.
 const CARRY_MICROS: u64 = 5 * 60 * 1_000_000;
@@ -293,12 +297,15 @@ fn trim_events(tx: &Transaction<'_>, micros: u64) -> Result<(), Error> {
         if time <= ahead {
             break;
         }
-        // A run far ahead: the first event after it, wherever it is.
+        // A run far ahead: the first event after it, within a bounded
+        // look, so that a commit's cost stays bounded too. A longer run is
+        // left to the count of events kept.
         let after: Option<(i64, i64)> = tx
             .prepare_cached(
-                "SELECT seq, time FROM event WHERE seq > ?1 AND time <= ?2 ORDER BY seq LIMIT 1",
+                "SELECT seq, time FROM event WHERE seq > ?1 AND seq <= ?1 + ?3 AND time <= ?2
+                 ORDER BY seq LIMIT 1",
             )?
-            .query_row((seq, ahead), |row| Ok((row.get(0)?, row.get(1)?)))
+            .query_row((seq, ahead, RUN_LOOK), |row| Ok((row.get(0)?, row.get(1)?)))
             .optional()?;
         match after {
             Some((after, time)) if time < cutoff => {
@@ -449,8 +456,8 @@ impl Store {
     /// relay refuses an update whose record is the one it replaces. If
     /// every write is such an update, no commit is made at all.
     ///
-    /// If the account's DID document is here and names an `#atproto` key,
-    /// it must be the key the store signs with. The store's files must be
+    /// If the account's DID document is here, its `#atproto` key must be
+    /// the key the store signs with. The store's files must be
     /// their owner's alone, as for keeping a key: one made before stores were
     /// made so is refused until it is put right.
     pub fn write(
@@ -509,10 +516,13 @@ impl Store {
             }
         }
         let key = key_from_bytes(&key.ok_or(WriteError::NoSigningKey)?)?;
+        // With the account's document here, it must name this key: a
+        // document that names another, or none that can be read, means no
+        // relay can check what is signed.
         if let Some(doc) = doc {
             let doc = Value::decode(&doc)
                 .map_err(|_| Error::Corrupt("a stored DID document is malformed"))?;
-            if atproto_key(&doc).is_some_and(|named| named != key.public()) {
+            if atproto_key(&doc) != Some(key.public()) {
                 return Err(WriteError::KeyNotInDocument);
             }
         }

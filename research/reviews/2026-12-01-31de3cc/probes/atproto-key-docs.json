@@ -1,0 +1,50 @@
+[
+ {
+  "name": "A under another controller first, then B",
+  "doc": {
+   "id": "did:web:pds.example.com",
+   "verificationMethod": [
+    {
+     "id": "#atproto",
+     "type": "Multikey",
+     "controller": "did:web:someone.else",
+     "publicKeyMultibase": "zQ3shwHumvS5V25E5TWV31ZjmdxVPYcArkvj9NYbdTKfNazy3"
+    },
+    {
+     "id": "did:web:pds.example.com#atproto",
+     "type": "Multikey",
+     "controller": "did:web:pds.example.com",
+     "publicKeyMultibase": "zQ3shT9GfdyvfgJ9wNCzaZdYbtZsSvUCURhZGwXAjgkygwCps"
+    }
+   ]
+  }
+ },
+ {
+  "name": "A, typed as the legacy secp256k1 key",
+  "doc": {
+   "id": "did:web:pds.example.com",
+   "verificationMethod": [
+    {
+     "id": "#atproto",
+     "type": "EcdsaSecp256k1VerificationKey2019",
+     "controller": "did:web:pds.example.com",
+     "publicKeyMultibase": "z2BLkm5Hc1hS1CDQocdUripN7wtqytUNgcScqq9yzFNX7K"
+    }
+   ]
+  }
+ },
+ {
+  "name": "A as a multikey, typed JsonWebKey2020",
+  "doc": {
+   "id": "did:web:pds.example.com",
+   "verificationMethod": [
+    {
+     "id": "#atproto",
+     "type": "JsonWebKey2020",
+     "controller": "did:web:pds.example.com",
+     "publicKeyMultibase": "zQ3shwHumvS5V25E5TWV31ZjmdxVPYcArkvj9NYbdTKfNazy3"
+    }
+   ]
+  }
+ }
+]

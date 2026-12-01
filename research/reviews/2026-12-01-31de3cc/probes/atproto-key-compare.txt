@@ -1,0 +1,24 @@
+$ node atproto-key-docs.mjs atproto-key-docs.json
+A is did:key:zQ3shwHumvS5V25E5TWV31ZjmdxVPYcArkvj9NYbdTKfNazy3
+B is did:key:zQ3shT9GfdyvfgJ9wNCzaZdYbtZsSvUCURhZGwXAjgkygwCps
+
+$ node atproto-key-compare.mjs atproto-key-docs.json    # @atproto/identity 0.5.28, getKey
+A under another controller first, then B: reference: did:key:zQ3shwHumvS5V25E5TWV31ZjmdxVPYcArkvj9NYbdTKfNazy3
+A, typed as the legacy secp256k1 key: reference: did:key:zQ3shwHumvS5V25E5TWV31ZjmdxVPYcArkvj9NYbdTKfNazy3
+A as a multikey, typed JsonWebKey2020: reference: no key
+
+$ each doc | atproto-key-indigo    # indigo v0.0.0-20261130212241-c6fa5eee6ba5, ParseIdentity().PublicKey()
+A under another controller first, then B: indigo: did:key:zQ3shT9GfdyvfgJ9wNCzaZdYbtZsSvUCURhZGwXAjgkygwCps
+A, typed as the legacy secp256k1 key: indigo: did:key:zQ3shwHumvS5V25E5TWV31ZjmdxVPYcArkvj9NYbdTKfNazy3
+A as a multikey, typed JsonWebKey2020: indigo: no key: unsupported atproto public key type: JsonWebKey2020
+
+$ cargo test -p solarpds-repo --test rev6_atproto_key_type    # Solar at 31de3cc
+test a_legacy_typed_key_is_read_as_the_reference_and_indigo_read_it ... FAILED
+test a_key_of_a_type_neither_reads_is_not_taken ... FAILED
+assertion `left == right` failed: the reference and indigo both find key A in this document
+  left: None
+ right: Some("zQ3shwHumvS5V25E5TWV31ZjmdxVPYcArkvj9NYbdTKfNazy3")
+assertion `left == right` failed: the reference and indigo both find no key in this document, so no relay can verify a commit signed with A
+  left: Some("zQ3shwHumvS5V25E5TWV31ZjmdxVPYcArkvj9NYbdTKfNazy3")
+ right: None
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

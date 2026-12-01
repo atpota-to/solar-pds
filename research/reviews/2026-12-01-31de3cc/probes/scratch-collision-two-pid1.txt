@@ -1,0 +1,19 @@
+created did:plc:aaaaaaaaaaaaaaaaaaaaaaaa, revision 3n3looa2zbn22
+signing key did:key:zQ3shajVavpHnHsMxtmVKsvJ2CAMuPSiMVBdr81uoNqHUQdeZ
+first (pid 1 in its namespace) takes in 100 MB; the second, 30 ms later, 1 kB
+  first sees itself as pid 1
+  second sees itself as pid 1
+$SCRATCH/probe-scratch/big.mp4: added bafkreidpr4pko5kg6cj2kl4q4mfo5hfur2i2qgc562wvvt7u3gbtwtw5oe (video/mp4, 100000000 bytes), kept for an hour for a record to refer to
+$SCRATCH/probe-scratch/small.png: added bafkreib7pzloeohvswcznfd7mw5hwowiimzmzprwz4z5ikjdl7dya7neba (image/png, 1000 bytes), kept for an hour for a record to refer to
+files in the account's blob directory:
+total 90948
+-rw-r--r-- 1 root root      1000 Dec  1 07:05 bafkreib7pzloeohvswcznfd7mw5hwowiimzmzprwz4z5ikjdl7dya7neba
+-rw-r--r-- 1 root root 100000000 Dec  1 07:05 bafkreidpr4pko5kg6cj2kl4q4mfo5hfur2i2qgc562wvvt7u3gbtwtw5oe
+sha256 of what was given, and of each file kept:
+6f8f1ea77546f093a52f90e30aee9cb48e91a8185df6ad5acff4d9833b4edd71  $SCRATCH/probe-scratch/big.mp4
+3f7e56e238f5958596947f65ba7b3ac84332ccbe36cf33d429235fc7807da408  $SCRATCH/probe-scratch/small.png
+3f7e56e238f5958596947f65ba7b3ac84332ccbe36cf33d429235fc7807da408  $SCRATCH/probe-scratch/s.db.blobs/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/bafkreib7pzloeohvswcznfd7mw5hwowiimzmzprwz4z5ikjdl7dya7neba
+aef25c987e2d9e81e57299f5e17967749aa8bb4f587cf245e2fa1a4822c4dc6f  $SCRATCH/probe-scratch/s.db.blobs/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/bafkreidpr4pko5kg6cj2kl4q4mfo5hfur2i2qgc562wvvt7u3gbtwtw5oe
+leading zero bytes in each kept file:
+  bafkreib7pzloeohvswcznfd7mw5hwowiimzmzprwz4z5ikjdl7dya7neba: 0 of 1000
+  bafkreidpr4pko5kg6cj2kl4q4mfo5hfur2i2qgc562wvvt7u3gbtwtw5oe: 6881280 of 100000000

@@ -77,8 +77,19 @@ fn a_clock_once_ahead_does_not_stop_trimming() {
     let key = SigningKey::from_bytes(Curve::K256, &[0x4a; 32]).unwrap();
     store.create_account(DID, &key, NOW).unwrap();
     // One command with the clock a year ahead: a new handle.
+    // Changed from the reviewer's, which stored a document naming no key:
+    // the store now signs only with the key the account's document names,
+    // so the document here names it, as a real one does.
+    let json = format!(
+        r##"{{"id":"{DID}","verificationMethod":[{{"id":"#atproto","type":"Multikey","controller":"{DID}","publicKeyMultibase":"{}"}}]}}"##,
+        key.public().to_multikey()
+    );
     let mut doc = Vec::new();
-    Encoder::new(&mut doc).map(1).text("id").text(DID);
+    assert!(
+        solarpds_drisl::from_json(json.as_bytes())
+            .unwrap()
+            .encode(&mut doc)
+    );
     store
         .set_identity(DID, Some("y.test"), &doc, NOW + 365 * DAY)
         .unwrap();

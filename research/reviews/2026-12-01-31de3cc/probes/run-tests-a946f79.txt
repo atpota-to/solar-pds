@@ -1,0 +1,47 @@
+checkout at a946f79
+
+== repo-atproto_key_type
+test a_key_of_a_type_neither_reads_is_not_taken ... FAILED
+test a_legacy_typed_key_is_read_as_the_reference_and_indigo_read_it ... FAILED
+thread 'a_key_of_a_type_neither_reads_is_not_taken' (10456) panicked at crates/repo/tests/rev6_atproto_key_type.rs:62:5:
+assertion `left == right` failed: the reference and indigo both find no key in this document, so no relay can verify a commit signed with A
+  left: Some("zQ3shwHumvS5V25E5TWV31ZjmdxVPYcArkvj9NYbdTKfNazy3")
+thread 'a_legacy_typed_key_is_read_as_the_reference_and_indigo_read_it' (10457) panicked at crates/repo/tests/rev6_atproto_key_type.rs:50:5:
+assertion `left == right` failed: the reference and indigo both find key A in this document
+  left: None
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+== server-group_neighbour_kicks_relay
+test a_stranger_in_the_relays_slash24_ends_its_live_subscription ... ok
+test a_stranger_in_the_relays_slash48_ends_its_live_subscription ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+== server-shared_address_churns
+test three_clients_behind_one_address_settle ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.43s
+
+== server-zero_limit_ignores_max
+error[E0560]: struct `Limits` has no field named `subscribers_per_group`
+error: could not compile `solarpds-server` (test "rev6_zero_limit_ignores_max") due to 1 previous error
+
+== store-cleanup_cut_short_loses_files
+test other_process_opens_the_store ... ok
+test a_cleanup_cut_short_leaves_no_row_without_its_file ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.87s
+
+== store-first_atproto_method_without_key
+test a_document_whose_first_atproto_method_has_no_key_signs_nothing ... FAILED
+thread 'a_document_whose_first_atproto_method_has_no_key_signs_nothing' (10932) panicked at crates/store/tests/rev6_first_atproto_method_without_key.rs:74:5:
+a commit was signed although the document's first #atproto method has no key, so no relay can verify it: Ok(Committed { seq: Some(5), commit: bafyreifa5taxw7w7w6ttuxu36udhmezmno5gaprmwuygq3esug3ibvcqke, rev: Tid(1843200000000002048), ops: [Create { path: "app.bsky.feed.post/3kaaaaaaaaaa2", cid: bafyreicl5wcgzaefpu23bimapxa4lj7kbx7dczrtbmh6haqztpqkjk6uza }], records: [Some(bafyreicl5wcgzaefpu23bimapxa4lj7kbx7dczrtbmh6haqztpqkjk6uza)] })
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+== store-scratch_name_truncates_another
+test taking_a_blob_in_leaves_another_scratch_file_alone ... FAILED
+thread 'taking_a_blob_in_leaves_another_scratch_file_alone' (11034) panicked at crates/store/tests/rev6_scratch_name_truncates_another.rs:72:5:
+assertion `left == right` failed: while another process held its scratch file locked, taking a blob in here cut it to 0 bytes; that process's file now starts with 65536 zero bytes where its data was (this take-in: Ok(()))
+  left: 0
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+
+== store-trim_scans_far_ahead_run
+test trimming_costs_a_bounded_amount_per_commit ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.77s

@@ -452,18 +452,29 @@ impl Store {
         let (scratch, file) = {
             let mut attempts = 0;
             loop {
-                let scratch = Scratch {
-                    path: dir.join(format!(
-                        ".incoming-{}-{}",
-                        std::process::id(),
-                        COUNTER.fetch_add(1, Ordering::Relaxed)
-                    )),
-                    keep: false,
-                };
-                let file = File::create(&scratch.path).map_err(Error::from)?;
-                file.lock().map_err(Error::from)?;
+                // Made new, never opened over another's: two processes in
+                // two containers can have the same number, and the count
+                // starts again in each. Something random makes a clash
+                // unlikely, and a clash is passed over, not truncated.
                 attempts += 1;
-                if still_named(&file, &scratch.path) || attempts >= 4 {
+                let path = dir.join(format!(
+                    ".incoming-{}-{}-{:016x}",
+                    std::process::id(),
+                    COUNTER.fetch_add(1, Ordering::Relaxed),
+                    u64::from_le_bytes(crate::session::random::<8>()?)
+                ));
+                let file = match fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&path)
+                {
+                    Ok(file) => file,
+                    Err(e) if e.kind() == ErrorKind::AlreadyExists && attempts < 8 => continue,
+                    Err(e) => return Err(Error::from(e).into()),
+                };
+                let scratch = Scratch { path, keep: false };
+                file.lock().map_err(Error::from)?;
+                if still_named(&file, &scratch.path) || attempts >= 8 {
                     break (scratch, file);
                 }
             }
@@ -565,18 +576,23 @@ impl Store {
 
     /// The MIME type and size of a blob that is here, whether or not a
     /// record refers to it yet.
+    ///
+    /// A row whose file is gone is not a blob that is here. A cleanup cut
+    /// short can leave one, and a record must not take it up: the client
+    /// is told the blob is not here, and takes it in again.
     pub(crate) fn blob_held(
         &self,
         account: &Account,
         cid: &Cid,
     ) -> Result<Option<(String, i64)>, Error> {
-        Ok(self
+        let found: Option<(String, i64)> = self
             .conn
             .prepare_cached("SELECT mime, size FROM blob WHERE account = ?1 AND cid = ?2")?
             .query_row((account.id, cid.as_bytes().as_slice()), |row| {
                 Ok((row.get(0)?, row.get(1)?))
             })
-            .optional()?)
+            .optional()?;
+        Ok(found.filter(|_| self.blob_dir(account).join(cid.to_string()).exists()))
     }
 
     /// Removes the blobs that no record refers to and that were taken in

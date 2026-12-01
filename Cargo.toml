@@ -43,7 +43,7 @@ httparse = { version = "1.10", default-features = false }
 
 # Sets a connection's send buffer, which the standard library cannot. Tests
 # use it too, to shrink a client's buffer and stand in for a slow reader.
-socket2 = "0.6"
+socket2 = { version = "0.6", features = ["all"] }
 
 # Outbound HTTPS: crawl requests to relays, and to come the AppView and the
 # PLC directory. ring rather than rustls's default aws-lc-rs, which the plan

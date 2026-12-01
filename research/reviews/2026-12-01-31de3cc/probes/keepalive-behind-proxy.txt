@@ -1,0 +1,32 @@
+direct subscriber 192.0.2.2:56256: HTTP/1.1 101 Switching Protocols
+proxied subscriber 127.0.0.1:55084 -> forwarder :25832 -> server: HTTP/1.1 101 Switching Protocols
+both clients have now vanished: every packet to or from their ports is dropped
+--- t = 0 s: the server's established sockets on :25831
+    peer 127.0.0.1:54884  timer keepalive in 120 s  unanswered keepalive probes 0
+    peer 192.0.2.2:56256  timer keepalive in 120 s  unanswered keepalive probes 0
+--- t = 60 s: the server's established sockets on :25831
+    peer 127.0.0.1:54884  timer keepalive in 60 s  unanswered keepalive probes 0
+    peer 192.0.2.2:56256  timer keepalive in 60 s  unanswered keepalive probes 0
+--- t = 120 s: the server's established sockets on :25831
+    peer 127.0.0.1:54884  timer keepalive in 0 s  unanswered keepalive probes 0
+    peer 192.0.2.2:56256  timer keepalive in 0 s  unanswered keepalive probes 0
+--- t = 180 s: the server's established sockets on :25831
+    peer 127.0.0.1:54884  timer keepalive in 60 s  unanswered keepalive probes 0
+    peer 192.0.2.2:56256  timer keepalive in 1 s  unanswered keepalive probes 2
+--- t = 240 s: the server's established sockets on :25831
+    peer 127.0.0.1:54884  timer keepalive in 0 s  unanswered keepalive probes 0
+    peer 192.0.2.2:56256  timer keepalive in 3 s  unanswered keepalive probes 4
+--- t = 300 s: the server's established sockets on :25831
+    peer 127.0.0.1:54884  timer keepalive in 61 s  unanswered keepalive probes 0
+    peer 192.0.2.2:56256  timer keepalive in 4 s  unanswered keepalive probes 6
+--- t = 360 s: the server's established sockets on :25831
+    peer 127.0.0.1:54884  timer keepalive in 1 s  unanswered keepalive probes 0
+    peer 192.0.2.2:56256  timer keepalive in 5 s  unanswered keepalive probes 8
+--- t = 420 s: the server's established sockets on :25831
+    peer 127.0.0.1:54884  timer keepalive in 62 s  unanswered keepalive probes 0
+--- t = 480 s: the server's established sockets on :25831
+    peer 127.0.0.1:54884  timer keepalive in 2 s  unanswered keepalive probes 0
+
+Reading the result: the peer of the server's socket for the direct subscriber
+is 192.0.2.2:<dport>; for the proxied one it is 127.0.0.1:<forwarder's port>.
+exit=0

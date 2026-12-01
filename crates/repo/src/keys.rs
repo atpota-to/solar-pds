@@ -130,6 +130,30 @@ pub enum PublicKey {
 }
 
 impl PublicKey {
+    /// Reads a key on `curve` from its bytes as SEC1 gives them, compressed
+    /// or not: how the older verification method types write a key, in
+    /// base58 after a `z`.
+    pub fn from_sec1_multibase(curve: Curve, s: &str) -> Result<PublicKey, KeyError> {
+        if s.len() > 2 * MAX_MULTIKEY_LEN {
+            return Err(KeyError::Encoding);
+        }
+        let body = s.strip_prefix('z').ok_or(KeyError::Encoding)?;
+        let point = base58_decode(body).ok_or(KeyError::Encoding)?;
+        let shape = match point.first() {
+            Some(2 | 3) => point.len() == 33,
+            Some(4) => point.len() == 65,
+            _ => false,
+        };
+        if !shape {
+            return Err(KeyError::InvalidKey);
+        }
+        match curve {
+            Curve::K256 => k256::ecdsa::VerifyingKey::from_sec1_bytes(&point).map(PublicKey::K256),
+            Curve::P256 => p256::ecdsa::VerifyingKey::from_sec1_bytes(&point).map(PublicKey::P256),
+        }
+        .map_err(|_| KeyError::InvalidKey)
+    }
+
     /// Reads a key in multikey form: `z`, then base58 of a curve marker and
     /// the 33-byte compressed point. This is what DID documents carry.
     pub fn from_multikey(s: &str) -> Result<PublicKey, KeyError> {
@@ -299,28 +323,49 @@ impl SigningKey {
 }
 
 /// The `#atproto` key a DID document gives, if it gives one this code can
-/// read: that of the first verification method whose id is `#atproto` or
-/// the document's own id followed by `#atproto`.
+/// read. The method is the first whose id is `#atproto` or the document's
+/// own id followed by `#atproto`, as both the reference implementation and
+/// indigo take it, and its key is read by its `type`, as both read it: a
+/// `Multikey`, or one of the two older types that give the raw key. Any
+/// other type gives no key.
+///
+/// Where the two differ, this takes the stricter answer, so that nothing is
+/// signed that either would refuse: indigo passes over a method whose
+/// `controller` is not the document's DID, where the reference does not,
+/// so such a method here gives no key at all.
 pub fn atproto_key(doc: &solarpds_drisl::Value) -> Option<PublicKey> {
     use solarpds_drisl::Value;
+    let text = |v: &'_ Value, name: &str| match v.get(name) {
+        Some(Value::Text(t)) => Some(t.clone()),
+        _ => None,
+    };
     let Some(Value::Array(methods)) = doc.get("verificationMethod") else {
         return None;
     };
-    let own = match doc.get("id") {
-        Some(Value::Text(id)) => Some(id.as_str()),
-        _ => None,
-    };
-    // The first method so named is the one, as the reference and indigo
-    // take it: if it has no key this code can read, the document has none,
-    // whatever a later method holds.
-    let method = methods.iter().find(|method| match method.get("id") {
-        Some(Value::Text(id)) => {
-            id == "#atproto" || own.is_some_and(|own| id.strip_suffix("#atproto") == Some(own))
+    let own = text(doc, "id");
+    let method = methods.iter().find(|method| match text(method, "id") {
+        Some(id) => {
+            id == "#atproto"
+                || own
+                    .as_deref()
+                    .is_some_and(|own| id.strip_suffix("#atproto") == Some(own))
         }
-        _ => false,
+        None => false,
     })?;
-    match method.get("publicKeyMultibase") {
-        Some(Value::Text(key)) => PublicKey::from_multikey(key).ok(),
+    if let (Some(controller), Some(own)) = (text(method, "controller"), &own)
+        && controller != *own
+    {
+        return None;
+    }
+    let key = text(method, "publicKeyMultibase")?;
+    match text(method, "type")?.as_str() {
+        "Multikey" => PublicKey::from_multikey(&key).ok(),
+        "EcdsaSecp256k1VerificationKey2019" => {
+            PublicKey::from_sec1_multibase(Curve::K256, &key).ok()
+        }
+        "EcdsaSecp256r1VerificationKey2019" => {
+            PublicKey::from_sec1_multibase(Curve::P256, &key).ok()
+        }
         _ => None,
     }
 }

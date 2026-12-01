@@ -354,15 +354,17 @@ fn a_quiet_subscriber_gives_its_place_to_a_newcomer() {
     assert_eq!(seq(&second.message().1), next);
 }
 
-/// One address, as the proxy in front gives it, holds at most two places:
-/// a third from it takes the place of the one heard from least recently,
-/// most likely the same client after its connection died. When every place
-/// is taken, a group of addresses holding two more than the newcomer's
-/// gives up its least lately heard place, however often its clients ping.
+/// One address, as the proxy in front gives it, holds at most two places.
+/// A third from it is refused while both are in use, and takes the place of
+/// one that has gone quiet, most likely the same client after its
+/// connection died. When every place is taken, a group of addresses holding
+/// two more than the newcomer's gives up its least lately heard place,
+/// however often its clients ping.
 #[test]
 fn one_address_cannot_keep_others_out() {
     let limits = Limits {
         max_subscribers: 3,
+        quiet: Duration::from_secs(2),
         ..Limits::default()
     };
     let server = start("firehose-addresses", limits);
@@ -373,24 +375,28 @@ fn one_address_cannot_keep_others_out() {
     };
     let mut a1 = subscribe_as(&server, "", &from("203.0.113.1")).unwrap();
     let mut a2 = subscribe_as(&server, "", &from("203.0.113.1")).unwrap();
+    let refused = subscribe_as(&server, "", &from("203.0.113.1")).unwrap_err();
+    assert!(refused.contains("from one address"), "{refused}");
+    // a1 goes quiet; a2 does not.
+    std::thread::sleep(Duration::from_millis(2200));
     ping(&mut a2);
     let mut a3 = subscribe_as(&server, "", &from("203.0.113.1")).unwrap();
-    assert!(
-        a1.frame().is_none(),
-        "the least lately heard of the address"
-    );
+    assert!(a1.frame().is_none(), "the quiet place of the address");
     // An IPv6 address counts by its /64, and every place is now taken.
-    let _b = subscribe_as(&server, "", &from("2001:db8:1:2::5")).unwrap();
+    let mut b = subscribe_as(&server, "", &from("2001:db8:1:2::5")).unwrap();
     ping(&mut a2);
     ping(&mut a3);
+    ping(&mut b);
     // A newcomer from an address with none: the crowded group gives up the
     // place heard from least recently, here a2.
-    let _c = subscribe_as(&server, "", &from("192.0.2.4")).unwrap();
+    let mut c = subscribe_as(&server, "", &from("192.0.2.4")).unwrap();
     assert!(
         a2.frame().is_none(),
         "the crowded group's least lately heard place"
     );
     ping(&mut a3);
+    ping(&mut b);
+    ping(&mut c);
     // One place to each group now: nobody gives way to a second from one.
     let refused = subscribe_as(&server, "", &from("192.0.2.5")).unwrap_err();
     assert!(refused.starts_with("HTTP/1.1 503"), "{refused}");

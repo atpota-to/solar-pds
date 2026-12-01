@@ -479,7 +479,10 @@ fn client_key(
     server: Option<IpAddr>,
     forwarded_for: Option<&str>,
 ) -> Option<Client> {
-    let local = |ip: IpAddr| is_local(ip) || Some(ip) == server;
+    // A dual-stack listener sees an IPv4 peer, and itself, as IPv4-mapped
+    // IPv6, where a proxy writes the plain IPv4 address.
+    let server = server.map(|ip| ip.to_canonical());
+    let local = |ip: IpAddr| is_local(ip) || Some(ip.to_canonical()) == server;
     let peer = peer?;
     let ip = if local(peer) {
         let mut entries = forwarded_for?.rsplit(',');
@@ -557,22 +560,35 @@ impl SubscriberPlace {
                 .count(),
             None => 0,
         };
-        let gone = if let Some(me) = client
-            && entries
+        let now = Instant::now();
+        let quiet = |s: &Subscriber| now.duration_since(s.heard) >= limits.quiet;
+        let address_of = |s: &Subscriber| s.client.map(|c| c.address);
+        // At its address's or group's limit, a newcomer may take only a
+        // place of that address or group whose client has been quiet past
+        // the limit: most likely its own, from before its connection died.
+        // A place still in use is not taken, or clients behind one address,
+        // or neighbours in one block, would throw each other out for ever.
+        let mut gone = None;
+        if let Some(me) = client {
+            if entries
                 .iter()
-                .filter(|s| s.client.map(|c| c.address) == Some(me.address))
+                .filter(|s| address_of(s) == Some(me.address))
                 .count()
                 >= limits.subscribers_per_address
-        {
-            // At its address's limit: its own least lately heard place.
-            least_heard(&|s| s.client.map(|c| c.address) == Some(me.address))
-        } else if let Some(me) = client
-            && in_group(entries, Some(me.group)) >= limits.subscribers_per_group
-        {
-            least_heard(&|s| group_of(s.client) == Some(me.group))
-        } else if entries.len() >= limits.max_subscribers {
-            let now = Instant::now();
-            let quiet = least_heard(&|s| now.duration_since(s.heard) >= limits.quiet);
+            {
+                gone = Some(
+                    least_heard(&|s| address_of(s) == Some(me.address) && quiet(s))
+                        .ok_or("Too many firehose subscribers from one address")?,
+                );
+            } else if in_group(entries, Some(me.group)) >= limits.subscribers_per_group {
+                gone = Some(
+                    least_heard(&|s| group_of(s.client) == Some(me.group) && quiet(s))
+                        .ok_or("Too many firehose subscribers from one network")?,
+                );
+            }
+        }
+        if gone.is_none() && entries.len() >= limits.max_subscribers {
+            let quietest = least_heard(&quiet);
             // The group with the most places gives up the one heard from
             // least recently, if it holds at least two more than the
             // newcomer's: so that no group, however busily its clients
@@ -589,10 +605,8 @@ impl SubscriberPlace {
                     .max_by_key(|(held, _)| *held)
                     .and_then(|(_, group)| least_heard(&|s| group_of(s.client) == Some(group)))
             };
-            Some(quiet.or_else(crowded).ok_or(BUSY)?)
-        } else {
-            None
-        };
+            gone = Some(quietest.or_else(crowded).ok_or(BUSY)?);
+        }
         if let Some(gone) = gone {
             let gone = subscribers.entries.swap_remove(gone);
             let _ = gone.socket.shutdown(Shutdown::Both);
@@ -1200,13 +1214,19 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                             // A client that vanishes without closing would
                             // otherwise keep its place until a write to it
                             // failed, which on a quiet store is never. The
-                            // kernel's probes find it: after two quiet
-                            // minutes, every 30 s. No thread here wakes for
-                            // them.
+                            // kernel's probes find it: they begin after two
+                            // quiet minutes, every 30 s, and four unanswered
+                            // end the connection, four minutes in all. No
+                            // thread here wakes for them. Behind a proxy on
+                            // this machine they reach only the proxy, which
+                            // answers them; there it is the proxy that has
+                            // to notice, and the quiet rule that frees the
+                            // place when it is wanted.
                             let _ = socket2::SockRef::from(&stream).set_tcp_keepalive(
                                 &socket2::TcpKeepalive::new()
                                     .with_time(Duration::from_secs(120))
-                                    .with_interval(Duration::from_secs(30)),
+                                    .with_interval(Duration::from_secs(30))
+                                    .with_retries(4),
                             );
                             head(&mut out, &response, Length::Absent, true)?;
                             send(&mut stream, &out, limits)?;
