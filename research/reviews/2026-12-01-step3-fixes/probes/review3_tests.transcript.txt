@@ -1,0 +1,29 @@
+# The earlier review's nine tests, as they are in the crates, at e4f6c39 (one cargo test per crate, --no-fail-fast)
+     Running tests/review3_clock_trim.rs (/tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/target/debug/deps/review3_clock_trim-c4a751ff588d8a13)
+test events_a_minute_old_are_not_trimmed_because_the_clock_was_behind ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+     Running tests/review3_new_blob.rs (/tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/target/debug/deps/review3_new_blob-89136ad0f90143dd)
+test a_post_with_a_new_image_can_be_made ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/review3_open_during_upload.rs (/tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/target/debug/deps/review3_open_during_upload-49b11fac45c10fa0)
+test another_command_opening_the_store_does_not_break_an_upload ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+     Running tests/review3_same_value_update.rs (/tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/target/debug/deps/review3_same_value_update-3e9dd8519380d7f6)
+test an_update_to_the_same_bytes_emits_no_op_a_relay_calls_invalid ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/review3_identity_event.rs (/tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/target/debug/deps/review3_identity_event-0caeeaeafaae3166)
+test a_new_handle_is_announced_on_the_firehose ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running tests/review3_key_file_mode.rs (/tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/target/debug/deps/review3_key_file_mode-51803f43f03b135a)
+test a_store_holding_a_signing_key_is_not_readable_by_others ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/review3_signing_key_mismatch.rs (/tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/target/debug/deps/review3_signing_key_mismatch-6b5d189afe5299d5)
+test a_key_the_stored_document_does_not_name_does_not_sign_commits ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+     Running tests/review3_idle_subscribers.rs (/tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/target/debug/deps/review3_idle_subscribers-b98b5b3e6eec841b)
+test silent_clients_do_not_keep_the_relay_out_for_ever has been running for over 60 seconds
+test silent_clients_do_not_keep_the_relay_out_for_ever ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 60.08s
+     Running tests/review3_negative_cursor.rs (/tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/target/debug/deps/review3_negative_cursor-ab91f334580d2ca1)
+test every_integer_cursor_gets_a_websocket ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s

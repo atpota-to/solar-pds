@@ -45,8 +45,16 @@ hour or more after it came. So is one whose last record has gone.
 
 The store file is made readable and writable by its owner alone, and SQLite
 gives its `-wal` and `-shm` files the same mode. A signing key is refused in
-a store that other users can read, such as one made before this was so;
-`chmod 600` on the three files puts that right.
+a store that other users can read, such as one made before this was so, and
+so is a write; `chmod 600` on the three files puts that right.
+
+A blob is taken in through a scratch file, `.incoming-<process>-<n>`, which
+is locked while it is written. Opening the store removes scratch files left
+by uploads that were cut short, and only those it can lock: one being
+written by another process, in another container or not, is left alone.
+The finished file goes into place and its row in under the store's write
+lock, and removing an unused blob takes the same lock, so the two cannot
+cross.
 
 The schema has a version, and a store made by older code is brought up to
 date when it is opened, a step at a time, each in a transaction of its own.
@@ -75,11 +83,19 @@ would refuse the commit.
 
 Up to 64 events older than three days are trimmed by each commit, so a
 commit's cost stays bounded however long the log was left. Trimming takes
-from the front only and stops at the first event young enough to keep, and
-an event is stamped no earlier than the newest before it. A board with no
-clock of its own starts from the time it last saved, which can be days
-behind; events written then used to look days old and were trimmed from the
-middle of the log, where a reader's cursor could fall into the gap unseen.
+from the front only and stops at the first event young enough to keep, so
+there is never a gap a reader's cursor could fall into, and a reader that
+trimming overtakes is told. A board with no clock of its own starts from
+the time it last saved, which can be days behind; events written then used
+to look days old and were trimmed from the middle of the log.
+
+Which clock was wrong, the one that stamped an event or the one reading it
+now, cannot be told from inside the store. A clock that is behind now sees
+a run of real events far ahead of it, and trims none of them. A clock that
+was once ahead leaves a lone event far ahead with ordinary ones after it,
+and that one is trimmed when it reaches the front. The log keeps at most
+20,000 events whatever their times say, a few times what three days of a
+busy account makes.
 
 After a commit, a server running on the same store is told through its
 socket, `<store>.poke` ([server](server.md#the-firehose)).
@@ -310,10 +326,9 @@ there. And a record without a `$type` is accepted, for the reason given above.
 - **An unused blob's hour is by the clock.** A blob taken in while the clock
   was days behind, and not yet used when the clock is put right, is removed
   at the next opening. Taking it in again puts it back.
-- **A stray blob file stays until its process has gone.** If taking in a
-  blob is cut short, its scratch file, named `.incoming-<process>-*`, is
-  removed the next time the store is opened, unless that process is still
-  running. Where there is no `/proc` to ask, it waits a day.
+- **Scratch files and locks.** On a file system where a lock cannot be
+  taken, a scratch file left behind is never removed, rather than risk
+  removing one in use. Not tried.
 - **No limit on how large a repo may be.** Each block is limited and each
   node is limited, but a file of a great many valid records is taken in full.
   A quota belongs with the server.

@@ -17,7 +17,7 @@ use crate::respond::{
 use solarpds_http::{Length, begin_chunk, end_chunk, parse, websocket, write_last_chunk};
 use solarpds_repo::{encode_error, encode_info};
 use std::io::{self, ErrorKind, Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv6Addr, Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -39,11 +39,19 @@ pub struct Limits {
     /// has stopped keeps its place only while nobody else wants it.
     pub stall: Duration,
     /// Firehose subscribers at once. Each holds two threads for as long as
-    /// it stays. When all are taken, a new subscriber takes the place of the
-    /// one whose client has said nothing for longest, past
-    /// [`Limits::quiet`]; if none has been quiet that long, it is told the
-    /// server is busy.
+    /// it stays, about 50 KiB between them. When all are taken, a new
+    /// subscriber takes the place of the one whose client has said nothing
+    /// for longest, past [`Limits::quiet`]. Failing that, it takes the
+    /// newest place of the address that holds the most, if that address
+    /// holds at least two more than the newcomer's. Failing that, it is told
+    /// the server is busy.
     pub max_subscribers: usize,
+    /// Firehose subscribers from one address at once, an IPv6 address
+    /// counting by its /64. The address is the connection's, or, for a
+    /// connection from this machine or a private network, as from the
+    /// proxy in front, the last one `X-Forwarded-For` gives. Without that
+    /// header such connections are not told apart, and this does not apply.
+    pub subscribers_per_address: usize,
     /// How long a firehose subscriber's client may say nothing before its
     /// place can go to a newcomer, when every place is taken. A relay pings
     /// every 30 s and the reference client every 10 s, so neither is quiet
@@ -88,7 +96,8 @@ impl Default for Limits {
             max_connections: 64,
             max_streams: 4,
             stall: Duration::from_secs(1),
-            max_subscribers: 8,
+            max_subscribers: 16,
+            subscribers_per_address: 2,
             quiet: Duration::from_secs(60),
             max_head: 16 * 1024,
             first: Duration::from_secs(10),
@@ -214,6 +223,10 @@ impl Shared {
     /// the store since this was last asked: what a client's ping or another
     /// process's word sets off. Asking costs one small question of the
     /// store, where waking every subscriber costs each a look at the store.
+    ///
+    /// A commit made through the server's own connection does not change
+    /// `data_version`, so whatever writes through it must wake the
+    /// subscribers itself with [`crate::Events::poke`]. Nothing does yet.
     fn news(&self) {
         let (version, events) = {
             let app = self.app();
@@ -386,8 +399,58 @@ struct Subscriber {
     id: u64,
     /// A second handle on its socket, so that the place can be taken back.
     socket: TcpStream,
+    /// Who it is, as far as can be told: see [`client_key`].
+    client: Option<IpAddr>,
+    /// When it took its place.
+    since: Instant,
     /// When its client last sent a frame, or subscribed.
     heard: Instant,
+}
+
+/// Whether an address is this machine or a private network: where the
+/// proxy in front of the server would connect from.
+fn is_local(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                // Shared address space, as Tailscale and other overlays use.
+                || (a == 100 && (64..128).contains(&b))
+        }
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => is_local(IpAddr::V4(v4)),
+            None => {
+                let first = v6.segments().first().copied().unwrap_or(0);
+                v6.is_loopback() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80
+            }
+        },
+    }
+}
+
+/// Who a subscriber is, as far as can be told: the address it connected
+/// from, or for a connection from this machine or a private network, the
+/// address the proxy says it is for. An IPv6 address is taken by its /64,
+/// since one machine is often given a whole /64. `None` when a proxy gives
+/// no address, so that clients cannot be told apart.
+fn client_key(peer: Option<IpAddr>, forwarded_for: Option<&str>) -> Option<IpAddr> {
+    let peer = peer?;
+    let ip = if is_local(peer) {
+        forwarded_for?.trim().parse::<IpAddr>().ok()?
+    } else {
+        peer
+    };
+    Some(match ip {
+        IpAddr::V4(_) => ip,
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => {
+                let prefix = u128::from(v6) & !((1u128 << 64) - 1);
+                IpAddr::V6(Ipv6Addr::from(prefix))
+            }
+        },
+    })
 }
 
 /// Who holds the places for firehose subscribers.
@@ -405,32 +468,64 @@ struct SubscriberPlace {
 }
 
 impl SubscriberPlace {
-    /// A free place, or the place of the subscriber whose client has been
-    /// quiet longest, past [`Limits::quiet`]: that connection ends. `None`
-    /// if every subscriber's client has spoken more recently.
-    fn take(shared: &Arc<Shared>, stream: &TcpStream) -> Option<Self> {
-        let socket = stream.try_clone().ok()?;
+    /// A place for a subscriber from `client`: a free one, or one taken
+    /// from another subscriber as [`Limits::max_subscribers`] says, whose
+    /// connection then ends. Otherwise the reason it is refused.
+    fn take(
+        shared: &Arc<Shared>,
+        stream: &TcpStream,
+        client: Option<IpAddr>,
+    ) -> Result<Self, &'static str> {
+        const BUSY: &str = "Too many firehose subscribers; try again shortly";
+        let limits = &shared.limits;
+        let socket = stream.try_clone().map_err(|_| BUSY)?;
         let mut subscribers = shared.subscribers();
-        if subscribers.entries.len() >= shared.limits.max_subscribers {
+        let held_by = |entries: &[Subscriber], who: Option<IpAddr>| match who {
+            Some(who) => entries.iter().filter(|s| s.client == Some(who)).count(),
+            None => 0,
+        };
+        let mine = held_by(&subscribers.entries, client);
+        if client.is_some() && mine >= limits.subscribers_per_address {
+            return Err("Too many firehose subscribers from one address");
+        }
+        if subscribers.entries.len() >= limits.max_subscribers {
             let now = Instant::now();
-            let quietest = subscribers
-                .entries
+            let entries = &subscribers.entries;
+            let quietest = entries
                 .iter()
                 .enumerate()
-                .filter(|(_, s)| now.duration_since(s.heard) >= shared.limits.quiet)
+                .filter(|(_, s)| now.duration_since(s.heard) >= limits.quiet)
                 .min_by_key(|(_, s)| s.heard)
-                .map(|(i, _)| i)?;
-            let gone = subscribers.entries.swap_remove(quietest);
+                .map(|(i, _)| i);
+            // The address with the most places gives up its newest, if it
+            // holds at least two more than the newcomer's: so that one
+            // address, however busily its clients ping, cannot keep others
+            // out, and two cannot trade a place back and forth.
+            let crowded = || {
+                entries
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| s.client.is_some())
+                    .map(|(i, s)| (held_by(entries, s.client), s.since, i))
+                    .filter(|(held, _, _)| *held >= mine + 2)
+                    .max_by_key(|(held, since, _)| (*held, *since))
+                    .map(|(_, _, i)| i)
+            };
+            let gone = quietest.or_else(crowded).ok_or(BUSY)?;
+            let gone = subscribers.entries.swap_remove(gone);
             let _ = gone.socket.shutdown(Shutdown::Both);
         }
         let id = subscribers.next_id;
         subscribers.next_id += 1;
+        let now = Instant::now();
         subscribers.entries.push(Subscriber {
             id,
             socket,
-            heard: Instant::now(),
+            client,
+            since: now,
+            heard: now,
         });
-        Some(SubscriberPlace {
+        Ok(SubscriberPlace {
             shared: shared.clone(),
             id,
         })
@@ -523,8 +618,22 @@ fn listen_for_news(shared: &Arc<Shared>) {
         use std::os::unix::fs::FileTypeExt;
         use std::os::unix::net::UnixDatagram;
         let path = shared.app().store().poke_path();
-        // One left by a server that has stopped.
         if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_socket()) {
+            // Another server on the same store, still listening: its
+            // subscribers would lose their word of other processes' writes
+            // if this one took the socket. One left by a server that has
+            // stopped refuses the connection, and is replaced.
+            let listening = UnixDatagram::unbound()
+                .and_then(|probe| probe.connect(&path))
+                .is_ok();
+            if listening {
+                log(format_args!(
+                    "another server is listening at {}; this one's subscribers hear of other \
+                     processes' writes when a client next sends a frame",
+                    path.display()
+                ));
+                return;
+            }
             let _ = std::fs::remove_file(&path);
         }
         let socket = match UnixDatagram::bind(&path) {
@@ -921,7 +1030,14 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     keep_alive
                 }
             }
-            Body::Subscribe(cursor) => {
+            Body::Subscribe {
+                cursor,
+                forwarded_for,
+            } => {
+                let client = client_key(
+                    stream.peer_addr().ok().map(|a| a.ip()),
+                    forwarded_for.as_deref(),
+                );
                 if head_only {
                     let refused = refusal(
                         400,
@@ -930,21 +1046,34 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     );
                     send_refusal(&mut stream, &mut out, &refused, false, true, limits)?;
                     false
-                } else if let Some(held) = SubscriberPlace::take(shared, &stream) {
-                    head(&mut out, &response, Length::Absent, true)?;
-                    send(&mut stream, &out, limits)?;
-                    let result =
-                        subscription(stream, std::mem::take(&mut buf), *cursor, place, &held);
-                    drop(held);
-                    return result;
                 } else {
-                    let refused = refusal(
-                        503,
-                        "ServiceUnavailable",
-                        "Too many firehose subscribers; try again shortly",
-                    );
-                    send_refusal(&mut stream, &mut out, &refused, keep_alive, false, limits)?;
-                    keep_alive
+                    match SubscriberPlace::take(shared, &stream, client) {
+                        Ok(held) => {
+                            head(&mut out, &response, Length::Absent, true)?;
+                            send(&mut stream, &out, limits)?;
+                            let result = subscription(
+                                stream,
+                                std::mem::take(&mut buf),
+                                *cursor,
+                                place,
+                                &held,
+                            );
+                            drop(held);
+                            return result;
+                        }
+                        Err(why) => {
+                            let refused = refusal(503, "ServiceUnavailable", why);
+                            send_refusal(
+                                &mut stream,
+                                &mut out,
+                                &refused,
+                                keep_alive,
+                                false,
+                                limits,
+                            )?;
+                            keep_alive
+                        }
+                    }
                 }
             }
             Body::Blob(path, size) => {
@@ -1111,6 +1240,19 @@ fn subscription(
                     }
                     for (seq, frame) in batch {
                         out.clear();
+                        // Numbers have no gaps but those trimming leaves at
+                        // the front, so a jump means events this reader had
+                        // yet to reach have been trimmed: say so, as for a
+                        // cursor that was too old to begin with.
+                        if seq > after + 1 {
+                            let mut info = Vec::new();
+                            encode_info(
+                                "OutdatedCursor",
+                                "Requested cursor exceeded limit. Possibly missing events",
+                                &mut info,
+                            );
+                            websocket::write_frame(&mut out, websocket::BINARY, &info);
+                        }
                         websocket::write_frame(&mut out, websocket::BINARY, &frame);
                         if send(&mut lock(&writer), &out, &shared.limits).is_err() {
                             break 'serving;
@@ -1269,5 +1411,74 @@ fn send_export(
         if !more {
             return Ok(());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{client_key, is_local};
+    use std::net::IpAddr;
+
+    fn ip(text: &str) -> IpAddr {
+        text.parse().unwrap_or(IpAddr::from([0, 0, 0, 0]))
+    }
+
+    #[test]
+    fn where_a_proxy_connects_from() {
+        for local in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "192.168.0.9",
+            "172.16.5.5",
+            "100.64.0.1",
+            "::1",
+            "fd12::1",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+        ] {
+            assert!(is_local(ip(local)), "{local}");
+        }
+        for public in [
+            "203.0.113.9",
+            "8.8.8.8",
+            "100.128.0.1",
+            "2001:db8::1",
+            "::ffff:8.8.8.8",
+        ] {
+            assert!(!is_local(ip(public)), "{public}");
+        }
+    }
+
+    #[test]
+    fn who_a_subscriber_is() {
+        let proxy = Some(ip("127.0.0.1"));
+        // Through the proxy: the address it gives.
+        assert_eq!(
+            client_key(proxy, Some("203.0.113.9")),
+            Some(ip("203.0.113.9"))
+        );
+        assert_eq!(
+            client_key(proxy, Some(" 203.0.113.9 ")),
+            Some(ip("203.0.113.9"))
+        );
+        // An IPv6 address by its /64, and a mapped IPv4 one as itself.
+        assert_eq!(
+            client_key(proxy, Some("2001:db8:1:2:aaaa::1")),
+            Some(ip("2001:db8:1:2::"))
+        );
+        assert_eq!(
+            client_key(proxy, Some("::ffff:203.0.113.9")),
+            Some(ip("203.0.113.9"))
+        );
+        // The proxy says nothing, or nonsense: not told apart.
+        assert_eq!(client_key(proxy, None), None);
+        assert_eq!(client_key(proxy, Some("unknown")), None);
+        // Straight from the internet: its own address, whatever it claims.
+        let direct = Some(ip("198.51.100.20"));
+        assert_eq!(
+            client_key(direct, Some("203.0.113.9")),
+            Some(ip("198.51.100.20"))
+        );
+        assert_eq!(client_key(None, Some("203.0.113.9")), None);
     }
 }

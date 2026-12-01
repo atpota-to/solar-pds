@@ -1,0 +1,13 @@
+$ private_store.sh target/release/solarpds
+== a store made by an earlier version (0644, key inside): nothing says so
+644 old.db  
+write: create at://did:plc:oldoldoldoldoldold222222/app.bsky.feed.post/3n3lg6tsugh22 bafyreiatbsxvbvc6rlatb4itl2vmfjsc4hhkdddactiie3as2qf5nmuh2e: revision 3n3lg6tsugh22, event 4
+644 old.db  
+== a store path that is a symlink to a file not yet there
+create-account: solarpds: /tmp/tmp.9bHGKElPNQ/link.db can be read by other users, and a signing key must not be; make the store and its -wal and -shm files its owner's alone (chmod 600)
+644 real.db  
+create-account again: created did:plc:linklinklinklink22222222, revision 3n3lg6ttpjd22
+create-account again: signing key did:key:zQ3shTgmdm7Lxd4VGsVkCAJn6wNVpf8z1up7jWGwTS293t8J9
+600 real.db  
+== a store others can read, no key yet: refused, and the message
+create-account: solarpds: /tmp/tmp.9bHGKElPNQ/open.db can be read by other users, and a signing key must not be; make the store and its -wal and -shm files its owner's alone (chmod 600)

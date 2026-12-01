@@ -1,0 +1,23 @@
+$ same_value_update.sh (earlier review probe) at e4f6c39
+$ solarpds write s.db did:plc:ssssssssssssssssssssssss create app.bsky.feed.post 3kfirst222222 post.json
+create at://did:plc:ssssssssssssssssssssssss/app.bsky.feed.post/3kfirst222222 bafyreib726uzeobaeohubyde2zgbcuf27m6icel4y7jdfpqlo5hgyoajou: revision 3n3lg24wmi522, event 4
+$ solarpds write s.db did:plc:ssssssssssssssssssssssss update app.bsky.feed.post 3kfirst222222 post.json   # same file
+update at://did:plc:ssssssssssssssssssssssss/app.bsky.feed.post/3kfirst222222 bafyreib726uzeobaeohubyde2zgbcuf27m6icel4y7jdfpqlo5hgyoajou: the record is already that, so nothing was committed
+$ invertcheck dump frames.bin did:key:zQ3shgphd56bPXTDCdXFkUqJsiCXyNRViTpPiNyoXy6TzDHS5
+frames by type map[#account:1 #commit:2 #identity:1]; 2 commits, 1 ops; 0 failures; last seq 4
+$ node firehose-oracle.mjs ... 3
+Error: gave up after 2 of 3 commits
+    at Timeout.<anonymous> (file:///home/user/solar-pds/.claude/worktrees/agent-a032e10e45e52c918/tests/oracles/reference-ts/firehose-oracle.mjs:69:15)
+    at listOnTimeout (node:internal/timers:585:17)
+    at process.processTimers (node:internal/timers:521:7)
+oracle: exit 1
+
+$ oracle_blind_spot.sh (earlier review probe) at e4f6c39, with the new oracle
+seq 6: op cid 01711220b3912186... replaced with 01711220da427bfc...
+$ invertcheck dump f.bin
+FAIL seq 6: VerifyCommitMessage (1 ops): record op doesn't match MST tree value
+frames by type map[#account:1 #commit:7 #identity:1]; 7 commits, 6 ops; 1 failures; last seq 9
+$ node firehose-oracle.mjs ws://... did:plc:bbbbbbbbbbbbbbbbbbbbbbbb did:key:zQ3shbgy7y46idyCM5afAoxPR1dLmXTcTPFBQHbBpxaSMJqvx 7
+Error: the commits claimed 6 operations, and 5 were verified
+    at file:///home/user/solar-pds/.claude/worktrees/agent-a032e10e45e52c918/tests/oracles/reference-ts/firehose-oracle.mjs:140:15
+oracle: exit 1

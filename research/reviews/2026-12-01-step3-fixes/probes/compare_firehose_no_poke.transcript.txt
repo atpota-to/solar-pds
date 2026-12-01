@@ -1,0 +1,7 @@
+$ REPO=<repo> compare_firehose_no_poke.sh 300 50   # tools/compare-firehose.sh with a plain file at <store>.poke; npm output left out
+    Finished `release` profile [optimized] target(s) in 0.04s
+solarpds: listening at /tmp/tmp.acnadwngI5/store.db.poke for other processes' writes: Address already in use (os error 98); their events reach subscribers when a client next sends a frame
+subscribeRepos: 351 commits with 350 operations, each checked by the reference against the lexicon and proofs signed with the account's key; 1 identity and 1 account events; last seq 353
+frames by type map[#account:1 #commit:351 #identity:1]; 351 commits, 350 ops; 0 failures; last seq 353
+exit 0
+took 65 s

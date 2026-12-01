@@ -1,0 +1,31 @@
+$ rerun_earlier.sh target/release/solarpds research/reviews/2026-12-01-step3/probes
+$ cap_lockout.py 127.0.0.1:44795 75
+idle client 0: 101
+idle client 1: 101
+idle client 2: 101
+idle client 3: 101
+idle client 4: 101
+idle client 5: 101
+idle client 6: 101
+idle client 7: 101
+relay, at once: (503, b'HTTP/1.1 503 Service Unavailable')
+relay, after 30 s: (503, b'HTTP/1.1 503 Service Unavailable')
+relay, after 60 s: (101, b'HTTP/1.1 101 Switching Protocols')
+relay, after 75 s: (101, b'HTTP/1.1 101 Switching Protocols')
+idle client still connected: False
+$ idle_wakeups.py 127.0.0.1:44795 <pid> 20 8
+8 idle subscribers, 18 threads, 20 s: context switches by thread {}
+one subscriber sent 1732480 pings in 5 s: server used 4.92 s CPU, 170 context switches
+$ cursor_edges.py 127.0.0.1:44795 6
+cursor=None: HTTP/1.1 101 Switching Protocols; ['<nothing more within 1.5 s>']
+cursor='0': HTTP/1.1 101 Switching Protocols; ['#identity seq=1', '#account seq=2', '#commit seq=3']
+cursor='-1': HTTP/1.1 101 Switching Protocols; ['#identity seq=1', '#account seq=2', '#commit seq=3']
+cursor='': HTTP/1.1 101 Switching Protocols; ['<nothing more within 1.5 s>']
+cursor='+5': HTTP/1.1 400 Bad Request; ['{"error":"InvalidRequest","message":"cursor must be a whole number"}']
+cursor='00000000000000000000001': HTTP/1.1 400 Bad Request; ['{"error":"InvalidRequest","message":"cursor must be a whole number"}']
+cursor='999999999999999999': HTTP/1.1 101 Switching Protocols; ["error {'error': 'FutureCursor', 'message': 'Cursor in the future.'}", "close 03e8 b'FutureCursor'", '<closed>']
+cursor='9999999999999999999': HTTP/1.1 400 Bad Request; ['{"error":"InvalidRequest","message":"cursor must be a whole number"}']
+cursor='9223372036854775807': HTTP/1.1 400 Bad Request; ['{"error":"InvalidRequest","message":"cursor must be a whole number"}']
+cursor='5': HTTP/1.1 101 Switching Protocols; ['#commit seq=6', '<nothing more within 1.5 s>']
+cursor='6': HTTP/1.1 101 Switching Protocols; ['<nothing more within 1.5 s>']
+cursor='7': HTTP/1.1 101 Switching Protocols; ["error {'error': 'FutureCursor', 'message': 'Cursor in the future.'}", "close 03e8 b'FutureCursor'", '<closed>']

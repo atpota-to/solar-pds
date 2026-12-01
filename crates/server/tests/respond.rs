@@ -83,7 +83,7 @@ fn bytes(response: &Response) -> &[u8] {
         Body::Bytes(bytes) => bytes,
         Body::Repo(_) => panic!("a repo export where bytes were expected"),
         Body::Blob(..) => panic!("a blob where bytes were expected"),
-        Body::Subscribe(_) => panic!("a subscription where bytes were expected"),
+        Body::Subscribe { .. } => panic!("a subscription where bytes were expected"),
     }
 }
 

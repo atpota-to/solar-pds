@@ -108,9 +108,15 @@ pub enum Body {
     /// A blob: its file, to be read and sent as it comes, and its size.
     Blob(std::path::PathBuf, u64),
     /// The answer to a firehose subscription's handshake. The connection
-    /// becomes a WebSocket that is sent events after this number, or from
-    /// now on if there is none.
-    Subscribe(Option<i64>),
+    /// becomes a WebSocket that is sent events after `cursor`, or from now
+    /// on if there is none.
+    Subscribe {
+        /// The event to send events after.
+        cursor: Option<i64>,
+        /// The client's address as the proxy in front gives it: the last
+        /// address in the last `X-Forwarded-For` header, if there is one.
+        forwarded_for: Option<String>,
+    },
 }
 
 /// A response, short of how it is framed on the wire.
@@ -914,7 +920,15 @@ fn subscribe(_: &App, request: &Request<'_>) -> Handled {
             ("connection", "Upgrade".into()),
             ("sec-websocket-accept", accept.into()),
         ],
-        body: Body::Subscribe(cursor),
+        body: Body::Subscribe {
+            cursor,
+            forwarded_for: request
+                .headers()
+                .filter(|(name, _)| name.eq_ignore_ascii_case("x-forwarded-for"))
+                .last()
+                .and_then(|(_, value)| value.rsplit(',').next())
+                .map(|last| last.trim().to_owned()),
+        },
     })
 }
 

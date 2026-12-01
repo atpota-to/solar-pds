@@ -102,13 +102,18 @@ struct Client {
 }
 
 fn subscribe(server: &Server, query: &str) -> Result<Client, String> {
+    subscribe_as(server, query, "")
+}
+
+/// A subscription with `extra` header lines in the handshake.
+fn subscribe_as(server: &Server, query: &str, extra: &str) -> Result<Client, String> {
     let mut stream = TcpStream::connect(server.address).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
     write!(
         stream,
-        "GET /xrpc/com.atproto.sync.subscribeRepos{query} HTTP/1.1\r\nHost: a\r\n\
+        "GET /xrpc/com.atproto.sync.subscribeRepos{query} HTTP/1.1\r\nHost: a\r\n{extra}\
          Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n\
          Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
     )
@@ -126,7 +131,26 @@ fn subscribe(server: &Server, query: &str) -> Result<Client, String> {
     let head = String::from_utf8(pending[..end].to_vec()).unwrap();
     pending.drain(..end + 4);
     if !head.starts_with("HTTP/1.1 101") {
-        return Err(head);
+        // The head and the body, which says why.
+        let length: usize = head
+            .lines()
+            .find_map(|l| {
+                l.to_ascii_lowercase()
+                    .strip_prefix("content-length: ")
+                    .map(str::to_owned)
+            })
+            .and_then(|l| l.trim().parse().ok())
+            .unwrap_or(0);
+        while pending.len() < length {
+            match stream.read(&mut piece) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => pending.extend_from_slice(&piece[..n]),
+            }
+        }
+        return Err(format!(
+            "{head}\r\n\r\n{}",
+            String::from_utf8_lossy(&pending)
+        ));
     }
     let lower = head.to_ascii_lowercase();
     assert!(
@@ -327,6 +351,47 @@ fn a_quiet_subscriber_gives_its_place_to_a_newcomer() {
     assert!(first.frame().is_none());
     let next = write_posts(&server, 0, 1);
     assert_eq!(seq(&second.message().1), next);
+}
+
+/// One address, as the proxy in front gives it, holds at most two places,
+/// and when every place is taken it gives up its newest to a newcomer from
+/// an address that holds none, however often its clients ping. Without the
+/// proxy's word, clients are not told apart.
+#[test]
+fn one_address_cannot_keep_others_out() {
+    let limits = Limits {
+        max_subscribers: 3,
+        ..Limits::default()
+    };
+    let server = start("firehose-addresses", limits);
+    let from = |ip: &str| format!("X-Forwarded-For: 198.51.100.7, {ip}\r\n");
+    let mut a1 = subscribe_as(&server, "", &from("203.0.113.1")).unwrap();
+    let mut a2 = subscribe_as(&server, "", &from("203.0.113.1")).unwrap();
+    let refused = subscribe_as(&server, "", &from("203.0.113.1")).unwrap_err();
+    assert!(refused.contains("from one address"), "{refused}");
+    // An IPv6 address counts by its /64.
+    let _b = subscribe_as(&server, "", &from("2001:db8:1:2::5")).unwrap();
+    let refused = subscribe_as(&server, "", &from("2001:db8:1:2::9")).unwrap_err();
+    assert!(
+        refused.contains("Too many firehose subscribers"),
+        "{refused}"
+    );
+    // Every place taken, and all speaking. A newcomer from an address with
+    // none takes the newest place of the one with two.
+    for client in [&mut a1, &mut a2] {
+        client.send(0x9, b"here");
+        assert_eq!(client.frame().unwrap().0, 0xa);
+    }
+    let _c = subscribe_as(&server, "", &from("192.0.2.4")).unwrap();
+    assert!(
+        a2.frame().is_none(),
+        "the newest place of the crowded address"
+    );
+    a1.send(0x9, b"still here");
+    assert_eq!(a1.frame().unwrap().0, 0xa);
+    // One place each now: nobody gives way to a second from the same.
+    let refused = subscribe_as(&server, "", &from("192.0.2.4")).unwrap_err();
+    assert!(refused.starts_with("HTTP/1.1 503"), "{refused}");
 }
 
 /// Every integer the lexicon allows is a cursor; one below zero is before

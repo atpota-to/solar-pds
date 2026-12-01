@@ -1,0 +1,23 @@
+Does any test protect a blob upload in another live process from a store open?
+Mutation of crates/store/src/blob.rs, left_behind(), at e4f6c39:
+
+-        return pid != std::process::id() && !Path::new(&format!("/proc/{pid}")).exists();
++        return pid != std::process::id();
+
+(with it, any other process's scratch file counts as left behind: finding 9 as
+it was, for every upload in another process)
+
+$ cargo test --no-fail-fast -p solarpds-store -p solarpds
+... every test passes, including
+test another_command_opening_the_store_does_not_break_an_upload ... ok
+(review3_open_during_upload.rs: the upload and the second open are in the same
+process, so the scratch file's number is the test's own and the pid == self
+branch keeps it; the /proc check is never reached)
+
+The only failures were the two review4 tests that were in the tree at the time
+and fail at HEAD as well:
+test a_write_returns_when_nobody_reads_the_poke_socket ... FAILED
+test a_clock_once_ahead_does_not_stop_trimming ... FAILED
+
+The file was restored afterwards (git status showed only the untracked
+review4 test copies).

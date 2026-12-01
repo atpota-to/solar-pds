@@ -14,8 +14,10 @@
 // counts the operations each commit claims against those the consumer
 // handed over, checks every commit's signature itself, and checks that each
 // commit follows the one before: its `since` is that commit's revision and
-// its `prevData` that commit's tree. It pings once a minute, so a commit
-// made while it is connected must reach it without being asked for.
+// its `prevData` that commit's tree. It pings once a day, and fails if
+// nothing arrives for FIREHOSE_ORACLE_IDLE_MS (20 s) while commits are still
+// to come, so a commit made while it is connected must reach it without
+// being asked for.
 //
 // Identity is not looked up: the DID resolves to the key given here, and the
 // handle, if given, to the DID. Nothing goes to the network but the
@@ -70,12 +72,25 @@ const timeout = setTimeout(() => {
   done()
 }, Number(process.env.FIREHOSE_ORACLE_TIMEOUT_MS ?? 600_000))
 
+// Nothing for this long, with commits still to come, means one written while
+// connected was never sent.
+const idleMs = Number(process.env.FIREHOSE_ORACLE_IDLE_MS ?? 20_000)
+let idle
+const heard = () => {
+  clearTimeout(idle)
+  idle = setTimeout(() => {
+    errors.push(new Error(`nothing arrived for ${idleMs} ms, with ${expected - kinds.commit} commits to come`))
+    done()
+  }, idleMs)
+}
+heard()
+
 const firehose = new Firehose({
   service,
   idResolver,
   getCursor: () => lastSeq,
   // Seldom, so that what is written while connected has to arrive unasked.
-  heartbeatIntervalMs: 60_000,
+  heartbeatIntervalMs: 24 * 60 * 60 * 1000,
   handleEvent: async (evt) => {
     if (evt.seq < lastSeq) errors.push(new Error(`seq ${evt.seq} after ${lastSeq}`))
     lastSeq = Math.max(lastSeq, evt.seq)
@@ -96,6 +111,7 @@ const firehose = new Firehose({
 // revision, in order.
 const original = firehose.processEvt?.bind(firehose)
 firehose.processEvt = async (evt) => {
+  heard()
   if (evt?.$type === 'com.atproto.sync.subscribeRepos#commit' || ('commit' in evt && 'ops' in evt)) {
     if (evt.repo === did) {
       if (lastRev && !(evt.rev > lastRev)) errors.push(new Error(`rev ${evt.rev} after ${lastRev}`))
@@ -135,6 +151,7 @@ firehose.processEvt = async (evt) => {
 firehose.start()
 await finished
 clearTimeout(timeout)
+clearTimeout(idle)
 await firehose.destroy()
 if (ops !== opsClaimed) {
   errors.push(new Error(`the commits claimed ${opsClaimed} operations, and ${ops} were verified`))

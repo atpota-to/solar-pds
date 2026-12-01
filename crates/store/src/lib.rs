@@ -19,7 +19,7 @@ pub use blob::{BlobAdded, BlobError, BlobInfo, KEEP_UNUSED_MICROS, MAX_BLOB_LEN}
 pub use error::{Error, ImportError};
 pub use export::{Export, ExportReport};
 pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
-pub use write::{Committed, RecordWrite, WriteError};
+pub use write::{Committed, MAX_EVENTS_KEPT, RecordWrite, WriteError};
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use solarpds_drisl::Cid;
@@ -185,9 +185,15 @@ impl Store {
     /// new events: one byte to its socket. Nothing happens if no server is
     /// listening. The server looks at the store itself, so the byte says
     /// nothing it has to believe.
+    ///
+    /// The byte is never waited for. A server that is not reading, as one
+    /// stopped with Ctrl-Z, lets a few bytes queue and then no more; a full
+    /// queue already holds a reason for it to look, so this one is dropped.
     pub(crate) fn announce(&self) {
         #[cfg(unix)]
-        if let Ok(socket) = std::os::unix::net::UnixDatagram::unbound() {
+        if let Ok(socket) = std::os::unix::net::UnixDatagram::unbound()
+            && socket.set_nonblocking(true).is_ok()
+        {
             let _ = socket.send_to(&[1], self.poke_path());
         }
     }

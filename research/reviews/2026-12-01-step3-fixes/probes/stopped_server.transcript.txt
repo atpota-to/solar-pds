@@ -1,0 +1,17 @@
+$ stopped_server.sh target/release/solarpds
+server 21326: listening on 127.0.0.1:35923
+server stopped (SIGSTOP)
+write 1: exit 0: create at://did:plc:stoppedserver22222222222/app.bsky.feed.post/3n3lfsscee722 bafyreihj3srzhcnyc6xcnbjwfgyl4uqsco3pmie6hc54krjgxfkmwiaore: revision 3n3lfsscee722, event 4
+write 2: exit 0: create at://did:plc:stoppedserver22222222222/app.bsky.feed.post/3n3lfssco4522 bafyreihj3srzhcnyc6xcnbjwfgyl4uqsco3pmie6hc54krjgxfkmwiaore: revision 3n3lfssco4522, event 5
+write 3: exit 0: create at://did:plc:stoppedserver22222222222/app.bsky.feed.post/3n3lfsscwsr22 bafyreihj3srzhcnyc6xcnbjwfgyl4uqsco3pmie6hc54krjgxfkmwiaore: revision 3n3lfsscwsr22, event 6
+write 4: exit 0: create at://did:plc:stoppedserver22222222222/app.bsky.feed.post/3n3lfssd63e22 bafyreihj3srzhcnyc6xcnbjwfgyl4uqsco3pmie6hc54krjgxfkmwiaore: revision 3n3lfssd63e22, event 7
+write 5: exit 0: create at://did:plc:stoppedserver22222222222/app.bsky.feed.post/3n3lfssdff322 bafyreihj3srzhcnyc6xcnbjwfgyl4uqsco3pmie6hc54krjgxfkmwiaore: revision 3n3lfssdff322, event 8
+write 6: exit 0: create at://did:plc:stoppedserver22222222222/app.bsky.feed.post/3n3lfssdn2322 bafyreihj3srzhcnyc6xcnbjwfgyl4uqsco3pmie6hc54krjgxfkmwiaore: revision 3n3lfssdn2322, event 9
+write 7: exit 0: create at://did:plc:stoppedserver22222222222/app.bsky.feed.post/3n3lfssdyqi22 bafyreihj3srzhcnyc6xcnbjwfgyl4uqsco3pmie6hc54krjgxfkmwiaore: revision 3n3lfssdyqi22, event 10
+write 8: exit 0: create at://did:plc:stoppedserver22222222222/app.bsky.feed.post/3n3lfsseax622 bafyreihj3srzhcnyc6xcnbjwfgyl4uqsco3pmie6hc54krjgxfkmwiaore: revision 3n3lfsseax622, event 11
+write 9: exit 0: create at://did:plc:stoppedserver22222222222/app.bsky.feed.post/3n3lfsseiww22 bafyreihj3srzhcnyc6xcnbjwfgyl4uqsco3pmie6hc54krjgxfkmwiaore: revision 3n3lfsseiww22, event 12
+write 10: exit 0: create at://did:plc:stoppedserver22222222222/app.bsky.feed.post/3n3lfsseqfb22 bafyreihj3srzhcnyc6xcnbjwfgyl4uqsco3pmie6hc54krjgxfkmwiaore: revision 3n3lfsseqfb22, event 13
+write 11: exit 0: create at://did:plc:stoppedserver22222222222/app.bsky.feed.post/3n3lfssexzz22 bafyreihj3srzhcnyc6xcnbjwfgyl4uqsco3pmie6hc54krjgxfkmwiaore: revision 3n3lfssexzz22, event 14
+write 12: still running after 10 s, killed by timeout (exit 124)
+write 13: still running after 10 s, killed by timeout (exit 124)
+events in the store: 16  (3 for the account, so every write committed)

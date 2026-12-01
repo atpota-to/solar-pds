@@ -29,6 +29,16 @@ const KEEP_EVENTS_MICROS: u64 = 3 * 24 * 60 * 60 * 1_000_000;
 /// keeps every commit's cost bounded, however long the log was left.
 const TRIM_PER_COMMIT: i64 = 64;
 
+/// The most events the log keeps, whatever their times say. Three days of
+/// even a busy account is a few thousand; this bounds the log, at about
+/// 4 KB an event, when a clock that was wrong keeps events from looking
+/// old.
+pub const MAX_EVENTS_KEPT: i64 = 20_000;
+
+/// How far ahead of the clock the newest event's time may be and still be
+/// carried forward to the next event, in microseconds: five minutes.
+const CARRY_MICROS: u64 = 5 * 60 * 1_000_000;
+
 /// The clock identifier in the revisions this server makes.
 const CLOCK_ID: u16 = 0;
 
@@ -196,11 +206,11 @@ fn key_from_bytes(bytes: &[u8]) -> Result<SigningKey, Error> {
 /// Appends an event and returns its number. The number is part of the
 /// frame, so the row goes in first to learn it.
 ///
-/// Its time is never earlier than the newest event's, so that the log is in
-/// order of time as well as of number, and trimming the oldest takes from
-/// the front. A clock that is behind, as on a board with no clock of its
-/// own before it reaches a time server, stamps events with the newest time
-/// already seen instead.
+/// Its time is the clock's, or the newest event's if that is a little later,
+/// up to [`CARRY_MICROS`], so that a clock set back a little does not put
+/// events out of order. Beyond that the clock's time is taken as it is: a
+/// time carried forward from a clock that was once far ahead would stamp
+/// every later event with it.
 pub(crate) fn append_event(
     tx: &Transaction<'_>,
     account: i64,
@@ -211,9 +221,10 @@ pub(crate) fn append_event(
         .prepare_cached("SELECT time FROM event ORDER BY seq DESC LIMIT 1")?
         .query_row([], |row| row.get(0))
         .optional()?;
-    let micros = newest
-        .and_then(|t| u64::try_from(t).ok())
-        .map_or(now_micros, |newest| newest.max(now_micros));
+    let micros = match newest.and_then(|t| u64::try_from(t).ok()) {
+        Some(newest) if newest > now_micros && newest - now_micros <= CARRY_MICROS => newest,
+        _ => now_micros,
+    };
     let time = i64::try_from(micros).map_err(|_| Error::Corrupt("a time out of range"))?;
     tx.prepare_cached("INSERT INTO event (account, time, frame) VALUES (?1, ?2, x'')")?
         .execute((account, time))?;
@@ -227,20 +238,43 @@ pub(crate) fn append_event(
 
 /// Removes a few of the oldest events, if they are older than the log
 /// keeps. Only from the front: it stops at the first event young enough to
-/// keep, so the log never has a gap that a reader's cursor could fall into
-/// unnoticed, even in a store whose events were stamped out of order.
+/// keep, so the log never has a gap that a reader's cursor could fall into,
+/// even in a store whose events were stamped out of order. A reader that
+/// trimming overtakes is told so (`OutdatedCursor`).
+///
+/// Which clock was wrong, the one that stamped an event or the one reading
+/// it now, cannot be told from here. A clock that is behind now sees a whole
+/// run of real events far ahead of it, and nothing is trimmed then. A clock
+/// that was once ahead leaves an event far ahead with ordinary ones after
+/// it: one stamped more than the keep period ahead of now, whose next event
+/// is not, counts as old, or it would stop trimming until real time passed
+/// it. Whatever the stamps, the log holds at most [`MAX_EVENTS_KEPT`].
 fn trim_events(tx: &Transaction<'_>, micros: u64) -> Result<(), Error> {
     let cutoff = i64::try_from(micros.saturating_sub(KEEP_EVENTS_MICROS)).unwrap_or(i64::MAX);
+    let ahead = i64::try_from(micros.saturating_add(KEEP_EVENTS_MICROS)).unwrap_or(i64::MAX);
+    // The front of the log, and one more to see what follows the last.
+    let front: Vec<(i64, i64)> = tx
+        .prepare_cached("SELECT seq, time FROM event ORDER BY seq LIMIT ?1")?
+        .query_map([TRIM_PER_COMMIT + 1], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
     let mut last_old = None;
-    {
-        let mut stmt = tx.prepare_cached("SELECT seq, time FROM event ORDER BY seq LIMIT ?1")?;
-        let mut rows = stmt.query([TRIM_PER_COMMIT])?;
-        while let Some(row) = rows.next()? {
-            let (seq, time): (i64, i64) = (row.get(0)?, row.get(1)?);
-            if time >= cutoff {
-                break;
-            }
-            last_old = Some(seq);
+    for (i, &(seq, time)) in front.iter().enumerate().take(TRIM_PER_COMMIT as usize) {
+        let next_ahead = front.get(i + 1).is_none_or(|&(_, next)| next > ahead);
+        let lone_ahead = time > ahead && !next_ahead;
+        if time >= cutoff && !lone_ahead {
+            break;
+        }
+        last_old = Some(seq);
+    }
+    // Event numbers have no gaps, so the count is the span.
+    if let Some(&(first, _)) = front.first() {
+        let newest: i64 = tx
+            .prepare_cached("SELECT max(seq) FROM event")?
+            .query_row([], |row| row.get(0))?;
+        let over = newest - first + 1 - MAX_EVENTS_KEPT;
+        if over > 0 {
+            let last = first + over.min(TRIM_PER_COMMIT) - 1;
+            last_old = Some(last_old.map_or(last, |old: i64| old.max(last)));
         }
     }
     if let Some(last) = last_old {
@@ -376,13 +410,16 @@ impl Store {
     /// every write is such an update, no commit is made at all.
     ///
     /// If the account's DID document is here and names an `#atproto` key,
-    /// it must be the key the store signs with.
+    /// it must be the key the store signs with. The store's files must be
+    /// their owner's alone, as for keeping a key: one made before stores were
+    /// made so is refused until it is put right.
     pub fn write(
         &self,
         did: &str,
         writes: &[RecordWrite<'_>],
         now_micros: u64,
     ) -> Result<Committed, WriteError> {
+        self.check_private()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let mut stmt = tx.prepare_cached(
             "SELECT id, did, commit_cid, rev, data_cid, handle, signing_key, did_doc

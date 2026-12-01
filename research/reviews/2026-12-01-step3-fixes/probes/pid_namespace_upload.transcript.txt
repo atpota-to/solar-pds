@@ -1,0 +1,8 @@
+$ pid_namespace_upload.sh target/release/solarpds
+pids in this namespace: 1 2 3 4 5 6 7 8 10 13 14 15 
+scratch file while the upload is half way: .incoming-9-0
+$ solarpds accounts s.db   # from this namespace
+did:plc:pidnspidnspidns222222222  (no handle)  revision 3n3lgavi5j422  commit bafyreigxsnznzb4rshhzh3osf47woyv6shvmy44uedpfdga36ijrzibnwq
+scratch file now: none
+the upload said: solarpds: x.png: file: No such file or directory (os error 2)
+solarpds: 1 of 1 files were not taken

@@ -1,0 +1,20 @@
+# The four files in tests/, copied into their crates as review4_*.rs, at e4f6c39
+$ cargo test --no-fail-fast -p solarpds-server --test review4_pinging_subscribers --test review4_trimmed_under_reader
+test clients_that_ping_do_not_keep_the_relay_out_for_ever ... FAILED
+thread 'clients_that_ping_do_not_keep_the_relay_out_for_ever' (15932) panicked at crates/server/tests/review4_pinging_subscribers.rs:140:5:
+the relay was refused 21 times over 10.504378649s, five times the quiet limit, while two clients from one address that pinged every 500 ms held every place (still connected: [true, true])
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.55s
+test a_reader_is_told_when_events_it_had_not_reached_were_trimmed ... FAILED
+thread 'a_reader_is_told_when_events_it_had_not_reached_were_trimmed' (15968) panicked at crates/server/tests/review4_trimmed_under_reader.rs:207:9:
+after event 64 came event 404: events 65 to 403 were trimmed before this reader reached them, and it was not told
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.10s
+$ cargo test --no-fail-fast -p solarpds-store --test review4_clock_ahead_stops_trimming
+test a_clock_once_ahead_does_not_stop_trimming ... FAILED
+thread 'a_clock_once_ahead_does_not_stop_trimming' (15981) panicked at crates/store/tests/review4_clock_ahead_stops_trimming.rs:96:5:
+501 events kept (seq 4 to 504) after ten days of 50 writes a day, where three days' worth is about 150; the newest, written on day 10, is stamped 2028-01-15T08:00:00.000Z
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.86s
+$ cargo test --no-fail-fast -p solarpds --test review4_poke_blocks_write
+test a_write_returns_when_nobody_reads_the_poke_socket ... FAILED
+thread 'a_write_returns_when_nobody_reads_the_poke_socket' (15990) panicked at crates/cli/tests/review4_poke_blocks_write.rs:94:13:
+write 12 had not returned after 10 s; its commit was made all the same (newest event 15: three for the account, then one per write)
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.25s

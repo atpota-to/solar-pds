@@ -801,3 +801,47 @@ fn events_never_go_back_in_time() {
         [start, start, start, start + 10, start + 10, start + 20]
     );
 }
+
+/// Whatever the events' times say, the log keeps at most a set number: here
+/// twenty thousand young ones and a hundred more, and each commit trims 64
+/// from the front.
+#[test]
+fn the_log_has_a_ceiling() {
+    use solarpds_store::MAX_EVENTS_KEPT;
+    let dir = TempDir::new("event-ceiling");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    store.create_account(DID, &key(), START).unwrap();
+    {
+        let mut conn = rusqlite::Connection::open(dir.file("s.db")).unwrap();
+        let tx = conn.transaction().unwrap();
+        let mut insert = tx
+            .prepare("INSERT INTO event (account, time, frame) VALUES (1, ?1, x'')")
+            .unwrap();
+        for _ in 0..MAX_EVENTS_KEPT + 100 {
+            insert.execute([START as i64]).unwrap();
+        }
+        drop(insert);
+        tx.commit().unwrap();
+    }
+    let (low, high) = store.event_range().unwrap().unwrap();
+    assert_eq!(high - low + 1, MAX_EVENTS_KEPT + 103);
+    let record = post("app.bsky.feed.post", "x");
+    for n in 0..3u64 {
+        let rkey = format!("k{n}");
+        store
+            .write(
+                DID,
+                &[RecordWrite::Create {
+                    collection: "app.bsky.feed.post",
+                    rkey: &rkey,
+                    record: &record,
+                }],
+                START + 1 + n,
+            )
+            .unwrap();
+    }
+    let (low, high) = store.event_range().unwrap().unwrap();
+    // Each commit adds its own event first: 104 over, then 41, then 1.
+    assert_eq!(high - low + 1, MAX_EVENTS_KEPT);
+    assert_eq!(low, 1 + 64 + 41 + 1);
+}

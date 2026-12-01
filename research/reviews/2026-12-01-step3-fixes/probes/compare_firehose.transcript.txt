@@ -1,0 +1,21 @@
+$ tools/compare-firehose.sh 300 50
+
+added 131 packages, and audited 132 packages in 2s
+
+25 packages are looking for funding
+  run `npm fund` for details
+
+9 high severity vulnerabilities
+
+To address issues that do not require attention, run:
+  npm audit fix
+
+Some issues need review, and may require choosing
+a different dependency.
+
+Run `npm audit` for details.
+    Finished `release` profile [optimized] target(s) in 0.04s
+subscribeRepos: 351 commits with 350 operations, each checked by the reference against the lexicon and proofs signed with the account's key; 1 identity and 1 account events; last seq 353
+frames by type map[#account:1 #commit:351 #identity:1]; 351 commits, 350 ops; 0 failures; last seq 353
+exit 0
+took 8 s

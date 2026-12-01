@@ -133,15 +133,25 @@ to 3.93 ms. It is now 0.19 ms against 0.11 ms with nobody pinging.
 
 The server sends no pings of its own and has no timeout on reading from a
 subscriber, since a reader may legitimately say nothing for hours. There
-are at most 8 subscribers. When all 8 places are taken, a newcomer takes
-the place of the subscriber whose client has said nothing for longest, if
-that is over a minute. A relay pings every 30 seconds and the reference
-consumer every 10, so neither is ever the one to go; a client that never
-speaks keeps its place only while nobody else wants it. Eight clients that
-subscribe and then say nothing used to keep every relay out for as long as
-they stayed. A client that pings can still hold a place, which is the limit
-of what can be done without telling clients apart, and the server sees
-only the proxy in front of it.
+are at most 16 subscribers, and at most 2 from one address. The address is
+the connection's own, or, when the connection comes from this machine or a
+private network, as from the proxy in front, the last one in the
+`X-Forwarded-For` header the proxy adds; an IPv6 address counts by its
+/64. When all 16 places are taken, a newcomer takes the place of the
+subscriber whose client has said nothing for longest, if that is over a
+minute. A relay pings every 30 seconds and the reference consumer every
+10, so neither is ever the one to go. Failing that, it takes the newest
+place of the address holding the most, if that address holds two more
+than the newcomer's.
+
+So clients that ping now and then cannot keep a relay out either, unless
+they come from 16 addresses (or IPv6 /64s), one place each: an address
+holding two gives way to a newcomer holding none, and cannot take the
+place back. The first version of this let one address hold every place by
+pinging once a minute. Without the proxy's header, connections through it are not told
+apart, and only the quiet rule applies. An idle subscriber costs about
+50 KiB, measured on the ordinary build, so all 16 places come to well
+under a megabyte.
 
 ## limits
 
@@ -157,7 +167,7 @@ only the proxy in front of it.
 | a listing's body | about 1 MiB | a page of a hundred large records would otherwise be a hundred megabytes; the page stops early and its cursor carries on |
 | a piece of an export | 64 KiB | the store is held for one piece, never while waiting on the client |
 | what a connection keeps between requests | 16 KiB of buffer | a large answer is written from where it is, and the room it needed goes back to the allocator |
-| firehose subscribers at once | 8 | each holds two threads for as long as it stays. When all are taken, a new one takes the place of the subscriber whose client has been quiet for longest, past a minute; if none has been quiet that long, it is told 503 |
+| firehose subscribers at once | 16, and 2 from one address | each holds two threads for as long as it stays. When all are taken, a new one takes the place of the subscriber whose client has been quiet for longest, past a minute, or else the newest place of the address holding the most; otherwise it is told 503 |
 
 There are no timers in the process. Each wait is a blocking call with a
 timeout the kernel keeps, and when nothing is asked of the server no thread
@@ -338,6 +348,13 @@ been traced. The board runs the static build.
   not here.
 - **Fetching blobs.** After an import, the blobs the records need are
   listed and not held. They are taken in from files.
+- **The server's own writes.** A commit made through the server's own
+  connection to the store does not change what the server asks SQLite to
+  learn of other processes' commits, so the write path of step 4 has to
+  wake the subscribers itself.
+- **Stores on a disk without Unix permissions**, such as a USB stick
+  formatted FAT or exFAT, report every file as readable by everyone, so a
+  key is always refused there. Not tried.
 - **`#sync` after an import.** A migrated account is announced by its first
   commit, not by a `#sync` event as the reference does when one is
   activated. The firehose also carries the events of every account in the
@@ -534,3 +551,55 @@ driven by writes, so a burst of events goes 64 per later write once it is
 three days old; a clock that jumps ahead leaves revisions ahead, which
 relays refuse until real time catches up, as with the reference; and the
 `#sync` event after an import, under [not done](#not-done).
+
+## what a review of those fixes found
+
+A fifth reviewer checked the fixes above, from the code and the fourth
+report, and wrote
+[`research/reviews/2026-12-01-step3-fixes`](../research/reviews/2026-12-01-step3-fixes).
+It found findings 2, 4, 5, 6, 7, 10 and 11 fixed, 3, 8 and 9 fixed with a
+case left over, and 1 only partly fixed, and measured several of the fixes
+for itself: 964 commits from other processes reached silent subscribers
+with no wake-up lost, the slowest in 2.5 ms. Seven new findings, all now
+fixed:
+
+1. **Clients that pinged once a minute still held every firehose place.**
+   Places are now limited by address, as above.
+2. **`solarpds write` hung after its commit, from the twelfth on, when the
+   server was stopped with Ctrl-Z.** The byte to the server's socket waited
+   for a reader. It no longer waits; a full queue already holds a reason
+   for the server to look. The commit was made before the hang, so an owner
+   who gave up and tried again posted twice.
+3. **A subscriber replaying old events lost those trimmed ahead of it
+   without being told.** Older than the change, and rare: it needs a
+   backlog more than three days old and a reader slower than the writes. A
+   jump in event numbers can only be trimming, and now sends
+   `OutdatedCursor` before the next event.
+4. **One event stamped while the clock was ahead stopped all trimming**,
+   and gave every later event its time: the fix to finding 8 carried the
+   newest time forward without limit. A time is now carried only up to
+   five minutes, a lone event stamped far ahead is trimmed when it reaches
+   the front, and the log keeps at most 20,000 events whatever their times
+   say. A run of events far ahead of the clock, which is what a clock
+   that is behind sees, is left alone.
+5. **Taking a blob in again while another process's cleanup removed it**
+   could leave its row and not its file. The file now goes into place and
+   its row in under the store's write lock, and the cleanup removes a file
+   under the same lock, only if no row has come back.
+6. **An upload in another container was still taken for one left
+   behind**, process numbers being different there. A scratch file is now
+   locked while it is written, and only one that can be locked is removed.
+7. **A second server on the same store took the first one's socket**
+   without a word. It now leaves a socket that another server is
+   listening on, and says so.
+
+It also found three checks weaker than they said, each now strict: the
+firehose oracle let a commit wait for the next ping, so a broken socket
+cost a minute and passed, and it now fails if nothing arrives for 20 s;
+the relay checker passed a stream that ended short or with an error frame;
+and the test of an upload during another open ran both in one process. It
+is now run across two, with the upload held part way by a pipe, and fails
+if the scratch file is taken. Of its other notes, a store others can read
+now refuses writes as well as keys, and a DID document's key is taken from
+a verification method named `#atproto` or the document's own id followed
+by `#atproto`, as the reference takes it.

@@ -1,0 +1,10 @@
+$ floods.sh target/release/solarpds
+$ ping_flood_latency.py 127.0.0.1:36549 did:plc:floodfloodflood222222222 7
+alone: median 0.15 ms, max 2.89 ms
+while one of 8 subscribers pings: median 0.14 ms, max 4.00 ms
+$ ping_flood_latency.py 127.0.0.1:36549 did:plc:floodfloodflood222222222 0
+alone: median 0.12 ms, max 1.56 ms
+while one of 1 subscribers pings: median 0.14 ms, max 3.69 ms
+$ poke_flood_latency.py 127.0.0.1:36549 did:plc:floodfloodflood222222222 <store> <server pid>
+alone: median 0.12 ms, max 2.19 ms
+while datagrams flood the poke socket: median 0.20 ms, max 5.53 ms; 157926 datagrams sent in 0.6 s; server CPU 0.58 s

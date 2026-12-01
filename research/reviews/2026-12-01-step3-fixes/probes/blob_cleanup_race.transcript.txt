@@ -1,0 +1,15 @@
+$ blob_cleanup_race.sh target/release/solarpds
+x.png: added bafkreidzp2crrxfzxj2trc7uggogzuxeqvmoh7qnoraehn4kzswppaubry (image/png, 5000 bytes), kept for an hour for a record to refer to
+-- the image was taken in for a post that was never written; make it 1 h less 2 s old
+-- A: the owner takes the same image in again (its own open keeps it: 2 s left)
+-- B: any other command opens the store 2.5 s later (the hour is up)
+did:plc:blobrace2222222222222222  (no handle)  revision 3n3lfy6wvm222  commit bafyreigzvdk3mzlmtqdfiauizsvgak7ezpq5fikgjkc2q5hxaptmckfuw4
+A said: x.png: added bafkreidzp2crrxfzxj2trc7uggogzuxeqvmoh7qnoraehn4kzswppaubry (image/png, 5000 bytes), kept for an hour for a record to refer to
+-- the blob table and the directory now:
+rows: (1, 1796099426718129)
+files: 
+-- the post that shows it is accepted
+create at://did:plc:blobrace2222222222222222/app.bsky.feed.post/3kimage222222 bafyreid35lce5zcoljkxr4intqmrz7gbvu42bvqm45f535b6pu4ml6pvta: revision 3n3lfycujho22, event 4
+-- and the server cannot serve the image
+getBlob: HTTP 500
+server log: solarpds: a blob's file cannot be read: No such file or directory (os error 2)

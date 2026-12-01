@@ -1,0 +1,20 @@
+$ poke_socket_edges.sh target/release/solarpds <probes dir>
+== the socket's mode, under umask 022 and 002
+umask 022: srwxr-xr-x root (store: -rw-------)
+  another user (nobody) sends a byte: refused: [Errno 13] Permission denied
+  a user in the store's group sends a byte: refused: [Errno 13] Permission denied
+umask 002: srwxrwxr-x root (store: -rw-------)
+  another user (nobody) sends a byte: refused: [Errno 13] Permission denied
+  a user in the store's group sends a byte: sent
+== a symlink at <store>.poke
+server: solarpds: listening at /tmp/poke-uqQbtn/s.db.poke for other processes' writes: Address already in use (os error 98); their events reach subscribers when a client next sends a frame
+  the socket the link names got b'\x01'
+write: event 4
+== two servers on one store
+write: revision 3n3lg4olz4b22, event 5
+first server's subscriber: nothing in 3 s (its socket was taken by the other)
+second server's subscriber: got 951 bytes after 0.00 s
+== a store path too long for a socket
+path: 117 bytes
+server: solarpds: listening at /tmp/poke-uqQbtn/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/s.db.poke for other processes' writes: path must be shorter than SUN_LEN; their events reach subscribers when a client next sends a frame
+write: event 4

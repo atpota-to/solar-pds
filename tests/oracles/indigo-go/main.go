@@ -29,10 +29,10 @@ import (
 	"github.com/bluesky-social/indigo/atproto/atcrypto"
 	"github.com/bluesky-social/indigo/atproto/repo"
 	"github.com/bluesky-social/indigo/atproto/repo/mst"
-	"github.com/ipfs/go-cid"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/bluesky-social/indigo/events"
 	"github.com/gorilla/websocket"
+	"github.com/ipfs/go-cid"
 )
 
 type state struct {
@@ -298,17 +298,24 @@ func main() {
 			fmt.Println("dial:", err)
 			os.Exit(1)
 		}
-		for i := 0; i < n; i++ {
+		// Exactly n frames, none of them an error: a stream that ends
+		// short, or with an error frame, fails.
+		read := 0
+		for read < n {
 			mt, msg, err := conn.ReadMessage()
 			if err != nil {
-				fmt.Println("read:", err)
+				fmt.Printf("FAIL read after %d of %d frames: %v\n", read, n, err)
+				c.failures++
 				break
 			}
+			read++
 			if mt != websocket.BinaryMessage {
 				c.fail(0, "message type %d", mt)
 			}
 			if err := c.frame(msg); err != nil {
 				if err == io.EOF {
+					fmt.Printf("FAIL an error frame after %d frames\n", read-1)
+					c.failures++
 					break
 				}
 				fmt.Println("FAIL decode:", err)

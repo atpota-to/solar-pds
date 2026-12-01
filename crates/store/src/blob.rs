@@ -155,31 +155,13 @@ pub(crate) fn find_references(conn: &Connection) -> Result<(), Error> {
     Ok(())
 }
 
-/// Whether a scratch file was left by a process that has ended. Its name
-/// holds the process's number. Where there is no `/proc` to ask, a file
-/// counts as left behind once nothing has touched it for a day.
-fn left_behind(name: &str, path: &Path) -> bool {
-    let pid = name
-        .strip_prefix(".incoming-")
-        .and_then(|rest| rest.split('-').next())
-        .and_then(|pid| pid.parse::<u32>().ok());
-    if let Some(pid) = pid
-        && Path::new("/proc/self").exists()
-    {
-        return pid != std::process::id() && !Path::new(&format!("/proc/{pid}")).exists();
-    }
-    fs::metadata(path)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.elapsed().ok())
-        .is_some_and(|age| age > std::time::Duration::from_secs(24 * 60 * 60))
-}
-
 /// Removes scratch files that blobs being taken in left behind, in every
 /// account's blob directory. Taking a blob in removes its own scratch file
 /// however it ends, unless the process itself is stopped, so one still there
-/// was left by a crash, a kill or a power cut. One whose process is still
-/// running is left alone: it ends by renaming the file into place.
+/// was left by a crash, a kill or a power cut. A process taking a blob in
+/// holds a lock on its scratch file, so one that can be locked here is no
+/// longer being written. The lock is the kernel's, so this holds for
+/// processes in other containers too, whatever their process numbers.
 pub(crate) fn clear_stale(root: &Path) {
     let Ok(accounts) = fs::read_dir(root) else {
         return;
@@ -189,9 +171,17 @@ pub(crate) fn clear_stale(root: &Path) {
             continue;
         };
         for file in files.flatten() {
-            if file.file_name().to_str().is_some_and(|name| {
-                name.starts_with(".incoming-") && left_behind(name, &file.path())
-            }) {
+            let scratch = file
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.starts_with(".incoming-"));
+            if !scratch {
+                continue;
+            }
+            // A file that cannot be opened or locked is left as it is.
+            if let Ok(open) = File::open(file.path())
+                && open.try_lock().is_ok()
+            {
                 let _ = fs::remove_file(file.path());
             }
         }
@@ -391,6 +381,9 @@ impl Store {
             keep: false,
         };
         let mut file = File::create(&scratch.path).map_err(Error::from)?;
+        // Held until the file has its own name, so that another process
+        // opening the store does not take it for one left behind.
+        file.lock().map_err(Error::from)?;
         let mut hasher = CidHasher::new();
         let mut size = 0u64;
         let mut chunk = vec![0u8; 64 * 1024];
@@ -452,23 +445,30 @@ impl Store {
         }
 
         file.sync_all().map_err(Error::from)?;
-        drop(file);
+        let size = i64::try_from(size).map_err(|_| BlobError::TooLarge)?;
+        // The file goes into place and its row in under the write lock, so
+        // that a cleanup in another process cannot remove the file between
+        // the two: see `clear_unused_blobs`.
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
         fs::rename(&scratch.path, &info.path).map_err(Error::from)?;
         scratch.keep = true;
         sync_dir(&dir).map_err(Error::from)?;
-        let size = i64::try_from(size).map_err(|_| BlobError::TooLarge)?;
-        self.conn
-            .prepare_cached(
-                "INSERT OR REPLACE INTO blob (account, cid, mime, size, added)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-            )?
-            .execute((
-                account.id,
-                cid.as_bytes().as_slice(),
-                &info.mime,
-                size,
-                added,
-            ))?;
+        tx.prepare_cached(
+            "INSERT OR REPLACE INTO blob (account, cid, mime, size, added)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+        )?
+        .execute((
+            account.id,
+            cid.as_bytes().as_slice(),
+            &info.mime,
+            size,
+            added,
+        ))?;
+        tx.commit()?;
+        drop(file);
         Ok(BlobAdded::Added(info))
     }
 
@@ -521,7 +521,7 @@ impl Store {
             &self.conn,
             rusqlite::TransactionBehavior::Immediate,
         )?;
-        let mut gone = Vec::new();
+        let mut gone: Vec<(i64, Cid, PathBuf)> = Vec::new();
         for (account, cid) in found {
             // Asked again under the lock: a record may have taken it up, or
             // it may have been taken in again.
@@ -534,14 +534,32 @@ impl Store {
                 )?
                 .execute((cutoff, account.id, cid.as_bytes().as_slice()))?;
             if removed > 0 {
-                gone.push(self.blob_dir(&account).join(cid.to_string()));
+                gone.push((
+                    account.id,
+                    cid,
+                    self.blob_dir(&account).join(cid.to_string()),
+                ));
             }
         }
         tx.commit()?;
         // The rows go first, so that a power cut leaves a stray file and
-        // never a row without one.
-        for path in &gone {
-            let _ = fs::remove_file(path);
+        // never a row without one. Each file then goes under the write lock,
+        // and only if no row has come back for it: the same bytes may have
+        // been taken in again since, under the same name.
+        for (account, cid, path) in &gone {
+            let tx = rusqlite::Transaction::new_unchecked(
+                &self.conn,
+                rusqlite::TransactionBehavior::Immediate,
+            )?;
+            let back = tx
+                .prepare_cached("SELECT 1 FROM blob WHERE account = ?1 AND cid = ?2")?
+                .query_row((account, cid.as_bytes().as_slice()), |_| Ok(()))
+                .optional()?
+                .is_some();
+            if !back {
+                let _ = fs::remove_file(path);
+            }
+            tx.commit()?;
         }
         Ok(gone.len())
     }

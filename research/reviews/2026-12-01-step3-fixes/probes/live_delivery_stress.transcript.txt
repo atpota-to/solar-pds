@@ -1,0 +1,2 @@
+$ live_delivery_stress.py solarpds <store> did:plc:livelivelivelive22222222 127.0.0.1:37273 400
+400 rounds, 964 writes from other processes, 4 silent subscribers: 0 lost wake-ups; worst delay after the last write returned 2.5 ms

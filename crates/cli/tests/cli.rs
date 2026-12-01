@@ -696,3 +696,61 @@ fn a_post_with_a_new_image() {
         text(&again)
     );
 }
+
+/// A blob being taken in by one process survives another command opening
+/// the store part way through, which clears away scratch files left by
+/// uploads that were cut short. The upload reads from a pipe, so it is held
+/// open for as long as the test likes.
+#[cfg(unix)]
+#[test]
+fn another_command_does_not_break_an_upload_in_progress() {
+    let dir = TempDir::new("cli-upload-in-progress");
+    let did = "did:plc:uuuuuuuuuuuuuuuuuuuuuuuu";
+    assert!(
+        solarpds(&dir, &["create-account", "s.db", did])
+            .status
+            .success()
+    );
+    let made = Command::new("mkfifo")
+        .arg(dir.file("picture.png"))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let upload = program()
+        .current_dir(&dir.0)
+        .args(["blobs", "s.db", did, "picture.png"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let image = vec![0x42u8; 300_000];
+    // Opening the pipe waits for the upload to open it, and writing more
+    // than a pipe holds waits for the upload to read: once this returns, the
+    // upload is part way through.
+    use std::io::Write as _;
+    let mut pipe = std::fs::OpenOptions::new()
+        .write(true)
+        .open(dir.file("picture.png"))
+        .unwrap();
+    pipe.write_all(&image[..150_000]).unwrap();
+    let scratch = || {
+        std::fs::read_dir(dir.file(&format!("s.db.blobs/{did}")))
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with(".incoming-"))
+    };
+    assert!(scratch());
+    let listed = solarpds(&dir, &["accounts", "s.db"]);
+    assert!(listed.status.success(), "{}", text(&listed));
+    assert!(scratch(), "opening the store removed an upload in progress");
+    pipe.write_all(&image[150_000..]).unwrap();
+    drop(pipe);
+    let done = upload.wait_with_output().unwrap();
+    assert!(done.status.success(), "{}", text(&done));
+    let cid = solarpds_drisl::Cid::of_raw(&image);
+    assert!(
+        text(&done).contains(&format!("added {cid}")),
+        "{}",
+        text(&done)
+    );
+}

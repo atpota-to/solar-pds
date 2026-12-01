@@ -1,0 +1,9 @@
+$ indigo_short_read.sh target/release/solarpds invertcheck
+$ invertcheck ws ws://127.0.0.1:36787 0 100 <key>   # the server is stopped after 2 s
+read: websocket: close 1006 (abnormal closure): unexpected EOF
+frames by type map[#account:1 #commit:6 #identity:1]; 6 commits, 5 ops; 0 failures; last seq 8
+invertcheck exit 0
+$ invertcheck ws ws://127.0.0.1:43635 999 100 <key>   # a cursor in the future: an error frame
+error frame: FutureCursor: Cursor in the future.
+frames by type map[]; 0 commits, 0 ops; 0 failures; last seq 0
+invertcheck exit 0
