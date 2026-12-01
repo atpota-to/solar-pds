@@ -135,7 +135,8 @@ fn target(url: &str) -> Option<Target<'_>> {
     })
 }
 
-/// The TLS settings, made once: ring, TLS 1.2 or 1.3, Mozilla's roots.
+/// The TLS settings, made once: ring, TLS 1.3 only (rustls is built
+/// without its `tls12` feature), Mozilla's roots.
 fn tls_config() -> Result<Arc<ClientConfig>, Error> {
     static CONFIG: OnceLock<Option<Arc<ClientConfig>>> = OnceLock::new();
     CONFIG

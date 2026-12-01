@@ -1,0 +1,521 @@
+
+######## 1. The whole suite at 3101bb4, before adding anything (cargo test --workspace --no-fail-fast)
+
+144 test binaries: 439 passed, 0 failed, 2 ignored
+test a_real_server_over_tls ... ignored
+test measure_with_default_limits ... ignored
+
+######## 2. The finding tests at 3101bb4, three runs
+
+HEAD: 3101bb4; crates/cli/src/moving.rs as at 3101bb4: yes
+=== run 1: cargo test --no-fail-fast -p solarpds --test review15_finish_advice --test review15_stale_listing
+     Running tests/review15_finish_advice.rs (target/debug/deps/review15_finish_advice-86a1a9e82acdf33d)
+
+running 3 tests
+test control_a_finish_the_directory_answers_leaves_the_account_active_here ... ok
+test the_advice_names_what_the_directory_names_for_the_old_server ... FAILED
+test the_advice_after_an_unknown_answer_makes_the_account_active_here ... FAILED
+
+failures:
+
+---- the_advice_names_what_the_directory_names_for_the_old_server stdout ----
+
+thread 'the_advice_names_what_the_directory_names_for_the_old_server' (7786) panicked at crates/cli/tests/review15_finish_advice.rs:393:5:
+with nothing moved the directory names https://old.pds.test, which the advice never mentions, so the operator cannot match it to either case:
+the operation this move sends keeps none of these rotation keys of did:plc:eustlwykcsoyxw7uveyowqra, only this store's and any given with --recovery-key: did:key:zQ3shWvyijpsQ2cCo7d4u9e3jdMgZM8Ry8bxNMSDt8vr7mm66
+the PLC directory may have taken the operation that names this server for did:plc:eustlwykcsoyxw7uveyowqra. Once it answers, look at what it names: if this server, run `solarpds activate s.db did:plc:eustlwykcsoyxw7uveyowqra` and deactivate the account at http://127.0.0.1:45299; if http://127.0.0.1:45299, nothing has moved
+solarpds: the PLC directory, sent did:plc:eustlwykcsoyxw7uveyowqra's operation, answered 504 <h1>504 Gateway Time-out</h1>
+
+
+---- the_advice_after_an_unknown_answer_makes_the_account_active_here stdout ----
+
+thread 'the_advice_after_an_unknown_answer_makes_the_account_active_here' (7785) panicked at crates/cli/tests/review15_finish_advice.rs:372:5:
+with the directory naming this server, `solarpds activate s.db did:plc:jtje4wijcrn6m7nhcsnwnb46` fails:
+solarpds: the store has no DID document for did:plc:jtje4wijcrn6m7nhcsnwnb46: give it one with identity first
+
+finish had said:
+the operation this move sends keeps none of these rotation keys of did:plc:jtje4wijcrn6m7nhcsnwnb46, only this store's and any given with --recovery-key: did:key:zQ3shWvyijpsQ2cCo7d4u9e3jdMgZM8Ry8bxNMSDt8vr7mm66
+the PLC directory may have taken the operation that names this server for did:plc:jtje4wijcrn6m7nhcsnwnb46. Once it answers, look at what it names: if this server, run `solarpds activate s.db did:plc:jtje4wijcrn6m7nhcsnwnb46` and deactivate the account at http://127.0.0.1:41487; if http://127.0.0.1:41487, nothing has moved
+solarpds: the PLC directory, sent did:plc:jtje4wijcrn6m7nhcsnwnb46's operation, answered 504 <h1>504 Gateway Time-out</h1>
+
+
+
+failures:
+    the_advice_after_an_unknown_answer_makes_the_account_active_here
+    the_advice_names_what_the_directory_names_for_the_old_server
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.74s
+
+     Running tests/review15_stale_listing.rs (target/debug/deps/review15_stale_listing-2e04517b85b01845)
+
+running 2 tests
+test control_fewer_images_of_deleted_posts ... ok
+test an_old_server_listing_the_images_of_deleted_posts_is_moved_from ... FAILED
+
+failures:
+
+---- an_old_server_listing_the_images_of_deleted_posts_is_moved_from stdout ----
+
+thread 'an_old_server_listing_the_images_of_deleted_posts_is_moved_from' (7866) panicked at crates/cli/tests/review15_stale_listing.rs:325:5:
+the old server listed the 3 images the records refer to and 1,200 of posts deleted, as the reference does after a round trip; refused after 1000 blobs:
+copied did:plc:26gv4l6z5pkrbqx2cw5fshwj's repo: 9 records
+solarpds: http://127.0.0.1:43315 gave com.atproto.sync.listBlobs more blobs than the records here call for
+
+
+
+failures:
+    an_old_server_listing_the_images_of_deleted_posts_is_moved_from
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.69s
+
+error: 2 targets failed:
+    `-p solarpds --test review15_finish_advice`
+    `-p solarpds --test review15_stale_listing`
+=== run 2: cargo test --no-fail-fast -p solarpds --test review15_finish_advice --test review15_stale_listing
+     Running tests/review15_finish_advice.rs (target/debug/deps/review15_finish_advice-86a1a9e82acdf33d)
+
+running 3 tests
+test control_a_finish_the_directory_answers_leaves_the_account_active_here ... ok
+test the_advice_names_what_the_directory_names_for_the_old_server ... FAILED
+test the_advice_after_an_unknown_answer_makes_the_account_active_here ... FAILED
+
+failures:
+
+---- the_advice_names_what_the_directory_names_for_the_old_server stdout ----
+
+thread 'the_advice_names_what_the_directory_names_for_the_old_server' (9804) panicked at crates/cli/tests/review15_finish_advice.rs:393:5:
+with nothing moved the directory names https://old.pds.test, which the advice never mentions, so the operator cannot match it to either case:
+the operation this move sends keeps none of these rotation keys of did:plc:eustlwykcsoyxw7uveyowqra, only this store's and any given with --recovery-key: did:key:zQ3shWvyijpsQ2cCo7d4u9e3jdMgZM8Ry8bxNMSDt8vr7mm66
+the PLC directory may have taken the operation that names this server for did:plc:eustlwykcsoyxw7uveyowqra. Once it answers, look at what it names: if this server, run `solarpds activate s.db did:plc:eustlwykcsoyxw7uveyowqra` and deactivate the account at http://127.0.0.1:42233; if http://127.0.0.1:42233, nothing has moved
+solarpds: the PLC directory, sent did:plc:eustlwykcsoyxw7uveyowqra's operation, answered 504 <h1>504 Gateway Time-out</h1>
+
+
+---- the_advice_after_an_unknown_answer_makes_the_account_active_here stdout ----
+
+thread 'the_advice_after_an_unknown_answer_makes_the_account_active_here' (9803) panicked at crates/cli/tests/review15_finish_advice.rs:372:5:
+with the directory naming this server, `solarpds activate s.db did:plc:tipisjm2pj2prjisuuu33u3n` fails:
+solarpds: the store has no DID document for did:plc:tipisjm2pj2prjisuuu33u3n: give it one with identity first
+
+finish had said:
+the operation this move sends keeps none of these rotation keys of did:plc:tipisjm2pj2prjisuuu33u3n, only this store's and any given with --recovery-key: did:key:zQ3shWvyijpsQ2cCo7d4u9e3jdMgZM8Ry8bxNMSDt8vr7mm66
+the PLC directory may have taken the operation that names this server for did:plc:tipisjm2pj2prjisuuu33u3n. Once it answers, look at what it names: if this server, run `solarpds activate s.db did:plc:tipisjm2pj2prjisuuu33u3n` and deactivate the account at http://127.0.0.1:37377; if http://127.0.0.1:37377, nothing has moved
+solarpds: the PLC directory, sent did:plc:tipisjm2pj2prjisuuu33u3n's operation, answered 504 <h1>504 Gateway Time-out</h1>
+
+
+
+failures:
+    the_advice_after_an_unknown_answer_makes_the_account_active_here
+    the_advice_names_what_the_directory_names_for_the_old_server
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.75s
+
+     Running tests/review15_stale_listing.rs (target/debug/deps/review15_stale_listing-2e04517b85b01845)
+
+running 2 tests
+test control_fewer_images_of_deleted_posts ... ok
+test an_old_server_listing_the_images_of_deleted_posts_is_moved_from ... FAILED
+
+failures:
+
+---- an_old_server_listing_the_images_of_deleted_posts_is_moved_from stdout ----
+
+thread 'an_old_server_listing_the_images_of_deleted_posts_is_moved_from' (9884) panicked at crates/cli/tests/review15_stale_listing.rs:325:5:
+the old server listed the 3 images the records refer to and 1,200 of posts deleted, as the reference does after a round trip; refused after 1000 blobs:
+copied did:plc:qzgfgx3tc5aoyn23qioqeuve's repo: 9 records
+solarpds: http://127.0.0.1:46555 gave com.atproto.sync.listBlobs more blobs than the records here call for
+
+
+
+failures:
+    an_old_server_listing_the_images_of_deleted_posts_is_moved_from
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.52s
+
+error: 2 targets failed:
+    `-p solarpds --test review15_finish_advice`
+    `-p solarpds --test review15_stale_listing`
+=== run 3: cargo test --no-fail-fast -p solarpds --test review15_finish_advice --test review15_stale_listing
+     Running tests/review15_finish_advice.rs (target/debug/deps/review15_finish_advice-86a1a9e82acdf33d)
+
+running 3 tests
+test control_a_finish_the_directory_answers_leaves_the_account_active_here ... ok
+test the_advice_names_what_the_directory_names_for_the_old_server ... FAILED
+test the_advice_after_an_unknown_answer_makes_the_account_active_here ... FAILED
+
+failures:
+
+---- the_advice_names_what_the_directory_names_for_the_old_server stdout ----
+
+thread 'the_advice_names_what_the_directory_names_for_the_old_server' (11825) panicked at crates/cli/tests/review15_finish_advice.rs:393:5:
+with nothing moved the directory names https://old.pds.test, which the advice never mentions, so the operator cannot match it to either case:
+the operation this move sends keeps none of these rotation keys of did:plc:eustlwykcsoyxw7uveyowqra, only this store's and any given with --recovery-key: did:key:zQ3shWvyijpsQ2cCo7d4u9e3jdMgZM8Ry8bxNMSDt8vr7mm66
+the PLC directory may have taken the operation that names this server for did:plc:eustlwykcsoyxw7uveyowqra. Once it answers, look at what it names: if this server, run `solarpds activate s.db did:plc:eustlwykcsoyxw7uveyowqra` and deactivate the account at http://127.0.0.1:34233; if http://127.0.0.1:34233, nothing has moved
+solarpds: the PLC directory, sent did:plc:eustlwykcsoyxw7uveyowqra's operation, answered 504 <h1>504 Gateway Time-out</h1>
+
+
+---- the_advice_after_an_unknown_answer_makes_the_account_active_here stdout ----
+
+thread 'the_advice_after_an_unknown_answer_makes_the_account_active_here' (11824) panicked at crates/cli/tests/review15_finish_advice.rs:372:5:
+with the directory naming this server, `solarpds activate s.db did:plc:oojy73nl3b5zp7f55qf5m5u3` fails:
+solarpds: the store has no DID document for did:plc:oojy73nl3b5zp7f55qf5m5u3: give it one with identity first
+
+finish had said:
+the operation this move sends keeps none of these rotation keys of did:plc:oojy73nl3b5zp7f55qf5m5u3, only this store's and any given with --recovery-key: did:key:zQ3shWvyijpsQ2cCo7d4u9e3jdMgZM8Ry8bxNMSDt8vr7mm66
+the PLC directory may have taken the operation that names this server for did:plc:oojy73nl3b5zp7f55qf5m5u3. Once it answers, look at what it names: if this server, run `solarpds activate s.db did:plc:oojy73nl3b5zp7f55qf5m5u3` and deactivate the account at http://127.0.0.1:36327; if http://127.0.0.1:36327, nothing has moved
+solarpds: the PLC directory, sent did:plc:oojy73nl3b5zp7f55qf5m5u3's operation, answered 504 <h1>504 Gateway Time-out</h1>
+
+
+
+failures:
+    the_advice_after_an_unknown_answer_makes_the_account_active_here
+    the_advice_names_what_the_directory_names_for_the_old_server
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.75s
+
+     Running tests/review15_stale_listing.rs (target/debug/deps/review15_stale_listing-2e04517b85b01845)
+
+running 2 tests
+test control_fewer_images_of_deleted_posts ... ok
+test an_old_server_listing_the_images_of_deleted_posts_is_moved_from ... FAILED
+
+failures:
+
+---- an_old_server_listing_the_images_of_deleted_posts_is_moved_from stdout ----
+
+thread 'an_old_server_listing_the_images_of_deleted_posts_is_moved_from' (11905) panicked at crates/cli/tests/review15_stale_listing.rs:325:5:
+the old server listed the 3 images the records refer to and 1,200 of posts deleted, as the reference does after a round trip; refused after 1000 blobs:
+copied did:plc:xbx4tbzv3rc3fw5vloqaqm6b's repo: 9 records
+solarpds: http://127.0.0.1:35971 gave com.atproto.sync.listBlobs more blobs than the records here call for
+
+
+
+failures:
+    an_old_server_listing_the_images_of_deleted_posts_is_moved_from
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.62s
+
+error: 2 targets failed:
+    `-p solarpds --test review15_finish_advice`
+    `-p solarpds --test review15_stale_listing`
+
+######## 3. The stale-listing test with moving.rs as at 95c974d, and both finding tests with probes/trial-fixes.diff
+
+=== crates/cli/src/moving.rs as at 95c974d (before 3577c09): review15_stale_listing
+     Running tests/review15_stale_listing.rs (target/debug/deps/review15_stale_listing-2e04517b85b01845)
+
+running 2 tests
+getBlob asked 903 times
+test control_fewer_images_of_deleted_posts ... ok
+test an_old_server_listing_the_images_of_deleted_posts_is_moved_from ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.14s
+
+=== with probes/trial-fixes.diff applied: both finding tests
+     Running tests/review15_finish_advice.rs (target/debug/deps/review15_finish_advice-86a1a9e82acdf33d)
+
+running 3 tests
+test control_a_finish_the_directory_answers_leaves_the_account_active_here ... ok
+test the_advice_after_an_unknown_answer_makes_the_account_active_here ... ok
+test the_advice_names_what_the_directory_names_for_the_old_server ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.63s
+
+     Running tests/review15_stale_listing.rs (target/debug/deps/review15_stale_listing-2e04517b85b01845)
+
+running 2 tests
+test an_old_server_listing_the_images_of_deleted_posts_is_moved_from ... ok
+getBlob asked 3 times
+test control_fewer_images_of_deleted_posts ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+=== restored: 
+
+######## 4. The CLI suite (cargo test -p solarpds) with probes/trial-fixes.diff: what fails
+
+test a_cursor_given_twice_stops_the_copy ... FAILED
+thread 'a_cursor_given_twice_stops_the_copy' (20302) panicked at crates/cli/tests/moving_hostile.rs:358:5:
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+test a_repeated_cursor_stops_the_copy ... FAILED
+thread 'a_repeated_cursor_stops_the_copy' (20627) panicked at crates/cli/tests/review13_fresh_cursors.rs:395:5:
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+error: 2 targets failed:
+    `-p solarpds --test moving_hostile`
+    `-p solarpds --test review13_fresh_cursors`
+
+######## 5. Rust probes at 3101bb4
+
+=== probes/fetch-probe_tls.rs as crates/fetch/tests/review15_probe_tls.rs
+     Running tests/review15_probe_tls.rs (target/debug/deps/review15_probe_tls-90ab3a9b82ed85fb)
+
+running 7 tests
+test a_certificate_not_trusted_is_connect_and_nothing_reached_the_server ... an untrusted certificate: Err(Connect(Custom { kind: InvalidData, error: InvalidCertificate(UnknownIssuer) })) after 0.00 s, 0 CPU ticks
+server saw: [Seen { sni: Some("localhost"), alpn: None, plaintext: [], error: Some("received fatal alert: UnknownCA") }]
+ok
+test a_completed_handshake_then_the_request ... first: ClientConnectionInfo { kind: Some(Full), version: Some(TLSv1_3), alpn: None, wants_write_after_loop: false }
+second: ClientConnectionInfo { kind: Some(Resumed), version: Some(TLSv1_3), alpn: None, wants_write_after_loop: false }
+server saw: [Seen { sni: Some("localhost"), alpn: None, plaintext: [71, 69, 84, 32, 47, 32, 72, 84, 84, 80, 47, 49, 46, 49, 13, 10, 104, 111, 115, 116, 58, 32, 108, 111, 99, 97, 108, 104, 111, 115, 116, 13, 10, 99, 111, 110, 110, 101, 99, 116, 105, 111, 110, 58, 32, 99, 108, 111, 115, 101, 13, 10, 13, 10], error: None }, Seen { sni: Some("localhost"), alpn: None, plaintext: [71, 69, 84, 32, 47, 32, 72, 84, 84, 80, 47, 49, 46, 49, 13, 10, 104, 111, 115, 116, 58, 32, 108, 111, 99, 97, 108, 104, 111, 115, 116, 13, 10, 99, 111, 110, 110, 101, 99, 116, 105, 111, 110, 58, 32, 99, 108, 111, 115, 101, 13, 10, 13, 10], error: None }]
+ok
+test a_peer_that_closes_mid_handshake_is_connect ... closed: Err(Connect(Kind(UnexpectedEof))) after 0.00 s, 0 CPU ticks
+ok
+test a_peer_that_drips_a_record_is_connect_after_it_stops ... dripped: Err(Connect(Os { code: 11, kind: WouldBlock, message: "Resource temporarily unavailable" })) after 4.44 s, 0 CPU ticks
+ok
+test a_peer_that_never_answers_is_connect_after_the_read_timeout ... silent: Err(Connect(Os { code: 11, kind: WouldBlock, message: "Resource temporarily unavailable" })) after 1.02 s, 0 CPU ticks
+ok
+test a_server_speaking_only_tls_1_2 ... TLS 1.2 only: Err(Connect(Custom { kind: InvalidData, error: AlertReceived(ProtocolVersion) })) after 0.00 s, 0 CPU ticks
+ok
+test warning_alerts_before_the_server_hello_do_not_spin ... three warning alerts: Err(Connect(Os { code: 11, kind: WouldBlock, message: "Resource temporarily unavailable" })) after 2.05 s, 0 CPU ticks
+ten warning alerts: Err(Connect(Custom { kind: InvalidData, error: PeerMisbehaved(TooManyWarningAlertsReceived) })) after 0.00 s, 0 CPU ticks
+ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.73s
+
+=== probes/server-probe_submit_statuses.rs as crates/server/tests/review15_probe_submit.rs
+     Running tests/review15_probe_submit.rs (target/debug/deps/review15_probe_submit-c7e31adba5787d39)
+
+running 1 test
+HTTP/1.1 200 OK                          taken
+HTTP/1.1 204 No Content                  taken
+HTTP/1.1 100 Continue                    taken
+HTTP/1.1 101 Switching Protocols         Unknown
+HTTP/1.1 302 Found                       Unknown
+HTTP/1.1 400 Bad Request                 Refused
+HTTP/1.1 409 Conflict                    Refused
+HTTP/1.1 429 Too Many Requests           Refused
+HTTP/1.1 500 Internal Server Error       Unknown
+HTTP/1.1 502 Bad Gateway                 Unknown
+HTTP/1.1 503 Service Unavailable         Unknown
+HTTP/1.1 504 Gateway Timeout             Unknown
+HTTP/1.1 520 Unknown                     Unknown
+HTTP/1.1 600 Odd                         Unknown
+HTTP/1.1 200 OK                          Unknown
+garbage                                  Unknown
+TLS, closed at once                      NotSent
+TLS, answered in plain HTTP              NotSent
+TLS, connection refused                  NotSent
+test statuses ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.51s
+
+=== probes/cli-probe_finish_recovery.rs as crates/cli/tests/review15_probe_finish_recovery.rs
+     Running tests/review15_probe_finish_recovery.rs (target/debug/deps/review15_probe_finish_recovery-425aeff1e0bdda99)
+
+running 1 test
+finish: exit status: 1
+the operation this move sends keeps none of these rotation keys of did:plc:rkpua3je75qkmppdctqu35yw, only this store's and any given with --recovery-key: did:key:zQ3shWvyijpsQ2cCo7d4u9e3jdMgZM8Ry8bxNMSDt8vr7mm66
+the PLC directory may have taken the operation that names this server for did:plc:rkpua3je75qkmppdctqu35yw. Once it answers, look at what it names: if this server, run `solarpds activate s.db did:plc:rkpua3je75qkmppdctqu35yw` and deactivate the account at http://127.0.0.1:38327; if http://127.0.0.1:38327, nothing has moved
+solarpds: the PLC directory, sent did:plc:rkpua3je75qkmppdctqu35yw's operation, answered 504 <h1>504 Gateway Time-out</h1>
+
+move-in again: exit status: 1
+solarpds: the PLC directory names this server for did:plc:rkpua3je75qkmppdctqu35yw, not http://127.0.0.1:38327: to make the account active here again, run `solarpds activate`
+
+finish again: exit status: 1
+solarpds: the operation for did:plc:rkpua3je75qkmppdctqu35yw does not follow its chain: an operation's signature is not a rotation key's
+
+activate: exit status: 1
+solarpds: the store has no DID document for did:plc:rkpua3je75qkmppdctqu35yw: give it one with identity first
+
+identity: exit status: 1
+solarpds: the document's #atproto key does not verify the repo's current commit; --any-key skips this check
+
+activate after identity: exit status: 1
+solarpds: the store has no DID document for did:plc:rkpua3je75qkmppdctqu35yw: give it one with identity first
+
+identity --any-key: exit status: 0
+did:plc:rkpua3je75qkmppdctqu35yw is mover.test
+
+activate after identity --any-key: exit status: 0
+did:plc:rkpua3je75qkmppdctqu35yw is active
+
+active here: true
+test probe_recovery_after_an_unknown_answer ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.82s
+
+
+######## 6. The TLS probe with crates/fetch/src/lib.rs as at 95c974d (before 3577c09)
+
+=== probes/fetch-probe_tls.rs with crates/fetch/src/lib.rs as at 95c974d
+     Running tests/review15_probe_tls.rs (target/debug/deps/review15_probe_tls-90ab3a9b82ed85fb)
+
+running 7 tests
+test a_certificate_not_trusted_is_connect_and_nothing_reached_the_server ... an untrusted certificate: Err(Io(Custom { kind: InvalidData, error: InvalidCertificate(UnknownIssuer) })) after 0.00 s, 0 CPU ticks
+
+thread 'a_certificate_not_trusted_is_connect_and_nothing_reached_the_server' (17011) panicked at crates/fetch/tests/review15_probe_tls.rs:184:5:
+an untrusted certificate: Err(Io(Custom { kind: InvalidData, error: InvalidCertificate(UnknownIssuer) }))
+FAILED
+test a_completed_handshake_then_the_request ... first: ClientConnectionInfo { kind: Some(Full), version: Some(TLSv1_3), alpn: None, wants_write_after_loop: false }
+second: ClientConnectionInfo { kind: Some(Resumed), version: Some(TLSv1_3), alpn: None, wants_write_after_loop: false }
+server saw: [Seen { sni: Some("localhost"), alpn: None, plaintext: [71, 69, 84, 32, 47, 32, 72, 84, 84, 80, 47, 49, 46, 49, 13, 10, 104, 111, 115, 116, 58, 32, 108, 111, 99, 97, 108, 104, 111, 115, 116, 13, 10, 99, 111, 110, 110, 101, 99, 116, 105, 111, 110, 58, 32, 99, 108, 111, 115, 101, 13, 10, 13, 10], error: None }, Seen { sni: Some("localhost"), alpn: None, plaintext: [71, 69, 84, 32, 47, 32, 72, 84, 84, 80, 47, 49, 46, 49, 13, 10, 104, 111, 115, 116, 58, 32, 108, 111, 99, 97, 108, 104, 111, 115, 116, 13, 10, 99, 111, 110, 110, 101, 99, 116, 105, 111, 110, 58, 32, 99, 108, 111, 115, 101, 13, 10, 13, 10], error: None }]
+ok
+test a_peer_that_closes_mid_handshake_is_connect ... closed: Err(Io(Kind(UnexpectedEof))) after 0.00 s, 0 CPU ticks
+
+thread 'a_peer_that_closes_mid_handshake_is_connect' (17015) panicked at crates/fetch/tests/review15_probe_tls.rs:184:5:
+closed: Err(Io(Kind(UnexpectedEof)))
+FAILED
+test a_peer_that_drips_a_record_is_connect_after_it_stops ... dripped: Err(Io(Os { code: 11, kind: WouldBlock, message: "Resource temporarily unavailable" })) after 5.46 s, 0 CPU ticks
+
+thread 'a_peer_that_drips_a_record_is_connect_after_it_stops' (17018) panicked at crates/fetch/tests/review15_probe_tls.rs:184:5:
+dripped: Err(Io(Os { code: 11, kind: WouldBlock, message: "Resource temporarily unavailable" }))
+FAILED
+test a_peer_that_never_answers_is_connect_after_the_read_timeout ... silent: Err(Io(Os { code: 11, kind: WouldBlock, message: "Resource temporarily unavailable" })) after 1.02 s, 0 CPU ticks
+
+thread 'a_peer_that_never_answers_is_connect_after_the_read_timeout' (17021) panicked at crates/fetch/tests/review15_probe_tls.rs:184:5:
+silent: Err(Io(Os { code: 11, kind: WouldBlock, message: "Resource temporarily unavailable" }))
+FAILED
+test a_server_speaking_only_tls_1_2 ... TLS 1.2 only: Err(Io(Custom { kind: InvalidData, error: AlertReceived(ProtocolVersion) })) after 0.00 s, 0 CPU ticks
+ok
+test warning_alerts_before_the_server_hello_do_not_spin ... three warning alerts: Err(Io(Os { code: 11, kind: WouldBlock, message: "Resource temporarily unavailable" })) after 3.07 s, 0 CPU ticks
+
+thread 'warning_alerts_before_the_server_hello_do_not_spin' (17026) panicked at crates/fetch/tests/review15_probe_tls.rs:184:5:
+three warning alerts: Err(Io(Os { code: 11, kind: WouldBlock, message: "Resource temporarily unavailable" }))
+FAILED
+
+failures:
+
+failures:
+    a_certificate_not_trusted_is_connect_and_nothing_reached_the_server
+    a_peer_that_closes_mid_handshake_is_connect
+    a_peer_that_drips_a_record_is_connect_after_it_stops
+    a_peer_that_never_answers_is_connect_after_the_read_timeout
+    warning_alerts_before_the_server_hello_do_not_spin
+
+test result: FAILED. 2 passed; 5 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.55s
+
+error: 1 target failed:
+    `-p solarpds-fetch --test review15_probe_tls`
+=== restored: 
+
+######## 7. probes/reference-round-trip.py with the reference PDS, at 3101bb4
+
+1. the reference lists 1100 blobs ([500, 500, 100, 0])
+2. move-in (copy): exit 0
+  copied did:plc:d3blqt4y3up3zac467antywz's repo: 12 records
+  did:plc:d3blqt4y3up3zac467antywz is here, deactivated, until the move is finished: 1100 blobs copied this time, 0 the records refer to not here
+  http://localhost:42893 has been asked to email a code to the account's address. Finish with:
+    solarpds move-in /tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/work/round-trip-cfppcwgj/solar.db --from http://localhost:42893 --handle trip.test --password <password> --hostname pds.solar.test --token <code>
+2. move-in (finish): exit 0
+  the operation this move sends keeps none of these rotation keys of did:plc:d3blqt4y3up3zac467antywz, only this store's and any given with --recovery-key: did:key:zQ3shaA2sk8wfgcXkELLQVdCF8HsNiq8fbe7wcLZmhz5ErzWU
+  did:plc:d3blqt4y3up3zac467antywz has moved here: the PLC directory names https://pds.solar.test and this store's keys, it is active here, and deactivated at http://localhost:42893
+3. deleted 11 records here
+4. move-out: exit 0
+  did:plc:d3blqt4y3up3zac467antywz has an account at http://localhost:42893 already, deactivated: it is brought up to date
+  did:plc:d3blqt4y3up3zac467antywz is deactivated here while it moves: writes are refused until it is done. Should this command be stopped before the end, and the PLC directory still name this server, run `solarpds activate /tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/work/round-trip-cfppcwgj/solar.db did:plc:d3blqt4y3up3zac467antywz`
+  0 blobs sent to http://localhost:42893
+  did:plc:d3blqt4y3up3zac467antywz has moved to http://localhost:42893: the PLC directory names it, it is active there and deactivated here
+5. the reference lists 1100 blobs ([500, 500, 100, 0]); its records in test.solar.many: 0
+6. move-in again (copy): exit 1
+  copied did:plc:d3blqt4y3up3zac467antywz's repo: 2 records
+  solarpds: http://localhost:42893 gave com.atproto.sync.listBlobs more blobs than the records here call for
+
+######## 8. probes/reference-round-trip.py, moving.rs as at 95c974d
+
+1. the reference lists 1100 blobs ([500, 500, 100, 0])
+2. move-in (copy): exit 0
+  copied did:plc:flwsalqxudqguhd2d74aruoc's repo: 12 records
+  did:plc:flwsalqxudqguhd2d74aruoc is here, deactivated, until the move is finished: 1100 blobs copied this time, 0 the records refer to not here
+  http://localhost:42551 has been asked to email a code to the account's address. Finish with:
+    solarpds move-in /tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/work/round-trip-4aljcc3o/solar.db --from http://localhost:42551 --handle trip.test --password <password> --hostname pds.solar.test --token <code>
+2. move-in (finish): exit 0
+  the operation this move sends keeps none of these rotation keys of did:plc:flwsalqxudqguhd2d74aruoc, only this store's and any given with --recovery-key: did:key:zQ3shRqotfWFRhWdenoYDxD4oTFLtL95s2mhSg32pmkQ7XGSQ
+  did:plc:flwsalqxudqguhd2d74aruoc has moved here: the PLC directory names https://pds.solar.test and this store's keys, it is active here, and deactivated at http://localhost:42551
+3. deleted 11 records here
+4. move-out: exit 0
+  did:plc:flwsalqxudqguhd2d74aruoc has an account at http://localhost:42551 already, deactivated: it is brought up to date
+  did:plc:flwsalqxudqguhd2d74aruoc is deactivated here while it moves: writes are refused until it is done. Should this command be stopped before the end, and the PLC directory still name this server, run `solarpds activate /tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/work/round-trip-4aljcc3o/solar.db did:plc:flwsalqxudqguhd2d74aruoc`
+  0 blobs sent to http://localhost:42551
+  did:plc:flwsalqxudqguhd2d74aruoc has moved to http://localhost:42551: the PLC directory names it, it is active there and deactivated here
+5. the reference lists 1100 blobs ([500, 500, 100, 0]); its records in test.solar.many: 0
+6. move-in again (copy): exit 0
+  copied did:plc:flwsalqxudqguhd2d74aruoc's repo: 2 records
+  did:plc:flwsalqxudqguhd2d74aruoc is here, deactivated, until the move is finished: 0 blobs copied this time, 0 the records refer to not here
+  http://localhost:42551 has been asked to email a code to the account's address. Finish with:
+    solarpds move-in /tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/work/round-trip-4aljcc3o/solar.db --from http://localhost:42551 --handle trip.test --password <password> --hostname pds.solar.test --token <code>
+
+######## 9. probes/reference-round-trip.py, with probes/trial-fixes.diff
+
+1. the reference lists 1100 blobs ([500, 500, 100, 0])
+2. move-in (copy): exit 0
+  copied did:plc:xbacd2ibwg6gr5fwrxhvd7ps's repo: 12 records
+  did:plc:xbacd2ibwg6gr5fwrxhvd7ps is here, deactivated, until the move is finished: 1100 blobs copied this time, 0 the records refer to not here
+  http://localhost:44809 has been asked to email a code to the account's address. Finish with:
+    solarpds move-in /tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/work/round-trip-kj89f1m8/solar.db --from http://localhost:44809 --handle trip.test --password <password> --hostname pds.solar.test --token <code>
+2. move-in (finish): exit 0
+  the operation this move sends keeps none of these rotation keys of did:plc:xbacd2ibwg6gr5fwrxhvd7ps, only this store's and any given with --recovery-key: did:key:zQ3shu3kaYZ9HQYdnFUsaesNSfLk2Hy1szjhCpsU764Mr2Q8y
+  did:plc:xbacd2ibwg6gr5fwrxhvd7ps has moved here: the PLC directory names https://pds.solar.test and this store's keys, it is active here, and deactivated at http://localhost:44809
+3. deleted 11 records here
+4. move-out: exit 0
+  did:plc:xbacd2ibwg6gr5fwrxhvd7ps has an account at http://localhost:44809 already, deactivated: it is brought up to date
+  did:plc:xbacd2ibwg6gr5fwrxhvd7ps is deactivated here while it moves: writes are refused until it is done. Should this command be stopped before the end, and the PLC directory still name this server, run `solarpds activate /tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/work/round-trip-kj89f1m8/solar.db did:plc:xbacd2ibwg6gr5fwrxhvd7ps`
+  0 blobs sent to http://localhost:44809
+  did:plc:xbacd2ibwg6gr5fwrxhvd7ps has moved to http://localhost:44809: the PLC directory names it, it is active there and deactivated here
+5. the reference lists 1100 blobs ([500, 500, 100, 0]); its records in test.solar.many: 0
+6. move-in again (copy): exit 0
+  copied did:plc:xbacd2ibwg6gr5fwrxhvd7ps's repo: 2 records
+  did:plc:xbacd2ibwg6gr5fwrxhvd7ps is here, deactivated, until the move is finished: 0 blobs copied this time, 0 the records refer to not here
+  http://localhost:44809 has been asked to email a code to the account's address. Finish with:
+    solarpds move-in /tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/work/round-trip-kj89f1m8/solar.db --from http://localhost:44809 --handle trip.test --password <password> --hostname pds.solar.test --token <code>
+
+######## 10. The last review's probes/reference-many-blobs.py at 3101bb4, 1,234 blobs
+
+reference listBlobs, 500 a page: [(500, True), (500, True), (234, True), (0, False)]
+move-in (copy): exit 0
+  copied did:plc:6cvufiuc5qhkocmzbiebwyf7's repo: 13 records
+  did:plc:6cvufiuc5qhkocmzbiebwyf7 is here, deactivated, until the move is finished: 1234 blobs copied this time, 0 the records refer to not here
+  http://localhost:39397 has been asked to email a code to the account's address. Finish with:
+    solarpds move-in /tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/work/many-blobs-7u18dgvs/solar.db --from http://localhost:39397 --handle many.test --password <password> --hostname pds.solar.test --token <code>
+blobs here for did:plc:6cvufiuc5qhkocmzbiebwyf7: 1234
+move-in (finish): exit 0
+  the operation this move sends keeps none of these rotation keys of did:plc:6cvufiuc5qhkocmzbiebwyf7, only this store's and any given with --recovery-key: did:key:zQ3shtkdGTNijVsQdpZJ4vCSUNQ1bsU13jSDjH9e1fWPZh1ST
+  did:plc:6cvufiuc5qhkocmzbiebwyf7 has moved here: the PLC directory names https://pds.solar.test and this store's keys, it is active here, and deactivated at http://localhost:39397
+move-out: exit 0
+  did:plc:a4cbgay5b4rotkl26mc5ga3x is deactivated here while it moves: writes are refused until it is done. Should this command be stopped before the end, and the PLC directory still name this server, run `solarpds activate /tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/work/many-blobs-7u18dgvs/solar.db did:plc:a4cbgay5b4rotkl26mc5ga3x`
+  1234 blobs sent to http://localhost:39397
+  did:plc:a4cbgay5b4rotkl26mc5ga3x has moved to http://localhost:39397: the PLC directory names it, it is active there and deactivated here
+at the reference after move-out: 0 missing, 1234 listed, endpoint http://localhost:39397
+both moves went through
+
+######## 11. The same, 5,000 blobs
+
+reference listBlobs, 500 a page: [(500, True), (500, True), (500, True), (500, True), (500, True), (500, True), (500, True), (500, True), (500, True), (500, True), (0, False)]
+move-in (copy): exit 0
+  copied did:plc:jfym26uplc3xwpjqrxkvjd32's repo: 50 records
+  did:plc:jfym26uplc3xwpjqrxkvjd32 is here, deactivated, until the move is finished: 5000 blobs copied this time, 0 the records refer to not here
+  http://localhost:37121 has been asked to email a code to the account's address. Finish with:
+    solarpds move-in /tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/work/many-blobs-1mk6p2mk/solar.db --from http://localhost:37121 --handle many.test --password <password> --hostname pds.solar.test --token <code>
+blobs here for did:plc:jfym26uplc3xwpjqrxkvjd32: 5000
+move-in (finish): exit 0
+  the operation this move sends keeps none of these rotation keys of did:plc:jfym26uplc3xwpjqrxkvjd32, only this store's and any given with --recovery-key: did:key:zQ3shvrS9UuJTvJfFbUFymPKGyNyJUzh9NoC5KDiHSoLFXVX8
+  did:plc:jfym26uplc3xwpjqrxkvjd32 has moved here: the PLC directory names https://pds.solar.test and this store's keys, it is active here, and deactivated at http://localhost:37121
+move-out: exit 0
+  did:plc:zpuzyywarsjkql6ekwiv74ck is deactivated here while it moves: writes are refused until it is done. Should this command be stopped before the end, and the PLC directory still name this server, run `solarpds activate /tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/work/many-blobs-1mk6p2mk/solar.db did:plc:zpuzyywarsjkql6ekwiv74ck`
+  5000 blobs sent to http://localhost:37121
+  did:plc:zpuzyywarsjkql6ekwiv74ck has moved to http://localhost:37121: the PLC directory names it, it is active there and deactivated here
+at the reference after move-out: 0 missing, 5000 listed, endpoint http://localhost:37121
+both moves went through
+
+######## 12. The same, 1,234 blobs, with probes/trial-fixes.diff
+
+reference listBlobs, 500 a page: [(500, True), (500, True), (234, True), (0, False)]
+move-in (copy): exit 0
+  copied did:plc:th22rn7nidr27rvn2rn7owom's repo: 13 records
+  did:plc:th22rn7nidr27rvn2rn7owom is here, deactivated, until the move is finished: 1234 blobs copied this time, 0 the records refer to not here
+  http://localhost:40857 has been asked to email a code to the account's address. Finish with:
+    solarpds move-in /tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/work/many-blobs-yu6dpaxf/solar.db --from http://localhost:40857 --handle many.test --password <password> --hostname pds.solar.test --token <code>
+blobs here for did:plc:th22rn7nidr27rvn2rn7owom: 1234
+move-in (finish): exit 0
+  the operation this move sends keeps none of these rotation keys of did:plc:th22rn7nidr27rvn2rn7owom, only this store's and any given with --recovery-key: did:key:zQ3shUUkQPHvurhbYby9R8o2p48Am3uJ7Rkffbe7a4W813Ch8
+  did:plc:th22rn7nidr27rvn2rn7owom has moved here: the PLC directory names https://pds.solar.test and this store's keys, it is active here, and deactivated at http://localhost:40857
+move-out: exit 0
+  did:plc:mbs6srzlg2hwl2u2gag6w4ki is deactivated here while it moves: writes are refused until it is done. Should this command be stopped before the end, and the PLC directory still name this server, run `solarpds activate /tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/work/many-blobs-yu6dpaxf/solar.db did:plc:mbs6srzlg2hwl2u2gag6w4ki`
+  1234 blobs sent to http://localhost:40857
+  did:plc:mbs6srzlg2hwl2u2gag6w4ki has moved to http://localhost:40857: the PLC directory names it, it is active there and deactivated here
+at the reference after move-out: 0 missing, 1234 listed, endpoint http://localhost:40857
+both moves went through
+
+######## 13. tools/compare-moving.sh at 3101bb4
+
+    Finished `release` profile [optimized] target(s) in 48.72s
+moved in: did:plc:v7t4lzoy2ihyh6wkxy3mku77 names https://pds.solar.test, is active here and deactivated on the reference, with its commit bafyreibi57da53o7xwsgjjfzddcscibgpan64ix6q3w4ihpo6eotjiz6em unchanged and its image
+moved back: the reference holds all three posts, the one written here among them, the PLC directory names it again, and the account is deactivated here
+moved in again: the copy left here is replaced by the reference's, with all four posts

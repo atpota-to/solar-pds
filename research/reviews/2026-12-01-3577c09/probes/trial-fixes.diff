@@ -1,0 +1,108 @@
+diff --git a/crates/cli/src/moving.rs b/crates/cli/src/moving.rs
+index 7aaa93b..8d7f1bf 100644
+--- a/crates/cli/src/moving.rs
++++ b/crates/cli/src/moving.rs
+@@ -707,18 +707,43 @@ impl MoveIn<'_> {
+             .get("operation")
+             .cloned()
+             .ok_or("the old server gave back no operation")?;
+-        let now = send_operation(self.directory, &did, &log, op, &wanted).map_err(|stop| {
+-            if stop.sent != Sent::No {
+-                println!(
+-                    "the PLC directory may have taken the operation that names this server for \
+-                     {did}. Once it answers, look at what it names: if this server, run \
+-                     `solarpds activate {} {did}` and deactivate the account at {}; if {}, \
+-                     nothing has moved",
+-                    self.store, self.from, self.from
+-                );
++        // TRIAL: after an answer that does not say, the directory is read
++        // again for a while; once it gives back what was asked, the move
++        // goes on as if it had said so.
++        let now = match send_operation(self.directory, &did, &log, op, &wanted) {
++            Ok(now) => now,
++            Err(stop) if stop.sent == Sent::No => return Err(stop.why),
++            Err(stop) => {
++                let mut landed = None;
++                for _ in 0..6 {
++                    std::thread::sleep(std::time::Duration::from_secs(2));
++                    if let Ok((kept, _)) = current(self.directory, &did)
++                        && canonical(&kept) == canonical(&wanted)
++                    {
++                        landed = Some(kept);
++                        break;
++                    }
++                }
++                match landed {
++                    Some(kept) => kept,
++                    None => {
++                        let was = state
++                            .services
++                            .iter()
++                            .find(|(name, _)| name == PDS_SERVICE)
++                            .map(|(_, s)| s.endpoint.clone())
++                            .unwrap_or_else(|| self.from.to_owned());
++                        println!(
++                            "the PLC directory may have taken the operation that names this \
++                             server for {did}. Once it answers, look at what it names: if \
++                             https://{}, run this command again; if {was}, nothing has moved",
++                            self.hostname
++                        );
++                        return Err(stop.why);
++                    }
++                }
+             }
+-            stop.why
+-        })?;
++        };
+         keep_identity(&store, &did, &now)?;
+         store
+             .activate(&did, now_micros()?)
+@@ -738,26 +763,16 @@ impl MoveIn<'_> {
+ /// refers to is passed over. Bytes that are not the blob asked for are
+ /// said, and not kept.
+ fn copy_blobs(old: &Remote, store: &Store, account: &Account) -> Result<usize, String> {
+-    let mut cursor: Option<String> = None;
+-    let mut listing = Listing::new(old, "com.atproto.sync.listBlobs", store, account)?;
++    // TRIAL: the blobs the records here refer to that are not here, from
++    // the store, rather than what the old server lists.
+     let mut copied = 0;
+-    loop {
+-        let mut query = vec![("did", account.did.as_str()), ("limit", "500")];
+-        if let Some(cursor) = &cursor {
+-            query.push(("cursor", cursor));
+-        }
+-        let page = old.get("com.atproto.sync.listBlobs", &query)?;
+-        let cids: Vec<String> = match page.get("cids") {
+-            Some(Value::Array(cids)) => cids
+-                .iter()
+-                .filter_map(|c| match c {
+-                    Value::Text(c) => Some(c.clone()),
+-                    _ => None,
+-                })
+-                .collect(),
+-            _ => Vec::new(),
+-        };
+-        listing.page(&cids)?;
++    {
++        let cids: Vec<String> = store
++            .missing_blobs(account)
++            .map_err(|e| e.to_string())?
++            .iter()
++            .map(Cid::to_string)
++            .collect();
+         for cid in &cids {
+             let wanted = Cid::parse(cid)
+                 .map_err(|_| format!("{} listed {cid:?}, which is not a CID", old.base))?;
+@@ -790,11 +805,8 @@ fn copy_blobs(old: &Remote, store: &Store, account: &Account) -> Result<usize, S
+                 }
+             }
+         }
+-        cursor = listing.cursor(&page)?;
+-        if cids.is_empty() || cursor.is_none() {
+-            return Ok(copied);
+-        }
+     }
++    Ok(copied)
+ }
+ 
+ /// A list of blobs read a page at a time from another server, bounded so

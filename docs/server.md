@@ -533,7 +533,7 @@ minute and ten minutes later, if the first try fails, as when the network
 is not up yet at boot; then the thread that asked ends.
 
 Outbound requests are [`crates/fetch`](../crates/fetch): one HTTP/1.1
-request a connection, over TLS 1.3 or 1.2 with `rustls` and `ring`, trusting
+request a connection, over TLS 1.3 only with `rustls` and `ring`, trusting
 Mozilla's roots, compiled in. Every part has a limit: ten seconds to
 connect, thirty for any read or write, a megabyte for the answer. The
 AppView and the PLC directory will be asked through the same crate. It
@@ -1259,3 +1259,32 @@ the new server's recommended credentials may write differently; a 409 is
 taken as a refusal without reading the directory; and two differences from
 the reference outside these commits, `resolveHandle` refusing a bad token
 for a handle not hosted here and `repo.getRecord` of a deactivated repo.
+
+## what a review of 3577c09 found
+
+A sixteenth reviewer took 3577c09, the fixes for the review before, and
+wrote [`research/reviews/2026-12-01-3577c09`](../research/reviews/2026-12-01-3577c09).
+It found the TLS handshake now finished before the request can neither
+spin nor hang, and reported every handshake failure as a failure to
+connect, against a silent peer, one that closes, one that drips bytes and
+one that sends warning alerts; with a throwaway certificate authority it
+showed a handshake that succeeds still offers SNI, leaves nothing unsent
+and takes in the tickets that let a second connection resume. Two
+findings, both low, and both dealt with; each has its test, named
+`review15_*`.
+
+1. **The bound on a `listBlobs` listing could stop an honest server**: the
+   reference's list, after an import over a repo, still holds blobs no
+   record refers to. `move-in` now asks for each blob its records name by
+   its CID, and asks for no list.
+2. **What `move-in` said to do after an unknown answer did not work**:
+   `solarpds activate` needs a DID document the store does not have until
+   the directory gives it back. Run again, the second half now finishes a
+   move the directory has taken, and that is what it says to do.
+
+From its notes: the outbound client offers TLS 1.3 only, as `rustls` is
+built without its `tls12` feature, where its comment and this page said
+1.2 or 1.3; they say 1.3 now. A service that speaks only TLS 1.2 cannot be
+reached.
+
+Main was moved to 3101bb4 after this review, as its findings were low.
