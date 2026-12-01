@@ -141,7 +141,15 @@ import_written_per_file_byte = 5.5
 # two, and which of its pages the kernel maps in beside those touched moves
 # with the code's layout. So the server's own memory has a budget of its
 # own below, and this one is raised to 3,400.
-settled_kib = 3400
+# At 9bce856, 3,440: the server's own 348 KiB, and 3,092 of the program's
+# pages, 89% of a 3,558,312-byte file, where 7669e03's 3,537,576 bytes had
+# 82% mapped in (2,828 KiB). Measured side by side, the server's own memory
+# was within 4 KiB of 7669e03's here, with 16 connections and after the
+# exports; the same build measured twice gave peaks 128 KiB apart. These
+# totals follow the program's size and layout, which aarch64_static_bytes
+# budgets, and the *_anon_kib budgets follow what the server allocates.
+# The totals are given 300 KiB of room for the layout.
+settled_kib = 3750
 # The same moment, the server's own memory alone: RssAnon, what it
 # allocated, without the program's pages. Measured: 344 at 5799f60.
 settled_anon_kib = 400
@@ -154,8 +162,8 @@ settled_anon_kib = 400
 # 5,744 then. Outbound HTTPS added the same 532 KiB of the program's own
 # pages here as above; what the server allocated went from 2,840 to 2,864.
 # Measured: 5,440; 5,644 at e712020; 5,712 at 7669e03 and 5,832 at
-# 5799f60, the difference the program's pages, as above.
-held_16_kib = 5950
+# 5799f60, the difference the program's pages, as above; 5,976 at 9bce856.
+held_16_kib = 6300
 # The same moment, the server's own memory alone. Measured: 2,880 at
 # 5799f60.
 held_16_anon_kib = 3100
@@ -166,8 +174,10 @@ held_16_anon_kib = 3100
 # window. Measured: 0.
 idle_switches = 0
 # The most memory ever resident, after 50 whole-repo exports, two at a
-# time. Measured: 4,648; 5,636 at e712020.
-peak_kib = 6000
+# time. Measured: 4,648; 5,636 at e712020; at 9bce856, 6,040, and 5,988 and
+# 6,116 measured again, against 5,772 for 7669e03, the program's pages as
+# above with 128 KiB from one run to the next.
+peak_kib = 6450
 # How much the server's own memory grew between the fifth round of exports
 # and the twenty-fifth. This is here because of a real failure: built with
 # another C library's allocator, the same server grew by megabytes a round
