@@ -356,12 +356,12 @@ fn a_cursor_given_twice_stops_the_copy() {
     let (old, _, _, plc_url, _) = old_server(Blobs::RepeatCursor);
     let first = solarpds(&dir, &args(&old, &plc_url));
     assert!(!first.status.success(), "{}", text(&first));
-    // Refused on the second page, which lists nothing new under the same
-    // cursor: either is reason enough.
+    // Refused on the second page, which lists nothing new.
     let said = text(&first);
     assert!(
-        said.contains("com.atproto.sync.listBlobs that it had given before")
-            || said.contains("com.atproto.sync.listBlobs with nothing it had not listed before"),
+        said.contains(
+            "gave com.atproto.sync.listBlobs a page with nothing it had not listed before"
+        ),
         "{said}"
     );
     assert_eq!(list_calls(), 2);

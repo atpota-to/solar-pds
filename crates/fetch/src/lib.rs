@@ -289,12 +289,21 @@ pub fn open(
     }
     head.extend_from_slice(b"\r\n");
 
-    let stream = connect(&target, limits)?;
+    let mut stream = connect(&target, limits)?;
     let head_only = method == "HEAD";
     let mut input: Box<dyn ReadWrite> = if target.tls {
         let name = ServerName::try_from(target.host.to_owned()).map_err(|_| Error::Url)?;
-        let connection = ClientConnection::new(tls_config()?, name)
+        let mut connection = ClientConnection::new(tls_config()?, name)
             .map_err(|e| Error::Io(io::Error::other(e)))?;
+        // The handshake is finished before any of the request is written,
+        // so that a failure in it is a failure to connect: nothing of the
+        // request can have reached the other side, which a caller sending
+        // something that must not be sent twice needs to know.
+        while connection.is_handshaking() {
+            connection
+                .complete_io(&mut stream)
+                .map_err(Error::Connect)?;
+        }
         Box::new(StreamOwned::new(connection, stream))
     } else {
         Box::new(stream)

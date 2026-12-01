@@ -108,9 +108,10 @@ pub fn submit(base: &str, did: &str, op: &Value) -> Result<(), SubmitError> {
     })?;
     match answer.status {
         200..=299 => Ok(()),
-        // Refused by the directory, or by what stands in front of it
-        // before passing anything on.
-        400..=499 | 503 => Err(SubmitError::Refused(format!(
+        // Refused. A 5xx is not taken as a refusal, 503 included: a proxy
+        // in front of the directory may answer one after passing the
+        // operation on, when the directory is slow to answer.
+        400..=499 => Err(SubmitError::Refused(format!(
             "the PLC directory refused {did}'s operation: {}",
             said(&answer)
         ))),
@@ -128,7 +129,7 @@ pub fn submit(base: &str, did: &str, op: &Value) -> Result<(), SubmitError> {
 pub enum SubmitError {
     /// It never reached the directory.
     NotSent(String),
-    /// The directory, or what stands in front of it, said no.
+    /// The directory, or what stands in front of it, said no: a 4xx.
     Refused(String),
     /// It was sent, and no answer says whether it was taken: the
     /// connection failed or timed out after it went, or something in

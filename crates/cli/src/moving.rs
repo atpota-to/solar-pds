@@ -329,6 +329,8 @@ struct Stop {
     sent: Sent,
 }
 
+/// A failure before the operation is sent: only for those, since it says
+/// the directory cannot have taken it.
 impl From<String> for Stop {
     fn from(why: String) -> Stop {
         Stop {
@@ -705,7 +707,18 @@ impl MoveIn<'_> {
             .get("operation")
             .cloned()
             .ok_or("the old server gave back no operation")?;
-        let now = send_operation(self.directory, &did, &log, op, &wanted)?;
+        let now = send_operation(self.directory, &did, &log, op, &wanted).map_err(|stop| {
+            if stop.sent != Sent::No {
+                println!(
+                    "the PLC directory may have taken the operation that names this server for \
+                     {did}. Once it answers, look at what it names: if this server, run \
+                     `solarpds activate {} {did}` and deactivate the account at {}; if {}, \
+                     nothing has moved",
+                    self.store, self.from, self.from
+                );
+            }
+            stop.why
+        })?;
         keep_identity(&store, &did, &now)?;
         store
             .activate(&did, now_micros()?)
@@ -726,9 +739,7 @@ impl MoveIn<'_> {
 /// said, and not kept.
 fn copy_blobs(old: &Remote, store: &Store, account: &Account) -> Result<usize, String> {
     let mut cursor: Option<String> = None;
-    let mut seen = std::collections::BTreeSet::new();
-    let mut listed = std::collections::BTreeSet::new();
-    let pages = blob_pages(store, account)?;
+    let mut listing = Listing::new(old, "com.atproto.sync.listBlobs", store, account)?;
     let mut copied = 0;
     loop {
         let mut query = vec![("did", account.did.as_str()), ("limit", "500")];
@@ -746,7 +757,7 @@ fn copy_blobs(old: &Remote, store: &Store, account: &Account) -> Result<usize, S
                 .collect(),
             _ => Vec::new(),
         };
-        something_new(&cids, &mut listed, (old, "com.atproto.sync.listBlobs"))?;
+        listing.page(&cids)?;
         for cid in &cids {
             let wanted = Cid::parse(cid)
                 .map_err(|_| format!("{} listed {cid:?}, which is not a CID", old.base))?;
@@ -779,73 +790,73 @@ fn copy_blobs(old: &Remote, store: &Store, account: &Account) -> Result<usize, S
                 }
             }
         }
-        cursor = next_cursor(&page, &mut seen, (old, "com.atproto.sync.listBlobs"), pages)?;
+        cursor = listing.cursor(&page)?;
         if cids.is_empty() || cursor.is_none() {
             return Ok(copied);
         }
     }
 }
 
-/// The cursor for a list's next page, if there is one. A server could keep
-/// a list, and the command, going for ever: a cursor given before is
-/// refused, and so is one longer than 1 KiB, and the list may run to at
-/// most `pages` pages, which the caller sets from what the list should
-/// hold.
-fn next_cursor(
-    page: &Value,
-    seen: &mut std::collections::BTreeSet<String>,
-    (server, nsid): (&Remote, &str),
-    pages: usize,
-) -> Result<Option<String>, String> {
-    let Some(cursor) = text_of(page, "cursor") else {
-        return Ok(None);
-    };
-    if cursor.len() > 1024 {
-        return Err(format!(
-            "{} gave a cursor for {nsid} longer than 1 KiB",
-            server.base
-        ));
-    }
-    if seen.len() + 1 >= pages {
-        return Err(format!(
-            "{} gave more pages of {nsid} than the records here call for",
-            server.base
-        ));
-    }
-    if !seen.insert(cursor.to_owned()) {
-        return Err(format!(
-            "{} gave a cursor for {nsid} that it had given before",
-            server.base
-        ));
-    }
-    Ok(Some(cursor.to_owned()))
+/// A list of blobs read a page at a time from another server, bounded so
+/// that a server, hostile or broken, can neither keep it going for ever
+/// nor make it hold much: every page must name a blob the list has not
+/// named before, the list may name at most twice the blobs the records
+/// here refer to and a thousand more, each name at most 128 bytes, and a
+/// cursor at most 1 KiB.
+struct Listing<'a> {
+    server: &'a Remote,
+    nsid: &'a str,
+    listed: std::collections::BTreeSet<String>,
+    most: usize,
 }
 
-/// How many pages of 500 a list of the account's blobs may run to: those
-/// its records refer to, twice over, and ten pages more.
-fn blob_pages(store: &Store, account: &Account) -> Result<usize, String> {
-    let blobs = store
-        .referenced_blob_count(account)
-        .map_err(|e| e.to_string())?;
-    Ok(blobs.saturating_mul(2) / 500 + 10)
-}
-
-/// Refuses a page of a list that names nothing the list has not named
-/// already: a server could otherwise list the same blob, page after page,
-/// with a new cursor each time.
-fn something_new(
-    page: &[String],
-    listed: &mut std::collections::BTreeSet<String>,
-    (server, nsid): (&Remote, &str),
-) -> Result<(), String> {
-    let fresh = page.iter().filter(|c| listed.insert((*c).clone())).count();
-    if !page.is_empty() && fresh == 0 {
-        return Err(format!(
-            "{} gave a page of {nsid} with nothing it had not listed before",
-            server.base
-        ));
+impl<'a> Listing<'a> {
+    fn new(
+        server: &'a Remote,
+        nsid: &'a str,
+        store: &Store,
+        account: &Account,
+    ) -> Result<Self, String> {
+        let blobs = store
+            .referenced_blob_count(account)
+            .map_err(|e| e.to_string())?;
+        Ok(Listing {
+            server,
+            nsid,
+            listed: std::collections::BTreeSet::new(),
+            most: blobs.saturating_mul(2).saturating_add(1000),
+        })
     }
-    Ok(())
+
+    fn refused(&self, why: &str) -> String {
+        format!("{} gave {} {why}", self.server.base, self.nsid)
+    }
+
+    /// Takes a page's names of blobs.
+    fn page(&mut self, cids: &[String]) -> Result<(), String> {
+        if cids.iter().any(|c| c.len() > 128) {
+            return Err(self.refused("a name longer than a CID"));
+        }
+        if self.listed.len().saturating_add(cids.len()) > self.most {
+            return Err(self.refused("more blobs than the records here call for"));
+        }
+        let fresh = cids
+            .iter()
+            .filter(|c| self.listed.insert((*c).clone()))
+            .count();
+        if !cids.is_empty() && fresh == 0 {
+            return Err(self.refused("a page with nothing it had not listed before"));
+        }
+        Ok(())
+    }
+
+    /// The cursor for the next page, if there is one.
+    fn cursor(&self, page: &Value) -> Result<Option<String>, String> {
+        match text_of(page, "cursor") {
+            Some(cursor) if cursor.len() > 1024 => Err(self.refused("a cursor longer than 1 KiB")),
+            found => Ok(found.map(str::to_owned)),
+        }
+    }
 }
 
 /// The `move-out` command.
@@ -1063,9 +1074,7 @@ fn send_to_new(
     sent?;
     // The blobs the new server says it is missing.
     let mut cursor: Option<String> = None;
-    let mut seen = std::collections::BTreeSet::new();
-    let mut listed = std::collections::BTreeSet::new();
-    let pages = blob_pages(store, account)?;
+    let mut listing = Listing::new(new, "com.atproto.repo.listMissingBlobs", store, account)?;
     let mut blobs = 0;
     loop {
         let mut query = vec![("limit", "500")];
@@ -1080,11 +1089,7 @@ fn send_to_new(
                 .collect(),
             _ => Vec::new(),
         };
-        something_new(
-            &missing,
-            &mut listed,
-            (new, "com.atproto.repo.listMissingBlobs"),
-        )?;
+        listing.page(&missing)?;
         for cid in &missing {
             let parsed =
                 Cid::parse(cid).map_err(|_| format!("{to} listed {cid:?}, which is not a CID"))?;
@@ -1102,12 +1107,7 @@ fn send_to_new(
             )?;
             blobs += 1;
         }
-        cursor = next_cursor(
-            &page,
-            &mut seen,
-            (new, "com.atproto.repo.listMissingBlobs"),
-            pages,
-        )?;
+        cursor = listing.cursor(&page)?;
         if missing.is_empty() || cursor.is_none() {
             break;
         }

@@ -136,8 +136,10 @@ fn ok_json(body: String) -> (u16, &'static str, Vec<u8>) {
 }
 
 /// A PLC directory: keeps what is sent, gives back `/<did>/log`. With
-/// `refuse_later`, every operation after the first is refused with a 503,
-/// as a directory that is down or overloaded answers.
+/// `refuse_later`, every operation after the first is refused with a 429,
+/// as a directory that is overloaded answers. (The review had a 503; a 503
+/// may come from a proxy that passed the operation on, and is taken since
+/// as no answer, review14_proxy_503.rs.)
 fn directory(refuse_later: bool) -> String {
     let log: Arc<Mutex<Vec<(String, Value)>>> = Arc::new(Mutex::new(Vec::new()));
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -146,7 +148,7 @@ fn directory(refuse_later: bool) -> String {
         Arc::new(move |req: &Req| {
             let did = req.path.trim_start_matches('/').trim_end_matches("/log");
             if req.method == "POST" && refuse_later && !log.lock().unwrap().is_empty() {
-                return (503, "text/plain", b"try again later".to_vec());
+                return (429, "text/plain", b"try again later".to_vec());
             }
             if req.method == "POST" {
                 log.lock().unwrap().push((
