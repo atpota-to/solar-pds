@@ -1197,3 +1197,34 @@ The same work found apart from the review that the program had not built
 for 32-bit ARM since 53edacf, a 4 GiB limit too large for a 32-bit
 integer; that is fixed, and the ARM tests in CI now run in one job for each
 processor, as together they had outgrown their 45 minutes.
+
+## what a review of 9bce856 found
+
+A fourteenth reviewer took 5799f60 to 9bce856, the fixes for the review
+before and some hardening, and wrote
+[`research/reviews/2026-12-01-9bce856`](../research/reviews/2026-12-01-9bce856).
+It checked the memory budgets' reasoning on its own builds and found it
+held. Four findings, all dealt with; each has its test, named `review13_*`.
+
+1. **A stopped `move-out` could make the account active here while the
+   directory named the new server** (medium). After an operation sent with
+   no answer, or taken a moment after the directory was read, the account
+   was made active here again. The directory client now tells an operation
+   that never reached it, or was refused, from one sent with no answer, and
+   only in the first two cases is the account made active here again.
+2. **`getRepoStatus` and `listRepos` refused bad tokens** (low), which the
+   reference does not look at. Only the five sync calls the reference
+   checks tokens on refuse one now.
+3. **A server giving a new cursor with every page kept a list going**
+   (low). A page that names nothing new stops it, cursors are 1 KiB at
+   most, and a list runs to the pages the records here call for.
+4. **Control characters in a DID an old server named reached the
+   terminal** (low). The DID is checked whole as a `did:plc` first.
+
+Its smaller notes are left as they are: an operation the directory took
+but whose answer was lost still leaves a move that cannot be run again,
+though the command now says what to do; the check that the directory names
+this server compares addresses exactly, which the revision check backs up;
+`move-in` signs in once, so a copy that takes more than two hours from
+another Solar server is run again; and the memory budgets count SQLite's
+32 KiB shared-memory mapping among the program's pages.

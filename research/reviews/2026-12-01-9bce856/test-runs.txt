@@ -1,0 +1,380 @@
+Test output for the review of 9bce856 (x86_64, debug builds unless said otherwise).
+
+#### 1. cargo test --workspace at 9bce856, before any review13 file was added
+137 'test result: ok' lines, 0 'test result: FAILED'
+
+#### 2. The finding tests (run-findings.sh)
+9bce856 File the review of 5799f60, and say what was done about it
+== cargo test -p solarpds --test review13_move_out_unsure
+running 4 tests
+test an_operation_the_directory_refuses_leaves_the_account_active_here ... ok
+test an_operation_that_lands_after_the_connection_broke_leaves_the_account_split ... FAILED
+test an_operation_taken_with_a_200_and_read_back_late_leaves_the_account_split ... FAILED
+test an_operation_that_lands_after_a_gateway_timeout_leaves_the_account_split ... FAILED
+failures:
+---- an_operation_that_lands_after_the_connection_broke_leaves_the_account_split stdout ----
+thread 'an_operation_that_lands_after_the_connection_broke_leaves_the_account_split' (16620) panicked at crates/cli/tests/review13_move_out_unsure.rs:353:5:
+the directory names http://127.0.0.1:34299 for the account, yet it was made active here again, and a write here afterwards was taken; move-out said:
+did:plc:r6gn7fhya3jryt4jq3vhx7ge is deactivated here while it moves: writes are refused until it is done. Should this command be stopped before the end, and the PLC directory still name this server, run `solarpds activate s.db did:plc:r6gn7fhya3jryt4jq3vhx7ge`
+0 blobs sent to http://127.0.0.1:34299
+did:plc:r6gn7fhya3jryt4jq3vhx7ge is active here again: the PLC directory still names this server
+solarpds: sending did:plc:r6gn7fhya3jryt4jq3vhx7ge's operation to the PLC directory: the answer could not be read: the connection ended before the head did
+---- an_operation_taken_with_a_200_and_read_back_late_leaves_the_account_split stdout ----
+thread 'an_operation_taken_with_a_200_and_read_back_late_leaves_the_account_split' (16618) panicked at crates/cli/tests/review13_move_out_unsure.rs:353:5:
+the directory names http://127.0.0.1:34613 for the account, yet it was made active here again, and a write here afterwards was taken; move-out said:
+did:plc:rl6eyvuu3ehcbxpcqca4ptv6 is deactivated here while it moves: writes are refused until it is done. Should this command be stopped before the end, and the PLC directory still name this server, run `solarpds activate s.db did:plc:rl6eyvuu3ehcbxpcqca4ptv6`
+0 blobs sent to http://127.0.0.1:34613
+did:plc:rl6eyvuu3ehcbxpcqca4ptv6 is active here again: the PLC directory still names this server
+solarpds: the PLC directory took did:plc:rl6eyvuu3ehcbxpcqca4ptv6's operation, and gives back something else
+---- an_operation_that_lands_after_a_gateway_timeout_leaves_the_account_split stdout ----
+thread 'an_operation_that_lands_after_a_gateway_timeout_leaves_the_account_split' (16619) panicked at crates/cli/tests/review13_move_out_unsure.rs:353:5:
+the directory names http://127.0.0.1:35207 for the account, yet it was made active here again, and a write here afterwards was taken; move-out said:
+did:plc:ydqbpf7ltwgrw2duv5azwhi6 is deactivated here while it moves: writes are refused until it is done. Should this command be stopped before the end, and the PLC directory still name this server, run `solarpds activate s.db did:plc:ydqbpf7ltwgrw2duv5azwhi6`
+0 blobs sent to http://127.0.0.1:35207
+did:plc:ydqbpf7ltwgrw2duv5azwhi6 is active here again: the PLC directory still names this server
+solarpds: the PLC directory refused did:plc:ydqbpf7ltwgrw2duv5azwhi6's operation: 504 <h1>504 Gateway Time-out</h1>
+failures:
+    an_operation_taken_with_a_200_and_read_back_late_leaves_the_account_split
+    an_operation_that_lands_after_a_gateway_timeout_leaves_the_account_split
+    an_operation_that_lands_after_the_connection_broke_leaves_the_account_split
+test result: FAILED. 1 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.25s
+error: test failed, to rerun pass `-p solarpds --test review13_move_out_unsure`
+error: 1 target failed:
+    `-p solarpds --test review13_move_out_unsure`
+== cargo test -p solarpds-server --test review13_sync_status_token
+running 3 tests
+test the_sync_calls_that_take_a_token_refuse_a_bad_one ... ok
+test get_repo_status_answers_whatever_token_comes_with_it ... FAILED
+test list_repos_answers_whatever_token_comes_with_it ... FAILED
+failures:
+---- get_repo_status_answers_whatever_token_comes_with_it stdout ----
+thread 'get_repo_status_answers_whatever_token_comes_with_it' (16702) panicked at crates/server/tests/review13_sync_status_token.rs:95:9:
+assertion `left == right` failed: the reference answers getRepoStatus with "Bearer not.a.token": {"error":"InvalidToken","message":"Token could not be verified"}
+  left: 400
+ right: 200
+---- list_repos_answers_whatever_token_comes_with_it stdout ----
+thread 'list_repos_answers_whatever_token_comes_with_it' (16703) panicked at crates/server/tests/review13_sync_status_token.rs:109:9:
+assertion `left == right` failed: the reference answers listRepos with "Bearer not.a.token": {"error":"InvalidToken","message":"Token could not be verified"}
+  left: 400
+ right: 200
+failures:
+    get_repo_status_answers_whatever_token_comes_with_it
+    list_repos_answers_whatever_token_comes_with_it
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+error: test failed, to rerun pass `-p solarpds-server --test review13_sync_status_token`
+error: 1 target failed:
+    `-p solarpds-server --test review13_sync_status_token`
+== cargo test -p solarpds --test review13_fresh_cursors
+running 2 tests
+test a_repeated_cursor_stops_the_copy ... ok
+test fresh_cursors_keep_the_copy_going ... FAILED
+failures:
+---- fresh_cursors_keep_the_copy_going stdout ----
+thread 'fresh_cursors_keep_the_copy_going' (16725) panicked at crates/cli/tests/review13_fresh_cursors.rs:380:5:
+listBlobs was asked 51 times for an account with 3 blobs; move-in said:
+copied did:plc:swofediorhch2vtrdjmzu5qq's repo: 9 records
+solarpds: http://127.0.0.1:37373 refused com.atproto.sync.listBlobs: 500 Enough
+failures:
+    fresh_cursors_keep_the_copy_going
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+error: test failed, to rerun pass `-p solarpds --test review13_fresh_cursors`
+error: 1 target failed:
+    `-p solarpds --test review13_fresh_cursors`
+== cargo test -p solarpds --test review13_did_escapes
+running 2 tests
+test control_characters_in_a_refusal_are_escaped ... ok
+test control_characters_in_the_did_are_escaped ... FAILED
+failures:
+---- control_characters_in_the_did_are_escaped stdout ----
+thread 'control_characters_in_the_did_are_escaped' (16805) panicked at crates/cli/tests/review13_did_escapes.rs:376:5:
+"solarpds: \u{1b}[2J\u{1b}]0;owned\u{7} is not a did:plc: only those can move here yet\n"
+failures:
+    control_characters_in_the_did_are_escaped
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+error: test failed, to rerun pass `-p solarpds --test review13_did_escapes`
+error: 1 target failed:
+    `-p solarpds --test review13_did_escapes`
+
+#### 3. Probes
+== review13_probe_cursor_memory (probes/cli-probe_cursor_memory.rs), debug build
+cursor bytes 1 pages 51 peak resident 10200 KiB
+cursor bytes 1048576 pages 51 peak resident 68312 KiB
+cursor bytes 3000000 pages 51 peak resident 177024 KiB
+
+== review13_probe_lost_answer (probes/cli-probe_lost_answer.rs)
+move-out said:
+did:plc:pzza66db3aflgj7jtst5s4q5 is deactivated here while it moves: writes are refused until it is done. Should this command be stopped before the end, and the PLC directory still name this server, run `solarpds activate s.db did:plc:pzza66db3aflgj7jtst5s4q5`
+0 blobs sent to http://127.0.0.1:42207
+the PLC directory names http://127.0.0.1:42207 for did:plc:pzza66db3aflgj7jtst5s4q5 now: the move went that far, and the account stays deactivated here; activate it at the new server
+solarpds: the PLC directory refused did:plc:pzza66db3aflgj7jtst5s4q5's operation: 500 internal error
+run again, it said:
+solarpds: did:plc:pzza66db3aflgj7jtst5s4q5's rotation keys do not include this store's, did:key:zQ3shZDuwJmcUgni2ERYwe9QPFwkoJVTCSSTM6SBb1EWYYVKi: it cannot sign the move
+directory names http://127.0.0.1:42207; active here false; a write here refused
+
+== compare-lexicons.mjs (research/reviews/2026-12-01-5799f60/probes) at 9bce856
+DIFFERENT app.bsky.graph.list
+    record.properties.purpose.ref: reference "app.bsky.ageassurance.defs#access" / solar "app.bsky.graph.defs#listPurpose"
+DIFFERENT app.bsky.labeler.defs#labelerPolicies
+    properties.labelValues.items.ref: reference "app.bsky.ageassurance.defs#access" / solar "com.atproto.label.defs#labelValue"
+DIFFERENT app.bsky.labeler.service
+    record.properties.reasonTypes.items.ref: reference "app.bsky.ageassurance.defs#access" / solar "com.atproto.moderation.defs#reasonType"
+    record.properties.subjectTypes.items.ref: reference "app.bsky.ageassurance.defs#access" / solar "com.atproto.moderation.defs#subjectType"
+60 definitions compared, 3 different
+
+== the 5799f60 review's validation corpus at 9bce856: validation-corpus.mjs, validation-reference.mjs, review13_probe_validate.rs (= its server-probe_validate.rs), validation-compare.py
+  24 reference=legacy     solar=valid    legacy blob shape | e.g. app.bsky.actor.contentVisibilityDeclaration legacy blob shape rkey=self
+  14 reference=valid      solar=baddata  unknown member holding a bad blob | e.g. app.bsky.actor.link labels: unknown member holding a bad blob rkey=3kaaaaaaaaaa2
+  14 reference=valid      solar=baddata  member with an empty $type | e.g. app.bsky.actor.link labels: member with an empty $type rkey=3kaaaaaaaaaa2
+  12 reference=valid      solar=invalid  format cid QmbWqxBEKC3P8tqsKc98xmWNzrzDtRLMiMPL8wBu | e.g. app.bsky.actor.profile joinedViaStarterPack/cid: format cid QmbWqxBEKC3P8tqsKc98xmWNzrzDtRLMiMPL8wBu rkey=self
+   7 reference=invalid    solar=valid    blob size -1 | e.g. app.bsky.actor.link icon: blob size -1 rkey=3kaaaaaaaaaa2
+   7 reference=invalid    solar=valid    blob dag-cbor ref | e.g. app.bsky.actor.link icon: blob dag-cbor ref rkey=3kaaaaaaaaaa2
+   4 reference=valid      solar=invalid  //aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | e.g. app.bsky.actor.link url: format uri https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa rkey=3kaaaaaaaaaa2
+   4 reference=invalid    solar=unknown  compiled-only or unknown, nonsense | e.g. site.standard.document compiled-only or unknown, nonsense rkey=3kaaaaaaaaaa2
+   3 reference=valid      solar=badjson  bytes url alphabet | e.g. com.germnetwork.declaration currentKey: bytes url alphabet rkey=self
+   3 reference=invalid    solar=unknown  compiled-only or unknown | e.g. site.standard.publication compiled-only or unknown rkey=3kaaaaaaaaaa2
+   1 reference=valid      solar=unknown  compiled-only or unknown | e.g. site.standard.document compiled-only or unknown rkey=3kaaaaaaaaaa2
+93 of 7612 cases differ
+
+== probes/realistic-corpus.py through the same
+      3   reference invalid, solar invalid
+     40   reference valid, solar valid
+0 of 43 cases differ
+
+== probes/sync-auth.py: the reference PDS and solarpds serve (debug) on this machine
+same com.atproto.sync.getLatestCommit   none                         reference (200, None)  solar (200, None)
+same com.atproto.sync.getLatestCommit   own access token             reference (200, None)  solar (200, None)
+same com.atproto.sync.getLatestCommit   garbage bearer               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.sync.getLatestCommit   own refresh token            reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.sync.getLatestCommit   other server's access token  reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.getLatestCommit   basic                        reference (401, 'AuthenticationRequired')  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.getLatestCommit   dpop                         reference (401, 'invalid_dpop_proof')  solar (400, 'InvalidToken')
+same com.atproto.sync.getLatestCommit   unknown scheme               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+service token from reference for com.atproto.sync.getLatestCommit: eyJ0eXAiOiJKV1QiLCJhbGci...
+service token from solar for com.atproto.sync.getLatestCommit: eyJ0eXAiOiJKV1QiLCJhbGci...
+same com.atproto.sync.getLatestCommit   service token for this server and method reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.sync.getRepoStatus     none                         reference (200, None)  solar (200, None)
+same com.atproto.sync.getRepoStatus     own access token             reference (200, None)  solar (200, None)
+DIFF com.atproto.sync.getRepoStatus     garbage bearer               reference (200, None)  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.getRepoStatus     own refresh token            reference (200, None)  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.getRepoStatus     other server's access token  reference (200, None)  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.getRepoStatus     basic                        reference (200, None)  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.getRepoStatus     dpop                         reference (200, None)  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.getRepoStatus     unknown scheme               reference (200, None)  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.getRepoStatus     service token for this server and method reference (200, None)  solar (400, 'InvalidToken')
+same com.atproto.sync.listRepos         none                         reference (200, None)  solar (200, None)
+same com.atproto.sync.listRepos         own access token             reference (200, None)  solar (200, None)
+DIFF com.atproto.sync.listRepos         garbage bearer               reference (200, None)  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.listRepos         own refresh token            reference (200, None)  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.listRepos         other server's access token  reference (200, None)  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.listRepos         basic                        reference (200, None)  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.listRepos         dpop                         reference (200, None)  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.listRepos         unknown scheme               reference (200, None)  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.listRepos         service token for this server and method reference (200, None)  solar (400, 'InvalidToken')
+same com.atproto.sync.getRepo           none                         reference (200, None)  solar (200, None)
+same com.atproto.sync.getRepo           own access token             reference (200, None)  solar (200, None)
+same com.atproto.sync.getRepo           garbage bearer               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.sync.getRepo           own refresh token            reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.sync.getRepo           other server's access token  reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.getRepo           basic                        reference (401, 'AuthenticationRequired')  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.getRepo           dpop                         reference (401, 'invalid_dpop_proof')  solar (400, 'InvalidToken')
+same com.atproto.sync.getRepo           unknown scheme               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.sync.getRepo           service token for this server and method reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.sync.listBlobs         none                         reference (200, None)  solar (200, None)
+same com.atproto.sync.listBlobs         own access token             reference (200, None)  solar (200, None)
+same com.atproto.sync.listBlobs         garbage bearer               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.sync.listBlobs         own refresh token            reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.sync.listBlobs         other server's access token  reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.listBlobs         basic                        reference (401, 'AuthenticationRequired')  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.listBlobs         dpop                         reference (401, 'invalid_dpop_proof')  solar (400, 'InvalidToken')
+same com.atproto.sync.listBlobs         unknown scheme               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.sync.listBlobs         service token for this server and method reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.sync.getRecord         none                         reference (200, None)  solar (200, None)
+same com.atproto.sync.getRecord         own access token             reference (200, None)  solar (200, None)
+same com.atproto.sync.getRecord         garbage bearer               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.sync.getRecord         own refresh token            reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.sync.getRecord         other server's access token  reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.getRecord         basic                        reference (401, 'AuthenticationRequired')  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.getRecord         dpop                         reference (401, 'invalid_dpop_proof')  solar (400, 'InvalidToken')
+same com.atproto.sync.getRecord         unknown scheme               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.sync.getRecord         service token for this server and method reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.sync.getBlob           none                         reference (400, 'BlobNotFound')  solar (400, 'BlobNotFound')
+same com.atproto.sync.getBlob           own access token             reference (400, 'BlobNotFound')  solar (400, 'BlobNotFound')
+same com.atproto.sync.getBlob           garbage bearer               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.sync.getBlob           own refresh token            reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.sync.getBlob           other server's access token  reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.getBlob           basic                        reference (401, 'AuthenticationRequired')  solar (400, 'InvalidToken')
+DIFF com.atproto.sync.getBlob           dpop                         reference (401, 'invalid_dpop_proof')  solar (400, 'InvalidToken')
+same com.atproto.sync.getBlob           unknown scheme               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.sync.getBlob           service token for this server and method reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+same com.atproto.repo.describeRepo      none                         reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+same com.atproto.repo.describeRepo      own access token             reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+same com.atproto.repo.describeRepo      garbage bearer               reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+same com.atproto.repo.describeRepo      own refresh token            reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+same com.atproto.repo.describeRepo      other server's access token  reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+same com.atproto.repo.describeRepo      basic                        reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+same com.atproto.repo.describeRepo      dpop                         reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+same com.atproto.repo.describeRepo      unknown scheme               reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+same com.atproto.repo.describeRepo      service token for this server and method reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+same com.atproto.repo.getRecord         none                         reference (200, None)  solar (200, None)
+same com.atproto.repo.getRecord         own access token             reference (200, None)  solar (200, None)
+same com.atproto.repo.getRecord         garbage bearer               reference (200, None)  solar (200, None)
+same com.atproto.repo.getRecord         own refresh token            reference (200, None)  solar (200, None)
+same com.atproto.repo.getRecord         other server's access token  reference (200, None)  solar (200, None)
+same com.atproto.repo.getRecord         basic                        reference (200, None)  solar (200, None)
+same com.atproto.repo.getRecord         dpop                         reference (200, None)  solar (200, None)
+same com.atproto.repo.getRecord         unknown scheme               reference (200, None)  solar (200, None)
+same com.atproto.repo.getRecord         service token for this server and method reference (200, None)  solar (200, None)
+same com.atproto.repo.listRecords       none                         reference (200, None)  solar (200, None)
+same com.atproto.repo.listRecords       own access token             reference (200, None)  solar (200, None)
+same com.atproto.repo.listRecords       garbage bearer               reference (200, None)  solar (200, None)
+same com.atproto.repo.listRecords       own refresh token            reference (200, None)  solar (200, None)
+same com.atproto.repo.listRecords       other server's access token  reference (200, None)  solar (200, None)
+same com.atproto.repo.listRecords       basic                        reference (200, None)  solar (200, None)
+same com.atproto.repo.listRecords       dpop                         reference (200, None)  solar (200, None)
+same com.atproto.repo.listRecords       unknown scheme               reference (200, None)  solar (200, None)
+same com.atproto.repo.listRecords       service token for this server and method reference (200, None)  solar (200, None)
+24 differ
+
+== tools/compare-validation.sh at 9bce856 (release build)
+same      a post: (200, None, 'valid')
+same      a post, check asked for: (200, None, 'valid')
+same      a post, no check: (200, None, None)
+same      301 graphemes: (400, 'InvalidRequest', None)
+same      300 family emoji: (400, 'InvalidRequest', None)
+same      no createdAt: (400, 'InvalidRequest', None)
+same      no createdAt, no check: (200, None, None)
+same      a date, not a datetime: (400, 'InvalidRequest', None)
+same      text a number: (400, 'InvalidRequest', None)
+same      a field no lexicon names: (200, None, 'valid')
+same      nine tags: (400, 'InvalidRequest', None)
+same      a bad language: (400, 'InvalidRequest', None)
+same      good languages: (200, None, 'valid')
+same      a facet byteEnd of 2^53 - 1: (200, None, 'valid')
+expected  a facet byteEnd of 2^53: (500, 'InternalServerError', None)
+            solar: (400, 'InvalidRequest', None), as the reference fails with an error of its own (500) on an integer a JavaScript number cannot hold; both refuse it, and here it is the 400 its record check would give
+same      a like whose subject says it is a post: (400, 'InvalidRequest', None)
+same      an embed named with #main: (200, None, 'valid')
+same      a profile description of 257 graphemes: (400, 'InvalidRequest', None)
+same      a facet byteStart below 0: (400, 'InvalidRequest', None)
+same      a facet of an unknown feature: (200, None, 'valid')
+same      a reply with no parent: (400, 'InvalidRequest', None)
+same      an embed of an unknown type: (200, None, 'valid')
+same      an image with no alt: (400, 'InvalidRequest', None)
+same      an image as video: (400, 'InvalidRequest', None)
+same      a like: (200, None, 'valid')
+same      a like with no cid: (400, 'InvalidRequest', None)
+same      a like of a web page: (400, 'InvalidRequest', None)
+same      a follow of a handle: (400, 'InvalidRequest', None)
+same      a follow: (200, None, 'valid')
+same      a feed generator: (200, None, 'valid')
+same      an unknown type: (200, None, 'unknown')
+same      an unknown type, check asked for: (400, 'InvalidRequest', None)
+same      an unknown type, no check: (200, None, None)
+expected  a type the reference knows only compiled: (200, None, 'valid')
+            solar: (200, None, 'unknown'), as the reference holds this lexicon as compiled code, and no document of it is here
+same      no $type: (200, None, 'valid')
+same      another $type: (400, 'InvalidRequest', None)
+same      another $type, no check: (400, 'InvalidRequest', None)
+same      not an object: (400, 'InvalidRequest', None)
+same      validate not a boolean: (400, 'InvalidRequest', None)
+same      a profile under self, a name of 64: (200, None, 'valid')
+same      a profile under self, a name of 65: (400, 'InvalidRequest', None)
+same      a profile under other, a name of 1: (400, 'InvalidRequest', None)
+same      a batch of 201: (400, 'InvalidRequest', [])
+same      a batch: (200, None, ['valid', 'unknown'])
+same      a batch with a bad record: (400, 'InvalidRequest', [])
+0 different, 2 known to be
+
+== probes/measure-three.sh: static x86-64 builds of 7669e03, 5799f60, 9bce856, three rounds each (measure-server-files.py --idle 2)
+== 7669e03 round 1 (3532456 bytes)
+resident after 200 requests, KiB                        3,220
+of it the server's own memory, KiB                        344
+of it the program's pages (RssFile), KiB                2,876
+of it shared memory (RssShmem), KiB                         0
+resident with 16 connections open, KiB                  5,756
+of it the server's own memory, KiB                      2,880
+of it the program's pages (RssFile), KiB                2,876
+most ever resident, after 50 exports, KiB               5,756
+== 5799f60 round 1 (3546024 bytes)
+resident after 200 requests, KiB                        3,176
+of it the server's own memory, KiB                        352
+of it the program's pages (RssFile), KiB                2,824
+of it shared memory (RssShmem), KiB                         0
+resident with 16 connections open, KiB                  5,712
+of it the server's own memory, KiB                      2,888
+of it the program's pages (RssFile), KiB                2,824
+most ever resident, after 50 exports, KiB               5,768
+== 9bce856 round 1 (3558312 bytes)
+resident after 200 requests, KiB                        3,252
+of it the server's own memory, KiB                        352
+of it the program's pages (RssFile), KiB                2,900
+of it shared memory (RssShmem), KiB                         0
+resident with 16 connections open, KiB                  5,788
+of it the server's own memory, KiB                      2,888
+of it the program's pages (RssFile), KiB                2,900
+most ever resident, after 50 exports, KiB               5,844
+== 7669e03 round 2 (3532456 bytes)
+resident after 200 requests, KiB                        3,224
+of it the server's own memory, KiB                        348
+of it the program's pages (RssFile), KiB                2,876
+of it shared memory (RssShmem), KiB                         0
+resident with 16 connections open, KiB                  5,760
+of it the server's own memory, KiB                      2,884
+of it the program's pages (RssFile), KiB                2,876
+most ever resident, after 50 exports, KiB               5,756
+== 5799f60 round 2 (3546024 bytes)
+resident after 200 requests, KiB                        3,172
+of it the server's own memory, KiB                        348
+of it the program's pages (RssFile), KiB                2,824
+of it shared memory (RssShmem), KiB                         0
+resident with 16 connections open, KiB                  5,708
+of it the server's own memory, KiB                      2,884
+of it the program's pages (RssFile), KiB                2,824
+most ever resident, after 50 exports, KiB               5,700
+== 9bce856 round 2 (3558312 bytes)
+resident after 200 requests, KiB                        3,252
+of it the server's own memory, KiB                        352
+of it the program's pages (RssFile), KiB                2,900
+of it shared memory (RssShmem), KiB                         0
+resident with 16 connections open, KiB                  5,788
+of it the server's own memory, KiB                      2,888
+of it the program's pages (RssFile), KiB                2,900
+most ever resident, after 50 exports, KiB               5,824
+== 7669e03 round 3 (3532456 bytes)
+resident after 200 requests, KiB                        3,224
+of it the server's own memory, KiB                        348
+of it the program's pages (RssFile), KiB                2,876
+of it shared memory (RssShmem), KiB                         0
+resident with 16 connections open, KiB                  5,760
+of it the server's own memory, KiB                      2,884
+of it the program's pages (RssFile), KiB                2,876
+most ever resident, after 50 exports, KiB               5,844
+== 5799f60 round 3 (3546024 bytes)
+resident after 200 requests, KiB                        3,176
+of it the server's own memory, KiB                        352
+of it the program's pages (RssFile), KiB                2,824
+of it shared memory (RssShmem), KiB                         0
+resident with 16 connections open, KiB                  5,712
+of it the server's own memory, KiB                      2,888
+of it the program's pages (RssFile), KiB                2,824
+most ever resident, after 50 exports, KiB               5,768
+== 9bce856 round 3 (3558312 bytes)
+resident after 200 requests, KiB                        3,248
+of it the server's own memory, KiB                        348
+of it the program's pages (RssFile), KiB                2,900
+of it shared memory (RssShmem), KiB                         0
+resident with 16 connections open, KiB                  5,784
+of it the server's own memory, KiB                      2,884
+of it the program's pages (RssFile), KiB                2,900
+most ever resident, after 50 exports, KiB               5,844
+
+== probes/smaps-files.py on the 9bce856 static build: resident KiB by mapping after 200 requests
+    2940 KiB  /tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/static/9bce856/solarpds
+     236 KiB  [anonymous]
+      32 KiB  /tmp/tmpwe1vcaif/store.db-shm
+      32 KiB  [stack]
+       8 KiB  [heap]
+       4 KiB  [vdso]
+       0 KiB  [vvar]
+       0 KiB  [vvar_vclock]
+       0 KiB  [vsyscall]

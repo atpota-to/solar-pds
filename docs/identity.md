@@ -157,10 +157,12 @@ the account is there already, as when moving back. Then it deactivates the
 account here, so that a write made while the move runs is refused rather
 than left behind. It sends the repo, written to a file beside the store
 and sent from it; the blobs the new server says it is missing; and the
-preferences. If anything fails, the directory is asked again where the
-account is: while it still names this server, as when it refused the
-operation, the account is made active here again; if it names the new
-server, or cannot be asked, the command says so and what to do. It signs the operation the new
+preferences. If anything fails before the directory can have taken the
+operation, because it was never sent or the directory refused it, the
+account is made active here again. If it was sent and no answer says
+whether it was taken, the account stays deactivated here, so that it is
+never active in two places, and the command says what to look at in the
+directory and what to run. It signs the operation the new
 server recommends, keeping any other rotation keys, such as the owner's
 recovery key, ahead of the new server's; checks and sends it; and
 activates the account there.
