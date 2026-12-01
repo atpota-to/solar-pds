@@ -381,6 +381,19 @@ impl Place {
         })
     }
 
+    /// Marks the connection as closing: it only waits, for [`PATIENCE`] at
+    /// most, for the client to go. Its place may go to a newcomer, but only
+    /// after the places of connections that began waiting before its time is
+    /// up: an idle crowd arriving meanwhile gives way among itself, and the
+    /// client still sending a body it was refused gets to read the refusal.
+    /// Returns `false` if its place has been taken.
+    fn closing(&self) -> bool {
+        self.mark(|entry| {
+            entry.arriving_since = None;
+            entry.waiting_since = Some(Instant::now() + PATIENCE);
+        })
+    }
+
     /// Marks the connection as reading a request whose head began to arrive
     /// at `since`. Returns `false` if its place has been taken.
     fn arriving(&self, since: Instant) -> bool {
@@ -1137,10 +1150,10 @@ fn late(buf: &[u8]) -> Next {
 /// to stop, and closing on it before then loses the answer.
 fn close_gently(stream: &mut TcpStream, place: &Place) {
     // Nothing more is asked of the connection: it only waits for the client
-    // to go, and its place may go to a newcomer meanwhile, as a connection
-    // waiting for its next request's does. A client that sends requests
-    // which end their connections, one after another, then holds no place.
-    if !place.waiting() {
+    // to go, and its place may go to a newcomer meanwhile, after those
+    // waiting for a next request. A client that sends requests which end
+    // their connections, one after another, then holds no place for long.
+    if !place.closing() {
         return;
     }
     let _ = stream.shutdown(Shutdown::Write);

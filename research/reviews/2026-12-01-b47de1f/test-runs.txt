@@ -1,0 +1,89 @@
+Test runs for the review of b47de1f (e712020..b47de1f, the fix commit being b47de1f, parent d2432ce).
+
+b47de1f: the worktree at b47de1f, target dir scratchpad/target-b47 (debug),
+target-b47-store (debug, store tests), target-b47-rel (release, one measurement).
+d2432ce: `git archive d2432ce` extracted to scratchpad/tree-d2432ce, target dir
+scratchpad/target-d24. Checked that the d2432ce binary does not contain the
+string "the app password the token was made for has been revoked", which is new
+in b47de1f, and the b47de1f binary does.
+Machine: x86_64, 4 cores, Linux 6.18, loopback only.
+
+== crates/server/tests/review10_closing_place_taken.rs ==
+
+b47de1f (three runs, --test-threads=1, all alike):
+test a_crowd_that_says_nothing_cuts_short_a_refused_upload ... FAILED
+  write error: Some("Broken pipe (os error 32) after 378.708987ms");
+  answer: Some("400 {\"error\":\"ExpiredToken\",\"message\":\"Token has expired\"} (closed)")
+  (other runs: 353 ms, 378 ms)
+test the_same_upload_with_no_crowd_is_answered ... ok
+test result: FAILED. 1 passed; 1 failed
+
+d2432ce (three runs):
+test a_crowd_that_says_nothing_cuts_short_a_refused_upload ... ok
+  the crowd held 65 connections
+  write error: None; answer: Some("400 {\"error\":\"ExpiredToken\",...} (closed)")
+test the_same_upload_with_no_crowd_is_answered ... ok
+test result: ok. 2 passed; 0 failed
+
+Real clients against the same server (probes/server-measure_serve.rs serves; the
+token is an access token that ran out an hour ago; 60 x 64 KiB at one piece per
+25 ms; "crowd" opens 65 idle connections 300 ms in):
+
+b47de1f
+  python http.client  crowd=False: 400 ExpiredToken after 1.522s
+  python http.client  crowd=True:  error after 0.381s: BrokenPipeError(32, 'Broken pipe')
+  python http.client  crowd=True:  error after 0.355s: BrokenPipeError(32, 'Broken pipe')
+  Go net/http client  crowd=false/true: 400 ExpiredToken after 1 ms (read before the body went)
+  Go httputil.ReverseProxy in front, crowd=false/true: 400 ExpiredToken after 26 ms
+  Node fetch (undici, chunked) crowd=none/crowd: 400 ExpiredToken after 33-34 ms
+  node:http (Content-Length) crowd=none/crowd: 400 ExpiredToken after 29 ms
+d2432ce
+  python http.client  crowd=False: 400 ExpiredToken after 1.516s
+  python http.client  crowd=True:  400 ExpiredToken after 1.518s (twice)
+  Node fetch and node:http: as at b47de1f
+
+== crates/store/tests/review10_sign_out_after_grace.rs ==
+
+b47de1f:
+test signing_out_with_a_used_token_within_its_grace_ends_the_session ... ok
+test signing_out_with_a_used_token_after_its_grace_leaves_the_session ... FAILED
+  signed out with the session's first token (found: false), and yet the session
+  the copy was refreshed into still refreshes
+test result: FAILED. 1 passed; 1 failed
+
+d2432ce:
+test signing_out_with_a_used_token_after_its_grace_leaves_the_session ... FAILED
+test signing_out_with_a_used_token_within_its_grace_ends_the_session ... FAILED
+test result: FAILED. 0 passed; 2 failed
+
+== measurements, all at b47de1f ==
+
+probes/server-measure_export_close.rs (debug): an export of 522,303 bytes asked
+for with Connection: close, read 16 KiB per 100 ms through an 8 KiB receive
+buffer, while a new idle connection arrived every 5 ms (824 in all):
+  alone:      522579 bytes in 4.31s, closed; whole: true
+  with crowd: 522579 bytes in 4.31s, closed; whole: true
+
+probes/store-measure_sign_out_long_chain.rs (debug): one session refreshed 20,000
+times within its two hours of grace:
+  20000 refreshes took 58.4s in all (57.4s in the second run)
+  signing out with the newest token (walk back, 20,000 steps): 232 ms
+  signing out with the oldest token (walk forward):            186 ms
+  (both tests pass: no finding)
+
+probes/server-measure_tiny_chunks.rs (release build, LTO):
+  upload of 2 MiB in 16384-byte chunks: 200 in 16 ms
+  upload of 2 MiB in 5-byte chunks:     200 in 312 ms
+  upload of 2 MiB in 15-byte chunks:    200 in 164 ms
+  sign-in, 60 KiB body, 16384-byte chunks: 200 in 29 ms
+  sign-in, 60 KiB body, 5-byte chunks:     200 in 45 ms
+
+== the rest of the server's tests at b47de1f ==
+
+cargo test -p solarpds-server --no-fail-fast (debug, default test threads):
+42 test binaries; all pass but review10_closing_place_taken (above), the
+review9_* tests among them:
+  review9_chunked_upload_framing 3 passed; review9_closing_connections_hold_places 2 passed;
+  review9_old_access_tokens 1 passed; review9_service_token_after_revoke 1 passed;
+  review9_sign_out_two_back 2 passed; serve 16 passed; proxy 8 passed;
+  service_upload 3 passed; signed_in 6 passed.

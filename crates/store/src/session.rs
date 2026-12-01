@@ -74,6 +74,17 @@ fn micros(value: u64) -> Result<i64, Error> {
     i64::try_from(value).map_err(|_| Error::Corrupt("a time out of range"))
 }
 
+/// Clears away an account's refresh tokens that are of no more use: past
+/// their time, and with no later token of their session still good. A used
+/// token is kept while its session goes on, past its two hours' grace, so
+/// that signing out with it can still find and end the tokens after it.
+const CLEAR_SPENT_TOKENS: &str = "
+    WITH RECURSIVE keep(id) AS (
+      SELECT id FROM refresh_token WHERE account = ?1 AND expires > ?2
+      UNION SELECT t.id FROM refresh_token t JOIN keep ON t.next_id = keep.id
+    )
+    DELETE FROM refresh_token WHERE account = ?1 AND id NOT IN (SELECT id FROM keep)";
+
 impl Store {
     /// The secret by this name, made the first time it is asked for: 32
     /// random bytes that never leave the store.
@@ -245,7 +256,7 @@ impl Store {
         now_micros: u64,
     ) -> Result<(), Error> {
         let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        tx.prepare_cached("DELETE FROM refresh_token WHERE account = ?1 AND expires <= ?2")?
+        tx.prepare_cached(CLEAR_SPENT_TOKENS)?
             .execute((account.id, micros(now_micros)?))?;
         tx.prepare_cached(
             "INSERT OR IGNORE INTO refresh_token (id, account, app_password, expires)
@@ -330,7 +341,7 @@ impl Store {
         };
         // Tokens of this account that are past their time, used ones among
         // them, are of no more use.
-        tx.prepare_cached("DELETE FROM refresh_token WHERE account = ?1 AND expires <= ?2")?
+        tx.prepare_cached(CLEAR_SPENT_TOKENS)?
             .execute((account_id, now))?;
         let account = tx
             .prepare_cached(
