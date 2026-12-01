@@ -1,0 +1,6 @@
+first #atproto has no key:
+  PublicKey() -> error: crypto: not a multibase base58btc string
+first #atproto key unreadable:
+  PublicKey() -> error: unsupported atproto key type (unknown multicodec prefix)
+control: only the good one:
+  PublicKey() -> zQ3shnFTWh1gNCjm8evWZd6YBw4i9AMK8KWBG7NFwHi6ivDpW

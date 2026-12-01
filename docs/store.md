@@ -53,8 +53,10 @@ is locked while it is written. Opening the store removes scratch files left
 by uploads that were cut short, and only those it can lock: one being
 written by another process, in another container or not, is left alone.
 The finished file goes into place and its row in under the store's write
-lock, and removing an unused blob takes the same lock, so the two cannot
-cross.
+lock, and an unused blob's row and file go together under the same lock,
+so the two cannot cross. A crash part way through removing one leaves a row
+that no record refers to, which is never served and goes at the next
+opening.
 
 The schema has a version, and a store made by older code is brought up to
 date when it is opened, a step at a time, each in a transaction of its own.
@@ -90,12 +92,15 @@ the time it last saved, which can be days behind; events written then used
 to look days old and were trimmed from the middle of the log.
 
 Which clock was wrong, the one that stamped an event or the one reading it
-now, cannot be told from inside the store. A clock that is behind now sees
-a run of real events far ahead of it, and trims none of them. A clock that
-was once ahead leaves a lone event far ahead with ordinary ones after it,
-and that one is trimmed when it reaches the front. The log keeps at most
-20,000 events whatever their times say, a few times what three days of a
-busy account makes.
+now, cannot be told from the stamps alone. A run of events far ahead of
+now is either real events seen by a clock that is behind now, or events
+from a clock that was once ahead. Events are in the order they happened,
+though, so once the first event after such a run is older than the log
+keeps, the run is older still and goes. For a clock once ahead, that is
+three days after it was put right; for a clock behind now, it is after
+that clock has run three days on its own, when the run really is that old.
+The log keeps at most 20,000 events whatever their times say, a few times
+what three days of a busy account makes.
 
 After a commit, a server running on the same store is told through its
 socket, `<store>.poke` ([server](server.md#the-firehose)).

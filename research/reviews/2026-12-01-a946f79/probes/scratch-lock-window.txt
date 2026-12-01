@@ -1,0 +1,10 @@
+== upload alone, with the slow lock: succeeds
+picture.png: added bafkreifljzezesdmhgvzhjv2sdzeh6hhh6kxi6bovkbbxzlmvqr75xdohq (image/png, 300000 bytes), kept for an hour for a record to refer to
+exit 0
+== upload, and another command opening the store while the scratch file is not yet locked
+.incoming-17985-0
+after 'solarpds accounts':
+(scratch file removed)
+solarpds: picture2.png: file: No such file or directory (os error 2)
+solarpds: 1 of 1 files were not taken
+upload exit 1

@@ -243,39 +243,65 @@ pub(crate) fn append_event(
 /// trimming overtakes is told so (`OutdatedCursor`).
 ///
 /// Which clock was wrong, the one that stamped an event or the one reading
-/// it now, cannot be told from here. A clock that is behind now sees a whole
-/// run of real events far ahead of it, and nothing is trimmed then. A clock
-/// that was once ahead leaves an event far ahead with ordinary ones after
-/// it: one stamped more than the keep period ahead of now, whose next event
-/// is not, counts as old, or it would stop trimming until real time passed
-/// it. Whatever the stamps, the log holds at most [`MAX_EVENTS_KEPT`].
+/// it now, cannot be told from the stamps alone. A run of events stamped
+/// further ahead of now than the log keeps events for is either real
+/// events seen by a clock that is behind now, or events from a clock that
+/// was once ahead. Either way, events are in the order they happened: if
+/// the first event after the run is older than the log keeps by the
+/// clock's own reckoning, the run is older still, and goes. If the clock
+/// was once ahead, that is three days after it was put right; if the clock
+/// is behind now, it is after the clock has run three days on its own,
+/// when the run really is that old. Whatever the stamps, the log holds at
+/// most [`MAX_EVENTS_KEPT`].
 fn trim_events(tx: &Transaction<'_>, micros: u64) -> Result<(), Error> {
     let cutoff = i64::try_from(micros.saturating_sub(KEEP_EVENTS_MICROS)).unwrap_or(i64::MAX);
     let ahead = i64::try_from(micros.saturating_add(KEEP_EVENTS_MICROS)).unwrap_or(i64::MAX);
-    // The front of the log, and one more to see what follows the last.
     let front: Vec<(i64, i64)> = tx
         .prepare_cached("SELECT seq, time FROM event ORDER BY seq LIMIT ?1")?
-        .query_map([TRIM_PER_COMMIT + 1], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map([TRIM_PER_COMMIT], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<_, _>>()?;
+    let Some(&(first, _)) = front.first() else {
+        return Ok(());
+    };
+    // At most this many from the front, each commit.
+    let limit = first + TRIM_PER_COMMIT - 1;
     let mut last_old = None;
-    for (i, &(seq, time)) in front.iter().enumerate().take(TRIM_PER_COMMIT as usize) {
-        let next_ahead = front.get(i + 1).is_none_or(|&(_, next)| next > ahead);
-        let lone_ahead = time > ahead && !next_ahead;
-        if time >= cutoff && !lone_ahead {
+    let mut at = first;
+    while at <= limit {
+        let Some(&(seq, time)) = front.iter().find(|(seq, _)| *seq >= at) else {
+            break;
+        };
+        if time < cutoff {
+            last_old = Some(seq);
+            at = seq + 1;
+            continue;
+        }
+        if time <= ahead {
             break;
         }
-        last_old = Some(seq);
+        // A run far ahead: the first event after it, wherever it is.
+        let after: Option<(i64, i64)> = tx
+            .prepare_cached(
+                "SELECT seq, time FROM event WHERE seq > ?1 AND time <= ?2 ORDER BY seq LIMIT 1",
+            )?
+            .query_row((seq, ahead), |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        match after {
+            Some((after, time)) if time < cutoff => {
+                last_old = Some((after - 1).min(limit));
+                at = after;
+            }
+            _ => break,
+        }
     }
     // Event numbers have no gaps, so the count is the span.
-    if let Some(&(first, _)) = front.first() {
-        let newest: i64 = tx
-            .prepare_cached("SELECT max(seq) FROM event")?
-            .query_row([], |row| row.get(0))?;
-        let over = newest - first + 1 - MAX_EVENTS_KEPT;
-        if over > 0 {
-            let last = first + over.min(TRIM_PER_COMMIT) - 1;
-            last_old = Some(last_old.map_or(last, |old: i64| old.max(last)));
-        }
+    let newest: i64 = tx
+        .prepare_cached("SELECT max(seq) FROM event")?
+        .query_row([], |row| row.get(0))?;
+    let over = newest - first + 1 - MAX_EVENTS_KEPT;
+    if over > 0 {
+        let last = first + over.min(TRIM_PER_COMMIT) - 1;
+        last_old = Some(last_old.map_or(last, |old: i64| old.max(last)));
     }
     if let Some(last) = last_old {
         tx.prepare_cached("DELETE FROM event WHERE seq <= ?1")?

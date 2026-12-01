@@ -1,0 +1,38 @@
+# cargo test --workspace --no-fail-fast at a946f79, with the seven
+# review5 tests from ../tests added (full log: workspace-run.log)
+
+# Failed tests
+test the_first_atproto_method_is_the_one ... FAILED
+test the_crowded_address_gives_up_its_dead_place_not_its_live_one ... FAILED
+test a_relay_whose_old_subscriptions_died_gets_back_in ... FAILED
+test clients_behind_a_second_local_hop_are_told_apart ... FAILED
+test one_ipv6_site_cannot_keep_the_relay_out ... FAILED
+test a_cleanup_cut_short_leaves_no_file_without_a_row ... FAILED
+test two_events_from_a_clock_once_ahead_do_not_stop_trimming ... FAILED
+
+# Their messages
+thread 'the_first_atproto_method_is_the_one' (23562) panicked at crates/repo/tests/review5_atproto_key_first_match.rs:44:5:
+assertion `left == right` failed: the reference finds no signing key in this document
+  left: Some("zQ3shnFTWh1gNCjm8evWZd6YBw4i9AMK8KWBG7NFwHi6ivDpW")
+ right: None
+
+thread 'the_crowded_address_gives_up_its_dead_place_not_its_live_one' (23940) panicked at crates/server/tests/review5_dead_places_beat_live_ones.rs:163:5:
+the relay's live subscription, which had just pinged, was the one ended; its silent one keeps its place
+
+thread 'a_relay_whose_old_subscriptions_died_gets_back_in' (23939) panicked at crates/server/tests/review5_dead_places_beat_live_ones.rs:134:5:
+the relay was refused while its only places were two that had been quiet for longer than the quiet limit, and 14 were free: HTTP/1.1 503 Service Unavailable {"error":"ServiceUnavailable","message":"Too many firehose subscribers from one address"}
+
+thread 'clients_behind_a_second_local_hop_are_told_apart' (23963) panicked at crates/server/tests/review5_local_hop_is_one_client.rs:110:9:
+client 192.0.2.3 refused after 2 others, with 14 places free: HTTP/1.1 503 Service Unavailable {"error":"ServiceUnavailable","message":"Too many firehose subscribers from one address"}
+
+thread 'one_ipv6_site_cannot_keep_the_relay_out' (23972) panicked at crates/server/tests/review5_one_site_many_prefixes.rs:140:5:
+the relay was refused 21 times over 10.502485066s, five times the quiet limit, while sixteen pinging clients from one /56 held every place (16 still connected)
+
+thread 'a_cleanup_cut_short_leaves_no_file_without_a_row' (24609) panicked at crates/store/tests/review5_cleanup_strands_files.rs:116:5:
+4999 blob files are left with no row, so no cleanup will ever find them (first cleanup: Err(Sqlite(SqliteFailure(Error { code: DatabaseBusy, extended_code: 5 }, Some("database is locked")))); the other connection won the lock: true; second cleanup: Ok(0); and the store was opened again)
+
+thread 'two_events_from_a_clock_once_ahead_do_not_stop_trimming' (24624) panicked at crates/store/tests/review5_two_events_ahead.rs:86:5:
+502 events kept (seq 4 to 505) after ten days of 50 writes a day, where three days' worth is about 150
+
+# Totals
+281 passed, 7 failed in all

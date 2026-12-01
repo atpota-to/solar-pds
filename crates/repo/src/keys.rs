@@ -300,7 +300,7 @@ impl SigningKey {
 
 /// The `#atproto` key a DID document gives, if it gives one this code can
 /// read: that of the first verification method whose id is `#atproto` or
-/// the document's own id followed by `#atproto`, as the reference takes it.
+/// the document's own id followed by `#atproto`.
 pub fn atproto_key(doc: &solarpds_drisl::Value) -> Option<PublicKey> {
     use solarpds_drisl::Value;
     let Some(Value::Array(methods)) = doc.get("verificationMethod") else {
@@ -310,20 +310,19 @@ pub fn atproto_key(doc: &solarpds_drisl::Value) -> Option<PublicKey> {
         Some(Value::Text(id)) => Some(id.as_str()),
         _ => None,
     };
-    methods.iter().find_map(|method| {
-        let Some(Value::Text(id)) = method.get("id") else {
-            return None;
-        };
-        let Some(Value::Text(key)) = method.get("publicKeyMultibase") else {
-            return None;
-        };
-        let named =
-            id == "#atproto" || own.is_some_and(|own| id.strip_suffix("#atproto") == Some(own));
-        if !named {
-            return None;
+    // The first method so named is the one, as the reference and indigo
+    // take it: if it has no key this code can read, the document has none,
+    // whatever a later method holds.
+    let method = methods.iter().find(|method| match method.get("id") {
+        Some(Value::Text(id)) => {
+            id == "#atproto" || own.is_some_and(|own| id.strip_suffix("#atproto") == Some(own))
         }
-        PublicKey::from_multikey(key).ok()
-    })
+        _ => false,
+    })?;
+    match method.get("publicKeyMultibase") {
+        Some(Value::Text(key)) => PublicKey::from_multikey(key).ok(),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

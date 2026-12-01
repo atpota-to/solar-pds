@@ -224,6 +224,23 @@ fn file_holds(path: &Path, cid: &Cid, size: u64) -> bool {
     hasher.finish(Codec::Raw) == *cid
 }
 
+/// Whether `path` still names the open `file`.
+fn still_named(file: &File, path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (file.metadata(), fs::metadata(path)) {
+            (Ok(held), Ok(named)) => (held.dev(), held.ino()) == (named.dev(), named.ino()),
+            _ => false,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (file, path);
+        true
+    }
+}
+
 /// Makes sure what has been written to a directory's entries is on disk.
 fn sync_dir(dir: &Path) -> std::io::Result<()> {
     File::open(dir)?.sync_all()
@@ -372,18 +389,30 @@ impl Store {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let dir = self.blob_dir(account);
         fs::create_dir_all(&dir).map_err(Error::from)?;
-        let mut scratch = Scratch {
-            path: dir.join(format!(
-                ".incoming-{}-{}",
-                std::process::id(),
-                COUNTER.fetch_add(1, Ordering::Relaxed)
-            )),
-            keep: false,
+        // The scratch file is locked until it has its own name, so that
+        // another process opening the store does not take it for one left
+        // behind. That process may have removed it in the moment before it
+        // was locked, so the name is checked to still be this file, and a
+        // new one tried if not.
+        let (mut scratch, mut file) = {
+            let mut attempts = 0;
+            loop {
+                let scratch = Scratch {
+                    path: dir.join(format!(
+                        ".incoming-{}-{}",
+                        std::process::id(),
+                        COUNTER.fetch_add(1, Ordering::Relaxed)
+                    )),
+                    keep: false,
+                };
+                let file = File::create(&scratch.path).map_err(Error::from)?;
+                file.lock().map_err(Error::from)?;
+                attempts += 1;
+                if still_named(&file, &scratch.path) || attempts >= 4 {
+                    break (scratch, file);
+                }
+            }
         };
-        let mut file = File::create(&scratch.path).map_err(Error::from)?;
-        // Held until the file has its own name, so that another process
-        // opening the store does not take it for one left behind.
-        file.lock().map_err(Error::from)?;
         let mut hasher = CidHasher::new();
         let mut size = 0u64;
         let mut chunk = vec![0u8; 64 * 1024];
@@ -521,7 +550,7 @@ impl Store {
             &self.conn,
             rusqlite::TransactionBehavior::Immediate,
         )?;
-        let mut gone: Vec<(i64, Cid, PathBuf)> = Vec::new();
+        let mut gone = 0;
         for (account, cid) in found {
             // Asked again under the lock: a record may have taken it up, or
             // it may have been taken in again.
@@ -534,33 +563,17 @@ impl Store {
                 )?
                 .execute((cutoff, account.id, cid.as_bytes().as_slice()))?;
             if removed > 0 {
-                gone.push((
-                    account.id,
-                    cid,
-                    self.blob_dir(&account).join(cid.to_string()),
-                ));
+                // The file goes under the same lock as its row, so that
+                // taking the same bytes in again, which puts its file in
+                // place under that lock too, cannot cross this. A crash
+                // before the commit leaves the row without its file, but
+                // the row is one no record refers to, which is never
+                // served, and the next opening of the store removes it.
+                let _ = fs::remove_file(self.blob_dir(&account).join(cid.to_string()));
+                gone += 1;
             }
         }
         tx.commit()?;
-        // The rows go first, so that a power cut leaves a stray file and
-        // never a row without one. Each file then goes under the write lock,
-        // and only if no row has come back for it: the same bytes may have
-        // been taken in again since, under the same name.
-        for (account, cid, path) in &gone {
-            let tx = rusqlite::Transaction::new_unchecked(
-                &self.conn,
-                rusqlite::TransactionBehavior::Immediate,
-            )?;
-            let back = tx
-                .prepare_cached("SELECT 1 FROM blob WHERE account = ?1 AND cid = ?2")?
-                .query_row((account, cid.as_bytes().as_slice()), |_| Ok(()))
-                .optional()?
-                .is_some();
-            if !back {
-                let _ = fs::remove_file(path);
-            }
-            tx.commit()?;
-        }
-        Ok(gone.len())
+        Ok(gone)
     }
 }

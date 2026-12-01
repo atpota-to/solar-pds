@@ -1,0 +1,942 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.06s
+     Running unittests src/main.rs (target/debug/deps/solarpds-a60ebdb41db60b98)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli.rs (target/debug/deps/cli-6dacc8daf356f8d1)
+
+running 14 tests
+test a_repo_from_the_future_needs_to_be_asked_for ... ok
+test a_failed_export_does_not_touch_what_was_there ... ok
+test a_post_with_a_new_image ... ok
+test an_account_is_given_its_document_and_handle ... ok
+test arguments_that_are_not_text_are_refused_politely ... ok
+test an_account_is_made_and_written_to ... ok
+test another_command_does_not_break_an_upload_in_progress ... ok
+test an_imported_account_is_given_its_key ... ok
+test only_import_creates_a_store ... ok
+test blob_files_are_taken_in ... ok
+test import_export_and_read ... ok
+test serve_answers_over_http ... ok
+test serve_needs_a_store_and_a_host_name ... ok
+test the_cache_size_can_be_set_and_must_be_a_number ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running tests/crash.rs (target/debug/deps/crash-c553f8d1100ad8e1)
+
+running 1 test
+test a_write_killed_at_any_moment_leaves_a_whole_repo ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.36s
+
+     Running tests/review3_identity_event.rs (target/debug/deps/review3_identity_event-0caeeaeafaae3166)
+
+running 1 test
+test a_new_handle_is_announced_on_the_firehose ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/review3_key_file_mode.rs (target/debug/deps/review3_key_file_mode-51803f43f03b135a)
+
+running 1 test
+test a_store_holding_a_signing_key_is_not_readable_by_others ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/review3_signing_key_mismatch.rs (target/debug/deps/review3_signing_key_mismatch-6b5d189afe5299d5)
+
+running 1 test
+test a_key_the_stored_document_does_not_name_does_not_sign_commits ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/review4_poke_blocks_write.rs (target/debug/deps/review4_poke_blocks_write-f7326120dc116fc7)
+
+running 1 test
+test a_write_returns_when_nobody_reads_the_poke_socket ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+     Running unittests src/lib.rs (target/debug/deps/solarpds_drisl-7a422cf0732d7f76)
+
+running 8 tests
+test cid::tests::hasher_matches_one_shot ... ok
+test cid::tests::refuses_other_forms ... ok
+test cid::tests::empty_input_digest ... ok
+test cid::tests::refuses_bad_strings ... ok
+test varint::tests::known_bytes ... ok
+test cid::tests::string_round_trip ... ok
+test varint::tests::refuses_bad_forms ... ok
+test varint::tests::round_trip ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fixtures.rs (target/debug/deps/fixtures-ab1f6274f41a4fd0)
+
+running 1 test
+test data_model_fixtures ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/from_json.rs (target/debug/deps/from_json-8439b91dc6b40510)
+
+running 7 tests
+test links_and_bytes ... ok
+test nesting_stops_where_the_decoder_does ... ok
+test numbers ... ok
+test strings ... ok
+test structure ... ok
+test what_to_json_writes_comes_back ... ok
+test damaged_json ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.67s
+
+     Running tests/json.rs (target/debug/deps/json-cfc654b42f3e5c6d)
+
+running 5 tests
+test bad_input_is_refused_and_leaves_the_output_alone ... ok
+test exact_text ... ok
+test data_model_fixtures ... ok
+test strings_are_escaped_so_that_any_parser_reads_them_back ... ok
+test random_values_survive_the_trip_through_json ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.47s
+
+     Running tests/random.rs (target/debug/deps/random-d0bb7a55407dda71)
+
+running 3 tests
+test random_values_round_trip ... ok
+test random_bytes_never_panic ... ok
+test whatever_is_accepted_is_canonical ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
+
+     Running tests/review_exponent.rs (target/debug/deps/review_exponent-f876bb2c0e124085)
+
+running 3 tests
+test a_long_fraction_with_a_large_exponent_is_read_exactly ... ok
+test inside_an_object ... ok
+test a_long_integer_with_a_large_negative_exponent_is_not_whole ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/review_memory.rs (target/debug/deps/review_memory-176446dd3724e5ba)
+
+running 1 test
+test one_key_objects_take_95_times_their_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests/strict.rs (target/debug/deps/strict-fd18e51406a797e4)
+
+running 19 tests
+test an_invalid_link_leaves_the_output_untouched ... ok
+test encoder_writes_shortest_forms ... ok
+test errors_say_where_and_what ... ok
+test depth_limit ... ok
+test integers_shortest_form_only ... ok
+test hashing_known_answers ... ok
+test keys_compare_in_canonical_order_and_values_can_be_looked_up ... ok
+test lengths_larger_than_the_input_fail_before_anything_is_reserved ... ok
+test nothing_before_or_after ... ok
+test map_keys ... ok
+test position_and_what_follows_the_end ... ok
+test links_with_other_hashes_are_kept_but_are_not_cids ... ok
+test reserved_and_indefinite ... ok
+test simple_values_and_floats ... ok
+test skip_returns_the_item_bytes ... ok
+test tags_and_links ... ok
+test strings ... ok
+test typed_reads_of_the_wrong_kind_fail ... ok
+test typed_reads ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/solarpds_http-ccfc861508a2a4a8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/query.rs (target/debug/deps/query-40477fe448d52eb0)
+
+running 4 tests
+test bad_encodings_are_refused ... ok
+test one_value_or_none ... ok
+test pairs_are_split_and_decoded ... ok
+test decoding_undoes_encoding ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/requests.rs (target/debug/deps/requests-77c554019df357e3)
+
+running 11 tests
+test a_head_that_has_not_all_arrived_is_waited_for ... ok
+test an_ordinary_request ... ok
+test each_refusal_has_a_status ... ok
+test requests_follow_one_another ... ok
+test malformed_heads_are_refused ... ok
+test the_size_limit_is_exact ... ok
+test where_the_body_ends ... ok
+test two_opinions_about_the_body_are_refused ... ok
+test the_number_of_headers_is_limited ... ok
+test whether_the_connection_stays_open ... ok
+test damaged_requests ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+
+     Running tests/responses.rs (target/debug/deps/responses-a04a0abfc67a976a)
+
+running 6 tests
+test dates ... ok
+test headers_that_could_break_out_are_refused ... ok
+test chunks_filled_in_place ... ok
+test heads_are_written_exactly ... ok
+test chunks ... ok
+test dates_agree_with_a_calendar_counted_by_hand ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests/review_differential.rs (target/debug/deps/review_differential-3b063f63f4f81d66)
+
+running 1 test
+test verdicts_for_a_corpus ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/websocket.rs (target/debug/deps/websocket-84ea6352e1c7cf00)
+
+running 4 tests
+test a_close_with_a_reason ... ok
+test the_handshake_example_from_rfc_6455 ... ok
+test frames_a_client_may_not_send ... ok
+test frames_of_every_length_form ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running unittests src/lib.rs (target/debug/deps/solarpds_mst-5376e72f12b73279)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/model.rs (target/debug/deps/model-714911ff0ccea4fb)
+
+running 4 tests
+test a_change_that_is_undone_leaves_no_trace ... ok
+test insertion_order_does_not_matter ... ok
+test random_operations_natural_shape ... ok
+test random_operations_tall_trees ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.75s
+
+     Running tests/strict.rs (target/debug/deps/strict-45237d36194bfa5c)
+
+running 12 tests
+test a_well_formed_tree_built_by_hand_passes ... ok
+test a_visitor_can_stop_the_walk ... ok
+test a_tree_that_failed_refuses_further_use ... ok
+test empty_nodes_where_they_may_not_be ... ok
+test errors_say_something ... ok
+test joining_misordered_subtrees_is_refused ... ok
+test keys_on_the_wrong_layer ... ok
+test keys_out_of_order_across_nodes ... ok
+test nodes_that_must_not_decode ... ok
+test missing_and_altered_blocks ... ok
+test nodes_have_a_width_limit ... ok
+test the_tree_never_writes_a_node_wider_than_it_can_read ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/vectors.rs (target/debug/deps/vectors-4509cbeb53557c45)
+
+running 7 tests
+test common_prefix ... ok
+test covering_proof_shapes ... ok
+test example_keys_are_on_the_layer_their_name_says ... ok
+test key_heights ... ok
+test stores ... ok
+test commit_fixture_proof_blocks ... ok
+test commit_fixture_roots ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/deps/solarpds_repo-96f2c10cf83df4ac)
+
+running 2 tests
+test keys::tests::base58_round_trip ... ok
+test keys::tests::signing_key_debug_hides_the_key ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/commit_car.rs (target/debug/deps/commit_car-79ddac5fc4531301)
+
+running 12 tests
+test cars_that_must_not_read ... ok
+test car_round_trip ... ok
+test errors_say_something ... ok
+test commits_that_must_not_decode ... ok
+test stream::an_oversized_section_is_refused_before_it_is_buffered ... ok
+test commit_round_trip_and_signature ... ok
+test stream::however_the_input_is_cut_the_same_blocks_come_out ... ok
+test stream::input_that_stops_early_is_noticed ... ok
+test stream::the_handler_can_refuse_and_bad_sections_are_reported ... ok
+test any_change_to_a_commit_breaks_its_signature ... ok
+test random_car_bytes_never_panic ... ok
+test stream::random_stream_bytes_never_panic ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+     Running tests/crypto.rs (target/debug/deps/crypto-84cd9716a7cf65ba)
+
+running 4 tests
+test keys_that_must_not_parse ... ok
+test did_key_vectors ... ok
+test signature_fixtures ... ok
+test what_we_sign_we_can_verify_and_it_is_low_s ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.71s
+
+     Running tests/data_model.rs (target/debug/deps/data_model-ee0f38dabc06f4b2)
+
+running 3 tests
+test what_a_client_may_write ... ok
+test blobs_a_record_refers_to ... ok
+test the_official_vectors ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/real_repos.rs (target/debug/deps/real_repos-97627dc0742079bc)
+
+running 2 tests
+test every_real_record_is_one_an_import_accepts ... ok
+test every_real_record_survives_the_trip_through_json ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/review5_atproto_key_first_match.rs (target/debug/deps/review5_atproto_key_first_match-890d09ac34ac4b8d)
+
+running 1 test
+test the_first_atproto_method_is_the_one ... FAILED
+
+failures:
+
+---- the_first_atproto_method_is_the_one stdout ----
+
+thread 'the_first_atproto_method_is_the_one' (23562) panicked at crates/repo/tests/review5_atproto_key_first_match.rs:44:5:
+assertion `left == right` failed: the reference finds no signing key in this document
+  left: Some("zQ3shnFTWh1gNCjm8evWZd6YBw4i9AMK8KWBG7NFwHi6ivDpW")
+ right: None
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/std/src/panicking.rs:689:5
+   1: core::panicking::panic_fmt
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/panicking.rs:80:14
+   2: core::panicking::assert_failed_inner
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/panicking.rs:434:23
+   3: core::panicking::assert_failed::<core::option::Option<alloc::string::String>, core::option::Option<alloc::string::String>>
+             at /root/.rustup/toolchains/1.97.0-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/panicking.rs:394:5
+   4: review5_atproto_key_first_match::the_first_atproto_method_is_the_one
+             at ./tests/review5_atproto_key_first_match.rs:44:5
+   5: review5_atproto_key_first_match::the_first_atproto_method_is_the_one::{closure#0}
+             at ./tests/review5_atproto_key_first_match.rs:34:41
+   6: <review5_atproto_key_first_match::the_first_atproto_method_is_the_one::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /root/.rustup/toolchains/1.97.0-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5
+   7: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    the_first_atproto_method_is_the_one
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+error: test failed, to rerun pass `-p solarpds-repo --test review5_atproto_key_first_match`
+     Running tests/writes.rs (target/debug/deps/writes-369fe022044a4de5)
+
+running 3 tests
+test commit_proof_fixtures ... ok
+test writes_that_must_be_refused ... ok
+test random_commits_can_be_checked_from_their_own_blocks ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.68s
+
+     Running unittests src/main.rs (target/debug/deps/repocheck-457d52313783a54b)
+
+running 1 test
+test tests::claimed_counts_do_not_reserve_memory ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running unittests src/lib.rs (target/debug/deps/solarpds_server-a78b0167e0655ac7)
+
+running 2 tests
+test serve::tests::where_a_proxy_connects_from ... ok
+test serve::tests::who_a_subscriber_is ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/firehose.rs (target/debug/deps/firehose-28fe5c568908ba29)
+
+running 7 tests
+test a_negative_cursor_replays_from_the_start ... ok
+test one_address_cannot_keep_others_out ... ok
+test cursors_from_the_future_and_the_past ... ok
+test without_a_cursor_only_what_is_new ... ok
+test what_is_refused ... ok
+test a_cursor_replays_and_then_events_arrive_as_they_happen ... ok
+test a_quiet_subscriber_gives_its_place_to_a_newcomer ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.25s
+
+     Running tests/respond.rs (target/debug/deps/respond-c0de646104e57064)
+
+running 17 tests
+test a_browser_is_told_it_may_ask ... ok
+test a_listing_that_cannot_be_given ... ok
+test a_record_that_is_not_there ... ok
+test a_host_name_that_could_not_be_in_a_did_is_refused ... ok
+test a_repo_described_and_found_by_handle ... ok
+test an_empty_parameter_is_no_parameter ... ok
+test a_repo_is_served_whole_or_since_a_revision ... ok
+test blobs_are_listed_and_served ... ok
+test every_record_can_be_fetched ... ok
+test listings_page_through_a_collection ... ok
+test requests_for_what_is_not_here ... ok
+test the_handle_check ... ok
+test the_server_describes_itself ... ok
+test what_is_hosted_here ... ok
+test proofs_stand_on_their_own ... ok
+test a_listing_of_large_records_stays_small ... ok
+test a_proof_is_read_from_one_moment ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.07s
+
+     Running tests/review.rs (target/debug/deps/review-b6a2ef871922ac13)
+
+running 4 tests
+test a_refused_head_request_gets_no_body ... ok
+test an_empty_cursor_is_the_first_page ... ok
+test an_export_cut_short_is_noticed_by_an_http_1_0_client ... ok
+test a_stalled_reader_is_let_go_within_the_write_limit ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.00s
+
+     Running tests/review3_idle_subscribers.rs (target/debug/deps/review3_idle_subscribers-b98b5b3e6eec841b)
+
+running 1 test
+test silent_clients_do_not_keep_the_relay_out_for_ever has been running for over 60 seconds
+test silent_clients_do_not_keep_the_relay_out_for_ever ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 60.09s
+
+     Running tests/review3_negative_cursor.rs (target/debug/deps/review3_negative_cursor-ab91f334580d2ca1)
+
+running 1 test
+test every_integer_cursor_gets_a_websocket ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/review4_pinging_subscribers.rs (target/debug/deps/review4_pinging_subscribers-c8fb5d098173f28e)
+
+running 1 test
+test clients_that_ping_do_not_keep_the_relay_out_for_ever ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s
+
+     Running tests/review4_trimmed_under_reader.rs (target/debug/deps/review4_trimmed_under_reader-c1c92b29965336b1)
+
+running 1 test
+test a_reader_is_told_when_events_it_had_not_reached_were_trimmed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.21s
+
+     Running tests/review5_dead_places_beat_live_ones.rs (target/debug/deps/review5_dead_places_beat_live_ones-962c34298c58ccc3)
+
+running 2 tests
+test the_crowded_address_gives_up_its_dead_place_not_its_live_one ... FAILED
+test a_relay_whose_old_subscriptions_died_gets_back_in ... FAILED
+
+failures:
+
+---- the_crowded_address_gives_up_its_dead_place_not_its_live_one stdout ----
+
+thread 'the_crowded_address_gives_up_its_dead_place_not_its_live_one' (23940) panicked at crates/server/tests/review5_dead_places_beat_live_ones.rs:163:5:
+the relay's live subscription, which had just pinged, was the one ended; its silent one keeps its place
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/std/src/panicking.rs:689:5
+   1: core::panicking::panic_fmt
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/panicking.rs:80:14
+   2: review5_dead_places_beat_live_ones::the_crowded_address_gives_up_its_dead_place_not_its_live_one
+             at ./tests/review5_dead_places_beat_live_ones.rs:163:5
+   3: review5_dead_places_beat_live_ones::the_crowded_address_gives_up_its_dead_place_not_its_live_one::{closure#0}
+             at ./tests/review5_dead_places_beat_live_ones.rs:143:66
+   4: <review5_dead_places_beat_live_ones::the_crowded_address_gives_up_its_dead_place_not_its_live_one::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /root/.rustup/toolchains/1.97.0-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5
+   5: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+---- a_relay_whose_old_subscriptions_died_gets_back_in stdout ----
+
+thread 'a_relay_whose_old_subscriptions_died_gets_back_in' (23939) panicked at crates/server/tests/review5_dead_places_beat_live_ones.rs:134:5:
+the relay was refused while its only places were two that had been quiet for longer than the quiet limit, and 14 were free: HTTP/1.1 503 Service Unavailable {"error":"ServiceUnavailable","message":"Too many firehose subscribers from one address"}
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/std/src/panicking.rs:689:5
+   1: core::panicking::panic_fmt
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/panicking.rs:80:14
+   2: review5_dead_places_beat_live_ones::a_relay_whose_old_subscriptions_died_gets_back_in
+             at ./tests/review5_dead_places_beat_live_ones.rs:134:5
+   3: review5_dead_places_beat_live_ones::a_relay_whose_old_subscriptions_died_gets_back_in::{closure#0}
+             at ./tests/review5_dead_places_beat_live_ones.rs:117:55
+   4: <review5_dead_places_beat_live_ones::a_relay_whose_old_subscriptions_died_gets_back_in::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /root/.rustup/toolchains/1.97.0-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5
+   5: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    a_relay_whose_old_subscriptions_died_gets_back_in
+    the_crowded_address_gives_up_its_dead_place_not_its_live_one
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.83s
+
+error: test failed, to rerun pass `-p solarpds-server --test review5_dead_places_beat_live_ones`
+     Running tests/review5_local_hop_is_one_client.rs (target/debug/deps/review5_local_hop_is_one_client-310a3bebf13b3a4a)
+
+running 1 test
+test clients_behind_a_second_local_hop_are_told_apart ... FAILED
+
+failures:
+
+---- clients_behind_a_second_local_hop_are_told_apart stdout ----
+
+thread 'clients_behind_a_second_local_hop_are_told_apart' (23963) panicked at crates/server/tests/review5_local_hop_is_one_client.rs:110:9:
+client 192.0.2.3 refused after 2 others, with 14 places free: HTTP/1.1 503 Service Unavailable {"error":"ServiceUnavailable","message":"Too many firehose subscribers from one address"}
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/std/src/panicking.rs:689:5
+   1: core::panicking::panic_fmt
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/panicking.rs:80:14
+   2: review5_local_hop_is_one_client::clients_behind_a_second_local_hop_are_told_apart
+             at ./tests/review5_local_hop_is_one_client.rs:110:9
+   3: review5_local_hop_is_one_client::clients_behind_a_second_local_hop_are_told_apart::{closure#0}
+             at ./tests/review5_local_hop_is_one_client.rs:101:54
+   4: <review5_local_hop_is_one_client::clients_behind_a_second_local_hop_are_told_apart::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /root/.rustup/toolchains/1.97.0-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5
+   5: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    clients_behind_a_second_local_hop_are_told_apart
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s
+
+error: test failed, to rerun pass `-p solarpds-server --test review5_local_hop_is_one_client`
+     Running tests/review5_one_site_many_prefixes.rs (target/debug/deps/review5_one_site_many_prefixes-b824f614692d1a98)
+
+running 1 test
+test one_ipv6_site_cannot_keep_the_relay_out ... FAILED
+
+failures:
+
+---- one_ipv6_site_cannot_keep_the_relay_out stdout ----
+
+thread 'one_ipv6_site_cannot_keep_the_relay_out' (23972) panicked at crates/server/tests/review5_one_site_many_prefixes.rs:140:5:
+the relay was refused 21 times over 10.502485066s, five times the quiet limit, while sixteen pinging clients from one /56 held every place (16 still connected)
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/std/src/panicking.rs:689:5
+   1: core::panicking::panic_fmt
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/panicking.rs:80:14
+   2: review5_one_site_many_prefixes::one_ipv6_site_cannot_keep_the_relay_out
+             at ./tests/review5_one_site_many_prefixes.rs:140:5
+   3: review5_one_site_many_prefixes::one_ipv6_site_cannot_keep_the_relay_out::{closure#0}
+             at ./tests/review5_one_site_many_prefixes.rs:89:45
+   4: <review5_one_site_many_prefixes::one_ipv6_site_cannot_keep_the_relay_out::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /root/.rustup/toolchains/1.97.0-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5
+   5: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    one_ipv6_site_cannot_keep_the_relay_out
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.64s
+
+error: test failed, to rerun pass `-p solarpds-server --test review5_one_site_many_prefixes`
+     Running tests/review_fixes.rs (target/debug/deps/review_fixes-86942728c196908a)
+
+running 4 tests
+test an_upgrade_header_is_named_in_connection ... ok
+test an_empty_line_after_a_request_is_not_the_start_of_another ... ok
+test a_connection_that_always_has_a_request_coming_cannot_keep_its_place_for_ever ... ok
+test a_reader_well_above_the_floor_gets_the_whole_export ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.20s
+
+     Running tests/review_fixtures.rs (target/debug/deps/review_fixtures-27b0e0dc98eaef07)
+
+running 1 test
+test write_fixture_cars ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/review_image_starved.rs (target/debug/deps/review_image_starved-8d715e9577f93558)
+
+running 1 test
+test slow_exports_do_not_starve_images ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.90s
+
+     Running tests/review_refusal.rs (target/debug/deps/review_refusal-4869b6d55bbf8e62)
+
+running 3 tests
+test an_http10_refusal_closes_the_connection ... ok
+test nothing_is_answered_after_a_refusal_that_said_close ... ok
+test a_refused_blob_with_connection_close_closes_the_connection ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.04s
+
+     Running tests/serve.rs (target/debug/deps/serve-87df5523b6d748f4)
+
+running 16 tests
+test a_bad_request_is_told_so_and_the_connection_ends ... ok
+solarpds: a blob's file cannot be read: No such file or directory (os error 2)
+test a_blob_cut_short_on_disk_is_seen_to_be_short ... ok
+test a_connection_waiting_for_nothing_gives_up_its_place ... ok
+test a_repo_arrives_in_chunks_or_until_the_connection_ends ... ok
+test a_head_request_gets_the_head_and_nothing_more ... ok
+test a_request_with_a_body_is_answered_and_the_connection_ends ... ok
+test a_blob_arrives_whole ... ok
+test an_export_overtaken_by_a_write_ends_without_its_last_chunk ... ok
+test a_client_that_stops_reading_holds_nobody_up ... ok
+test a_request_that_dawdles_is_given_up_on ... ok
+test large_blobs_share_the_places_for_long_answers ... ok
+test exports_at_once_are_limited ... ok
+test requests_follow_one_another_on_a_connection ... ok
+test a_stalled_export_gives_its_place_to_the_next ... ok
+test many_clients_at_once ... ok
+test more_connections_than_there_is_room_for ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.90s
+
+     Running unittests src/lib.rs (target/debug/deps/solarpds_store-5e8ac579f8f6352a)
+
+running 3 tests
+test tests::revisions_round_trip_and_the_last_one_is_refused ... ok
+test export::tests::each_piece_starts_where_the_last_stopped ... ok
+test tests::listing_is_bounded_by_the_starting_key ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/blobs.rs (target/debug/deps/blobs-07b104064f4bbeca)
+
+running 7 tests
+test a_blob_must_be_the_size_its_record_says ... ok
+test a_blob_can_come_before_its_record ... ok
+test an_upgraded_store_finds_the_blobs_its_records_need ... ok
+test a_blob_no_record_needs_is_not_served ... ok
+test blobs_since_a_revision ... ok
+test handles_and_did_documents ... ok
+test blobs_go_in_once_and_come_out_whole ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/hardening.rs (target/debug/deps/hardening-5ed3b8350540c834)
+
+running 12 tests
+test a_path_that_looks_like_a_url_is_just_a_path ... ok
+test an_interrupted_read_is_tried_again ... ok
+test files_that_are_not_stores_are_left_exactly_as_they_were ... ok
+test commits_an_import_refuses ... ok
+test a_record_repeated_at_many_paths_cannot_fill_the_disk ... ok
+test reading_never_creates_a_store ... ok
+test scratch_files_of_a_real_store_are_cleared_and_none_is_left_by_an_import ... ok
+test listing_far_into_a_collection_does_not_reread_it ... ok
+test what_a_record_must_be ... ok
+test a_store_from_the_first_version_is_upgraded_in_place ... ok
+test two_imports_at_once_both_go_in ... ok
+test many_openers_of_a_new_store_all_succeed ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.18s
+
+     Running tests/review.rs (target/debug/deps/review-969dcd8217bb1385)
+
+running 2 tests
+test a_piece_of_an_export_is_read_from_one_moment ... ok
+test a_diff_with_nothing_new_does_not_read_the_whole_repo ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.08s
+
+     Running tests/review3_clock_trim.rs (target/debug/deps/review3_clock_trim-c4a751ff588d8a13)
+
+running 1 test
+test events_a_minute_old_are_not_trimmed_because_the_clock_was_behind ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+     Running tests/review3_new_blob.rs (target/debug/deps/review3_new_blob-89136ad0f90143dd)
+
+running 1 test
+test a_post_with_a_new_image_can_be_made ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/review3_open_during_upload.rs (target/debug/deps/review3_open_during_upload-49b11fac45c10fa0)
+
+running 1 test
+test another_command_opening_the_store_does_not_break_an_upload ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/review3_same_value_update.rs (target/debug/deps/review3_same_value_update-3e9dd8519380d7f6)
+
+running 1 test
+test an_update_to_the_same_bytes_emits_no_op_a_relay_calls_invalid ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/review4_clock_ahead_stops_trimming.rs (target/debug/deps/review4_clock_ahead_stops_trimming-26df2a5d6d846ac6)
+
+running 1 test
+test a_clock_once_ahead_does_not_stop_trimming ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.00s
+
+     Running tests/review5_cleanup_strands_files.rs (target/debug/deps/review5_cleanup_strands_files-303d2e4816e786d8)
+
+running 1 test
+test a_cleanup_cut_short_leaves_no_file_without_a_row ... FAILED
+
+failures:
+
+---- a_cleanup_cut_short_leaves_no_file_without_a_row stdout ----
+
+thread 'a_cleanup_cut_short_leaves_no_file_without_a_row' (24609) panicked at crates/store/tests/review5_cleanup_strands_files.rs:116:5:
+4999 blob files are left with no row, so no cleanup will ever find them (first cleanup: Err(Sqlite(SqliteFailure(Error { code: DatabaseBusy, extended_code: 5 }, Some("database is locked")))); the other connection won the lock: true; second cleanup: Ok(0); and the store was opened again)
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/std/src/panicking.rs:689:5
+   1: core::panicking::panic_fmt
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/panicking.rs:80:14
+   2: review5_cleanup_strands_files::a_cleanup_cut_short_leaves_no_file_without_a_row
+             at ./tests/review5_cleanup_strands_files.rs:116:5
+   3: review5_cleanup_strands_files::a_cleanup_cut_short_leaves_no_file_without_a_row::{closure#0}
+             at ./tests/review5_cleanup_strands_files.rs:40:54
+   4: <review5_cleanup_strands_files::a_cleanup_cut_short_leaves_no_file_without_a_row::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /root/.rustup/toolchains/1.97.0-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5
+   5: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    a_cleanup_cut_short_leaves_no_file_without_a_row
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.51s
+
+error: test failed, to rerun pass `-p solarpds-store --test review5_cleanup_strands_files`
+     Running tests/review5_two_events_ahead.rs (target/debug/deps/review5_two_events_ahead-946726812d0b81d5)
+
+running 1 test
+test two_events_from_a_clock_once_ahead_do_not_stop_trimming ... FAILED
+
+failures:
+
+---- two_events_from_a_clock_once_ahead_do_not_stop_trimming stdout ----
+
+thread 'two_events_from_a_clock_once_ahead_do_not_stop_trimming' (24624) panicked at crates/store/tests/review5_two_events_ahead.rs:86:5:
+502 events kept (seq 4 to 505) after ten days of 50 writes a day, where three days' worth is about 150
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/std/src/panicking.rs:689:5
+   1: core::panicking::panic_fmt
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/panicking.rs:80:14
+   2: review5_two_events_ahead::two_events_from_a_clock_once_ahead_do_not_stop_trimming
+             at ./tests/review5_two_events_ahead.rs:86:5
+   3: review5_two_events_ahead::two_events_from_a_clock_once_ahead_do_not_stop_trimming::{closure#0}
+             at ./tests/review5_two_events_ahead.rs:61:61
+   4: <review5_two_events_ahead::two_events_from_a_clock_once_ahead_do_not_stop_trimming::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /root/.rustup/toolchains/1.97.0-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5
+   5: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    two_events_from_a_clock_once_ahead_do_not_stop_trimming
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.34s
+
+error: test failed, to rerun pass `-p solarpds-store --test review5_two_events_ahead`
+     Running tests/review_amplification.rs (target/debug/deps/review_amplification-55d559a1a0954415)
+
+running 2 tests
+test control_without_references ... ok
+test blob_references_are_not_counted_against_what_was_sent ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.65s
+
+     Running tests/review_blob_repair.rs (target/debug/deps/review_blob_repair-18562a07047764c4)
+
+running 1 test
+test taking_a_blob_in_again_repairs_a_damaged_file ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/review_long_did.rs (target/debug/deps/review_long_did-8d1efe96904956dc)
+
+running 1 test
+test an_account_with_a_long_did_web_can_take_in_its_blobs ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/review_upgrade.rs (target/debug/deps/review_upgrade-ad6fc17a0897128b)
+
+running 1 test
+test a_first_version_store_opens_for_reading_while_another_process_writes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.09s
+
+     Running tests/roundtrip.rs (target/debug/deps/roundtrip-b5340deb49998a3c)
+
+running 16 tests
+test a_record_at_two_paths ... ok
+test a_refused_import_leaves_nothing_behind ... ok
+test a_piece_that_fails_moves_nothing ... ok
+test accounts_come_a_page_at_a_time ... ok
+test an_export_in_pieces_is_the_same_export ... ok
+test a_repo_goes_in_and_comes_out_unchanged ... ok
+test an_export_since_a_revision_holds_only_what_is_newer ... ok
+test an_export_stops_if_the_repo_changes_under_it ... ok
+test block_order_duplicates_and_extras_do_not_matter ... ok
+test files_that_are_not_ours ... ok
+test reads ... ok
+test a_small_cache_changes_nothing_but_the_memory ... ok
+test repos_whose_contents_are_wrong_are_refused ... ok
+test two_accounts_can_hold_the_same_records ... ok
+test an_export_since_a_revision_holds_what_was_written_after_it ... ok
+test a_small_diff_of_a_large_repo_costs_what_it_holds ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.05s
+
+     Running tests/writes.rs (target/debug/deps/writes-8b7aec7c4d653c22)
+
+running 12 tests
+test a_key_the_document_does_not_name_signs_nothing ... ok
+test a_new_account_announces_itself ... ok
+test a_key_goes_only_into_a_private_store ... ok
+test a_new_identity_is_announced ... ok
+test an_imported_repo_is_written_to_with_its_key ... ok
+test an_update_to_the_same_record_is_left_out ... ok
+test events_never_go_back_in_time ... ok
+test the_log_has_a_ceiling ... ok
+test a_diff_after_writes_holds_what_they_wrote ... ok
+test writes_that_are_refused_change_nothing ... ok
+test old_events_are_trimmed_and_numbers_never_reused ... ok
+test random_writes_agree_with_a_model ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.13s
+
+     Running unittests src/lib.rs (target/debug/deps/solarpds_syntax-a217c9900d562ee6)
+
+running 9 tests
+test tests::did_parts ... ok
+test tests::nsid_parts ... ok
+test tid::tests::next_never_goes_back ... ok
+test tests::record_key_edges ... ok
+test tests::handle_normal_form ... ok
+test tests::repo_path_parts ... ok
+test tid::tests::order_matches_strings ... ok
+test tid::tests::parts ... ok
+test tid::tests::zero_and_round_trip ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/interop.rs (target/debug/deps/interop-3229fb2dd87cf737)
+
+running 9 tests
+test atidentifier ... ok
+test handle ... ok
+test nsid ... ok
+test recordkey ... ok
+test errors_say_which_rule_was_broken ... ok
+test tid ... ok
+test did ... ok
+test tid_bits_are_where_the_spec_puts_them ... ok
+test views_hand_back_the_string_they_checked ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/solarpds_testkit-4795706627d89954)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests solarpds_drisl
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests solarpds_http
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests solarpds_mst
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests solarpds_repo
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests solarpds_server
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests solarpds_store
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests solarpds_syntax
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests solarpds_testkit
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: 6 targets failed:
+    `-p solarpds-repo --test review5_atproto_key_first_match`
+    `-p solarpds-server --test review5_dead_places_beat_live_ones`
+    `-p solarpds-server --test review5_local_hop_is_one_client`
+    `-p solarpds-server --test review5_one_site_many_prefixes`
+    `-p solarpds-store --test review5_cleanup_strands_files`
+    `-p solarpds-store --test review5_two_events_ahead`

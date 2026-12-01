@@ -1,0 +1,9 @@
+first #atproto has no key:
+  getSigningKey -> undefined
+  getKey        -> undefined
+first #atproto key unreadable:
+  getSigningKey -> {"type":"Multikey","publicKeyMultibase":"zNotAKey"}
+  getKey        -> throws: Unsupported key type
+control: only the good one:
+  getSigningKey -> {"type":"Multikey","publicKeyMultibase":"zQ3shnFTWh1gNCjm8evWZd6YBw4i9AMK8KWBG7NFwHi6ivDpW"}
+  getKey        -> did:key:zQ3shnFTWh1gNCjm8evWZd6YBw4i9AMK8KWBG7NFwHi6ivDpW

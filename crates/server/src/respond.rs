@@ -113,8 +113,8 @@ pub enum Body {
     Subscribe {
         /// The event to send events after.
         cursor: Option<i64>,
-        /// The client's address as the proxy in front gives it: the last
-        /// address in the last `X-Forwarded-For` header, if there is one.
+        /// Every `X-Forwarded-For` header, joined in order with commas:
+        /// the addresses the proxies in front give, the nearest last.
         forwarded_for: Option<String>,
     },
 }
@@ -922,12 +922,14 @@ fn subscribe(_: &App, request: &Request<'_>) -> Handled {
         ],
         body: Body::Subscribe {
             cursor,
-            forwarded_for: request
-                .headers()
-                .filter(|(name, _)| name.eq_ignore_ascii_case("x-forwarded-for"))
-                .last()
-                .and_then(|(_, value)| value.rsplit(',').next())
-                .map(|last| last.trim().to_owned()),
+            forwarded_for: {
+                let all: Vec<&str> = request
+                    .headers()
+                    .filter(|(name, _)| name.eq_ignore_ascii_case("x-forwarded-for"))
+                    .map(|(_, value)| value)
+                    .collect();
+                (!all.is_empty()).then(|| all.join(","))
+            },
         },
     })
 }

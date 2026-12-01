@@ -132,26 +132,39 @@ senders each time, and took the median time of an HTTP request from 0.09 ms
 to 3.93 ms. It is now 0.19 ms against 0.11 ms with nobody pinging.
 
 The server sends no pings of its own and has no timeout on reading from a
-subscriber, since a reader may legitimately say nothing for hours. There
-are at most 16 subscribers, and at most 2 from one address. The address is
-the connection's own, or, when the connection comes from this machine or a
-private network, as from the proxy in front, the last one in the
-`X-Forwarded-For` header the proxy adds; an IPv6 address counts by its
-/64. When all 16 places are taken, a newcomer takes the place of the
-subscriber whose client has said nothing for longest, if that is over a
-minute. A relay pings every 30 seconds and the reference consumer every
-10, so neither is ever the one to go. Failing that, it takes the newest
-place of the address holding the most, if that address holds two more
-than the newcomer's.
+subscriber, since a reader may legitimately say nothing for hours. The
+kernel's keepalive probes find a client that has vanished without closing,
+after two quiet minutes; no thread runs for them.
 
-So clients that ping now and then cannot keep a relay out either, unless
-they come from 16 addresses (or IPv6 /64s), one place each: an address
-holding two gives way to a newcomer holding none, and cannot take the
-place back. The first version of this let one address hold every place by
-pinging once a minute. Without the proxy's header, connections through it are not told
-apart, and only the quiet rule applies. An idle subscriber costs about
-50 KiB, measured on the ordinary build, so all 16 places come to well
-under a megabyte.
+There are at most 16 subscribers: at most 2 from one address, an IPv6
+address counting by its /64, and at most 4 from one group, an IPv4 /24 or
+an IPv6 /48, since one home is often given a whole /56 or /48 of IPv6. The
+address is the connection's own, or, when the connection comes from this
+machine or a private network, as through the proxies in front, the
+nearest address in `X-Forwarded-For` that is not itself local: each proxy
+adds the address it was reached from, so the entries are read from the
+nearest, past every local hop, and what the client wrote further out is
+not believed. A newcomer from an address or group at its limit takes the
+place of that address's or group's subscriber heard from least recently,
+most likely the same client after its connection died.
+
+When all 16 places are taken, a newcomer takes the place of the subscriber
+whose client has said nothing for longest, if that is over a minute. A
+relay pings every 30 seconds and the reference consumer every 10, so
+neither is ever the one to go. Failing that, the group holding the most
+places gives up its least lately heard, if it holds two more than the
+newcomer's group. So clients that ping now and then cannot keep a relay out
+unless they come from 16 groups, one place each. The first version of this
+let one address hold every place by pinging once a minute, and the second
+let one home with an IPv6 /56 do it.
+
+Without an address from the proxies, connections through them are not told
+apart, and only the quiet rule applies. A proxy that is not on this
+machine or a private network, or a CDN in front of the proxy, makes the
+server see the CDN's or proxy's addresses, so that clients are grouped by
+those instead; the proxy has to be told to pass the client's address on.
+An idle subscriber costs about 50 KiB, measured on the ordinary build, so
+all 16 places come to well under a megabyte.
 
 ## limits
 
@@ -167,7 +180,7 @@ under a megabyte.
 | a listing's body | about 1 MiB | a page of a hundred large records would otherwise be a hundred megabytes; the page stops early and its cursor carries on |
 | a piece of an export | 64 KiB | the store is held for one piece, never while waiting on the client |
 | what a connection keeps between requests | 16 KiB of buffer | a large answer is written from where it is, and the room it needed goes back to the allocator |
-| firehose subscribers at once | 16, and 2 from one address | each holds two threads for as long as it stays. When all are taken, a new one takes the place of the subscriber whose client has been quiet for longest, past a minute, or else the newest place of the address holding the most; otherwise it is told 503 |
+| firehose subscribers at once | 16; 2 from one address, 4 from one /24 or /48 | each holds two threads for as long as it stays. When all are taken, a new one takes the place of the subscriber whose client has been quiet for longest, past a minute, or else the least lately heard place of the group holding the most; otherwise it is told 503 |
 
 There are no timers in the process. Each wait is a blocking call with a
 timeout the kernel keeps, and when nothing is asked of the server no thread
@@ -603,3 +616,43 @@ if the scratch file is taken. Of its other notes, a store others can read
 now refuses writes as well as keys, and a DID document's key is taken from
 a verification method named `#atproto` or the document's own id followed
 by `#atproto`, as the reference takes it.
+
+## what a review of the last fixes found
+
+A sixth reviewer took the commit with the fixes above and nothing else, and
+wrote [`research/reviews/2026-12-01-a946f79`](../research/reviews/2026-12-01-a946f79).
+Seven findings, all fixed:
+
+1. **Behind two local proxies, every client was one address**, as with
+   `cloudflared` and then Caddy: the nearest entry of `X-Forwarded-For`
+   was the first proxy, the same for everyone, and the firehose took two
+   subscribers in all. The entries are now read past every local hop.
+2. **One home with an IPv6 /56 could still hold every place**, from sixteen
+   /64s. Addresses are now also counted in groups of a /24 or a /48.
+3. **A relay's dead connections counted ahead of its live one.** A relay
+   whose two old connections had died was refused with fourteen places
+   free, and when places ran out its newest, live place was the one given
+   up. An address at its limit now gives up its own least lately heard
+   place, a crowded group its least lately heard, and keepalive probes end
+   dead connections.
+4. **Two events from a clock once ahead still stopped trimming by age.** A
+   run of events far ahead of the clock now goes once the event after it
+   is older than the log keeps, which a clock that is behind now never
+   makes happen early.
+5. **A cleanup that lost the write lock between removing rows and files
+   left the files for ever.** Both now go in one transaction.
+6. **A scratch file could be removed in the moment between its creation and
+   its lock.** The upload checks the name is still its file, and takes a
+   new one if not.
+7. **A DID document's key was taken from a later `#atproto` method** when
+   the first had none that could be read. Only the first counts, as in the
+   reference and indigo.
+
+It found sound: no false `OutdatedCursor`, a bounded cost of trimming per
+commit, no deadlock between the file locks and SQLite's, and that a client
+reaching the server directly cannot choose its address. Two small gaps it
+noted are left: a server that finds another listening on its socket does
+not take it over when that one stops, and two servers starting at the same
+moment can both remove a stale socket. Its descriptions of how particular
+proxies behave are from memory, as it says, and so are the claims above
+about `cloudflared` and Caddy.
