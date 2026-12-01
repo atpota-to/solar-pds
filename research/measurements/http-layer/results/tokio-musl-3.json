@@ -1,0 +1,52 @@
+{
+  "name": "tokio-musl-3",
+  "binary_bytes": 1907624,
+  "startup": {
+    "VmHWM": 2004,
+    "VmRSS": 2004,
+    "Threads": 1
+  },
+  "idle_empty_switches": 0,
+  "idle_seconds": 20,
+  "one_by_one_seconds": 0.241,
+  "one_by_one_requests": 2000,
+  "after_one_by_one": {
+    "VmHWM": 3320,
+    "VmRSS": 3292,
+    "Threads": 1
+  },
+  "fresh_seconds": 0.076,
+  "after_fresh": {
+    "VmHWM": 3320,
+    "VmRSS": 3308,
+    "Threads": 1
+  },
+  "held_32": {
+    "VmHWM": 3680,
+    "VmRSS": 3680,
+    "Threads": 1
+  },
+  "held_32_idle_switches": 0,
+  "after_held": {
+    "VmHWM": 3576,
+    "VmRSS": 3316,
+    "Threads": 1
+  },
+  "exports_4_seconds": 1.104,
+  "export_bytes": 84511836,
+  "after_exports": {
+    "VmHWM": 4556,
+    "VmRSS": 4288,
+    "Threads": 1
+  },
+  "during_slow_reader": {
+    "VmHWM": 4556,
+    "VmRSS": 4372,
+    "Threads": 1
+  },
+  "after_slow_reader": {
+    "VmHWM": 4556,
+    "VmRSS": 4288,
+    "Threads": 1
+  }
+}

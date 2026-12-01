@@ -1,35 +1,48 @@
 #!/bin/sh
-# Builds the `solarpds` and `repocheck` programs for ARM Linux as single
-# static files, the form they are copied onto a board in.
+# Builds the `solarpds` and `repocheck` programs as single static files, the
+# form they are copied onto a board in.
 #
-#   tools/build-static.sh [--run] [aarch64|armv7 ...]
+#   tools/build-static.sh [--run] [aarch64|armv7|x86_64 ...]
 #
 # The files land in target/<target>/release/. With --run each build is also
-# put through a round trip under emulation: make a repo, import it, export
-# it, check the export. That is the only test the static builds get that the
-# others do not, and it matters because they use a different C library (musl)
-# from the one the test suite runs against.
+# put through a round trip: make a repo, import it, export it, check the
+# export. The ARM builds do that under emulation. It is the only test the
+# static builds get that the others do not, and it matters because they use
+# a different C library (musl) from the one the test suite runs against.
 #
-# SQLite is C, so this needs a C compiler that can target ARM with musl. Zig
-# is used for that, through cargo-zigbuild, because it carries musl for every
-# target in one install:
-#   pip install cargo-zigbuild==0.24.1 ziglang==0.17.1
-# and the Rust targets:
-#   rustup target add aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf
-# --run also needs qemu-user.
+# SQLite is C, so this needs a C compiler that can target musl on each
+# processor. Zig is used for that, because it carries musl's headers for
+# every target in one install:
+#   pip install ziglang==0.17.1
+# The linking is done by the linker that comes with Rust, against the copy
+# of musl that comes with each Rust target:
+#   rustup target add aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf x86_64-unknown-linux-musl
+# Zig could link as well, and the first version of this script let it. The
+# C library it links has an allocator of its own, and under that one the
+# server's memory grew with every repo export it served, without limit.
+# Musl's own allocator holds it flat. --run on ARM also needs qemu-user.
 set -eu
 cd "$(dirname "$0")/.."
+tools="$(pwd)/tools"
 run=no
 if [ "${1:-}" = "--run" ]; then run=yes; shift; fi
 [ $# -gt 0 ] || set -- aarch64 armv7
 
 for arch in "$@"; do
   case "$arch" in
-    aarch64) target=aarch64-unknown-linux-musl; qemu=qemu-aarch64 ;;
-    armv7) target=armv7-unknown-linux-musleabihf; qemu=qemu-arm ;;
+    aarch64) target=aarch64-unknown-linux-musl; zig=aarch64-linux-musl; emulator=qemu-aarch64 ;;
+    armv7) target=armv7-unknown-linux-musleabihf; zig=arm-linux-musleabihf; emulator=qemu-arm ;;
+    x86_64) target=x86_64-unknown-linux-musl; zig=x86_64-linux-musl; emulator= ;;
     *) echo "unknown architecture: $arch" >&2; exit 2 ;;
   esac
-  cargo zigbuild --release --locked --target "$target" -p solarpds -p solarpds-repocheck
+  upper="$(echo "$target" | tr 'a-z-' 'A-Z_')"
+  lower="$(echo "$target" | tr '-' '_')"
+  env SOLARPDS_ZIG_TARGET="$zig" \
+      "CC_${lower}=$tools/zig-cc" \
+      "AR_${lower}=$tools/zig-ar" \
+      "CARGO_TARGET_${upper}_LINKER=rust-lld" \
+      "CARGO_TARGET_${upper}_RUSTFLAGS=-C link-self-contained=yes" \
+      cargo build --release --locked --target "$target" -p solarpds -p solarpds-repocheck
   dir="target/$target/release"
   for program in solarpds repocheck; do
     echo "$target $program $(wc -c < "$dir/$program") bytes"
@@ -38,15 +51,15 @@ for arch in "$@"; do
 
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
-  key="$("$qemu" "$dir/repocheck" --make 2000 "$tmp/in.car" | awk '/^key /{print $2}')"
-  did="$("$qemu" "$dir/repocheck" "$tmp/in.car" --key "$key" | awk '/^  did /{print $2}')"
-  "$qemu" "$dir/solarpds" import "$tmp/store.db" "$tmp/in.car" --did "$did" --key "$key"
-  "$qemu" "$dir/solarpds" export "$tmp/store.db" "$did" "$tmp/out.car"
-  "$qemu" "$dir/repocheck" "$tmp/out.car" --key "$key" > "$tmp/checked.txt"
+  key="$($emulator "$dir/repocheck" --make 2000 "$tmp/in.car" | awk '/^key /{print $2}')"
+  did="$($emulator "$dir/repocheck" "$tmp/in.car" --key "$key" | awk '/^  did /{print $2}')"
+  $emulator "$dir/solarpds" import "$tmp/store.db" "$tmp/in.car" --did "$did" --key "$key"
+  $emulator "$dir/solarpds" export "$tmp/store.db" "$did" "$tmp/out.car"
+  $emulator "$dir/repocheck" "$tmp/out.car" --key "$key" > "$tmp/checked.txt"
   grep -q '^result  *ok$' "$tmp/checked.txt" || { cat "$tmp/checked.txt"; echo "$target: the export did not pass" >&2; exit 1; }
-  # The same blocks in the same order as an export always writes them, so
+  # An export writes the same blocks in the same order every time, so
   # exporting twice gives the same file.
-  "$qemu" "$dir/solarpds" export "$tmp/store.db" "$did" "$tmp/again.car"
+  $emulator "$dir/solarpds" export "$tmp/store.db" "$did" "$tmp/again.car"
   cmp "$tmp/out.car" "$tmp/again.car"
   echo "$target round trip ok"
   rm -rf "$tmp"

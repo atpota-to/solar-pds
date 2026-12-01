@@ -7,10 +7,11 @@ cuts out.
 
 > **Early.** The protocol core is written and tested: identifiers, the binary
 > encoding, the repo tree, signed commits and CAR files. Repos can be imported
-> into a store, read and exported. It builds for 64-bit and 32-bit ARM and
-> passes its tests there under emulation. There is no server yet, and nothing
-> has run on a board. [`docs/core.md`](docs/core.md) and
-> [`docs/store.md`](docs/store.md) say what is built, how it is checked and
+> into a store, read and exported, and `solarpds serve` answers the calls
+> that need no signing in. It builds for 64-bit and 32-bit ARM and passes its
+> tests there under emulation. It cannot write yet, and nothing has run on a
+> board. [`docs/core.md`](docs/core.md), [`docs/store.md`](docs/store.md) and
+> [`docs/server.md`](docs/server.md) say what is built, how it is checked and
 > what it costs; [`docs/targets.md`](docs/targets.md) says where it builds
 > and how far it is from fitting an ESP32-S3.
 
@@ -28,13 +29,14 @@ the only thing that changes between them is how it learns about its power.
 | [`docs/build-plan.md`](docs/build-plan.md) | The first plan for the server itself (November 2026): what goes in the base and what is a module, how it is laid out, how it stays asleep, how it gets tested, and in what order to build it |
 | [`docs/core.md`](docs/core.md) | Where the code stands: what the core does, the outside answers it is tested against, what a commit costs on real repos, what building it turned up, and what is still unknown |
 | [`docs/store.md`](docs/store.md) | Storage: how a repo is imported into one SQLite file and exported again with flat memory, what that costs on seven real repos, and what is not done |
+| [`docs/server.md`](docs/server.md) | The read-only server: what it answers, what it refuses and why, its limits, how it is tested, what it costs at rest and under load, and what building it turned up |
 | [`docs/targets.md`](docs/targets.md) | Where it builds and what was checked there: ARM under emulation, the static binaries and their size, the heap and stack the store needs at small cache sizes, and what the measurements say about an ESP32-S3 |
-| [`crates/`](crates) | The core, in four crates that need no operating system: `syntax`, `drisl`, `mst` and `repo`. Then `store`, which puts repos in a SQLite file, and `cli`, the `solarpds` command |
-| [`tools/`](tools), [`probes/`](probes), [`budgets.toml`](budgets.toml) | `repocheck` verifies and measures real repo exports; the footprint probe and the budget script keep the core's size and cost from creeping up |
+| [`crates/`](crates) | The core, in four crates that need no operating system: `syntax`, `drisl`, `mst` and `repo`. `http`, which reads requests and writes responses and needs none either. Then `store`, which puts repos in a SQLite file, `server`, which answers requests from it, and `cli`, the `solarpds` command |
+| [`tools/`](tools), [`probes/`](probes), [`budgets.toml`](budgets.toml) | `repocheck` verifies and measures real repo exports; the footprint probe and the budget script keep size, memory and idle wake-ups from creeping up, and CI fails a change that pushes one over |
 | [`tests/vectors`](tests/vectors) | A pinned copy of the official atproto interop test files |
 | [`docs/anatomy.html`](docs/anatomy.html) | The report and the plan as a page. Click through every part of a PDS to see what it does and where it lands in our build, and filter the comparison of 18 implementations. Download it and open it in a browser |
 | [`docs/woke-gay-data-center.md`](docs/woke-gay-data-center.md) | A brainstorm for a bigger sibling: a home or community server with a small app store. It shares this PDS's power states and front door, and runs the PDS as its first app |
-| [`research/`](research/) | Research reports to refer back to. [What a PDS does, and what ours can leave out](research/pds-anatomy-and-implementations.md) (November 2026) explains how a PDS works, sorts its parts into needed and optional, and compares 18 implementations; the scripts behind its measurements are in [`research/measurements`](research/measurements). [Low-power small language models](research/low-power-small-language-models.md) (November 2026) covers what it takes to run a small model on a few watts or off solar, and who has tried |
+| [`research/`](research/) | Research reports to refer back to. [What a PDS does, and what ours can leave out](research/pds-anatomy-and-implementations.md) (November 2026) explains how a PDS works, sorts its parts into needed and optional, and compares 18 implementations; the scripts behind its measurements are in [`research/measurements`](research/measurements), along with two later ones: [our size beside the other implementations](research/measurements/implementations), and [threads against tokio for the listener](research/measurements/http-layer). [Low-power small language models](research/low-power-small-language-models.md) (November 2026) covers what it takes to run a small model on a few watts or off solar, and who has tried |
 
 These started in [atpota.to](https://github.com/atpota-to/atpota.to)
 ([#181](https://github.com/atpota-to/atpota.to/pull/181),

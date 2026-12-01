@@ -9,8 +9,10 @@
 //! more than its share: a cap on connections, on the size of a request's
 //! head, and on how long each step may take.
 
-use crate::respond::{App, Body, Response, refusal, respond};
-use solarpds_http::{Head, Length, begin_chunk, end_chunk, parse, write_head, write_last_chunk};
+use crate::respond::{
+    App, Body, Response, refusal, respond, write_response_head, write_whole_response,
+};
+use solarpds_http::{Length, begin_chunk, end_chunk, parse, write_last_chunk};
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -161,36 +163,18 @@ fn now() -> Option<u64> {
         .map(|d| d.as_secs())
 }
 
-/// Writes a response's head into `out`. Returns how long it is.
 fn head(
     out: &mut Vec<u8>,
     response: &Response,
     length: Length,
     keep_alive: bool,
-) -> io::Result<usize> {
-    let headers: Vec<(&str, &str)> = response
-        .headers
-        .iter()
-        .map(|(name, value)| (*name, value.as_ref()))
-        .collect();
-    let start = out.len();
-    let written = write_head(
-        out,
-        &Head {
-            status: response.status,
-            length,
-            keep_alive,
-            date: now(),
-            headers: &headers,
-        },
-    );
-    if !written {
+) -> io::Result<()> {
+    if !write_response_head(out, response, length, keep_alive, now()) {
         return Err(io::Error::other("a response header could not be written"));
     }
-    Ok(out.len() - start)
+    Ok(())
 }
 
-/// Writes a response whose body is all in hand into `out`.
 fn whole(
     out: &mut Vec<u8>,
     response: &Response,
@@ -198,14 +182,8 @@ fn whole(
     keep_alive: bool,
     head_only: bool,
 ) -> io::Result<()> {
-    // The statuses that never have a body are sent with no length either.
-    let length = match response.status {
-        204 | 304 => Length::Absent,
-        _ => Length::Known(body.len() as u64),
-    };
-    head(out, response, length, keep_alive)?;
-    if !head_only && length != Length::Absent {
-        out.extend_from_slice(body);
+    if !write_whole_response(out, response, body, keep_alive, head_only, now()) {
+        return Err(io::Error::other("a response header could not be written"));
     }
     Ok(())
 }

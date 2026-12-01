@@ -1,0 +1,25 @@
+# The same server as `solarpds serve`, with tokio's single-threaded runtime
+# in place of a thread per connection. It exists to be measured against the
+# one in crates/server and is not part of the build.
+[package]
+name = "solarpds-tokio-variant"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+solarpds-http = { path = "../../../../crates/http" }
+solarpds-server = { path = "../../../../crates/server" }
+solarpds-store = { path = "../../../../crates/store" }
+tokio = { version = "1.54", default-features = false, features = ["rt", "net", "io-util", "time"] }
+
+# The same profile the main workspace is measured with.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Measures the running server: memory, wake-ups, and whether memory stays put.
+
+    tools/measure-server.py [--binary PATH] [--records N] [--idle SECONDS] [--metrics]
+
+Starts `solarpds serve` on a store holding one made-up repo (20,000 records
+unless told otherwise) and puts it through a fixed routine on this machine's
+loopback:
+
+  settled        200 requests on one connection, then resident memory
+  held           16 connections that have each made a request and stay open:
+                 resident memory, and threads
+  idle           with those 16 still open, the context switches of every
+                 thread over the idle period. A switch is the process being
+                 run, which is what a timer or a poll would cause. The
+                 target is none at all.
+  exports        25 rounds of two whole-repo exports at once. Reports the
+                 most memory ever resident, and how much the anonymous
+                 memory grew between the fifth round and the last. A server
+                 that hands back what it borrows grows by nothing.
+
+The binary measured is the static x86-64 build unless --binary says
+otherwise, because the static builds are what run on a board and the C
+library they carry has its own allocator. tools/build-static.sh x86_64 makes
+it. The numbers are for x86-64; ARM will differ a little.
+
+With --metrics it also prints `METRIC <name> <value>` lines for budget.py.
+"""
+
+import http.client
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+STATIC = os.path.join(ROOT, "target", "x86_64-unknown-linux-musl", "release")
+
+
+def option(name, default):
+    if name in sys.argv:
+        return sys.argv[sys.argv.index(name) + 1]
+    return default
+
+
+def run(cmd):
+    done = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    if done.returncode != 0:
+        sys.exit(f"measure-server.py: {' '.join(cmd)} failed:\n{done.stdout}{done.stderr}")
+    return done.stdout
+
+
+def status(pid):
+    out = {}
+    with open(f"/proc/{pid}/status") as f:
+        for line in f:
+            key, _, value = line.partition(":")
+            if key in ("VmRSS", "VmHWM", "RssAnon", "Threads"):
+                out[key] = int(value.split()[0])
+    return out
+
+
+def switches(pid):
+    """Voluntary and involuntary context switches so far, for each thread."""
+    counts = {}
+    for tid in os.listdir(f"/proc/{pid}/task"):
+        try:
+            with open(f"/proc/{pid}/task/{tid}/status") as f:
+                counts[tid] = sum(
+                    int(line.split()[1]) for line in f
+                    if line.startswith(("voluntary_ctxt_switches", "nonvoluntary_ctxt_switches"))
+                )
+        except OSError:
+            pass
+    return counts
+
+
+def main():
+    records = option("--records", "20000")
+    idle_seconds = int(option("--idle", "20"))
+    solarpds = option("--binary", os.path.join(STATIC, "solarpds"))
+    repocheck = os.path.join(os.path.dirname(solarpds), "repocheck")
+    for program in (solarpds, repocheck):
+        if not os.path.exists(program):
+            sys.exit(f"measure-server.py: {program} is not built; see tools/build-static.sh")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        car, store = os.path.join(tmp, "repo.car"), os.path.join(tmp, "store.db")
+        made = run([repocheck, "--make", records, car])
+        key = next(line.split()[1] for line in made.splitlines() if line.startswith("key "))
+        checked = run([repocheck, car, "--key", key])
+        did = next(line.split()[1] for line in checked.splitlines() if line.strip().startswith("did "))
+        run([solarpds, "import", store, car, "--did", did, "--key", key])
+        car_bytes = os.path.getsize(car)
+
+        server = subprocess.Popen(
+            [solarpds, "serve", store, "--hostname", "pds.test", "--listen", "127.0.0.1:0"],
+            stdout=subprocess.PIPE, text=True,
+        )
+        try:
+            host, port = server.stdout.readline().strip().removeprefix("listening on ").rsplit(":", 1)
+            pid = server.pid
+
+            def get(conn, path):
+                conn.request("GET", path)
+                response = conn.getresponse()
+                body = response.read()
+                if response.status != 200:
+                    sys.exit(f"measure-server.py: {path}: {response.status} {body[:200]!r}")
+                return body
+
+            def connect():
+                return http.client.HTTPConnection(host, int(port), timeout=120)
+
+            listing = f"/xrpc/com.atproto.repo.listRecords?repo={did}&collection=app.bsky.feed.post&limit=100"
+            conn = connect()
+            for _ in range(200):
+                get(conn, listing)
+            conn.close()
+            time.sleep(0.5)
+            settled = status(pid)
+
+            held = [connect() for _ in range(16)]
+            for c in held:
+                get(c, "/xrpc/_health")
+            time.sleep(0.5)
+            with_held = status(pid)
+            before = switches(pid)
+            time.sleep(idle_seconds)
+            after = switches(pid)
+            woken = sum(after[tid] - before[tid] for tid in before if tid in after)
+            for c in held:
+                c.close()
+            time.sleep(0.5)
+
+            def export():
+                c = connect()
+                c.request("GET", f"/xrpc/com.atproto.sync.getRepo?did={did}")
+                response = c.getresponse()
+                total = 0
+                while piece := response.read(1 << 16):
+                    total += len(piece)
+                c.close()
+                if total != car_bytes:
+                    sys.exit(f"measure-server.py: an export gave {total} bytes, not {car_bytes}")
+
+            anonymous = []
+            for _ in range(25):
+                both = [threading.Thread(target=export) for _ in range(2)]
+                for t in both:
+                    t.start()
+                for t in both:
+                    t.join()
+                anonymous.append(status(pid)["RssAnon"])
+            time.sleep(0.5)
+            end = status(pid)
+        finally:
+            server.send_signal(signal.SIGKILL)
+            server.wait()
+
+    growth = anonymous[-1] - anonymous[4]
+    rows = [
+        ("settled_kib", settled["VmRSS"], "resident after 200 requests, KiB"),
+        ("held_16_kib", with_held["VmRSS"], "resident with 16 connections open, KiB"),
+        ("held_16_threads", with_held["Threads"], "threads with 16 connections open"),
+        ("idle_switches", woken, f"context switches in {idle_seconds} s idle, 16 connections open"),
+        ("peak_kib", end["VmHWM"], "most ever resident, after 50 exports, KiB"),
+        ("export_growth_kib", growth, "anonymous memory, round 25 less round 5, KiB"),
+        ("threads_after", end["Threads"], "threads once every connection has closed"),
+    ]
+    for _name, value, what in rows:
+        print(f"{what:52} {value:>8,}")
+    if "--metrics" in sys.argv:
+        for name, value, _what in rows:
+            print(f"METRIC {name} {value}")
+
+
+if __name__ == "__main__":
+    main()

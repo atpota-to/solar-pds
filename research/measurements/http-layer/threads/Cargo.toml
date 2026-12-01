@@ -1,0 +1,22 @@
+# `solarpds serve` and nothing else: the listener from crates/server with
+# the same small main() as the tokio variant beside it, so that the two
+# binaries differ only in how they wait on sockets.
+[package]
+name = "solarpds-threads-variant"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+solarpds-server = { path = "../../../../crates/server" }
+solarpds-store = { path = "../../../../crates/store" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
