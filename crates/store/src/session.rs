@@ -74,16 +74,17 @@ fn micros(value: u64) -> Result<i64, Error> {
     i64::try_from(value).map_err(|_| Error::Corrupt("a time out of range"))
 }
 
-/// Clears away an account's refresh tokens that are of no more use: past
-/// their time, and with no later token of their session still good. A used
-/// token is kept while its session goes on, past its two hours' grace, so
-/// that signing out with it can still find and end the tokens after it.
-const CLEAR_SPENT_TOKENS: &str = "
-    WITH RECURSIVE keep(id) AS (
-      SELECT id FROM refresh_token WHERE account = ?1 AND expires > ?2
-      UNION SELECT t.id FROM refresh_token t JOIN keep ON t.next_id = keep.id
-    )
-    DELETE FROM refresh_token WHERE account = ?1 AND id NOT IN (SELECT id FROM keep)";
+/// Clears away an account's refresh tokens that are past their time, used
+/// ones among them once their grace is over. Signing out with a token that
+/// has been cleared still ends its session: its id names it.
+const CLEAR_SPENT_TOKENS: &str = "DELETE FROM refresh_token WHERE account = ?1 AND expires <= ?2";
+
+/// The session a refresh token belongs to, from its id: the part before
+/// the dot, or the whole id for a session's first token. Token ids are
+/// base64url, which has no dot.
+fn session_of(id: &str) -> &str {
+    id.split_once('.').map_or(id, |(session, _)| session)
+}
 
 impl Store {
     /// The secret by this name, made the first time it is asked for: 32
@@ -259,10 +260,16 @@ impl Store {
         tx.prepare_cached(CLEAR_SPENT_TOKENS)?
             .execute((account.id, micros(now_micros)?))?;
         tx.prepare_cached(
-            "INSERT OR IGNORE INTO refresh_token (id, account, app_password, expires)
-             VALUES (?1, ?2, ?3, ?4)",
+            "INSERT OR IGNORE INTO refresh_token (id, account, app_password, expires, session)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
         )?
-        .execute((id, account.id, app_password, micros(expires_micros)?))?;
+        .execute((
+            id,
+            account.id,
+            app_password,
+            micros(expires_micros)?,
+            session_of(id),
+        ))?;
         tx.commit()?;
         Ok(())
     }
@@ -271,7 +278,9 @@ impl Store {
     /// still there, it is kept only `grace_micros` longer, and the token
     /// that replaces it is kept until `next_expires_micros`. A token used
     /// twice, as by two requests at once, names the same replacement both
-    /// times. `None` if it is not good.
+    /// times. `None` if it is not good. The replacement's id is
+    /// `candidate_next` after the session's id and a dot, so that the
+    /// session can be found from any of its tokens.
     pub fn use_refresh_token(
         &self,
         id: &str,
@@ -282,9 +291,9 @@ impl Store {
     ) -> Result<Option<Refreshed>, Error> {
         let now = micros(now_micros)?;
         let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        let found: Option<(i64, String, String, i64, Option<String>)> = tx
+        let found: Option<(i64, String, String, i64, Option<String>, String)> = tx
             .prepare_cached(
-                "SELECT t.account, t.app_password, p.token_key, t.expires, t.next_id
+                "SELECT t.account, t.app_password, p.token_key, t.expires, t.next_id, t.session
                  FROM refresh_token t
                  JOIN app_password p ON p.account = t.account AND p.name = t.app_password
                  WHERE t.id = ?1",
@@ -296,10 +305,11 @@ impl Store {
                     row.get(2)?,
                     row.get(3)?,
                     row.get(4)?,
+                    row.get(5)?,
                 ))
             })
             .optional()?;
-        let Some((account_id, app_password, token_key, expires, next)) = found else {
+        let Some((account_id, app_password, token_key, expires, next, session)) = found else {
             return Ok(None);
         };
         if expires <= now {
@@ -321,26 +331,28 @@ impl Store {
                 next_id
             }
             None => {
+                let next_id = format!("{session}.{}", session_of(candidate_next));
                 let grace_end = expires.min(now.saturating_add(micros(grace_micros)?));
                 tx.prepare_cached(
                     "UPDATE refresh_token SET expires = ?2, next_id = ?3 WHERE id = ?1",
                 )?
-                .execute((id, grace_end, candidate_next))?;
+                .execute((id, grace_end, &next_id))?;
                 tx.prepare_cached(
-                    "INSERT INTO refresh_token (id, account, app_password, expires)
-                     VALUES (?1, ?2, ?3, ?4)",
+                    "INSERT INTO refresh_token (id, account, app_password, expires, session)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
                 )?
                 .execute((
-                    candidate_next,
+                    &next_id,
                     account_id,
                     &app_password,
                     micros(next_expires_micros)?,
+                    &session,
                 ))?;
-                candidate_next.to_owned()
+                next_id
             }
         };
         // Tokens of this account that are past their time, used ones among
-        // them, are of no more use.
+        // them once their grace is over, are of no more use.
         tx.prepare_cached(CLEAR_SPENT_TOKENS)?
             .execute((account_id, now))?;
         let account = tx
@@ -364,27 +376,23 @@ impl Store {
     /// token of the same session, before it or after it. A token used
     /// within the last two hours is still good for a request that raced
     /// it, and must not bring the session back, however far back it is;
-    /// and one signed out with after it was used must not leave its
-    /// replacement good. Returns whether there was one.
+    /// and one signed out with after it was used, even once it has been
+    /// cleared away, must not leave its replacement good. Returns whether
+    /// there was one.
     pub fn revoke_refresh_token(&self, id: &str) -> Result<bool, Error> {
-        Ok(self
-            .conn
-            .prepare_cached(
-                "WITH RECURSIVE
-                   back(id) AS (
-                     SELECT ?1
-                     UNION SELECT t.id FROM refresh_token t JOIN back ON t.next_id = back.id
-                   ),
-                   ahead(id) AS (
-                     SELECT next_id FROM refresh_token WHERE id = ?1 AND next_id IS NOT NULL
-                     UNION SELECT t.next_id FROM refresh_token t JOIN ahead ON t.id = ahead.id
-                       WHERE t.next_id IS NOT NULL
-                   )
-                 DELETE FROM refresh_token
-                 WHERE id IN (SELECT id FROM back) OR id IN (SELECT id FROM ahead)",
-            )?
-            .execute([id])?
-            > 0)
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        // A token kept from before sessions were written down names its
+        // session in its row; any other names it in its id.
+        let session: String = tx
+            .prepare_cached("SELECT session FROM refresh_token WHERE id = ?1")?
+            .query_row([id], |row| row.get(0))
+            .optional()?
+            .unwrap_or_else(|| session_of(id).to_owned());
+        let gone = tx
+            .prepare_cached("DELETE FROM refresh_token WHERE session = ?1")?
+            .execute([&session])?;
+        tx.commit()?;
+        Ok(gone > 0)
     }
 
     /// The account's preferences for the app, as canonical DRISL, if it

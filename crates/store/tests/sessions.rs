@@ -147,7 +147,8 @@ fn refresh_tokens() {
     store
         .keep_refresh_token("first", &account, "phone", NOW + 90 * 24 * HOUR, NOW)
         .unwrap();
-    // Used: replaced, and the replacement kept.
+    // Used: replaced, and the replacement kept, named with its session
+    // first.
     let used = store
         .use_refresh_token(
             "first",
@@ -164,7 +165,7 @@ fn refresh_tokens() {
             used.app_password.as_str(),
             used.next_id.as_str()
         ),
-        (DID, "phone", "second")
+        (DID, "phone", "first.second")
     );
     // Used again at once, as by two requests: the same replacement.
     let again = store
@@ -177,7 +178,7 @@ fn refresh_tokens() {
         )
         .unwrap()
         .unwrap();
-    assert_eq!(again.next_id, "second");
+    assert_eq!(again.next_id, "first.second");
     // Past its grace, the used one is no good; the new one is.
     assert_eq!(
         store
@@ -187,7 +188,7 @@ fn refresh_tokens() {
     );
     let next = store
         .use_refresh_token(
-            "second",
+            "first.second",
             "fourth",
             NOW + 4 * HOUR,
             2 * HOUR,
@@ -195,7 +196,7 @@ fn refresh_tokens() {
         )
         .unwrap()
         .unwrap();
-    assert_eq!(next.next_id, "fourth");
+    assert_eq!(next.next_id, "first.fourth");
     // Unknown, revoked, or its app password taken away: no good.
     assert_eq!(
         store
@@ -203,10 +204,10 @@ fn refresh_tokens() {
             .unwrap(),
         None
     );
-    assert!(store.revoke_refresh_token("fourth").unwrap());
+    assert!(store.revoke_refresh_token("first.fourth").unwrap());
     assert_eq!(
         store
-            .use_refresh_token("fourth", "x", NOW + 5 * HOUR, HOUR, NOW)
+            .use_refresh_token("first.fourth", "x", NOW + 5 * HOUR, HOUR, NOW)
             .unwrap(),
         None
     );

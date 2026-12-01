@@ -7,7 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 const APPLICATION_ID: i64 = 0x7350_4453;
 
 /// The newest schema this code understands.
-const VERSION: i64 = 8;
+const VERSION: i64 = 9;
 
 /// How much memory SQLite may use for its page cache unless told otherwise,
 /// in KiB. Everything beyond this lives on disk, which is what keeps a large
@@ -59,7 +59,7 @@ struct Migration {
 /// What takes a store from each version to the next: the first entry from 1
 /// to 2, and so on. A new store is made at version 1 and brought up through
 /// all of them, so there is one path to the newest schema, not two.
-const MIGRATIONS: [Migration; 7] = [
+const MIGRATIONS: [Migration; 8] = [
     // An export of what is new since a revision reads these, so its cost
     // follows the size of the difference and not of the repo. Each also
     // holds the table's own key, which is the order a piece resumes in.
@@ -191,6 +191,24 @@ UPDATE app_password SET token_key = lower(hex(randomblob(16)));
         sql: "
 -- Why the account is not active: 'deactivated'. Null for an active one.
 ALTER TABLE account ADD COLUMN status TEXT;
+",
+        then: None,
+    },
+    // Each refresh token's session, so that signing out finds the whole
+    // session at once, and a used token can be cleared after its grace.
+    Migration {
+        sql: "
+-- The id of the session's first token. A later token's id begins with it.
+ALTER TABLE refresh_token ADD COLUMN session TEXT;
+WITH RECURSIVE chain(id, session) AS (
+  SELECT id, id FROM refresh_token
+    WHERE id NOT IN (SELECT next_id FROM refresh_token WHERE next_id IS NOT NULL)
+  UNION SELECT t.next_id, chain.session FROM refresh_token t JOIN chain ON t.id = chain.id
+    WHERE t.next_id IS NOT NULL
+)
+UPDATE refresh_token SET session = (SELECT session FROM chain WHERE chain.id = refresh_token.id);
+UPDATE refresh_token SET session = id WHERE session IS NULL;
+CREATE INDEX refresh_token_by_session ON refresh_token (session);
 ",
         then: None,
     },
