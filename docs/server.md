@@ -115,8 +115,8 @@ runs at all.
   `listRecords`, a spread of records through `sync.getRecord` as proofs,
   proofs that absent keys are absent, and the JSON from `getRecord` against
   its own rendering of the same record. CI does this with a made-up repo.
-  Run by hand against six real repos from four different server
-  implementations, it verified 341,774 records fetched and listed, 2,524
+  Run by hand against six real repos, hosted on at least four different
+  server implementations, it verified 341,774 records fetched and listed, 2,524
   proofs and 30 proofs of absence, and the JSON matched every time.
 
 Not done: the answers have not been compared with another server's over
