@@ -33,8 +33,8 @@ check the export.
 
 | | 64-bit ARM | 32-bit ARM |
 | --- | --- | --- |
-| `solarpds`: the command line, the store, SQLite and the read-only server | 2,007,424 bytes | 1,796,448 bytes |
-| `repocheck`: the core and no SQLite | 613,312 bytes | 669,916 bytes |
+| `solarpds`: the command line, the store, SQLite and the server | 2,007,424 bytes | 1,981,280 bytes |
+| `repocheck`: the core and no SQLite | 634,384 bytes | 688,364 bytes |
 
 The build plan's ceiling for the finished server is 6 MB. This is not the
 finished server. It has accounts, writes and the firehose, but takes writes
@@ -132,7 +132,7 @@ share that I would vouch for.
 | --- | --- | --- |
 | flash, core, firehose frames included | about 153 KB (measured for 32-bit RISC-V; Xtensa has not been built) | megabytes |
 | flash, reading requests and writing responses and JSON, and WebSocket | 21 KB more (measured the same way) | megabytes |
-| flash, SQLite and the store | about 1.1 MB more, going by the two ARM programs above | megabytes |
+| flash, SQLite, the store, the server and the command line | about 1.3 MB more, going by the two ARM programs above | megabytes |
 | RAM, core: one commit | 48 KB | 512 KB on the chip |
 | RAM, store: read or export | 194 KB | 512 KB less the radio's share: tight |
 | RAM, store: import | 480 KB | does not fit on the chip alone; fits in PSRAM |
