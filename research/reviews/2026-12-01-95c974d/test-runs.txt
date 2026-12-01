@@ -1,0 +1,435 @@
+test-runs.txt: review of 9bce856..95c974d (a4b4901, a1166e5)
+Worktree at 95c974d, tracked files unchanged except where said; x86_64, debug
+builds, loopback. Nothing was sent off this machine.
+
+==============================================================================
+1. cargo test --workspace at 95c974d, before adding anything
+==============================================================================
+141 "test result: ok" lines, 0 failed, exit 0.
+
+==============================================================================
+2. The finding tests at 95c974d: sh run-findings.sh <worktree>
+   (each finding test failed in every run I made: proxy_503 6 of 6,
+   listed_memory 5 of 5, tls_handshake 6 of 6; the controls passed in all)
+==============================================================================
+## cargo test --no-fail-fast -p solarpds --test review14_proxy_503 -- --nocapture --test-threads=1
+
+running 2 tests
+test an_operation_that_lands_after_a_503_from_a_front_that_passed_it_on_leaves_the_account_split ... 
+thread 'an_operation_that_lands_after_a_503_from_a_front_that_passed_it_on_leaves_the_account_split' (17939) panicked at crates/cli/tests/review14_proxy_503.rs:354:5:
+the directory names http://127.0.0.1:35229 for the account, yet it was made active here again, and a write here afterwards was taken; move-out said:
+did:plc:4nxjl4xnunxoiwaodrpurq7v is deactivated here while it moves: writes are refused until it is done. Should this command be stopped before the end, and the PLC directory still name this server, run `solarpds activate s.db did:plc:4nxjl4xnunxoiwaodrpurq7v`
+0 blobs sent to http://127.0.0.1:35229
+did:plc:4nxjl4xnunxoiwaodrpurq7v is active here again: the PLC directory did not take the operation
+solarpds: the PLC directory refused did:plc:4nxjl4xnunxoiwaodrpurq7v's operation: 503 <h1>Error 503 first byte timeout</h1>
+
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+FAILED
+test an_operation_the_directory_refuses_with_a_400_leaves_the_account_active_here ... ok
+
+failures:
+
+failures:
+    an_operation_that_lands_after_a_503_from_a_front_that_passed_it_on_leaves_the_account_split
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.26s
+
+error: test failed, to rerun pass `-p solarpds --test review14_proxy_503`
+error: 1 target failed:
+    `-p solarpds --test review14_proxy_503`
+
+## cargo test --no-fail-fast -p solarpds --test review14_listed_memory -- --nocapture --test-threads=1
+
+running 2 tests
+test a_server_listing_full_pages_of_made_up_blobs_makes_the_command_hold_them_all ... 59,000 a page: 10 pages asked for, peak resident 103972 KiB; solarpds: http://127.0.0.1:36707 gave more pages of com.atproto.repo.listMissingBlobs than the records here call for
+
+
+thread 'a_server_listing_full_pages_of_made_up_blobs_makes_the_command_hold_them_all' (18106) panicked at crates/cli/tests/review14_listed_memory.rs:392:5:
+moving out an account with no blobs, the command held 103972 KiB at most over 10 pages, each of 59,000 CIDs the new server made up: solarpds: http://127.0.0.1:36707 gave more pages of com.atproto.repo.listMissingBlobs than the records here call for
+
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+FAILED
+test a_server_listing_one_made_up_blob_a_page_is_stopped_holding_little ... 1 a page: 10 pages asked for, peak resident 10080 KiB; solarpds: http://127.0.0.1:46031 gave more pages of com.atproto.repo.listMissingBlobs than the records here call for
+
+ok
+
+failures:
+
+failures:
+    a_server_listing_full_pages_of_made_up_blobs_makes_the_command_hold_them_all
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 19.47s
+
+error: test failed, to rerun pass `-p solarpds --test review14_listed_memory`
+error: 1 target failed:
+    `-p solarpds --test review14_listed_memory`
+
+## cargo test --no-fail-fast -p solarpds-server --test review14_tls_handshake -- --nocapture --test-threads=1
+
+running 3 tests
+test a_connection_refused_is_not_sent ... ok
+test a_handshake_answered_in_plain_http_is_not_sent ... 
+thread 'a_handshake_answered_in_plain_http_is_not_sent' (18214) panicked at crates/server/tests/review14_tls_handshake.rs:69:5:
+nothing can have reached the directory before the handshake was done, yet submit says Err(Unknown("sending did:plc:abcdefghijklmnopqrstuvwx's operation to the PLC directory: received corrupt message of type InvalidContentType"))
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+FAILED
+test a_handshake_cut_off_by_the_directory_is_not_sent ... 
+thread 'a_handshake_cut_off_by_the_directory_is_not_sent' (18216) panicked at crates/server/tests/review14_tls_handshake.rs:54:5:
+nothing can have reached the directory before the handshake was done, yet submit says Err(Unknown("sending did:plc:abcdefghijklmnopqrstuvwx's operation to the PLC directory: unexpected end of file"))
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+FAILED
+
+failures:
+
+failures:
+    a_handshake_answered_in_plain_http_is_not_sent
+    a_handshake_cut_off_by_the_directory_is_not_sent
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+error: test failed, to rerun pass `-p solarpds-server --test review14_tls_handshake`
+error: 1 target failed:
+    `-p solarpds-server --test review14_tls_handshake`
+
+
+==============================================================================
+3. The same with probes/trial-fixes.diff applied (git apply), then reverted
+==============================================================================
+## cargo test --no-fail-fast -p solarpds --test review14_proxy_503 -- --nocapture --test-threads=1
+
+running 2 tests
+test an_operation_that_lands_after_a_503_from_a_front_that_passed_it_on_leaves_the_account_split ... ok
+test an_operation_the_directory_refuses_with_a_400_leaves_the_account_active_here ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.15s
+
+
+## cargo test --no-fail-fast -p solarpds --test review14_listed_memory -- --nocapture --test-threads=1
+
+running 2 tests
+test a_server_listing_full_pages_of_made_up_blobs_makes_the_command_hold_them_all ... 59,000 a page: 1 pages asked for, peak resident 35528 KiB; solarpds: http://127.0.0.1:44809 listed too many for com.atproto.repo.listMissingBlobs
+
+ok
+test a_server_listing_one_made_up_blob_a_page_is_stopped_holding_little ... 1 a page: 10 pages asked for, peak resident 9964 KiB; solarpds: http://127.0.0.1:38829 gave more pages of com.atproto.repo.listMissingBlobs than the records here call for
+
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+
+## cargo test --no-fail-fast -p solarpds-server --test review14_tls_handshake -- --nocapture --test-threads=1
+
+running 3 tests
+test a_connection_refused_is_not_sent ... ok
+test a_handshake_answered_in_plain_http_is_not_sent ... ok
+test a_handshake_cut_off_by_the_directory_is_not_sent ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+==============================================================================
+4. cargo test --workspace --no-fail-fast with probes/trial-fixes.diff applied
+   and the three review14 files present: summary
+==============================================================================
+143 'test result: ok' lines, 1 failed:
+test a_move_out_the_directory_refuses_leaves_the_account_active_here ... FAILED
+---- a_move_out_the_directory_refuses_leaves_the_account_active_here stdout ----
+
+thread 'a_move_out_the_directory_refuses_leaves_the_account_active_here' (12164) panicked at crates/cli/tests/review12_move_out_directory_refuses.rs:366:5:
+the directory refused the operation and still names this server, yet the account is left deactivated here; move-out said:
+did:plc:maw2mv5zy77w6kalcjajvz3n is deactivated here while it moves: writes are refused until it is done. Should this command be stopped before the end, and the PLC directory still name this server, run `solarpds activate s.db did:plc:maw2mv5zy77w6kalcjajvz3n`
+0 blobs sent to http://127.0.0.1:44425
+did:plc:maw2mv5zy77w6kalcjajvz3n stays deactivated here: whether the PLC directory took the operation is not known. Look at what it names for did:plc:maw2mv5zy77w6kalcjajvz3n once it answers: http://127.0.0.1:44425, and the account is to be activated there; this server, and `solarpds activate s.db did:plc:maw2mv5zy77w6kalcjajvz3n` makes it active here again
+solarpds: the PLC directory, sent did:plc:maw2mv5zy77w6kalcjajvz3n's operation, answered 503 try again later
+
+stack backtrace:
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+==============================================================================
+5. Probes at 95c974d
+==============================================================================
+
+## probes/sync-auth-deactivated.py <worktree> <worktree>/target/debug/solarpds
+## (the reference and Solar, 12 calls x 9 kinds of Authorization header, with
+## both accounts active, then with both deactivated by their owners)
+solarpds: listening at /tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/review-95c974d/work3/sync-auth-s25nncjf/store.db.poke for other processes' writes: path must be shorter than SUN_LEN; their events reach subscribers when a client next sends a frame
+active      same com.atproto.sync.getLatestCommit   none                         reference (200, None)  solar (200, None)
+active      same com.atproto.sync.getLatestCommit   own access token             reference (200, None)  solar (200, None)
+active      same com.atproto.sync.getLatestCommit   garbage bearer               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.getLatestCommit   own refresh token            reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.getLatestCommit   other server's access token  reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      DIFF com.atproto.sync.getLatestCommit   basic                        reference (401, 'AuthenticationRequired')  solar (400, 'InvalidToken')
+active      DIFF com.atproto.sync.getLatestCommit   dpop                         reference (401, 'invalid_dpop_proof')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.getLatestCommit   unknown scheme               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+service token from reference for com.atproto.sync.getLatestCommit: eyJ0eXAiOiJKV1QiLCJhbGci...
+service token from solar for com.atproto.sync.getLatestCommit: eyJ0eXAiOiJKV1QiLCJhbGci...
+active      same com.atproto.sync.getLatestCommit   service token for this server and method reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.getRepoStatus     none                         reference (200, None)  solar (200, None)
+active      same com.atproto.sync.getRepoStatus     own access token             reference (200, None)  solar (200, None)
+active      same com.atproto.sync.getRepoStatus     garbage bearer               reference (200, None)  solar (200, None)
+active      same com.atproto.sync.getRepoStatus     own refresh token            reference (200, None)  solar (200, None)
+active      same com.atproto.sync.getRepoStatus     other server's access token  reference (200, None)  solar (200, None)
+active      same com.atproto.sync.getRepoStatus     basic                        reference (200, None)  solar (200, None)
+active      same com.atproto.sync.getRepoStatus     dpop                         reference (200, None)  solar (200, None)
+active      same com.atproto.sync.getRepoStatus     unknown scheme               reference (200, None)  solar (200, None)
+active      same com.atproto.sync.getRepoStatus     service token for this server and method reference (200, None)  solar (200, None)
+active      same com.atproto.sync.listRepos         none                         reference (200, None)  solar (200, None)
+active      same com.atproto.sync.listRepos         own access token             reference (200, None)  solar (200, None)
+active      same com.atproto.sync.listRepos         garbage bearer               reference (200, None)  solar (200, None)
+active      same com.atproto.sync.listRepos         own refresh token            reference (200, None)  solar (200, None)
+active      same com.atproto.sync.listRepos         other server's access token  reference (200, None)  solar (200, None)
+active      same com.atproto.sync.listRepos         basic                        reference (200, None)  solar (200, None)
+active      same com.atproto.sync.listRepos         dpop                         reference (200, None)  solar (200, None)
+active      same com.atproto.sync.listRepos         unknown scheme               reference (200, None)  solar (200, None)
+active      same com.atproto.sync.listRepos         service token for this server and method reference (200, None)  solar (200, None)
+active      same com.atproto.sync.getRepo           none                         reference (200, None)  solar (200, None)
+active      same com.atproto.sync.getRepo           own access token             reference (200, None)  solar (200, None)
+active      same com.atproto.sync.getRepo           garbage bearer               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.getRepo           own refresh token            reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.getRepo           other server's access token  reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      DIFF com.atproto.sync.getRepo           basic                        reference (401, 'AuthenticationRequired')  solar (400, 'InvalidToken')
+active      DIFF com.atproto.sync.getRepo           dpop                         reference (401, 'invalid_dpop_proof')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.getRepo           unknown scheme               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.getRepo           service token for this server and method reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.listBlobs         none                         reference (200, None)  solar (200, None)
+active      same com.atproto.sync.listBlobs         own access token             reference (200, None)  solar (200, None)
+active      same com.atproto.sync.listBlobs         garbage bearer               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.listBlobs         own refresh token            reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.listBlobs         other server's access token  reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      DIFF com.atproto.sync.listBlobs         basic                        reference (401, 'AuthenticationRequired')  solar (400, 'InvalidToken')
+active      DIFF com.atproto.sync.listBlobs         dpop                         reference (401, 'invalid_dpop_proof')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.listBlobs         unknown scheme               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.listBlobs         service token for this server and method reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.getRecord         none                         reference (200, None)  solar (200, None)
+active      same com.atproto.sync.getRecord         own access token             reference (200, None)  solar (200, None)
+active      same com.atproto.sync.getRecord         garbage bearer               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.getRecord         own refresh token            reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.getRecord         other server's access token  reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      DIFF com.atproto.sync.getRecord         basic                        reference (401, 'AuthenticationRequired')  solar (400, 'InvalidToken')
+active      DIFF com.atproto.sync.getRecord         dpop                         reference (401, 'invalid_dpop_proof')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.getRecord         unknown scheme               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.getRecord         service token for this server and method reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.getBlob           none                         reference (400, 'BlobNotFound')  solar (400, 'BlobNotFound')
+active      same com.atproto.sync.getBlob           own access token             reference (400, 'BlobNotFound')  solar (400, 'BlobNotFound')
+active      same com.atproto.sync.getBlob           garbage bearer               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.getBlob           own refresh token            reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.getBlob           other server's access token  reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      DIFF com.atproto.sync.getBlob           basic                        reference (401, 'AuthenticationRequired')  solar (400, 'InvalidToken')solarpds: passing on com.atproto.identity.resolveHandle: invalid peer certificate: UnknownIssuer
+
+active      DIFF com.atproto.sync.getBlob           dpop                         reference (401, 'invalid_dpop_proof')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.getBlob           unknown scheme               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.sync.getBlob           service token for this server and method reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+active      same com.atproto.repo.describeRepo      none                         reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+active      same com.atproto.repo.describeRepo      own access token             reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+active      same com.atproto.repo.describeRepo      garbage bearer               reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+active      same com.atproto.repo.describeRepo      own refresh token            reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+active      same com.atproto.repo.describeRepo      other server's access token  reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+active      same com.atproto.repo.describeRepo      basic                        reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+active      same com.atproto.repo.describeRepo      dpop                         reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+active      same com.atproto.repo.describeRepo      unknown scheme               reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+active      same com.atproto.repo.describeRepo      service token for this server and method reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+active      same com.atproto.repo.getRecord         none                         reference (200, None)  solar (200, None)
+active      same com.atproto.repo.getRecord         own access token             reference (200, None)  solar (200, None)
+active      same com.atproto.repo.getRecord         garbage bearer               reference (200, None)  solar (200, None)
+active      same com.atproto.repo.getRecord         own refresh token            reference (200, None)  solar (200, None)
+active      same com.atproto.repo.getRecord         other server's access token  reference (200, None)  solar (200, None)
+active      same com.atproto.repo.getRecord         basic                        reference (200, None)  solar (200, None)
+active      same com.atproto.repo.getRecord         dpop                         reference (200, None)  solar (200, None)
+active      same com.atproto.repo.getRecord         unknown scheme               reference (200, None)  solar (200, None)
+active      same com.atproto.repo.getRecord         service token for this server and method reference (200, None)  solar (200, None)
+active      same com.atproto.repo.listRecords       none                         reference (200, None)  solar (200, None)
+active      same com.atproto.repo.listRecords       own access token             reference (200, None)  solar (200, None)
+active      same com.atproto.repo.listRecords       garbage bearer               reference (200, None)  solar (200, None)
+active      same com.atproto.repo.listRecords       own refresh token            reference (200, None)  solar (200, None)
+active      same com.atproto.repo.listRecords       other server's access token  reference (200, None)  solar (200, None)
+active      same com.atproto.repo.listRecords       basic                        reference (200, None)  solar (200, None)
+active      same com.atproto.repo.listRecords       dpop                         reference (200, None)  solar (200, None)
+active      same com.atproto.repo.listRecords       unknown scheme               reference (200, None)  solar (200, None)
+active      same com.atproto.repo.listRecords       service token for this server and method reference (200, None)  solar (200, None)
+active      same com.atproto.identity.resolveHandle none                         reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+active      DIFF com.atproto.identity.resolveHandle own access token             reference (400, 'InvalidRequest')  solar (502, 'UpstreamFailure')
+active      DIFF com.atproto.identity.resolveHandle garbage bearer               reference (400, 'InvalidRequest')  solar (400, 'InvalidToken')
+active      DIFF com.atproto.identity.resolveHandle own refresh token            reference (400, 'InvalidRequest')  solar (400, 'InvalidToken')
+active      DIFF com.atproto.identity.resolveHandle other server's access token  reference (400, 'InvalidRequest')  solar (400, 'InvalidToken')
+active      DIFF com.atproto.identity.resolveHandle basic                        reference (400, 'InvalidRequest')  solar (400, 'InvalidToken')
+active      DIFF com.atproto.identity.resolveHandle dpop                         reference (400, 'InvalidRequest')  solar (400, 'InvalidToken')
+active      DIFF com.atproto.identity.resolveHandle unknown scheme               reference (400, 'InvalidRequest')  solar (400, 'InvalidToken')
+active      DIFF com.atproto.identity.resolveHandle service token for this server and method reference (400, 'InvalidRequest')  solar (400, 'InvalidToken')
+active      same com.atproto.server.describeServer  none                         reference (200, None)  solar (200, None)
+active      same com.atproto.server.describeServer  own access token             reference (200, None)  solar (200, None)
+active      same com.atproto.server.describeServer  garbage bearer               reference (200, None)  solar (200, None)
+active      same com.atproto.server.describeServer  own refresh token            reference (200, None)  solar (200, None)
+active      same com.atproto.server.describeServer  other server's access token  reference (200, None)  solar (200, None)
+active      same com.atproto.server.describeServer  basic                        reference (200, None)  solar (200, None)
+active      same com.atproto.server.describeServer  dpop                         reference (200, None)  solar (200, None)
+active      same com.atproto.server.describeServer  unknown scheme               reference (200, None)  solar (200, None)
+active      same com.atproto.server.describeServer  service token for this server and method reference (200, None)  solar (200, None)
+active: 18 differ
+reference deactivateAccount: 200 None
+solar deactivate: 0 did:plc:syncauthcheck2222222222 is deactivated: its repo stays, and takes no writes 
+deactivated same com.atproto.sync.getLatestCommit   none                         reference (400, 'RepoDeactivated')  solar (400, 'RepoDeactivated')
+deactivated same com.atproto.sync.getLatestCommit   own access token             reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.getLatestCommit   garbage bearer               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.getLatestCommit   own refresh token            reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.getLatestCommit   other server's access token  reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated DIFF com.atproto.sync.getLatestCommit   basic                        reference (401, 'AuthenticationRequired')  solar (400, 'InvalidToken')
+deactivated DIFF com.atproto.sync.getLatestCommit   dpop                         reference (401, 'invalid_dpop_proof')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.getLatestCommit   unknown scheme               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+service token from reference for com.atproto.sync.getLatestCommit: eyJ0eXAiOiJKV1QiLCJhbGci...
+service token from solar for com.atproto.sync.getLatestCommit: eyJ0eXAiOiJKV1QiLCJhbGci...
+deactivated same com.atproto.sync.getLatestCommit   service token for this server and method reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.getRepoStatus     none                         reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.getRepoStatus     own access token             reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.getRepoStatus     garbage bearer               reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.getRepoStatus     own refresh token            reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.getRepoStatus     other server's access token  reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.getRepoStatus     basic                        reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.getRepoStatus     dpop                         reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.getRepoStatus     unknown scheme               reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.getRepoStatus     service token for this server and method reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.listRepos         none                         reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.listRepos         own access token             reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.listRepos         garbage bearer               reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.listRepos         own refresh token            reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.listRepos         other server's access token  reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.listRepos         basic                        reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.listRepos         dpop                         reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.listRepos         unknown scheme               reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.listRepos         service token for this server and method reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.getRepo           none                         reference (400, 'RepoDeactivated')  solar (400, 'RepoDeactivated')
+deactivated same com.atproto.sync.getRepo           own access token             reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.getRepo           garbage bearer               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.getRepo           own refresh token            reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.getRepo           other server's access token  reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated DIFF com.atproto.sync.getRepo           basic                        reference (401, 'AuthenticationRequired')  solar (400, 'InvalidToken')
+deactivated DIFF com.atproto.sync.getRepo           dpop                         reference (401, 'invalid_dpop_proof')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.getRepo           unknown scheme               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.getRepo           service token for this server and method reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.listBlobs         none                         reference (400, 'RepoDeactivated')  solar (400, 'RepoDeactivated')
+deactivated same com.atproto.sync.listBlobs         own access token             reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.listBlobs         garbage bearer               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.listBlobs         own refresh token            reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.listBlobs         other server's access token  reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated DIFF com.atproto.sync.listBlobs         basic                        reference (401, 'AuthenticationRequired')  solar (400, 'InvalidToken')
+deactivated DIFF com.atproto.sync.listBlobs         dpop                         reference (401, 'invalid_dpop_proof')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.listBlobs         unknown scheme               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.listBlobs         service token for this server and method reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.getRecord         none                         reference (400, 'RepoDeactivated')  solar (400, 'RepoDeactivated')
+deactivated same com.atproto.sync.getRecord         own access token             reference (200, None)  solar (200, None)
+deactivated same com.atproto.sync.getRecord         garbage bearer               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.getRecord         own refresh token            reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.getRecord         other server's access token  reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated DIFF com.atproto.sync.getRecord         basic                        reference (401, 'AuthenticationRequired')  solar (400, 'InvalidToken')
+deactivated DIFF com.atproto.sync.getRecord         dpop                         reference (401, 'invalid_dpop_proof')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.getRecord         unknown scheme               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.getRecord         service token for this server and method reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.getBlob           none                         reference (400, 'RepoDeactivated')  solar (400, 'RepoDeactivated')
+deactivated same com.atproto.sync.getBlob           own access token             reference (400, 'BlobNotFound')  solar (400, 'BlobNotFound')
+deactivated same com.atproto.sync.getBlob           garbage bearer               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.getBlob           own refresh token            reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.getBlob           other server's access token  reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated DIFF com.atproto.sync.getBlob           basic                        reference (401, 'AuthenticationRequired')  solar (400, 'InvalidToken')
+deactivated DIFF com.atproto.sync.getBlob           dpop                         reference (401, 'invalid_dpop_proof')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.getBlob           unknown scheme               reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.sync.getBlob           service token for this server and method reference (400, 'InvalidToken')  solar (400, 'InvalidToken')
+deactivated same com.atproto.repo.describeRepo      none                         reference (400, 'RepoDeactivated')  solar (400, 'RepoDeactivated')
+deactivated same com.atproto.repo.describeRepo      own access token             reference (400, 'RepoDeactivated')  solar (400, 'RepoDeactivated')
+deactivated same com.atproto.repo.describeRepo      garbage bearer               reference (400, 'RepoDeactivated')  solar (400, 'RepoDeactivated')
+deactivated same com.atproto.repo.describeRepo      own refresh token            reference (400, 'RepoDeactivated')  solar (400, 'RepoDeactivated')
+deactivated same com.atproto.repo.describeRepo      other server's access token  reference (400, 'RepoDeactivated')  solar (400, 'RepoDeactivated')
+deactivated same com.atproto.repo.describeRepo      basic                        reference (400, 'RepoDeactivated')  solar (400, 'RepoDeactivated')
+deactivated same com.atproto.repo.describeRepo      dpop                         reference (400, 'RepoDeactivated')  solar (400, 'RepoDeactivated')solarpds: passing on com.atproto.identity.resolveHandle: invalid peer certificate: UnknownIssuer
+
+deactivated same com.atproto.repo.describeRepo      unknown scheme               reference (400, 'RepoDeactivated')  solar (400, 'RepoDeactivated')
+deactivated same com.atproto.repo.describeRepo      service token for this server and method reference (400, 'RepoDeactivated')  solar (400, 'RepoDeactivated')
+deactivated DIFF com.atproto.repo.getRecord         none                         reference (502, 'UpstreamFailure')  solar (400, 'RecordNotFound')
+deactivated DIFF com.atproto.repo.getRecord         own access token             reference (502, 'UpstreamFailure')  solar (400, 'RecordNotFound')
+deactivated DIFF com.atproto.repo.getRecord         garbage bearer               reference (502, 'UpstreamFailure')  solar (400, 'RecordNotFound')
+deactivated DIFF com.atproto.repo.getRecord         own refresh token            reference (502, 'UpstreamFailure')  solar (400, 'RecordNotFound')
+deactivated DIFF com.atproto.repo.getRecord         other server's access token  reference (502, 'UpstreamFailure')  solar (400, 'RecordNotFound')
+deactivated DIFF com.atproto.repo.getRecord         basic                        reference (502, 'UpstreamFailure')  solar (400, 'RecordNotFound')
+deactivated DIFF com.atproto.repo.getRecord         dpop                         reference (502, 'UpstreamFailure')  solar (400, 'RecordNotFound')
+deactivated DIFF com.atproto.repo.getRecord         unknown scheme               reference (502, 'UpstreamFailure')  solar (400, 'RecordNotFound')
+deactivated DIFF com.atproto.repo.getRecord         service token for this server and method reference (502, 'UpstreamFailure')  solar (400, 'RecordNotFound')
+deactivated same com.atproto.repo.listRecords       none                         reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+deactivated same com.atproto.repo.listRecords       own access token             reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+deactivated same com.atproto.repo.listRecords       garbage bearer               reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+deactivated same com.atproto.repo.listRecords       own refresh token            reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+deactivated same com.atproto.repo.listRecords       other server's access token  reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+deactivated same com.atproto.repo.listRecords       basic                        reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+deactivated same com.atproto.repo.listRecords       dpop                         reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+deactivated same com.atproto.repo.listRecords       unknown scheme               reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+deactivated same com.atproto.repo.listRecords       service token for this server and method reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+deactivated same com.atproto.identity.resolveHandle none                         reference (400, 'InvalidRequest')  solar (400, 'InvalidRequest')
+deactivated DIFF com.atproto.identity.resolveHandle own access token             reference (400, 'InvalidRequest')  solar (502, 'UpstreamFailure')
+deactivated DIFF com.atproto.identity.resolveHandle garbage bearer               reference (400, 'InvalidRequest')  solar (400, 'InvalidToken')
+deactivated DIFF com.atproto.identity.resolveHandle own refresh token            reference (400, 'InvalidRequest')  solar (400, 'InvalidToken')
+deactivated DIFF com.atproto.identity.resolveHandle other server's access token  reference (400, 'InvalidRequest')  solar (400, 'InvalidToken')
+deactivated DIFF com.atproto.identity.resolveHandle basic                        reference (400, 'InvalidRequest')  solar (400, 'InvalidToken')
+deactivated DIFF com.atproto.identity.resolveHandle dpop                         reference (400, 'InvalidRequest')  solar (400, 'InvalidToken')
+deactivated DIFF com.atproto.identity.resolveHandle unknown scheme               reference (400, 'InvalidRequest')  solar (400, 'InvalidToken')
+deactivated DIFF com.atproto.identity.resolveHandle service token for this server and method reference (400, 'InvalidRequest')  solar (400, 'InvalidToken')
+deactivated same com.atproto.server.describeServer  none                         reference (200, None)  solar (200, None)
+deactivated same com.atproto.server.describeServer  own access token             reference (200, None)  solar (200, None)
+deactivated same com.atproto.server.describeServer  garbage bearer               reference (200, None)  solar (200, None)
+deactivated same com.atproto.server.describeServer  own refresh token            reference (200, None)  solar (200, None)
+deactivated same com.atproto.server.describeServer  other server's access token  reference (200, None)  solar (200, None)
+deactivated same com.atproto.server.describeServer  basic                        reference (200, None)  solar (200, None)
+deactivated same com.atproto.server.describeServer  dpop                         reference (200, None)  solar (200, None)
+deactivated same com.atproto.server.describeServer  unknown scheme               reference (200, None)  solar (200, None)
+deactivated same com.atproto.server.describeServer  service token for this server and method reference (200, None)  solar (200, None)
+deactivated: 27 differ
+
+## probes/reference-many-blobs.py, 1234 blobs, at 95c974d, with the reference's directory on localhost
+## RUNNER=tests/oracles/reference-pds/run-localhost.mjs python3 -I probes/reference-many-blobs.py <worktree> <worktree>/target/debug/solarpds 1234
+reference listBlobs, 500 a page: [(500, True), (500, True), (234, True), (0, False)]
+move-in (copy): exit 0
+  copied did:plc:frtxk2ppkbjvuwqv7uvsd3ko's repo: 13 records
+  did:plc:frtxk2ppkbjvuwqv7uvsd3ko is here, deactivated, until the move is finished: 1234 blobs copied this time, 0 the records refer to not here
+  http://localhost:33705 has been asked to email a code to the account's address. Finish with:
+    solarpds move-in /tmp/many-blobs-bywe5_5r/solar.db --from http://localhost:33705 --handle many.test --password <password> --hostname pds.solar.test --token <code>
+blobs here for did:plc:frtxk2ppkbjvuwqv7uvsd3ko: 1234
+move-in (finish): exit 0
+  the operation this move sends keeps none of these rotation keys of did:plc:frtxk2ppkbjvuwqv7uvsd3ko, only this store's and any given with --recovery-key: did:key:zQ3shmfiruCDHsGtwGkZ3A6H4brSB1ZgWu9Q8dmn5pUCVACHu
+  did:plc:frtxk2ppkbjvuwqv7uvsd3ko has moved here: the PLC directory names https://pds.solar.test and this store's keys, it is active here, and deactivated at http://localhost:33705
+move-out: exit 0
+  did:plc:7hzilbvbbum6ekgfchszki7p is deactivated here while it moves: writes are refused until it is done. Should this command be stopped before the end, and the PLC directory still name this server, run `solarpds activate /tmp/many-blobs-bywe5_5r/solar.db did:plc:7hzilbvbbum6ekgfchszki7p`
+  1234 blobs sent to http://localhost:33705
+  did:plc:7hzilbvbbum6ekgfchszki7p has moved to http://localhost:33705: the PLC directory names it, it is active there and deactivated here
+at the reference after move-out: 0 missing, 1234 listed, endpoint http://localhost:33705
+both moves went through
+
+(With run.mjs as it is, the directory on 127.0.0.1, the move-in half goes
+through the same way and the move-out to a new account at the reference
+fails there: createAccount answers 500, logged as "Invalid hostname", from
+@atproto-labs/fetch refusing to resolve the DID at an IP address while it
+checks the service token. A test-setup artefact, not Solar's.)
+
+## probes/cli-probe_listed_scaling.rs (as crates/cli/tests/review14_probe_listed_scaling.rs), one test at a time
+## BLOBS=<n> cargo test -p solarpds --test review14_probe_listed_scaling -- --nocapture --exact a_server_listing_full_pages_of_made_up_blobs_makes_the_command_hold_them_all
+BLOBS=0 (the finding test): 59,000 a page: 10 pages asked for, peak resident 103948 KiB; solarpds: http://127.0.0.1:38547 gave more pages of com.atproto.repo.listMissingBlobs than the records here call for
+BLOBS=1000: 59,000 a page: 14 pages asked for, peak resident 134508 KiB; solarpds: http://127.0.0.1:40599 gave more pages of com.atproto.repo.listMissingBlobs than the records here call for
+BLOBS=2500: 59,000 a page: 20 pages asked for, peak resident 180304 KiB; solarpds: http://127.0.0.1:42041 gave more pages of com.atproto.repo.listMissingBlobs than the records here call for
+
+## probes/cli-probe_finish_unsure.rs (as crates/cli/tests/review14_probe_finish_unsure.rs)
+## a directory that answers 504 to the move's operation and keeps it 2.5 s later
+copy: exit status: 0
+copied did:plc:jbsu7vydkad46vpmasut5suz's repo: 9 records
+did:plc:jbsu7vydkad46vpmasut5suz is here, deactivated, until the move is finished: 3 blobs copied this time, 0 the records refer to not here
+http://127.0.0.1:38905 has been asked to email a code to the account's address. Finish with:
+  solarpds move-in s.db --from http://127.0.0.1:38905 --handle mover.test --password <password> --hostname pds.solar.test --token <code>
+
+finish: exit status: 1
+the operation this move sends keeps none of these rotation keys of did:plc:jbsu7vydkad46vpmasut5suz, only this store's and any given with --recovery-key: did:key:zQ3shWvyijpsQ2cCo7d4u9e3jdMgZM8Ry8bxNMSDt8vr7mm66
+solarpds: the PLC directory, sent did:plc:jbsu7vydkad46vpmasut5suz's operation, answered 504 <h1>504 Gateway Time-out</h1>
+
+afterwards: the directory names https://pds.solar.test; here the account is deactivated
+finish again: exit status: 1
+solarpds: the operation for did:plc:jbsu7vydkad46vpmasut5suz does not follow its chain: an operation's signature is not a rotation key's
+
+test finish_after_an_unknown_answer ... ok

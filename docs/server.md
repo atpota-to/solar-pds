@@ -1228,3 +1228,34 @@ this server compares addresses exactly, which the revision check backs up;
 `move-in` signs in once, so a copy that takes more than two hours from
 another Solar server is run again; and the memory budgets count SQLite's
 32 KiB shared-memory mapping among the program's pages.
+
+## what a review of 95c974d found
+
+A fifteenth reviewer took the two commits that fixed the review before,
+and wrote [`research/reviews/2026-12-01-95c974d`](../research/reviews/2026-12-01-95c974d).
+It found the narrowed token check right against the reference, on twelve
+calls with nine kinds of header, and three findings in the moves, all dealt
+with; each has its test, named `review14_*`.
+
+1. **A 503 was taken as the directory's refusal** (medium). A proxy in
+   front of the directory may answer 503 after passing the operation on,
+   so a 5xx is now taken as no answer, and a stopped `move-out` leaves the
+   account deactivated.
+2. **The set that stops a looping list held all a server named** (low),
+   some 7.6 MB a page. A list may now name at most twice the blobs the
+   records here refer to and a thousand more, and every page must name
+   something new. A server making up 59,000 names a page is stopped
+   holding 28 MB, where the review measured 104 MB.
+3. **A TLS handshake that failed was taken as a request sent** (low). The
+   handshake is now finished before any of the request is written. Its
+   failure is tested; a handshake that succeeds is tested only against the
+   real directory, which is not run here.
+
+Of its smaller notes, one is taken: `move-in`'s second half says what to
+look at when the directory may have taken its operation. Left: a move whose
+operation the directory took but whose answer was lost is still not
+finished by running it again; the messages name the `--to` address, which
+the new server's recommended credentials may write differently; a 409 is
+taken as a refusal without reading the directory; and two differences from
+the reference outside these commits, `resolveHandle` refusing a bad token
+for a handle not hosted here and `repo.getRecord` of a deactivated repo.

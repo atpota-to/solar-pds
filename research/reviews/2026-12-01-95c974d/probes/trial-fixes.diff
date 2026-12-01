@@ -1,0 +1,50 @@
+diff --git a/crates/cli/src/moving.rs b/crates/cli/src/moving.rs
+index 64a396e..7599bea 100644
+--- a/crates/cli/src/moving.rs
++++ b/crates/cli/src/moving.rs
+@@ -839,6 +839,11 @@ fn something_new(
+     (server, nsid): (&Remote, &str),
+ ) -> Result<(), String> {
+     let fresh = page.iter().filter(|c| listed.insert((*c).clone())).count();
++    // TRIAL (review14): no more CIDs than 500 pages' worth of what an
++    // account may hold; really, from blob_pages.
++    if listed.len() > 5_000 {
++        return Err(format!("{} listed too many for {nsid}", server.base));
++    }
+     if !page.is_empty() && fresh == 0 {
+         return Err(format!(
+             "{} gave a page of {nsid} with nothing it had not listed before",
+diff --git a/crates/fetch/src/lib.rs b/crates/fetch/src/lib.rs
+index a736882..dc900ba 100644
+--- a/crates/fetch/src/lib.rs
++++ b/crates/fetch/src/lib.rs
+@@ -293,8 +293,15 @@ pub fn open(
+     let head_only = method == "HEAD";
+     let mut input: Box<dyn ReadWrite> = if target.tls {
+         let name = ServerName::try_from(target.host.to_owned()).map_err(|_| Error::Url)?;
+-        let connection = ClientConnection::new(tls_config()?, name)
++        let mut connection = ClientConnection::new(tls_config()?, name)
+             .map_err(|e| Error::Io(io::Error::other(e)))?;
++        let mut stream = stream;
++        // TRIAL (review14): the handshake done before anything is sent.
++        while connection.is_handshaking() {
++            connection
++                .complete_io(&mut stream)
++                .map_err(Error::Connect)?;
++        }
+         Box::new(StreamOwned::new(connection, stream))
+     } else {
+         Box::new(stream)
+diff --git a/crates/server/src/plc_directory.rs b/crates/server/src/plc_directory.rs
+index 51ce6a5..8c23f3d 100644
+--- a/crates/server/src/plc_directory.rs
++++ b/crates/server/src/plc_directory.rs
+@@ -110,7 +110,7 @@ pub fn submit(base: &str, did: &str, op: &Value) -> Result<(), SubmitError> {
+         200..=299 => Ok(()),
+         // Refused by the directory, or by what stands in front of it
+         // before passing anything on.
+-        400..=499 | 503 => Err(SubmitError::Refused(format!(
++        400..=499 => Err(SubmitError::Refused(format!(
+             "the PLC directory refused {did}'s operation: {}",
+             said(&answer)
+         ))),
