@@ -7,7 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 const APPLICATION_ID: i64 = 0x7350_4453;
 
 /// The newest schema this code understands.
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 
 /// How much memory SQLite may use for its page cache unless told otherwise,
 /// in KiB. Everything beyond this lives on disk, which is what keeps a large
@@ -46,17 +46,63 @@ CREATE TABLE record (
 ) STRICT, WITHOUT ROWID;
 ";
 
+/// Work on the data that statements cannot do.
+type DataStep = fn(&Connection) -> Result<(), Error>;
+
+/// One step from a version of the schema to the next: statements, and then
+/// a data step if there is one.
+struct Migration {
+    sql: &'static str,
+    then: Option<DataStep>,
+}
+
 /// What takes a store from each version to the next: the first entry from 1
 /// to 2, and so on. A new store is made at version 1 and brought up through
 /// all of them, so there is one path to the newest schema, not two.
-const MIGRATIONS: [&str; 1] = [
+const MIGRATIONS: [Migration; 2] = [
     // An export of what is new since a revision reads these, so its cost
     // follows the size of the difference and not of the repo. Each also
     // holds the table's own key, which is the order a piece resumes in.
-    "
+    Migration {
+        sql: "
 CREATE INDEX node_by_rev ON node (account, rev);
 CREATE INDEX record_by_rev ON record (account, rev);
 ",
+        then: None,
+    },
+    // Handles and DID documents, and blobs.
+    Migration {
+        sql: "
+-- The handle, lowercase, and the DID document as canonical DRISL. Both are
+-- given by the owner; until then neither is known.
+ALTER TABLE account ADD COLUMN handle TEXT;
+ALTER TABLE account ADD COLUMN did_doc BLOB;
+CREATE UNIQUE INDEX account_by_handle ON account (handle) WHERE handle IS NOT NULL;
+
+-- Blobs whose bytes are here, in files beside the store.
+CREATE TABLE blob (
+    account INTEGER NOT NULL,
+    cid     BLOB NOT NULL,
+    mime    TEXT NOT NULL,
+    size    INTEGER NOT NULL,
+    PRIMARY KEY (account, cid)
+) STRICT, WITHOUT ROWID;
+
+-- Which records refer to which blobs, and what each says about it. A blob
+-- can be referred to and not be here, as after an import.
+CREATE TABLE record_blob (
+    account    INTEGER NOT NULL,
+    cid        BLOB NOT NULL,
+    collection TEXT NOT NULL,
+    rkey       TEXT NOT NULL,
+    mime       TEXT NOT NULL,
+    size       INTEGER,
+    PRIMARY KEY (account, cid, collection, rkey)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX record_blob_by_record ON record_blob (account, collection, rkey);
+",
+        then: Some(crate::blob::find_references),
+    },
 ];
 
 /// What the file says about itself: three separate questions, so they have
@@ -144,7 +190,10 @@ fn upgrade(conn: &Connection) -> Result<(), Error> {
             .ok()
             .and_then(|i| MIGRATIONS.get(i))
             .ok_or(Error::Corrupt("unknown schema version"))?;
-        tx.execute_batch(step)?;
+        tx.execute_batch(step.sql)?;
+        if let Some(then) = step.then {
+            then(&tx)?;
+        }
         tx.pragma_update(None, "user_version", found + 1)?;
         tx.commit()?;
     }

@@ -1,6 +1,6 @@
 //! One request in, one response out.
 
-use solarpds_drisl::{Cid, json_string, to_json};
+use solarpds_drisl::{Cid, Value, json_string, to_json};
 use solarpds_http::{Head, Length, QueryError, Request, single, write_head};
 use solarpds_mst::BlockStore;
 use solarpds_repo::{write_block, write_header};
@@ -53,6 +53,8 @@ pub enum Body {
     /// A repo export, to be taken from the store a piece at a time with
     /// [`Store::export_next`] and sent as it comes.
     Repo(Export),
+    /// A blob: its file, to be read and sent as it comes, and its size.
+    Blob(std::path::PathBuf, u64),
 }
 
 /// A response, short of how it is framed on the wire.
@@ -294,20 +296,21 @@ fn repo_by_did(app: &App, did: &str) -> Result<Account, Failure> {
     })
 }
 
-/// The account a repo call names by handle or DID. Handles are not kept
-/// yet, so only a DID finds anything.
+/// The account a repo call names by handle or DID, and its DID.
 fn repo_by_identifier(
     app: &App,
     params: &Params<'_>,
 ) -> Result<Option<(Account, String)>, Failure> {
     let repo = params.required("repo")?;
-    if AtIdentifier::new(&repo).is_err() {
-        return Err(invalid("repo must be a valid handle or DID"));
-    }
-    Ok(app
-        .store
-        .account(&repo)?
-        .map(|account| (account, repo.into_owned())))
+    let found = match AtIdentifier::new(&repo) {
+        Ok(AtIdentifier::Did(did)) => app.store.account(did.as_str())?,
+        Ok(AtIdentifier::Handle(handle)) => app.store.account_by_handle(handle.as_str())?,
+        Err(_) => return Err(invalid("repo must be a valid handle or DID")),
+    };
+    Ok(found.map(|account| {
+        let did = account.did.clone();
+        (account, did)
+    }))
 }
 
 fn field(out: &mut Vec<u8>, name: &str, value: &str) {
@@ -497,6 +500,152 @@ fn list_records(app: &App, params: &Params<'_>) -> Handled {
     Ok(with(200, JSON, body))
 }
 
+/// The handle a DID document gives: the first `at://` name it is also known
+/// as.
+fn handle_in_document(doc: &[u8]) -> Option<String> {
+    let doc = Value::decode(doc).ok()?;
+    let Some(Value::Array(names)) = doc.get("alsoKnownAs") else {
+        return None;
+    };
+    names.iter().find_map(|name| match name {
+        Value::Text(text) => text.strip_prefix("at://").map(str::to_ascii_lowercase),
+        _ => None,
+    })
+}
+
+fn describe_repo(app: &App, params: &Params<'_>) -> Handled {
+    let Some((account, did)) = repo_by_identifier(app, params)? else {
+        return Err(named(
+            "RepoNotFound",
+            format!("Could not find repo: {}", params.required("repo")?),
+        ));
+    };
+    // There is no way to look the document up yet: the owner gives it.
+    let doc = app.store.did_doc(&account)?.ok_or_else(|| {
+        invalid(format!(
+            "Could not resolve DID: the DID document of {did} is not known here"
+        ))
+    })?;
+    let handle_is_correct = account.handle.is_some() && handle_in_document(&doc) == account.handle;
+    let mut body = b"{".to_vec();
+    field(
+        &mut body,
+        "handle",
+        account.handle.as_deref().unwrap_or("handle.invalid"),
+    );
+    body.push(b',');
+    field(&mut body, "did", &did);
+    body.extend_from_slice(b",\"didDoc\":");
+    to_json(&doc, &mut body).map_err(internal)?;
+    body.extend_from_slice(b",\"collections\":[");
+    for (i, collection) in app.store.collections(&account)?.iter().enumerate() {
+        if i > 0 {
+            body.push(b',');
+        }
+        json_string(collection, &mut body);
+    }
+    body.extend_from_slice(b"],\"handleIsCorrect\":");
+    body.extend_from_slice(if handle_is_correct { b"true" } else { b"false" });
+    body.push(b'}');
+    Ok(with(200, JSON, body))
+}
+
+/// A MIME type that can be sent as a header as it is, or none.
+fn safe_mime(mime: &str) -> Option<&str> {
+    let ok =
+        !mime.is_empty() && mime.len() <= 255 && mime.bytes().all(|b| (b' '..=b'~').contains(&b));
+    ok.then_some(mime)
+}
+
+fn get_blob(app: &App, params: &Params<'_>) -> Handled {
+    let did = params.did()?;
+    let cid =
+        Cid::parse(&params.required("cid")?).map_err(|_| invalid("cid must be a valid CID"))?;
+    let account = repo_by_did(app, &did)?;
+    let blob = app
+        .store
+        .blob(&account, &cid)?
+        .ok_or_else(|| named("BlobNotFound", "Blob not found".into()))?;
+    let mime = safe_mime(&blob.mime).unwrap_or("application/octet-stream");
+    Ok(Response {
+        status: 200,
+        headers: vec![
+            ("content-type", mime.to_owned().into()),
+            ("access-control-allow-origin", "*".into()),
+            // What the reference sends, and why: the browser must not guess
+            // the type, must offer the blob as a download rather than show
+            // it, and must not run anything in it. A blob is whatever the
+            // account's owner uploaded.
+            ("x-content-type-options", "nosniff".into()),
+            (
+                "content-disposition",
+                format!("attachment; filename=\"{cid}\"").into(),
+            ),
+            (
+                "content-security-policy",
+                "default-src 'none'; sandbox".into(),
+            ),
+        ],
+        body: Body::Blob(blob.path, blob.size),
+    })
+}
+
+fn list_blobs(app: &App, params: &Params<'_>) -> Handled {
+    let did = params.did()?;
+    let since = match params.optional("since")? {
+        Some(text) => Some(Tid::parse(&text).map_err(|_| invalid("since must be a valid TID"))?),
+        None => None,
+    };
+    let limit = params.integer("limit", 1, 1000, 500)? as usize;
+    let cursor = match params.optional("cursor")? {
+        Some(text) => {
+            Some(Cid::parse(&text).map_err(|_| invalid("cursor is not one this server gave"))?)
+        }
+        None => None,
+    };
+    let account = repo_by_did(app, &did)?;
+    let cids = app
+        .store
+        .list_blobs(&account, since, cursor.as_ref(), limit)?;
+    let mut body = Vec::new();
+    body.push(b'{');
+    if let Some(last) = cids.last().filter(|_| cids.len() == limit) {
+        field(&mut body, "cursor", &last.to_string());
+        body.push(b',');
+    }
+    body.extend_from_slice(b"\"cids\":[");
+    for (i, cid) in cids.iter().enumerate() {
+        if i > 0 {
+            body.push(b',');
+        }
+        json_string(&cid.to_string(), &mut body);
+    }
+    body.extend_from_slice(b"]}");
+    Ok(with(200, JSON, body))
+}
+
+/// The handle check: a resolver asks the host a handle names which DID it
+/// belongs to, by fetching this path from it. The answer is the DID as
+/// plain text, or 404.
+fn atproto_did(app: &App, request: &Request<'_>) -> Handled {
+    let not_found = || with(404, TEXT, b"User not found".to_vec());
+    let Some(host) = request.header("host") else {
+        return Ok(not_found());
+    };
+    // A port is not part of a handle.
+    let host = match host.rsplit_once(':') {
+        Some((name, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => name,
+        _ => host,
+    };
+    if Handle::new(host).is_err() {
+        return Ok(not_found());
+    }
+    Ok(match app.store.account_by_handle(host)? {
+        Some(account) => with(200, TEXT, account.did.into_bytes()),
+        None => not_found(),
+    })
+}
+
 fn get_latest_commit(app: &App, params: &Params<'_>) -> Handled {
     let account = repo_by_did(app, &params.did()?)?;
     let mut body = b"{".to_vec();
@@ -594,6 +743,9 @@ fn handler(nsid: &str) -> Option<Handler> {
         "com.atproto.sync.getLatestCommit" => get_latest_commit,
         "com.atproto.sync.getRepoStatus" => get_repo_status,
         "com.atproto.sync.listRepos" => list_repos,
+        "com.atproto.sync.getBlob" => get_blob,
+        "com.atproto.sync.listBlobs" => list_blobs,
+        "com.atproto.repo.describeRepo" => describe_repo,
         "com.atproto.repo.getRecord" => get_record,
         "com.atproto.repo.listRecords" => list_records,
         _ => return None,
@@ -628,6 +780,7 @@ fn route(app: &App, request: &Request<'_>) -> Handled {
         return Ok(response);
     }
     match request.path {
+        "/.well-known/atproto-did" => atproto_did(app, request),
         "/" => Ok(with(
             200,
             TEXT,

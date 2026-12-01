@@ -316,3 +316,132 @@ fn arguments_that_are_not_text_are_refused_politely() {
     assert_eq!(done.status.code(), Some(1), "{}", text(&done));
     assert!(text(&done).contains("UTF-8"), "{}", text(&done));
 }
+
+fn write_doc(dir: &TempDir, name: &str, did: &str, handle: &str, key: &str) {
+    let doc = format!(
+        r##"{{"id":"{did}","alsoKnownAs":["at://{handle}"],
+            "verificationMethod":[{{"id":"{did}#atproto","type":"Multikey","controller":"{did}",
+              "publicKeyMultibase":"{key}"}}],
+            "service":[{{"id":"#atproto_pds","type":"AtprotoPersonalDataServer",
+              "serviceEndpoint":"https://pds.test"}}]}}"##
+    );
+    std::fs::write(dir.file(name), doc).unwrap();
+}
+
+#[test]
+fn an_account_is_given_its_document_and_handle() {
+    let (dir, repo) = with_store("identity");
+    let key = repo.key.public().to_multikey();
+    write_doc(&dir, "doc.json", DID, "Alice.Test", &key);
+    let done = solarpds(&dir, &["identity", "s.db", "doc.json"]);
+    assert!(done.status.success(), "{}", text(&done));
+    assert!(text(&done).contains("is alice.test"), "{}", text(&done));
+    let listed = solarpds(&dir, &["accounts", "s.db"]);
+    assert!(
+        text(&listed).contains(&format!("{DID}  alice.test  ")),
+        "{}",
+        text(&listed)
+    );
+
+    // A document whose key did not sign the repo is someone else's, unless
+    // the owner says the key has changed since.
+    let other = solarpds_repo::SigningKey::from_bytes(solarpds_repo::Curve::P256, &[7; 32])
+        .unwrap()
+        .public()
+        .to_multikey();
+    write_doc(&dir, "other.json", DID, "mallory.test", &other);
+    let refused = solarpds(&dir, &["identity", "s.db", "other.json"]);
+    assert!(!refused.status.success());
+    assert!(
+        text(&refused).contains("does not verify"),
+        "{}",
+        text(&refused)
+    );
+    let forced = solarpds(&dir, &["identity", "s.db", "other.json", "--any-key"]);
+    assert!(forced.status.success(), "{}", text(&forced));
+
+    // A handle given by hand, and the warning that goes with one the
+    // document does not give.
+    let by_hand = solarpds(
+        &dir,
+        &["identity", "s.db", "doc.json", "--handle", "bob.test"],
+    );
+    assert!(by_hand.status.success(), "{}", text(&by_hand));
+    assert!(text(&by_hand).contains("not correct"), "{}", text(&by_hand));
+
+    for (args, about) in [
+        (&["identity", "s.db", "missing.json"][..], "missing.json"),
+        (
+            &["identity", "s.db", "doc.json", "--handle", "not a handle"][..],
+            "not a valid handle",
+        ),
+    ] {
+        let failed = solarpds(&dir, args);
+        assert!(!failed.status.success());
+        assert!(text(&failed).contains(about), "{}", text(&failed));
+    }
+    std::fs::write(dir.file("bad.json"), b"{\"id\": 1.5}").unwrap();
+    assert!(
+        !solarpds(&dir, &["identity", "s.db", "bad.json"])
+            .status
+            .success()
+    );
+    write_doc(
+        &dir,
+        "nobody.json",
+        "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+        "x.test",
+        &key,
+    );
+    let nobody = solarpds(&dir, &["identity", "s.db", "nobody.json"]);
+    assert!(text(&nobody).contains("no account"), "{}", text(&nobody));
+}
+
+#[test]
+fn blob_files_are_taken_in() {
+    let dir = TempDir::new("blob-files");
+    let blobs = vec![
+        (b"one".to_vec(), "image/png"),
+        (vec![2u8; 70_000], "image/jpeg"),
+    ];
+    let repo = Repo::build_with_blobs(DID, 10, 2, &blobs);
+    std::fs::write(dir.file("repo.car"), repo.car()).unwrap();
+    assert!(
+        solarpds(&dir, &["import", "s.db", "repo.car"])
+            .status
+            .success()
+    );
+    std::fs::write(dir.file("one"), &blobs[0].0).unwrap();
+    std::fs::write(dir.file("two"), &blobs[1].0).unwrap();
+    std::fs::write(dir.file("stranger"), b"nobody refers to this").unwrap();
+    let done = solarpds(&dir, &["blobs", "s.db", DID, "one", "two"]);
+    assert!(done.status.success(), "{}", text(&done));
+    assert_eq!(
+        text(&done).matches(": added ").count(),
+        2,
+        "{}",
+        text(&done)
+    );
+    let again = solarpds(&dir, &["blobs", "s.db", DID, "one", "stranger"]);
+    assert!(!again.status.success());
+    assert!(
+        text(&again).contains("was already here"),
+        "{}",
+        text(&again)
+    );
+    assert!(
+        text(&again).contains("no record in the repo refers to"),
+        "{}",
+        text(&again)
+    );
+    assert!(
+        text(&again).contains("1 of 2 files were not taken"),
+        "{}",
+        text(&again)
+    );
+    let stored = dir.file(&format!(
+        "s.db.blobs/{DID}/{}",
+        solarpds_drisl::Cid::of_raw(&blobs[1].0)
+    ));
+    assert_eq!(std::fs::read(stored).unwrap(), blobs[1].0);
+}

@@ -6,7 +6,7 @@
 //! there is no timer, no polling and nothing to wake it but a packet.
 //!
 //! The limits below are what keep a careless or hostile client from taking
-//! more than its share: a cap on connections and on exports at once, on the
+//! more than its share: a cap on connections and on long answers at once, on the
 //! size of a request's head, and on how long each step may take. A
 //! connection that is only waiting for its next request does not keep its
 //! place when someone new needs it.
@@ -29,10 +29,10 @@ pub struct Limits {
     /// request. If every one is in the middle of a request or a response,
     /// the new one is told the server is busy and closed.
     pub max_connections: usize,
-    /// Repo exports sent at once. One more is told the server is busy. An
-    /// export can take minutes to a slow reader, and this keeps a few of
-    /// them from taking every place.
-    pub max_exports: usize,
+    /// Repo exports, and blobs larger than 64 KiB, sent at once. One more is
+    /// told the server is busy. Either can take minutes to a slow reader,
+    /// and this keeps a few of them from taking every place.
+    pub max_streams: usize,
     /// The largest head a request may have, in bytes.
     pub max_head: usize,
     /// How long a new connection may take to begin its first request. A
@@ -60,7 +60,7 @@ impl Default for Limits {
     fn default() -> Self {
         Limits {
             max_connections: 64,
-            max_exports: 4,
+            max_streams: 4,
             max_head: 16 * 1024,
             first: Duration::from_secs(10),
             idle: Duration::from_secs(120),
@@ -125,7 +125,7 @@ struct Shared {
     app: Mutex<App>,
     limits: Limits,
     places: Mutex<Places>,
-    exports: AtomicUsize,
+    streams: AtomicUsize,
 }
 
 impl Shared {
@@ -216,21 +216,21 @@ impl Drop for Place {
     }
 }
 
-/// One of the places for an export.
-struct ExportPlace<'a>(&'a AtomicUsize);
+/// One of the places for an export or a large blob.
+struct StreamPlace<'a>(&'a AtomicUsize);
 
-impl<'a> ExportPlace<'a> {
+impl<'a> StreamPlace<'a> {
     fn take(count: &'a AtomicUsize, max: usize) -> Option<Self> {
         count
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
                 (n < max).then_some(n + 1)
             })
             .ok()
-            .map(|_| ExportPlace(count))
+            .map(|_| StreamPlace(count))
     }
 }
 
-impl Drop for ExportPlace<'_> {
+impl Drop for StreamPlace<'_> {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::Relaxed);
     }
@@ -244,7 +244,7 @@ pub fn serve(listener: TcpListener, app: App, limits: Limits) -> io::Error {
         app: Mutex::new(app),
         limits,
         places: Mutex::new(Places::default()),
-        exports: AtomicUsize::new(0),
+        streams: AtomicUsize::new(0),
     });
     let mut failures = 0u32;
     loop {
@@ -567,45 +567,70 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                         "A repo is sent in chunks, which needs HTTP/1.1",
                     );
                     refused.headers.push(("upgrade", "HTTP/1.1".into()));
-                    if let Body::Bytes(body) = &refused.body {
-                        send_bytes(
-                            &mut stream,
-                            &mut out,
-                            &refused,
-                            body,
-                            false,
-                            head_only,
-                            limits,
-                        )?;
-                    }
+                    send_refusal(&mut stream, &mut out, &refused, false, head_only, limits)?;
                     false
                 } else if head_only {
                     head(&mut out, &response, Length::Chunked, keep_alive)?;
                     send(&mut stream, &out, limits)?;
                     keep_alive
-                } else if let Some(_held) = ExportPlace::take(&shared.exports, limits.max_exports) {
+                } else if let Some(_held) = StreamPlace::take(&shared.streams, limits.max_streams) {
                     head(&mut out, &response, Length::Chunked, keep_alive)?;
                     send_export(&mut stream, &mut out, export, shared)?;
                     keep_alive
                 } else {
-                    let refused = refusal(
-                        503,
-                        "ServiceUnavailable",
-                        "Too many repos are being sent at once; try again shortly",
-                    );
-                    if let Body::Bytes(body) = &refused.body {
-                        send_bytes(
-                            &mut stream,
-                            &mut out,
-                            &refused,
-                            body,
-                            keep_alive,
-                            false,
-                            limits,
-                        )?;
-                    }
+                    send_refusal(
+                        &mut stream,
+                        &mut out,
+                        &too_many(),
+                        keep_alive,
+                        false,
+                        limits,
+                    )?;
                     keep_alive
                 }
+            }
+            Body::Blob(path, size) => {
+                // A large blob can hold its connection as long as a slow
+                // reader takes, like an export, and shares the same places.
+                let held = if head_only || *size <= SLICE as u64 {
+                    None
+                } else {
+                    match StreamPlace::take(&shared.streams, limits.max_streams) {
+                        Some(held) => Some(held),
+                        None => {
+                            send_refusal(
+                                &mut stream,
+                                &mut out,
+                                &too_many(),
+                                keep_alive,
+                                false,
+                                limits,
+                            )?;
+                            continue;
+                        }
+                    }
+                };
+                match (head_only, std::fs::File::open(path)) {
+                    (true, _) => {
+                        head(&mut out, &response, Length::Known(*size), keep_alive)?;
+                        send(&mut stream, &out, limits)?;
+                    }
+                    (false, Ok(file)) => {
+                        head(&mut out, &response, Length::Known(*size), keep_alive)?;
+                        send(&mut stream, &out, limits)?;
+                        // The head has gone. If the file turns out shorter
+                        // than the store says, the connection ends before
+                        // the length it promised, which a client notices.
+                        send_file(&mut stream, &mut out, file, *size, limits)?;
+                    }
+                    (false, Err(e)) => {
+                        log(format_args!("a blob's file cannot be read: {e}"));
+                        let refused = refusal(500, "InternalServerError", "Internal Server Error");
+                        send_refusal(&mut stream, &mut out, &refused, keep_alive, false, limits)?;
+                    }
+                }
+                drop(held);
+                keep_alive
             }
         };
         if !keep_alive {
@@ -634,6 +659,49 @@ fn send_bytes(
     head(out, response, Length::Known(body.len() as u64), keep_alive)?;
     send(stream, out, limits)?;
     send(stream, body, limits)
+}
+
+/// Sends a refusal made by the listener itself, whose body is all there.
+fn send_refusal(
+    stream: &mut TcpStream,
+    out: &mut Vec<u8>,
+    refused: &Response,
+    keep_alive: bool,
+    head_only: bool,
+    limits: &Limits,
+) -> io::Result<()> {
+    match &refused.body {
+        Body::Bytes(body) => send_bytes(stream, out, refused, body, keep_alive, head_only, limits),
+        _ => Err(io::Error::other("a refusal with a body that is not bytes")),
+    }
+}
+
+fn too_many() -> Response {
+    refusal(
+        503,
+        "ServiceUnavailable",
+        "Too many repos or blobs are being sent at once; try again shortly",
+    )
+}
+
+/// Sends `size` bytes of a file, a slice at a time.
+fn send_file(
+    stream: &mut TcpStream,
+    out: &mut Vec<u8>,
+    mut file: std::fs::File,
+    size: u64,
+    limits: &Limits,
+) -> io::Result<()> {
+    let mut left = size;
+    while left > 0 {
+        let n = usize::try_from(left.min(SLICE as u64)).unwrap_or(SLICE);
+        out.clear();
+        out.resize(n, 0);
+        file.read_exact(out.get_mut(..n).unwrap_or_default())?;
+        send(stream, out, limits)?;
+        left -= n as u64;
+    }
+    Ok(())
 }
 
 /// Sends a repo export a piece at a time, each piece one chunk, after the

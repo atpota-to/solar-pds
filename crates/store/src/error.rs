@@ -32,6 +32,8 @@ pub enum Error {
     NoSuchAccount,
     /// The repo was written to while something was reading it in pieces.
     Changed,
+    /// Another account already has this handle.
+    HandleTaken(String),
 }
 
 impl fmt::Display for Error {
@@ -49,6 +51,9 @@ impl fmt::Display for Error {
             Error::Corrupt(what) => write!(f, "the store is damaged: {what}"),
             Error::NoSuchAccount => f.write_str("no account with that DID"),
             Error::Changed => f.write_str("the repo changed while it was being read"),
+            Error::HandleTaken(handle) => {
+                write!(f, "another account already has the handle {handle}")
+            }
         }
     }
 }

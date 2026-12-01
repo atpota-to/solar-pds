@@ -6,8 +6,6 @@
 # its entry comes out of this list.
 
 [deferred]
-"data-model/data-model-valid.json" = "needs the JSON layer, which arrives with the server"
-"data-model/data-model-invalid.json" = "needs the JSON layer, which arrives with the server"
 
 "syntax/aturi_syntax_valid.txt" = "the base server never parses AT URIs; belongs with Lexicon validation"
 "syntax/aturi_syntax_invalid.txt" = "the base server never parses AT URIs; belongs with Lexicon validation"

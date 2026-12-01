@@ -10,7 +10,7 @@
 //! single-record commits on top of the repo and reports what each one costs.
 //!
 //! ```text
-//! repocheck --make <records> <out.car>
+//! repocheck --make <records> <out.car> [--blobs <dir>]
 //! ```
 //!
 //! writes a made-up repo, the same every time, for running all of the above
@@ -123,12 +123,18 @@ fn run() -> Result<bool, String> {
     }
     if args.peek().is_some_and(|a| a == "--make") {
         args.next();
-        let usage = "usage: repocheck --make <records> <out.car>";
+        let usage = "usage: repocheck --make <records> <out.car> [--blobs <dir>]";
         let records = args.next().ok_or(usage)?;
         let records = records
             .parse::<usize>()
             .map_err(|e| format!("{records}: {e}"))?;
-        make::run(records, &args.next().ok_or(usage)?)?;
+        let out = args.next().ok_or(usage)?;
+        let blobs = match args.next().as_deref() {
+            Some("--blobs") => Some(args.next().ok_or(usage)?),
+            Some(_) => return Err(usage.into()),
+            None => None,
+        };
+        make::run(records, &out, blobs.as_deref())?;
         return Ok(true);
     }
     let mut path = None;

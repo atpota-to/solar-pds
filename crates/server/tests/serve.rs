@@ -654,7 +654,7 @@ fn a_connection_waiting_for_nothing_gives_up_its_place() {
 #[test]
 fn exports_at_once_are_limited() {
     let limits = Limits {
-        max_exports: 1,
+        max_streams: 1,
         ..Limits::default()
     };
     let server = start_with("exports", large_repo(), limits);
@@ -761,7 +761,7 @@ fn many_clients_at_once() {
     // Room for every client's export at once: the cap on exports has a test
     // of its own.
     let limits = Limits {
-        max_exports: 16,
+        max_streams: 16,
         ..Limits::default()
     };
     let server = std::sync::Arc::new(start("crowd", limits));
@@ -797,4 +797,148 @@ fn many_clients_at_once() {
     for thread in threads {
         thread.join().unwrap();
     }
+}
+
+/// Starts a server whose repo shows these blobs, all of them taken in.
+fn start_with_blobs(name: &str, blobs: &[(Vec<u8>, &str)], limits: Limits) -> Server {
+    let dir = TempDir::new(name);
+    let path = dir.file("s.db");
+    let repo = Repo::build_with_blobs(DID, 20, 41, blobs);
+    let mut store = Store::open(&path).unwrap();
+    store
+        .import_repo(&mut &repo.car()[..], &ImportOptions::default())
+        .unwrap();
+    let account = store.account(DID).unwrap().unwrap();
+    for (bytes, _) in blobs {
+        store.add_blob(&account, &mut &bytes[..]).unwrap();
+    }
+    let mut whole = Vec::new();
+    store.export_repo(DID, &mut whole).unwrap();
+    let app = App::new(
+        store,
+        Config {
+            hostname: "pds.test".into(),
+        },
+    )
+    .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || panic!("the listener stopped: {}", serve(listener, app, limits)));
+    Server {
+        address,
+        repo,
+        whole,
+        store: path,
+        _dir: dir,
+    }
+}
+
+fn blob_target(bytes: &[u8]) -> String {
+    format!(
+        "/xrpc/com.atproto.sync.getBlob?did={DID}&cid={}",
+        Cid::of_raw(bytes)
+    )
+}
+
+#[test]
+fn a_blob_arrives_whole() {
+    let small = b"\x89PNG a small image".to_vec();
+    let large: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
+    let server = start_with_blobs(
+        "blob-whole",
+        &[(small.clone(), "image/png"), (large.clone(), "video/mp4")],
+        Limits::default(),
+    );
+    let mut stream = connect(&server);
+    let mut pending = Vec::new();
+    for (bytes, mime) in [(&small, "image/png"), (&large, "video/mp4")] {
+        let target = blob_target(bytes);
+        let reply = ask(&mut stream, &mut pending, &target);
+        assert_eq!(reply.status, 200);
+        assert!(reply.complete);
+        assert_eq!(reply.body, *bytes);
+        assert_eq!(reply.header("content-type"), Some(mime));
+        assert_eq!(
+            reply.header("content-length"),
+            Some(bytes.len().to_string().as_str())
+        );
+        assert_eq!(reply.header("x-content-type-options"), Some("nosniff"));
+        write!(stream, "HEAD {target} HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
+        let head = read_reply(&mut stream, &mut pending, true).unwrap();
+        assert_eq!(
+            head.header("content-length"),
+            reply.header("content-length")
+        );
+        // An HTTP/1.0 client is told the length, so it can tell a whole blob
+        // from part of one.
+        let mut old = connect(&server);
+        write!(old, "GET {target} HTTP/1.0\r\n\r\n").unwrap();
+        let reply = read_reply(&mut old, &mut Vec::new(), false).unwrap();
+        assert!(reply.complete);
+        assert_eq!(reply.body, *bytes);
+    }
+    assert_eq!(ask(&mut stream, &mut pending, LATEST).status, 200);
+}
+
+/// A large blob shares the places for long answers with exports. A small
+/// one goes out in one slice and needs none.
+#[test]
+fn large_blobs_share_the_places_for_long_answers() {
+    let small = b"small".to_vec();
+    let large = vec![3u8; 20_000_000];
+    let limits = Limits {
+        max_streams: 1,
+        ..Limits::default()
+    };
+    let server = start_with_blobs(
+        "blob-places",
+        &[(small.clone(), "image/png"), (large.clone(), "image/jpeg")],
+        limits,
+    );
+    let mut stalled = connect_reluctantly(&server);
+    write!(
+        stalled,
+        "GET {} HTTP/1.1\r\nHost: a\r\n\r\n",
+        blob_target(&large)
+    )
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    let mut stream = connect(&server);
+    let mut pending = Vec::new();
+    assert_eq!(ask(&mut stream, &mut pending, REPO).status, 503);
+    assert_eq!(
+        ask(&mut stream, &mut pending, &blob_target(&large)).status,
+        503
+    );
+    let reply = ask(&mut stream, &mut pending, &blob_target(&small));
+    assert_eq!((reply.status, reply.body), (200, small));
+    drop(stalled);
+}
+
+/// If a blob's file is shorter than the store says, the answer stops short
+/// of the length it gave, which the client can see.
+#[test]
+fn a_blob_cut_short_on_disk_is_seen_to_be_short() {
+    let bytes = vec![9u8; 200_000];
+    let server = start_with_blobs(
+        "blob-short",
+        &[(bytes.clone(), "image/png")],
+        Limits::default(),
+    );
+    let file = PathBuf::from(format!(
+        "{}.blobs/{DID}/{}",
+        server.store.display(),
+        Cid::of_raw(&bytes)
+    ));
+    std::fs::write(&file, &bytes[..1000]).unwrap();
+    let mut stream = connect(&server);
+    let mut pending = Vec::new();
+    let reply = ask(&mut stream, &mut pending, &blob_target(&bytes));
+    assert_eq!(reply.status, 200);
+    assert!(!reply.complete);
+    assert!(closed(&mut stream, &pending));
+    // Gone altogether: an error, before anything is promised.
+    std::fs::remove_file(&file).unwrap();
+    let reply = once(&server, &blob_target(&bytes));
+    assert_eq!(reply.status, 500);
 }

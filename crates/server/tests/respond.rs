@@ -82,6 +82,7 @@ fn bytes(response: &Response) -> &[u8] {
     match &response.body {
         Body::Bytes(bytes) => bytes,
         Body::Repo(_) => panic!("a repo export where bytes were expected"),
+        Body::Blob(..) => panic!("a blob where bytes were expected"),
     }
 }
 
@@ -737,13 +738,7 @@ fn requests_for_what_is_not_here() {
     let full = get(&app, &format!("{XRPC}.sync.getLatestCommit?did={DID}"));
     assert_eq!(bytes(&head), bytes(&full));
 
-    for target in [
-        "/nothing",
-        "/xrpc",
-        "/.well-known/atproto-did",
-        "/xrpcx/_health",
-        "//",
-    ] {
+    for target in ["/nothing", "/xrpc", "/xrpcx/_health", "//"] {
         refused(&get(&app, target), 404, "NotFound");
     }
     let not_allowed = send(&app, "DELETE", "/", "");
@@ -922,4 +917,250 @@ fn a_proof_is_read_from_one_moment() {
         panic!("{problem}");
     }
     assert!(asked > 50, "only {asked} proofs in three seconds");
+}
+
+/// A DID document as the PLC directory serves one.
+fn did_doc(did: &str, handle: &str, key: &str) -> String {
+    format!(
+        r##"{{"@context":["https://www.w3.org/ns/did/v1","https://w3id.org/security/multikey/v1"],
+            "id":"{did}","alsoKnownAs":["at://{handle}"],
+            "verificationMethod":[{{"id":"{did}#atproto","type":"Multikey","controller":"{did}",
+              "publicKeyMultibase":"{key}"}}],
+            "service":[{{"id":"#atproto_pds","type":"AtprotoPersonalDataServer",
+              "serviceEndpoint":"https://pds.test"}}]}}"##
+    )
+}
+
+fn set_identity(app: &App, did: &str, handle: Option<&str>, doc: &str) {
+    let mut bytes = Vec::new();
+    assert!(
+        solarpds_drisl::from_json(doc.as_bytes())
+            .unwrap()
+            .encode(&mut bytes)
+    );
+    app.store().set_identity(did, handle, &bytes).unwrap();
+}
+
+#[test]
+fn a_repo_described_and_found_by_handle() {
+    let dir = TempDir::new("describe-repo");
+    let repo = Repo::build(DID, 40, 31);
+    let app = app_with(&dir, &[&repo]);
+    let describe = |repo: &str| get(&app, &format!("{XRPC}.repo.describeRepo?repo={repo}"));
+
+    // Until the owner gives the document, there is nothing to describe.
+    let message = refused(&describe(DID), 400, "InvalidRequest");
+    assert!(message.contains("Could not resolve DID"), "{message}");
+    refused(
+        &describe("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"),
+        400,
+        "RepoNotFound",
+    );
+    refused(&describe("alice.test"), 400, "RepoNotFound");
+    refused(&describe("not_a_handle"), 400, "InvalidRequest");
+
+    let key = repo.key.public().to_multikey();
+    let doc = did_doc(DID, "Alice.Test", &key);
+    set_identity(&app, DID, Some("alice.test"), &doc);
+    let mut collections: Vec<String> = repo
+        .records
+        .keys()
+        .map(|path| path.split_once('/').unwrap().0.to_owned())
+        .collect();
+    collections.dedup();
+    for asked in [DID, "alice.test", "ALICE.test"] {
+        let body = json(&describe(asked));
+        assert_eq!(body["handle"], "alice.test");
+        assert_eq!(body["did"], DID);
+        assert_eq!(body["didDoc"], serde_json::from_str::<Json>(&doc).unwrap());
+        assert_eq!(body["collections"], serde_json::json!(collections));
+        assert_eq!(body["handleIsCorrect"], true);
+        assert_eq!(body.as_object().unwrap().len(), 5);
+    }
+    // A handle the document does not give is not correct.
+    set_identity(&app, DID, Some("bob.test"), &doc);
+    assert_eq!(json(&describe("bob.test"))["handleIsCorrect"], false);
+    // No handle at all is the reference's placeholder.
+    set_identity(&app, DID, None, &doc);
+    let body = json(&describe(DID));
+    assert_eq!(
+        (body["handle"].as_str(), body["handleIsCorrect"].as_bool()),
+        (Some("handle.invalid"), Some(false))
+    );
+
+    // A handle works wherever a repo is named, and what comes back names the
+    // DID.
+    set_identity(&app, DID, Some("alice.test"), &doc);
+    let (path, (cid, _)) = repo.records.iter().next().unwrap();
+    let (collection, rkey) = path.split_once('/').unwrap();
+    let record = json(&get(
+        &app,
+        &format!("{XRPC}.repo.getRecord?repo=alice.test&collection={collection}&rkey={rkey}"),
+    ));
+    assert_eq!(record["uri"], format!("at://{DID}/{path}"));
+    assert_eq!(record["cid"], cid.to_string());
+    let page = json(&get(
+        &app,
+        &format!("{XRPC}.repo.listRecords?repo=alice.test&collection=app.bsky.feed.post&limit=2"),
+    ));
+    assert_eq!(page["records"].as_array().unwrap().len(), 2);
+    assert!(
+        page["records"][0]["uri"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("at://{DID}/"))
+    );
+    let missing = get(
+        &app,
+        &format!("{XRPC}.repo.getRecord?repo=nobody.test&collection={collection}&rkey={rkey}"),
+    );
+    refused(&missing, 400, "RecordNotFound");
+}
+
+#[test]
+fn the_handle_check() {
+    let dir = TempDir::new("well-known");
+    let repo = Repo::build(DID, 5, 32);
+    let app = app_with(&dir, &[&repo]);
+    let ask = |host: &str, method: &str| -> Response {
+        let bytes = format!("{method} /.well-known/atproto-did HTTP/1.1\r\nHost: {host}\r\n\r\n");
+        let (request, _) = parse(bytes.as_bytes(), 16 * 1024).unwrap().unwrap();
+        respond(&app, &request)
+    };
+    let not_found = |response: &Response| {
+        assert_eq!(response.status, 404);
+        assert_eq!(bytes(response), b"User not found");
+    };
+    not_found(&ask("alice.test", "GET"));
+    set_identity(
+        &app,
+        DID,
+        Some("alice.test"),
+        &did_doc(DID, "alice.test", &repo.key.public().to_multikey()),
+    );
+    for host in ["alice.test", "ALICE.TEST", "alice.test:443"] {
+        let response = ask(host, "GET");
+        assert_eq!(response.status, 200, "{host}");
+        assert_eq!(
+            header(&response, "content-type"),
+            Some("text/plain; charset=utf-8")
+        );
+        assert_eq!(bytes(&response), DID.as_bytes());
+        assert_eq!(ask(host, "HEAD").status, 200);
+    }
+    for host in [
+        "bob.test",
+        "pds.test",
+        "127.0.0.1",
+        "alice.test:",
+        "[::1]:80",
+        "a_b.test",
+    ] {
+        not_found(&ask(host, "GET"));
+    }
+}
+
+#[test]
+fn blobs_are_listed_and_served() {
+    let dir = TempDir::new("blobs-served");
+    let blobs = vec![
+        (b"\x89PNG small".to_vec(), "image/png"),
+        (vec![7u8; 100_000], "image/jpeg\r\nx-evil: 1"),
+        (b"third".to_vec(), "video/mp4"),
+    ];
+    let repo = Repo::build_with_blobs(DID, 20, 33, &blobs);
+    let app = app_with(&dir, &[&repo]);
+    let account = app.store().account(DID).unwrap().unwrap();
+    let mut cids: Vec<Cid> = blobs.iter().map(|(b, _)| Cid::of_raw(b)).collect();
+    cids.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+    let blob = |cid: &Cid| get(&app, &format!("{XRPC}.sync.getBlob?did={DID}&cid={cid}"));
+
+    // Listed before any is here: this is what the repo needs.
+    let listed = json(&get(&app, &format!("{XRPC}.sync.listBlobs?did={DID}")));
+    let want: Vec<String> = cids.iter().map(Cid::to_string).collect();
+    assert_eq!(listed, serde_json::json!({ "cids": want }));
+    let first = json(&get(
+        &app,
+        &format!("{XRPC}.sync.listBlobs?did={DID}&limit=2"),
+    ));
+    assert_eq!(first["cids"], serde_json::json!(want[..2]));
+    let rest = json(&get(
+        &app,
+        &format!(
+            "{XRPC}.sync.listBlobs?did={DID}&limit=2&cursor={}",
+            first["cursor"].as_str().unwrap()
+        ),
+    ));
+    assert_eq!(rest, serde_json::json!({ "cids": want[2..] }));
+    let since_head = get(
+        &app,
+        &format!("{XRPC}.sync.listBlobs?did={DID}&since={}", repo.commit.rev),
+    );
+    assert_eq!(json(&since_head), serde_json::json!({ "cids": [] }));
+
+    for cid in &cids {
+        refused(&blob(cid), 400, "BlobNotFound");
+    }
+    for (bytes, _) in &blobs {
+        app.store().add_blob(&account, &mut &bytes[..]).unwrap();
+    }
+    for (bytes, mime) in &blobs {
+        let cid = Cid::of_raw(bytes);
+        let response = blob(&cid);
+        assert_eq!(response.status, 200);
+        let Body::Blob(path, size) = &response.body else {
+            panic!("not a blob");
+        };
+        assert_eq!(std::fs::read(path).unwrap(), *bytes);
+        assert_eq!(*size, bytes.len() as u64);
+        // A type that could not be sent as it is goes as plain bytes.
+        let sent = if mime.contains('\r') {
+            "application/octet-stream"
+        } else {
+            mime
+        };
+        assert_eq!(header(&response, "content-type"), Some(sent));
+        assert_eq!(header(&response, "x-content-type-options"), Some("nosniff"));
+        assert_eq!(
+            header(&response, "content-disposition"),
+            Some(format!("attachment; filename=\"{cid}\"").as_str())
+        );
+        assert_eq!(
+            header(&response, "content-security-policy"),
+            Some("default-src 'none'; sandbox")
+        );
+    }
+
+    // Bytes that are here but that no record names are not served.
+    refused(&blob(&Cid::of_raw(b"nobody's")), 400, "BlobNotFound");
+    refused(
+        &get(
+            &app,
+            &format!(
+                "{XRPC}.sync.getBlob?did=did:plc:bbbbbbbbbbbbbbbbbbbbbbbb&cid={}",
+                cids[0]
+            ),
+        ),
+        400,
+        "RepoNotFound",
+    );
+    for (target, about) in [
+        (format!("{XRPC}.sync.getBlob?did={DID}&cid=nope"), "cid"),
+        (format!("{XRPC}.sync.getBlob?did={DID}"), "cid"),
+        (
+            format!("{XRPC}.sync.listBlobs?did={DID}&cursor=nope"),
+            "cursor",
+        ),
+        (
+            format!("{XRPC}.sync.listBlobs?did={DID}&limit=1001"),
+            "limit",
+        ),
+        (
+            format!("{XRPC}.sync.listBlobs?did={DID}&since=soon"),
+            "since",
+        ),
+    ] {
+        let message = refused(&get(&app, &target), 400, "InvalidRequest");
+        assert!(message.contains(about), "{target}: {message}");
+    }
 }

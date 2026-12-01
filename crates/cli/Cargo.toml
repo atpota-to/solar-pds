@@ -16,10 +16,10 @@ solarpds-drisl.workspace = true
 solarpds-repo.workspace = true
 solarpds-store.workspace = true
 solarpds-server.workspace = true
+solarpds-syntax.workspace = true
 
 [dev-dependencies]
 solarpds-mst.workspace = true
-solarpds-syntax.workspace = true
 solarpds-testkit.workspace = true
 
 [lints]

@@ -5,6 +5,8 @@
 //! solarpds export <store> <did> <out.car>
 //! solarpds accounts <store>
 //! solarpds record <store> <did> <collection> <record key>
+//! solarpds identity <store> <did-document.json> [--handle <handle>] [--any-key]
+//! solarpds blobs <store> <did> <file>...
 //! solarpds serve <store> --hostname <name> [--listen <address:port>]
 //! ```
 //!
@@ -14,6 +16,17 @@
 //! revision is more than a few minutes ahead of this machine's clock is
 //! refused, since nothing could be written after it until the clock caught
 //! up; `--any-revision` skips that check, for a machine whose clock is wrong.
+//!
+//! `identity` gives an account its DID document, as the PLC directory or the
+//! account's own web server serves it, and with it the account's handle: the
+//! first `at://` name the document gives, unless `--handle` says otherwise.
+//! The server has no way yet to look either up for itself. The document's
+//! `#atproto` key must verify the repo's current commit, which shows the two
+//! belong together; `--any-key` skips that, for a key that has since changed.
+//!
+//! `blobs` takes in the files of blobs the account's records refer to, such
+//! as those fetched from its old server with `com.atproto.sync.getBlob`. A
+//! file no record refers to is not taken.
 //!
 //! Only `import` creates a store. The other commands need one that exists.
 //!
@@ -31,11 +44,13 @@
 //! pages, in KiB. The default is 2048. It is here for measuring how small
 //! the store can run; it will move into the server's settings.
 
-use solarpds_repo::PublicKey;
+use solarpds_drisl::{Value, from_json};
+use solarpds_repo::{Commit, PublicKey};
 use solarpds_server::{App, Config, Limits};
-use solarpds_store::{ImportOptions, Store};
+use solarpds_store::{BlobAdded, ImportOptions, Store};
+use solarpds_syntax::Handle;
 use std::fs::File;
-use std::io::{BufWriter, Write};
+use std::io::{BufWriter, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -46,7 +61,12 @@ const USAGE: &str = "usage:
   solarpds export <store> <did> <out.car>
   solarpds accounts <store>
   solarpds record <store> <did> <collection> <record key>
+  solarpds identity <store> <did-document.json> [--handle <handle>] [--any-key]
+  solarpds blobs <store> <did> <file>...
   solarpds serve <store> --hostname <name> [--listen <address:port>]";
+
+/// The largest DID document taken. Real ones are a kilobyte or two.
+const MAX_DID_DOC: u64 = 64 * 1024;
 
 /// How far ahead of this machine's clock a repo's revision may be.
 const CLOCK_LEEWAY_MICROS: u64 = 5 * 60 * 1_000_000;
@@ -194,7 +214,11 @@ fn accounts(args: &[String]) -> Result<(), String> {
     let store = open(store, false)?;
     for did in store.account_dids().map_err(|e| e.to_string())? {
         if let Some(account) = store.account(&did).map_err(|e| e.to_string())? {
-            println!("{did}  revision {}  commit {}", account.rev, account.commit);
+            let handle = account.handle.as_deref().unwrap_or("(no handle)");
+            println!(
+                "{did}  {handle}  revision {}  commit {}",
+                account.rev, account.commit
+            );
         }
     }
     Ok(())
@@ -224,6 +248,144 @@ fn record(args: &[String]) -> Result<(), String> {
     solarpds_drisl::to_json(&record.bytes, &mut out).map_err(|e| e.to_string())?;
     out.extend_from_slice(b"}\n");
     std::io::stdout().write_all(&out).map_err(|e| e.to_string())
+}
+
+/// The `#atproto` key a DID document gives, if it gives one this code can
+/// read.
+fn atproto_key(doc: &Value) -> Option<PublicKey> {
+    let Some(Value::Array(methods)) = doc.get("verificationMethod") else {
+        return None;
+    };
+    methods.iter().find_map(|method| {
+        let Some(Value::Text(id)) = method.get("id") else {
+            return None;
+        };
+        let Some(Value::Text(key)) = method.get("publicKeyMultibase") else {
+            return None;
+        };
+        if !(id == "#atproto" || id.ends_with("#atproto")) {
+            return None;
+        }
+        PublicKey::from_multikey(key).ok()
+    })
+}
+
+/// Gives an account its DID document and handle.
+fn identity(args: &[String]) -> Result<(), String> {
+    let mut plain = Vec::new();
+    let (mut handle, mut any_key) = (None, false);
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--handle" => handle = Some(rest.next().ok_or("--handle needs a value")?.as_str()),
+            "--any-key" => any_key = true,
+            _ => plain.push(arg.as_str()),
+        }
+    }
+    let [store, file] = plain.as_slice() else {
+        return Err(USAGE.into());
+    };
+    let mut json = Vec::new();
+    File::open(file)
+        .and_then(|f| f.take(MAX_DID_DOC + 1).read_to_end(&mut json))
+        .map_err(|e| format!("{file}: {e}"))?;
+    if json.len() as u64 > MAX_DID_DOC {
+        return Err(format!("{file}: larger than {MAX_DID_DOC} bytes"));
+    }
+    let doc = from_json(&json).map_err(|e| format!("{file}: {e}"))?;
+    let Some(Value::Text(did)) = doc.get("id") else {
+        return Err(format!("{file}: a DID document needs an id"));
+    };
+    let store = open(store, false)?;
+    let account = store
+        .account(did)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("no account {did} in that store"))?;
+
+    let given = match doc.get("alsoKnownAs") {
+        Some(Value::Array(names)) => names.iter().find_map(|name| match name {
+            Value::Text(text) => text.strip_prefix("at://"),
+            _ => None,
+        }),
+        _ => None,
+    };
+    let handle = handle.or(given);
+    if let Some(handle) = handle
+        && Handle::new(handle).is_err()
+    {
+        return Err(format!("{handle:?} is not a valid handle"));
+    }
+    if !any_key {
+        let key = atproto_key(&doc).ok_or(
+            "the document gives no #atproto key this server can read; --any-key skips this check",
+        )?;
+        let commit = store
+            .commit_bytes(&account)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| Commit::decode(&bytes).map_err(|e| e.to_string()))?;
+        commit.verify(&key).map_err(|_| {
+            "the document's #atproto key does not verify the repo's current commit; \
+             --any-key skips this check"
+                .to_owned()
+        })?;
+    }
+    let mut bytes = Vec::new();
+    if !doc.encode(&mut bytes) {
+        return Err(format!(
+            "{file}: the document holds a link that is not a CID"
+        ));
+    }
+    store
+        .set_identity(did, handle, &bytes)
+        .map_err(|e| e.to_string())?;
+    match handle {
+        Some(handle) => println!("{did} is {}", handle.to_ascii_lowercase()),
+        None => println!("{did} has a document and no handle"),
+    }
+    if handle.is_some() && handle != given {
+        println!(
+            "the document does not give that handle, so describeRepo will say it is not correct"
+        );
+    }
+    Ok(())
+}
+
+/// Takes in blob files for an account.
+fn blobs(args: &[String]) -> Result<(), String> {
+    let [store, did, files @ ..] = args else {
+        return Err(USAGE.into());
+    };
+    if files.is_empty() {
+        return Err(USAGE.into());
+    }
+    let store = open(store, false)?;
+    let account = store
+        .account(did)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("no account {did} in that store"))?;
+    let mut failed = 0;
+    for file in files {
+        let added = File::open(file)
+            .map_err(|e| e.to_string())
+            .and_then(|mut f| store.add_blob(&account, &mut f).map_err(|e| e.to_string()));
+        match added {
+            Ok(BlobAdded::Added(info)) => {
+                println!(
+                    "{file}: added {} ({}, {} bytes)",
+                    info.cid, info.mime, info.size
+                );
+            }
+            Ok(BlobAdded::AlreadyHere(info)) => println!("{file}: {} was already here", info.cid),
+            Err(e) => {
+                failed += 1;
+                eprintln!("solarpds: {file}: {e}");
+            }
+        }
+    }
+    if failed > 0 {
+        return Err(format!("{failed} of {} files were not taken", files.len()));
+    }
+    Ok(())
 }
 
 /// Serves the store over HTTP until the process is stopped.
@@ -293,6 +455,8 @@ fn run() -> ExitCode {
             "export" => export(rest),
             "accounts" => accounts(rest),
             "record" => record(rest),
+            "identity" => identity(rest),
+            "blobs" => blobs(rest),
             "serve" => serve(rest),
             _ => Err(USAGE.into()),
         },

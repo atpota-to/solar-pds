@@ -8,11 +8,13 @@
 //! Everything that handles a whole repo, import and export, works a block at
 //! a time, so its memory use does not depend on the size of the repo.
 
+mod blob;
 mod error;
 mod export;
 mod import;
 mod schema;
 
+pub use blob::{BlobAdded, BlobError, BlobInfo, MAX_BLOB_LEN};
 pub use error::{Error, ImportError};
 pub use export::{Export, ExportReport};
 pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
@@ -36,6 +38,8 @@ pub struct Account {
     pub rev: Tid,
     /// The root of the repo's tree.
     pub data: Cid,
+    /// The account's handle, lowercase, once the owner has given it.
+    pub handle: Option<String>,
 }
 
 /// A record and the CID that names it.
@@ -58,6 +62,18 @@ pub struct Store {
 /// Reads a CID out of a column.
 fn cid_column(bytes: &[u8]) -> Result<Cid, Error> {
     Cid::from_bytes(bytes).map_err(|_| Error::Corrupt("a stored CID is malformed"))
+}
+
+/// An account from a row of `id, did, commit_cid, rev, data_cid, handle`.
+fn account_row(row: &rusqlite::Row<'_>) -> Result<Account, Error> {
+    Ok(Account {
+        id: row.get(0)?,
+        did: row.get(1)?,
+        commit: cid_column(row.get_ref(2)?.as_blob().map_err(rusqlite::Error::from)?)?,
+        rev: rev_column(row.get(3)?)?,
+        data: cid_column(row.get_ref(4)?.as_blob().map_err(rusqlite::Error::from)?)?,
+        handle: row.get(5)?,
+    })
 }
 
 /// Revisions are stored as integers. A TID with its top bit set would come
@@ -151,35 +167,76 @@ impl Store {
 
     /// The account with this DID, if the store has it.
     pub fn account(&self, did: &str) -> Result<Option<Account>, Error> {
-        let row = self
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT id, did, commit_cid, rev, data_cid, handle FROM account WHERE did = ?1",
+        )?;
+        let mut rows = stmt.query([did])?;
+        rows.next()?.map(account_row).transpose()
+    }
+
+    /// The account with this handle, if the store has it. Handles are
+    /// compared without regard to case.
+    pub fn account_by_handle(&self, handle: &str) -> Result<Option<Account>, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT id, did, commit_cid, rev, data_cid, handle FROM account WHERE handle = ?1",
+        )?;
+        let mut rows = stmt.query([handle.to_ascii_lowercase()])?;
+        rows.next()?.map(account_row).transpose()
+    }
+
+    /// The account's DID document, as canonical DRISL, if the owner has
+    /// given it.
+    pub fn did_doc(&self, account: &Account) -> Result<Option<Vec<u8>>, Error> {
+        Ok(self
             .conn
-            .prepare_cached("SELECT id, commit_cid, rev, data_cid FROM account WHERE did = ?1")?
-            .query_row([did], |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, Vec<u8>>(1)?,
-                    row.get::<_, i64>(2)?,
-                    row.get::<_, Vec<u8>>(3)?,
-                ))
-            })
-            .optional()?;
-        let Some((id, commit, rev, data)) = row else {
-            return Ok(None);
-        };
-        Ok(Some(Account {
-            id,
-            did: did.to_owned(),
-            commit: cid_column(&commit)?,
-            rev: rev_column(rev)?,
-            data: cid_column(&data)?,
-        }))
+            .prepare_cached("SELECT did_doc FROM account WHERE id = ?1")?
+            .query_row([account.id], |row| row.get(0))
+            .optional()?
+            .flatten())
+    }
+
+    /// Sets the account's handle and DID document. The document is canonical
+    /// DRISL; the handle is stored lowercase. Checking that the two belong to
+    /// the account is for the caller.
+    pub fn set_identity(
+        &self,
+        did: &str,
+        handle: Option<&str>,
+        did_doc: &[u8],
+    ) -> Result<(), Error> {
+        let handle = handle.map(str::to_ascii_lowercase);
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        if let Some(handle) = &handle {
+            let holder: Option<String> = tx
+                .query_row(
+                    "SELECT did FROM account WHERE handle = ?1",
+                    [handle],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if holder.is_some_and(|holder| holder != did) {
+                return Err(Error::HandleTaken(handle.clone()));
+            }
+        }
+        let changed = tx.execute(
+            "UPDATE account SET handle = ?2, did_doc = ?3 WHERE did = ?1",
+            (did, &handle, did_doc),
+        )?;
+        if changed == 0 {
+            return Err(Error::NoSuchAccount);
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Up to `limit` accounts in order of DID, starting just past `after`.
     pub fn accounts_page(&self, after: Option<&str>, limit: usize) -> Result<Vec<Account>, Error> {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let mut stmt = self.conn.prepare_cached(
-            "SELECT id, did, commit_cid, rev, data_cid FROM account
+            "SELECT id, did, commit_cid, rev, data_cid, handle FROM account
              WHERE did > ?1 ORDER BY did LIMIT ?2",
         )?;
         // No DID is the empty string, so it stands for the place before the
@@ -187,13 +244,7 @@ impl Store {
         let mut rows = stmt.query((after.unwrap_or_default(), limit))?;
         let mut out = Vec::new();
         while let Some(row) = rows.next()? {
-            out.push(Account {
-                id: row.get(0)?,
-                did: row.get(1)?,
-                commit: cid_column(row.get_ref(2)?.as_blob().map_err(rusqlite::Error::from)?)?,
-                rev: rev_column(row.get(3)?)?,
-                data: cid_column(row.get_ref(4)?.as_blob().map_err(rusqlite::Error::from)?)?,
-            });
+            out.push(account_row(row)?);
         }
         Ok(out)
     }

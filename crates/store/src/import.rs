@@ -320,6 +320,7 @@ fn import(
         let mut put_record = tx.prepare(
             "INSERT INTO record (account, collection, rkey, cid, bytes, rev) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         )?;
+        let mut put_reference = tx.prepare(crate::blob::INSERT_REFERENCE)?;
         // Each block was checked against its hash when it was parked.
         let options = WalkOptions {
             check_hashes: false,
@@ -360,6 +361,13 @@ fn import(
                             &scratch,
                             rev,
                         ))?;
+                        crate::blob::note_references(
+                            &mut put_reference,
+                            account,
+                            path.collection(),
+                            path.rkey(),
+                            &scratch,
+                        )?;
                         records += 1;
                         stored += scratch.len() as u64;
                     }
@@ -400,6 +408,7 @@ fn import(
             commit: root,
             rev: commit.rev,
             data: commit.data,
+            handle: None,
         },
         nodes,
         records,

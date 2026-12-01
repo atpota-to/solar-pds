@@ -503,7 +503,10 @@ fn a_store_from_the_first_version_is_upgraded_in_place() {
         // Take it back to how the first version left a store.
         let conn = rusqlite::Connection::open(&path).unwrap();
         conn.execute_batch(
-            "DROP INDEX node_by_rev; DROP INDEX record_by_rev; PRAGMA user_version = 1;",
+            "DROP INDEX node_by_rev; DROP INDEX record_by_rev;
+             DROP TABLE record_blob; DROP TABLE blob; DROP INDEX account_by_handle;
+             ALTER TABLE account DROP COLUMN handle; ALTER TABLE account DROP COLUMN did_doc;
+             PRAGMA user_version = 1;",
         )
         .unwrap();
         drop(conn);
@@ -537,7 +540,7 @@ fn a_store_from_the_first_version_is_upgraded_in_place() {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
         let indexes: Vec<String> = conn
             .prepare("SELECT name FROM sqlite_schema WHERE type = 'index' AND name LIKE '%_by_rev' ORDER BY name")
             .unwrap()

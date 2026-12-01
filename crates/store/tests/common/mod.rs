@@ -139,3 +139,43 @@ pub fn car_of(root: &Cid, blocks: &[(Cid, Vec<u8>)]) -> Vec<u8> {
     }
     car
 }
+
+/// A post that shows one image, referred to the way the Bluesky app does.
+pub fn post_with_image(text: &str, blob: &Cid, mime: &str, size: usize) -> Vec<u8> {
+    let quote = |s: &str| {
+        let mut out = Vec::new();
+        solarpds_drisl::json_string(s, &mut out);
+        String::from_utf8(out).unwrap()
+    };
+    let (text, mime) = (quote(text), quote(mime));
+    let json = format!(
+        r#"{{"$type":"app.bsky.feed.post","text":{text},"createdAt":"2026-01-01T00:00:00.000Z",
+            "embed":{{"$type":"app.bsky.embed.images","images":[{{"alt":"",
+            "image":{{"$type":"blob","ref":{{"$link":"{blob}"}},"mimeType":{mime},"size":{size}}}}}]}}}}"#
+    );
+    let mut out = Vec::new();
+    assert!(
+        solarpds_drisl::from_json(json.as_bytes())
+            .unwrap()
+            .encode(&mut out)
+    );
+    out
+}
+
+impl Repo {
+    /// `count` ordinary records, and a post for each blob that shows it. The
+    /// posts' keys are `blob0`, `blob1` and so on, in the order given.
+    pub fn build_with_blobs(did: &str, count: usize, seed: u64, blobs: &[(Vec<u8>, &str)]) -> Repo {
+        let plain = Repo::build(did, count, seed);
+        let mut records = plain.records;
+        for (n, (bytes, mime)) in blobs.iter().enumerate() {
+            let post =
+                post_with_image(&format!("blob {n}"), &Cid::of_raw(bytes), mime, bytes.len());
+            records.insert(
+                format!("app.bsky.feed.post/blob{n}"),
+                (Cid::of_drisl(&post), post),
+            );
+        }
+        Repo::from_records(did, records, plain.commit.rev)
+    }
+}
