@@ -1,0 +1,3 @@
+wrote: create at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/app.bsky.feed.post/3n3ldhqv7pb22 bafyreiejzdrcagfvih6hhmsyctt5reb2rqtfjdzcwqn567agma2wivxxlm: revision 3n3ldhqv7pb22, event 6004
+silent subscriber: nothing after 20 s
+after it sent one ping: #commit seq=6004 0.000 s later

@@ -514,6 +514,31 @@ fn an_account_is_made_and_written_to() {
         ],
     );
     assert!(updated.status.success(), "{}", text(&updated));
+    // The same record again changes nothing, and nothing is committed: a
+    // relay refuses an update whose record is the one it replaces.
+    assert!(
+        text(&updated).contains("nothing was committed"),
+        "{}",
+        text(&updated)
+    );
+    std::fs::write(
+        dir.file("edited.json"),
+        r#"{"$type":"app.bsky.feed.post","text":"hello again","createdAt":"2026-12-01T00:00:00.000Z"}"#,
+    )
+    .unwrap();
+    let edited = solarpds(
+        &dir,
+        &[
+            "write",
+            "s.db",
+            did,
+            "update",
+            "app.bsky.feed.post",
+            "3kfirst222222",
+            "edited.json",
+        ],
+    );
+    assert!(text(&edited).contains("event 6"), "{}", text(&edited));
     let deleted = solarpds(
         &dir,
         &[
@@ -599,4 +624,75 @@ fn an_imported_account_is_given_its_key() {
         );
     }
     let _ = repo;
+}
+
+/// A new post with a new image: the image first, kept for the record that
+/// is about to refer to it, then the post.
+#[test]
+fn a_post_with_a_new_image() {
+    let dir = TempDir::new("cli-new-image");
+    let did = "did:plc:iiiiiiiiiiiiiiiiiiiiiiii";
+    assert!(
+        solarpds(&dir, &["create-account", "s.db", did])
+            .status
+            .success()
+    );
+    let image = b"\x89PNG\r\n\x1a\nnot really a picture".to_vec();
+    std::fs::write(dir.file("picture.png"), &image).unwrap();
+    let cid = solarpds_drisl::Cid::of_raw(&image);
+    let kept = solarpds(&dir, &["blobs", "s.db", did, "picture.png"]);
+    assert!(kept.status.success(), "{}", text(&kept));
+    assert!(
+        text(&kept).contains(&format!(
+            "added {cid} (image/png, {} bytes), kept for an hour",
+            image.len()
+        )),
+        "{}",
+        text(&kept)
+    );
+    // A name that says nothing of its type needs --mime.
+    std::fs::write(dir.file("picture"), b"another").unwrap();
+    let untyped = solarpds(&dir, &["blobs", "s.db", did, "picture"]);
+    assert!(!untyped.status.success());
+    assert!(
+        text(&untyped).contains("no MIME type"),
+        "{}",
+        text(&untyped)
+    );
+    let typed = solarpds(
+        &dir,
+        &["blobs", "s.db", did, "picture", "--mime", "image/webp"],
+    );
+    assert!(
+        text(&typed).contains("(image/webp, 7 bytes)"),
+        "{}",
+        text(&typed)
+    );
+
+    let post = format!(
+        r#"{{"$type":"app.bsky.feed.post","text":"look","createdAt":"2026-12-01T00:00:00.000Z",
+            "embed":{{"$type":"app.bsky.embed.images","images":[{{"alt":"",
+              "image":{{"$type":"blob","ref":{{"$link":"{cid}"}},"mimeType":"image/png","size":{}}}}}]}}}}"#,
+        image.len()
+    );
+    std::fs::write(dir.file("post.json"), post).unwrap();
+    let posted = solarpds(
+        &dir,
+        &[
+            "write",
+            "s.db",
+            did,
+            "create",
+            "app.bsky.feed.post",
+            "3kimage222222",
+            "post.json",
+        ],
+    );
+    assert!(posted.status.success(), "{}", text(&posted));
+    let again = solarpds(&dir, &["blobs", "s.db", did, "picture.png"]);
+    assert!(
+        text(&again).contains("was already here"),
+        "{}",
+        text(&again)
+    );
 }

@@ -1,0 +1,12 @@
+$ ping_flood_latency.py 127.0.0.1:47011 did:plc:bbbb... 7
+alone: median 0.09 ms, max 1.42 ms
+while one of 8 subscribers pings: median 3.93 ms, max 9.49 ms
+$ ping_flood_latency.py ... 0   # the pinging subscriber alone
+alone: median 0.09 ms, max 1.36 ms
+while one of 1 subscribers pings: median 0.13 ms, max 3.52 ms
+$ idle_wakeups.py (8 subscribers)
+8 idle subscribers, 17 threads, 20 s: context switches by thread {}
+one subscriber sent 1651968 pings in 5 s: server used 9.50 s CPU, 723789 context switches
+$ idle_wakeups.py (1 subscriber)
+1 idle subscribers, 3 threads, 5 s: context switches by thread {}
+one subscriber sent 1874112 pings in 5 s: server used 7.17 s CPU, 113674 context switches

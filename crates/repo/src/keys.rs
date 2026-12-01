@@ -298,6 +298,27 @@ impl SigningKey {
     }
 }
 
+/// The `#atproto` key a DID document gives, if it gives one this code can
+/// read: the verification method whose id ends in `#atproto`.
+pub fn atproto_key(doc: &solarpds_drisl::Value) -> Option<PublicKey> {
+    use solarpds_drisl::Value;
+    let Some(Value::Array(methods)) = doc.get("verificationMethod") else {
+        return None;
+    };
+    methods.iter().find_map(|method| {
+        let Some(Value::Text(id)) = method.get("id") else {
+            return None;
+        };
+        let Some(Value::Text(key)) = method.get("publicKeyMultibase") else {
+            return None;
+        };
+        if !id.ends_with("#atproto") {
+            return None;
+        }
+        PublicKey::from_multikey(key).ok()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

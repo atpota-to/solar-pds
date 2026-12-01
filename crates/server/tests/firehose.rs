@@ -14,13 +14,12 @@ mod common;
 use common::TempDir;
 use solarpds_drisl::{Encoder, Value};
 use solarpds_repo::{Curve, SigningKey};
-use solarpds_server::{App, Config, Events, Limits, serve};
+use solarpds_server::{App, Config, Limits, serve};
 use solarpds_store::{RecordWrite, Store};
 use solarpds_syntax::Tid;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::Duration;
 
 const DID: &str = "did:plc:ffffffffffffffffffffffff";
@@ -28,9 +27,15 @@ const START: u64 = 1_800_000_000_000_000;
 
 struct Server {
     address: SocketAddr,
-    events: Arc<Events>,
     path: PathBuf,
     _dir: TempDir,
+}
+
+/// `path` with `suffix` on the end of its name.
+fn path_with(path: &std::path::Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
 }
 
 fn key() -> SigningKey {
@@ -49,13 +54,11 @@ fn start(name: &str, limits: Limits) -> Server {
         },
     )
     .unwrap();
-    let events = app.events().clone();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     std::thread::spawn(move || panic!("the listener stopped: {}", serve(listener, app, limits)));
     Server {
         address,
-        events,
         path,
         _dir: dir,
     }
@@ -86,7 +89,8 @@ fn write_posts(server: &Server, from: u64, count: u64) -> i64 {
                 START + 1000 * n,
             )
             .unwrap()
-            .seq;
+            .seq
+            .unwrap();
     }
     last
 }
@@ -241,13 +245,26 @@ fn a_cursor_replays_and_then_events_arrive_as_they_happen() {
         seen.push(seq(&body));
     }
     assert_eq!(seen, (1..=last).collect::<Vec<_>>());
-    // A write in this process wakes the subscriber at once.
+    // A write by another connection, as by another process, reaches the
+    // subscriber at once: the store tells the server through its socket.
     let next = write_posts(&server, 30, 1);
-    server.events.poke();
     assert_eq!(seq(&client.message().1), next);
-    // A write by another process is found when the client next says
+    // Without the socket, a write is found when the client next says
     // anything: here, a ping, which is answered.
+    std::fs::remove_file(path_with(&server.path, ".poke")).unwrap();
     let after = write_posts(&server, 31, 2);
+    client
+        .stream
+        .set_read_timeout(Some(Duration::from_millis(300)))
+        .unwrap();
+    assert!(
+        client.frame().is_none(),
+        "the subscriber heard of a write nobody told the server about"
+    );
+    client
+        .stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
     client.send(0x9, b"are you there");
     let mut got = Vec::new();
     let mut pong = false;
@@ -278,8 +295,48 @@ fn without_a_cursor_only_what_is_new() {
     write_posts(&server, 0, 5);
     let mut client = subscribe(&server, "").unwrap();
     let next = write_posts(&server, 5, 1);
-    server.events.poke();
     assert_eq!(seq(&client.message().1), next);
+}
+
+/// A subscriber whose client says nothing for longer than the quiet limit
+/// gives its place to a newcomer when every place is taken. One that has
+/// spoken more recently keeps it.
+#[test]
+fn a_quiet_subscriber_gives_its_place_to_a_newcomer() {
+    let limits = Limits {
+        max_subscribers: 1,
+        quiet: Duration::from_millis(500),
+        ..Limits::default()
+    };
+    let server = start("firehose-quiet", limits);
+    let mut first = subscribe(&server, "").unwrap();
+    // Every place taken, and the first has not been quiet long enough.
+    let refused = subscribe(&server, "").unwrap_err();
+    assert!(refused.starts_with("HTTP/1.1 503"), "{refused}");
+    // Speaking keeps the place.
+    std::thread::sleep(Duration::from_millis(400));
+    first.send(0x9, b"still here");
+    assert_eq!(first.frame().unwrap().0, 0xa);
+    std::thread::sleep(Duration::from_millis(200));
+    let refused = subscribe(&server, "").unwrap_err();
+    assert!(refused.starts_with("HTTP/1.1 503"), "{refused}");
+    // Quiet for longer than the limit: the newcomer takes the place, and
+    // the first connection ends.
+    std::thread::sleep(Duration::from_millis(600));
+    let mut second = subscribe(&server, "").unwrap();
+    assert!(first.frame().is_none());
+    let next = write_posts(&server, 0, 1);
+    assert_eq!(seq(&second.message().1), next);
+}
+
+/// Every integer the lexicon allows is a cursor; one below zero is before
+/// every event.
+#[test]
+fn a_negative_cursor_replays_from_the_start() {
+    let server = start("firehose-negative", Limits::default());
+    write_posts(&server, 0, 2);
+    let mut client = subscribe(&server, "?cursor=-5").unwrap();
+    assert_eq!(seq(&client.message().1), 1);
 }
 
 #[test]
@@ -309,7 +366,6 @@ fn cursors_from_the_future_and_the_past() {
     // At the newest: nothing until there is something.
     let mut client = subscribe(&server, &format!("?cursor={last}")).unwrap();
     let next = write_posts(&server, 10, 1);
-    server.events.poke();
     assert_eq!(seq(&client.message().1), next);
 }
 

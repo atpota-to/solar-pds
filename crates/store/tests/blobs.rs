@@ -178,7 +178,9 @@ fn handles_and_did_documents() {
     assert_eq!(store.did_doc(&account).unwrap(), None);
     assert_eq!(store.account_by_handle("alice.test").unwrap(), None);
 
-    store.set_identity(DID, Some("Alice.Test"), b"doc").unwrap();
+    store
+        .set_identity(DID, Some("Alice.Test"), b"doc", 1)
+        .unwrap();
     let account = store.account(DID).unwrap().unwrap();
     assert_eq!(account.handle.as_deref(), Some("alice.test"));
     assert_eq!(
@@ -198,20 +200,20 @@ fn handles_and_did_documents() {
 
     // One account per handle.
     assert!(matches!(
-        store.set_identity(other_did, Some("alice.test"), b"x"),
+        store.set_identity(other_did, Some("alice.test"), b"x", 1),
         Err(Error::HandleTaken(h)) if h == "alice.test"
     ));
     // Setting it again, or taking it away, is fine.
     store
-        .set_identity(DID, Some("alice.test"), b"doc 2")
+        .set_identity(DID, Some("alice.test"), b"doc 2", 1)
         .unwrap();
-    store.set_identity(DID, None, b"doc 3").unwrap();
+    store.set_identity(DID, None, b"doc 3", 1).unwrap();
     assert_eq!(store.account_by_handle("alice.test").unwrap(), None);
     store
-        .set_identity(other_did, Some("alice.test"), b"x")
+        .set_identity(other_did, Some("alice.test"), b"x", 1)
         .unwrap();
     assert!(matches!(
-        store.set_identity("did:plc:cccccccccccccccccccccccc", None, b"x"),
+        store.set_identity("did:plc:cccccccccccccccccccccccc", None, b"x", 1),
         Err(Error::NoSuchAccount)
     ));
 }
@@ -253,8 +255,9 @@ fn an_upgraded_store_finds_the_blobs_its_records_need() {
 }
 
 /// A blob stops being served when the last record that refers to it is
-/// deleted, and a scratch file left by a blob that was cut short is cleared
-/// when the store is next opened.
+/// deleted, and its file goes the next time the store is opened. A scratch
+/// file left by a blob that was cut short, by a process that has ended, is
+/// cleared then too.
 #[test]
 fn a_blob_no_record_needs_is_not_served() {
     let dir = TempDir::new("blob-unreferenced");
@@ -284,9 +287,123 @@ fn a_blob_no_record_needs_is_not_served() {
             .contains(&cid)
     );
 
-    let scratch = dir.file(&format!("s.db.blobs/{DID}/.incoming-1-1"));
+    let file = dir.file(&format!("s.db.blobs/{DID}/{cid}"));
+    assert!(file.exists());
+    // No process can have this number: Linux allows up to 2^22.
+    let scratch = dir.file(&format!("s.db.blobs/{DID}/.incoming-4294967295-1"));
     std::fs::write(&scratch, b"half a blob").unwrap();
     drop(store);
     drop(Store::open_existing(&dir.file("s.db")).unwrap());
     assert!(!scratch.exists());
+    assert!(!file.exists());
+}
+
+/// A blob can come before the record that shows it, as a new post's image
+/// does. Until a record refers to it, it is not served; the record must give
+/// it the MIME type and size it was taken in with; and one that no record
+/// takes up is removed after an hour, file and all.
+#[test]
+fn a_blob_can_come_before_its_record() {
+    use solarpds_repo::{Curve, SigningKey};
+    use solarpds_store::{KEEP_UNUSED_MICROS, RecordWrite, WriteError};
+    const START: u64 = 1_800_000_000_000_000;
+    let dir = TempDir::new("blob-before-record");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    let key = SigningKey::from_bytes(Curve::K256, &[6; 32]).unwrap();
+    store.create_account(DID, &key, START).unwrap();
+    let account = store.account(DID).unwrap().unwrap();
+    let post = |rkey: &'static str, record: &'static [u8]| RecordWrite::Create {
+        collection: "app.bsky.feed.post",
+        rkey,
+        record,
+    };
+    let leak = |bytes: Vec<u8>| -> &'static [u8] { Box::leak(bytes.into_boxed_slice()) };
+
+    let image = b"\x89PNG a new picture".to_vec();
+    let cid = Cid::of_raw(&image);
+    let added = store
+        .upload_blob(&account, &mut &image[..], "image/png", START)
+        .unwrap();
+    assert!(
+        matches!(&added, BlobAdded::Added(info) if info.mime == "image/png" && info.size == image.len() as u64),
+        "{added:?}"
+    );
+    assert_eq!(store.blob(&account, &cid).unwrap(), None);
+    // The record must agree with what was taken in.
+    for (mime, size) in [("image/jpeg", image.len()), ("image/png", image.len() + 1)] {
+        let record = leak(post_with_image("x", &cid, mime, size));
+        let refused = store.write(DID, &[post("wrong", record)], START + 1);
+        assert!(
+            matches!(&refused, Err(WriteError::BlobDiffers(0, c, _)) if *c == cid),
+            "{refused:?}"
+        );
+    }
+    let record = leak(post_with_image("look", &cid, "image/png", image.len()));
+    store
+        .write(DID, &[post("look", record)], START + 2)
+        .unwrap();
+    let info = store.blob(&account, &cid).unwrap().unwrap();
+    assert_eq!(
+        (info.mime.as_str(), info.size),
+        ("image/png", image.len() as u64)
+    );
+    // Referred to, it stays however long ago it came.
+    assert_eq!(
+        store
+            .clear_unused_blobs(START + 10 * KEEP_UNUSED_MICROS)
+            .unwrap(),
+        0
+    );
+
+    // Another that no record takes up: kept for the hour, then gone.
+    let unused = b"never posted".to_vec();
+    let unused_cid = Cid::of_raw(&unused);
+    store
+        .upload_blob(&account, &mut &unused[..], "image/png", START)
+        .unwrap();
+    let file = dir.file(&format!("s.db.blobs/{DID}/{unused_cid}"));
+    assert!(file.exists());
+    assert_eq!(
+        store
+            .clear_unused_blobs(START + KEEP_UNUSED_MICROS - 1)
+            .unwrap(),
+        0
+    );
+    // Taking it in again starts the hour again.
+    store
+        .upload_blob(
+            &account,
+            &mut &unused[..],
+            "image/png",
+            START + KEEP_UNUSED_MICROS / 2,
+        )
+        .unwrap();
+    assert_eq!(
+        store
+            .clear_unused_blobs(START + KEEP_UNUSED_MICROS + 1)
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        store
+            .clear_unused_blobs(START + 2 * KEEP_UNUSED_MICROS)
+            .unwrap(),
+        1
+    );
+    assert!(!file.exists());
+    let late = leak(post_with_image(
+        "late",
+        &unused_cid,
+        "image/png",
+        unused.len(),
+    ));
+    assert!(matches!(
+        store.write(DID, &[post("late", late)], START + 3),
+        Err(WriteError::BlobNotFound(0, c)) if c == unused_cid
+    ));
+    // Without a MIME type, a blob no record refers to is not taken.
+    assert!(matches!(
+        store.add_blob(&account, &mut &b"no type"[..]),
+        Err(BlobError::NotReferenced(_))
+    ));
 }

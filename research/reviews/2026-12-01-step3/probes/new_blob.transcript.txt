@@ -1,0 +1,11 @@
+$ solarpds blobs s.db did:plc:dddddddddddddddddddddddd image.png
+solarpds: image.png: no record in the repo refers to bafkreihbywhds3yxum6e2s7hms2e34di23mexj5eikigrbgiq24avqdtmm
+solarpds: 1 of 1 files were not taken
+exit 1
+$ solarpds write s.db did:plc:dddddddddddddddddddddddd create app.bsky.feed.post post.json
+solarpds: write 0: blob bafkreihbywhds3yxum6e2s7hms2e34di23mexj5eikigrbgiq24avqdtmm is not here
+exit 1
+$ solarpds blobs s.db did:plc:dddddddddddddddddddddddd image.png   # again, after the refused write
+solarpds: image.png: no record in the repo refers to bafkreihbywhds3yxum6e2s7hms2e34di23mexj5eikigrbgiq24avqdtmm
+solarpds: 1 of 1 files were not taken
+exit 1

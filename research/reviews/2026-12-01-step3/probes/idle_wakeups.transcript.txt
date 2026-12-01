@@ -1,0 +1,2 @@
+8 idle subscribers, 17 threads, 20 s: context switches by thread {}
+one subscriber sent 1381888 pings in 5 s: server used 8.84 s CPU, 835145 context switches

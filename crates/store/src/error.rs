@@ -34,6 +34,9 @@ pub enum Error {
     Changed,
     /// Another account already has this handle.
     HandleTaken(String),
+    /// The store, or its `-wal` or `-shm` file, can be read or changed by
+    /// users other than its owner, so it may not hold a signing key.
+    NotPrivate(std::path::PathBuf),
 }
 
 impl fmt::Display for Error {
@@ -54,6 +57,12 @@ impl fmt::Display for Error {
             Error::HandleTaken(handle) => {
                 write!(f, "another account already has the handle {handle}")
             }
+            Error::NotPrivate(path) => write!(
+                f,
+                "{} can be read by other users, and a signing key must not be; \
+                 make the store and its -wal and -shm files its owner's alone (chmod 600)",
+                path.display()
+            ),
         }
     }
 }

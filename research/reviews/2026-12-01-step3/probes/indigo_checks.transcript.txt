@@ -1,0 +1,29 @@
+== batches (store-probe_frames.rs make_batches; frames checked by indigo VerifyCommitMessage)
+frames by type map[#account:1 #commit:301 #identity:1]; 301 commits, 27347 ops; 0 failures; last seq 303
+   export:
+repo did:plc:pppppppppppppppppppppppp rev 3n74wodu6z222: 9833 records, 0 failures
+== singles (store-probe_frames.rs make_singles; frames checked by indigo VerifyCommitMessage)
+frames by type map[#account:1 #commit:3001 #identity:1]; 3001 commits, 3000 ops; 0 failures; last seq 3003
+   export:
+repo did:plc:pppppppppppppppppppppppp rev 3n74wogglq222: 967 records, 0 failures
+== tall_batches (store-probe_frames.rs make_tall_batches; frames checked by indigo VerifyCommitMessage)
+frames by type map[#account:1 #commit:601 #identity:1]; 601 commits, 9231 ops; 0 failures; last seq 603
+   export:
+repo did:plc:pppppppppppppppppppppppp rev 3n74woe5dy222: 85 records, 0 failures
+== imported (store-probe_frames.rs make_imported; frames checked by indigo VerifyCommitMessage)
+frames by type map[#commit:198]; 198 commits, 198 ops; 0 failures; last seq 198
+   export:
+repo did:plc:pppppppppppppppppppppppp rev 3n74wodr5e222: 1935 records, 0 failures
+== emptying (store-probe_frames.rs make_emptying; frames checked by indigo VerifyCommitMessage)
+FAIL seq 208: VerifyCommitMessage (1 ops): invalid operation
+FAIL seq 209: VerifyCommitMessage (1 ops): invalid operation
+frames by type map[#account:1 #commit:208 #identity:1]; 208 commits, 804 ops; 2 failures; last seq 210
+   export:
+repo did:plc:pppppppppppppppppppppppp rev 3n74wodre6s22: 0 records, 0 failures
+== 6000 single writes by the CLI (tools/random-commits.py, seed 11)
+frames by type map[#account:1 #commit:6001 #identity:1]; 6001 commits, 6000 ops; 0 failures; last seq 6003
+repo did:plc:bbbbbbbbbbbbbbbbbbbbbbbb rev 3n3lc6ysatx22: 2650 records, 0 failures
+== 1500 CLI writes over keys of MST height 0-6 (tall_keys.py)
+frames by type map[#account:1 #commit:1501 #identity:1]; 1501 commits, 1500 ops; 0 failures; last seq 1503
+== 300 CLI writes killed at random (kill_writes.py): 138 killed
+frames by type map[#account:1 #commit:213 #identity:1]; 213 commits, 212 ops; 0 failures; last seq 215

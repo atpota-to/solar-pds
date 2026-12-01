@@ -1,0 +1,8 @@
+$ umask; solarpds create-account /tmp/keymode.Ws4fFU/store.db did:plc:keyleakkeyleakkeyleakkey
+0022
+created did:plc:keyleakkeyleakkeyleakkey, revision 3n3ldfwxwzi22
+signing key did:key:zQ3shRjSCrhwPmJnQ3PxZzBK7Qc7NoHbvzrRndZ2WicKpfvpi
+total 52
+-rw-r--r-- 1 root root 53248 Dec  1 03:44 store.db
+$ su nobody -c 'python3 ... SELECT signing_key FROM account'
+uid 65534 read the key of did:plc:keyleakkeyleakkeyleakkey: 017CBD...7864 (33 bytes: curve byte + secret)

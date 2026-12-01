@@ -10,7 +10,7 @@
 
 mod common;
 
-use common::{Repo, TempDir, record_bytes};
+use common::{Repo, TempDir};
 use solarpds_drisl::{Cid, Encoder, Value};
 use solarpds_mst::{MemoryStore, Visit, WalkOptions, walk};
 use solarpds_repo::{CarReader, Commit, Curve, RepoOp, SigningKey, invert};
@@ -179,7 +179,6 @@ fn exported(store: &Store) -> BTreeMap<String, Cid> {
     let mut out = BTreeMap::new();
     walk(&mut held, &commit.data, WalkOptions::default(), |visit| {
         if let Visit::Leaf { key, value } = visit {
-            assert!(held_has(value));
             out.insert(String::from_utf8(key.to_vec()).unwrap(), *value);
         }
         true
@@ -190,10 +189,6 @@ fn exported(store: &Store) -> BTreeMap<String, Cid> {
         assert!(held.bytes(cid).is_some());
     }
     out
-}
-
-fn held_has(_: &Cid) -> bool {
-    true
 }
 
 #[test]
@@ -211,14 +206,17 @@ fn a_new_account_announces_itself() {
         .map(|(_, f)| text(frame(f).0.get("t").unwrap()).to_owned())
         .collect();
     assert_eq!(kinds, ["#identity", "#account", "#commit"]);
-    assert_eq!(events[2].0, made.seq);
+    assert_eq!(events[2].0, made.seq.unwrap());
     let (_, account) = frame(&events[1].1);
     assert_eq!(account.get("active"), Some(&Value::Bool(true)));
-    let (commit, ops) = check_commit_event(&events[2].1, made.seq, &key(), None);
+    let (commit, ops) = check_commit_event(&events[2].1, made.seq.unwrap(), &key(), None);
     assert!(ops.is_empty());
     assert_eq!(commit.rev, made.rev);
     assert_eq!(exported(&store), BTreeMap::new());
-    assert_eq!(store.event_range().unwrap(), Some((events[0].0, made.seq)));
+    assert_eq!(
+        store.event_range().unwrap(),
+        Some((events[0].0, made.seq.unwrap()))
+    );
 }
 
 /// Hundreds of batches of random writes, each checked against a plain map:
@@ -254,8 +252,12 @@ fn random_writes_agree_with_a_model() {
         for _ in 0..1 + rng.below(8) {
             let existing: Vec<&String> = model.keys().collect();
             // Creates half the time, so the repo grows as it is changed.
+            // Now and then an update to the record already there, which
+            // changes nothing and is left out of the commit.
             let kind = if existing.is_empty() || rng.chance(1, 2) {
                 0
+            } else if rng.chance(1, 10) {
+                3
             } else {
                 1 + rng.below(2) as u8
             };
@@ -270,7 +272,20 @@ fn random_writes_agree_with_a_model() {
                 continue;
             }
             let (collection, rkey) = path.split_once('/').unwrap();
-            let record = (kind != 2).then(|| post(collection, &format!("round {round} {path}")));
+            let record = match kind {
+                2 => None,
+                3 => {
+                    let account = store.account(DID).unwrap().unwrap();
+                    Some(
+                        store
+                            .record(&account, collection, rkey)
+                            .unwrap()
+                            .unwrap()
+                            .bytes,
+                    )
+                }
+                _ => Some(post(collection, &format!("round {round} {path}"))),
+            };
             owned.push((collection.into(), rkey.into(), record, kind));
         }
         let writes: Vec<RecordWrite<'_>> = owned
@@ -281,7 +296,7 @@ fn random_writes_agree_with_a_model() {
                     rkey,
                     record: record.as_deref().unwrap(),
                 },
-                1 => RecordWrite::Update {
+                1 | 3 => RecordWrite::Update {
                     collection,
                     rkey,
                     record: record.as_deref().unwrap(),
@@ -290,6 +305,12 @@ fn random_writes_agree_with_a_model() {
             })
             .collect();
         let done = store.write(DID, &writes, now).unwrap();
+        let unchanged = owned.iter().filter(|w| w.3 == 3).count();
+        if unchanged == owned.len() {
+            assert_eq!(done.seq, None, "round {round}");
+            assert_eq!(store.event_range().unwrap().unwrap().1, last_seq);
+            continue;
+        }
         for ((collection, rkey, record, _), cid) in owned.iter().zip(&done.records) {
             let path = format!("{collection}/{rkey}");
             match record {
@@ -302,12 +323,13 @@ fn random_writes_agree_with_a_model() {
                 }
             }
         }
-        assert!(done.seq > last_seq);
-        last_seq = done.seq;
-        let events = store.events_after(done.seq - 1, 10).unwrap();
+        assert!(done.seq.unwrap() > last_seq);
+        last_seq = done.seq.unwrap();
+        let events = store.events_after(done.seq.unwrap() - 1, 10).unwrap();
         assert_eq!(events.len(), 1);
-        let (commit, ops) = check_commit_event(&events[0].1, done.seq, &key(), Some(prev));
+        let (commit, ops) = check_commit_event(&events[0].1, done.seq.unwrap(), &key(), Some(prev));
         assert_eq!(ops, done.ops);
+        assert_eq!(ops.len(), owned.len() - unchanged, "round {round}");
         assert_eq!(commit.rev, done.rev);
         prev = (commit.rev, commit.data);
         if round % 25 == 0 || round == 299 {
@@ -328,6 +350,25 @@ fn random_writes_agree_with_a_model() {
             *cid
         );
     }
+    // Everything deleted, 200 at a time, down to the empty tree.
+    let paths: Vec<String> = model.keys().cloned().collect();
+    for batch in paths.chunks(200) {
+        let writes: Vec<RecordWrite<'_>> = batch
+            .iter()
+            .map(|path| {
+                let (collection, rkey) = path.split_once('/').unwrap();
+                RecordWrite::Delete { collection, rkey }
+            })
+            .collect();
+        now += 1_000;
+        let done = store.write(DID, &writes, now).unwrap();
+        let events = store.events_after(done.seq.unwrap() - 1, 10).unwrap();
+        let (commit, ops) = check_commit_event(&events[0].1, done.seq.unwrap(), &key(), Some(prev));
+        assert_eq!(ops.len(), batch.len());
+        prev = (commit.rev, commit.data);
+    }
+    assert_eq!(exported(&store), BTreeMap::new());
+    assert_eq!(prev.1, solarpds_repo::empty_tree().0);
 }
 
 /// After real writes, blocks carry different revisions, and an export since
@@ -390,8 +431,9 @@ fn writes_that_are_refused_change_nothing() {
     let blob = Cid::of_raw(b"never uploaded");
     let with_blob: &'static [u8] =
         Box::leak(common::post_with_image("x", &blob, "image/png", 14).into_boxed_slice());
-    let untyped: &'static [u8] = Box::leak(record_bytes("x")[..].to_vec().into_boxed_slice());
-    let _ = untyped;
+    let mut untyped = Vec::new();
+    Encoder::new(&mut untyped).map(1).text("text").text("x");
+    let untyped: &'static [u8] = Box::leak(untyped.into_boxed_slice());
     let cases: Vec<(Vec<RecordWrite<'static>>, &str)> = vec![
         (vec![create("a", record)], "AlreadyExists"),
         (
@@ -409,7 +451,8 @@ fn writes_that_are_refused_change_nothing() {
             }],
             "NotFound",
         ),
-        (vec![create("b", wrong_type)], "InvalidRecord"),
+        (vec![create("b", wrong_type)], "not its collection"),
+        (vec![create("f", untyped)], "it has no $type"),
         (vec![create("c", b"\xff")], "InvalidRecord"),
         (vec![create("d", with_blob)], "BlobNotFound"),
         (
@@ -460,7 +503,7 @@ fn an_imported_repo_is_written_to_with_its_key() {
     assert_eq!(events.len(), 1);
     check_commit_event(
         &events[0].1,
-        done.seq,
+        done.seq.unwrap(),
         &new_key,
         Some((repo.commit.rev, repo.commit.data)),
     );
@@ -488,7 +531,7 @@ fn old_events_are_trimmed_and_numbers_never_reused() {
                 START + n,
             )
             .unwrap();
-        seqs.push(done.seq);
+        seqs.push(done.seq.unwrap());
     }
     let (low, high) = store.event_range().unwrap().unwrap();
     assert_eq!((low, high), (1, *seqs.last().unwrap()));
@@ -528,4 +571,233 @@ fn old_events_are_trimmed_and_numbers_never_reused() {
     }
     let (low, high) = store.event_range().unwrap().unwrap();
     assert_eq!((low, high), (new_high - 2, new_high + 3));
+    // A number is not used again even when the newest event is gone, which
+    // trimming never does, but nothing else should depend on: SQLite gives a
+    // plain table's next row the largest number there plus one.
+    rusqlite::Connection::open(dir.file("s.db"))
+        .unwrap()
+        .execute("DELETE FROM event", [])
+        .unwrap();
+    let done = store
+        .write(
+            DID,
+            &[RecordWrite::Create {
+                collection: "app.bsky.feed.post",
+                rkey: "after-emptying",
+                record: &record,
+            }],
+            later + 100,
+        )
+        .unwrap();
+    assert_eq!(done.seq, Some(high + 1));
+}
+
+/// An update to the record already there changes nothing: alone it makes no
+/// commit, and in a batch it is left out of the commit. A relay refuses an
+/// update op whose record is the one it replaces.
+#[test]
+fn an_update_to_the_same_record_is_left_out() {
+    let dir = TempDir::new("same-record");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    store.create_account(DID, &key(), START).unwrap();
+    let record = post("app.bsky.feed.post", "unchanged");
+    let update = RecordWrite::Update {
+        collection: "app.bsky.feed.post",
+        rkey: "a",
+        record: &record,
+    };
+    store
+        .write(
+            DID,
+            &[RecordWrite::Create {
+                collection: "app.bsky.feed.post",
+                rkey: "a",
+                record: &record,
+            }],
+            START + 1,
+        )
+        .unwrap();
+    let before = (store.account(DID).unwrap(), store.event_range().unwrap());
+    let done = store.write(DID, &[update], START + 2).unwrap();
+    assert_eq!(done.seq, None);
+    assert!(done.ops.is_empty());
+    assert_eq!(done.records, vec![Some(Cid::of_drisl(&record))]);
+    assert_eq!(
+        (store.account(DID).unwrap(), store.event_range().unwrap()),
+        before
+    );
+    // With a real change beside it, the commit holds only the change.
+    let other = post("app.bsky.feed.post", "new");
+    let done = store
+        .write(
+            DID,
+            &[
+                update,
+                RecordWrite::Create {
+                    collection: "app.bsky.feed.post",
+                    rkey: "b",
+                    record: &other,
+                },
+            ],
+            START + 3,
+        )
+        .unwrap();
+    let events = store.events_after(done.seq.unwrap() - 1, 10).unwrap();
+    let (_, ops) = check_commit_event(
+        &events[0].1,
+        done.seq.unwrap(),
+        &key(),
+        Some((
+            before.0.as_ref().unwrap().rev,
+            before.0.as_ref().unwrap().data,
+        )),
+    );
+    assert_eq!(ops.len(), 1);
+    assert_eq!(ops, done.ops);
+}
+
+/// A DID document as the store keeps it, naming `key` as the account's.
+fn doc_naming(key: &SigningKey) -> Vec<u8> {
+    let json = format!(
+        r##"{{"id":"{DID}","alsoKnownAs":["at://w.test"],"verificationMethod":[{{"id":"{DID}#atproto","type":"Multikey","controller":"{DID}","publicKeyMultibase":"{}"}}]}}"##,
+        key.public().to_multikey()
+    );
+    let mut out = Vec::new();
+    assert!(
+        solarpds_drisl::from_json(json.as_bytes())
+            .unwrap()
+            .encode(&mut out)
+    );
+    out
+}
+
+/// The store signs only with the key the account's DID document names,
+/// when it has the document: anything else every relay would refuse.
+#[test]
+fn a_key_the_document_does_not_name_signs_nothing() {
+    let dir = TempDir::new("key-not-named");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    store.create_account(DID, &key(), START).unwrap();
+    let record = post("app.bsky.feed.post", "x");
+    let write = [RecordWrite::Create {
+        collection: "app.bsky.feed.post",
+        rkey: "a",
+        record: &record,
+    }];
+    let other = SigningKey::from_bytes(Curve::K256, &[0x22; 32]).unwrap();
+    store
+        .set_identity(DID, Some("w.test"), &doc_naming(&other), START + 1)
+        .unwrap();
+    let before = store.event_range().unwrap();
+    assert!(matches!(
+        store.write(DID, &write, START + 2),
+        Err(WriteError::KeyNotInDocument)
+    ));
+    assert_eq!(store.event_range().unwrap(), before);
+    store
+        .set_identity(DID, Some("w.test"), &doc_naming(&key()), START + 3)
+        .unwrap();
+    store.write(DID, &write, START + 4).unwrap();
+}
+
+/// A new handle or document is announced, so that relays and app views
+/// look the account up again.
+#[test]
+fn a_new_identity_is_announced() {
+    let dir = TempDir::new("identity-event");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    store.create_account(DID, &key(), START).unwrap();
+    let (_, before) = store.event_range().unwrap().unwrap();
+    store
+        .set_identity(DID, Some("W.Test"), &doc_naming(&key()), START + 1)
+        .unwrap();
+    let events = store.events_after(before, 10).unwrap();
+    assert_eq!(events.len(), 1);
+    let (header, body) = frame(&events[0].1);
+    assert_eq!(text(header.get("t").unwrap()), "#identity");
+    assert_eq!(text(body.get("did").unwrap()), DID);
+    assert_eq!(text(body.get("handle").unwrap()), "w.test");
+    assert_eq!(int(body.get("seq").unwrap()), before + 1);
+}
+
+/// A store is made its owner's alone, and a key is not put in one that
+/// others can read.
+#[cfg(unix)]
+#[test]
+fn a_key_goes_only_into_a_private_store() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("private-store");
+    let made = Store::open(&dir.file("new.db")).unwrap();
+    let mode = std::fs::metadata(dir.file("new.db"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+    drop(made);
+    // A store whose file others can read, as one made before this was so.
+    std::fs::write(dir.file("open.db"), b"").unwrap();
+    std::fs::set_permissions(dir.file("open.db"), std::fs::Permissions::from_mode(0o644)).unwrap();
+    let store = Store::open(&dir.file("open.db")).unwrap();
+    assert!(matches!(
+        store.create_account(DID, &key(), START),
+        Err(WriteError::Store(solarpds_store::Error::NotPrivate(_)))
+    ));
+    assert_eq!(store.account(DID).unwrap(), None);
+    // The database file alone put right is not enough: SQLite made the log
+    // files with its old mode.
+    std::fs::set_permissions(dir.file("open.db"), std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(dir.file("open.db-wal").exists());
+    assert!(matches!(
+        store.create_account(DID, &key(), START),
+        Err(WriteError::Store(solarpds_store::Error::NotPrivate(path))) if path.ends_with("open.db-wal")
+    ));
+    for name in ["open.db-wal", "open.db-shm"] {
+        std::fs::set_permissions(dir.file(name), std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    store.create_account(DID, &key(), START).unwrap();
+    std::fs::set_permissions(dir.file("open.db"), std::fs::Permissions::from_mode(0o640)).unwrap();
+    assert!(matches!(
+        store.set_signing_key(DID, &key()),
+        Err(solarpds_store::Error::NotPrivate(_))
+    ));
+}
+
+/// Events are in order of time as well as of number: one written while
+/// the clock is behind takes the newest time already seen.
+#[test]
+fn events_never_go_back_in_time() {
+    let dir = TempDir::new("event-times");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    store.create_account(DID, &key(), START).unwrap();
+    let record = post("app.bsky.feed.post", "x");
+    for (n, now) in [START + 10, START - 1_000_000, START + 20]
+        .into_iter()
+        .enumerate()
+    {
+        let rkey = format!("k{n}");
+        store
+            .write(
+                DID,
+                &[RecordWrite::Create {
+                    collection: "app.bsky.feed.post",
+                    rkey: &rkey,
+                    record: &record,
+                }],
+                now,
+            )
+            .unwrap();
+    }
+    let times: Vec<i64> = rusqlite::Connection::open(dir.file("s.db"))
+        .unwrap()
+        .prepare("SELECT time FROM event ORDER BY seq")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let start = START as i64;
+    assert_eq!(
+        times,
+        [start, start, start, start + 10, start + 10, start + 20]
+    );
 }

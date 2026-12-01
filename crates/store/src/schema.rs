@@ -7,7 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 const APPLICATION_ID: i64 = 0x7350_4453;
 
 /// The newest schema this code understands.
-const VERSION: i64 = 4;
+const VERSION: i64 = 5;
 
 /// How much memory SQLite may use for its page cache unless told otherwise,
 /// in KiB. Everything beyond this lives on disk, which is what keeps a large
@@ -59,7 +59,7 @@ struct Migration {
 /// What takes a store from each version to the next: the first entry from 1
 /// to 2, and so on. A new store is made at version 1 and brought up through
 /// all of them, so there is one path to the newest schema, not two.
-const MIGRATIONS: [Migration; 3] = [
+const MIGRATIONS: [Migration; 4] = [
     // An export of what is new since a revision reads these, so its cost
     // follows the size of the difference and not of the repo. Each also
     // holds the table's own key, which is the order a piece resumes in.
@@ -118,6 +118,16 @@ CREATE TABLE event (
     time    INTEGER NOT NULL,
     frame   BLOB NOT NULL
 ) STRICT;
+",
+        then: None,
+    },
+    // Blobs taken in before a record refers to them, as for a new post.
+    Migration {
+        sql: "
+-- When the blob was taken in, in microseconds since 1970. A blob no record
+-- refers to is kept for a while after this and then removed. Null for
+-- blobs taken in before this was kept, which a record referred to then.
+ALTER TABLE blob ADD COLUMN added INTEGER;
 ",
         then: None,
     },

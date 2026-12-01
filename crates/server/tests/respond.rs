@@ -939,7 +939,7 @@ fn set_identity(app: &App, did: &str, handle: Option<&str>, doc: &str) {
             .unwrap()
             .encode(&mut bytes)
     );
-    app.store().set_identity(did, handle, &bytes).unwrap();
+    app.store().set_identity(did, handle, &bytes, 1).unwrap();
 }
 
 #[test]

@@ -5,6 +5,11 @@
 //! blobs that are here, and which records refer to which blobs. A blob can be
 //! referred to and not be here: an imported repo brings its records and not
 //! its blobs, which come afterwards.
+//!
+//! A blob can also be here before any record refers to it, as for a new
+//! post: the image goes first and the record after. One that no record has
+//! taken up within [`KEEP_UNUSED_MICROS`] is removed the next time the store
+//! is opened, and so is one whose last record has gone.
 
 use crate::{Account, Error, Store, rev_value};
 use rusqlite::{Connection, OptionalExtension, Statement};
@@ -21,12 +26,19 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// videos of 100 MB.
 pub const MAX_BLOB_LEN: u64 = 128 * 1024 * 1024;
 
+/// How long a blob that no record refers to is kept, in microseconds: an
+/// hour. The time is the clock's when it was taken in, so a clock put right
+/// by days in between can cut this short; the blob then has to be taken in
+/// again.
+pub const KEEP_UNUSED_MICROS: u64 = 60 * 60 * 1_000_000;
+
 /// A blob that is here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlobInfo {
     /// Its CID.
     pub cid: Cid,
-    /// Its MIME type, as the record that refers to it gives it.
+    /// Its MIME type: what the records that refer to it give, or, before
+    /// any does, what it was taken in as.
     pub mime: String,
     /// Its size in bytes.
     pub size: u64,
@@ -67,9 +79,10 @@ impl fmt::Display for BlobError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             BlobError::Store(e) => write!(f, "{e}"),
-            BlobError::NotReferenced(cid) => {
-                write!(f, "no record in the repo refers to {cid}")
-            }
+            BlobError::NotReferenced(cid) => write!(
+                f,
+                "no record in the repo refers to {cid}, and no MIME type was given to keep it for one"
+            ),
             BlobError::WrongSize {
                 cid,
                 expected,
@@ -142,12 +155,31 @@ pub(crate) fn find_references(conn: &Connection) -> Result<(), Error> {
     Ok(())
 }
 
+/// Whether a scratch file was left by a process that has ended. Its name
+/// holds the process's number. Where there is no `/proc` to ask, a file
+/// counts as left behind once nothing has touched it for a day.
+fn left_behind(name: &str, path: &Path) -> bool {
+    let pid = name
+        .strip_prefix(".incoming-")
+        .and_then(|rest| rest.split('-').next())
+        .and_then(|pid| pid.parse::<u32>().ok());
+    if let Some(pid) = pid
+        && Path::new("/proc/self").exists()
+    {
+        return pid != std::process::id() && !Path::new(&format!("/proc/{pid}")).exists();
+    }
+    fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age > std::time::Duration::from_secs(24 * 60 * 60))
+}
+
 /// Removes scratch files that blobs being taken in left behind, in every
 /// account's blob directory. Taking a blob in removes its own scratch file
 /// however it ends, unless the process itself is stopped, so one still there
-/// was left by a crash, a kill or a power cut. As with an import's scratch
-/// file, one belonging to another process doing this at this moment is
-/// removed too, and on Unix its open file stays usable.
+/// was left by a crash, a kill or a power cut. One whose process is still
+/// running is left alone: it ends by renaming the file into place.
 pub(crate) fn clear_stale(root: &Path) {
     let Ok(accounts) = fs::read_dir(root) else {
         return;
@@ -157,11 +189,9 @@ pub(crate) fn clear_stale(root: &Path) {
             continue;
         };
         for file in files.flatten() {
-            if file
-                .file_name()
-                .to_str()
-                .is_some_and(|name| name.starts_with(".incoming-"))
-            {
+            if file.file_name().to_str().is_some_and(|name| {
+                name.starts_with(".incoming-") && left_behind(name, &file.path())
+            }) {
                 let _ = fs::remove_file(file.path());
             }
         }
@@ -307,7 +337,8 @@ impl Store {
         Ok(out)
     }
 
-    /// Takes in a blob that a record in the account refers to.
+    /// Takes in a blob that a record in the account refers to, as after an
+    /// import.
     ///
     /// The bytes are written to a scratch file and hashed as they arrive,
     /// and kept only if some record refers to their CID and no record gives
@@ -318,6 +349,35 @@ impl Store {
         &self,
         account: &Account,
         input: &mut dyn Read,
+    ) -> Result<BlobAdded, BlobError> {
+        self.take_in(account, input, None)
+    }
+
+    /// Takes in a blob for a record about to be written, as a client
+    /// uploads an image before the post that shows it.
+    ///
+    /// If a record already refers to the blob, this is [`Store::add_blob`],
+    /// and the record's MIME type wins over `mime`. Otherwise the blob is
+    /// kept as `mime` and not served; a record that refers to it within
+    /// [`KEEP_UNUSED_MICROS`] of `now_micros`, with the same MIME type and
+    /// size, makes it the record's. Taking the same bytes in again starts
+    /// the time again.
+    pub fn upload_blob(
+        &self,
+        account: &Account,
+        input: &mut dyn Read,
+        mime: &str,
+        now_micros: u64,
+    ) -> Result<BlobAdded, BlobError> {
+        let now = i64::try_from(now_micros).map_err(|_| Error::Corrupt("a time out of range"))?;
+        self.take_in(account, input, Some((mime, now)))
+    }
+
+    fn take_in(
+        &self,
+        account: &Account,
+        input: &mut dyn Read,
+        unreferenced: Option<(&str, i64)>,
     ) -> Result<BlobAdded, BlobError> {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let dir = self.blob_dir(account);
@@ -362,8 +422,10 @@ impl Store {
                 Ok((row.get(0)?, row.get(1)?))
             })?
             .collect::<Result<_, _>>()?;
-        let Some((mime, _)) = refs.first() else {
-            return Err(BlobError::NotReferenced(cid));
+        let (mime, added) = match (refs.first(), unreferenced) {
+            (Some((mime, _)), _) => (mime.clone(), None),
+            (None, Some((mime, now))) => (mime.to_owned(), Some(now)),
+            (None, None) => return Err(BlobError::NotReferenced(cid)),
         };
         if let Some(expected) = refs
             .iter()
@@ -378,7 +440,7 @@ impl Store {
         }
         let info = BlobInfo {
             cid,
-            mime: mime.clone(),
+            mime,
             size,
             path: dir.join(cid.to_string()),
         };
@@ -397,9 +459,90 @@ impl Store {
         let size = i64::try_from(size).map_err(|_| BlobError::TooLarge)?;
         self.conn
             .prepare_cached(
-                "INSERT OR REPLACE INTO blob (account, cid, mime, size) VALUES (?1, ?2, ?3, ?4)",
+                "INSERT OR REPLACE INTO blob (account, cid, mime, size, added)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
             )?
-            .execute((account.id, cid.as_bytes().as_slice(), &info.mime, size))?;
+            .execute((
+                account.id,
+                cid.as_bytes().as_slice(),
+                &info.mime,
+                size,
+                added,
+            ))?;
         Ok(BlobAdded::Added(info))
+    }
+
+    /// The MIME type and size of a blob that is here, whether or not a
+    /// record refers to it yet.
+    pub(crate) fn blob_held(
+        &self,
+        account: &Account,
+        cid: &Cid,
+    ) -> Result<Option<(String, i64)>, Error> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT mime, size FROM blob WHERE account = ?1 AND cid = ?2")?
+            .query_row((account.id, cid.as_bytes().as_slice()), |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()?)
+    }
+
+    /// Removes the blobs that no record refers to and that were taken in
+    /// longer ago than [`KEEP_UNUSED_MICROS`] before `now_micros`, files
+    /// and all, and returns how many. Blobs taken in before the time was
+    /// kept count as old.
+    pub fn clear_unused_blobs(&self, now_micros: u64) -> Result<usize, Error> {
+        let cutoff =
+            i64::try_from(now_micros.saturating_sub(KEEP_UNUSED_MICROS)).unwrap_or(i64::MAX);
+        // Looked for first, so that opening the store needs no write lock
+        // unless there is something to remove.
+        let mut found: Vec<(Account, Cid)> = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT a.id, a.did, a.commit_cid, a.rev, a.data_cid, a.handle, b.cid
+                 FROM blob b JOIN account a ON a.id = b.account
+                 WHERE (b.added IS NULL OR b.added < ?1)
+                   AND NOT EXISTS (SELECT 1 FROM record_blob r
+                                   WHERE r.account = b.account AND r.cid = b.cid)",
+            )?;
+            let mut rows = stmt.query([cutoff])?;
+            while let Some(row) = rows.next()? {
+                let bytes = row.get_ref(6)?.as_blob().map_err(rusqlite::Error::from)?;
+                let cid = Cid::from_bytes(bytes)
+                    .map_err(|_| Error::Corrupt("a stored CID is malformed"))?;
+                found.push((crate::account_row(row)?, cid));
+            }
+        }
+        if found.is_empty() {
+            return Ok(0);
+        }
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let mut gone = Vec::new();
+        for (account, cid) in found {
+            // Asked again under the lock: a record may have taken it up, or
+            // it may have been taken in again.
+            let removed = tx
+                .prepare_cached(
+                    "DELETE FROM blob WHERE account = ?2 AND cid = ?3
+                       AND (added IS NULL OR added < ?1)
+                       AND NOT EXISTS (SELECT 1 FROM record_blob r
+                                       WHERE r.account = ?2 AND r.cid = ?3)",
+                )?
+                .execute((cutoff, account.id, cid.as_bytes().as_slice()))?;
+            if removed > 0 {
+                gone.push(self.blob_dir(&account).join(cid.to_string()));
+            }
+        }
+        tx.commit()?;
+        // The rows go first, so that a power cut leaves a stray file and
+        // never a row without one.
+        for path in &gone {
+            let _ = fs::remove_file(path);
+        }
+        Ok(gone.len())
     }
 }

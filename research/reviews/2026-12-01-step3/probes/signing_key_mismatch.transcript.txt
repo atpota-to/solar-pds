@@ -1,0 +1,15 @@
+$ solarpds identity s.db doc.json
+did:plc:mmmmmmmmmmmmmmmmmmmmmmmm is m.test
+exit 0
+$ solarpds signing-key s.db did:plc:mmmmmmmmmmmmmmmmmmmmmmmm other.key
+did:plc:mmmmmmmmmmmmmmmmmmmmmmmm is signed with did:key:zQ3shXw3hbyGs614kMnHGQkfGJJH8N1o9NnNW1LbbceXoch9Y
+exit 0
+$ solarpds write s.db did:plc:mmmmmmmmmmmmmmmmmmmmmmmm create app.bsky.feed.post post.json
+create at://did:plc:mmmmmmmmmmmmmmmmmmmmmmmm/app.bsky.feed.post/3n3ldk5xg6a22 bafyreiehvaeo3wthyqmpmt22vq2g6bmqtnbisbr5qcu2joezywehz2qlne: revision 3n3ldk5xg6a22, event 4
+exit 0
+$ invertcheck dump f.bin <the document's key>
+FAIL seq 4: signature: cryptographic signature invalid
+frames by type map[#account:1 #commit:2 #identity:1]; 2 commits, 1 ops; 1 failures; last seq 4
+$ solarpds identity s.db doc.json   # the real document, again
+solarpds: the document's #atproto key does not verify the repo's current commit; --any-key skips this check
+exit 1

@@ -18,7 +18,7 @@ use solarpds_http::{Length, begin_chunk, end_chunk, parse, websocket, write_last
 use solarpds_repo::{encode_error, encode_info};
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -39,8 +39,17 @@ pub struct Limits {
     /// has stopped keeps its place only while nobody else wants it.
     pub stall: Duration,
     /// Firehose subscribers at once. Each holds two threads for as long as
-    /// it stays. One more is told the server is busy.
+    /// it stays. When all are taken, a new subscriber takes the place of the
+    /// one whose client has said nothing for longest, past
+    /// [`Limits::quiet`]; if none has been quiet that long, it is told the
+    /// server is busy.
     pub max_subscribers: usize,
+    /// How long a firehose subscriber's client may say nothing before its
+    /// place can go to a newcomer, when every place is taken. A relay pings
+    /// every 30 s and the reference client every 10 s, so neither is quiet
+    /// this long. A client that never speaks keeps its place only while
+    /// nobody else wants it.
+    pub quiet: Duration,
     /// The largest head a request may have, in bytes.
     pub max_head: usize,
     /// How long a new connection may take to begin its first request. A
@@ -80,6 +89,7 @@ impl Default for Limits {
             max_streams: 4,
             stall: Duration::from_secs(1),
             max_subscribers: 8,
+            quiet: Duration::from_secs(60),
             max_head: 16 * 1024,
             first: Duration::from_secs(10),
             idle: Duration::from_secs(120),
@@ -177,7 +187,9 @@ struct Shared {
     app: Mutex<App>,
     limits: Limits,
     places: Mutex<Places>,
-    subscribers: AtomicUsize,
+    subscribers: Mutex<Subscribers>,
+    /// The store's `data_version` when it was last looked at for news.
+    version: Mutex<Option<i64>>,
 }
 
 impl Shared {
@@ -190,6 +202,36 @@ impl Shared {
 
     fn places(&self) -> MutexGuard<'_, Places> {
         self.places.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn subscribers(&self) -> MutexGuard<'_, Subscribers> {
+        self.subscribers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Wakes the firehose subscribers if another connection has committed to
+    /// the store since this was last asked: what a client's ping or another
+    /// process's word sets off. Asking costs one small question of the
+    /// store, where waking every subscriber costs each a look at the store.
+    fn news(&self) {
+        let (version, events) = {
+            let app = self.app();
+            (app.store().data_version(), app.events().clone())
+        };
+        let mut seen = self.version.lock().unwrap_or_else(PoisonError::into_inner);
+        match version {
+            Ok(version) if *seen == Some(version) => {}
+            Ok(version) => {
+                *seen = Some(version);
+                drop(seen);
+                events.poke();
+            }
+            Err(_) => {
+                drop(seen);
+                events.poke();
+            }
+        }
     }
 
     /// Finds a place for a new connection: a free one, or the place of the
@@ -339,23 +381,76 @@ impl Drop for StreamPlace<'_> {
     }
 }
 
-/// One of the places for a firehose subscriber.
-struct SubscriberPlace<'a>(&'a AtomicUsize);
+/// One firehose subscriber's entry in the list of places.
+struct Subscriber {
+    id: u64,
+    /// A second handle on its socket, so that the place can be taken back.
+    socket: TcpStream,
+    /// When its client last sent a frame, or subscribed.
+    heard: Instant,
+}
 
-impl<'a> SubscriberPlace<'a> {
-    fn take(count: &'a AtomicUsize, max: usize) -> Option<Self> {
-        count
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
-                (n < max).then_some(n + 1)
-            })
-            .ok()
-            .map(|_| SubscriberPlace(count))
+/// Who holds the places for firehose subscribers.
+#[derive(Default)]
+struct Subscribers {
+    entries: Vec<Subscriber>,
+    next_id: u64,
+}
+
+/// One of the places for a firehose subscriber, given back when the
+/// subscription ends.
+struct SubscriberPlace {
+    shared: Arc<Shared>,
+    id: u64,
+}
+
+impl SubscriberPlace {
+    /// A free place, or the place of the subscriber whose client has been
+    /// quiet longest, past [`Limits::quiet`]: that connection ends. `None`
+    /// if every subscriber's client has spoken more recently.
+    fn take(shared: &Arc<Shared>, stream: &TcpStream) -> Option<Self> {
+        let socket = stream.try_clone().ok()?;
+        let mut subscribers = shared.subscribers();
+        if subscribers.entries.len() >= shared.limits.max_subscribers {
+            let now = Instant::now();
+            let quietest = subscribers
+                .entries
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| now.duration_since(s.heard) >= shared.limits.quiet)
+                .min_by_key(|(_, s)| s.heard)
+                .map(|(i, _)| i)?;
+            let gone = subscribers.entries.swap_remove(quietest);
+            let _ = gone.socket.shutdown(Shutdown::Both);
+        }
+        let id = subscribers.next_id;
+        subscribers.next_id += 1;
+        subscribers.entries.push(Subscriber {
+            id,
+            socket,
+            heard: Instant::now(),
+        });
+        Some(SubscriberPlace {
+            shared: shared.clone(),
+            id,
+        })
+    }
+
+    /// Notes that the client has just said something.
+    fn heard(&self) {
+        let mut subscribers = self.shared.subscribers();
+        if let Some(entry) = subscribers.entries.iter_mut().find(|s| s.id == self.id) {
+            entry.heard = Instant::now();
+        }
     }
 }
 
-impl Drop for SubscriberPlace<'_> {
+impl Drop for SubscriberPlace {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::Relaxed);
+        self.shared
+            .subscribers()
+            .entries
+            .retain(|s| s.id != self.id);
     }
 }
 
@@ -367,8 +462,10 @@ pub fn serve(listener: TcpListener, app: App, limits: Limits) -> io::Error {
         app: Mutex::new(app),
         limits,
         places: Mutex::new(Places::default()),
-        subscribers: AtomicUsize::new(0),
+        subscribers: Mutex::new(Subscribers::default()),
+        version: Mutex::new(None),
     });
+    listen_for_news(&shared);
     let mut failures = 0u32;
     loop {
         let stream = match listener.accept() {
@@ -409,6 +506,54 @@ pub fn serve(listener: TcpListener, app: App, limits: Limits) -> io::Error {
                 // Errors here are the client's connection failing, which is
                 // the client's business.
                 let _ = connection(stream, &place);
+            });
+        if let Err(e) = spawned {
+            log(format_args!("starting a thread: {e}"));
+        }
+    }
+}
+
+/// Listens on the store's Unix socket for word from other processes that
+/// they have written to it, as `solarpds write` does after each commit.
+/// The thread sleeps until a datagram comes. Without the socket, events
+/// written elsewhere reach a subscriber when its client next sends a frame.
+fn listen_for_news(shared: &Arc<Shared>) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        use std::os::unix::net::UnixDatagram;
+        let path = shared.app().store().poke_path();
+        // One left by a server that has stopped.
+        if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_socket()) {
+            let _ = std::fs::remove_file(&path);
+        }
+        let socket = match UnixDatagram::bind(&path) {
+            Ok(socket) => socket,
+            Err(e) => {
+                log(format_args!(
+                    "listening at {} for other processes' writes: {e}; their events reach \
+                     subscribers when a client next sends a frame",
+                    path.display()
+                ));
+                return;
+            }
+        };
+        let shared = shared.clone();
+        let spawned = std::thread::Builder::new()
+            .name("news".into())
+            .stack_size(shared.limits.stack)
+            .spawn(move || {
+                let mut byte = [0u8; 16];
+                loop {
+                    match socket.recv(&mut byte) {
+                        Ok(_) => shared.news(),
+                        Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                        Err(e) => {
+                            log(format_args!("listening for other processes' writes: {e}"));
+                            return;
+                        }
+                    }
+                }
             });
         if let Err(e) = spawned {
             log(format_args!("starting a thread: {e}"));
@@ -785,12 +930,11 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     );
                     send_refusal(&mut stream, &mut out, &refused, false, true, limits)?;
                     false
-                } else if let Some(held) =
-                    SubscriberPlace::take(&shared.subscribers, limits.max_subscribers)
-                {
+                } else if let Some(held) = SubscriberPlace::take(shared, &stream) {
                     head(&mut out, &response, Length::Absent, true)?;
                     send(&mut stream, &out, limits)?;
-                    let result = subscription(stream, std::mem::take(&mut buf), *cursor, place);
+                    let result =
+                        subscription(stream, std::mem::take(&mut buf), *cursor, place, &held);
                     drop(held);
                     return result;
                 } else {
@@ -895,14 +1039,15 @@ fn lock(writer: &Mutex<TcpStream>) -> MutexGuard<'_, TcpStream> {
 ///
 /// This thread reads what the client sends: it answers pings, honours the
 /// close, and takes any frame as a prompt to look for events another
-/// process may have written. A second thread sends events, the ones after
-/// the cursor first and then each as it comes, and between them waits
-/// without a timeout. Either ending ends both.
+/// process may have written, in case its word was lost. A second thread
+/// sends events, the ones after the cursor first and then each as it comes,
+/// and between them waits without a timeout. Either ending ends both.
 fn subscription(
     mut stream: TcpStream,
     mut buf: Vec<u8>,
     cursor: Option<i64>,
     place: &Place,
+    held: &SubscriberPlace,
 ) -> io::Result<()> {
     let shared = place.shared.clone();
     let limits = shared.limits;
@@ -989,7 +1134,8 @@ fn subscription(
             match websocket::read_frame(&buf, MAX_CLIENT_FRAME) {
                 Ok(Some((frame, used))) => {
                     buf.drain(..used.min(buf.len()));
-                    events.poke();
+                    held.heard();
+                    shared.news();
                     out.clear();
                     match frame.opcode {
                         websocket::PING => {
@@ -998,7 +1144,7 @@ fn subscription(
                         }
                         websocket::CLOSE => {
                             websocket::write_close(&mut out, 1000, "");
-                            let _ = send(&mut lock(&writer), &out, &limits);
+                            send_close(&writer, &out, &limits, &stop);
                             break 'reading;
                         }
                         _ => {}
@@ -1008,7 +1154,7 @@ fn subscription(
                 Err(_) => {
                     out.clear();
                     websocket::write_close(&mut out, 1002, "");
-                    let _ = send(&mut lock(&writer), &out, &limits);
+                    send_close(&writer, &out, &limits, &stop);
                     break 'reading;
                 }
             }
@@ -1025,6 +1171,16 @@ fn subscription(
     let _ = stream.shutdown(Shutdown::Both);
     let _ = sender.join();
     Ok(())
+}
+
+/// Sends a close frame, and ends the sending side there while no other
+/// frame can be part way out: nothing may follow a close. A frame the other
+/// thread was about to send fails instead.
+fn send_close(writer: &Mutex<TcpStream>, out: &[u8], limits: &Limits, stop: &AtomicBool) {
+    let mut socket = lock(writer);
+    stop.store(true, Ordering::Relaxed);
+    let _ = send(&mut socket, out, limits);
+    let _ = socket.shutdown(Shutdown::Write);
 }
 
 /// An error frame, which ends the stream.

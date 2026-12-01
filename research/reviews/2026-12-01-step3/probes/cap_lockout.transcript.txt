@@ -1,0 +1,15 @@
+idle client 0: 101
+idle client 1: 101
+idle client 2: 101
+idle client 3: 101
+idle client 4: 101
+idle client 5: 101
+idle client 6: 101
+idle client 7: 101
+relay, at once: (503, b'HTTP/1.1 503 Service Unavailable')
+relay, after 30 s: (503, b'HTTP/1.1 503 Service Unavailable')
+relay, after 60 s: (503, b'HTTP/1.1 503 Service Unavailable')
+relay, after 90 s: (503, b'HTTP/1.1 503 Service Unavailable')
+relay, after 120 s: (503, b'HTTP/1.1 503 Service Unavailable')
+relay, after 125 s: (503, b'HTTP/1.1 503 Service Unavailable')
+idle client still connected: True

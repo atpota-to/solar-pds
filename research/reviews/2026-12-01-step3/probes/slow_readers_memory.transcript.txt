@@ -1,0 +1,4 @@
+before: 8180 KiB
+8 subscribers replaying from 0, reading nothing, after 3 s: 8928 KiB
+after 10 s of slow reading: 8928 KiB
+after 45 s without reading: server closed the reader: True (drained 107384 bytes); rss 8560 KiB

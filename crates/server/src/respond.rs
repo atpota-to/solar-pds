@@ -888,15 +888,21 @@ fn subscribe(_: &App, request: &Request<'_>) -> Handled {
         .and_then(websocket::accept_key)
         .ok_or_else(|| invalid("Sec-WebSocket-Key is missing or malformed"))?;
     let params = Params(request.query.unwrap_or_default());
+    // The lexicon allows any integer. One below zero is before every event,
+    // as zero is, and is taken as zero, as the reference implementation
+    // replays from the start for it.
     let cursor = match params.optional("cursor")? {
         Some(text) => {
-            let ok =
-                !text.is_empty() && text.len() <= 18 && text.bytes().all(|b| b.is_ascii_digit());
+            let digits = text.strip_prefix('-').unwrap_or(&text);
+            let ok = !digits.is_empty()
+                && digits.len() <= 18
+                && digits.bytes().all(|b| b.is_ascii_digit());
             Some(
                 text.parse::<i64>()
                     .ok()
                     .filter(|_| ok)
-                    .ok_or_else(|| invalid("cursor must be a whole number"))?,
+                    .ok_or_else(|| invalid("cursor must be a whole number"))?
+                    .max(0),
             )
         }
         None => None,

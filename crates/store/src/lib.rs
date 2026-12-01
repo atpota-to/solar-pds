@@ -15,7 +15,7 @@ mod import;
 mod schema;
 mod write;
 
-pub use blob::{BlobAdded, BlobError, BlobInfo, MAX_BLOB_LEN};
+pub use blob::{BlobAdded, BlobError, BlobInfo, KEEP_UNUSED_MICROS, MAX_BLOB_LEN};
 pub use error::{Error, ImportError};
 pub use export::{Export, ExportReport};
 pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
@@ -96,8 +96,30 @@ fn rev_value(rev: Tid) -> Option<i64> {
     i64::try_from(rev.as_u64()).ok()
 }
 
+/// Makes the store's file, if it is not there, its owner's alone to read and
+/// write. A store can hold signing keys, and SQLite gives the `-wal` and
+/// `-shm` files it makes the database file's mode.
+fn create_private(path: &Path) -> Result<(), Error> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+        {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
 impl Store {
-    /// Opens the store at `path`, creating it if it is not there.
+    /// Opens the store at `path`, creating it if it is not there. A new
+    /// store is made readable by its owner alone.
     ///
     /// Refuses a file that is not a store, and one written by a newer version
     /// of this code. A file that is refused is not changed in any way.
@@ -122,6 +144,7 @@ impl Store {
         let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         if create {
             flags |= OpenFlags::SQLITE_OPEN_CREATE;
+            create_private(&path)?;
         } else if !path.exists() {
             return Err(Error::NoSuchStore);
         }
@@ -136,7 +159,62 @@ impl Store {
             cache_kib: schema::CACHE_KIB,
         };
         blob::clear_stale(&store.blob_root());
+        // Blobs no record took up. This is tidying: if another process holds
+        // the write lock, it waits for the next time.
+        if let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+            let now = u64::try_from(now.as_micros()).unwrap_or(u64::MAX);
+            let _ = store.clear_unused_blobs(now);
+        }
         Ok(store)
+    }
+
+    /// Where the store is.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The Unix socket a running server listens on for word that another
+    /// process has written to the store: `<store>.poke`.
+    pub fn poke_path(&self) -> PathBuf {
+        let mut name = self.path.clone().into_os_string();
+        name.push(".poke");
+        PathBuf::from(name)
+    }
+
+    /// Tells a server running on this store, if there is one, that there are
+    /// new events: one byte to its socket. Nothing happens if no server is
+    /// listening. The server looks at the store itself, so the byte says
+    /// nothing it has to believe.
+    pub(crate) fn announce(&self) {
+        #[cfg(unix)]
+        if let Ok(socket) = std::os::unix::net::UnixDatagram::unbound() {
+            let _ = socket.send_to(&[1], self.poke_path());
+        }
+    }
+
+    /// A number that changes whenever another connection, in this process
+    /// or another, has committed to the store since this one last asked.
+    pub fn data_version(&self) -> Result<i64, Error> {
+        Ok(self
+            .conn
+            .query_row("PRAGMA data_version", [], |row| row.get(0))?)
+    }
+
+    /// Refuses unless the store and its `-wal` and `-shm` files are their
+    /// owner's alone. Checked before a signing key goes in.
+    pub(crate) fn check_private(&self) -> Result<(), Error> {
+        #[cfg(unix)]
+        for suffix in ["", "-wal", "-shm"] {
+            use std::os::unix::fs::PermissionsExt;
+            let mut name = self.path.clone().into_os_string();
+            name.push(suffix);
+            if let Ok(meta) = std::fs::metadata(&name)
+                && meta.permissions().mode() & 0o077 != 0
+            {
+                return Err(Error::NotPrivate(name.into()));
+            }
+        }
+        Ok(())
     }
 
     /// Sets how much memory SQLite may use to cache pages of the store, in
@@ -202,11 +280,16 @@ impl Store {
     /// Sets the account's handle and DID document. The document is canonical
     /// DRISL; the handle is stored lowercase. Checking that the two belong to
     /// the account is for the caller.
+    ///
+    /// An `#identity` event goes on the firehose with them, so that relays
+    /// and app views look the account up again instead of keeping what
+    /// they had.
     pub fn set_identity(
         &self,
         did: &str,
         handle: Option<&str>,
         did_doc: &[u8],
+        now_micros: u64,
     ) -> Result<(), Error> {
         let handle = handle.map(str::to_ascii_lowercase);
         let tx = rusqlite::Transaction::new_unchecked(
@@ -232,7 +315,20 @@ impl Store {
         if changed == 0 {
             return Err(Error::NoSuchAccount);
         }
+        let id: i64 = tx.query_row("SELECT id FROM account WHERE did = ?1", [did], |row| {
+            row.get(0)
+        })?;
+        write::append_event(
+            &tx,
+            id,
+            now_micros,
+            &solarpds_repo::Event::Identity {
+                did,
+                handle: handle.as_deref(),
+            },
+        )?;
         tx.commit()?;
+        self.announce();
         Ok(())
     }
 

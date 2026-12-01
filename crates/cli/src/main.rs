@@ -6,9 +6,9 @@
 //! solarpds accounts <store>
 //! solarpds record <store> <did> <collection> <record key>
 //! solarpds identity <store> <did-document.json> [--handle <handle>] [--any-key]
-//! solarpds blobs <store> <did> <file>...
+//! solarpds blobs <store> <did> <file>... [--mime <type>]
 //! solarpds create-account <store> <did>
-//! solarpds signing-key <store> <did> <key-file>
+//! solarpds signing-key <store> <did> <key-file> [--any-key]
 //! solarpds write <store> <did> create <collection> [<record key>] <record.json>
 //! solarpds write <store> <did> update <collection> <record key> <record.json>
 //! solarpds write <store> <did> delete <collection> <record key>
@@ -31,19 +31,28 @@
 //!
 //! `blobs` takes in the files of blobs the account's records refer to, such
 //! as those fetched from its old server with `com.atproto.sync.getBlob`. A
-//! file no record refers to is not taken.
+//! file no record refers to yet is kept for an hour for a record about to
+//! be written, such as the image of a new post, as the MIME type `--mime`
+//! gives or its name suggests (`.jpg`, `.jpeg`, `.png`, `.gif`, `.webp`,
+//! `.mp4`). The record must give the blob that MIME type and its size. One
+//! that no record takes up is removed after the hour.
 //!
 //! `create-account` makes an account with an empty repo and a new signing
 //! key, which the store keeps, and prints the key's public half for the
-//! account's DID document. `signing-key` gives the store the key of an
-//! imported account, read from a file of 64 hexadecimal digits, with
-//! `p256:` in front for a P-256 key, so that it can be written to. `write`
-//! makes one commit. A record is JSON; a new one without a record key gets
-//! one made from the clock.
+//! account's DID document. A store is made readable by its owner alone, and
+//! a key is not put in one that others can read. `signing-key` gives the
+//! store the key of an imported account, read from a file of 64 hexadecimal
+//! digits, with `p256:` in front for a P-256 key, so that it can be written
+//! to. If the store has the account's DID document, its `#atproto` key must
+//! be this key; `--any-key` skips that. `write` makes one commit. A record
+//! is JSON; a new one without a record key gets one made from the clock. An
+//! update to the record already there makes no commit.
 //!
-//! A running server sends events written by another process to its
-//! firehose subscribers the next time each subscriber's client sends it
-//! anything: a relay pings every 30 seconds.
+//! A running server hears of what another process writes through a Unix
+//! socket beside the store, `<store>.poke`, and sends it to its firehose
+//! subscribers at once. If the socket cannot be made, as when the store's
+//! path is too long for one, the events go out the next time each
+//! subscriber's client sends anything: a relay pings every 30 seconds.
 //!
 //! Only `import` and `create-account` create a store. The other commands
 //! need one that exists.
@@ -63,7 +72,7 @@
 //! the store can run; it will move into the server's settings.
 
 use solarpds_drisl::{Value, from_json};
-use solarpds_repo::{Commit, Curve, PublicKey, SigningKey, check_data};
+use solarpds_repo::{Commit, Curve, PublicKey, SigningKey, atproto_key, check_data};
 use solarpds_server::{App, Config, Limits};
 use solarpds_store::{BlobAdded, ImportOptions, RecordWrite, Store};
 use solarpds_syntax::{Handle, Tid};
@@ -80,9 +89,9 @@ const USAGE: &str = "usage:
   solarpds accounts <store>
   solarpds record <store> <did> <collection> <record key>
   solarpds identity <store> <did-document.json> [--handle <handle>] [--any-key]
-  solarpds blobs <store> <did> <file>...
+  solarpds blobs <store> <did> <file>... [--mime <type>]
   solarpds create-account <store> <did>
-  solarpds signing-key <store> <did> <key-file>
+  solarpds signing-key <store> <did> <key-file> [--any-key]
   solarpds write <store> <did> create <collection> [<record key>] <record.json>
   solarpds write <store> <did> update <collection> <record key> <record.json>
   solarpds write <store> <did> delete <collection> <record key>
@@ -276,26 +285,6 @@ fn record(args: &[String]) -> Result<(), String> {
     std::io::stdout().write_all(&out).map_err(|e| e.to_string())
 }
 
-/// The `#atproto` key a DID document gives, if it gives one this code can
-/// read.
-fn atproto_key(doc: &Value) -> Option<PublicKey> {
-    let Some(Value::Array(methods)) = doc.get("verificationMethod") else {
-        return None;
-    };
-    methods.iter().find_map(|method| {
-        let Some(Value::Text(id)) = method.get("id") else {
-            return None;
-        };
-        let Some(Value::Text(key)) = method.get("publicKeyMultibase") else {
-            return None;
-        };
-        if !(id == "#atproto" || id.ends_with("#atproto")) {
-            return None;
-        }
-        PublicKey::from_multikey(key).ok()
-    })
-}
-
 /// Gives an account its DID document and handle.
 fn identity(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
@@ -362,7 +351,7 @@ fn identity(args: &[String]) -> Result<(), String> {
         ));
     }
     store
-        .set_identity(did, handle, &bytes)
+        .set_identity(did, handle, &bytes, now_micros()?)
         .map_err(|e| e.to_string())?;
     match handle {
         Some(handle) => println!("{did} is {}", handle.to_ascii_lowercase()),
@@ -376,9 +365,32 @@ fn identity(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// The MIME type a file's name suggests, for the kinds of blob records
+/// usually refer to.
+fn mime_from_name(file: &str) -> Option<&'static str> {
+    let extension = Path::new(file).extension()?.to_str()?.to_ascii_lowercase();
+    Some(match extension.as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "mp4" => "video/mp4",
+        _ => return None,
+    })
+}
+
 /// Takes in blob files for an account.
 fn blobs(args: &[String]) -> Result<(), String> {
-    let [store, did, files @ ..] = args else {
+    let mut plain = Vec::new();
+    let mut mime = None;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--mime" => mime = Some(rest.next().ok_or("--mime needs a value")?.as_str()),
+            _ => plain.push(arg.as_str()),
+        }
+    }
+    let [store, did, files @ ..] = plain.as_slice() else {
         return Err(USAGE.into());
     };
     if files.is_empty() {
@@ -389,15 +401,31 @@ fn blobs(args: &[String]) -> Result<(), String> {
         .account(did)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("no account {did} in that store"))?;
+    let now = now_micros()?;
     let mut failed = 0;
     for file in files {
         let added = File::open(file)
             .map_err(|e| e.to_string())
-            .and_then(|mut f| store.add_blob(&account, &mut f).map_err(|e| e.to_string()));
+            .and_then(|mut f| {
+                match mime.or_else(|| mime_from_name(file)) {
+                    Some(mime) => store.upload_blob(&account, &mut f, mime, now),
+                    None => store.add_blob(&account, &mut f),
+                }
+                .map_err(|e| e.to_string())
+            });
         match added {
             Ok(BlobAdded::Added(info)) => {
+                let referred = store
+                    .blob(&account, &info.cid)
+                    .map_err(|e| e.to_string())?
+                    .is_some();
+                let note = if referred {
+                    ""
+                } else {
+                    ", kept for an hour for a record to refer to"
+                };
                 println!(
-                    "{file}: added {} ({}, {} bytes)",
+                    "{file}: added {} ({}, {} bytes){note}",
                     info.cid, info.mime, info.size
                 );
             }
@@ -448,7 +476,9 @@ fn create_account(args: &[String]) -> Result<(), String> {
 
 /// Gives the store the signing key of an account it holds.
 fn signing_key(args: &[String]) -> Result<(), String> {
-    let [store, did, file] = args else {
+    let any_key = args.iter().any(|a| a == "--any-key");
+    let plain: Vec<&String> = args.iter().filter(|a| *a != "--any-key").collect();
+    let [store, did, file] = plain.as_slice() else {
         return Err(USAGE.into());
     };
     let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
@@ -473,6 +503,25 @@ fn signing_key(args: &[String]) -> Result<(), String> {
             format!("{file}: not a key: 64 hexadecimal digits, after p256: for P-256")
         })?;
     let store = open(store, false)?;
+    let account = store
+        .account(did)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("no account {did} in that store"))?;
+    if !any_key && let Some(doc) = store.did_doc(&account).map_err(|e| e.to_string())? {
+        let named = Value::decode(&doc)
+            .ok()
+            .and_then(|doc| atproto_key(&doc))
+            .map(|key| key.to_multikey());
+        let this = key.public().to_multikey();
+        if named.as_ref().is_some_and(|named| *named != this) {
+            return Err(format!(
+                "the account's DID document names did:key:{}, and this key is did:key:{this}; \
+                 relays would refuse what it signs. Change the document first, or --any-key \
+                 skips this check",
+                named.unwrap_or_default()
+            ));
+        }
+    }
     store
         .set_signing_key(did, &key)
         .map_err(|e| e.to_string())?;
@@ -553,10 +602,16 @@ fn write(args: &[String]) -> Result<(), String> {
         Some(cid) => format!(" {cid}"),
         None => String::new(),
     };
-    println!(
-        "{action} at://{did}/{collection}/{rkey}{shown}: revision {}, event {}",
-        done.rev, done.seq
-    );
+    match done.seq {
+        Some(seq) => println!(
+            "{action} at://{did}/{collection}/{rkey}{shown}: revision {}, event {seq}",
+            done.rev
+        ),
+        None => println!(
+            "{action} at://{did}/{collection}/{rkey}{shown}: the record is already that, \
+             so nothing was committed"
+        ),
+    }
     Ok(())
 }
 

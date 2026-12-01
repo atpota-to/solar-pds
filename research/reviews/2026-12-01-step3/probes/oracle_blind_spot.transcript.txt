@@ -1,0 +1,7 @@
+seq 6: op cid 01711220b3912186... replaced with 017112204b769538...
+$ invertcheck dump f.bin
+FAIL seq 6: VerifyCommitMessage (1 ops): record op doesn't match MST tree value
+frames by type map[#account:1 #commit:7 #identity:1]; 7 commits, 6 ops; 1 failures; last seq 9
+$ node firehose-oracle.mjs ws://... did:plc:bbbbbbbbbbbbbbbbbbbbbbbb did:key:zQ3shvYk9roKUtBhT9GqdZJWHiJ16QNBf2XwrMF6atVfzCFnS 7
+subscribeRepos: 7 commits with 5 operations, each checked by the reference against the lexicon and proofs signed with the account's key; 1 identity and 1 account events; last seq 9
+oracle: exit 0

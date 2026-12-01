@@ -4,20 +4,21 @@
 //! the replaced ones out, the records, which blobs they refer to, the
 //! account's head, and the firehose frame that announces it. Either all of
 //! it is on disk or none of it is, so the repo and its event log cannot
-//! disagree after a power cut. Waking whoever is waiting for the event is
-//! for the caller, after this returns.
+//! disagree after a power cut. After the commit, a server running on the
+//! same store is told there is something new.
 
 use crate::blob::{INSERT_REFERENCE, note_references};
 use crate::{Account, Error, Store, account_row, rev_value};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
-use solarpds_drisl::Cid;
+use solarpds_drisl::{Cid, Value};
 use solarpds_mst::BlockStore;
 use solarpds_repo::{
     Commit, CommitEvent, Curve, Event, MAX_EVENT_BLOCK_BYTES, RepoOp, SigningKey, Write,
-    WriteError as TreeWriteError, apply_writes, blob_refs, empty_tree, encode_event, record_type,
-    write_block, write_header,
+    WriteError as TreeWriteError, apply_writes, atproto_key, blob_refs, empty_tree, encode_event,
+    record_type, write_block, write_header,
 };
 use solarpds_syntax::{Did, Tid};
+use std::collections::HashSet;
 use std::fmt;
 
 /// How long events are kept for a reader to catch up from, in
@@ -85,13 +86,16 @@ impl RecordWrite<'_> {
 /// What a commit did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Committed {
-    /// The number of its event on the firehose.
-    pub seq: i64,
-    /// The new commit.
+    /// The number of its event on the firehose. `None` when nothing
+    /// changed, so that no commit was made: every write was an update to
+    /// the record already there.
+    pub seq: Option<i64>,
+    /// The new commit, or the current one if nothing changed.
     pub commit: Cid,
     /// Its revision.
     pub rev: Tid,
-    /// The operations, each with what it replaced.
+    /// The operations, each with what it replaced. An update to the record
+    /// already there has none.
     pub ops: Vec<RepoOp>,
     /// The CID of each record written, in the order of the writes; `None`
     /// for a delete.
@@ -117,6 +121,13 @@ pub enum WriteError {
     InvalidRecord(usize, String),
     /// The write at this position refers to a blob that is not here.
     BlobNotFound(usize, Cid),
+    /// The write at this position gives a blob that is here a different
+    /// MIME type or size from the one it was taken in with.
+    BlobDiffers(usize, Cid, String),
+    /// The account's DID document names a different `#atproto` key from
+    /// the one the store would sign with, so every relay would refuse the
+    /// commit.
+    KeyNotInDocument,
     /// The change to the tree was refused: a record already there or not
     /// there, a bad path, a path twice, too many writes.
     Tree(TreeWriteError<rusqlite::Error>),
@@ -138,6 +149,11 @@ impl fmt::Display for WriteError {
             }
             WriteError::InvalidRecord(i, why) => write!(f, "write {i}: {why}"),
             WriteError::BlobNotFound(i, cid) => write!(f, "write {i}: blob {cid} is not here"),
+            WriteError::BlobDiffers(i, cid, why) => write!(f, "write {i}: blob {cid}: {why}"),
+            WriteError::KeyNotInDocument => f.write_str(
+                "the account's DID document names a different #atproto key from the one this \
+                 store signs with, so relays would refuse the commit",
+            ),
             WriteError::Tree(e) => write!(f, "{e}"),
             WriteError::TooLarge => write!(
                 f,
@@ -179,12 +195,25 @@ fn key_from_bytes(bytes: &[u8]) -> Result<SigningKey, Error> {
 
 /// Appends an event and returns its number. The number is part of the
 /// frame, so the row goes in first to learn it.
-fn append_event(
+///
+/// Its time is never earlier than the newest event's, so that the log is in
+/// order of time as well as of number, and trimming the oldest takes from
+/// the front. A clock that is behind, as on a board with no clock of its
+/// own before it reaches a time server, stamps events with the newest time
+/// already seen instead.
+pub(crate) fn append_event(
     tx: &Transaction<'_>,
     account: i64,
-    micros: u64,
+    now_micros: u64,
     event: &Event<'_>,
 ) -> Result<i64, Error> {
+    let newest: Option<i64> = tx
+        .prepare_cached("SELECT time FROM event ORDER BY seq DESC LIMIT 1")?
+        .query_row([], |row| row.get(0))
+        .optional()?;
+    let micros = newest
+        .and_then(|t| u64::try_from(t).ok())
+        .map_or(now_micros, |newest| newest.max(now_micros));
     let time = i64::try_from(micros).map_err(|_| Error::Corrupt("a time out of range"))?;
     tx.prepare_cached("INSERT INTO event (account, time, frame) VALUES (?1, ?2, x'')")?
         .execute((account, time))?;
@@ -197,14 +226,27 @@ fn append_event(
 }
 
 /// Removes a few of the oldest events, if they are older than the log
-/// keeps.
+/// keeps. Only from the front: it stops at the first event young enough to
+/// keep, so the log never has a gap that a reader's cursor could fall into
+/// unnoticed, even in a store whose events were stamped out of order.
 fn trim_events(tx: &Transaction<'_>, micros: u64) -> Result<(), Error> {
     let cutoff = i64::try_from(micros.saturating_sub(KEEP_EVENTS_MICROS)).unwrap_or(i64::MAX);
-    tx.prepare_cached(
-        "DELETE FROM event WHERE seq IN
-           (SELECT seq FROM event WHERE time < ?1 ORDER BY seq LIMIT ?2)",
-    )?
-    .execute((cutoff, TRIM_PER_COMMIT))?;
+    let mut last_old = None;
+    {
+        let mut stmt = tx.prepare_cached("SELECT seq, time FROM event ORDER BY seq LIMIT ?1")?;
+        let mut rows = stmt.query([TRIM_PER_COMMIT])?;
+        while let Some(row) = rows.next()? {
+            let (seq, time): (i64, i64) = (row.get(0)?, row.get(1)?);
+            if time >= cutoff {
+                break;
+            }
+            last_old = Some(seq);
+        }
+    }
+    if let Some(last) = last_old {
+        tx.prepare_cached("DELETE FROM event WHERE seq <= ?1")?
+            .execute([last])?;
+    }
     Ok(())
 }
 
@@ -212,7 +254,10 @@ impl Store {
     /// Keeps the account's signing key, so that the store can sign its
     /// commits. The key is the account itself: whoever has the store file
     /// can sign as the account.
+    ///
+    /// Refused if the store's files can be read by other users.
     pub fn set_signing_key(&self, did: &str, key: &SigningKey) -> Result<(), Error> {
+        self.check_private()?;
         let changed = self.conn.execute(
             "UPDATE account SET signing_key = ?2 WHERE did = ?1",
             (did, key_bytes(key)),
@@ -226,6 +271,8 @@ impl Store {
     /// Makes a new account with an empty repo, signed with `key`, which the
     /// store keeps. Its events say who it is, that it is active, and its
     /// first commit.
+    ///
+    /// Refused if the store's files can be read by other users.
     pub fn create_account(
         &self,
         did: &str,
@@ -235,6 +282,7 @@ impl Store {
         if Did::new(did).is_err() {
             return Err(WriteError::InvalidDid);
         }
+        self.check_private()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let exists: bool = tx.query_row(
             "SELECT EXISTS (SELECT 1 FROM account WHERE did = ?1)",
@@ -303,8 +351,9 @@ impl Store {
             }),
         )?;
         tx.commit()?;
+        self.announce();
         Ok(Committed {
-            seq,
+            seq: Some(seq),
             commit: commit_cid,
             rev,
             ops: Vec::new(),
@@ -317,9 +366,17 @@ impl Store {
     /// last revision if the clock is behind.
     ///
     /// Each record must be canonical DRISL, a map, with a `$type` that is
-    /// its collection, and every blob it refers to must be here. The tree
-    /// change is checked by running it backwards, as a relay does, before
-    /// anything is kept.
+    /// its collection, and every blob it refers to must be here, with the
+    /// MIME type and size the record gives it. The tree change is checked
+    /// by running it backwards, as a relay does, before anything is kept.
+    ///
+    /// An update to the very record already there changes nothing and is
+    /// left out of the commit, as the reference implementation does: a
+    /// relay refuses an update whose record is the one it replaces. If
+    /// every write is such an update, no commit is made at all.
+    ///
+    /// If the account's DID document is here and names an `#atproto` key,
+    /// it must be the key the store signs with.
     pub fn write(
         &self,
         did: &str,
@@ -328,19 +385,27 @@ impl Store {
     ) -> Result<Committed, WriteError> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let mut stmt = tx.prepare_cached(
-            "SELECT id, did, commit_cid, rev, data_cid, handle, signing_key FROM account
-             WHERE did = ?1",
+            "SELECT id, did, commit_cid, rev, data_cid, handle, signing_key, did_doc
+             FROM account WHERE did = ?1",
         )?;
-        let found: Option<(Account, Option<Vec<u8>>)> = {
+        type Found = (Account, Option<Vec<u8>>, Option<Vec<u8>>);
+        let found: Option<Found> = {
             let mut rows = stmt.query([did])?;
             match rows.next()? {
-                Some(row) => Some((account_row(row)?, row.get(6)?)),
+                Some(row) => Some((account_row(row)?, row.get(6)?, row.get(7)?)),
                 None => None,
             }
         };
         drop(stmt);
-        let (account, key) = found.ok_or(WriteError::NoSuchAccount)?;
+        let (account, key, doc) = found.ok_or(WriteError::NoSuchAccount)?;
         let key = key_from_bytes(&key.ok_or(WriteError::NoSigningKey)?)?;
+        if let Some(doc) = doc {
+            let doc = Value::decode(&doc)
+                .map_err(|_| Error::Corrupt("a stored DID document is malformed"))?;
+            if atproto_key(&doc).is_some_and(|named| named != key.public()) {
+                return Err(WriteError::KeyNotInDocument);
+            }
+        }
 
         // The records, each checked, and the paths and CIDs the tree needs.
         let paths: Vec<String> = writes
@@ -371,17 +436,63 @@ impl Store {
                 Err(e) => return Err(WriteError::InvalidRecord(i, e.to_string())),
             }
             for found in blob_refs(record).unwrap_or_default() {
-                if !self.blob_is_held(&account, &found.cid)? {
+                let Some((mime, size)) = self.blob_held(&account, &found.cid)? else {
                     return Err(WriteError::BlobNotFound(i, found.cid));
+                };
+                if found.mime != mime {
+                    return Err(WriteError::BlobDiffers(
+                        i,
+                        found.cid,
+                        format!(
+                            "the record says {}, and it was taken in as {mime}",
+                            found.mime
+                        ),
+                    ));
+                }
+                if let Some(given) = found.size
+                    && given != size
+                {
+                    return Err(WriteError::BlobDiffers(
+                        i,
+                        found.cid,
+                        format!("the record says {given} bytes, and it is {size}"),
+                    ));
                 }
             }
             records.push(Some(Cid::of_drisl(record)));
         }
+
+        // Updates to the record already there are left out. Not when a path
+        // comes twice: the tree refuses that, and leaving one out must not
+        // turn a refused batch into an accepted one.
+        let mut keep = vec![true; writes.len()];
+        if paths.iter().collect::<HashSet<_>>().len() == paths.len() {
+            for (i, (write, cid)) in writes.iter().zip(&records).enumerate() {
+                if let (RecordWrite::Update { .. }, Some(cid)) = (write, cid)
+                    && self.record_cid(&account, write.place())?.as_ref() == Some(cid)
+                    && let Some(slot) = keep.get_mut(i)
+                {
+                    *slot = false;
+                }
+            }
+        }
+        if !keep.contains(&true) && !writes.is_empty() {
+            return Ok(Committed {
+                seq: None,
+                commit: account.commit,
+                rev: account.rev,
+                ops: Vec::new(),
+                records,
+            });
+        }
+        let kept = |i: &usize| keep.get(*i).copied().unwrap_or(false);
         let tree_writes: Vec<Write<'_>> = writes
             .iter()
             .zip(&paths)
             .zip(&records)
-            .map(|((write, path), cid)| match (write, cid) {
+            .enumerate()
+            .filter(|(i, _)| kept(i))
+            .map(|(_, ((write, path), cid))| match (write, cid) {
                 (RecordWrite::Create { .. }, Some(cid)) => Write::Create { path, cid: *cid },
                 (RecordWrite::Update { .. }, Some(cid)) => Write::Update { path, cid: *cid },
                 _ => Write::Delete { path },
@@ -413,7 +524,12 @@ impl Store {
             }
             write_block(&mut car, cid, &scratch);
         }
-        for (write, cid) in writes.iter().zip(&records) {
+        for (_, (write, cid)) in writes
+            .iter()
+            .zip(&records)
+            .enumerate()
+            .filter(|(i, _)| kept(i))
+        {
             if let (Some(record), Some(cid)) = (write.record(), cid) {
                 write_block(&mut car, cid, record);
             }
@@ -435,7 +551,12 @@ impl Store {
         }
         // The records, and which blobs they refer to.
         let mut put_reference = tx.prepare_cached(INSERT_REFERENCE)?;
-        for (write, cid) in writes.iter().zip(&records) {
+        for (_, (write, cid)) in writes
+            .iter()
+            .zip(&records)
+            .enumerate()
+            .filter(|(i, _)| kept(i))
+        {
             let (collection, rkey) = write.place();
             tx.prepare_cached(
                 "DELETE FROM record_blob WHERE account = ?1 AND collection = ?2 AND rkey = ?3",
@@ -495,8 +616,9 @@ impl Store {
         )?;
         trim_events(&tx, now_micros)?;
         tx.commit()?;
+        self.announce();
         Ok(Committed {
-            seq,
+            seq: Some(seq),
             commit: commit_cid,
             rev,
             ops: change.ops,
@@ -504,15 +626,19 @@ impl Store {
         })
     }
 
-    /// Whether the blob is here at all, whether or not a record refers to
-    /// it yet: a record being written may be the first.
-    fn blob_is_held(&self, account: &Account, cid: &Cid) -> Result<bool, Error> {
-        Ok(self
+    /// The CID of the record at a place, if there is one.
+    fn record_cid(&self, account: &Account, place: (&str, &str)) -> Result<Option<Cid>, Error> {
+        let (collection, rkey) = place;
+        let bytes: Option<Vec<u8>> = self
             .conn
-            .prepare_cached("SELECT 1 FROM blob WHERE account = ?1 AND cid = ?2")?
-            .query_row((account.id, cid.as_bytes().as_slice()), |_| Ok(()))
-            .optional()?
-            .is_some())
+            .prepare_cached(
+                "SELECT cid FROM record WHERE account = ?1 AND collection = ?2 AND rkey = ?3",
+            )?
+            .query_row((account.id, collection, rkey), |row| row.get(0))
+            .optional()?;
+        bytes
+            .map(|b| Cid::from_bytes(&b).map_err(|_| Error::Corrupt("a stored CID is malformed")))
+            .transpose()
     }
 
     /// Up to `limit` events after `after`, oldest first: their numbers and

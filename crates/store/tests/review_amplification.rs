@@ -97,7 +97,9 @@ fn import_references(kind: &str) -> (u64, i64, u64) {
         .query_row("SELECT count(*) FROM record_blob", [], |r| r.get(0))
         .unwrap();
     drop(store);
-    let grown = on_disk(&dir) - empty;
+    // Saturating: when the import is refused, closing the store removes
+    // its write-ahead log and the files end smaller than they began.
+    let grown = on_disk(&dir).saturating_sub(empty);
     println!(
         "$type {kind}: sent {} bytes; {refs} references; the store grew by {grown} bytes ({:.1}x)",
         car.len(),

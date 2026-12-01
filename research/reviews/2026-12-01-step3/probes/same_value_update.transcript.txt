@@ -1,0 +1,10 @@
+$ solarpds write s.db did:plc:ssssssssssssssssssssssss create app.bsky.feed.post 3kfirst222222 post.json
+create at://did:plc:ssssssssssssssssssssssss/app.bsky.feed.post/3kfirst222222 bafyreib726uzeobaeohubyde2zgbcuf27m6icel4y7jdfpqlo5hgyoajou: revision 3n3ldf7vez522, event 4
+$ solarpds write s.db did:plc:ssssssssssssssssssssssss update app.bsky.feed.post 3kfirst222222 post.json   # same file
+update at://did:plc:ssssssssssssssssssssssss/app.bsky.feed.post/3kfirst222222 bafyreib726uzeobaeohubyde2zgbcuf27m6icel4y7jdfpqlo5hgyoajou: revision 3n3ldf7vj4422, event 5
+$ invertcheck dump frames.bin did:key:zQ3shNXB6wu5NAgzCwCGg4gG3JYozUb9zSNyoP56Xos4k9f3J
+FAIL seq 5: VerifyCommitMessage (1 ops): invalid operation
+frames by type map[#account:1 #commit:3 #identity:1]; 3 commits, 2 ops; 1 failures; last seq 5
+$ node firehose-oracle.mjs ... 3
+subscribeRepos: 3 commits with 2 operations, each checked by the reference against the lexicon and proofs signed with the account's key; 1 identity and 1 account events; last seq 5
+oracle: exit 0
