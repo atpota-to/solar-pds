@@ -2,7 +2,7 @@
 //! same `listBlobs` cursor over again, which would keep the copy going for
 //! ever, and one whose refusals carry control characters, which a terminal
 //! could take as commands. And what the second half says of the rotation
-//! keys the move does not keep.
+//! keys the move does not keep, and a password read from standard input.
 //!
 //! The stand-ins are those of review11_move_in_missing_blobs.rs.
 
@@ -234,6 +234,15 @@ fn old_server(mode: Blobs) -> (String, String, Vec<Cid>, String, String) {
         Arc::new(move |req: &Req| {
             let nsid = req.path.trim_start_matches("/xrpc/");
             match nsid {
+                "com.atproto.server.createSession"
+                    if !String::from_utf8_lossy(&req.body).contains("\"the-password\"") =>
+                {
+                    (
+                        401,
+                        "application/json",
+                        br#"{"error":"AuthenticationRequired"}"#.to_vec(),
+                    )
+                }
                 "com.atproto.server.createSession" => ok_json(format!(
                     r#"{{"did":"{did}","handle":"mover.test","accessJwt":"access","refreshJwt":"refresh","active":true}}"#
                 )),
@@ -385,4 +394,37 @@ fn the_rotation_keys_the_move_drops_are_named() {
         text(&finish)
     );
     assert!(text(&finish).contains(&old_rotation), "{}", text(&finish));
+}
+
+/// Runs the program with `input` on its standard input.
+fn solarpds_with_input(dir: &TempDir, args: &[&str], input: &[u8]) -> Output {
+    let mut child = program()
+        .current_dir(&dir.0)
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn a_password_is_read_from_standard_input() {
+    let dir = TempDir::new("moving-hostile-stdin");
+    let (old, _, _, plc_url, _) = old_server(Blobs::Fine);
+    let mut asked = args(&old, &plc_url);
+    let at = asked.iter().position(|a| *a == "the-password").unwrap();
+    asked[at] = "-";
+    let read = solarpds_with_input(&dir, &asked, b"the-password\n");
+    assert!(read.status.success(), "{}", text(&read));
+    let wrong = solarpds_with_input(&dir, &asked, b"another\n");
+    assert!(!wrong.status.success(), "{}", text(&wrong));
+    let none = solarpds_with_input(&dir, &asked, b"");
+    assert!(
+        text(&none).contains("found no password on standard input"),
+        "{}",
+        text(&none)
+    );
 }

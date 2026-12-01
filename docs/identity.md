@@ -111,12 +111,17 @@ Moving an account is the migration the reference describes, done by the
 command line on both ends that are this server's own.
 
 ```text
-solarpds move-in <store> --from <pds url> --handle <handle> --password <password>
+solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
                  --hostname <name> [--plc <url>] [--recovery-key <did:key>]...
                  [--token <code>] [--leave-missing-blobs]
-solarpds move-out <store> <did> --to <pds url> --password <password> [--handle <handle>]
+solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
                   [--email <email>] [--invite <code>] [--plc <url>]
 ```
+
+A password given as `-` is read from the first line of standard input,
+which keeps it out of the shell's history and the list of processes, for
+instance with `read -rs pw; printf '%s\n' "$pw" | solarpds move-in ...
+--password -`.
 
 `move-in` runs twice. The first run signs in to the old server with the
 account's password; a full password, since an app password may not change

@@ -294,6 +294,21 @@ fn send_operation(
     Ok(kept)
 }
 
+/// A password given as `-`: the first line of standard input, so that it
+/// is not left in the shell's history or shown to other users in the list
+/// of processes.
+fn password_from_stdin() -> Result<String, String> {
+    let mut line = String::new();
+    std::io::stdin()
+        .read_line(&mut line)
+        .map_err(|e| format!("reading the password from standard input: {e}"))?;
+    let password = line.trim_end_matches(['\n', '\r']);
+    if password.is_empty() {
+        return Err("--password - found no password on standard input".into());
+    }
+    Ok(password.to_owned())
+}
+
 /// Refuses a handle another account here has, before anything is sent to
 /// the PLC directory: found out after, it would leave a new account or a
 /// move half done, with the operation published for good.
@@ -366,6 +381,14 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
         (plain.as_slice(), from, handle, password, hostname)
     else {
         return Err(USAGE.into());
+    };
+    let read;
+    let password = match password {
+        "-" => {
+            read = password_from_stdin()?;
+            read.as_str()
+        }
+        given => given,
     };
     crate::check_hostname(hostname)?;
     for key in &recovery {
@@ -728,6 +751,14 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
     }
     let ([store_path, did], Some(to), Some(password)) = (plain.as_slice(), to, password) else {
         return Err(USAGE.into());
+    };
+    let read;
+    let password = match password {
+        "-" => {
+            read = password_from_stdin()?;
+            read.as_str()
+        }
+        given => given,
     };
     let store = open(store_path, false)?;
     let account = store

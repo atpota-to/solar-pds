@@ -22,9 +22,10 @@
 //! solarpds app-password <store> <did> revoke <name>
 //! solarpds activate <store> <did>
 //! solarpds deactivate <store> <did>
-//! solarpds move-in <store> --from <pds url> --handle <handle> --password <password>
+//! solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
 //!                  --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
-//! solarpds move-out <store> <did> --to <pds url> --password <password> [--handle <handle>]
+//!                  [--leave-missing-blobs]
+//! solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
 //!                   [--email <email>] [--invite <code>] [--plc <url>]
 //! solarpds plc check <did> <log.json|->
 //! solarpds plc genesis <key-file> --handle <handle> --pds <url>
@@ -185,9 +186,10 @@ const USAGE: &str = "usage:
   solarpds app-password <store> <did> revoke <name>
   solarpds activate <store> <did>
   solarpds deactivate <store> <did>
-  solarpds move-in <store> --from <pds url> --handle <handle> --password <password>
+  solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
                    --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
-  solarpds move-out <store> <did> --to <pds url> --password <password> [--handle <handle>]
+                   [--leave-missing-blobs]
+  solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
                     [--email <email>] [--invite <code>] [--plc <url>]
   solarpds plc check <did> <log.json|->
   solarpds plc genesis <key-file> --handle <handle> --pds <url>
