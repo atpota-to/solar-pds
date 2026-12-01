@@ -16,6 +16,7 @@ use solarpds_repo::PublicKey;
 use solarpds_repo::plc::{self, PDS_KIND, PDS_SERVICE, Service, State};
 use solarpds_server::plc_directory;
 use solarpds_store::{Account, BlobAdded, BlobError, ImportOptions, Store};
+use solarpds_syntax::Tid;
 use std::fs::File;
 use std::io::Read;
 
@@ -450,11 +451,33 @@ impl MoveIn<'_> {
         {
             return Err(format!("{did} is already here, and active"));
         }
+        // The directory naming this server, the account here is the one
+        // that counts, however it came to be deactivated.
+        if state.services.iter().any(|(name, s)| {
+            name == PDS_SERVICE && s.endpoint == format!("https://{}", self.hostname)
+        }) {
+            return Err(format!(
+                "the PLC directory names this server for {did}, not {}: to make the account \
+                 active here again, run `solarpds activate`",
+                self.from
+            ));
+        }
         let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &did)])?;
-        let latest_rev = text_of(&latest, "rev").ok_or("the old server names no revision")?;
+        let latest_rev = text_of(&latest, "rev")
+            .and_then(|rev| Tid::parse(rev).ok())
+            .ok_or("the old server names no revision")?;
         match &here {
-            Some(account) if account.rev.to_string() == latest_rev => {
+            Some(account) if account.rev == latest_rev => {
                 println!("{did}'s repo was copied here already, as the old server has it");
+            }
+            // A repo here newer than the old server's has been written to
+            // since it left there, and copying would lose that.
+            Some(account) if account.rev > latest_rev => {
+                return Err(format!(
+                    "{did}'s repo here, at revision {}, is newer than {}'s, at {latest_rev}: \
+                     moving in from there would lose what was written here",
+                    account.rev, self.from
+                ));
             }
             _ => {
                 let key = state
@@ -839,7 +862,7 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
 
     // From here the account takes no writes, or one made while the repo
     // and blobs are on their way would be left behind. Should the move stop
-    // before the directory is told, it is made active again.
+    // while the directory still names this server, it is made active again.
     let was_active = store
         .account_status(&account)
         .map_err(|e| e.to_string())?
@@ -848,31 +871,31 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
         store
             .deactivate(did, now_micros()?)
             .map_err(|e| e.to_string())?;
-        println!("{did} is deactivated here while it moves: writes are refused until it is done");
+        println!(
+            "{did} is deactivated here while it moves: writes are refused until it is done. \
+             Should this command be stopped before the end, and the PLC directory still name \
+             this server, run `solarpds activate {store_path} {did}`"
+        );
     }
-    let prepared = send_to_new(&store, &account, &state, &new, (store_path, to), &ours);
-    let wanted = match prepared {
-        Ok(wanted) => wanted,
+    let moved = (|| -> Result<State, String> {
+        let wanted = send_to_new(&store, &account, &state, &new, (store_path, to), &ours)?;
+        let prev = log
+            .last()
+            .and_then(plc::cid)
+            .ok_or("the DID's chain has no last operation")?;
+        let op = plc::sign(&wanted.operation(Some(&prev)), &rotation)
+            .ok_or("the operation could not be signed")?;
+        send_operation(directory, did, &log, op, &wanted)
+    })();
+    let now_state = match moved {
+        Ok(now_state) => now_state,
         Err(e) => {
             if was_active {
-                match store.activate(did, now_micros()?) {
-                    Ok(()) => println!("{did} is active here again"),
-                    Err(again) => println!(
-                        "{did} could not be made active here again ({again}): \
-                         run `solarpds activate` to do it"
-                    ),
-                }
+                still_here(&store, directory, did, &state);
             }
             return Err(e);
         }
     };
-    let prev = log
-        .last()
-        .and_then(plc::cid)
-        .ok_or("the DID's chain has no last operation")?;
-    let op = plc::sign(&wanted.operation(Some(&prev)), &rotation)
-        .ok_or("the operation could not be signed")?;
-    let now_state = send_operation(directory, did, &log, op, &wanted)?;
     keep_identity(&store, did, &now_state)?;
     new.post_empty("com.atproto.server.activateAccount")?;
     println!(
@@ -880,6 +903,43 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
          deactivated here"
     );
     Ok(())
+}
+
+/// After a `move-out` that stopped, the directory is asked again where the
+/// DID is. If it still names this server, as before the move, the account
+/// is made active here again; if not, or if it cannot be told, what to do
+/// is said.
+fn still_here(store: &Store, directory: &str, did: &str, before: &State) {
+    let pds = |state: &State| {
+        state
+            .services
+            .iter()
+            .find(|(name, _)| name == PDS_SERVICE)
+            .map(|(_, service)| service.endpoint.clone())
+    };
+    match current(directory, did) {
+        Ok((now, _)) if pds(&now) == pds(before) => {
+            match now_micros().and_then(|now| store.activate(did, now).map_err(|e| e.to_string())) {
+                Ok(()) => println!(
+                    "{did} is active here again: the PLC directory still names this server"
+                ),
+                Err(e) => println!(
+                    "the PLC directory still names this server, but {did} could not be made \
+                 active here again ({e}): run `solarpds activate` to do it"
+                ),
+            }
+        }
+        Ok((now, _)) => println!(
+            "the PLC directory names {} for {did} now: the move went that far, and the \
+             account stays deactivated here; activate it at the new server",
+            pds(&now).unwrap_or_default()
+        ),
+        Err(e) => println!(
+            "{did} stays deactivated here, as the PLC directory could not be asked where it \
+             is ({e}). If it still names this server, run `solarpds activate` to make it \
+             active here again"
+        ),
+    }
 }
 
 /// What `move-out` sends before the directory is told: the repo, the blobs
