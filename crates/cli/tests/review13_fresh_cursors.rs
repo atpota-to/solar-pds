@@ -388,10 +388,12 @@ fn fresh_cursors_keep_the_copy_going() {
 
 #[test]
 fn a_repeated_cursor_stops_the_copy() {
-    // The control: what df8e4ac does handle.
+    // The control: what df8e4ac does handle. Since the review of 3577c09,
+    // move-in asks for each blob the records name by its CID and lists
+    // nothing, so the listing is not asked for at all.
     let dir = TempDir::new("review13-repeated-cursor");
     let (old, _, _, plc_url, _) = old_server(Blobs::RepeatCursor);
     let first = solarpds(&dir, &args(&old, &plc_url));
-    assert!(!first.status.success(), "{}", text(&first));
-    assert_eq!(list_calls(), 2);
+    assert!(first.status.success(), "{}", text(&first));
+    assert_eq!(list_calls(), 0);
 }

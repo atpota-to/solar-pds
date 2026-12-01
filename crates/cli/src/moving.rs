@@ -690,6 +690,13 @@ impl MoveIn<'_> {
                 endpoint: format!("https://{}", self.hostname),
             },
         ));
+        // Run again after an answer that did not come: if the directory
+        // took the operation after all, it names this server with this
+        // store's keys already, and only what follows it is left to do.
+        if canonical(&state) == canonical(&wanted) {
+            println!("the PLC directory names this server for {did} already: finishing the move");
+            return self.finish_after(&old, &store, &did, &state);
+        }
         handle_free(&store, wanted.handle(), &did)?;
         // The old server signs what is asked of it with its rotation key.
         let Value::Map(made) = wanted.operation(None) else {
@@ -707,21 +714,39 @@ impl MoveIn<'_> {
             .get("operation")
             .cloned()
             .ok_or("the old server gave back no operation")?;
+        let before = state
+            .services
+            .iter()
+            .find(|(name, _)| name == PDS_SERVICE)
+            .map_or_else(|| self.from.to_owned(), |(_, s)| s.endpoint.clone());
         let now = send_operation(self.directory, &did, &log, op, &wanted).map_err(|stop| {
             if stop.sent != Sent::No {
                 println!(
                     "the PLC directory may have taken the operation that names this server for \
-                     {did}. Once it answers, look at what it names: if this server, run \
-                     `solarpds activate {} {did}` and deactivate the account at {}; if {}, \
-                     nothing has moved",
-                    self.store, self.from, self.from
+                     {did}. Once it answers, run this same command again: if the directory \
+                     names https://{} by then, that finishes the move; if it still names \
+                     {before}, nothing has moved, and the code may be spent, so run move-in \
+                     without --token for a new one first",
+                    self.hostname
                 );
             }
             stop.why
         })?;
-        keep_identity(&store, &did, &now)?;
+        self.finish_after(&old, &store, &did, &now)
+    }
+
+    /// What is left once the directory names this server: the document
+    /// kept, the account active here and deactivated at the old server.
+    fn finish_after(
+        &self,
+        old: &Remote,
+        store: &Store,
+        did: &str,
+        now: &State,
+    ) -> Result<(), String> {
+        keep_identity(store, did, now)?;
         store
-            .activate(&did, now_micros()?)
+            .activate(did, now_micros()?)
             .map_err(|e| e.to_string())?;
         old.post("com.atproto.server.deactivateAccount", &object(vec![]))?;
         println!(
@@ -733,68 +758,38 @@ impl MoveIn<'_> {
     }
 }
 
-/// Copies the blobs the old server lists for the account that are not here
-/// yet, each taken in as it comes; returns how many. One no record here
-/// refers to is passed over. Bytes that are not the blob asked for are
-/// said, and not kept.
+/// Copies the blobs the records here refer to that are not here yet, each
+/// asked of the old server by its CID and taken in as it comes; returns how
+/// many. The old server is not asked to list them: the records say which
+/// are needed, and a list can hold blobs no record refers to any more, as
+/// the reference's does after an import over a repo, or never end. Bytes
+/// that are not the blob asked for are said, and not kept.
 fn copy_blobs(old: &Remote, store: &Store, account: &Account) -> Result<usize, String> {
-    let mut cursor: Option<String> = None;
-    let mut listing = Listing::new(old, "com.atproto.sync.listBlobs", store, account)?;
     let mut copied = 0;
-    loop {
-        let mut query = vec![("did", account.did.as_str()), ("limit", "500")];
-        if let Some(cursor) = &cursor {
-            query.push(("cursor", cursor));
-        }
-        let page = old.get("com.atproto.sync.listBlobs", &query)?;
-        let cids: Vec<String> = match page.get("cids") {
-            Some(Value::Array(cids)) => cids
-                .iter()
-                .filter_map(|c| match c {
-                    Value::Text(c) => Some(c.clone()),
-                    _ => None,
-                })
-                .collect(),
-            _ => Vec::new(),
+    for wanted in store.missing_blobs(account).map_err(|e| e.to_string())? {
+        let cid = wanted.to_string();
+        let mut blob = old.open(
+            "com.atproto.sync.getBlob",
+            &[("did", &account.did), ("cid", &cid)],
+        )?;
+        let other = |got: &Cid| {
+            println!("{} gave back other bytes for blob {cid}: {got}", old.base);
         };
-        listing.page(&cids)?;
-        for cid in &cids {
-            let wanted = Cid::parse(cid)
-                .map_err(|_| format!("{} listed {cid:?}, which is not a CID", old.base))?;
-            if store
-                .blob(account, &wanted)
-                .map_err(|e| e.to_string())?
-                .is_some()
-            {
-                continue;
+        match store.add_blob(account, &mut blob.body) {
+            Ok(BlobAdded::Added(info) | BlobAdded::AlreadyHere(info)) if info.cid == wanted => {
+                copied += 1;
             }
-            let mut blob = old.open(
-                "com.atproto.sync.getBlob",
-                &[("did", &account.did), ("cid", cid)],
-            )?;
-            let other = |got: &Cid| {
-                println!("{} gave back other bytes for blob {cid}: {got}", old.base);
-            };
-            match store.add_blob(account, &mut blob.body) {
-                Ok(BlobAdded::Added(info) | BlobAdded::AlreadyHere(info)) if info.cid == wanted => {
-                    copied += 1;
-                }
-                Ok(BlobAdded::Added(info) | BlobAdded::AlreadyHere(info)) => other(&info.cid),
-                Err(BlobError::NotReferenced(got)) if got != wanted => other(&got),
-                Err(BlobError::NotReferenced(_)) => {}
-                Err(e) => {
-                    return Err(blob.body.failure().map_or_else(
-                        || format!("blob {cid}: {e}"),
-                        |f| format!("blob {cid}: {f}"),
-                    ));
-                }
+            Ok(BlobAdded::Added(info) | BlobAdded::AlreadyHere(info)) => other(&info.cid),
+            Err(BlobError::NotReferenced(got)) => other(&got),
+            Err(e) => {
+                return Err(blob.body.failure().map_or_else(
+                    || format!("blob {cid}: {e}"),
+                    |f| format!("blob {cid}: {f}"),
+                ));
             }
-        }
-        cursor = listing.cursor(&page)?;
-        if cids.is_empty() || cursor.is_none() {
-            return Ok(copied);
         }
     }
+    Ok(copied)
 }
 
 /// A list of blobs read a page at a time from another server, bounded so

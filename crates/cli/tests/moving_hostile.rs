@@ -351,20 +351,20 @@ fn args<'a>(old: &'a str, plc_url: &'a str) -> Vec<&'a str> {
 }
 
 #[test]
-fn a_cursor_given_twice_stops_the_copy() {
+fn a_listing_that_never_ends_is_not_asked_for() {
+    // move-in copies the blobs the records name, each by its CID, and does
+    // not ask the old server to list them, so a listing that repeats its
+    // cursor for ever does not matter.
     let dir = TempDir::new("moving-hostile-cursor");
-    let (old, _, _, plc_url, _) = old_server(Blobs::RepeatCursor);
+    let (old, did, cids, plc_url, _) = old_server(Blobs::RepeatCursor);
     let first = solarpds(&dir, &args(&old, &plc_url));
-    assert!(!first.status.success(), "{}", text(&first));
-    // Refused on the second page, which lists nothing new.
-    let said = text(&first);
-    assert!(
-        said.contains(
-            "gave com.atproto.sync.listBlobs a page with nothing it had not listed before"
-        ),
-        "{said}"
-    );
-    assert_eq!(list_calls(), 2);
+    assert!(first.status.success(), "{}", text(&first));
+    assert_eq!(list_calls(), 0);
+    let store = solarpds_store::Store::open_existing(&dir.file("s.db")).unwrap();
+    let account = store.account(&did).unwrap().unwrap();
+    for cid in &cids {
+        assert!(store.blob(&account, cid).unwrap().is_some(), "{cid}");
+    }
 }
 
 #[test]
