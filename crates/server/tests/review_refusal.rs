@@ -5,6 +5,12 @@
 //! In `serve.rs` the `Body::Blob` arm does `send_refusal(...)?; continue;`,
 //! which skips the `if !keep_alive { close_gently(..); return }` at the end
 //! of the loop. The export arm in the same match falls through and closes.
+//!
+//! Changed from the reviewer's after it failed under emulation on 64-bit
+//! ARM: each blob's target is hashed before any connection is made, and the
+//! stall limit is a minute. Hashing 20 MB in a debug build under QEMU took
+//! longer than the one second a stalled export keeps its place for, so the
+//! newcomer took the place and got its blob.
 
 #![allow(
     clippy::unwrap_used,
@@ -143,14 +149,9 @@ fn closed(stream: &mut TcpStream) -> bool {
 }
 
 /// Holds the only place for a long answer with a reader that reads nothing.
-fn hold_the_only_place(server: &Server, large: &[u8]) -> TcpStream {
+fn hold_the_only_place(server: &Server, target: &str) -> TcpStream {
     let mut stalled = connect_reluctantly(server);
-    write!(
-        stalled,
-        "GET {} HTTP/1.1\r\nHost: a\r\n\r\n",
-        blob_target(large)
-    )
-    .unwrap();
+    write!(stalled, "GET {target} HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
     std::thread::sleep(Duration::from_millis(300));
     stalled
 }
@@ -160,6 +161,7 @@ fn a_refused_blob_with_connection_close_closes_the_connection() {
     let large = vec![3u8; 20_000_000];
     let limits = Limits {
         max_streams: 1,
+        stall: Duration::from_secs(60),
         ..Limits::default()
     };
     let server = start_with_blobs(
@@ -167,14 +169,14 @@ fn a_refused_blob_with_connection_close_closes_the_connection() {
         &[(large.clone(), "image/jpeg")],
         limits,
     );
-    let _stalled = hold_the_only_place(&server, &large);
+    let target = blob_target(&large);
+    let _stalled = hold_the_only_place(&server, &target);
 
     let mut stream = connect(&server);
     let mut pending = Vec::new();
     write!(
         stream,
-        "GET {} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n",
-        blob_target(&large)
+        "GET {target} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"
     )
     .unwrap();
     let (status, connection) = read_reply(&mut stream, &mut pending).unwrap();
@@ -192,6 +194,7 @@ fn nothing_is_answered_after_a_refusal_that_said_close() {
     let large = vec![4u8; 20_000_000];
     let limits = Limits {
         max_streams: 1,
+        stall: Duration::from_secs(60),
         ..Limits::default()
     };
     let server = start_with_blobs(
@@ -199,15 +202,15 @@ fn nothing_is_answered_after_a_refusal_that_said_close() {
         &[(large.clone(), "image/jpeg")],
         limits,
     );
-    let _stalled = hold_the_only_place(&server, &large);
+    let target = blob_target(&large);
+    let _stalled = hold_the_only_place(&server, &target);
 
     let mut stream = connect(&server);
     let mut pending = Vec::new();
     // Two requests sent at once; the first asks for the connection to end.
     write!(
         stream,
-        "GET {} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\nGET {LATEST} HTTP/1.1\r\nHost: a\r\n\r\n",
-        blob_target(&large)
+        "GET {target} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\nGET {LATEST} HTTP/1.1\r\nHost: a\r\n\r\n"
     )
     .unwrap();
     let (status, _) = read_reply(&mut stream, &mut pending).unwrap();
@@ -225,6 +228,7 @@ fn an_http10_refusal_closes_the_connection() {
     let large = vec![5u8; 20_000_000];
     let limits = Limits {
         max_streams: 1,
+        stall: Duration::from_secs(60),
         ..Limits::default()
     };
     let server = start_with_blobs(
@@ -232,11 +236,12 @@ fn an_http10_refusal_closes_the_connection() {
         &[(large.clone(), "image/jpeg")],
         limits,
     );
-    let _stalled = hold_the_only_place(&server, &large);
+    let target = blob_target(&large);
+    let _stalled = hold_the_only_place(&server, &target);
 
     let mut stream = connect(&server);
     let mut pending = Vec::new();
-    write!(stream, "GET {} HTTP/1.0\r\n\r\n", blob_target(&large)).unwrap();
+    write!(stream, "GET {target} HTTP/1.0\r\n\r\n").unwrap();
     let (status, _) = read_reply(&mut stream, &mut pending).unwrap();
     assert_eq!(status, 503);
     assert!(
