@@ -53,9 +53,18 @@ jobs:
   # Every test again, built for 64-bit and 32-bit ARM and run under
   # emulation, then the static builds through a round trip. This says the
   # code is right on those processors. It says nothing about speed or power.
+  # One job for each, side by side: together they outgrew 45 minutes.
   arm:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            static: aarch64 x86_64
+          - arch: armv7
+            static: armv7
     steps:
       - uses: actions/checkout@v4
 
@@ -73,10 +82,10 @@ jobs:
           echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
 
       - name: Tests under emulation
-        run: tools/test-arm.sh
+        run: tools/test-arm.sh ${{ matrix.arch }}
 
       - name: Static builds, through a round trip
-        run: tools/build-static.sh --run aarch64 armv7 x86_64
+        run: tools/build-static.sh --run ${{ matrix.static }}
 
   # Ours beside the reference implementation from npm: random tree
   # operations with the root compared at every checkpoint, then the server.
