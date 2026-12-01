@@ -895,22 +895,17 @@ fn large_blobs_share_the_places_for_long_answers() {
         &[(small.clone(), "image/png"), (large.clone(), "image/jpeg")],
         limits,
     );
+    // Each target is worked out before connecting: hashing 20 MB under
+    // emulation can take longer than a new connection is given to begin.
+    let (large_target, small_target) = (blob_target(&large), blob_target(&small));
     let mut stalled = connect_reluctantly(&server);
-    write!(
-        stalled,
-        "GET {} HTTP/1.1\r\nHost: a\r\n\r\n",
-        blob_target(&large)
-    )
-    .unwrap();
+    write!(stalled, "GET {large_target} HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
     std::thread::sleep(Duration::from_millis(200));
     let mut stream = connect(&server);
     let mut pending = Vec::new();
     assert_eq!(ask(&mut stream, &mut pending, REPO).status, 503);
-    assert_eq!(
-        ask(&mut stream, &mut pending, &blob_target(&large)).status,
-        503
-    );
-    let reply = ask(&mut stream, &mut pending, &blob_target(&small));
+    assert_eq!(ask(&mut stream, &mut pending, &large_target).status, 503);
+    let reply = ask(&mut stream, &mut pending, &small_target);
     assert_eq!((reply.status, reply.body), (200, small));
     drop(stalled);
 }
