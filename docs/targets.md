@@ -33,13 +33,14 @@ check the export.
 
 | | 64-bit ARM | 32-bit ARM |
 | --- | --- | --- |
-| `solarpds`: the command line, the store, SQLite and the read-only server | 2,010,368 bytes | 1,796,448 bytes |
+| `solarpds`: the command line, the store, SQLite and the read-only server | 2,007,424 bytes | 1,796,448 bytes |
 | `repocheck`: the core and no SQLite | 613,312 bytes | 669,916 bytes |
 
 The build plan's ceiling for the finished server is 6 MB. This is not the
-finished server: it cannot write, and has no accounts and no firehose. The
-budget is set just above today's figure so that each of those has to raise it
-on purpose.
+finished server. It has accounts, writes and the firehose, but takes writes
+only from the command line: logins, OAuth and the routes a client writes
+through are step 4 of the build plan. The budget is set just above today's
+figure so that each of those has to raise it on purpose.
 
 The static builds were also given the largest real repo there is to hand,
 220,262 records in 84 MB. Both imported it and exported a file that passes
@@ -129,7 +130,7 @@ share that I would vouch for.
 
 | | needs | has |
 | --- | --- | --- |
-| flash, core, firehose frames included | about 160 KB (measured for 32-bit RISC-V; Xtensa has not been built) | megabytes |
+| flash, core, firehose frames included | about 153 KB (measured for 32-bit RISC-V; Xtensa has not been built) | megabytes |
 | flash, reading requests and writing responses and JSON, and WebSocket | 21 KB more (measured the same way) | megabytes |
 | flash, SQLite and the store | about 1.1 MB more, going by the two ARM programs above | megabytes |
 | RAM, core: one commit | 48 KB | 512 KB on the chip |
@@ -145,8 +146,8 @@ So far, then:
   dare names, and does not fit one without. On the chip alone it would need
   SQLite cut down, or a store written for flash that keeps no cache.
 - The HTTP layer is written so that it needs no operating system: reading a
-  request, writing a response and turning a record into JSON build for the
-  same bare RISC-V target and add 16 KB. The handlers above it need the
+  request, writing a response, turning a record into JSON and the WebSocket
+  handshake and frames build for the same bare RISC-V target and add 21 KB. The handlers above it need the
   store, and the listener needs threads and sockets, which Espressif's
   framework provides and which I have not tried there.
 - None of this includes Wi-Fi or TLS. Those are the larger unknowns now.
