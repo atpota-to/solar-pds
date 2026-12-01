@@ -7,7 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 const APPLICATION_ID: i64 = 0x7350_4453;
 
 /// The newest schema this code understands.
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 
 /// How much memory SQLite may use for its page cache unless told otherwise,
 /// in KiB. Everything beyond this lives on disk, which is what keeps a large
@@ -59,7 +59,7 @@ struct Migration {
 /// What takes a store from each version to the next: the first entry from 1
 /// to 2, and so on. A new store is made at version 1 and brought up through
 /// all of them, so there is one path to the newest schema, not two.
-const MIGRATIONS: [Migration; 2] = [
+const MIGRATIONS: [Migration; 3] = [
     // An export of what is new since a revision reads these, so its cost
     // follows the size of the difference and not of the repo. Each also
     // holds the table's own key, which is the order a piece resumes in.
@@ -102,6 +102,24 @@ CREATE TABLE record_blob (
 CREATE INDEX record_blob_by_record ON record_blob (account, collection, rkey);
 ",
         then: Some(crate::blob::find_references),
+    },
+    // Writes: the key that signs them, and the firehose's events.
+    Migration {
+        sql: "
+-- One byte naming the curve, then the 32 secret bytes. Null when the box
+-- does not hold the account's key, as for a repo imported and not moved.
+ALTER TABLE account ADD COLUMN signing_key BLOB;
+
+-- Each event as the frame the firehose sends. AUTOINCREMENT, so that a
+-- number is never used twice, even after the oldest events are trimmed.
+CREATE TABLE event (
+    seq     INTEGER PRIMARY KEY AUTOINCREMENT,
+    account INTEGER NOT NULL,
+    time    INTEGER NOT NULL,
+    frame   BLOB NOT NULL
+) STRICT;
+",
+        then: None,
     },
 ];
 

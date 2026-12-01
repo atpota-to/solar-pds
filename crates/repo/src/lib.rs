@@ -7,6 +7,7 @@
 //!   files, the format repos are exported and synchronised in.
 //! - [`apply_writes`] turns a batch of record changes into a change to the
 //!   tree, and [`invert`] checks such a change the way a relay does.
+//! - [`encode_event`] writes the frames the firehose sends.
 //!
 //! Like the crates below it, this does no I/O and needs no operating system.
 #![no_std]
@@ -15,12 +16,14 @@ extern crate alloc;
 
 mod car;
 mod commit;
+mod frame;
 mod keys;
 mod record;
 mod write;
 
 pub use car::{CarError, CarItem, CarReader, CarStream, CarStreamError, write_block, write_header};
 pub use commit::{Commit, CommitError, SIGNATURE_LEN, VERSION};
+pub use frame::{CommitEvent, Event, datetime, encode_error, encode_event, encode_info};
 pub use keys::{BadSignature, Curve, KeyError, PublicKey, SigningKey};
 pub use record::{BlobRef, DataError, RecordError, blob_refs, check_data, record_type};
 pub use write::{

@@ -239,7 +239,8 @@ fn an_upgraded_store_finds_the_blobs_its_records_need() {
     let conn = rusqlite::Connection::open(dir.file("s.db")).unwrap();
     let before = rows(&conn);
     conn.execute_batch(
-        "DROP TABLE record_blob; DROP TABLE blob; DROP INDEX account_by_handle;
+        "DROP TABLE event; ALTER TABLE account DROP COLUMN signing_key;
+         DROP TABLE record_blob; DROP TABLE blob; DROP INDEX account_by_handle;
          ALTER TABLE account DROP COLUMN handle; ALTER TABLE account DROP COLUMN did_doc;
          PRAGMA user_version = 2;",
     )

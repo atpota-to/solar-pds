@@ -259,6 +259,21 @@ impl SigningKey {
         .map_err(|_| KeyError::InvalidKey)
     }
 
+    /// The curve the key is on.
+    pub fn curve(&self) -> Curve {
+        self.public().curve()
+    }
+
+    /// The 32 secret bytes, which [`SigningKey::from_bytes`] takes back.
+    /// This is the key itself: whoever has these bytes can sign as the
+    /// account.
+    pub fn to_bytes(&self) -> [u8; 32] {
+        match self {
+            SigningKey::K256(k) => k.to_bytes().into(),
+            SigningKey::P256(k) => k.to_bytes().into(),
+        }
+    }
+
     /// The matching public key.
     pub fn public(&self) -> PublicKey {
         match self {

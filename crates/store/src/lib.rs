@@ -13,11 +13,13 @@ mod error;
 mod export;
 mod import;
 mod schema;
+mod write;
 
 pub use blob::{BlobAdded, BlobError, BlobInfo, MAX_BLOB_LEN};
 pub use error::{Error, ImportError};
 pub use export::{Export, ExportReport};
 pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
+pub use write::{Committed, RecordWrite, WriteError};
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use solarpds_drisl::Cid;

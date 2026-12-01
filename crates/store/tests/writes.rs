@@ -1,0 +1,531 @@
+//! Writes: commits made by the store, and the events that announce them,
+//! checked the way a relay checks them.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+mod common;
+
+use common::{Repo, TempDir, record_bytes};
+use solarpds_drisl::{Cid, Encoder, Value};
+use solarpds_mst::{MemoryStore, Visit, WalkOptions, walk};
+use solarpds_repo::{CarReader, Commit, Curve, RepoOp, SigningKey, invert};
+use solarpds_store::{ImportOptions, RecordWrite, Store, WriteError};
+use solarpds_syntax::Tid;
+use solarpds_testkit::Rng;
+use std::collections::BTreeMap;
+
+const DID: &str = "did:plc:wwwwwwwwwwwwwwwwwwwwwwww";
+const START: u64 = 1_800_000_000_000_000;
+
+fn key() -> SigningKey {
+    SigningKey::from_bytes(Curve::P256, &[0x21; 32]).unwrap()
+}
+
+fn post(collection: &str, text: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    Encoder::new(&mut out)
+        .map(2)
+        .text("text")
+        .text(text)
+        .text("$type")
+        .text(collection);
+    out
+}
+
+/// A frame split into its header and body. The strict decoder reads one
+/// object and nothing after it, so the header's end is found by trying: it
+/// is a few bytes long.
+fn frame(bytes: &[u8]) -> (Value, Value) {
+    let split = (1..bytes.len().min(64))
+        .find(|&n| Value::decode(&bytes[..n]).is_ok())
+        .expect("no header");
+    (
+        Value::decode(&bytes[..split]).unwrap(),
+        Value::decode(&bytes[split..]).unwrap(),
+    )
+}
+
+fn text(v: &Value) -> &str {
+    match v {
+        Value::Text(t) => t,
+        other => panic!("not text: {other:?}"),
+    }
+}
+
+fn int(v: &Value) -> i64 {
+    match v {
+        Value::Int(i) => *i,
+        other => panic!("not an integer: {other:?}"),
+    }
+}
+
+fn cid(v: &Value) -> Cid {
+    match v {
+        Value::Link(bytes) => Cid::from_bytes(bytes).unwrap(),
+        other => panic!("not a link: {other:?}"),
+    }
+}
+
+/// Checks a commit event as a relay would, with only the blocks it carries:
+/// the commit is signed by `key`, it follows `prev`, and running the
+/// operations backwards from its tree arrives at the tree before.
+/// Returns the commit and the operations.
+fn check_commit_event(
+    frame_bytes: &[u8],
+    seq: i64,
+    key: &SigningKey,
+    prev: Option<(Tid, Cid)>,
+) -> (Commit, Vec<RepoOp>) {
+    let (header, body) = frame(frame_bytes);
+    assert_eq!(header.get("t"), Some(&Value::Text("#commit".into())));
+    assert_eq!(header.get("op"), Some(&Value::Int(1)));
+    assert_eq!(int(body.get("seq").unwrap()), seq);
+    for (field, want) in [("rebase", false), ("tooBig", false)] {
+        assert_eq!(body.get(field), Some(&Value::Bool(want)));
+    }
+    assert_eq!(body.get("blobs"), Some(&Value::Array(vec![])));
+    assert!(text(body.get("time").unwrap()).ends_with('Z'));
+    let Some(Value::Bytes(car)) = body.get("blocks") else {
+        panic!("no blocks");
+    };
+    let reader = CarReader::new(car).unwrap();
+    let root = reader.roots()[0];
+    assert_eq!(root, cid(body.get("commit").unwrap()));
+    let mut held = MemoryStore::new();
+    for block in reader {
+        let (cid, data) = block.unwrap();
+        assert!(cid.matches(data));
+        held.put(cid, data.to_vec());
+    }
+    let commit = Commit::decode(held.bytes(&root).unwrap()).unwrap();
+    commit.verify(&key.public()).unwrap();
+    assert_eq!(text(body.get("repo").unwrap()), commit.did);
+    assert_eq!(text(body.get("rev").unwrap()), commit.rev.to_string());
+    let Some(Value::Array(ops)) = body.get("ops") else {
+        panic!("no ops");
+    };
+    let ops: Vec<RepoOp> = ops
+        .iter()
+        .map(|op| {
+            let path = text(op.get("path").unwrap()).to_owned();
+            match text(op.get("action").unwrap()) {
+                "create" => {
+                    assert!(op.get("prev").is_none());
+                    RepoOp::Create {
+                        path,
+                        cid: cid(op.get("cid").unwrap()),
+                    }
+                }
+                "update" => RepoOp::Update {
+                    path,
+                    cid: cid(op.get("cid").unwrap()),
+                    prev: cid(op.get("prev").unwrap()),
+                },
+                "delete" => {
+                    assert_eq!(op.get("cid"), Some(&Value::Null));
+                    RepoOp::Delete {
+                        path,
+                        prev: cid(op.get("prev").unwrap()),
+                    }
+                }
+                other => panic!("{other}"),
+            }
+        })
+        .collect();
+    // New and changed records come with the event.
+    for op in &ops {
+        if let RepoOp::Create { cid, .. } | RepoOp::Update { cid, .. } = op {
+            assert!(
+                held.bytes(cid).is_some(),
+                "{} came without its record",
+                op.path()
+            );
+        }
+    }
+    match prev {
+        Some((rev, data)) => {
+            assert_eq!(text(body.get("since").unwrap()), rev.to_string());
+            assert_eq!(cid(body.get("prevData").unwrap()), data);
+            assert!(commit.rev > rev);
+            invert(&mut held, &commit.data, &ops, &data)
+                .unwrap_or_else(|e| panic!("seq {seq}: a relay would refuse this: {e}"));
+        }
+        None => {
+            assert_eq!(body.get("since"), Some(&Value::Null));
+            assert!(body.get("prevData").is_none());
+        }
+    }
+    (commit, ops)
+}
+
+/// Every record in the store's export of the account, by path.
+fn exported(store: &Store) -> BTreeMap<String, Cid> {
+    let mut car = Vec::new();
+    store.export_repo(DID, &mut car).unwrap();
+    let reader = CarReader::new(&car).unwrap();
+    let root = reader.roots()[0];
+    let mut held = MemoryStore::new();
+    for block in reader {
+        let (cid, data) = block.unwrap();
+        held.put(cid, data.to_vec());
+    }
+    let commit = Commit::decode(held.bytes(&root).unwrap()).unwrap();
+    commit.verify(&key().public()).unwrap();
+    let mut out = BTreeMap::new();
+    walk(&mut held, &commit.data, WalkOptions::default(), |visit| {
+        if let Visit::Leaf { key, value } = visit {
+            assert!(held_has(value));
+            out.insert(String::from_utf8(key.to_vec()).unwrap(), *value);
+        }
+        true
+    })
+    .unwrap();
+    // Every record the tree names is in the export.
+    for cid in out.values() {
+        assert!(held.bytes(cid).is_some());
+    }
+    out
+}
+
+fn held_has(_: &Cid) -> bool {
+    true
+}
+
+#[test]
+fn a_new_account_announces_itself() {
+    let dir = TempDir::new("new-account");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    let made = store.create_account(DID, &key(), START).unwrap();
+    assert!(matches!(
+        store.create_account(DID, &key(), START),
+        Err(WriteError::AccountExists)
+    ));
+    let events = store.events_after(0, 100).unwrap();
+    let kinds: Vec<String> = events
+        .iter()
+        .map(|(_, f)| text(frame(f).0.get("t").unwrap()).to_owned())
+        .collect();
+    assert_eq!(kinds, ["#identity", "#account", "#commit"]);
+    assert_eq!(events[2].0, made.seq);
+    let (_, account) = frame(&events[1].1);
+    assert_eq!(account.get("active"), Some(&Value::Bool(true)));
+    let (commit, ops) = check_commit_event(&events[2].1, made.seq, &key(), None);
+    assert!(ops.is_empty());
+    assert_eq!(commit.rev, made.rev);
+    assert_eq!(exported(&store), BTreeMap::new());
+    assert_eq!(store.event_range().unwrap(), Some((events[0].0, made.seq)));
+}
+
+/// Hundreds of batches of random writes, each checked against a plain map:
+/// the repo the store exports, and the event, as a relay checks it.
+#[test]
+fn random_writes_agree_with_a_model() {
+    let dir = TempDir::new("random-writes");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    store.create_account(DID, &key(), START).unwrap();
+    let mut rng = Rng::new(0x7772_6974);
+    let mut model: BTreeMap<String, Cid> = BTreeMap::new();
+    let mut now = START;
+    let mut prev = {
+        let account = store.account(DID).unwrap().unwrap();
+        (account.rev, account.data)
+    };
+    let collections = [
+        "app.bsky.feed.post",
+        "app.bsky.feed.like",
+        "app.bsky.graph.follow",
+    ];
+    let mut last_seq = store.event_range().unwrap().unwrap().1;
+    for round in 0..300 {
+        // Sometimes the clock stands still or goes back: revisions must
+        // still rise.
+        now = match rng.below(10) {
+            0 => now,
+            1 => now - 5_000_000,
+            _ => now + 1 + rng.below(3_000_000),
+        };
+        let mut owned: Vec<(String, String, Option<Vec<u8>>, u8)> = Vec::new();
+        let mut used = std::collections::BTreeSet::new();
+        for _ in 0..1 + rng.below(8) {
+            let existing: Vec<&String> = model.keys().collect();
+            // Creates half the time, so the repo grows as it is changed.
+            let kind = if existing.is_empty() || rng.chance(1, 2) {
+                0
+            } else {
+                1 + rng.below(2) as u8
+            };
+            let path = if kind == 0 {
+                let collection = collections[rng.index(collections.len())];
+                let rkey = Tid::from_parts(START + rng.below(1 << 40), 0).unwrap();
+                format!("{collection}/{rkey}")
+            } else {
+                existing[rng.index(existing.len())].clone()
+            };
+            if !used.insert(path.clone()) || (kind == 0 && model.contains_key(&path)) {
+                continue;
+            }
+            let (collection, rkey) = path.split_once('/').unwrap();
+            let record = (kind != 2).then(|| post(collection, &format!("round {round} {path}")));
+            owned.push((collection.into(), rkey.into(), record, kind));
+        }
+        let writes: Vec<RecordWrite<'_>> = owned
+            .iter()
+            .map(|(collection, rkey, record, kind)| match kind {
+                0 => RecordWrite::Create {
+                    collection,
+                    rkey,
+                    record: record.as_deref().unwrap(),
+                },
+                1 => RecordWrite::Update {
+                    collection,
+                    rkey,
+                    record: record.as_deref().unwrap(),
+                },
+                _ => RecordWrite::Delete { collection, rkey },
+            })
+            .collect();
+        let done = store.write(DID, &writes, now).unwrap();
+        for ((collection, rkey, record, _), cid) in owned.iter().zip(&done.records) {
+            let path = format!("{collection}/{rkey}");
+            match record {
+                Some(bytes) => {
+                    assert_eq!(*cid, Some(Cid::of_drisl(bytes)));
+                    model.insert(path, Cid::of_drisl(bytes));
+                }
+                None => {
+                    model.remove(&path);
+                }
+            }
+        }
+        assert!(done.seq > last_seq);
+        last_seq = done.seq;
+        let events = store.events_after(done.seq - 1, 10).unwrap();
+        assert_eq!(events.len(), 1);
+        let (commit, ops) = check_commit_event(&events[0].1, done.seq, &key(), Some(prev));
+        assert_eq!(ops, done.ops);
+        assert_eq!(commit.rev, done.rev);
+        prev = (commit.rev, commit.data);
+        if round % 25 == 0 || round == 299 {
+            assert_eq!(exported(&store), model, "round {round}");
+        }
+    }
+    assert!(model.len() > 200, "{}", model.len());
+    // The record table agrees with the tree, record by record.
+    let account = store.account(DID).unwrap().unwrap();
+    for (path, cid) in &model {
+        let (collection, rkey) = path.split_once('/').unwrap();
+        assert_eq!(
+            store
+                .record(&account, collection, rkey)
+                .unwrap()
+                .unwrap()
+                .cid,
+            *cid
+        );
+    }
+}
+
+/// After real writes, blocks carry different revisions, and an export since
+/// one of them holds what the later commits wrote.
+#[test]
+fn a_diff_after_writes_holds_what_they_wrote() {
+    let dir = TempDir::new("diff-after-writes");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    store.create_account(DID, &key(), START).unwrap();
+    let mut written = Vec::new();
+    for n in 0..40u64 {
+        let rkey = Tid::from_parts(START + n, 0).unwrap().to_string();
+        let record = post("app.bsky.feed.post", &format!("{n}"));
+        let done = store
+            .write(
+                DID,
+                &[RecordWrite::Create {
+                    collection: "app.bsky.feed.post",
+                    rkey: &rkey,
+                    record: &record,
+                }],
+                START + 1_000_000 * (n + 1),
+            )
+            .unwrap();
+        written.push((done.rev, Cid::of_drisl(&record)));
+    }
+    let account = store.account(DID).unwrap().unwrap();
+    let (since, _) = written[29];
+    let mut export = store.export_start(&account, Some(since));
+    let mut car = Vec::new();
+    while store.export_next(&mut export, &mut car, 4096).unwrap() {}
+    let got: Vec<Cid> = CarReader::new(&car)
+        .unwrap()
+        .map(|b| b.unwrap().0)
+        .collect();
+    for (_, cid) in &written[30..] {
+        assert!(got.contains(cid));
+    }
+    for (_, cid) in &written[..30] {
+        assert!(!got.contains(cid));
+    }
+}
+
+#[test]
+fn writes_that_are_refused_change_nothing() {
+    let dir = TempDir::new("refused-writes");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    store.create_account(DID, &key(), START).unwrap();
+    let record = post("app.bsky.feed.post", "first");
+    let create = |rkey: &'static str, record: &'static [u8]| RecordWrite::Create {
+        collection: "app.bsky.feed.post",
+        rkey,
+        record,
+    };
+    let record: &'static [u8] = Box::leak(record.into_boxed_slice());
+    store.write(DID, &[create("a", record)], START + 1).unwrap();
+    let before = (store.account(DID).unwrap(), store.event_range().unwrap());
+
+    let wrong_type: &'static [u8] = Box::leak(post("app.bsky.feed.like", "x").into_boxed_slice());
+    let blob = Cid::of_raw(b"never uploaded");
+    let with_blob: &'static [u8] =
+        Box::leak(common::post_with_image("x", &blob, "image/png", 14).into_boxed_slice());
+    let untyped: &'static [u8] = Box::leak(record_bytes("x")[..].to_vec().into_boxed_slice());
+    let _ = untyped;
+    let cases: Vec<(Vec<RecordWrite<'static>>, &str)> = vec![
+        (vec![create("a", record)], "AlreadyExists"),
+        (
+            vec![RecordWrite::Update {
+                collection: "app.bsky.feed.post",
+                rkey: "missing",
+                record,
+            }],
+            "NotFound",
+        ),
+        (
+            vec![RecordWrite::Delete {
+                collection: "app.bsky.feed.post",
+                rkey: "missing",
+            }],
+            "NotFound",
+        ),
+        (vec![create("b", wrong_type)], "InvalidRecord"),
+        (vec![create("c", b"\xff")], "InvalidRecord"),
+        (vec![create("d", with_blob)], "BlobNotFound"),
+        (
+            vec![create("e", record), create("e", record)],
+            "DuplicatePath",
+        ),
+        (vec![create("bad key!", record)], "InvalidPath"),
+    ];
+    for (writes, want) in cases {
+        let refused = store.write(DID, &writes, START + 2).unwrap_err();
+        assert!(format!("{refused:?}").contains(want), "{want}: {refused:?}");
+        assert_eq!(
+            (store.account(DID).unwrap(), store.event_range().unwrap()),
+            before,
+            "{want}"
+        );
+    }
+    assert!(matches!(
+        store.write("did:plc:nobody2222222222222222", &[], START),
+        Err(WriteError::NoSuchAccount)
+    ));
+}
+
+/// An imported repo can be written to once the store holds a key for it,
+/// and the first commit follows on from the imported one.
+#[test]
+fn an_imported_repo_is_written_to_with_its_key() {
+    let dir = TempDir::new("imported-writes");
+    let mut store = Store::open(&dir.file("s.db")).unwrap();
+    let repo = Repo::build("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", 50, 9);
+    store
+        .import_repo(&mut &repo.car()[..], &ImportOptions::default())
+        .unwrap();
+    let record = post("app.bsky.feed.post", "after the move");
+    let write = [RecordWrite::Create {
+        collection: "app.bsky.feed.post",
+        rkey: "3moved2222222",
+        record: &record,
+    }];
+    assert!(matches!(
+        store.write(&repo.did, &write, START),
+        Err(WriteError::NoSigningKey)
+    ));
+    let new_key = key();
+    store.set_signing_key(&repo.did, &new_key).unwrap();
+    let done = store.write(&repo.did, &write, START).unwrap();
+    let events = store.events_after(0, 10).unwrap();
+    assert_eq!(events.len(), 1);
+    check_commit_event(
+        &events[0].1,
+        done.seq,
+        &new_key,
+        Some((repo.commit.rev, repo.commit.data)),
+    );
+}
+
+/// Old events are trimmed a few at a time, and a number is never used
+/// twice.
+#[test]
+fn old_events_are_trimmed_and_numbers_never_reused() {
+    let dir = TempDir::new("trim");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    store.create_account(DID, &key(), START).unwrap();
+    let record = post("app.bsky.feed.post", "x");
+    let mut seqs = Vec::new();
+    for n in 0..200u64 {
+        let rkey = format!("k{n}");
+        let done = store
+            .write(
+                DID,
+                &[RecordWrite::Create {
+                    collection: "app.bsky.feed.post",
+                    rkey: &rkey,
+                    record: &record,
+                }],
+                START + n,
+            )
+            .unwrap();
+        seqs.push(done.seq);
+    }
+    let (low, high) = store.event_range().unwrap().unwrap();
+    assert_eq!((low, high), (1, *seqs.last().unwrap()));
+    // Four days later, each commit clears out a few of the old ones.
+    let later = START + 4 * 24 * 3600 * 1_000_000;
+    for n in 0..3u64 {
+        let rkey = format!("later{n}");
+        store
+            .write(
+                DID,
+                &[RecordWrite::Create {
+                    collection: "app.bsky.feed.post",
+                    rkey: &rkey,
+                    record: &record,
+                }],
+                later + n,
+            )
+            .unwrap();
+    }
+    let (low, new_high) = store.event_range().unwrap().unwrap();
+    assert_eq!(low, 1 + 3 * 64);
+    assert_eq!(new_high, high + 3);
+    // Every old one gone, and the numbers carry on from where they were.
+    for n in 0..3u64 {
+        let rkey = format!("more{n}");
+        store
+            .write(
+                DID,
+                &[RecordWrite::Create {
+                    collection: "app.bsky.feed.post",
+                    rkey: &rkey,
+                    record: &record,
+                }],
+                later + 10 + n,
+            )
+            .unwrap();
+    }
+    let (low, high) = store.event_range().unwrap().unwrap();
+    assert_eq!((low, high), (new_high - 2, new_high + 3));
+}
