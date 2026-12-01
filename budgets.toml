@@ -31,7 +31,7 @@ riscv32_flash_bytes = 152000
 # The same image with the HTTP layer linked in as well: reading a request,
 # writing a response in chunks, and a record as JSON. That is everything
 # between the network stack and the store that a microcontroller would run
-# unchanged. It adds about 16 KB. Measured: 160,686.
+# unchanged. It adds about 16 KB. Measured: 160,978.
 riscv32_with_http_flash_bytes = 168000
 
 # The `solarpds` program as it is copied onto a board: one static file for
@@ -40,7 +40,7 @@ riscv32_with_http_flash_bytes = 168000
 # accounts and no firehose in it yet, so the ceiling sits just above what was
 # measured, and each thing added has to raise it on purpose. The 32-bit ARM
 # build is about the same size.
-# Measured: 1,829,888.
+# Measured: 1,837,440.
 aarch64_static_bytes = 1900000
 
 [walk]
@@ -75,17 +75,18 @@ peak_heap_bytes_max = 64000
 # On real repos from 1,906 to 220,262 records, import peaked between 6.8 and
 # 8.6 MiB and export between 4.5 and 6.1 MiB.
 #
-# Measured: 8,044.
+# Measured: 8,084.
 import_peak_kib = 14000
-# Measured: 5,752.
+# Measured: 5,708.
 export_peak_kib = 9000
-# Bytes the store takes on disk for each byte of the export it holds.
-# Measured: 1.44.
+# Bytes the store takes on disk for each byte of the export it holds. The
+# indexes on revision, which let a diff read only what it holds, took this
+# from 1.44 to 1.66. Measured: 1.66.
 store_bytes_per_file_byte = 1.8
 # Bytes sent to storage during an import, for each byte of the export. Most of
 # it is the write-ahead log and then the same pages again in the database.
 # This is the number to bring down before imports run from an SD card.
-# Measured: 4.22.
+# The indexes on revision took it from 4.22. Measured: 4.68.
 import_written_per_file_byte = 5.5
 
 [server]
@@ -96,23 +97,28 @@ import_written_per_file_byte = 5.5
 # little; the static ARM builds are the same code and the same C library.
 #
 # After 200 requests, with nothing connected. The plan's target for idle
-# memory on the board is 8 MiB. Measured: 1,976.
+# memory on the board is 8 MiB. Measured: 2,048.
 settled_kib = 2600
-# With 16 connections open and idle. Each has a thread, and a thread that
-# is waiting costs about 13 KiB. Measured: 2,184.
-held_16_kib = 2900
+# With 16 connections open and idle, after each has taken a page of 100
+# records and a whole export. Each has a thread, and a thread that is
+# waiting costs about 13 KiB. The exports fill SQLite's 2 MiB page cache,
+# which is most of the difference from the figure above. This is here
+# because of a real failure: each connection used to keep the room its
+# largest answer needed while it waited, and the same routine measured
+# 5,744 then. Measured: 4,584.
+held_16_kib = 5000
 # Times any thread of the process was run during 20 seconds with those 16
 # connections open and nothing asked of them. A timer or a poll anywhere in
 # the server would show here. There is none, and the budget is none.
 # Measured: 0.
 idle_switches = 0
 # The most memory ever resident, after 50 whole-repo exports, two at a
-# time. Measured: 4,420.
+# time. Measured: 4,668.
 peak_kib = 6000
 # How much the server's own memory grew between the fifth round of exports
 # and the twenty-fifth. This is here because of a real failure: built with
 # another C library's allocator, the same server grew by megabytes a round
-# and never stopped. Measured: 8.
+# and never stopped. Measured: 4.
 export_growth_kib = 128
 
 [small_memory]
@@ -127,12 +133,12 @@ export_growth_kib = 128
 # are all still to come on top.
 #
 # Reading one record. Nearly all of it is what SQLite sets up when it opens
-# a database, before any question is asked. Measured: 193,976.
+# a database, before any question is asked. Measured: 194,912.
 read_bytes = 215000
-# Exporting the 20,001-record repo. Measured: 193,056.
+# Exporting the 20,001-record repo. Measured: 194,152.
 export_bytes = 215000
-# Importing it. Measured: 479,640.
+# Importing it. Measured: 480,752.
 import_bytes = 520000
 # The deepest the stack got in any of them, signature checks included.
-# Measured: 6,464.
+# Measured: 6,656.
 stack_bytes = 12000

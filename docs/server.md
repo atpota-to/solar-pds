@@ -6,7 +6,8 @@
 > proofs, and what relays and indexers ask to see what is hosted. It cannot
 > write, knows no handles and serves no blobs. It has run on x86-64 and, for
 > its tests, on ARM under emulation. Nothing has asked it anything from
-> outside this machine, and no board has run it.
+> outside this machine, and no board has run it. The nine findings of the
+> [independent review](#what-an-independent-review-found) are fixed.
 
 ## what is there
 
@@ -31,7 +32,7 @@ as the plan says.
 | call | answer |
 | --- | --- |
 | `com.atproto.server.describeServer` | the server's DID, `did:web:` and its host name; no handle suffixes on offer; an invitation needed, since nobody signs up here |
-| `com.atproto.sync.getRepo` | the whole repo as a CAR file, sent in chunks as it is read. With `since`, the commit and what was written after that revision |
+| `com.atproto.sync.getRepo` | the whole repo as a CAR file, sent in chunks as it is read. With `since`, the commit and what was written after that revision, read through an index on revision so that a small diff of a large repo costs what the diff holds |
 | `com.atproto.sync.getRecord` | the blocks that prove a record is in the repo, or that it is not: the commit, the tree nodes on the way, the record |
 | `com.atproto.sync.getLatestCommit`, `getRepoStatus`, `listRepos` | what is hosted and at which revision. Every account is reported active; there is no way yet to make one anything else |
 | `com.atproto.repo.getRecord` | one record as JSON. With `cid`, only if that is the current version |
@@ -43,6 +44,16 @@ as the plan says.
 Errors are JSON in the shape XRPC uses, with the names the lexicons give:
 `RepoNotFound`, `RecordNotFound`, `InvalidRequest`. The wording of the
 messages is ours.
+
+A parameter given with an empty value, such as `cursor=`, is taken as not
+given, which is how the reference implementation reads it. A value that is
+there and wrong is refused: `reverse=1` is a 400 here, where the reference
+quietly reads it as false.
+
+Each answer is read from one moment. A proof is the commit, the tree nodes
+on the way to the key and the record, and all of them come from inside one
+read transaction, so a write that lands meanwhile cannot leave a proof that
+mixes two states of the repo.
 
 ## what it refuses
 
@@ -65,28 +76,50 @@ decided here, on top of it.
 
 Nothing served yet takes a body. A request that has one is answered and the
 connection closed, since what follows it could not be told from the body.
+Before closing, the server reads and discards what the client goes on
+sending for up to 2 s. Closing with input unread resets the connection, and
+a reset can destroy the answer before the client reads it.
+
+A repo is never sent to an HTTP/1.0 client. Its length is not known until it
+has all been read, HTTP/1.0 has no chunks, and a body that ends when the
+connection ends looks the same whether the export finished or failed half
+way. Such a request gets 426 and `upgrade: HTTP/1.1`. nginx speaks HTTP/1.0
+to what is behind it unless `proxy_http_version 1.1` is set; Cloudflare's
+tunnel, Caddy and Go's reverse proxy speak HTTP/1.1.
+
+A `HEAD` request gets no body, including when it is refused before it
+reaches a handler. The one exception is the 503 sent when every place is
+taken, which goes out before anything has been read.
 
 ## limits
 
 | | default | why |
 | --- | --- | --- |
-| connections at once | 64 | each has a thread; one more is told 503 and closed |
+| connections at once | 64 | each has a thread. When all are taken, a new one takes the place of the connection that has waited longest for its next request; if none is waiting, the new one is told 503 and closed |
+| exports at once | 4 | an export to a slow reader can take hours, and this keeps a few of them from taking every place; a fifth is told 503 and its connection carries on |
 | a request's head | 16 KiB, 30 s from its first byte | a request sent a byte at a time is given up on |
-| a connection with no request on it | 120 s | closed without a word |
-| the rate a client must take a response at | 64 KiB every 30 s | see below |
+| a new connection with no request on it | 10 s | a proxy opens a connection when it has something to send |
+| a connection with no request on it, after its first | 120 s | closed without a word |
+| the rate a client must take a response at | each 64 KiB within 30 s | one that reads more slowly is let go |
 | a listing's body | about 1 MiB | a page of a hundred large records would otherwise be a hundred megabytes; the page stops early and its cursor carries on |
 | a piece of an export | 64 KiB | the store is held for one piece, never while waiting on the client |
+| what a connection keeps between requests | 16 KiB of buffer | a large answer is written from where it is, and the room it needed goes back to the allocator |
 
 There are no timers in the process. Each wait is a blocking call with a
 timeout the kernel keeps, and when nothing is asked of the server no thread
-runs at all.
+runs at all. Taking a waiting connection's place is done by the thread that
+accepts connections: it shuts the waiting connection's socket, which wakes
+that connection's thread.
 
-These limits assume the proxy in front is the only thing that connects. A
-proxy keeps a few connections open and shares them among everyone it serves.
-A client that could reach the port directly could take all 64 places and
-hold each for two minutes at a time by doing nothing, and nothing here
-would stop it. The server listens on this machine only for that reason. The review below
-found that slow readers do reach through at least one kind of proxy.
+A connection waiting for its next request holds nothing anyone else needs,
+so a crowd of silent connections no longer keeps anyone out. Two things
+still hold a place. A request that is arriving holds one for up to 30 s,
+however slowly it comes; that is the classic slow attack on a server, and a
+proxy that reads a whole head before passing it on, as nginx does, takes
+it instead. A response being taken at the slowest allowed rate holds one
+for as long as it lasts, which for a 32 MB export is about four hours; that
+is why exports have a smaller cap of their own. The server still listens on
+this machine only, and expects a proxy to be the only thing that connects.
 
 ## how it is checked
 
@@ -106,14 +139,28 @@ found that slow readers do reach through at least one kind of proxy.
   the signed commit with no block missing; every refusal's status and name.
 - **The listener** ([`crates/server/tests/serve.rs`](../crates/server/tests/serve.rs)),
   over real sockets: requests one after another and several at once on a
-  connection; a repo arriving in chunks, and to an HTTP/1.0 client without;
-  `HEAD`; bad requests; requests with bodies, one of them 4 MB; a request
-  that dawdles; more connections than there is room for; sixteen clients at
-  once; a client that asks for a large export and reads none of it; an
-  export overtaken by a write.
+  connection; a repo arriving in chunks, and an HTTP/1.0 client told to
+  ask with HTTP/1.1; `HEAD`; bad requests; requests with bodies, one of
+  them 4 MB; a request that dawdles, and silent connections closed after
+  the first wait or the longer one; more connections than there is room
+  for; a waiting connection giving up its place, oldest first, while one
+  part way through a request keeps its own; exports capped at once;
+  sixteen clients at once; a client that asks for a large export and reads
+  none of it; an export overtaken by a write.
+- **The review's own tests** ([`crates/server/tests/review.rs`](../crates/server/tests/review.rs),
+  [`crates/store/tests/review.rs`](../crates/store/tests/review.rs)), as the
+  reviewer wrote them. Each failed before its fix.
 - **The store's cursor**: an export in pieces of any size, from one block to
-  the whole file, is byte for byte the export taken at once, and each piece
-  is found through the table's key (the query plans are asserted).
+  the whole file, is byte for byte the export taken at once; no piece runs
+  more than one block past its target; each piece is found through the
+  table's key or the index on revision (the query plans are asserted). A
+  diff over blocks written at mixed revisions holds exactly those written
+  after the one asked about, and a small diff of a repo of 40,000 records
+  takes no longer than the same diff of a repo of 2,000. A piece that fails
+  moves nothing. A store at schema version 1 is upgraded by three openers
+  at once.
+- **A proof under writes**: proofs asked for while another connection keeps
+  swapping the account between two repos each stand on their own blocks.
 - All of it runs for 64-bit and 32-bit ARM under emulation as well.
 - **The reference implementation as the client**
   ([`tools/compare-server.sh`](../tools/compare-server.sh)). Bluesky's own
@@ -138,12 +185,12 @@ ceilings in [`budgets.toml`](../budgets.toml):
 
 | | measured | the plan's target |
 | --- | --- | --- |
-| resident after 200 requests, nothing connected | 1.9 MiB | 8 MiB idle |
-| resident with 16 connections open | 2.1 MiB | |
+| resident after 200 requests, nothing connected | 2.0 MiB | 8 MiB idle |
+| resident with 16 connections open, after each has taken a listing and a whole export | 4.5 MiB, of which about 2 MiB is SQLite's cache | |
 | times any thread ran in 20 s idle, 16 connections open | 0 | none |
-| most ever resident, after 50 whole-repo exports | 4.4 MiB | 64 MiB peak |
-| growth in memory from the 5th round of exports to the 25th | 8 KiB | |
-| the static binary for 64-bit ARM | 1,829,888 bytes | 6 MB |
+| most ever resident, after 50 whole-repo exports | 4.6 MiB | 64 MiB peak |
+| growth in memory from the 5th round of exports to the 25th | 4 KiB | |
+| the static binary for 64-bit ARM | 1,837,440 bytes | 6 MB |
 
 With the largest real repo to hand (220,262 records, 84 MB), four exports at
 once peaked at 4.5 MiB and took 1.3 s on loopback.
@@ -151,6 +198,14 @@ once peaked at 4.5 MiB and took 1.3 s on loopback.
 These are x86-64 figures over loopback, with SQLite's cache at its default
 of 2 MiB. The board will differ, and an SD card will be far slower than
 this machine's disk.
+
+The allocator matters here as much as the code. With the reviewer's probe,
+60 connections left idle after one 1.1 MB listing each, the static build
+(musl's allocator) held 3.2 MiB, and 1.9 MiB once they closed. The ordinary
+glibc build of the same code held 44 MiB, and still 45 MiB after they
+closed. The likely reason is that glibc gives each thread an arena of its
+own and does not hand freed memory in it back to the kernel; that has not
+been traced. The board runs the static build.
 
 ## what building it turned up
 
@@ -200,48 +255,64 @@ this machine's disk.
   written, nothing is lost by that.
 - **Account status.** Nothing is ever reported as taken down, suspended or
   deactivated.
+
 ## what an independent review found
 
 A reviewer was given the code and not these notes, and asked to find what
 was wrong and prove it. Its report, the tests it wrote and the scripts it
 used are in
 [`research/reviews/2026-12-01-server`](../research/reviews/2026-12-01-server).
-**None of this is fixed yet.**
+Its tests are now in the crates' own test directories, and pass.
 
 What held: it found no request the server and a proxy would frame
 differently, after putting 33,465 awkward request heads through this parser
 and through three others (h11, Node's, Go's), and no way to make the process
 panic, abort or hang. 320,000 random requests produced no panic and no 5xx.
 
-What did not, most serious first:
+What did not, most serious first, and what was done:
 
-1. **`getRepo?since=` with nothing newer reads the whole repo in one call,
-   holding the store.** A 119-byte request costs a full scan and returns 477
-   bytes. Sixty connections repeating it took another client's
-   `getLatestCommit` from 0.1 ms to a median of 853 ms.
-2. **All 64 places can be held for next to nothing.** Each limit holds as
-   written, but nothing bounds how long a connection lives: 64 silent
-   connections lock everyone out for two minutes, one small request per
-   connection every 100 s holds them for ever, and a reader taking 1.2 kB/s
-   keeps an export's place for hours.
-3. **A connection keeps its largest response buffer while it stays open.**
-   Sixty idle connections after one 1.1 MB listing each: 115 MB resident.
-4. **An empty `cursor=` on `listRecords` gives an empty page**, not the first
-   one. The reference treats an empty parameter as absent; here `limit=`,
-   `reverse=`, `since=` and `cid=` are a 400, and `cursor=` is silently wrong.
-5. **An export that fails part way looks complete to an HTTP/1.0 client**,
-   because the connection then closes in good order. nginx speaks HTTP/1.0 to
-   what is behind it unless told otherwise.
-6. **One piece of an export is not read from one moment.** The check that
-   the repo has not changed and the reads that follow are separate
-   statements. Nothing can write to an existing account yet, so this is
-   waiting for the write path.
-7. **The write limit allows a stalled reader twice what it says**: 60 s, not
-   30 s.
-8. **A request refused before routing gets a body even if it was `HEAD`.**
+1. **`getRepo?since=` with nothing newer read the whole repo in one call,
+   holding the store.** A 119-byte request cost a full scan; sixty
+   connections repeating it took another client's `getLatestCommit` from
+   0.1 ms to a median of 853 ms. A revision at or past the commit's now
+   gets the commit with no table read, and a real diff reads through a new
+   index on revision. The index adds 14% to the store's size on disk; a
+   small diff of a repo of 40,000 records took 38.6 times as long as of
+   one of 2,000 without it, and about the same with it.
+2. **All 64 places could be held for next to nothing.** A connection
+   waiting for a request now gives its place to a newcomer, the longest
+   waiting first; a new connection has 10 s to begin, not 120 s; exports
+   are capped at 4 at once. What still holds a place is said under
+   [limits](#limits).
+3. **A connection kept its largest response buffer while it stayed open.**
+   With the reviewer's probe on the static build, 60 connections left idle
+   after one 1.1 MB listing each held 69 MB; now 3.2 MB.
+4. **An empty `cursor=` gave an empty page.** Empty values are now taken as
+   absent, as the reference reads them.
+5. **An export that failed part way looked complete to an HTTP/1.0
+   client.** HTTP/1.0 clients are no longer sent exports.
+6. **One piece of an export was not read from one moment.** Each piece,
+   and each query's whole answer, is now read inside one transaction. A
+   test that swaps the account between two repos from another connection
+   found a mixed proof within a dozen requests before, and none after.
+7. **The write limit allowed a stalled reader twice what it said.**
+   Responses go out in 64 KiB slices, each with the limit to itself.
+8. **A refusal made before routing answered `HEAD` with a body.** It no
+   longer does.
 9. **Behind a Go reverse proxy, the answer to a refused POST with a large
-   body is sometimes lost** and the client sees a 502.
+   body was sometimes lost.** The drain before closing was capped at
+   256 KiB. It is now bounded by time alone. With the reviewer's probe,
+   run here against the server before and after the change, 3 of 100
+   answers were lost before and none after.
 
-It also lists eight places where the tests assert less than they seem to.
-The first is that the helper deciding whether a connection has closed
-counts a read that timed out as closed.
+Of the eight places where the tests asserted less than they seemed to, six
+are mended: the helper that decides whether a connection has closed no
+longer counts a timeout; the refused client in the full-server test sends a
+request; refused `HEAD` requests and HTTP/1.0 exports have tests; `since`
+is tested over mixed revisions; the bound on a piece is asserted; the tests
+that pinned stricter parameters than the reference now follow it. A
+seventh, `end_chunk` accepting a wrong place inside the buffer, was a
+defect and is fixed. The eighth stands: the second reader in the test of
+damaged requests reads a head the same way the parser does, so the reviewer's
+comparison with three other parsers remains the independent check, and it
+is not run in CI.
