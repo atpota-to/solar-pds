@@ -637,6 +637,15 @@ impl Store {
         Ok(found.filter(|_| self.blob_dir(account).join(cid.to_string()).exists()))
     }
 
+    /// How many blobs records in the account refer to, here or not.
+    pub fn referenced_blob_count(&self, account: &Account) -> Result<usize, Error> {
+        let n: i64 = self
+            .conn
+            .prepare_cached("SELECT count(DISTINCT cid) FROM record_blob WHERE account = ?1")?
+            .query_row([account.id], |row| row.get(0))?;
+        Ok(usize::try_from(n).unwrap_or(0))
+    }
+
     /// The blobs records in the account refer to that are not here, in
     /// order of CID: what a move must still copy.
     pub fn missing_blobs(&self, account: &Account) -> Result<Vec<Cid>, Error> {

@@ -14,7 +14,7 @@ use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_signing_key, now_micros, open};
 use solarpds_drisl::{Cid, Key, Map, Value, from_json, json_string, to_json};
 use solarpds_repo::PublicKey;
 use solarpds_repo::plc::{self, PDS_KIND, PDS_SERVICE, Service, State};
-use solarpds_server::plc_directory;
+use solarpds_server::plc_directory::{self, SubmitError};
 use solarpds_store::{Account, BlobAdded, BlobError, ImportOptions, Store};
 use solarpds_syntax::Tid;
 use std::fs::File;
@@ -280,24 +280,74 @@ fn send_operation(
     log: &[Value],
     op: Value,
     wanted: &State,
-) -> Result<State, String> {
+) -> Result<State, Stop> {
     let mut chain = log.to_vec();
     chain.push(op.clone());
     let made = plc::check_log(did, &chain)
         .map_err(|e| format!("the operation for {did} does not follow its chain: {e}"))?;
     if made.as_ref().map(canonical) != Some(canonical(wanted)) {
-        return Err(format!(
-            "the operation for {did} does not say what was asked of it"
-        ));
+        return Err(format!("the operation for {did} does not say what was asked of it").into());
     }
-    plc_directory::submit(directory, did, &op)?;
-    let (kept, _) = current(directory, did)?;
+    plc_directory::submit(directory, did, &op).map_err(|e| Stop {
+        sent: match e {
+            SubmitError::NotSent(_) | SubmitError::Refused(_) => Sent::No,
+            SubmitError::Unknown(_) => Sent::Maybe,
+        },
+        why: e.to_string(),
+    })?;
+    // Taken: whatever reading it back finds, the directory said yes.
+    let taken = |why: String| Stop {
+        why,
+        sent: Sent::Yes,
+    };
+    let (kept, _) = current(directory, did).map_err(taken)?;
     if canonical(&kept) != canonical(wanted) {
-        return Err(format!(
+        return Err(taken(format!(
             "the PLC directory took {did}'s operation, and gives back something else"
-        ));
+        )));
     }
     Ok(kept)
+}
+
+/// Whether the PLC directory may have taken an operation, when sending it
+/// stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sent {
+    /// It did not: the operation never reached it, or it said no.
+    No,
+    /// It may have: there was no answer to say.
+    Maybe,
+    /// It did.
+    Yes,
+}
+
+/// Why a move stopped, and whether the directory may have taken its
+/// operation by then.
+#[derive(Debug)]
+struct Stop {
+    why: String,
+    sent: Sent,
+}
+
+impl From<String> for Stop {
+    fn from(why: String) -> Stop {
+        Stop {
+            why,
+            sent: Sent::No,
+        }
+    }
+}
+
+impl From<&str> for Stop {
+    fn from(why: &str) -> Stop {
+        why.to_owned().into()
+    }
+}
+
+impl From<Stop> for String {
+    fn from(stop: Stop) -> String {
+        stop.why
+    }
 }
 
 /// A password given as `-`: the first line of standard input, so that it
@@ -426,11 +476,10 @@ impl MoveIn<'_> {
         let did = text_of(&session, "did")
             .ok_or("the session names no DID")?
             .to_owned();
-        if !did.starts_with("did:plc:") {
-            return Err(format!(
-                "{did} is not a did:plc: only those can move here yet"
-            ));
-        }
+        // Checked whole, and shown escaped if it is not one: the old server
+        // wrote it.
+        plc_directory::checked(&did)
+            .map_err(|e| format!("{e}: only a did:plc can move here yet"))?;
         let (state, log) = current(self.directory, &did)?;
         Ok((old, did, state, log))
     }
@@ -678,6 +727,8 @@ impl MoveIn<'_> {
 fn copy_blobs(old: &Remote, store: &Store, account: &Account) -> Result<usize, String> {
     let mut cursor: Option<String> = None;
     let mut seen = std::collections::BTreeSet::new();
+    let mut listed = std::collections::BTreeSet::new();
+    let pages = blob_pages(store, account)?;
     let mut copied = 0;
     loop {
         let mut query = vec![("did", account.did.as_str()), ("limit", "500")];
@@ -695,6 +746,7 @@ fn copy_blobs(old: &Remote, store: &Store, account: &Account) -> Result<usize, S
                 .collect(),
             _ => Vec::new(),
         };
+        something_new(&cids, &mut listed, (old, "com.atproto.sync.listBlobs"))?;
         for cid in &cids {
             let wanted = Cid::parse(cid)
                 .map_err(|_| format!("{} listed {cid:?}, which is not a CID", old.base))?;
@@ -727,25 +779,39 @@ fn copy_blobs(old: &Remote, store: &Store, account: &Account) -> Result<usize, S
                 }
             }
         }
-        cursor = next_cursor(&page, &mut seen, old, "com.atproto.sync.listBlobs")?;
+        cursor = next_cursor(&page, &mut seen, (old, "com.atproto.sync.listBlobs"), pages)?;
         if cids.is_empty() || cursor.is_none() {
             return Ok(copied);
         }
     }
 }
 
-/// The cursor for a list's next page, if there is one. One given before is
-/// refused: a server that gave the same cursors over again would keep the
-/// list, and the command, going for ever.
+/// The cursor for a list's next page, if there is one. A server could keep
+/// a list, and the command, going for ever: a cursor given before is
+/// refused, and so is one longer than 1 KiB, and the list may run to at
+/// most `pages` pages, which the caller sets from what the list should
+/// hold.
 fn next_cursor(
     page: &Value,
     seen: &mut std::collections::BTreeSet<String>,
-    server: &Remote,
-    nsid: &str,
+    (server, nsid): (&Remote, &str),
+    pages: usize,
 ) -> Result<Option<String>, String> {
     let Some(cursor) = text_of(page, "cursor") else {
         return Ok(None);
     };
+    if cursor.len() > 1024 {
+        return Err(format!(
+            "{} gave a cursor for {nsid} longer than 1 KiB",
+            server.base
+        ));
+    }
+    if seen.len() + 1 >= pages {
+        return Err(format!(
+            "{} gave more pages of {nsid} than the records here call for",
+            server.base
+        ));
+    }
     if !seen.insert(cursor.to_owned()) {
         return Err(format!(
             "{} gave a cursor for {nsid} that it had given before",
@@ -753,6 +819,33 @@ fn next_cursor(
         ));
     }
     Ok(Some(cursor.to_owned()))
+}
+
+/// How many pages of 500 a list of the account's blobs may run to: those
+/// its records refer to, twice over, and ten pages more.
+fn blob_pages(store: &Store, account: &Account) -> Result<usize, String> {
+    let blobs = store
+        .referenced_blob_count(account)
+        .map_err(|e| e.to_string())?;
+    Ok(blobs.saturating_mul(2) / 500 + 10)
+}
+
+/// Refuses a page of a list that names nothing the list has not named
+/// already: a server could otherwise list the same blob, page after page,
+/// with a new cursor each time.
+fn something_new(
+    page: &[String],
+    listed: &mut std::collections::BTreeSet<String>,
+    (server, nsid): (&Remote, &str),
+) -> Result<(), String> {
+    let fresh = page.iter().filter(|c| listed.insert((*c).clone())).count();
+    if !page.is_empty() && fresh == 0 {
+        return Err(format!(
+            "{} gave a page of {nsid} with nothing it had not listed before",
+            server.base
+        ));
+    }
+    Ok(())
 }
 
 /// The `move-out` command.
@@ -877,7 +970,7 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
              this server, run `solarpds activate {store_path} {did}`"
         );
     }
-    let moved = (|| -> Result<State, String> {
+    let moved = (|| -> Result<State, Stop> {
         let wanted = send_to_new(&store, &account, &state, &new, (store_path, to), &ours)?;
         let prev = log
             .last()
@@ -889,11 +982,9 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
     })();
     let now_state = match moved {
         Ok(now_state) => now_state,
-        Err(e) => {
-            if was_active {
-                still_here(&store, directory, did, &state);
-            }
-            return Err(e);
+        Err(stop) => {
+            stopped(&store, store_path, did, to, was_active, stop.sent);
+            return Err(stop.why);
         }
     };
     keep_identity(&store, did, &now_state)?;
@@ -905,39 +996,33 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// After a `move-out` that stopped, the directory is asked again where the
-/// DID is. If it still names this server, as before the move, the account
-/// is made active here again; if not, or if it cannot be told, what to do
-/// is said.
-fn still_here(store: &Store, directory: &str, did: &str, before: &State) {
-    let pds = |state: &State| {
-        state
-            .services
-            .iter()
-            .find(|(name, _)| name == PDS_SERVICE)
-            .map(|(_, service)| service.endpoint.clone())
-    };
-    match current(directory, did) {
-        Ok((now, _)) if pds(&now) == pds(before) => {
+/// After a `move-out` that stopped: the account is made active here again
+/// only if the PLC directory cannot have taken the operation, and is left
+/// deactivated, with what to do said, if it may have, so that it is never
+/// active here while the directory names the new server.
+fn stopped(store: &Store, store_path: &str, did: &str, to: &str, was_active: bool, sent: Sent) {
+    match sent {
+        Sent::No if was_active => {
             match now_micros().and_then(|now| store.activate(did, now).map_err(|e| e.to_string())) {
                 Ok(()) => println!(
-                    "{did} is active here again: the PLC directory still names this server"
+                    "{did} is active here again: the PLC directory did not take the operation"
                 ),
                 Err(e) => println!(
-                    "the PLC directory still names this server, but {did} could not be made \
-                 active here again ({e}): run `solarpds activate` to do it"
+                    "the PLC directory did not take the operation, but {did} could not be made \
+                 active here again ({e}): run `solarpds activate {store_path} {did}`"
                 ),
             }
         }
-        Ok((now, _)) => println!(
-            "the PLC directory names {} for {did} now: the move went that far, and the \
-             account stays deactivated here; activate it at the new server",
-            pds(&now).unwrap_or_default()
+        Sent::No => {}
+        Sent::Maybe => println!(
+            "{did} stays deactivated here: whether the PLC directory took the operation is not \
+             known. Look at what it names for {did} once it answers: {to}, and the account is \
+             to be activated there; this server, and `solarpds activate {store_path} {did}` \
+             makes it active here again"
         ),
-        Err(e) => println!(
-            "{did} stays deactivated here, as the PLC directory could not be asked where it \
-             is ({e}). If it still names this server, run `solarpds activate` to make it \
-             active here again"
+        Sent::Yes => println!(
+            "{did} stays deactivated here: the PLC directory took the operation and names {to}, \
+             where the account is to be activated"
         ),
     }
 }
@@ -979,6 +1064,8 @@ fn send_to_new(
     // The blobs the new server says it is missing.
     let mut cursor: Option<String> = None;
     let mut seen = std::collections::BTreeSet::new();
+    let mut listed = std::collections::BTreeSet::new();
+    let pages = blob_pages(store, account)?;
     let mut blobs = 0;
     loop {
         let mut query = vec![("limit", "500")];
@@ -993,6 +1080,11 @@ fn send_to_new(
                 .collect(),
             _ => Vec::new(),
         };
+        something_new(
+            &missing,
+            &mut listed,
+            (new, "com.atproto.repo.listMissingBlobs"),
+        )?;
         for cid in &missing {
             let parsed =
                 Cid::parse(cid).map_err(|_| format!("{to} listed {cid:?}, which is not a CID"))?;
@@ -1010,7 +1102,12 @@ fn send_to_new(
             )?;
             blobs += 1;
         }
-        cursor = next_cursor(&page, &mut seen, new, "com.atproto.repo.listMissingBlobs")?;
+        cursor = next_cursor(
+            &page,
+            &mut seen,
+            (new, "com.atproto.repo.listMissingBlobs"),
+            pages,
+        )?;
         if missing.is_empty() || cursor.is_none() {
             break;
         }

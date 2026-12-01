@@ -16,7 +16,7 @@ const MAX_LOG: usize = 1024 * 1024;
 
 /// Whether `did` is a `did:plc` as the directory makes them: 24 letters of
 /// lowercase base32. Nothing else is put in a URL.
-fn checked(did: &str) -> Result<&str, String> {
+pub fn checked(did: &str) -> Result<&str, String> {
     let fine = did.strip_prefix("did:plc:").is_some_and(|id| {
         id.len() == 24
             && id
@@ -79,26 +79,75 @@ pub fn state(base: &str, did: &str) -> Result<(Option<State>, Vec<Value>), Strin
 
 /// Sends a signed operation for `did` to the directory, which checks it
 /// and keeps it, or says why not.
-pub fn submit(base: &str, did: &str, op: &Value) -> Result<(), String> {
+pub fn submit(base: &str, did: &str, op: &Value) -> Result<(), SubmitError> {
     let mut bytes = Vec::new();
     if !op.encode(&mut bytes) {
-        return Err("the operation could not be written".into());
+        return Err(SubmitError::NotSent(
+            "the operation could not be written".into(),
+        ));
     }
     let mut json = Vec::new();
-    solarpds_drisl::to_json(&bytes, &mut json).map_err(|e| e.to_string())?;
+    solarpds_drisl::to_json(&bytes, &mut json).map_err(|e| SubmitError::NotSent(e.to_string()))?;
+    let url = url(base, did, "").map_err(SubmitError::NotSent)?;
     let answer = solarpds_fetch::request(
         "POST",
-        &url(base, did, "")?,
+        &url,
         &[("content-type", "application/json")],
         &json,
         &limits(),
     )
-    .map_err(|e| format!("sending {did}'s operation to the PLC directory: {e}"))?;
-    if answer.status != 200 {
-        return Err(format!(
+    .map_err(|e| {
+        let why = format!("sending {did}'s operation to the PLC directory: {e}");
+        match e {
+            // Nothing reached the directory.
+            solarpds_fetch::Error::Url | solarpds_fetch::Error::Connect(_) => {
+                SubmitError::NotSent(why)
+            }
+            _ => SubmitError::Unknown(why),
+        }
+    })?;
+    match answer.status {
+        200..=299 => Ok(()),
+        // Refused by the directory, or by what stands in front of it
+        // before passing anything on.
+        400..=499 | 503 => Err(SubmitError::Refused(format!(
             "the PLC directory refused {did}'s operation: {}",
             said(&answer)
-        ));
+        ))),
+        _ => Err(SubmitError::Unknown(format!(
+            "the PLC directory, sent {did}'s operation, answered {}",
+            said(&answer)
+        ))),
     }
-    Ok(())
+}
+
+/// Why an operation sent to the directory did not go in, as far as can be
+/// told: a move that has taken an account away from where it was must know
+/// whether the directory may have taken it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SubmitError {
+    /// It never reached the directory.
+    NotSent(String),
+    /// The directory, or what stands in front of it, said no.
+    Refused(String),
+    /// It was sent, and no answer says whether it was taken: the
+    /// connection failed or timed out after it went, or something in
+    /// front of the directory answered for it.
+    Unknown(String),
+}
+
+impl core::fmt::Display for SubmitError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            SubmitError::NotSent(why) | SubmitError::Refused(why) | SubmitError::Unknown(why) => {
+                f.write_str(why)
+            }
+        }
+    }
+}
+
+impl From<SubmitError> for String {
+    fn from(e: SubmitError) -> String {
+        e.to_string()
+    }
 }
