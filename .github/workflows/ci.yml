@@ -78,8 +78,8 @@ jobs:
       - name: Static builds, through a round trip
         run: tools/build-static.sh --run aarch64 armv7 x86_64
 
-  # Random tree operations through ours and through the reference
-  # implementation from npm, comparing the root at every checkpoint.
+  # Ours beside the reference implementation from npm: random tree
+  # operations with the root compared at every checkpoint, then the server.
   reference:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -91,3 +91,8 @@ jobs:
 
       - name: Compare with the reference tree
         run: tools/compare-reference.sh 20000 1 2 3
+
+      # A repo served by `solarpds serve`, fetched and verified by the
+      # reference: the export, record proofs, proofs of absence, and JSON.
+      - name: Have the reference verify what the server sends
+        run: tools/compare-server.sh

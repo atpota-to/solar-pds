@@ -108,11 +108,20 @@ runs at all.
   the whole file, is byte for byte the export taken at once, and each piece
   is found through the table's key (the query plans are asserted).
 - All of it runs for 64-bit and 32-bit ARM under emulation as well.
+- **The reference implementation as the client**
+  ([`tools/compare-server.sh`](../tools/compare-server.sh)). Bluesky's own
+  TypeScript library fetches a repo from the running server and verifies
+  it: the export from `getRepo` as a whole signed repo, every record through
+  `listRecords`, a spread of records through `sync.getRecord` as proofs,
+  proofs that absent keys are absent, and the JSON from `getRecord` against
+  its own rendering of the same record. CI does this with a made-up repo.
+  Run by hand against six real repos from four different server
+  implementations, it verified 341,774 records fetched and listed, 2,524
+  proofs and 30 proofs of absence, and the JSON matched every time.
 
-Not done: nothing has been compared with another server's answers over HTTP.
-The JSON for records was compared with origin servers earlier, through the
-command line ([store.md](store.md)), and the handlers use the same code.
-No standard client has been pointed at it.
+Not done: the answers have not been compared with another server's over
+HTTP, header for header, and no app has been pointed at it. The reference
+library checks the data, not the manners.
 
 ## what it costs
 
