@@ -6,7 +6,7 @@ ship.
 
 | folder | what it runs | licence |
 | --- | --- | --- |
-| `reference-ts` | The tree from Bluesky's reference implementation, `@atproto/repo` from npm, pinned in `package.json`, and its firehose consumer, `@atproto/sync` | MIT or Apache-2.0 |
+| `reference-ts` | The tree from Bluesky's reference implementation, `@atproto/repo` from npm, pinned in `package.json`; its firehose consumer, `@atproto/sync`; and its client library, `@atproto/api`, which the Bluesky app is built on | MIT or Apache-2.0 |
 | `indigo-go` | Bluesky's relay code, `github.com/bluesky-social/indigo`, pinned in `go.mod`: the check a relay makes of each firehose commit, inverting it against the tree it says it follows | MIT or Apache-2.0 |
 
 `tools/compare-reference.sh` generates a script of random tree operations with

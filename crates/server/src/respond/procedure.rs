@@ -258,6 +258,17 @@ fn session_answer(app: &App, account: &Account, access: Option<(&str, &str)>) ->
     Ok(with(200, JSON, body))
 }
 
+/// The answer to a procedure that has nothing to say: no body, and so no
+/// content type, as the reference sends it. A client would try to read an
+/// empty body labelled JSON, and fail.
+fn nothing() -> Response {
+    Response {
+        status: 200,
+        headers: vec![("access-control-allow-origin", "*".into())],
+        body: super::Body::Bytes(Vec::new()),
+    }
+}
+
 fn micros(secs: u64) -> u64 {
     secs.saturating_mul(1_000_000)
 }
@@ -349,7 +360,7 @@ fn delete_session(app: &App, auth: &Auth) -> Handled {
     if let Some(id) = &auth.token_id {
         app.store.revoke_refresh_token(id)?;
     }
-    Ok(with(200, JSON, Vec::new()))
+    Ok(nothing())
 }
 
 fn get_session(app: &App, auth: &Auth, _: &Params<'_>) -> Handled {
@@ -384,7 +395,7 @@ fn put_preferences(app: &App, auth: &Auth, body: &[u8]) -> Handled {
         return Err(invalid("a preference holds a link that is not a CID"));
     }
     app.store.set_preferences(&auth.account, &bytes)?;
-    Ok(with(200, JSON, Vec::new()))
+    Ok(nothing())
 }
 
 /// The account a write names as its repo, which must be the one signed in.

@@ -1,14 +1,17 @@
-# the server: reading over HTTP
+# the server
 
-> **Status, 1 December 2026.** The second part of step 2 of the
-> [build plan](build-plan.md). `solarpds serve` answers the calls that need
-> no signing in: a repo as a CAR file, single records and listings as JSON,
-> proofs, handles, blobs, and what relays and indexers ask to see what is
-> hosted, and it serves the firehose. Writes come from the owner's command
-> line; nobody signs in over the network yet. It has run on x86-64 and, for
-> its tests, on ARM under emulation. Nothing has asked it anything from
-> outside this machine, and no board has run it. The nine findings of the
-> [independent review](#what-an-independent-review-found) are fixed.
+> **Status, 1 December 2026.** Steps 2 and 3 of the
+> [build plan](build-plan.md), and the first part of step 4. `solarpds
+> serve` answers the calls that need no signing in: a repo as a CAR file,
+> single records and listings as JSON, proofs, handles, blobs, and what
+> relays and indexers ask to see what is hosted, and it serves the
+> firehose. An account signs in with an app password and writes, uploads
+> and keeps its preferences over the network; the reference's own client
+> library has done all of that against it. What the app asks the AppView
+> through its server is not passed on yet, so the Bluesky app cannot show
+> a timeline. It has run on x86-64 and, for its tests, on ARM under
+> emulation. Nothing has asked it anything from outside this machine, and
+> no board has run it.
 
 ## what is there
 
@@ -66,6 +69,46 @@ Each answer is read from one moment. A proof is the commit, the tree nodes
 on the way to the key and the record, and all of them come from inside one
 read transaction, so a write that lands meanwhile cannot leave a proof that
 mixes two states of the repo.
+
+## signing in and writing
+
+An account signs in with an app password: sixteen random letters, made
+with `solarpds app-password <store> <did> create <name>`, shown once and
+kept as a hash. A privileged one, `--privileged`, will let an app read
+direct messages once those are passed on. There is no other password: the
+account is the owner's, managed from the command line, and a password a
+person chooses comes with OAuth, in step 7.
+
+| call | answer |
+| --- | --- |
+| `com.atproto.server.createSession` | with a handle or DID and an app password, an access token for two hours and a refresh token for ninety days, as the reference gives them: JSON Web Tokens signed with HMAC-SHA256 under a secret the store keeps |
+| `com.atproto.server.refreshSession` | new tokens for a refresh token, which is used up; one used twice at once, as by two requests racing, gives the same replacement both times |
+| `com.atproto.server.getSession`, `deleteSession` | who is signed in; signing out, which ends the refresh token |
+| `com.atproto.repo.createRecord`, `putRecord`, `deleteRecord`, `applyWrites` | one commit each, as the command line makes them, with `swapCommit` and `swapRecord` checked inside the commit's transaction. A record must name its collection as its `$type` and keep to the data model; it is not checked against its lexicon, and `validationStatus` says `unknown` |
+| `com.atproto.repo.uploadBlob` | the bytes, streamed to a file as they arrive, kept for an hour for the record about to refer to them |
+| `app.bsky.actor.getPreferences`, `putPreferences` | the app's preferences, kept as given. Each must name its kind; unlike the reference, they are not checked against the lexicon |
+
+Revoking an app password ends every session it opened at once, access
+tokens included: each request checks that the password is still there.
+Errors are the reference's: 401 `AuthMissing` for no token, 400
+`InvalidToken` for a bad one, and 400 `ExpiredToken` for one past its time,
+which tells a client to refresh.
+
+A procedure's token is checked from the head of the request, before its
+body is read, so a request without one is refused unread. The body is then
+read with the store not taken, at the rate a response must be taken at,
+each 64 KiB within 30 s, fixed-length or in chunks, after `100 Continue` if
+asked. A write's JSON may be 2 MiB, anything else's 64 KiB. A body read to
+its end leaves the connection open for the next request.
+
+Checked by [`crates/server/tests/signed_in.rs`](../crates/server/tests/signed_in.rs)
+over real connections, and by the reference's own client library,
+`@atproto/api`, which the Bluesky app is built on
+([`tools/compare-client.sh`](../tools/compare-client.sh)): it signed in,
+posted, uploaded an image and posted it, edited the profile twice as the
+app does, liked and unliked, deleted a post, kept preferences through its
+own helpers, refreshed and signed out, eleven checks in all; then
+Bluesky's relay code read every commit it made, with no failures.
 
 ## what it refuses
 
@@ -372,19 +415,18 @@ release of the program.
   refuse a certificate authority that is not Mozilla's, which is all this
   session's network allowed; a request that a real relay answers is still
   to be seen.
-- **Writes over the network.** `createRecord`, `putRecord`, `deleteRecord`
-  and `applyWrites` need someone signed in, which is step 4. The store's
-  write path is what they will call.
+- **The rest of step 4.** Passing on what the app asks the AppView
+  (`app.bsky.*` and `chat.bsky.*` with the `atproto-proxy` header), which
+  is the timeline, notifications, feeds and direct messages; service
+  tokens (`getServiceAuth`), which video uploads and feeds need; checking
+  records and preferences against their lexicons. Until the first is here
+  the Bluesky app can sign in and post, and shows nothing else.
 - **Looking things up.** The server makes no requests of its own yet, so
   a DID document is only what the owner gave, and goes stale if the
   account's key or handle changes elsewhere. `identity.resolveHandle` is
   not here.
 - **Fetching blobs.** After an import, the blobs the records need are
   listed and not held. They are taken in from files.
-- **The server's own writes.** A commit made through the server's own
-  connection to the store does not change what the server asks SQLite to
-  learn of other processes' commits, so the write path of step 4 has to
-  wake the subscribers itself.
 - **Stores on a disk without Unix permissions**, such as a USB stick
   formatted FAT or exFAT, report every file as readable by everyone, so a
   key is always refused there. Not tried.

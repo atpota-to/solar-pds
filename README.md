@@ -9,8 +9,10 @@ cuts out.
 > encoding, the repo tree, signed commits and CAR files. Repos can be imported
 > into a store, read and exported, and `solarpds serve` answers the calls
 > that need no signing in, blobs and handles included, and serves the
-> firehose. The owner can make an account and write to it from the command
-> line; nobody can sign in over the network yet. It builds for 64-bit and
+> firehose. The owner makes accounts from the command line, and an account
+> signs in with an app password to post, upload and keep its preferences;
+> what the Bluesky app asks of the AppView is not passed on yet, so the app
+> can post and shows nothing else. It builds for 64-bit and
 > 32-bit ARM and passes its tests there under emulation. Nothing has run on
 > a board. [`docs/core.md`](docs/core.md), [`docs/store.md`](docs/store.md) and
 > [`docs/server.md`](docs/server.md) say what is built, how it is checked and
@@ -115,8 +117,10 @@ Adapted from the study, which has the effort guesses for each phase. The
 [build plan](docs/build-plan.md) breaks phases 0 to 3 into eight smaller steps,
 each with a check that says when it is done. Step 1 of those, the protocol
 core, is built, and so is step 2, the read-only server. Step 3, writes and
-the firehose, is built; no running relay has read its firehose yet. Step 0,
-measuring on the hardware, has not started.
+the firehose, is built; no running relay has read its firehose yet. Step 4,
+the Bluesky app, is begun: signing in, writes and uploads work with the
+reference's own client library. Step 0, measuring on the hardware, has not
+started.
 
 0. **Measure.** A Pi Zero 2 W, a power board, a USB meter and
    [Cocoon](https://github.com/haileyok/cocoon) with a throwaway account. Done

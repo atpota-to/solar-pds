@@ -1,0 +1,44 @@
+#!/bin/sh
+# Has the reference's own client library, which the Bluesky app is built
+# on, sign in to a new server and do what the app does with it: post,
+# upload and post an image, edit the profile, like, keep preferences,
+# refresh and sign out.
+#
+#   tools/compare-client.sh
+#
+# Then Bluesky's relay code reads every event the writes made and checks
+# each commit as a relay does.
+#
+# Needs Node, Go and Python 3. Fetches the reference packages from npm and
+# the relay code from the Go module proxy the first time.
+set -eu
+cd "$(dirname "$0")/.."
+oracle=tests/oracles/reference-ts
+[ -d "$oracle/node_modules/@atproto/api" ] || (cd "$oracle" && npm ci)
+cargo build --release --locked -p solarpds
+bin=target/release/solarpds
+work="$(mktemp -d)"
+server=
+trap '[ -z "$server" ] || kill "$server" 2>/dev/null; rm -rf "$work"' EXIT
+
+did=did:plc:clientcheck2222222222222
+handle=client.test
+key="$("$bin" create-account "$work/store.db" "$did" | awk '/^signing key/{print $3}')"
+cat > "$work/doc.json" <<EOF
+{"id":"$did","alsoKnownAs":["at://$handle"],
+ "verificationMethod":[{"id":"$did#atproto","type":"Multikey","controller":"$did",
+   "publicKeyMultibase":"${key#did:key:}"}]}
+EOF
+"$bin" identity "$work/store.db" "$work/doc.json" > /dev/null
+password="$("$bin" app-password "$work/store.db" "$did" create oracle | awk -F': ' '/^app password/{print $2}')"
+
+mkfifo "$work/out"
+"$bin" serve "$work/store.db" --hostname pds.test --listen 127.0.0.1:0 > "$work/out" &
+server=$!
+read -r _ _ address < "$work/out"
+node "$oracle/client-oracle.mjs" "http://$address" "$handle" "$password" "$did"
+# Every event those writes made, read back from the start by Bluesky's
+# relay code, which checks each commit as a relay does before taking it.
+events="$(python3 -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('select count(*) from event').fetchone()[0])" "$work/store.db")"
+(cd tests/oracles/indigo-go && go build -o "$work/invertcheck" .)
+"$work/invertcheck" ws "ws://$address" 0 "$events" "$key"

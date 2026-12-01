@@ -109,3 +109,10 @@ jobs:
       # which makes the check a relay makes before it takes a commit.
       - name: Have the reference and a relay read the firehose
         run: tools/compare-firehose.sh 1000 100
+
+      # The reference's client library, which the Bluesky app is built on,
+      # signs in with an app password and posts, uploads, edits, likes,
+      # keeps preferences, refreshes and signs out; then the relay's check
+      # reads every commit it made.
+      - name: Have the reference client sign in and write
+        run: tools/compare-client.sh
