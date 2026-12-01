@@ -21,7 +21,7 @@ pub use error::{Error, ImportError};
 pub use export::{Export, ExportReport};
 pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
 pub use session::{AppPassword, Refreshed};
-pub use write::{Committed, MAX_EVENTS_KEPT, RecordWrite, WriteError};
+pub use write::{Committed, Expect, MAX_EVENTS_KEPT, RecordWrite, WriteError};
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use solarpds_drisl::Cid;

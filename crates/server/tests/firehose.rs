@@ -292,7 +292,8 @@ fn a_cursor_replays_and_then_events_arrive_as_they_happen() {
     client.send(0x9, b"are you there");
     let mut got = Vec::new();
     let mut pong = false;
-    while got.last() != Some(&after) {
+    // The events and the pong may come in either order.
+    while got.last() != Some(&after) || !pong {
         let (opcode, payload) = client.frame().unwrap();
         if opcode == 0xa {
             assert_eq!(payload, b"are you there");

@@ -13,6 +13,8 @@ solarpds-drisl.workspace = true
 solarpds-mst.workspace = true
 k256.workspace = true
 p256.workspace = true
+hmac.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 solarpds-testkit.workspace = true

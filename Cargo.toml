@@ -25,6 +25,9 @@ solarpds-fetch = { path = "crates/fetch" }
 solarpds-testkit = { path = "tools/testkit" }
 
 sha2 = { version = "0.10", default-features = false }
+# For session tokens. Already part of the build, through the signature
+# crates' deterministic nonces.
+hmac = { version = "0.12", default-features = false }
 # For the WebSocket handshake only, which RFC 6455 defines with SHA-1. It
 # shares everything but itself with sha2.
 sha1 = { version = "0.10", default-features = false }

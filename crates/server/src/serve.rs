@@ -12,7 +12,9 @@
 //! place when someone new needs it.
 
 use crate::respond::{
-    App, Body, Response, log, refusal, respond, write_response_head, write_whole_response,
+    App, Body, Call, Needs, Response, Takes, answer_procedure, authenticate_call, begin_upload,
+    body_refused, finish_upload, log, procedure_call, refusal, respond, write_response_head,
+    write_whole_response,
 };
 use solarpds_http::{Length, begin_chunk, end_chunk, parse, websocket, write_last_chunk};
 use solarpds_repo::{encode_error, encode_info};
@@ -809,6 +811,17 @@ enum Next {
     /// The request was no good. Send this and close. Whether the request
     /// was `HEAD`, as far as can be told.
     Refuse(Response, bool),
+    /// A procedure, whose body is still to be read: what it needs of the
+    /// head, how much input the head used, and how the body is delimited.
+    Procedure {
+        call: Call,
+        takes: Takes,
+        needs: Needs,
+        used: usize,
+        framing: solarpds_http::Body,
+        expect_continue: bool,
+        keep_alive: bool,
+    },
     /// The connection is finished with, and there is nothing to send.
     Close,
 }
@@ -846,6 +859,19 @@ fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, place: &Place, first: bool) -
             Ok(Some((request, used))) => {
                 if !place.busy() {
                     return Ok(Next::Close);
+                }
+                // A procedure's body is read before the store is taken: a
+                // slow client must not hold up everyone else.
+                if let Some((call, takes, needs)) = procedure_call(&request) {
+                    return Ok(Next::Procedure {
+                        call,
+                        takes,
+                        needs,
+                        used,
+                        framing: request.body,
+                        expect_continue: request.expect_continue,
+                        keep_alive: request.keep_alive,
+                    });
                 }
                 let response = respond(&shared.app(), &request);
                 return Ok(Next::Respond {
@@ -1044,6 +1070,49 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     return Ok(());
                 }
                 Next::Close => return Ok(()),
+                Next::Procedure {
+                    call,
+                    takes,
+                    needs,
+                    used,
+                    framing,
+                    expect_continue,
+                    keep_alive,
+                } => {
+                    first = false;
+                    buf.drain(..used.min(buf.len()));
+                    let (response, whole_body) = run_procedure(
+                        &mut stream,
+                        &mut buf,
+                        place,
+                        &call,
+                        (takes, needs),
+                        framing,
+                        expect_continue,
+                    )?;
+                    // A body not read to its end cannot be told from what
+                    // follows it: the connection ends with the answer.
+                    let keep_alive = keep_alive && whole_body;
+                    if let Body::Bytes(body) = &response.body {
+                        send_bytes(
+                            &mut stream,
+                            &mut out,
+                            &response,
+                            body,
+                            keep_alive,
+                            false,
+                            limits,
+                        )?;
+                    }
+                    if !keep_alive {
+                        close_gently(&mut stream);
+                        return Ok(());
+                    }
+                    if !place.waiting() {
+                        return Ok(());
+                    }
+                    continue;
+                }
             };
         first = false;
         buf.drain(..used.min(buf.len()));
@@ -1417,6 +1486,266 @@ fn send_close(writer: &Mutex<TcpStream>, out: &[u8], limits: &Limits, stop: &Ato
     stop.store(true, Ordering::Relaxed);
     let _ = send(&mut socket, out, limits);
     let _ = socket.shutdown(Shutdown::Write);
+}
+
+/// Reads a procedure's body and answers it. Returns the answer, and whether
+/// the body was read to its end.
+fn run_procedure(
+    stream: &mut TcpStream,
+    buf: &mut Vec<u8>,
+    place: &Place,
+    call: &Call,
+    (takes, needs): (Takes, Needs),
+    framing: solarpds_http::Body,
+    expect_continue: bool,
+) -> io::Result<(Response, bool)> {
+    let shared = &place.shared;
+    let limits = &shared.limits;
+    // The token first: a request that is refused is not read.
+    let auth = authenticate_call(&shared.app(), call, needs);
+    let auth = match auth {
+        Ok(auth) => auth,
+        Err(refused) => return Ok((*refused, false)),
+    };
+    let known = match framing {
+        solarpds_http::Body::Length(length) => Some(length),
+        solarpds_http::Body::None => Some(0),
+        solarpds_http::Body::Chunked => None,
+    };
+    if let (Takes::Json(max), Some(length)) = (takes, known)
+        && length > max as u64
+    {
+        return Ok((
+            body_refused(&format!("the body is larger than {max} bytes")),
+            false,
+        ));
+    }
+    if expect_continue && known != Some(0) {
+        send(stream, b"HTTP/1.1 100 Continue\r\n\r\n", limits)?;
+    }
+    let mut body = BodyReader::new(stream, buf, framing, limits);
+    match takes {
+        Takes::Json(max) => {
+            let mut bytes = Vec::new();
+            let mut piece = [0u8; 8192];
+            loop {
+                let n = body.read(&mut piece)?;
+                if n == 0 {
+                    break;
+                }
+                bytes.extend_from_slice(piece.get(..n).unwrap_or_default());
+                if bytes.len() > max {
+                    return Ok((
+                        body_refused(&format!("the body is larger than {max} bytes")),
+                        false,
+                    ));
+                }
+            }
+            let answer = answer_procedure(&shared.app(), call, auth.as_ref(), &bytes);
+            Ok((answer, true))
+        }
+        Takes::Blob => {
+            let Some(auth) = auth else {
+                return Ok((body_refused("an upload needs a token"), false));
+            };
+            let begun = begin_upload(&shared.app(), &auth);
+            let mut intake = match begun {
+                Ok(intake) => intake,
+                Err(refused) => return Ok((*refused, false)),
+            };
+            // The bytes go to the scratch file with the store not taken. A
+            // connection that breaks off or is too slow ends here.
+            match intake.take(&mut body) {
+                Ok(()) => {}
+                Err(solarpds_store::BlobError::TooLarge) => {
+                    return Ok((body_refused("the blob is too large"), false));
+                }
+                Err(solarpds_store::BlobError::Store(solarpds_store::Error::Io(e))) => {
+                    return Err(e);
+                }
+                Err(e) => {
+                    log(format_args!("taking an upload in: {e}"));
+                    return Ok((
+                        refusal(500, "InternalServerError", "Internal Server Error"),
+                        false,
+                    ));
+                }
+            }
+            let answer = finish_upload(&shared.app(), call, &auth, intake);
+            Ok((answer, true))
+        }
+    }
+}
+
+/// A body that broke off, came too slowly, or was not well formed.
+fn body_error(why: &'static str) -> io::Error {
+    io::Error::new(ErrorKind::InvalidData, why)
+}
+
+/// Where a body reader is in the body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Framing {
+    /// This many bytes left.
+    Length(u64),
+    /// A chunk's size line comes next.
+    Size,
+    /// This many bytes of the chunk left, then its line end.
+    Chunk(u64),
+    /// The lines after the last chunk.
+    Trailers,
+    /// The end.
+    Done,
+}
+
+/// A request's body, as it arrives: what is already in `buf` first, then
+/// the connection, the chunks taken apart. Each 64 KiB must come within
+/// [`Limits::write`], the same rate a response must be taken at. What
+/// follows the body stays in `buf`.
+struct BodyReader<'a> {
+    stream: &'a mut TcpStream,
+    buf: &'a mut Vec<u8>,
+    framing: Framing,
+    limits: &'a Limits,
+    slice_start: Instant,
+    slice_taken: usize,
+}
+
+impl<'a> BodyReader<'a> {
+    fn new(
+        stream: &'a mut TcpStream,
+        buf: &'a mut Vec<u8>,
+        framing: solarpds_http::Body,
+        limits: &'a Limits,
+    ) -> Self {
+        BodyReader {
+            stream,
+            buf,
+            framing: match framing {
+                solarpds_http::Body::None => Framing::Done,
+                solarpds_http::Body::Length(n) => Framing::Length(n),
+                solarpds_http::Body::Chunked => Framing::Size,
+            },
+            limits,
+            slice_start: Instant::now(),
+            slice_taken: 0,
+        }
+    }
+
+    /// Reads more from the connection onto `buf`.
+    fn fill(&mut self) -> io::Result<()> {
+        if self.slice_taken >= SLICE {
+            self.slice_start = Instant::now();
+            self.slice_taken = 0;
+        }
+        let left = self
+            .limits
+            .write
+            .checked_sub(self.slice_start.elapsed())
+            .filter(|left| !left.is_zero())
+            .ok_or_else(|| body_error("the body came too slowly"))?;
+        self.stream.set_read_timeout(Some(left))?;
+        let mut piece = [0u8; 16 * 1024];
+        loop {
+            match self.stream.read(&mut piece) {
+                Ok(0) => return Err(body_error("the connection ended in the body")),
+                Ok(n) => {
+                    self.buf
+                        .extend_from_slice(piece.get(..n).unwrap_or_default());
+                    self.slice_taken += n;
+                    return Ok(());
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                    return Err(body_error("the body came too slowly"));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    /// A line from `buf`, without its end, reading more as needed.
+    fn line(&mut self) -> io::Result<Vec<u8>> {
+        loop {
+            if let Some(at) = self.buf.windows(2).position(|w| w == b"\r\n") {
+                let line = self.buf.get(..at).unwrap_or_default().to_vec();
+                self.buf.drain(..at + 2);
+                return Ok(line);
+            }
+            if self.buf.len() > 1024 {
+                return Err(body_error("a chunk's line is too long"));
+            }
+            self.fill()?;
+        }
+    }
+
+    /// Up to `left` bytes of the body into `out`.
+    fn some(&mut self, out: &mut [u8], left: u64) -> io::Result<usize> {
+        if self.buf.is_empty() {
+            self.fill()?;
+        }
+        let n = out
+            .len()
+            .min(self.buf.len())
+            .min(usize::try_from(left).unwrap_or(usize::MAX));
+        if let (Some(to), Some(from)) = (out.get_mut(..n), self.buf.get(..n)) {
+            to.copy_from_slice(from);
+        }
+        self.buf.drain(..n);
+        Ok(n)
+    }
+}
+
+impl Read for BodyReader<'_> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if out.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            match self.framing {
+                Framing::Done | Framing::Length(0) => {
+                    self.framing = Framing::Done;
+                    return Ok(0);
+                }
+                Framing::Length(left) => {
+                    let n = self.some(out, left)?;
+                    self.framing = Framing::Length(left - n as u64);
+                    return Ok(n);
+                }
+                Framing::Size => {
+                    let line = self.line()?;
+                    let digits = line.split(|&b| b == b';').next().unwrap_or_default();
+                    let digits = std::str::from_utf8(digits)
+                        .ok()
+                        .map(str::trim)
+                        .filter(|d| !d.is_empty() && d.len() <= 15)
+                        .ok_or_else(|| body_error("a chunk's size is malformed"))?;
+                    let size = u64::from_str_radix(digits, 16)
+                        .map_err(|_| body_error("a chunk's size is malformed"))?;
+                    self.framing = if size == 0 {
+                        Framing::Trailers
+                    } else {
+                        Framing::Chunk(size)
+                    };
+                }
+                Framing::Chunk(0) => {
+                    if !self.line()?.is_empty() {
+                        return Err(body_error("a chunk is longer than it said"));
+                    }
+                    self.framing = Framing::Size;
+                }
+                Framing::Chunk(left) => {
+                    let n = self.some(out, left)?;
+                    self.framing = Framing::Chunk(left - n as u64);
+                    return Ok(n);
+                }
+                Framing::Trailers => {
+                    if self.line()?.is_empty() {
+                        self.framing = Framing::Done;
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// An error frame, which ends the stream.

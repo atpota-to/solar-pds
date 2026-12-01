@@ -14,6 +14,9 @@
 //! solarpds write <store> <did> delete <collection> <record key>
 //! solarpds serve <store> --hostname <name> [--listen <address:port>] [--crawl <relay>]...
 //! solarpds request-crawl <relay> --hostname <name>
+//! solarpds app-password <store> <did> create <name> [--privileged]
+//! solarpds app-password <store> <did> list
+//! solarpds app-password <store> <did> revoke <name>
 //! ```
 //!
 //! `import` takes a repo export from any PDS and stores it as a new account,
@@ -57,6 +60,12 @@
 //!
 //! Only `import` and `create-account` create a store. The other commands
 //! need one that exists.
+//!
+//! `app-password` makes, lists and revokes the passwords an account signs
+//! in to apps with, such as the Bluesky app. A new one is printed once and
+//! never again. `--privileged` lets it do what only the account's owner
+//! should, such as reading direct messages. Revoking one signs out every
+//! session opened with it.
 //!
 //! `request-crawl` asks a relay, by its host name, to read this server's
 //! firehose: one HTTPS request, after which the relay keeps coming back of
@@ -104,7 +113,10 @@ const USAGE: &str = "usage:
   solarpds write <store> <did> update <collection> <record key> <record.json>
   solarpds write <store> <did> delete <collection> <record key>
   solarpds serve <store> --hostname <name> [--listen <address:port>] [--crawl <relay>]...
-  solarpds request-crawl <relay> --hostname <name>";
+  solarpds request-crawl <relay> --hostname <name>
+  solarpds app-password <store> <did> create <name> [--privileged]
+  solarpds app-password <store> <did> list
+  solarpds app-password <store> <did> revoke <name>";
 
 /// The largest record `write` takes, as JSON.
 const MAX_RECORD_JSON: u64 = 2 * 1024 * 1024;
@@ -652,6 +664,57 @@ fn request_crawl(relay: &str, hostname: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The `app-password` command.
+fn app_password(args: &[String]) -> Result<(), String> {
+    let privileged = args.iter().any(|a| a == "--privileged");
+    let plain: Vec<&str> = args
+        .iter()
+        .map(String::as_str)
+        .filter(|a| *a != "--privileged")
+        .collect();
+    let (store, did, rest) = match plain.as_slice() {
+        [store, did, rest @ ..] => (*store, *did, rest),
+        _ => return Err(USAGE.into()),
+    };
+    let store = open(store, false)?;
+    let account = store
+        .account(did)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("no account {did} in that store"))?;
+    match rest {
+        ["create", name] => {
+            let password = store
+                .create_app_password(&account, name, privileged, now_micros()?)
+                .map_err(|e| e.to_string())?;
+            let kind = if privileged { "privileged " } else { "" };
+            println!("{kind}app password {name:?} for {did}: {password}");
+            println!("it is shown this once; revoking it signs out what it signed in");
+        }
+        ["list"] if !privileged => {
+            for listed in store.app_passwords(&account).map_err(|e| e.to_string())? {
+                let kind = if listed.privileged {
+                    ", privileged"
+                } else {
+                    ""
+                };
+                let when = solarpds_repo::datetime(listed.created);
+                println!("{}  made {when}{kind}", listed.name);
+            }
+        }
+        ["revoke", name] if !privileged => {
+            if !store
+                .revoke_app_password(&account, name)
+                .map_err(|e| e.to_string())?
+            {
+                return Err(format!("{did} has no app password named {name:?}"));
+            }
+            println!("revoked {name:?}; its sessions are signed out");
+        }
+        _ => return Err(USAGE.into()),
+    }
+    Ok(())
+}
+
 /// The `request-crawl` command.
 fn request_crawl_command(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
@@ -786,6 +849,7 @@ fn run() -> ExitCode {
             "write" => write(rest),
             "serve" => serve(rest),
             "request-crawl" => request_crawl_command(rest),
+            "app-password" => app_password(rest),
             _ => Err(USAGE.into()),
         },
         Ok(None) => Err(USAGE.into()),

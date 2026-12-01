@@ -112,6 +112,17 @@ pub struct Committed {
     pub records: Vec<Option<Cid>>,
 }
 
+/// What a commit is made on condition of, checked inside its transaction:
+/// that nothing has changed since the client last looked.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Expect {
+    /// The account's current commit must be this one.
+    pub commit: Option<Cid>,
+    /// For a write, by its position, the record that must be at its place
+    /// now: `Some(None)` for none. Positions not given are not checked.
+    pub records: Vec<(usize, Option<Cid>)>,
+}
+
 /// Why a commit was refused. Nothing is kept from a refused commit.
 #[derive(Debug)]
 pub enum WriteError {
@@ -145,6 +156,8 @@ pub enum WriteError {
     TooLarge,
     /// No later revision can be made.
     Clock,
+    /// The repo, or a record in it, is not what [`Expect`] says it must be.
+    Swap(String),
 }
 
 impl fmt::Display for WriteError {
@@ -170,6 +183,7 @@ impl fmt::Display for WriteError {
                 "the commit's blocks come to more than {MAX_EVENT_BLOCK_BYTES} bytes"
             ),
             WriteError::Clock => f.write_str("no later revision can be made"),
+            WriteError::Swap(what) => f.write_str(what),
         }
     }
 }
@@ -445,6 +459,18 @@ impl Store {
         writes: &[RecordWrite<'_>],
         now_micros: u64,
     ) -> Result<Committed, WriteError> {
+        self.write_expecting(did, writes, now_micros, &Expect::default())
+    }
+
+    /// [`Store::write`], made only if the repo and its records are as
+    /// `expect` says.
+    pub fn write_expecting(
+        &self,
+        did: &str,
+        writes: &[RecordWrite<'_>],
+        now_micros: u64,
+        expect: &Expect,
+    ) -> Result<Committed, WriteError> {
         self.check_private()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let mut stmt = tx.prepare_cached(
@@ -461,6 +487,27 @@ impl Store {
         };
         drop(stmt);
         let (account, key, doc) = found.ok_or(WriteError::NoSuchAccount)?;
+        if let Some(commit) = &expect.commit
+            && *commit != account.commit
+        {
+            return Err(WriteError::Swap(format!(
+                "the repo's commit is {}, not {commit}",
+                account.commit
+            )));
+        }
+        for (i, wanted) in &expect.records {
+            let Some(write) = writes.get(*i) else {
+                continue;
+            };
+            let now = self.record_cid(&account, write.place())?;
+            if now != *wanted {
+                let (collection, rkey) = write.place();
+                return Err(WriteError::Swap(match now {
+                    Some(now) => format!("the record at {collection}/{rkey} is {now}"),
+                    None => format!("there is no record at {collection}/{rkey}"),
+                }));
+            }
+        }
         let key = key_from_bytes(&key.ok_or(WriteError::NoSigningKey)?)?;
         if let Some(doc) = doc {
             let doc = Value::decode(&doc)

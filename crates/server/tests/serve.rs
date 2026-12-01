@@ -429,9 +429,10 @@ fn a_bad_request_is_told_so_and_the_connection_ends() {
     );
 }
 
-/// Nothing served here takes a body. A request that has one is answered and
-/// then the connection ends, since what follows could not be told apart
-/// from the body.
+/// A request whose body is not read, because nothing here takes it or
+/// because the request is refused first, is answered and then the
+/// connection ends, since what follows could not be told apart from the
+/// body.
 #[test]
 fn a_request_with_a_body_is_answered_and_the_connection_ends() {
     let server = start("body", Limits::default());
@@ -445,19 +446,28 @@ fn a_request_with_a_body_is_answered_and_the_connection_ends() {
         // arrive.
         ("Content-Length: 4000000\r\n", "z".repeat(4_000_000)),
     ] {
-        let mut stream = connect(&server);
-        let request = format!(
-            "POST /xrpc/com.atproto.repo.createRecord HTTP/1.1\r\nHost: a\r\n{head}\r\n{body}"
-        );
-        // The server may close before all of a large body is taken.
-        let _ = stream.write_all(request.as_bytes());
-        let _ = stream.write_all(format!("GET {LATEST} HTTP/1.1\r\nHost: a\r\n\r\n").as_bytes());
-        let mut pending = Vec::new();
-        let reply = read_reply(&mut stream, &mut pending, false).unwrap();
-        assert_eq!(reply.status, 501, "{head}");
-        assert_eq!(reply.json()["error"], "MethodNotImplemented");
-        assert_eq!(reply.header("connection"), Some("close"));
-        assert!(closed(&mut stream, &pending), "{head}");
+        for (target, status, error) in [
+            (
+                "com.atproto.server.createAccount",
+                501,
+                "MethodNotImplemented",
+            ),
+            // Taken, but not without a token: refused before it is read.
+            ("com.atproto.repo.createRecord", 401, "AuthMissing"),
+        ] {
+            let mut stream = connect(&server);
+            let request = format!("POST /xrpc/{target} HTTP/1.1\r\nHost: a\r\n{head}\r\n{body}");
+            // The server may close before all of a large body is taken.
+            let _ = stream.write_all(request.as_bytes());
+            let _ =
+                stream.write_all(format!("GET {LATEST} HTTP/1.1\r\nHost: a\r\n\r\n").as_bytes());
+            let mut pending = Vec::new();
+            let reply = read_reply(&mut stream, &mut pending, false).unwrap();
+            assert_eq!(reply.status, status, "{target} {head}");
+            assert_eq!(reply.json()["error"], error);
+            assert_eq!(reply.header("connection"), Some("close"));
+            assert!(closed(&mut stream, &pending), "{head}");
+        }
     }
     // A length of nothing is no body, and the connection carries on.
     let mut stream = connect(&server);

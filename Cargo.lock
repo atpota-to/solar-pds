@@ -561,9 +561,11 @@ dependencies = [
 name = "solarpds-repo"
 version = "0.0.0"
 dependencies = [
+ "hmac",
  "k256",
  "p256",
  "serde_json",
+ "sha2",
  "solarpds-drisl",
  "solarpds-mst",
  "solarpds-syntax",

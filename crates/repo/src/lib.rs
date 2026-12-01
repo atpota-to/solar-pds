@@ -19,6 +19,7 @@ mod commit;
 mod frame;
 mod keys;
 mod record;
+pub mod token;
 mod write;
 
 pub use car::{CarError, CarItem, CarReader, CarStream, CarStreamError, write_block, write_header};

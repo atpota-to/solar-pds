@@ -1,5 +1,9 @@
 //! One request in, one response out.
 
+mod procedure;
+
+pub(crate) use procedure::{Auth, Call, Needs, Takes, begin_upload, body_refused, finish_upload};
+
 use solarpds_drisl::{Cid, Value, json_string, to_json};
 use solarpds_http::websocket;
 use solarpds_http::{Head, Length, QueryError, Request, single, write_head};
@@ -25,6 +29,8 @@ pub struct App {
     store: Store,
     did: String,
     events: Arc<Events>,
+    /// What session tokens are signed with.
+    secret: [u8; 32],
 }
 
 /// Where firehose subscribers wait for news.
@@ -79,10 +85,14 @@ impl App {
                 config.hostname
             ));
         }
+        let secret = store
+            .secret("session")
+            .map_err(|e| format!("the store's secret: {e}"))?;
         Ok(App {
             store,
             did,
             events: Arc::new(Events::default()),
+            secret,
         })
     }
 
@@ -823,6 +833,25 @@ fn route(app: &App, request: &Request<'_>) -> Handled {
         if nsid == "com.atproto.sync.subscribeRepos" {
             return subscribe(app, request);
         }
+        if procedure::procedure(nsid).is_some() {
+            return Err(invalid(format!(
+                "Incorrect HTTP method ({}) expected POST",
+                request.method
+            )));
+        }
+        if let Some(query) = procedure::signed_in_query(nsid) {
+            if !reading {
+                return Err(invalid(format!(
+                    "Incorrect HTTP method ({}) expected GET",
+                    request.method
+                )));
+            }
+            let auth =
+                procedure::authenticate(app, request.header("authorization"), Needs::Access)?
+                    .ok_or_else(|| internal("a token was checked and gave no one"))?;
+            let params = Params(request.query.unwrap_or_default());
+            return app.store.snapshot(|_| query(app, &auth, &params));
+        }
         // An unknown name is answered before the method is looked at, so
         // that a client learns the call is not here whichever way it asks.
         let handler = handler(nsid).ok_or_else(not_implemented)?;
@@ -942,10 +971,48 @@ fn not_implemented() -> Failure {
     }
 }
 
-/// Answers one request.
-///
-/// The request's body, if it has one, is not looked at: nothing served here
-/// takes one.
+/// What a procedure needs, if `request` asks for one: what its body is,
+/// which token it must carry, and what of its head is needed later.
+pub(crate) fn procedure_call(request: &Request<'_>) -> Option<(Call, Takes, Needs)> {
+    let nsid = request.path.strip_prefix("/xrpc/")?;
+    if request.method != "POST" {
+        return None;
+    }
+    let (takes, needs) = procedure::procedure(nsid)?;
+    Some((
+        Call {
+            nsid: nsid.to_owned(),
+            authorization: request.header("authorization").map(str::to_owned),
+            content_type: request.header("content-type").map(str::to_owned),
+        },
+        takes,
+        needs,
+    ))
+}
+
+/// Checks a procedure's token, before its body is read.
+pub(crate) fn authenticate_call(
+    app: &App,
+    call: &Call,
+    needs: Needs,
+) -> Result<Option<Auth>, Box<Response>> {
+    procedure::authenticate(app, call.authorization.as_deref(), needs)
+        .map_err(|failure| Box::new(refusal(failure.status, failure.error, &failure.message)))
+}
+
+/// Answers a procedure whose body is JSON, read whole.
+pub(crate) fn answer_procedure(
+    app: &App,
+    call: &Call,
+    auth: Option<&Auth>,
+    body: &[u8],
+) -> Response {
+    procedure::answer_json(app, call, auth, body)
+}
+
+/// Answers one request that has no body to read: a query, a refusal, or
+/// a procedure asked for the wrong way. Procedures with a body are answered
+/// through [`answer_procedure`] once the body has been read.
 pub fn respond(app: &App, request: &Request<'_>) -> Response {
     route(app, request)
         .unwrap_or_else(|failure| refusal(failure.status, failure.error, &failure.message))

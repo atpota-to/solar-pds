@@ -715,7 +715,7 @@ fn requests_for_what_is_not_here() {
     // Calls this server does not have, whichever way they are asked.
     for method in ["GET", "POST", "PUT"] {
         for target in [
-            "/xrpc/com.atproto.server.createSession",
+            "/xrpc/com.atproto.server.createAccount",
             "/xrpc/app.bsky.feed.getTimeline?limit=5",
             "/xrpc/",
             "/xrpc/com.atproto.sync.getRepo/",
@@ -728,6 +728,10 @@ fn requests_for_what_is_not_here() {
     let wrong = send(&app, "POST", &format!("{XRPC}.sync.getRepo?did={DID}"), "");
     let message = refused(&wrong, 400, "InvalidRequest");
     assert_eq!(message, "Incorrect HTTP method (POST) expected GET");
+    // And a procedure asked for with GET.
+    let wrong = send(&app, "GET", "/xrpc/com.atproto.server.createSession", "");
+    let message = refused(&wrong, 400, "InvalidRequest");
+    assert_eq!(message, "Incorrect HTTP method (GET) expected POST");
     // HEAD is GET without the body, which is the listener's doing; the
     // answer here is the same.
     let head = send(
