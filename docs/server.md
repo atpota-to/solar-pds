@@ -81,6 +81,12 @@ There are no timers in the process. Each wait is a blocking call with a
 timeout the kernel keeps, and when nothing is asked of the server no thread
 runs at all.
 
+These limits assume the proxy in front is the only thing that connects. A
+proxy keeps a few connections open and shares them among everyone it serves.
+A client that could reach the port directly could take all 64 places and
+hold each for two minutes at a time by doing nothing, and nothing here
+would stop it. The server listens on this machine only for that reason.
+
 ## how it is checked
 
 - **Request heads** ([`crates/http/tests`](../crates/http/tests)): what is
