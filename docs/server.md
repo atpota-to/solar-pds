@@ -127,7 +127,7 @@ ceilings in [`budgets.toml`](../budgets.toml):
 | times any thread ran in 20 s idle, 16 connections open | 0 | none |
 | most ever resident, after 50 whole-repo exports | 4.4 MiB | 64 MiB peak |
 | growth in memory from the 5th round of exports to the 25th | 8 KiB | |
-| the static binary for 64-bit ARM | 1,827,712 bytes | 6 MB |
+| the static binary for 64-bit ARM | 1,829,888 bytes | 6 MB |
 
 With the largest real repo to hand (220,262 records, 84 MB), four exports at
 once peaked at 4.5 MiB and took 1.3 s on loopback.

@@ -1,0 +1,32 @@
+{
+ "JSON": {
+  "blank": 0,
+  "code": 41,
+  "comment": 0,
+  "nFiles": 1
+ },
+ "JavaScript": {
+  "blank": 1136,
+  "code": 8118,
+  "comment": 293,
+  "nFiles": 42
+ },
+ "Markdown": {
+  "blank": 30,
+  "code": 133,
+  "comment": 0,
+  "nFiles": 1
+ },
+ "SUM": {
+  "blank": 1166,
+  "code": 8292,
+  "comment": 293,
+  "nFiles": 44
+ },
+ "header": {
+  "cloc_url": "github.com/AlDanial/cloc",
+  "cloc_version": "1.98",
+  "n_files": 44,
+  "n_lines": 9751
+ }
+}

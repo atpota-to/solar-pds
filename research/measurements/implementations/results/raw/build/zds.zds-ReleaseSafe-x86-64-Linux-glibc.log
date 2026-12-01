@@ -1,0 +1,22 @@
+# python3 -m ziglang build deploy-build -Dtarget=x86_64-linux-gnu -Doptimize=ReleaseSafe
+# failed with exit code 1, 6 s, 0.17.1
+# last 30 of 19 lines
+$ python3 -m ziglang build deploy-build -Dtarget=x86_64-linux-gnu -Doptimize=ReleaseSafe
+./build.zig.zon:13:20: error: HTTP response read failure: ConnectionResetByPeer
+            .url = "https://tangled.org/zat.dev/zat/archive/v0.7.0-beta.1.tar.gz",
+                   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+./build.zig.zon:17:20: error: HTTP response read failure: ConnectionResetByPeer
+            .url = "https://tangled.org/zzstoatzz.io/zqlite.zig/archive/f095cf2.tar.gz",
+                   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+./build.zig.zon:21:20: error: HTTP response read failure: ConnectionResetByPeer
+            .url = "https://tangled.org/zzstoatzz.io/webauthn/archive/be68f47.tar.gz",
+                   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+./build.zig.zon:25:20: error: HTTP response read failure: ConnectionResetByPeer
+            .url = "https://tangled.org/zzstoatzz.io/http.zig/archive/3de201deb377b6becc0b9d075950e3967881e7a7.tar.gz",
+                   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+./build.zig.zon:29:20: error: HTTP response read failure: ConnectionResetByPeer
+            .url = "https://tangled.org/zzstoatzz.io/websocket.zig/archive/v0.3.1.tar.gz",
+                   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+./build.zig.zon:33:20: error: HTTP response read failure: ConnectionResetByPeer
+            .url = "https://tangled.org/zzstoatzz.io/metrics.zig/archive/428addb.tar.gz",
+                   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

@@ -1,0 +1,24 @@
+# pnpm install --prod --frozen-lockfile
+# ok, 1 s, 10.34.1
+# last 30 of 21 lines
+$ pnpm install --prod --frozen-lockfile
+Lockfile is up to date, resolution step is skipped
+Progress: resolved 1, reused 0, downloaded 0, added 0
+Packages: +400
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 400, reused 400, downloaded 0, added 400, done
+
+dependencies:
++ @atproto/lex 0.6.0
++ @atproto/pds 0.6.0
+
+devDependencies: skipped
+
+╭ Warning ─────────────────────────────────────────────────────────────────────╮
+│                                                                              │
+│   Ignored build scripts: protobufjs@7.6.6.                                   │
+│   Run "pnpm approve-builds" to pick which dependencies should be allowed     │
+│   to run scripts.                                                            │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+Done in 1.3s using pnpm v10.34.1

@@ -15,6 +15,13 @@ solarpds-syntax = { path = "../../crates/syntax" }
 solarpds-drisl = { path = "../../crates/drisl" }
 solarpds-mst = { path = "../../crates/mst" }
 solarpds-repo = { path = "../../crates/repo" }
+solarpds-http = { path = "../../crates/http", optional = true }
+
+[features]
+# Also links the HTTP layer: reading a request, writing a response, and a
+# record as JSON. Off by default so that the core's own size stays a number
+# by itself.
+http = ["dep:solarpds-http"]
 
 # Keep in step with the main workspace's release profile.
 [profile.release]

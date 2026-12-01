@@ -1,0 +1,33 @@
+# RUSTUP_TOOLCHAIN=1.97.0 cargo build --release --locked --package rsky-pds
+# ok, 806 s, cargo 1.97.0 (c980f4866 2026-06-30)
+# last 30 of 551 lines
+   Compiling hmac-sha1-compact v1.1.5
+   Compiling binstring v0.1.7
+   Compiling askama_escape v0.10.3
+   Compiling askama v0.12.1
+   Compiling jwt-simple v0.12.12
+   Compiling rsky-repo v0.1.4 (/home/user/pds-compare/rsky/rsky-repo)
+   Compiling redis v0.27.6
+   Compiling lettre v0.11.23
+   Compiling atrium-api v0.24.10
+   Compiling argon2 v0.5.3
+   Compiling aws-sdk-s3 v1.103.0
+   Compiling infer v0.15.0
+   Compiling rsky-space-host v0.5.4 (/home/user/pds-compare/rsky/rsky-space-host)
+   Compiling aws-config v1.8.5
+   Compiling rocket_ws v0.1.1
+   Compiling scrypt v0.12.0
+   Compiling opentelemetry-otlp v0.32.0
+   Compiling mailgun-rs v0.1.12
+   Compiling image v0.25.6
+   Compiling mailchecker v6.0.18
+   Compiling tracing-opentelemetry v0.33.0
+   Compiling atrium-xrpc-client v0.5.14
+   Compiling base64-url v2.0.2
+   Compiling lru v0.14.0
+   Compiling serde_repr v0.1.20
+   Compiling dotenvy v0.15.7
+   Compiling rsky-pds v1.14.21 (/home/user/pds-compare/rsky/rsky-pds)
+    Finished `release` profile [optimized] target(s) in 13m 25s
+warning: the following packages contain code that will be rejected by a future version of Rust: num-bigint-dig v0.8.4
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`

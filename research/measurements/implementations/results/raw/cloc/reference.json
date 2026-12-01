@@ -1,0 +1,140 @@
+{
+ "Bourne Shell": {
+  "blank": 39,
+  "code": 136,
+  "comment": 25,
+  "nFiles": 3
+ },
+ "CSS": {
+  "blank": 31,
+  "code": 164,
+  "comment": 73,
+  "nFiles": 2
+ },
+ "Dockerfile": {
+  "blank": 18,
+  "code": 100,
+  "comment": 34,
+  "nFiles": 1
+ },
+ "Gradle": {
+  "blank": 5,
+  "code": 38,
+  "comment": 4,
+  "nFiles": 1
+ },
+ "HCL": {
+  "blank": 5,
+  "code": 26,
+  "comment": 0,
+  "nFiles": 1
+ },
+ "HTML": {
+  "blank": 40,
+  "code": 521,
+  "comment": 0,
+  "nFiles": 6
+ },
+ "Handlebars": {
+  "blank": 18,
+  "code": 918,
+  "comment": 0,
+  "nFiles": 6
+ },
+ "INI": {
+  "blank": 0,
+  "code": 2,
+  "comment": 0,
+  "nFiles": 1
+ },
+ "JSON": {
+  "blank": 25,
+  "code": 53432,
+  "comment": 0,
+  "nFiles": 839
+ },
+ "JavaScript": {
+  "blank": 77,
+  "code": 792,
+  "comment": 216,
+  "nFiles": 28
+ },
+ "Kotlin": {
+  "blank": 52,
+  "code": 235,
+  "comment": 0,
+  "nFiles": 4
+ },
+ "Markdown": {
+  "blank": 19242,
+  "code": 37362,
+  "comment": 55,
+  "nFiles": 163
+ },
+ "PO File": {
+  "blank": 2863,
+  "code": 6225,
+  "comment": 3325,
+  "nFiles": 7
+ },
+ "Protocol Buffers": {
+  "blank": 488,
+  "code": 1714,
+  "comment": 352,
+  "nFiles": 5
+ },
+ "Ruby": {
+  "blank": 5,
+  "code": 25,
+  "comment": 1,
+  "nFiles": 1
+ },
+ "SUM": {
+  "blank": 68197,
+  "code": 487563,
+  "comment": 38838,
+  "nFiles": 3865
+ },
+ "Swift": {
+  "blank": 62,
+  "code": 261,
+  "comment": 0,
+  "nFiles": 4
+ },
+ "Text": {
+  "blank": 115,
+  "code": 774,
+  "comment": 0,
+  "nFiles": 23
+ },
+ "TypeScript": {
+  "blank": 41427,
+  "code": 367792,
+  "comment": 34667,
+  "nFiles": 2755
+ },
+ "XML": {
+  "blank": 0,
+  "code": 2,
+  "comment": 0,
+  "nFiles": 1
+ },
+ "YAML": {
+  "blank": 3667,
+  "code": 16974,
+  "comment": 86,
+  "nFiles": 13
+ },
+ "header": {
+  "cloc_url": "github.com/AlDanial/cloc",
+  "cloc_version": "1.98",
+  "n_files": 3865,
+  "n_lines": 594598
+ },
+ "make": {
+  "blank": 18,
+  "code": 70,
+  "comment": 0,
+  "nFiles": 1
+ }
+}

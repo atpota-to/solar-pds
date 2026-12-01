@@ -1,0 +1,5 @@
+# (in an empty directory holding nothing) python3 -m pip install --quiet --use-pep517 --report <tmp>/pip-report.json --target site cachetools>=5.0 carbox>=0.3 cryptography>=45.0.0 dag-cbor>=0.3 dag-json>=0.2 dnspython>=2.0.0 lexrpc>=3.0 libipld>=3.0.0 multiformats>=0.3.1 pyjwt>=2.0.0 pymediainfo>=6.0.0 pywebutil>=3.0 requests>=2.0 requests-hardened>=1.0
+# ok, 8 s, pip 24.0 from /usr/lib/python3/dist-packages/pip (python 3.13)
+# last 30 of 2 lines
+$ /usr/local/bin/python3 -m pip install --quiet --use-pep517 --report /home/user/pds-compare/compare-arroba-tmp-dqw1dw1k/pip-report.json --target site cachetools>=5.0 carbox>=0.3 cryptography>=45.0.0 dag-cbor>=0.3 dag-json>=0.2 dnspython>=2.0.0 lexrpc>=3.0 libipld>=3.0.0 multiformats>=0.3.1 pyjwt>=2.0.0 pymediainfo>=6.0.0 pywebutil>=3.0 requests>=2.0 requests-hardened>=1.0
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv

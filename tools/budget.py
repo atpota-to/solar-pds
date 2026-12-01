@@ -50,10 +50,13 @@ def flash_bytes(path):
     return total
 
 
-def footprint():
+def footprint(features=()):
     target = "riscv32imc-unknown-none-elf"
     manifest = os.path.join(ROOT, "probes", "footprint", "Cargo.toml")
-    run(["cargo", "build", "--release", "--locked", "--target", target, "--manifest-path", manifest])
+    cmd = ["cargo", "build", "--release", "--locked", "--target", target, "--manifest-path", manifest]
+    if features:
+        cmd += ["--features", ",".join(features)]
+    run(cmd)
     return flash_bytes(os.path.join(ROOT, "probes", "footprint", "target", target, "release", "solarpds-footprint"))
 
 
@@ -146,6 +149,7 @@ def main():
         ("dependencies", "store_crates"): crates_of("solarpds-store"),
         ("dependencies", "server_crates"): crates_of("solarpds"),
         ("footprint", "riscv32_flash_bytes"): footprint(),
+        ("footprint", "riscv32_with_http_flash_bytes"): footprint(["http"]),
         ("footprint", "aarch64_static_bytes"): static_binary_bytes(),
         ("walk", "peak_heap_bytes"): m["walk_peak_heap_bytes"],
         ("walk", "allocations_per_node"): m["walk_allocations_per_node"],

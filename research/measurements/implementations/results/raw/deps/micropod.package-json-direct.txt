@@ -1,0 +1,13 @@
+@atproto/common
+@atproto/crypto
+@atproto/lexicon
+@atproto/repo
+@atproto/syntax
+@libsql/client
+axios
+dotenv
+express
+express-rate-limit
+helmet
+jsonwebtoken
+zod

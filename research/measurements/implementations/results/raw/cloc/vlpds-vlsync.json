@@ -1,0 +1,32 @@
+{
+ "Markdown": {
+  "blank": 91,
+  "code": 437,
+  "comment": 0,
+  "nFiles": 3
+ },
+ "Rust": {
+  "blank": 1172,
+  "code": 12484,
+  "comment": 1991,
+  "nFiles": 40
+ },
+ "SUM": {
+  "blank": 1279,
+  "code": 13071,
+  "comment": 2060,
+  "nFiles": 52
+ },
+ "TOML": {
+  "blank": 16,
+  "code": 150,
+  "comment": 69,
+  "nFiles": 9
+ },
+ "header": {
+  "cloc_url": "github.com/AlDanial/cloc",
+  "cloc_version": "1.98",
+  "n_files": 52,
+  "n_lines": 16410
+ }
+}

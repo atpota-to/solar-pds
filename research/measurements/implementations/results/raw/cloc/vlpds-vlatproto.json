@@ -1,0 +1,38 @@
+{
+ "JSON": {
+  "blank": 0,
+  "code": 118,
+  "comment": 0,
+  "nFiles": 1
+ },
+ "Markdown": {
+  "blank": 14,
+  "code": 41,
+  "comment": 0,
+  "nFiles": 1
+ },
+ "Rust": {
+  "blank": 506,
+  "code": 6030,
+  "comment": 681,
+  "nFiles": 16
+ },
+ "SUM": {
+  "blank": 526,
+  "code": 6238,
+  "comment": 692,
+  "nFiles": 21
+ },
+ "TOML": {
+  "blank": 6,
+  "code": 49,
+  "comment": 11,
+  "nFiles": 3
+ },
+ "header": {
+  "cloc_url": "github.com/AlDanial/cloc",
+  "cloc_version": "1.98",
+  "n_files": 21,
+  "n_lines": 7456
+ }
+}
