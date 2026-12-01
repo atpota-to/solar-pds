@@ -875,6 +875,7 @@ fn subscribe(_: &App, request: &Request<'_>) -> Handled {
             "subscribeRepos is a WebSocket: ask with GET, HTTP/1.1 and Upgrade: websocket",
         );
         refused.headers.push(("upgrade", "websocket".into()));
+        refused.headers.push(("connection", "upgrade".into()));
         return Ok(refused);
     }
     if request.header("sec-websocket-version").map(str::trim) != Some("13") {

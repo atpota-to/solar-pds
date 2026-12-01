@@ -87,6 +87,13 @@ impl Export {
         self.report
     }
 
+    /// Whether the export is the commit and nothing else, because nothing
+    /// was written after the revision asked about. Such an export is a few
+    /// hundred bytes.
+    pub fn commit_only(&self) -> bool {
+        self.commit_only
+    }
+
     /// Whether the export is complete.
     pub fn is_done(&self) -> bool {
         matches!(self.stage, Stage::Done)

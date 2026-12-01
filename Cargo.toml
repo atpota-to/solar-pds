@@ -37,10 +37,12 @@ rusqlite = { version = "0.43", default-features = false, features = ["bundled", 
 # else: which requests are acceptable is decided in crates/http.
 httparse = { version = "1.10", default-features = false }
 
+# Sets a connection's send buffer, which the standard library cannot. Tests
+# use it too, to shrink a client's buffer and stand in for a slow reader.
+socket2 = "0.6"
+
 # Test-only. Never part of a shipped build.
 serde_json = "1"
-# Lets a test client shrink its socket's buffer, to stand in for a slow reader.
-socket2 = "0.6"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

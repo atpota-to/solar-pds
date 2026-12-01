@@ -197,6 +197,22 @@ pub(crate) fn prepare(conn: &Connection, create: bool) -> Result<(), Error> {
 /// step takes the write lock and then looks at the version again: whoever is
 /// second finds the work done.
 fn upgrade(conn: &Connection) -> Result<(), Error> {
+    // The store cannot be read until it is brought up to date, and that
+    // needs the write lock. Another process may hold it for a while, as an
+    // import does, so wait longer for it than for an ordinary write.
+    conn.busy_timeout(UPGRADE_WAIT)?;
+    let result = upgrade_steps(conn);
+    conn.busy_timeout(WAIT)?;
+    result
+}
+
+/// How long to wait for another process's lock: SQLite's busy timeout.
+const WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How long to wait for the write lock to upgrade a store.
+const UPGRADE_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn upgrade_steps(conn: &Connection) -> Result<(), Error> {
     loop {
         let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
         let (_, found, _) = read_identity(&tx)?;

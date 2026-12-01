@@ -330,7 +330,8 @@ fn a_repo_arrives_in_chunks_or_until_the_connection_ends() {
         assert_eq!(reply.status, 426, "{method}");
         assert_eq!(reply.header("upgrade"), Some("HTTP/1.1"));
         assert_eq!(reply.header("transfer-encoding"), None);
-        assert_eq!(reply.header("connection"), Some("close"));
+        // Whoever sends Upgrade names it in Connection too (RFC 9110).
+        assert_eq!(reply.header("connection"), Some("upgrade, close"));
         if method == "GET" {
             assert_eq!(reply.json()["error"], "InvalidRequest");
         }
@@ -557,14 +558,25 @@ fn try_once(server: &Server, target: &str) -> Option<Reply> {
 
 #[test]
 fn more_connections_than_there_is_room_for() {
+    // Only a connection part way through an answer keeps its place against
+    // a newcomer; one waiting on its client for a request, whole or in part,
+    // gives way. So the places are filled with exports whose readers have
+    // stopped, and their places for long answers are not up for taking.
     let limits = Limits {
         max_connections: 3,
+        max_streams: 3,
+        stall: Duration::from_secs(60),
         ..Limits::default()
     };
-    let server = start("full", limits);
-    // Three connections, each part way through a request: all busy.
-    let mut held: Vec<TcpStream> = (0..3).map(|_| connect_mid_request(&server)).collect();
-    std::thread::sleep(Duration::from_millis(100));
+    let server = start_with("full", large_repo(), limits);
+    let mut held: Vec<TcpStream> = (0..3)
+        .map(|_| {
+            let mut stream = connect_reluctantly(&server);
+            write!(stream, "GET {REPO} HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
+            stream
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(300));
     // A fourth is told there is no room, at once, and let go, whether or not
     // it has asked anything yet.
     for asks in [false, true, true] {
@@ -578,12 +590,6 @@ fn more_connections_than_there_is_room_for() {
         assert_eq!(reply.json()["error"], "ServiceUnavailable");
         assert!(closed(&mut extra, &pending));
     }
-    // Those already in are untouched: each request finishes and is answered.
-    for stream in &mut held {
-        stream.write_all(b"\r\n").unwrap();
-        let reply = read_reply(stream, &mut Vec::new(), false).unwrap();
-        assert_eq!(reply.status, 200);
-    }
     // When one leaves, there is room again. The server notices on its own
     // time, so allow it a moment.
     held.pop();
@@ -595,11 +601,13 @@ fn more_connections_than_there_is_room_for() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+    drop(held);
 }
 
 /// A connection that is only waiting for its next request does not keep its
-/// place from someone who needs it. The one that has waited longest gives
-/// way first, and one in the middle of a request never does.
+/// place from someone who needs it, and the one that has waited longest
+/// gives way first. One whose request is arriving counts as waiting from
+/// when it began, so one that has only just begun goes last.
 #[test]
 fn a_connection_waiting_for_nothing_gives_up_its_place() {
     let limits = Limits {
@@ -653,8 +661,11 @@ fn a_connection_waiting_for_nothing_gives_up_its_place() {
 /// reading them slowly leave room for everything else.
 #[test]
 fn exports_at_once_are_limited() {
+    // A reader that stops would give up its place after `stall`; this is
+    // about the cap, so it is set long.
     let limits = Limits {
         max_streams: 1,
+        stall: Duration::from_secs(60),
         ..Limits::default()
     };
     let server = start_with("exports", large_repo(), limits);
@@ -668,12 +679,17 @@ fn exports_at_once_are_limited() {
     assert_eq!(refused.status, 503);
     assert_eq!(refused.json()["error"], "ServiceUnavailable");
     assert_eq!(ask(&mut stream, &mut pending, LATEST).status, 200);
-    // Asking only for the head of one needs no place.
+    // Asking only for the head of one needs no place, and nor does an
+    // answer that is the commit alone.
     write!(stream, "HEAD {REPO} HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
     assert_eq!(
         read_reply(&mut stream, &mut pending, true).unwrap().status,
         200
     );
+    let since_head = format!("{REPO}&since={}", server.repo.commit.rev);
+    let commit_only = ask(&mut stream, &mut pending, &since_head);
+    assert_eq!(commit_only.status, 200);
+    assert!(commit_only.complete);
     // When the first is done, the place is free again.
     drop(stalled);
     let began = Instant::now();
@@ -888,6 +904,7 @@ fn large_blobs_share_the_places_for_long_answers() {
     let large = vec![3u8; 20_000_000];
     let limits = Limits {
         max_streams: 1,
+        stall: Duration::from_secs(60),
         ..Limits::default()
     };
     let server = start_with_blobs(
@@ -936,4 +953,53 @@ fn a_blob_cut_short_on_disk_is_seen_to_be_short() {
     std::fs::remove_file(&file).unwrap();
     let reply = once(&server, &blob_target(&bytes));
     assert_eq!(reply.status, 500);
+}
+
+/// When every place for long answers is taken, a newcomer takes the place
+/// of the one whose reader has stopped, and that connection ends. One whose
+/// reader is keeping up keeps its place.
+#[test]
+fn a_stalled_export_gives_its_place_to_the_next() {
+    let limits = Limits {
+        max_streams: 1,
+        stall: Duration::from_millis(300),
+        ..Limits::default()
+    };
+    let server = start_with("stalled-gives-way", large_repo(), limits);
+    let mut stalled = connect_reluctantly(&server);
+    write!(stalled, "GET {REPO} HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
+    std::thread::sleep(Duration::from_millis(1000));
+    let reply = once(&server, REPO);
+    assert_eq!(reply.status, 200);
+    assert!(reply.complete);
+    assert_eq!(reply.body, server.whole);
+    let cut = read_reply(&mut stalled, &mut Vec::new(), false).unwrap();
+    assert!(!cut.complete);
+
+    // A reader that keeps up, slowly, is not given up on.
+    let keeping_up = {
+        let address = server.address;
+        std::thread::spawn(move || {
+            let mut stream = TcpStream::connect(address).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(20)))
+                .unwrap();
+            write!(stream, "GET {REPO} HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
+            let mut piece = vec![0u8; 64 * 1024];
+            let mut taken = 0usize;
+            let began = Instant::now();
+            // At most 64 KiB every 15 ms, for two seconds.
+            while began.elapsed() < Duration::from_secs(2) {
+                match stream.read(&mut piece) {
+                    Ok(0) | Err(_) => return taken,
+                    Ok(n) => taken += n,
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            taken
+        })
+    };
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(once(&server, REPO).status, 503);
+    assert!(keeping_up.join().unwrap() > 1_000_000);
 }

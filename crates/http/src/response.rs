@@ -51,6 +51,7 @@ fn reason(status: u16) -> &'static str {
         408 => "Request Timeout",
         413 => "Content Too Large",
         417 => "Expectation Failed",
+        426 => "Upgrade Required",
         429 => "Too Many Requests",
         431 => "Request Header Fields Too Large",
         500 => "Internal Server Error",
@@ -117,7 +118,14 @@ pub fn write_head(out: &mut Vec<u8>, head: &Head<'_>) -> bool {
         http_date(now, out);
         out.extend_from_slice(b"\r\n");
     }
+    // A `connection` header given by the caller, such as `upgrade`, goes
+    // on one line with `close` when the connection is closing.
+    let mut connection = None;
     for (name, value) in head.headers {
+        if name.eq_ignore_ascii_case("connection") {
+            connection = Some(*value);
+            continue;
+        }
         out.extend_from_slice(name.as_bytes());
         out.extend_from_slice(b": ");
         out.extend_from_slice(value.as_bytes());
@@ -132,8 +140,20 @@ pub fn write_head(out: &mut Vec<u8>, head: &Head<'_>) -> bool {
         Length::Chunked => out.extend_from_slice(b"transfer-encoding: chunked\r\n"),
         Length::UntilClose | Length::Absent => {}
     }
-    if !head.keep_alive || head.length == Length::UntilClose {
-        out.extend_from_slice(b"connection: close\r\n");
+    let closing = !head.keep_alive || head.length == Length::UntilClose;
+    match (connection, closing) {
+        (Some(given), true) => {
+            out.extend_from_slice(b"connection: ");
+            out.extend_from_slice(given.as_bytes());
+            out.extend_from_slice(b", close\r\n");
+        }
+        (Some(given), false) => {
+            out.extend_from_slice(b"connection: ");
+            out.extend_from_slice(given.as_bytes());
+            out.extend_from_slice(b"\r\n");
+        }
+        (None, true) => out.extend_from_slice(b"connection: close\r\n"),
+        (None, false) => {}
     }
     out.extend_from_slice(b"\r\n");
     true
