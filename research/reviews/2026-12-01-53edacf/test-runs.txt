@@ -1,0 +1,193 @@
+Test runs for the review of 53edacf. x86_64, loopback, not a Pi.
+
+1. The review11 tests at 53edacf (the worktree, its own target/, debug).
+   Each finding test fails; each control passes.
+
+=== cargo test -p solarpds --test review11_move_in_missing_blobs -- --test-threads=1 (at 53edacf, debug)
+running 3 tests
+["copied did:plc:sgpnisusa3gzueolzfdbhfvt: 9 records and 2 blobs, and its preferences; it is here, deactivated, until the move is finished\nhttp://127.0.0.1:37277 has been asked to email a code to the account's address. Finish with:\n  solarpds move-in s.db --from http://127.0.0.1:37277 --handle mover.test --password <password> --hostname pds.solar.test --token <code>\n", "did:plc:sgpnisusa3gzueolzfdbhfvt has moved here: the PLC directory names https://pds.solar.test and this store's keys, it is active here, and deactivated at http://127.0.0.1:37277\n"]
+finished: true; blobs here: [true, true, false]
+thread 'a_blob_given_back_different_is_passed_over_in_silence' (4888) panicked at crates/cli/tests/review11_move_in_missing_blobs.rs:360:5:
+the old server gave back other bytes for the third blob; the move finished, saying Some("copied did:plc:sgpnisusa3gzueolzfdbhfvt: 9 records and 2 blobs, and its preferences; it is here, deactivated, until the move is finished\nhttp://127.0.0.1:37277 has been asked to email a code to the account's address. Finish with:\n  solarpds move-in s.db --from http://127.0.0.1:37277 --handle mover.test --password <password> --hostname pds.solar.test --token <code>\n"), with blobs here: [true, true, false]
+a_blob_given_back_different_is_passed_over_in_silence --- FAILED
+--- solarpds: http://127.0.0.1:33477 refused com.atproto.sync.getBlob: 502 UpstreamFailure: try again
+--- did:plc:chmqkm276wq5yxhqsaak2zlf was copied here already; asking for a new code
+http://127.0.0.1:33477 has been asked to email a code to the account's address. Finish with:
+  solarpds move-in s.db --from http://127.0.0.1:33477 --handle mover.test --password <password> --hostname pds.solar.test --token <code>
+--- did:plc:chmqkm276wq5yxhqsaak2zlf has moved here: the PLC directory names https://pds.solar.test and this store's keys, it is active here, and deactivated at http://127.0.0.1:33477
+finished: true; blobs here: [true, false, false]
+thread 'a_first_run_cut_short_in_the_blobs_finishes_without_them' (4909) panicked at crates/cli/tests/review11_move_in_missing_blobs.rs:345:5:
+the first run failed at the second of three blobs; run again it copied nothing (Some("did:plc:chmqkm276wq5yxhqsaak2zlf was copied here already; asking for a new code\nhttp://127.0.0.1:33477 has been asked to email a code to the account's address. Finish with:\n  solarpds move-in s.db --from http://127.0.0.1:33477 --handle mover.test --password <password> --hostname pds.solar.test --token <code>\n")), and the move finished with blobs here: [true, false, false]
+a_first_run_cut_short_in_the_blobs_finishes_without_them --- FAILED
+.
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s
+=== cargo test -p solarpds --test review11_move_out_loses_writes -- --test-threads=1 (at 53edacf, debug)
+running 2 tests
+did:plc:bwbtzqx7lq7mlpo5qlvfscj2 has moved to http://127.0.0.1:40539: 0 blobs sent, the PLC directory names it, it is active there and deactivated here
+sent bafyreifpv5lghg2nkc56ye7hive4tl6rbl6zurqqg7o6a5ehx3v7pd7afy; here now bafyreiaz7ixo5rhs2jbmiwkkn4sytsel5jmlamis7xvhsxtj3fa2jiswlu
+thread 'a_post_written_during_move_out_is_left_behind' (4962) panicked at crates/cli/tests/review11_move_out_loses_writes.rs:300:5:
+move-out succeeded, but the new server was sent commit bafyreifpv5lghg2nkc56ye7hive4tl6rbl6zurqqg7o6a5ehx3v7pd7afy and the store here, now deactivated, holds bafyreiaz7ixo5rhs2jbmiwkkn4sytsel5jmlamis7xvhsxtj3fa2jiswlu: the post written during the move is not at the new server
+a_post_written_during_move_out_is_left_behind --- FAILED
+.
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+=== cargo test -p solarpds --test review11_move_back_in -- --test-threads=1 (at 53edacf, debug)
+running 2 tests
+first half: did:plc:ovgkm4x6gzmedxbsrjqbmkm5 was copied here already; asking for a new code
+http://127.0.0.1:42419 has been asked to email a code to the account's address. Finish with:
+  solarpds move-in s.db --from http://127.0.0.1:42419 --handle mover.test --password <password> --hostname pds.solar.test --token <code>
+second half: solarpds: did:plc:ovgkm4x6gzmedxbsrjqbmkm5 has been written to at http://127.0.0.1:42419 since it was copied here; the copy here would lose that
+both again: did:plc:ovgkm4x6gzmedxbsrjqbmkm5 was copied here already; asking for a new code
+http://127.0.0.1:42419 has been asked to email a code to the account's address. Finish with:
+  solarpds move-in s.db --from http://127.0.0.1:42419 --handle mover.test --password <password> --hostname pds.solar.test --token <code>
+ / solarpds: did:plc:ovgkm4x6gzmedxbsrjqbmkm5 has been written to at http://127.0.0.1:42419 since it was copied here; the copy here would lose that
+thread 'an_account_moved_out_cannot_be_moved_back_in' (5009) panicked at crates/cli/tests/review11_move_back_in.rs:287:5:
+the account, moved out from this store and written to since, cannot be moved back: solarpds: did:plc:ovgkm4x6gzmedxbsrjqbmkm5 has been written to at http://127.0.0.1:42419 since it was copied here; the copy here would lose that
+ / solarpds: did:plc:ovgkm4x6gzmedxbsrjqbmkm5 has been written to at http://127.0.0.1:42419 since it was copied here; the copy here would lose that
+an_account_moved_out_cannot_be_moved_back_in --- FAILED
+.
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+=== cargo test -p solarpds --test review11_handle_taken_after_directory -- --test-threads=1 (at 53edacf, debug)
+running 2 tests
+second: solarpds: another account already has the handle me.example.com
+third: solarpds: another account already has the handle me.example.com
+accounts:
+did:plc:fqqlia3kilhu7p4utmesespg  (no handle)  revision 3n3mk53vky322  commit bafyreih73sqza3byb3rehuukjvbzc2kh2qip7j3n2jivlic4azhfxndopa
+did:plc:hidma3gojiuaofzvqqmtvvk2  (no handle)  revision 3n3mk53v5zv22  commit bafyreidbxdzbysv6lznixqbkd46nzcz2iq4zkhloj76x73xiyws4eykjam
+did:plc:xksnw3je5vdovsexkbzxsji5  me.example.com  revision 3n3mk53uqkp22  commit bafyreibg4qhjlidp3nkgnrg6hmxr3rn3uguk4mbsj4gjdd7nbw7g3eqq44
+operations published: 3
+thread 'a_handle_taken_here_is_found_out_after_the_did_is_published' (5056) panicked at crates/cli/tests/review11_handle_taken_after_directory.rs:152:5:
+assertion `left == right` failed: a handle already taken here was refused only after each try had published a new DID naming this server: 3 DIDs, and the store lists
+did:plc:fqqlia3kilhu7p4utmesespg  (no handle)  revision 3n3mk53vky322  commit bafyreih73sqza3byb3rehuukjvbzc2kh2qip7j3n2jivlic4azhfxndopa
+did:plc:hidma3gojiuaofzvqqmtvvk2  (no handle)  revision 3n3mk53v5zv22  commit bafyreidbxdzbysv6lznixqbkd46nzcz2iq4zkhloj76x73xiyws4eykjam
+did:plc:xksnw3je5vdovsexkbzxsji5  me.example.com  revision 3n3mk53uqkp22  commit bafyreibg4qhjlidp3nkgnrg6hmxr3rn3uguk4mbsj4gjdd7nbw7g3eqq44
+  left: 3
+ right: 1
+a_handle_taken_here_is_found_out_after_the_did_is_published --- FAILED
+.
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+=== cargo test -p solarpds-server --test review11_closing_outranks_newcomers -- --test-threads=1 (at 53edacf, debug)
+running 2 tests
+the newcomer:  (closed; write Err(Os { code: 32, kind: BrokenPipe, message: "Broken pipe" }))
+thread 'closing_connections_outrank_a_newcomer' (5076) panicked at crates/server/tests/review11_closing_outranks_newcomers.rs:125:5:
+with every place held by a connection closing, one more such connection, arriving 30 ms after a newcomer, took the newcomer's place and not a closing one's:  (closed; write Err(Os { code: 32, kind: BrokenPipe, message: "Broken pipe" }))
+closing_connections_outrank_a_newcomer --- FAILED
+.
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.48s
+=== cargo test -p solarpds-server --test review11_deactivated_answers -- --test-threads=1 (at 53edacf, debug)
+running 5 tests
+thread 'a_deactivated_account_handle_does_not_resolve_here' (5294) panicked at crates/server/tests/review11_deactivated_answers.rs:164:5:
+assertion `left != right` failed: the reference does not resolve a deactivated account's handle: {"did":"did:plc:dddddddddddddddddddddddd"}
+  left: (200, Some("did:plc:dddddddddddddddddddddddd"))
+ right: (200, Some("did:plc:dddddddddddddddddddddddd"))
+a_deactivated_account_handle_does_not_resolve_here --- FAILED
+thread 'a_write_to_a_deactivated_account_is_refused_as_the_reference_refuses_it' (5333) panicked at crates/server/tests/review11_deactivated_answers.rs:142:5:
+assertion `left == right` failed: the reference refuses a write to a deactivated account with AuthRequiredError, 401
+  left: (400, Some("AccountDeactivated"))
+ right: (401, Some("AccountDeactivated"))
+a_write_to_a_deactivated_account_is_refused_as_the_reference_refuses_it --- FAILED
+thread 'describe_repo_of_a_deactivated_account_says_so' (5339) panicked at crates/server/tests/review11_deactivated_answers.rs:153:5:
+assertion `left == right` failed: {"error":"RepoNotFound","message":"Could not find repo: did:plc:dddddddddddddddddddddddd"}
+  left: (400, Some("RepoNotFound"))
+ right: (400, Some("RepoDeactivated"))
+describe_repo_of_a_deactivated_account_says_so --- FAILED
+thread 'the_owner_may_still_read_a_deactivated_repo' (5408) panicked at crates/server/tests/review11_deactivated_answers.rs:184:5:
+assertion `left == right` failed: {"error":"RepoDeactivated","message":"Repo has been deactivated: did:plc:dddddddddddddddddddddddd"}
+  left: 400
+ right: 200
+the_owner_may_still_read_a_deactivated_repo --- FAILED
+.
+test result: FAILED. 1 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.16s
+=== cargo test -p solarpds-store --test review11_refresh_rows_grow -- --test-threads=1 (at 53edacf, debug)
+running 2 tests
+1000 refreshes leave 1001 rows; the last refresh took 4.001318ms
+thread 'a_session_in_daily_use_keeps_a_row_for_every_refresh' (5463) panicked at crates/store/tests/review11_refresh_rows_grow.rs:83:5:
+one session refreshed 1000 times over 83 days leaves 1001 refresh-token rows, one for every refresh it ever made, and every refresh and sign-in walks them all again (the last took 4.001318ms)
+a_session_in_daily_use_keeps_a_row_for_every_refresh --- FAILED
+.
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.55s
+=== cargo test -p solarpds-fetch --test review11_head_without_end -- --test-threads=1 (at 53edacf, debug)
+running 2 tests
+Err(Answer("the connection ended before the head did")) after 18.346768074s
+thread 'a_head_with_no_end_is_read_up_to_the_body_limit' (6702) panicked at crates/fetch/tests/review11_head_without_end.rs:79:5:
+a 4 MiB head with no end was read whole, held in memory and searched again at each read (18.346768074s), and then refused only because the connection ended: Err(Answer("the connection ended before the head did")). The only bound on a head is the 4 GiB allowed for the body.
+a_head_with_no_end_is_read_up_to_the_body_limit --- FAILED
+.
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 19.50s
+
+2. The tests that apply to b47de1f, built from `git archive b47de1f` with
+   CARGO_TARGET_DIR=scratchpad/target-b47de1f (checked: b47de1f's serve.rs has
+   no `fn closing` and its session.rs no CLEAR_SPENT_TOKENS).
+
+review11_closing_outranks_newcomers, five runs at b47de1f:
+  5 x "test result: ok. 2 passed" (the newcomer: HTTP/1.1 200 OK (answered; write Ok(())))
+review11_closing_outranks_newcomers, five runs at 53edacf:
+  5 x "test result: FAILED. 1 passed; 1 failed"
+review11_refresh_rows_grow at b47de1f:
+  "1000 refreshes leave 2 rows; the last refresh took 278.24us", 2 passed
+The other six files test commands and calls b47de1f does not have (move-in,
+move-out, create-account --handle, deactivation, fetch::open): not applicable.
+
+3. Measurements at 53edacf, release builds (probes/*.rs dropped into the
+   crate's tests/ directory, then removed).
+
+probes/fetch-measure_head.rs, HEAD_MIB=2,4,8,16,32; open() with max_answer
+4 GiB, as move-in opens getRepo and getBlob:
+  2 MiB head:  Answer("the connection ended before the head did") in 133.65 ms; peak resident 5456 KiB (was 3120 KiB)
+  4 MiB head:  same in 452.08 ms; peak resident 11448 KiB
+  8 MiB head:  same in 1.760 s;   peak resident 19608 KiB
+  16 MiB head: same in 7.200 s;   peak resident 35936 KiB
+  32 MiB head: same in 40.29 s;   peak resident 52360 KiB
+(debug, the finding test: 4 MiB in 18.3 s)
+
+probes/store-measure_aged_session.rs (rows put in place directly: one
+session with N refreshes behind it, as 53edacf leaves them):
+  N=1000:  a refresh 5.19 ms,   another sign-in 4.84 ms,   signing out 7.02 ms
+  N=4380:  a refresh 21.70 ms,  another sign-in 20.78 ms,  signing out 28.90 ms
+  N=13140: a refresh 48.27 ms,  another sign-in 46.34 ms,  signing out 79.11 ms
+  N=50000: a refresh 195.04 ms, another sign-in 193.41 ms, signing out 358.04 ms
+
+probes/store-measure_natural_chain.rs, CHAIN=3000, through use_refresh_token
+two hours apart: refresh 100 took 0.64 ms, 1000 2.13 ms, 2000 4.11 ms,
+3000 6.67 ms; 3000 refreshes in 11.3 s; rows kept 3001.
+
+crates/drisl/tests/review_memory.rs (already in the repo) with
+REVIEW_JSON_SIZE=4194304, the MAX_JSON move-in and move-out read:
+  [{"":0},...] peak 57.4 MB (13.7x); [0,...] 67.1 MB (16.0x); [[],...] 44.8 MB (10.7x)
+
+4. probes/reference-probes.py at 53edacf (release binary) against
+   @atproto/pds 0.6.1 and @did-plc/server 0.0.1 from tests/oracles/reference-pds:
+
+reference: plc http://127.0.0.1:40315 pds http://localhost:34421
+A. deactivateAccount: 200
+A. createRecord: (401, {'error': 'AccountDeactivated', 'message': 'Account is deactivated'})
+A. describeRepo: (400, {'error': 'RepoDeactivated', 'message': 'Repo has been deactivated: did:plc:zu452h2nkwbkxlhybla2jlnh'})
+A. resolveHandle: (400, {'error': 'HandleNotFound', 'message': 'Unable to resolve handle'})
+A. getRepo, no token: 400
+A. getRepo, the owner's token: 200
+A. getLatestCommit, the owner's token: (200, {'cid': 'bafyreigi5nlpzntyxtmtrghrnp7l2hp2z5jwunvptosqgnekebp5wwmsgq', 'rev': '3n3mk75hbxk2j'})
+D. move-in, first run: (1, 'solarpds: http://127.0.0.1:34671 refused com.atproto.sync.getBlob: 502 UpstreamFailure: try again')
+D. move-in, run again: (0, "did:plc:v4ff7d3rdehbnof4wlmwlldw was copied here already; asking for a new code\nhttp://127.0.0.1:34671 has been asked to email a code to the account's address. Finish with:\n  solarpds move-in /tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/probe-tmp/review11-ref-afvjl4lg/d.db --from http://127.0.0.1:34671 --handle blobs.test --password <password> --hostname pds.solar.test --token <code>")
+D. move-in, finished: (0, "did:plc:v4ff7d3rdehbnof4wlmwlldw has moved here: the PLC directory names https://pds.solar.test and this store's keys, it is active here, and deactivated at http://127.0.0.1:34671")
+D. here: status None, 0 blobs of the 1 the records name
+D. the reference, getBlob now: 400
+D. the reference, getRepoStatus: {'did': 'did:plc:v4ff7d3rdehbnof4wlmwlldw', 'active': False, 'status': 'deactivated'}
+C. move-in: 0 0
+C. write here: 0
+C. write here while the repo arrives: (0, 'create at://did:plc:ojv6lgvxpqvchcbwzdyxlgge/app.bsky.feed.post/3n3mk77xizr22 bafyreiaa7rplgsw2s4hjjcwpsfkwmpswmj2gzplvwlltd4pp7tqlqm72ki: revision 3n3mk77xizr22, event 6')
+C. move-out: (0, 'did:plc:ojv6lgvxpqvchcbwzdyxlgge has an account at http://127.0.0.1:34671 already, deactivated: it is brought up to date\ndid:plc:ojv6lgvxpqvchcbwzdyxlgge has moved to http://127.0.0.1:34671: 0 blobs sent, the PLC directory names it, it is active there and deactivated here')
+C. the reference holds: ['first, on the reference', 'written on solar']
+C. here: ('deactivated', 1839245636913847296) ; the reference's rev: 3n3mk77xt4c2j
+C. here, posts: ['did:plc:ojv6lgvxpqvchcbwzdyxlgge  mover.test  revision 3n3mk77xizr22  commit bafyreicswsazlkm6my7hy7rmttboozkj2dpsic5npvynoy7zqwbxgdtjxa']
+B. move-in again, first half: (0, "did:plc:ojv6lgvxpqvchcbwzdyxlgge was copied here already; asking for a new code\nhttp://localhost:34421 has been asked to email a code to the account's address. Finish with:\n  solarpds move-in /tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/probe-tmp/review11-ref-afvjl4lg/c.db --from http://localhost:34421 --handle mover.test --password <password> --hostname pds.solar.test --token <code>")
+B. move-in again, second half: (1, 'solarpds: did:plc:ojv6lgvxpqvchcbwzdyxlgge has been written to at http://localhost:34421 since it was copied here; the copy here would lose that')
+
+5. tools/compare-moving.sh at 53edacf, in the worktree: passed (exit 0).
+moved in: did:plc:ff7vcbuplnb66k6bir7nzvfm names https://pds.solar.test, is active here and deactivated on the reference, with its commit bafyreidtziaze6vdofznfsgnw4scgl6ytioghcea4cmodgbxpdph4kvnv4 unchanged and its image
+moved back: the reference holds all three posts, the one written here among them, the PLC directory names it again, and the account is deactivated here
+
+6. cargo test --workspace --no-fail-fast at 53edacf with the review11 files
+   in place: 124 test binaries; 116 all ok; the 8 that failed are the
+   review11 files, 11 failing tests, all of them finding tests (the fourth
+   deactivated test, the owner reading its repo, was added after this run
+   and fails on its own, above). 376 tests passed in all, the review9_* and
+   review10_* tests among them.

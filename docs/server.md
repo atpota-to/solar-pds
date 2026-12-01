@@ -1088,3 +1088,63 @@ chunks (it needs a token); `getRecord` passed on carries a service token
 where the reference sends none; the store is asked whether a handle is
 hosted here before a request without a token is turned away; and upload
 tokens made before the upgrade are refused once after it.
+
+## what a review of 53edacf found
+
+A twelfth reviewer took b47de1f to 53edacf: new `did:plc` accounts,
+deactivation, moving in and out, the outbound client's streaming body, and
+the fixes for the review before. It wrote
+[`research/reviews/2026-12-01-53edacf`](../research/reviews/2026-12-01-53edacf),
+and checked three of its findings and the deactivated answers against the
+reference PDS and directory run on this machine. Eight findings, the worst
+two medium, all dealt with; each has its test in the crate it is about,
+named `review11_*`.
+
+1. **`move-in` could finish with blobs missing** (medium). A first run cut
+   short after the repo was in left an account the next run took as
+   copied, and bytes that were not the blob asked for were passed over in
+   silence. `move-in` now carries on where it left off, and its second
+   half refuses while a blob the records refer to is not here, unless
+   `--leave-missing-blobs` is given. See [identity](identity.md#moving-in-and-out).
+2. **`move-out` lost what was written here while it ran** (medium). It
+   now deactivates the account before the repo is sent, and activates it
+   again if the move stops before the directory is told.
+3. **An account moved out could not be moved back in** (medium-low). The
+   copy left here is now replaced when it is older than the old server's
+   repo. `tools/compare-moving.sh` now moves the account in a second time.
+4. **Closing connections outranked newcomers for two seconds** (low). The
+   fix for the review before marked a closing connection as waiting from
+   two seconds ahead, so a newcomer not yet read was the one a later
+   arrival displaced. The same was found apart from the review: under
+   emulation of the Pi's processor, `review9_closing_connections_hold_places`
+   turned away 15 to 22 of 39 newcomers. A closing connection now keeps its
+   place only while its client is still sending, and only while fewer than
+   a quarter of the places are kept so; see [limits](#limits).
+   `closing_floods.rs` floods with both kinds against newcomers that take
+   50 ms to send: 0 of 40 answered before, 40 of 40 after.
+5. **A session kept a refresh-token row for every refresh** (low), which
+   each refresh, sign-in and sign-out walked. Schema version 9 names each
+   token's session, and a replacement's id begins with its session's, so a
+   used token is cleared after its grace again and signing out with it
+   still ends the session. 1,000 refreshes leave 2 rows, not 1,001.
+6. **The outbound client bounded an answer's head only by its body's
+   limit** (low), 4 GiB for a move, and searched the whole head after each
+   read. Heads now stop at 64 KiB, and each read searches only what it
+   added.
+7. **A taken handle was found only after the DID was published** (low),
+   in `create-account`, and in the same order in `move-in` and `move-out`.
+   Each now checks the handle first.
+8. **Four answers for a deactivated account differed from the reference**
+   (low): a write is now 401, `describeRepo` says `RepoDeactivated`, the
+   handle does not resolve, and the account's own token may read its repo.
+
+Its smaller notes, left for now: `move-in` drops rotation keys the owner
+had at the old server and does not give again, without saying so; a move
+interrupted after its operation went to the directory cannot be finished
+by running it again; a hostile server can repeat a `listBlobs` or
+`listMissingBlobs` cursor for ever, and its error messages reach the
+terminal with control characters intact; and `--password` is given on the
+command line, where other local users can see it, and `--from` and `--to`
+take `http://`. The windows the reference has too, a write at the old
+server in the seconds a move finishes and the old server's commit served
+until the next write here, are as they are there.
