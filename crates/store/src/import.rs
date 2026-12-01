@@ -1,7 +1,7 @@
 //! Taking in a whole repo from a CAR file.
 
 use crate::{Account, Error, ImportError, Store, rev_value};
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_drisl::{Cid, Codec};
 use solarpds_mst::{BlockStore, Error as TreeError, Visit, WalkOptions, walk};
 use solarpds_repo::{
@@ -177,7 +177,24 @@ impl Store {
         options: &ImportOptions<'_>,
     ) -> Result<ImportReport, ImportError> {
         let staging = Staging::attach(&self.conn, &self.path, self.cache_kib)?;
-        let result = import(&self.conn, input, options);
+        let result = import(&self.conn, input, options, false);
+        drop(staging);
+        result
+    }
+
+    /// Takes in a repo, as [`Store::import_repo`] does, in place of the repo
+    /// of an account that is here and deactivated, as one moved away leaves
+    /// it, so that it can be moved back. Its tree and records are replaced;
+    /// its keys, app passwords, preferences and blobs stay, and it stays
+    /// deactivated. An account not here is made, as by `import_repo`; one
+    /// here and active is refused with [`ImportError::AccountExists`].
+    pub fn replace_repo(
+        &mut self,
+        input: &mut dyn Read,
+        options: &ImportOptions<'_>,
+    ) -> Result<ImportReport, ImportError> {
+        let staging = Staging::attach(&self.conn, &self.path, self.cache_kib)?;
+        let result = import(&self.conn, input, options, true);
         drop(staging);
         result
     }
@@ -248,6 +265,7 @@ fn import(
     conn: &Connection,
     input: &mut dyn Read,
     options: &ImportOptions<'_>,
+    replace: bool,
 ) -> Result<ImportReport, ImportError> {
     let parked = park(conn, input)?;
     let root = parked.root;
@@ -285,27 +303,50 @@ fn import(
     // waits its turn, where a transaction that began by reading would fail
     // the moment it tried to write.
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
-    let exists: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM account WHERE did = ?1)",
-        [&commit.did],
-        |row| row.get(0),
-    )?;
-    if exists {
-        return Err(ImportError::AccountExists(commit.did));
-    }
-    tx.execute(
-        "INSERT INTO account (did, commit_cid, commit_bytes, rev, data_cid, status)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        (
-            &commit.did,
-            root.as_bytes().as_slice(),
-            &scratch,
-            rev,
-            commit.data.as_bytes().as_slice(),
-            options.deactivated.then_some(crate::DEACTIVATED),
-        ),
-    )?;
-    let account = tx.last_insert_rowid();
+    let existing: Option<(i64, Option<String>, Option<String>)> = tx
+        .query_row(
+            "SELECT id, status, handle FROM account WHERE did = ?1",
+            [&commit.did],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let (account, handle) = match existing {
+        None => {
+            tx.execute(
+                "INSERT INTO account (did, commit_cid, commit_bytes, rev, data_cid, status)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                (
+                    &commit.did,
+                    root.as_bytes().as_slice(),
+                    &scratch,
+                    rev,
+                    commit.data.as_bytes().as_slice(),
+                    options.deactivated.then_some(crate::DEACTIVATED),
+                ),
+            )?;
+            (tx.last_insert_rowid(), None)
+        }
+        // The repo goes, and the new one takes its place; the account and
+        // what is kept beside the repo stay.
+        Some((id, Some(_), handle)) if replace => {
+            for table in ["node", "record", "record_blob"] {
+                tx.execute(&format!("DELETE FROM {table} WHERE account = ?1"), [id])?;
+            }
+            tx.execute(
+                "UPDATE account SET commit_cid = ?2, commit_bytes = ?3, rev = ?4, data_cid = ?5
+                 WHERE id = ?1",
+                (
+                    id,
+                    root.as_bytes().as_slice(),
+                    &scratch,
+                    rev,
+                    commit.data.as_bytes().as_slice(),
+                ),
+            )?;
+            (id, handle)
+        }
+        Some(_) => return Err(ImportError::AccountExists(commit.did)),
+    };
 
     // Records are stored once per path. A file that names one large record
     // at thousands of paths would otherwise turn a megabyte into gigabytes,
@@ -413,7 +454,7 @@ fn import(
             commit: root,
             rev: commit.rev,
             data: commit.data,
-            handle: None,
+            handle,
         },
         nodes,
         records,

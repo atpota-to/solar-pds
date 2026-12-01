@@ -329,6 +329,9 @@ struct MoveIn<'a> {
     directory: &'a str,
     recovery: Vec<String>,
     token: Option<&'a str>,
+    /// Whether the move may finish with blobs the records refer to not
+    /// here, as when the old server has lost one for good.
+    leave_missing_blobs: bool,
 }
 
 /// The `move-in` command.
@@ -338,6 +341,7 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
         (None, None, None, None, None);
     let mut directory = plc_directory::DEFAULT;
     let mut recovery = Vec::new();
+    let mut leave_missing_blobs = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let mut value = |name: &str| {
@@ -346,6 +350,7 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
                 .ok_or_else(|| format!("{name} needs a value"))
         };
         match arg.as_str() {
+            "--leave-missing-blobs" => leave_missing_blobs = true,
             "--from" => from = Some(value("--from")?),
             "--handle" => handle = Some(value("--handle")?),
             "--password" => password = Some(value("--password")?),
@@ -374,6 +379,7 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
         directory,
         recovery,
         token,
+        leave_missing_blobs,
     };
     match moving.token {
         None => moving.copy(),
@@ -399,21 +405,29 @@ impl MoveIn<'_> {
         Ok((old, did, state, log))
     }
 
-    /// The first half: the copy, and the code asked for.
+    /// The first half: the copy, and the code asked for. Run again, it
+    /// carries on where it left off: a copy cut short is finished, and a
+    /// repo older than the old server's, as one moved away from here and
+    /// written to since leaves, is copied again.
     fn copy(&self) -> Result<(), String> {
         let (old, did, state, _) = self.begin()?;
         let mut store = open(self.store, true)?;
-        match store.account(&did).map_err(|e| e.to_string())? {
-            Some(account)
-                if store
-                    .account_status(&account)
-                    .map_err(|e| e.to_string())?
-                    .is_none() =>
-            {
-                return Err(format!("{did} is already here, and active"));
+        let here = store.account(&did).map_err(|e| e.to_string())?;
+        if let Some(account) = &here
+            && store
+                .account_status(account)
+                .map_err(|e| e.to_string())?
+                .is_none()
+        {
+            return Err(format!("{did} is already here, and active"));
+        }
+        let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &did)])?;
+        let latest_rev = text_of(&latest, "rev").ok_or("the old server names no revision")?;
+        match &here {
+            Some(account) if account.rev.to_string() == latest_rev => {
+                println!("{did}'s repo was copied here already, as the old server has it");
             }
-            Some(_) => println!("{did} was copied here already; asking for a new code"),
-            None => {
+            _ => {
                 let key = state
                     .signing_key()
                     .and_then(|k| PublicKey::from_did_key(k).ok())
@@ -429,40 +443,61 @@ impl MoveIn<'_> {
                     latest_rev_micros: Some(now_micros()? + CLOCK_LEEWAY_MICROS),
                     deactivated: true,
                 };
-                let report = store.import_repo(&mut repo.body, &options).map_err(|e| {
+                // A repo here already is older than the old server's: it
+                // is replaced, and the account stays deactivated.
+                let imported = if here.is_some() {
+                    store.replace_repo(&mut repo.body, &options)
+                } else {
+                    store.import_repo(&mut repo.body, &options)
+                };
+                let report = imported.map_err(|e| {
                     repo.body
                         .failure()
                         .map_or_else(|| e.to_string(), |f| f.to_string())
                 })?;
-                store
-                    .set_signing_key(&did, &new_signing_key()?)
-                    .map_err(|e| e.to_string())?;
-                let account = store
-                    .account(&did)
-                    .map_err(|e| e.to_string())?
-                    .ok_or("the account was not kept")?;
-                let blobs = copy_blobs(&old, &store, &account)?;
-                // The app's preferences are not part of the repo, and a server
-                // without an AppView may not keep them: said, not fatal.
-                match old.get("app.bsky.actor.getPreferences", &[]) {
-                    Ok(preferences) => {
-                        if let Some(list @ Value::Array(_)) = preferences.get("preferences") {
-                            let mut bytes = Vec::new();
-                            if list.encode(&mut bytes) {
-                                store
-                                    .set_preferences(&account, &bytes)
-                                    .map_err(|e| e.to_string())?;
-                            }
-                        }
-                    }
-                    Err(e) => println!("the preferences were not copied: {e}"),
-                }
-                println!(
-                    "copied {did}: {} records and {blobs} blobs, and its preferences; \
-                     it is here, deactivated, until the move is finished",
-                    report.records
-                );
+                println!("copied {did}'s repo: {} records", report.records);
             }
+        }
+        let account = store
+            .account(&did)
+            .map_err(|e| e.to_string())?
+            .ok_or("the account was not kept")?;
+        if store
+            .signing_key_public(&account)
+            .map_err(|e| e.to_string())?
+            .is_none()
+        {
+            store
+                .set_signing_key(&did, &new_signing_key()?)
+                .map_err(|e| e.to_string())?;
+        }
+        let copied = copy_blobs(&old, &store, &account)?;
+        // The app's preferences are not part of the repo, and a server
+        // without an AppView may not keep them: said, not fatal.
+        match old.get("app.bsky.actor.getPreferences", &[]) {
+            Ok(preferences) => {
+                if let Some(list @ Value::Array(_)) = preferences.get("preferences") {
+                    let mut bytes = Vec::new();
+                    if list.encode(&mut bytes) {
+                        store
+                            .set_preferences(&account, &bytes)
+                            .map_err(|e| e.to_string())?;
+                    }
+                }
+            }
+            Err(e) => println!("the preferences were not copied: {e}"),
+        }
+        let missing = store.missing_blobs(&account).map_err(|e| e.to_string())?;
+        println!(
+            "{did} is here, deactivated, until the move is finished: {copied} blobs copied \
+             this time, {} the records refer to not here",
+            missing.len()
+        );
+        if !missing.is_empty() {
+            println!(
+                "run move-in again, without --token, to try for them again; the move will \
+                 not finish without them unless --leave-missing-blobs is given"
+            );
         }
         old.post_empty("com.atproto.identity.requestPlcOperationSignature")?;
         println!(
@@ -496,8 +531,22 @@ impl MoveIn<'_> {
         if text_of(&latest, "rev") != Some(account.rev.to_string().as_str()) {
             return Err(format!(
                 "{did} has been written to at {} since it was copied here; \
-                 the copy here would lose that",
+                 the copy here would lose that: run move-in again without --token \
+                 to copy it again",
                 self.from
+            ));
+        }
+        // Every blob the records refer to, or the records here would point
+        // at images and videos that are nowhere once the old server is let
+        // go.
+        let missing = store.missing_blobs(&account).map_err(|e| e.to_string())?;
+        if !missing.is_empty() && !self.leave_missing_blobs {
+            return Err(format!(
+                "{} blobs {did}'s records refer to are not here, {} among them: run move-in \
+                 again without --token to copy them, or give --leave-missing-blobs to move \
+                 without them",
+                missing.len(),
+                missing.first().map(Cid::to_string).unwrap_or_default()
             ));
         }
         let signing = store
@@ -555,8 +604,10 @@ impl MoveIn<'_> {
     }
 }
 
-/// Copies the blobs the old server lists for the account, each taken in as
-/// it comes. One no record here refers to is passed over.
+/// Copies the blobs the old server lists for the account that are not here
+/// yet, each taken in as it comes; returns how many. One no record here
+/// refers to is passed over. Bytes that are not the blob asked for are
+/// said, and not kept.
 fn copy_blobs(old: &Remote, store: &Store, account: &Account) -> Result<usize, String> {
     let mut cursor: Option<String> = None;
     let mut copied = 0;
@@ -577,14 +628,28 @@ fn copy_blobs(old: &Remote, store: &Store, account: &Account) -> Result<usize, S
             _ => Vec::new(),
         };
         for cid in &cids {
-            Cid::parse(cid)
+            let wanted = Cid::parse(cid)
                 .map_err(|_| format!("{} listed {cid:?}, which is not a CID", old.base))?;
+            if store
+                .blob(account, &wanted)
+                .map_err(|e| e.to_string())?
+                .is_some()
+            {
+                continue;
+            }
             let mut blob = old.open(
                 "com.atproto.sync.getBlob",
                 &[("did", &account.did), ("cid", cid)],
             )?;
+            let other = |got: &Cid| {
+                println!("{} gave back other bytes for blob {cid}: {got}", old.base);
+            };
             match store.add_blob(account, &mut blob.body) {
-                Ok(BlobAdded::Added(_) | BlobAdded::AlreadyHere(_)) => copied += 1,
+                Ok(BlobAdded::Added(info) | BlobAdded::AlreadyHere(info)) if info.cid == wanted => {
+                    copied += 1;
+                }
+                Ok(BlobAdded::Added(info) | BlobAdded::AlreadyHere(info)) => other(&info.cid),
+                Err(BlobError::NotReferenced(got)) if got != wanted => other(&got),
                 Err(BlobError::NotReferenced(_)) => {}
                 Err(e) => {
                     return Err(blob.body.failure().map_or_else(
@@ -698,6 +763,64 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
         println!("{did} has an account at {to} already, deactivated: it is brought up to date");
     }
 
+    // From here the account takes no writes, or one made while the repo
+    // and blobs are on their way would be left behind. Should the move stop
+    // before the directory is told, it is made active again.
+    let was_active = store
+        .account_status(&account)
+        .map_err(|e| e.to_string())?
+        .is_none();
+    if was_active {
+        store
+            .deactivate(did, now_micros()?)
+            .map_err(|e| e.to_string())?;
+        println!("{did} is deactivated here while it moves: writes are refused until it is done");
+    }
+    let prepared = send_to_new(&store, &account, &state, &new, (store_path, to), &ours);
+    let wanted = match prepared {
+        Ok(wanted) => wanted,
+        Err(e) => {
+            if was_active {
+                match store.activate(did, now_micros()?) {
+                    Ok(()) => println!("{did} is active here again"),
+                    Err(again) => println!(
+                        "{did} could not be made active here again ({again}): \
+                         run `solarpds activate` to do it"
+                    ),
+                }
+            }
+            return Err(e);
+        }
+    };
+    let prev = log
+        .last()
+        .and_then(plc::cid)
+        .ok_or("the DID's chain has no last operation")?;
+    let op = plc::sign(&wanted.operation(Some(&prev)), &rotation)
+        .ok_or("the operation could not be signed")?;
+    let now_state = send_operation(directory, did, &log, op, &wanted)?;
+    keep_identity(&store, did, &now_state)?;
+    new.post_empty("com.atproto.server.activateAccount")?;
+    println!(
+        "{did} has moved to {to}: the PLC directory names it, it is active there and \
+         deactivated here"
+    );
+    Ok(())
+}
+
+/// What `move-out` sends before the directory is told: the repo, the blobs
+/// the new server is missing and the preferences. Returns the state the
+/// DID is to have, with the new server's credentials and the owner's other
+/// rotation keys ahead of them.
+fn send_to_new(
+    store: &Store,
+    account: &Account,
+    state: &State,
+    new: &Remote,
+    (store_path, to): (&str, &str),
+    ours: &str,
+) -> Result<State, String> {
+    let did = account.did.as_str();
     // The repo, written to a file beside the store and sent from it.
     let car_path = std::path::Path::new(store_path).with_extension("moving.car");
     let sent = (|| -> Result<(), String> {
@@ -738,7 +861,7 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
         for cid in &missing {
             let parsed =
                 Cid::parse(cid).map_err(|_| format!("{to} listed {cid:?}, which is not a CID"))?;
-            let Some(info) = store.blob(&account, &parsed).map_err(|e| e.to_string())? else {
+            let Some(info) = store.blob(account, &parsed).map_err(|e| e.to_string())? else {
                 println!("blob {cid} is not here either; it stays missing");
                 continue;
             };
@@ -757,7 +880,8 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
             break;
         }
     }
-    if let Some(bytes) = store.preferences(&account).map_err(|e| e.to_string())? {
+    println!("{blobs} blobs sent to {to}");
+    if let Some(bytes) = store.preferences(account).map_err(|e| e.to_string())? {
         let list = Value::decode(&bytes).map_err(|e| e.to_string())?;
         if let Err(e) = new.post(
             "app.bsky.actor.putPreferences",
@@ -767,7 +891,7 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
         }
     }
 
-    // The operation that names the new server, signed with this store's
+    // The state that names the new server, to be signed with this store's
     // rotation key. The owner's own keys stay, ahead of the new server's.
     let recommended = new.get("com.atproto.identity.getRecommendedDidCredentials", &[])?;
     let mut wanted = plc::state_of(&recommended)
@@ -780,22 +904,6 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
         .collect();
     rotation_keys.extend(wanted.rotation_keys.iter().cloned());
     wanted.rotation_keys = rotation_keys;
-    let prev = log
-        .last()
-        .and_then(plc::cid)
-        .ok_or("the DID's chain has no last operation")?;
-    handle_free(&store, wanted.handle(), did)?;
-    let op = plc::sign(&wanted.operation(Some(&prev)), &rotation)
-        .ok_or("the operation could not be signed")?;
-    let now_state = send_operation(directory, did, &log, op, &wanted)?;
-    keep_identity(&store, did, &now_state)?;
-    new.post_empty("com.atproto.server.activateAccount")?;
-    store
-        .deactivate(did, now_micros()?)
-        .map_err(|e| e.to_string())?;
-    println!(
-        "{did} has moved to {to}: {blobs} blobs sent, the PLC directory names it, \
-         it is active there and deactivated here"
-    );
-    Ok(())
+    handle_free(store, wanted.handle(), did)?;
+    Ok(wanted)
 }

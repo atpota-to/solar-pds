@@ -8,9 +8,10 @@
 # an image, and preferences. `solarpds move-in` copies it here, has the
 # reference sign the operation that names this server with the code it
 # would have emailed (read from its database), and finishes the move. A
-# post is written here. `solarpds move-out` moves it back. At each end the
-# PLC directory, the account's status on both servers, and what each holds
-# are checked.
+# post is written here. `solarpds move-out` moves it back. Then a post is
+# written on the reference and the account moves in again, over the copy
+# moving out left here. At each end the PLC directory, the account's status
+# on both servers, and what each holds are checked.
 #
 # Needs Node and Python 3. Fetches the reference packages from npm the first
 # time; one of them, better-sqlite3, builds native code if no prebuilt copy
@@ -119,4 +120,22 @@ texts = sorted(r["value"]["text"] for r in xrpc(
 assert texts == ["first, on the reference", "with an image", "written on solar"], texts
 print(f"moved back: the reference holds all three posts, the one written here among them, "
       f"the PLC directory names it again, and the account is deactivated here")
+
+# And in again, after a post on the reference: the copy left here when it
+# moved out is older than the reference's repo now, and is replaced.
+token = xrpc("POST", "com.atproto.server.createSession",
+             {"identifier": "mover.test", "password": "mover-pass"})["accessJwt"]
+post("written on the reference after moving back")
+solarpds("move-in", store, *moving)
+code = sqlite3.connect(f"{work}/reference/account.sqlite").execute(
+    "SELECT token FROM email_token WHERE purpose = 'plc_operation' AND did = ?", (did,)).fetchone()[0]
+solarpds("move-in", store, *moving, "--token", code)
+data = plc_data(did)
+assert data["services"]["atproto_pds"]["endpoint"] == "https://pds.solar.test", data
+assert status_here(did) is None
+posts = sqlite3.connect(store).execute(
+    "SELECT count(*) FROM record r JOIN account a ON a.id = r.account "
+    "WHERE a.did = ? AND r.collection = 'app.bsky.feed.post'", (did,)).fetchone()[0]
+assert posts == 4, posts
+print("moved in again: the copy left here is replaced by the reference's, with all four posts")
 PY

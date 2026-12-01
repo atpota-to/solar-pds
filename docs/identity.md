@@ -94,12 +94,16 @@ it. Activation is refused while the stored DID document names another key
 than the one the store signs with, since relays would refuse the repo.
 
 A deactivated account, as in the reference: `getRepoStatus` and `listRepos`
-say `active: false` and `status: deactivated`; the sync calls answer
-`RepoDeactivated`; its records and description are not found; it may sign
-in, and a session says it is not active, since whatever is moving it needs
-one; and its writes are refused, `AccountDeactivated`. Checked by
-[`crates/store/tests/writes.rs`](../crates/store/tests/writes.rs) and
-[`crates/server/tests/deactivated.rs`](../crates/server/tests/deactivated.rs).
+say `active: false` and `status: deactivated`; the sync calls and
+`describeRepo` answer `RepoDeactivated`, except that the account's own
+access token may still read its repo; its records are not found and its
+handle does not resolve here; it may sign in, and a session says it is not
+active, since whatever is moving it needs one; and its writes are refused,
+401 `AccountDeactivated`. Checked by
+[`crates/store/tests/writes.rs`](../crates/store/tests/writes.rs),
+[`crates/server/tests/deactivated.rs`](../crates/server/tests/deactivated.rs)
+and `review11_deactivated_answers.rs`, the last against what the reference
+PDS answered when the review of 53edacf ran it.
 
 ## moving in and out
 
@@ -108,7 +112,8 @@ command line on both ends that are this server's own.
 
 ```text
 solarpds move-in <store> --from <pds url> --handle <handle> --password <password>
-                 --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
+                 --hostname <name> [--plc <url>] [--recovery-key <did:key>]...
+                 [--token <code>] [--leave-missing-blobs]
 solarpds move-out <store> <did> --to <pds url> --password <password> [--handle <handle>]
                   [--email <email>] [--invite <code>] [--plc <url>]
 ```
@@ -119,9 +124,17 @@ an identity. It copies the repo straight from the connection into the
 store, checked whole and against the key the DID names; then the blobs the
 old server lists, each as it comes; then the preferences, the birth date
 included. The account is here, deactivated, with a new signing key. Last,
-the old server is asked to email the account a code. The second run, with
+the old server is asked to email the account a code, and the run says how
+many blobs the records refer to are still not here. Run again without
+`--token`, it carries on where it left off: blobs already here are not
+fetched again, and a repo older than the old server's, as an account that
+moved away from here and was written to since leaves behind, is copied
+again in place of the old one. Bytes the old server gives back for a blob
+that are not that blob are said and not kept. The second run, with
 `--token` and the code, refuses if anything has been written to the old
-server since the copy, which would be lost; has the old server sign the
+server since the copy, which would be lost, or if a blob the records refer
+to is not here, unless `--leave-missing-blobs` is given for one the old
+server has lost for good; has the old server sign the
 operation that names this server at `https://<hostname>`, this store's
 rotation key after any `--recovery-key`s, and the new signing key, and
 keeps the rest of the DID as it was; checks that operation follows the
@@ -132,12 +145,19 @@ there.
 `move-out` needs no code, since the store's own rotation key signs the
 move. It makes the account on the new server with a token signed by the
 account's key, which shows the account is the DID's, or signs in there if
-the account is there already, as when moving back. It sends the repo,
-written to a file beside the store and sent from it; the blobs the new
-server says it is missing; and the preferences. It signs the operation the
-new server recommends, keeping any other rotation keys, such as the
-owner's recovery key, ahead of the new server's; checks and sends it;
-activates the account there; and deactivates it here.
+the account is there already, as when moving back. Then it deactivates the
+account here, so that a write made while the move runs is refused rather
+than left behind. It sends the repo, written to a file beside the store
+and sent from it; the blobs the new server says it is missing; and the
+preferences. If anything fails before the operation goes to the directory,
+the account is made active here again. It signs the operation the new
+server recommends, keeping any other rotation keys, such as the owner's
+recovery key, ahead of the new server's; checks and sends it; and
+activates the account there.
+
+A handle another account here holds is refused before anything is sent to
+the directory, by `create-account`, `move-in` and `move-out` alike: once an
+operation is in the directory it cannot be taken back.
 
 Repos and blobs go through as they come, not held in memory: the outbound
 client hands an answer's body to the store as a reader, and sends a body
@@ -172,9 +192,16 @@ its own domain's document.
   image, and preferences; `move-in` brings it here, with the code the
   reference would have emailed read from its database, and the commit
   arrives unchanged, with its image; a post is written here; `move-out`
-  takes it back, and the reference then holds all three posts. At each end
+  takes it back, and the reference then holds all three posts. A post is
+  written on the reference and `move-in` brings the account here again,
+  over the copy moving out left behind, with all four posts. At each end
   the directory names the right server and keys, and the account is active
   on one side and deactivated on the other.
+- [`crates/cli/tests/moving_safely.rs`](../crates/cli/tests/moving_safely.rs)
+  and the `review11_move_*` tests run the moves against stand-ins for the
+  directory and the other PDS: a first run cut short in the blobs, bytes
+  that are not the blob asked for, an account moved back in, a write while
+  `move-out` runs, and a `move-out` the new server stops.
 - **Against the reference directory.** `tools/compare-plc.sh` also runs
   `@did-plc/server` 0.0.1, the reference directory, with its in-memory
   database, and makes two accounts with new DIDs against it, one with a

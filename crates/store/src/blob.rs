@@ -637,6 +637,26 @@ impl Store {
         Ok(found.filter(|_| self.blob_dir(account).join(cid.to_string()).exists()))
     }
 
+    /// The blobs records in the account refer to that are not here, in
+    /// order of CID: what a move must still copy.
+    pub fn missing_blobs(&self, account: &Account) -> Result<Vec<Cid>, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT DISTINCT r.cid FROM record_blob r
+             WHERE r.account = ?1
+               AND NOT EXISTS (SELECT 1 FROM blob b WHERE b.account = r.account AND b.cid = r.cid)
+             ORDER BY r.cid",
+        )?;
+        let mut rows = stmt.query([account.id])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            let bytes = row.get_ref(0)?.as_blob().map_err(rusqlite::Error::from)?;
+            out.push(
+                Cid::from_bytes(bytes).map_err(|_| Error::Corrupt("a stored CID is malformed"))?,
+            );
+        }
+        Ok(out)
+    }
+
     /// The bytes of the account's blobs that no record refers to: uploads
     /// not yet taken up, and those left behind.
     pub fn unused_blob_bytes(&self, account: &Account) -> Result<u64, Error> {
