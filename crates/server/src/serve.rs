@@ -12,10 +12,10 @@
 //! place when someone new needs it.
 
 use crate::respond::{
-    App, Body, Call, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Needs, ProxyCall, Response, Takes,
-    answer_procedure, authenticate_call, begin_upload, body_refused, finish_upload, log,
-    not_passed_back, passed_back, prepare_proxy, procedure_call, proxy_call, refusal, respond,
-    write_response_head, write_whole_response,
+    App, Body, Call, FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Needs, ProxyCall, Response,
+    Takes, answer_procedure, authenticate_call, begin_upload, body_refused, feed_generator,
+    finish_upload, log, not_passed_back, passed_back, prepare_proxy, procedure_call, proxy_call,
+    refusal, respond, sign_proxy, write_response_head, write_whole_response,
 };
 use solarpds_http::{Length, begin_chunk, end_chunk, parse, websocket, write_last_chunk};
 use solarpds_repo::{encode_error, encode_info};
@@ -41,12 +41,15 @@ pub struct Limits {
     /// place can go to a newcomer, when every place is taken. A reader that
     /// has stopped keeps its place only while nobody else wants it.
     pub stall: Duration,
-    /// Requests passed on to another service at once, such as the AppView.
-    /// Each holds its answer whole, up to 2 MiB, until it is sent back. One
-    /// more waits up to [`Limits::proxy_wait`] for one of them to finish,
-    /// and is then told the server is busy.
+    /// The memory answers from other services, such as the AppView, may
+    /// take at once, counted in answers of the largest size, 2 MiB. Each is
+    /// held whole until it has been sent back: it counts as 2 MiB while it
+    /// is fetched, since its size is not known, and as its own size from
+    /// then until the client has all of it. A request that would go over
+    /// waits up to [`Limits::proxy_wait`] for room, and is then told the
+    /// server is busy.
     pub max_proxied: usize,
-    /// How long a request for another service waits for its turn.
+    /// How long a request for another service waits for room.
     pub proxy_wait: Duration,
     /// Firehose subscribers at once. Each holds two threads for as long as
     /// it stays, about 50 KiB between them. When all are taken, a new
@@ -227,18 +230,40 @@ struct Shared {
     proxy_turn: Condvar,
 }
 
-/// A turn to pass a request on, given back when dropped.
-struct ProxyTurn<'a>(&'a Shared);
+/// A share of the memory for answers from other services: 2 MiB while the
+/// answer is fetched, then the answer's own size until it has been sent.
+/// Given back when dropped.
+struct ProxyTurn<'a> {
+    shared: &'a Shared,
+    held: usize,
+}
+
+impl ProxyTurn<'_> {
+    /// Gives back all but `size` bytes, once the answer is known to be that
+    /// large.
+    fn shrink(&mut self, size: usize) {
+        if size < self.held {
+            let mut reserved = self
+                .shared
+                .proxying
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            *reserved = reserved.saturating_sub(self.held - size);
+            self.held = size;
+            self.shared.proxy_turn.notify_all();
+        }
+    }
+}
 
 impl Drop for ProxyTurn<'_> {
     fn drop(&mut self) {
-        let mut proxying = self
-            .0
+        let mut reserved = self
+            .shared
             .proxying
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        *proxying = proxying.saturating_sub(1);
-        self.0.proxy_turn.notify_one();
+        *reserved = reserved.saturating_sub(self.held);
+        self.shared.proxy_turn.notify_all();
     }
 }
 
@@ -252,18 +277,21 @@ impl Shared {
 
     /// Waits for a turn to pass a request on, up to [`Limits::proxy_wait`].
     fn proxy_turn(&self) -> Option<ProxyTurn<'_>> {
-        let proxying = self.proxying.lock().unwrap_or_else(PoisonError::into_inner);
-        let (mut proxying, _) = self
+        let budget = self.limits.max_proxied.saturating_mul(MAX_PROXY_ANSWER);
+        let fits = |reserved: &usize| reserved.saturating_add(MAX_PROXY_ANSWER) <= budget;
+        let reserved = self.proxying.lock().unwrap_or_else(PoisonError::into_inner);
+        let (mut reserved, _) = self
             .proxy_turn
-            .wait_timeout_while(proxying, self.limits.proxy_wait, |n| {
-                *n >= self.limits.max_proxied
-            })
+            .wait_timeout_while(reserved, self.limits.proxy_wait, |r| !fits(r))
             .unwrap_or_else(PoisonError::into_inner);
-        if *proxying >= self.limits.max_proxied {
+        if !fits(&reserved) {
             return None;
         }
-        *proxying += 1;
-        Some(ProxyTurn(self))
+        *reserved += MAX_PROXY_ANSWER;
+        Some(ProxyTurn {
+            shared: self,
+            held: MAX_PROXY_ANSWER,
+        })
     }
 
     fn places(&self) -> MutexGuard<'_, Places> {
@@ -946,7 +974,14 @@ fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, place: &Place, first: bool) -
                 }
                 // So is a request for another service: the answer is waited
                 // for with the store not taken.
-                if let Some(call) = proxy_call(&request) {
+                let hosted = |handle: &str| {
+                    shared
+                        .app()
+                        .store()
+                        .account_by_handle(handle)
+                        .is_ok_and(|found| found.is_some())
+                };
+                if let Some(call) = proxy_call(&request, &hosted) {
                     return Ok(Next::Proxy {
                         call,
                         used,
@@ -1206,7 +1241,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                 } => {
                     first = false;
                     buf.drain(..used.min(buf.len()));
-                    let (response, whole_body) = run_proxy(
+                    let (response, whole_body, turn) = run_proxy(
                         &mut stream,
                         &mut buf,
                         place,
@@ -1226,6 +1261,9 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                             limits,
                         )?;
                     }
+                    // The answer's memory counts until it has been sent.
+                    drop(response);
+                    drop(turn);
                     if !keep_alive {
                         close_gently(&mut stream);
                         return Ok(());
@@ -1764,21 +1802,25 @@ fn read_small_body(
 /// answer, and whether the request's body was read to its end. The store is
 /// taken only to check the token and sign the service token; the answer is
 /// waited for without it.
-fn run_proxy(
+fn run_proxy<'a>(
     stream: &mut TcpStream,
     buf: &mut Vec<u8>,
-    place: &Place,
+    place: &'a Place,
     call: &ProxyCall,
     framing: solarpds_http::Body,
     expect_continue: bool,
-) -> io::Result<(Response, bool)> {
+) -> io::Result<(Response, bool, Option<ProxyTurn<'a>>)> {
     let shared = &place.shared;
     let limits = &shared.limits;
+    let no_body = matches!(
+        framing,
+        solarpds_http::Body::None | solarpds_http::Body::Length(0)
+    );
     // The token first: a request that is refused is not read.
     let prepared = prepare_proxy(&shared.app(), call);
-    let prepared = match prepared {
+    let mut prepared = match prepared {
         Ok(prepared) => prepared,
-        Err(refused) => return Ok((*refused, false)),
+        Err(refused) => return Ok((*refused, no_body, None)),
     };
     // Only a procedure's body is passed on. Any other request's body is
     // left unread, and the connection ends with the answer.
@@ -1792,12 +1834,12 @@ fn run_proxy(
             limits,
         )? {
             Ok(bytes) => (bytes, true),
-            Err(refused) => return Ok((*refused, false)),
+            Err(refused) => return Ok((*refused, false, None)),
         }
     } else {
-        (Vec::new(), matches!(framing, solarpds_http::Body::None))
+        (Vec::new(), no_body)
     };
-    let Some(_turn) = shared.proxy_turn() else {
+    let Some(mut turn) = shared.proxy_turn() else {
         return Ok((
             refusal(
                 503,
@@ -1805,17 +1847,40 @@ fn run_proxy(
                 "too many requests are being passed on to other services: try again soon",
             ),
             whole_body,
+            None,
         ));
     };
+    let fetch_limits = solarpds_fetch::Limits {
+        max_answer: MAX_PROXY_ANSWER,
+        ..solarpds_fetch::Limits::default()
+    };
+    // A custom feed's token is for its generator, found first in its record.
+    if let Some(record) = &prepared.feed {
+        let found = solarpds_fetch::request("GET", record, &[], &[], &fetch_limits);
+        let generator = match found {
+            Ok(answer) => feed_generator(answer),
+            Err(e) => {
+                log(format_args!("looking up a feed's generator: {e}"));
+                Err(Box::new(not_passed_back(&e)))
+            }
+        };
+        match generator {
+            Ok(did) => {
+                prepared.aud = did;
+                prepared.lxm = FEED_SKELETON.to_owned();
+            }
+            Err(refused) => return Ok((*refused, whole_body, Some(turn))),
+        }
+    }
+    let signed = sign_proxy(&shared.app(), &mut prepared);
+    if let Err(refused) = signed {
+        return Ok((*refused, whole_body, Some(turn)));
+    }
     let headers: Vec<(&str, &str)> = prepared
         .headers
         .iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
-    let fetch_limits = solarpds_fetch::Limits {
-        max_answer: MAX_PROXY_ANSWER,
-        ..solarpds_fetch::Limits::default()
-    };
     let response = match solarpds_fetch::request(
         prepared.method,
         &prepared.url,
@@ -1823,13 +1888,18 @@ fn run_proxy(
         &body,
         &fetch_limits,
     ) {
-        Ok(answer) => passed_back(answer),
+        Ok(answer) => {
+            // From now on the answer is held at its own size.
+            turn.shrink(answer.body.len().saturating_add(1024));
+            passed_back(answer)
+        }
         Err(e) => {
             log(format_args!("passing on {}: {e}", call.nsid));
+            turn.shrink(0);
             not_passed_back(&e)
         }
     };
-    Ok((response, whole_body))
+    Ok((response, whole_body, Some(turn)))
 }
 
 /// A body that broke off, came too slowly, or was not well formed.

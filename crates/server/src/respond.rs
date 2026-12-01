@@ -5,7 +5,8 @@ mod proxy;
 
 pub(crate) use procedure::{Auth, Call, Needs, Takes, begin_upload, body_refused, finish_upload};
 pub(crate) use proxy::{
-    MAX_PROXY_ANSWER, MAX_PROXY_BODY, Prepared, ProxyCall, not_passed_back, passed_back, proxy_call,
+    FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Prepared, ProxyCall, feed_generator,
+    not_passed_back, passed_back, proxy_call,
 };
 
 use solarpds_drisl::{Cid, Value, json_string, to_json};
@@ -611,6 +612,22 @@ fn list_records(app: &App, params: &Params<'_>) -> Handled {
 
 /// The handle a DID document gives: the first `at://` name it is also known
 /// as.
+/// A handle hosted here, resolved to its account's DID. Anyone else's is
+/// passed on to the AppView for a signed-in client, as the reference asks
+/// it, and is not found for anyone else.
+fn resolve_handle(app: &App, params: &Params<'_>) -> Handled {
+    let handle = params.required("handle")?;
+    let handle = Handle::new(&handle).map_err(|_| invalid("handle must be a valid handle"))?;
+    let account = app
+        .store
+        .account_by_handle(handle.as_str())?
+        .ok_or_else(|| invalid("Unable to resolve handle"))?;
+    let mut body = b"{".to_vec();
+    field(&mut body, "did", &account.did);
+    body.push(b'}');
+    Ok(with(200, JSON, body))
+}
+
 fn handle_in_document(doc: &[u8]) -> Option<String> {
     let doc = Value::decode(doc).ok()?;
     let Some(Value::Array(names)) = doc.get("alsoKnownAs") else {
@@ -857,6 +874,7 @@ fn handler(nsid: &str) -> Option<Handler> {
         "com.atproto.repo.describeRepo" => describe_repo,
         "com.atproto.repo.getRecord" => get_record,
         "com.atproto.repo.listRecords" => list_records,
+        "com.atproto.identity.resolveHandle" => resolve_handle,
         _ => return None,
     })
 }
@@ -1049,6 +1067,12 @@ pub(crate) fn authenticate_call(
 /// Checks a request for another service, and makes what it is sent with.
 pub(crate) fn prepare_proxy(app: &App, call: &ProxyCall) -> Result<Prepared, Box<Response>> {
     proxy::prepare(app, call)
+        .map_err(|failure| Box::new(refusal(failure.status, failure.error, &failure.message)))
+}
+
+/// Adds the service token to a request for another service.
+pub(crate) fn sign_proxy(app: &App, prepared: &mut Prepared) -> Result<(), Box<Response>> {
+    proxy::sign(app, prepared)
         .map_err(|failure| Box::new(refusal(failure.status, failure.error, &failure.message)))
 }
 

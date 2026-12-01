@@ -1,0 +1,17 @@
+[package]
+name = "stackprobe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+httparse = { version = "=1.10.1", default-features = false }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
+webpki-roots = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+
+[workspace]

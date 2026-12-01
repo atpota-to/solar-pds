@@ -121,23 +121,35 @@ itself has not been asked: it would look up the account's DID.
 
 Most of what the Bluesky app shows comes from the AppView, and it asks for
 it through the account's own server, which passes the request on as the
-account. Solar PDS does this as the reference does. A request is passed on
-when it is for a method this server does not answer itself and either
-names a service in an `atproto-proxy` header, as `did#service`, or is one
-of those the reference sends somewhere by default: `app.bsky.*` and
-`chat.bsky.*` go to the AppView, `com.atproto.moderation.createReport` to
-Bluesky's moderation service, and `tools.ozone.*` nowhere, since no
-moderation service of one's own is configured. A method this server does
-answer, such as `app.bsky.actor.getPreferences`, is answered here whatever
-service the request names. Any other unknown method is still 501.
+account. Solar PDS does this as the reference does: every request for a
+method this server does not answer itself is passed on, to the service an
+`atproto-proxy` header names, as `did#service`, or else to the AppView;
+`com.atproto.moderation.createReport` goes to Bluesky's moderation service
+and `tools.ozone.*` nowhere, since no moderation service of one's own is
+configured. A method this server does answer, such as
+`app.bsky.actor.getPreferences`, is answered here whatever service the
+request names. `com.atproto.identity.resolveHandle` is answered here for
+a handle hosted here, and for anyone else's handle is passed on for a
+signed-in client and not found for anyone else. A browser's preflight is
+answered here, whatever it is for.
 
 Before anything is sent, the access token is checked as for any signed-in
 request, the account-management methods no service token may be made for
-are refused, and `chat.bsky.*` needs a privileged app password. The
+are refused, and `chat.bsky.*` needs a privileged app password. Both lists
+are compared without regard to case, as the reference compares them, and a
+method's name is passed on only in its normal form, lowercase but for its
+last part: a service built on the reference's code reads
+`CHAT.bsky.convo.sendMessage` as `chat.bsky.convo.sendMessage`. The
 request then goes on with a new service token in place of the session's:
 signed with the account's own key, for that service's DID and that one
 method, for a minute, as the reference makes them. The store is taken only
 for that; the answer is waited for with it free.
+
+A custom feed, `app.bsky.feed.getFeed`, is passed on as the reference
+passes it on: the feed generator's record is first asked of the AppView,
+and the token is for the DID it names and for
+`app.bsky.feed.getFeedSkeleton`, which the AppView hands on to the
+generator so that it knows who is asking.
 
 Only services whose address this server has been given are reached:
 
@@ -149,7 +161,8 @@ Only services whose address this server has been given are reached:
 | `did:plc:ar7c4by46qjdydhdevvrndac#atproto_labeler` | `https://mod.bsky.app` |
 
 These are what the services' DID documents gave on 1 December 2026.
-`solarpds serve --service <did#service>=<url>` adds one or changes one. The
+`solarpds serve --service <did#service>=<url>` adds one or changes one: an
+`https://` address, or `http://` on this machine only. The
 reference also looks up any other DID to find its service; that is not
 done here yet, and such a request is refused with a reason (see
 [not done](#not-done)).
@@ -166,11 +179,13 @@ the client asked for that, and the headers `content-type`,
 reached is 502 `UpstreamFailure`, one that takes longer than 30 s for any
 read is 504 `UpstreamTimeout`.
 
-The answer is held whole until it is sent back, up to 2 MiB; a larger one
-is 502. Eight requests are passed on at once at most. One more waits up to
-ten seconds for a turn and is then told 503, so that at most about 16 MiB
-of memory goes to answers in transit. Each request opens its own
-connection and TLS session to the service.
+The answer is held whole until it has been sent back, up to 2 MiB; a
+larger one is 502. Answers in transit share 16 MiB: each counts as 2 MiB
+while it is fetched, since its size is not known, and as its own size from
+then until the client has all of it. A request that would go over waits up
+to ten seconds for room and is then told 503. So eight fetches at once at
+most, and many more small answers on their way to slow clients. Each
+request opens its own connection and TLS session to the service.
 
 Checked by [`crates/server/tests/proxy.rs`](../crates/server/tests/proxy.rs)
 against a stand-in service on this machine, which checks each service
@@ -917,3 +932,40 @@ time are cleared on each refresh, not only on each sign-in;
 `request-crawl bsky.network/` no longer asks for `//xrpc/...`; and the
 outbound client's comments and this page now say TLS 1.2 or 1.3, which is
 what it allows. Lexicon checks of records remain not done.
+
+## what a review of e310b3c found
+
+A ninth reviewer took e310b3c, the first commit that passed requests on,
+and wrote [`research/reviews/2026-12-01-e310b3c`](../research/reviews/2026-12-01-e310b3c).
+Six findings, all dealt with:
+
+1. **A method's name in capitals got past the direct-message and
+   account-management checks.** An ordinary app password could have the
+   server sign a token for `CHAT.bsky.convo.sendMessage`, which a service
+   built on the reference's code takes as `chat.bsky.convo.sendMessage`;
+   `getServiceAuth` gave such tokens out too. Both lists are now compared
+   without regard to case, as the reference compares them, and a name not
+   in its normal form is not passed on at all.
+2. **A browser's preflight for anything passed on was refused**, so the
+   Bluesky web app would have signed in and shown nothing. Preflights are
+   now answered here first, as before passing on began.
+3. **A custom feed's token was for the AppView**, which a feed generator
+   that checks its tokens refuses. It is now made as the reference makes
+   it, for the generator.
+4. **The limit on answers in transit did not hold**: a turn was given back
+   before its answer was sent, and sixty clients that did not read held
+   116 MiB. The memory is now counted until the answer has been sent, by
+   size, as above.
+5. **Unknown methods were 501 where the reference sends them to the
+   AppView.** They are now passed on too, so that, for one,
+   `resolveHandle` of someone else's handle works, which the client
+   library asks for each mention in a post. A request with no token for a
+   method this server does not answer is now 401 rather than 501, as in
+   the reference.
+6. **A service's address was checked less than its comment said.**
+   `http://` is now taken only for this machine, and a port must be one.
+
+Not done from its smaller notes: no overall deadline on a request passed
+on (each read has 30 s), no fallback from IPv6 to IPv4 when IPv6 is broken,
+upstream errors passed back as given where the reference rewrites a 500 as
+502, and only the first of repeated answer headers passed back.

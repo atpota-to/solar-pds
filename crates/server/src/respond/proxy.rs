@@ -3,8 +3,9 @@
 //! service for reports.
 //!
 //! As the reference implementation does it: a client signed in here asks
-//! this server, naming the service in an `atproto-proxy` header as
-//! `did#service` (or not, and the AppView is meant). This server checks the
+//! this server for any method it does not answer itself, naming the service
+//! in an `atproto-proxy` header as `did#service` (or not, and the AppView is
+//! meant, or Bluesky's moderation service for a report). This server checks the
 //! access token, signs a service token with the account's own key for that
 //! service and that one method, valid for a minute, and sends the request
 //! on with it. The answer comes back as it was given.
@@ -13,10 +14,10 @@
 //! reference also resolves any other DID to find its service; that is not
 //! done here yet, and such a request is refused with a reason.
 
-use super::procedure::{self, Auth, Needs, PROTECTED_METHODS};
+use super::procedure::{self, Auth, Needs};
 use super::{App, Failure, Response, field, internal, invalid};
-use solarpds_http::Request;
-use solarpds_syntax::{Did, Nsid};
+use solarpds_http::{Request, single};
+use solarpds_syntax::{AtIdentifier, Did, Nsid, RecordKey};
 use std::borrow::Cow;
 
 /// The largest body a request to another service may have, in bytes: what
@@ -89,7 +90,8 @@ pub(crate) struct ProxyCall {
     pub headers: Vec<(String, String)>,
 }
 
-/// A request ready to send: the token checked and the service token made.
+/// A request ready to send once its service token is signed: the token it
+/// carries has been checked.
 #[derive(Debug)]
 pub(crate) struct Prepared {
     /// The method to send it with: `HEAD` goes as `GET`, so that the length
@@ -97,8 +99,18 @@ pub(crate) struct Prepared {
     pub method: &'static str,
     /// Where to send it.
     pub url: String,
-    /// The headers to send, the service token's among them.
+    /// The headers to send, short of the service token.
     pub headers: Vec<(String, String)>,
+    /// Who it is from.
+    pub auth: Auth,
+    /// Whom the service token is for: the DID of the service, or, for a
+    /// custom feed, of its feed generator once that is known.
+    pub aud: String,
+    /// The method the service token is for.
+    pub lxm: String,
+    /// For a custom feed, where to read the feed generator's record, whose
+    /// `did` is whom the token is for.
+    pub feed: Option<String>,
 }
 
 /// Whether a header's value can be sent on as it is.
@@ -108,21 +120,35 @@ fn printable(value: &str) -> bool {
         .all(|b| b == b'\t' || (b' '..=b'~').contains(&b))
 }
 
+/// Resolving a handle: answered here for a handle hosted here, and passed on
+/// for anyone else's.
+const RESOLVE_HANDLE: &str = "com.atproto.identity.resolveHandle";
+/// A custom feed: the token goes to its feed generator, through the AppView.
+const GET_FEED: &str = "app.bsky.feed.getFeed";
+
 /// Whether a request is for another service: an XRPC method this server
-/// does not answer itself, that names a service or is one of those the
-/// reference sends somewhere by default. Any other method this server does
-/// not know is answered as not implemented.
-pub(crate) fn proxy_call(request: &Request<'_>) -> Option<ProxyCall> {
+/// does not answer itself. As in the reference, every such method goes to
+/// a service, the one an `atproto-proxy` header names or else the AppView.
+/// `hosted` says whether a handle is hosted here: `resolveHandle` is
+/// answered here for those, and for a client with no token.
+pub(crate) fn proxy_call(
+    request: &Request<'_>,
+    hosted: &dyn Fn(&str) -> bool,
+) -> Option<ProxyCall> {
     let nsid = request.path.strip_prefix("/xrpc/")?;
-    if super::answered_here(nsid) || Nsid::new(nsid).is_err() {
+    // A browser's preflight is answered here, whatever it is for.
+    if request.method == "OPTIONS" || Nsid::new(nsid).is_err() {
         return None;
     }
-    let proxy_to = request.header("atproto-proxy");
-    let by_default = nsid.starts_with("app.bsky.")
-        || nsid.starts_with("chat.bsky.")
-        || nsid.starts_with("tools.ozone.")
-        || nsid == "com.atproto.moderation.createReport";
-    if proxy_to.is_none() && !by_default {
+    if nsid == RESOLVE_HANDLE {
+        let handle = single(request.query.unwrap_or_default(), "handle")
+            .ok()
+            .flatten();
+        let ours = handle.as_deref().is_none_or(hosted);
+        if ours || request.header("authorization").is_none() {
+            return None;
+        }
+    } else if super::answered_here(nsid) {
         return None;
     }
     let mut headers = Vec::new();
@@ -141,7 +167,7 @@ pub(crate) fn proxy_call(request: &Request<'_>) -> Option<ProxyCall> {
         nsid: nsid.to_owned(),
         method: request.method.to_owned(),
         query: request.query.map(str::to_owned),
-        proxy_to: proxy_to.map(str::to_owned),
+        proxy_to: request.header("atproto-proxy").map(str::to_owned),
         authorization: request.header("authorization").map(str::to_owned),
         headers,
     })
@@ -171,7 +197,16 @@ fn named_service(proxy_to: &str) -> Result<(&str, &str), Failure> {
     Ok((did, service))
 }
 
-/// Checks a request for another service and makes what it is sent with.
+fn bad_token_method() -> Failure {
+    Failure {
+        status: 400,
+        error: "InvalidToken",
+        message: "Bad token method".into(),
+    }
+}
+
+/// Checks a request for another service and makes what it is sent with,
+/// short of the service token, which [`sign`] adds.
 pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> {
     let method = match call.method.as_str() {
         "GET" | "HEAD" => "GET",
@@ -179,12 +214,8 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
         _ => return Err(invalid("XRPC requests only supports GET and POST")),
     };
     let lxm = call.nsid.as_str();
-    if PROTECTED_METHODS.contains(&lxm) {
-        return Err(Failure {
-            status: 400,
-            error: "InvalidToken",
-            message: "Bad token method".into(),
-        });
+    if procedure::protected_method(lxm) {
+        return Err(bad_token_method());
     }
     let target: Cow<'_, str> = match &call.proxy_to {
         Some(named) => named.trim().into(),
@@ -198,11 +229,18 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
     let auth = procedure::authenticate(app, call.authorization.as_deref(), Needs::Access)?
         .ok_or_else(|| internal("a token was checked and gave no one"))?;
     if procedure::privileged_method(lxm) && !auth.privileged {
-        return Err(Failure {
-            status: 400,
-            error: "InvalidToken",
-            message: "Bad token method".into(),
-        });
+        return Err(bad_token_method());
+    }
+    // All but the last part of a method's name is a domain name, which is
+    // the same in capitals. Only its normal form, lowercase, is passed on:
+    // a service may well read `CHAT.bsky...` as `chat.bsky...`.
+    if lxm
+        .rsplit_once('.')
+        .is_some_and(|(authority, _)| authority.bytes().any(|b| b.is_ascii_uppercase()))
+    {
+        return Err(invalid(
+            "a method's name is passed on only in its normal form, lowercase but for its last part",
+        ));
     }
     let base = app.service(&target).ok_or_else(|| {
         invalid(format!(
@@ -215,18 +253,94 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
         url.push('?');
         url.push_str(query);
     }
-    let token = service_token(app, &auth, did, lxm)?;
+    // A custom feed, as the reference has it: the token is for the feed
+    // generator and for the skeleton it serves, and the AppView hands it on.
+    // The generator is found in its record, which the AppView is asked for.
+    let feed = if lxm == GET_FEED {
+        let appview = app
+            .service(APPVIEW)
+            .ok_or_else(|| invalid(format!("No service configured for {lxm}")))?;
+        Some(feed_record_url(appview, call.query.as_deref())?)
+    } else {
+        None
+    };
     let mut headers = call.headers.clone();
     if !headers.iter().any(|(name, _)| name == "accept-encoding") {
         headers.push(("accept-encoding".into(), "identity".into()));
     }
-    headers.push(("authorization".into(), format!("Bearer {token}")));
     Ok(Prepared {
         method,
         url,
         headers,
+        auth,
+        aud: did.to_owned(),
+        lxm: lxm.to_owned(),
+        feed,
     })
 }
+
+/// Where the AppView serves a feed generator's record, from the `feed`
+/// a request for a custom feed names.
+fn feed_record_url(appview: &str, query: Option<&str>) -> Result<String, Failure> {
+    let wrong = || invalid("feed must be the at:// URI of a feed generator's record");
+    let feed = single(query.unwrap_or_default(), "feed")
+        .map_err(|_| wrong())?
+        .ok_or_else(wrong)?;
+    let mut parts = feed.strip_prefix("at://").ok_or_else(wrong)?.split('/');
+    let (Some(repo), Some(collection), Some(rkey), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(wrong());
+    };
+    if AtIdentifier::new(repo).is_err()
+        || Nsid::new(collection).is_err()
+        || RecordKey::new(rkey).is_err()
+    {
+        return Err(wrong());
+    }
+    Ok(format!(
+        "{}/xrpc/com.atproto.repo.getRecord?repo={repo}&collection={collection}&rkey={rkey}",
+        appview.trim_end_matches('/')
+    ))
+}
+
+/// The feed generator's DID, from the AppView's answer for its record; or
+/// the answer to send back if there is none.
+pub(crate) fn feed_generator(answer: solarpds_fetch::Answer) -> Result<String, Box<Response>> {
+    if answer.status != 200 {
+        return Err(Box::new(passed_back(answer)));
+    }
+    let value = solarpds_drisl::from_json(&answer.body).ok();
+    let did = value
+        .as_ref()
+        .and_then(|v| v.get("value"))
+        .and_then(|v| v.get("did"))
+        .and_then(|did| match did {
+            solarpds_drisl::Value::Text(did) => Some(did.clone()),
+            _ => None,
+        })
+        .filter(|did| Did::new(did).is_ok());
+    did.ok_or_else(|| {
+        Box::new(super::refusal(
+            400,
+            "UnknownFeed",
+            "could not resolve feed did",
+        ))
+    })
+}
+
+/// Adds the service token to a prepared request, now that whom it is for
+/// is known. A custom feed's is for its generator and the skeleton.
+pub(crate) fn sign(app: &App, prepared: &mut Prepared) -> Result<(), Failure> {
+    let token = service_token(app, &prepared.auth, &prepared.aud, &prepared.lxm)?;
+    prepared
+        .headers
+        .push(("authorization".into(), format!("Bearer {token}")));
+    Ok(())
+}
+
+/// The method a custom feed's token is for.
+pub(crate) const FEED_SKELETON: &str = "app.bsky.feed.getFeedSkeleton";
 
 /// A service token for one method of one service, signed with the account's
 /// key: the audience is the service's DID alone, as the reference makes it.
@@ -302,19 +416,44 @@ pub(crate) fn not_passed_back(e: &solarpds_fetch::Error) -> Response {
     }
 }
 
-/// Checks the address given for a service: `https://`, or `http://` for one
-/// on this machine or a test's, a host, perhaps a port, and nothing more.
+/// Checks the address given for a service: `https://` and a host, or
+/// `http://` and this machine (`localhost` or 127.x.x.x), as for a test or a
+/// service beside this one; perhaps a port; nothing more. Plain HTTP
+/// anywhere else would send service tokens in clear.
 pub(crate) fn check_service(target: &str, url: &str) -> Result<(), String> {
     named_service(target).map_err(|f| format!("{target:?}: {}", f.message))?;
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .ok_or_else(|| format!("{url:?}: a service's address starts https:// or http://"))?;
-    let host = rest.trim_end_matches('/');
-    let fine = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':');
+    let (tls, rest) = if let Some(rest) = url.strip_prefix("https://") {
+        (true, rest)
+    } else if let Some(rest) = url.strip_prefix("http://") {
+        (false, rest)
+    } else {
+        return Err(format!(
+            "{url:?}: a service's address starts https://, or http:// on this machine"
+        ));
+    };
+    let authority = rest.trim_end_matches('/');
+    let (host, port) = match authority.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (authority, None),
+    };
+    let fine = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-');
     if host.is_empty() || !host.chars().all(fine) {
         return Err(format!(
             "{url:?}: a service's address is a host and perhaps a port, with no path"
+        ));
+    }
+    if let Some(port) = port
+        && !port.parse::<u16>().is_ok_and(|p| p != 0)
+    {
+        return Err(format!("{url:?}: the port is not a port"));
+    }
+    let this_machine = host == "localhost"
+        || host
+            .parse::<std::net::Ipv4Addr>()
+            .is_ok_and(|address| address.is_loopback());
+    if !tls && !this_machine {
+        return Err(format!(
+            "{url:?}: plain http:// is only for a service on this machine; use https://"
         ));
     }
     Ok(())

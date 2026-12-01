@@ -471,10 +471,47 @@ fn the_appview_by_default_and_its_errors_as_given() {
         "",
     );
     assert_eq!(reply.json(), json!({"preferences": []}));
-    // A method of no service this server knows, and not named: not here.
+    // Any other method this server does not answer goes to the AppView, as
+    // in the reference.
     let reply = call(&server, "GET", "com.example.nothing.here", &auth, "");
-    assert_eq!(reply.error(), (501, "MethodNotImplemented".into()));
-    assert_eq!(appview.seen().len(), 3);
+    assert_eq!(reply.status, 200);
+    assert_eq!(
+        reply.json()["target"],
+        json!("/xrpc/com.example.nothing.here")
+    );
+    // A handle hosted here is resolved here, with a token or without.
+    for extra in [auth.as_str(), ""] {
+        let reply = call(
+            &server,
+            "GET",
+            "com.atproto.identity.resolveHandle?handle=Proxied.Test",
+            extra,
+            "",
+        );
+        assert_eq!(reply.json(), json!({"did": DID}));
+    }
+    // Anyone else's is the AppView's to resolve, for a signed-in client;
+    // without a token it is not found.
+    let reply = call(
+        &server,
+        "GET",
+        "com.atproto.identity.resolveHandle?handle=someone.else.test",
+        "",
+        "",
+    );
+    assert_eq!(reply.error(), (400, "InvalidRequest".into()));
+    let reply = call(
+        &server,
+        "GET",
+        "com.atproto.identity.resolveHandle?handle=someone.else.test",
+        &auth,
+        "",
+    );
+    assert_eq!(
+        reply.json()["target"],
+        json!("/xrpc/com.atproto.identity.resolveHandle?handle=someone.else.test")
+    );
+    assert_eq!(appview.seen().len(), 5);
 }
 
 #[test]
@@ -514,6 +551,105 @@ fn direct_messages_need_a_privileged_password() {
         "did:web:api.bsky.chat",
         "chat.bsky.convo.sendMessage",
     );
+    // A name in another case is not passed on, even with a privileged
+    // password: a service may read it as the name it stands for.
+    let owner = sign_in(&server, &server.privileged);
+    let reply = call(
+        &server,
+        "POST",
+        "CHAT.bsky.convo.sendMessage",
+        &format!(
+            "Authorization: Bearer {owner}\r\natproto-proxy: {CHAT}\r\nContent-Type: application/json\r\n"
+        ),
+        &message,
+    );
+    assert_eq!(reply.error(), (400, "InvalidRequest".into()));
+    assert_eq!(chat.seen().len(), 1);
+}
+
+/// A stand-in AppView with feed generators' records: one whose generator
+/// is `did:web:feeds.test`, one with no generator, and none other.
+fn feeds(seen: &Seen) -> Vec<u8> {
+    let json = |status: &str, body: &str| {
+        format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .into_bytes()
+    };
+    if seen.target.starts_with("/xrpc/com.atproto.repo.getRecord") {
+        if seen.target.contains("rkey=good") {
+            return json(
+                "200 OK",
+                r#"{"uri":"at://did:plc:ffffffffffffffffffffffff/app.bsky.feed.generator/good","value":{"did":"did:web:feeds.test"}}"#,
+            );
+        }
+        if seen.target.contains("rkey=nodid") {
+            return json("200 OK", r#"{"uri":"x","value":{"displayName":"no did"}}"#);
+        }
+        return json(
+            "400 Bad Request",
+            r#"{"error":"RecordNotFound","message":"Could not locate record"}"#,
+        );
+    }
+    answer(seen)
+}
+
+#[test]
+fn a_custom_feed_goes_with_a_token_for_its_generator() {
+    let appview = Stand::start(feeds);
+    let server = start(
+        "proxy-feeds",
+        Limits::default(),
+        &[(APPVIEW, appview.url())],
+    );
+    let access = sign_in(&server, &server.password);
+    let auth = format!("Authorization: Bearer {access}\r\n");
+    let feed = |rkey: &str| {
+        call(
+            &server,
+            "GET",
+            &format!(
+                "app.bsky.feed.getFeed?feed=at://did:plc:ffffffffffffffffffffffff/app.bsky.feed.generator/{rkey}&limit=30"
+            ),
+            &auth,
+            "",
+        )
+    };
+    let reply = feed("good");
+    assert_eq!(reply.status, 200);
+    let seen = appview.seen();
+    let lookup = seen
+        .iter()
+        .find(|s| s.target.starts_with("/xrpc/com.atproto.repo.getRecord"))
+        .unwrap();
+    assert_eq!(
+        lookup.target,
+        "/xrpc/com.atproto.repo.getRecord?repo=did:plc:ffffffffffffffffffffffff&collection=app.bsky.feed.generator&rkey=good"
+    );
+    let get_feed = seen
+        .iter()
+        .find(|s| s.target.starts_with("/xrpc/app.bsky.feed.getFeed"))
+        .unwrap();
+    check_service_token(
+        get_feed,
+        "did:web:feeds.test",
+        "app.bsky.feed.getFeedSkeleton",
+    );
+    // A record that names no generator, and one the AppView does not have.
+    assert_eq!(feed("nodid").error(), (400, "UnknownFeed".into()));
+    assert_eq!(feed("gone").error(), (400, "RecordNotFound".into()));
+    // A feed that is not a record's URI is refused before anything is asked.
+    let before = appview.seen().len();
+    let reply = call(
+        &server,
+        "GET",
+        "app.bsky.feed.getFeed?feed=nonsense",
+        &auth,
+        "",
+    );
+    assert_eq!(reply.error(), (400, "InvalidRequest".into()));
+    assert_eq!(appview.seen().len(), before);
 }
 
 #[test]

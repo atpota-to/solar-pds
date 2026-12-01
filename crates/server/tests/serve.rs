@@ -447,11 +447,9 @@ fn a_request_with_a_body_is_answered_and_the_connection_ends() {
         ("Content-Length: 4000000\r\n", "z".repeat(4_000_000)),
     ] {
         for (target, status, error) in [
-            (
-                "com.atproto.server.createAccount",
-                501,
-                "MethodNotImplemented",
-            ),
+            // Not answered here, so for the AppView, as in the reference,
+            // which needs a token: refused before the body is read.
+            ("com.atproto.server.createAccount", 401, "AuthMissing"),
             // Taken, but not without a token: refused before it is read.
             ("com.atproto.repo.createRecord", 401, "AuthMissing"),
         ] {
@@ -469,7 +467,8 @@ fn a_request_with_a_body_is_answered_and_the_connection_ends() {
             assert!(closed(&mut stream, &pending), "{head}");
         }
     }
-    // A length of nothing is no body, and the connection carries on.
+    // A length of nothing is no body, and the connection carries on, here
+    // after a refusal for want of a token.
     let mut stream = connect(&server);
     let mut pending = Vec::new();
     write!(
@@ -479,7 +478,7 @@ fn a_request_with_a_body_is_answered_and_the_connection_ends() {
     .unwrap();
     assert_eq!(
         read_reply(&mut stream, &mut pending, false).unwrap().status,
-        501
+        401
     );
     assert_eq!(ask(&mut stream, &mut pending, LATEST).status, 200);
 }

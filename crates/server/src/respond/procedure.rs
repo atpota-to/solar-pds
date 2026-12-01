@@ -533,9 +533,20 @@ pub(crate) const PROTECTED_METHODS: [&str; 16] = [
     "com.atproto.server.updateEmail",
 ];
 
+/// Whether no service token may be made for a method. Compared without
+/// regard to case, as the reference compares: a service may well read
+/// `COM.ATPROTO...` as `com.atproto...`.
+pub(crate) fn protected_method(lxm: &str) -> bool {
+    PROTECTED_METHODS
+        .iter()
+        .any(|m| m.eq_ignore_ascii_case(lxm))
+}
+
 /// Whether a method needs a privileged app password, as direct messages do.
+/// Compared without regard to case, as above.
 pub(crate) fn privileged_method(lxm: &str) -> bool {
-    lxm.starts_with("chat.bsky.") || lxm == "com.atproto.server.createAccount"
+    let lxm = lxm.to_ascii_lowercase();
+    lxm.starts_with("chat.bsky.") || lxm == "com.atproto.server.createaccount"
 }
 
 /// A service token, signed with the account's own key, for another service
@@ -559,7 +570,7 @@ fn get_service_auth(app: &App, auth: &Auth, params: &Params<'_>) -> Handled {
     let lxm = params.optional("lxm")?;
     if let Some(lxm) = &lxm {
         Nsid::new(lxm).map_err(|_| invalid("lxm must be a valid NSID"))?;
-        if PROTECTED_METHODS.contains(&lxm.as_ref()) {
+        if protected_method(lxm) {
             return Err(invalid(format!(
                 "cannot request a service auth token for the following protected method: {lxm}"
             )));
