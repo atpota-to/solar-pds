@@ -135,8 +135,16 @@ import_written_per_file_byte = 5.5
 # server allocated went from 296 to 320 KiB, and pages of the program file
 # mapped in from 1,976 to 2,508, the file being 747 KB larger. Those are
 # clean and the kernel can drop them. Measured: 2,896; with sign-in, the
-# proxy and the fixes from two reviews, 3,104 at e712020.
-settled_kib = 3200
+# proxy and the fixes from two reviews, 3,104 at e712020. 3,176 at 7669e03
+# and 3,296 at 5799f60, where the server's own memory was 348 and 344 KiB
+# and the program's pages 2,828 and 2,952: the file grew 8 KB between the
+# two, and which of its pages the kernel maps in beside those touched moves
+# with the code's layout. So the server's own memory has a budget of its
+# own below, and this one is raised to 3,400.
+settled_kib = 3400
+# The same moment, the server's own memory alone: RssAnon, what it
+# allocated, without the program's pages. Measured: 344 at 5799f60.
+settled_anon_kib = 400
 # With 16 connections open and idle, after each has taken a page of 100
 # records and a whole export. Each has a thread, and a thread that is
 # waiting costs about 13 KiB. The exports fill SQLite's 2 MiB page cache,
@@ -145,8 +153,12 @@ settled_kib = 3200
 # largest answer needed while it waited, and the same routine measured
 # 5,744 then. Outbound HTTPS added the same 532 KiB of the program's own
 # pages here as above; what the server allocated went from 2,840 to 2,864.
-# Measured: 5,440; 5,644 at e712020.
-held_16_kib = 5800
+# Measured: 5,440; 5,644 at e712020; 5,712 at 7669e03 and 5,832 at
+# 5799f60, the difference the program's pages, as above.
+held_16_kib = 5950
+# The same moment, the server's own memory alone. Measured: 2,880 at
+# 5799f60.
+held_16_anon_kib = 3100
 # Times any thread of the process was run during 20 seconds with those 16
 # connections open and nothing asked of them. A timer or a poll anywhere in
 # the server would show here. There is none, and the budget is none.

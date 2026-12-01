@@ -183,7 +183,9 @@ def main():
     growth = anonymous[-1] - anonymous[4]
     rows = [
         ("settled_kib", settled["VmRSS"], "resident after 200 requests, KiB"),
+        ("settled_anon_kib", settled["RssAnon"], "of it the server's own memory, KiB"),
         ("held_16_kib", with_held["VmRSS"], "resident with 16 connections open, KiB"),
+        ("held_16_anon_kib", with_held["RssAnon"], "of it the server's own memory, KiB"),
         ("held_16_threads", with_held["Threads"], "threads with 16 connections open"),
         ("idle_switches", woken, f"context switches in {idle_seconds} s idle, 16 connections and a subscriber"),
         ("peak_kib", end["VmHWM"], "most ever resident, after 50 exports, KiB"),
