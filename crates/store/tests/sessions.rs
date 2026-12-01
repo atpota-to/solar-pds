@@ -235,3 +235,29 @@ fn preferences() {
         Some(&b"\x81\x01"[..])
     );
 }
+
+#[test]
+fn the_plc_rotation_key_is_made_once_and_kept() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("session-rotation-key");
+    let first = store(&dir).plc_rotation_key().unwrap();
+    // The same after the store is opened again, and not the account's key
+    // nor the session secret.
+    let again = store_again(&dir).plc_rotation_key().unwrap();
+    assert_eq!(first.public(), again.public());
+    let account_key = SigningKey::from_bytes(Curve::K256, &[7; 32]).unwrap();
+    assert_ne!(first.public(), account_key.public());
+    // Another store has another.
+    let other_dir = TempDir::new("session-rotation-key-other");
+    let other = store(&other_dir).plc_rotation_key().unwrap();
+    assert_ne!(first.public(), other.public());
+    // Not given out of a store others can read.
+    std::fs::write(dir.file("open.db"), b"").unwrap();
+    std::fs::set_permissions(dir.file("open.db"), std::fs::Permissions::from_mode(0o644)).unwrap();
+    let open = Store::open(&dir.file("open.db")).unwrap();
+    assert!(matches!(open.plc_rotation_key(), Err(Error::NotPrivate(_))));
+}
+
+fn store_again(dir: &TempDir) -> Store {
+    Store::open(&dir.file("s.db")).unwrap()
+}

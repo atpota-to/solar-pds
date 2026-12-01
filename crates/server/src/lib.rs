@@ -10,6 +10,7 @@
 //! as a CAR file, single records and listings as JSON, proofs, and the few
 //! calls relays and indexers use to see what is hosted here.
 
+pub mod plc_directory;
 mod respond;
 mod serve;
 

@@ -9,6 +9,7 @@
 use crate::{Account, Error, Store, account_row};
 use rusqlite::{OptionalExtension, TransactionBehavior};
 use solarpds_drisl::sha256;
+use solarpds_repo::{Curve, SigningKey};
 use std::io::Read;
 
 /// How app passwords are written: lowercase base32, as the reference's are.
@@ -97,6 +98,19 @@ impl Store {
         value
             .try_into()
             .map_err(|_| Error::Corrupt("a secret is not 32 bytes"))
+    }
+
+    /// The key this server signs `did:plc` operations with, for the accounts
+    /// whose DIDs list it among their rotation keys: one for the whole store,
+    /// made the first time it is asked for, as the reference keeps one for
+    /// the whole server. Whoever has it can move those accounts anywhere.
+    ///
+    /// Refused if the store's files can be read by other users.
+    pub fn plc_rotation_key(&self) -> Result<SigningKey, Error> {
+        self.check_private()?;
+        let bytes = self.secret("plc-rotation")?;
+        SigningKey::from_bytes(Curve::K256, &bytes)
+            .map_err(|_| Error::Corrupt("the PLC rotation key is not a key"))
     }
 
     /// Makes an app password for the account and returns it: the only time

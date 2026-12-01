@@ -17,54 +17,46 @@ missed. Use a throwaway account.
 - [Caddy](https://caddyserver.com), or another proxy that gets a TLS
   certificate and passes requests on with an `X-Forwarded-For` header. The
   server speaks plain HTTP and expects to be reached only through one.
-- `curl`, and `jq` for one step.
+- `jq`, for one step.
 - The program, built for the machine: `cargo build --release`, or
   `tools/build-static.sh aarch64` for a Pi, which puts a single static file
   in `target/aarch64-unknown-linux-musl/release/solarpds`.
 
 ## the account
 
-A `did:plc` is made by sending its first operation to the PLC directory,
-and the operation names the key that may change the DID later and the key
-the repo is signed with. To keep this short, one key does both here. The
-reference PDS keeps them apart, and a real account should: whoever holds
-this file can take the account over, and losing it loses the DID.
+`create-account` makes the account and its `did:plc` in one step. It signs
+the DID's first operation with a rotation key the store keeps, names a new
+key for the repo, and sends the operation to the PLC directory. Sending it
+makes the DID public, for good: the directory keeps every DID's history,
+and a mistake can be corrected by a later operation, not taken back.
+
+Whoever holds the store can move the account anywhere. A recovery key of
+your own, listed first, lets you take it back without the store. One way to
+make one, kept somewhere other than the machine:
 
 ```sh
-# A new secp256k1 key: 64 hexadecimal digits. Keep this file safe.
-head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > account.key
-chmod 600 account.key
-
-# The DID's first operation: the handle is the host name itself, which
-# the server can vouch for without any DNS record of its own.
-solarpds plc genesis account.key --handle pds.example.com \
-  --pds https://pds.example.com > genesis.json
-did="$(jq -r .did genesis.json)"
-echo "$did"
+head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > recovery.key
+chmod 600 recovery.key
+# Its public half, as a did:key: the first rotation key of a throwaway DID
+# made only to print it, and sent nowhere.
+recovery="$(solarpds plc genesis recovery.key --handle x.invalid --pds x.invalid \
+  | jq -r '.operation.rotationKeys[0]')"
 ```
 
-Sending the operation makes the DID public, for good. The directory keeps
-every DID's history; a mistake can be corrected by a later operation signed
-with the same key, but not taken back.
+Then the account, with the handle the host name itself, which the server
+can vouch for without any DNS record of its own, and app passwords: an
+ordinary one, and a privileged one, which direct messages need.
 
 ```sh
-curl -sS -X POST "https://plc.directory/$did" \
-  -H 'content-type: application/json' --data "$(jq -c .operation genesis.json)"
-```
-
-Then the account, its document, as the directory now has it, and app
-passwords: an ordinary one, and a privileged one, which direct messages
-need.
-
-```sh
-solarpds create-account store.db "$did" --key account.key
-curl -sS "https://plc.directory/$did/log" | solarpds plc check "$did" - > doc.json
-solarpds identity store.db doc.json
+solarpds create-account store.db --handle pds.example.com \
+  --hostname pds.example.com --recovery-key "$recovery"
+did="$(solarpds accounts store.db | awk '{print $1}')"
 solarpds app-password store.db "$did" create phone
 solarpds app-password store.db "$did" create phone-messages --privileged
 ```
 
-Each app password is printed once.
+Each app password is printed once. Without `--recovery-key` the store's key
+is the only one.
 
 ## the server
 

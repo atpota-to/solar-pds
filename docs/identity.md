@@ -1,11 +1,12 @@
 # identity
 
-> **Status, 1 December 2026.** The start of step 5 of the
-> [build plan](build-plan.md). The core can make, sign and check the
-> operations of a `did:plc` and write the DID document they describe, and
-> the command line can check a DID's chain and make a new DID's first
-> operation. Nothing is sent to the PLC directory yet, no rotation key is
-> kept in the store, and no account has moved in or out.
+> **Status, 1 December 2026.** Step 5 of the [build plan](build-plan.md)
+> is under way. The core makes, signs and checks the operations of a
+> `did:plc` and writes the DID document they describe. The store keeps a
+> rotation key of its own, and `create-account` makes an account with a new
+> `did:plc`, sent to the PLC directory and read back from it; the reference
+> directory, run on this machine, has taken such operations. No account has
+> moved in or out yet.
 
 ## what a did:plc is
 
@@ -44,13 +45,32 @@ leaves out what was undone. A chain taken from it is the one that stands.
 Signatures must be low-S, as atproto requires and the reference's library
 requires for these.
 
+The store keeps one rotation key for all its accounts, made the first time
+it is needed, as the reference PDS keeps one for the whole server
+(`Store::plc_rotation_key`); it is never given out of a store whose files
+others can read. [`crates/server/src/plc_directory.rs`](../crates/server/src/plc_directory.rs)
+asks the directory for a DID's operations and checks them whole before
+believing them, and sends it new ones.
+
 The command line:
 
 ```text
+solarpds create-account <store> --handle <handle> --hostname <name> [--plc <url>]
+                        [--recovery-key <did:key>]...
 solarpds plc check <did> <log.json|->
 solarpds plc genesis <key-file> --handle <handle> --pds <url>
                      [--signing-key <did:key>] [--rotation-key <did:key>]...
 ```
+
+`create-account` with a handle and this server's host name makes an
+account with a new `did:plc`. Its first operation names the handle, the
+server at `https://<hostname>` and a new key for the repo, which is not
+the rotation key; lists any `--recovery-key`s, the owner's own, ahead of
+the store's rotation key, which signs it; and goes to the directory, `--plc`
+or `https://plc.directory`. The account is made only once the directory
+gives the operation back and it checks. With a recovery key, the owner can
+take the account back from this server without it; with none, only the
+store's key can move it.
 
 `plc check` checks a DID's chain from a file or standard input and prints
 the document. With network access to the directory,
@@ -81,19 +101,23 @@ nothing.
 - [`crates/repo/tests/plc.rs`](../crates/repo/tests/plc.rs) checks those
   chains, their shorter beginnings, the same chains named for the wrong DID
   or reordered, and chains made here, changed, ended and tampered with.
+- **Against the reference directory.** `tools/compare-plc.sh` also runs
+  `@did-plc/server` 0.0.1, the reference directory, with its in-memory
+  database, and makes two accounts with new DIDs against it, one with a
+  recovery key: it takes both first operations, checking them with the same
+  library plc.directory uses, and gives back the rotation keys and PDS made
+  here. A cargo test does the same against a stand-in directory, and one
+  that refuses, which leaves no account behind.
 
 ## not done
 
-- **Sending operations to the directory.** A genesis or an update goes to
-  it as a POST to `https://plc.directory/<did>`. The outbound client can
-  make that request; nothing calls it yet, and nothing here has reached the
-  directory over TLS, since this session's network intercepts TLS with a
-  certificate authority the program does not trust.
-- **Rotation keys in the store.** The reference's PDS keeps a rotation key
-  of its own for each account it made. Where Solar PDS keeps one, and
-  whether the owner's own recovery key comes first, is still to decide.
-- **Making an account with a new `did:plc`** from the command line, and
-  **moving in and out**: creating an account for an existing DID, taking
+- **The real directory.** Nothing here has reached plc.directory over TLS,
+  since this session's network intercepts TLS with a certificate authority
+  the program does not trust; the reference directory has been reached on
+  this machine over plain HTTP.
+- **Changing a DID**: a new handle, a new signing key, a new host. The core
+  makes such operations; nothing here sends one yet.
+- **Moving in and out**: creating an account for an existing DID, taking
   its repo and blobs from the old server, and the operation that names the
   new one. That is the rest of step 5, and its check is an account that
   moves from a reference PDS to this one and back.

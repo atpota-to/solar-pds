@@ -49,3 +49,30 @@ secret=0000000000000000000000000000000000000000000000000000000000000063
 echo "$secret" > "$work/key"
 "$bin" plc genesis "$work/key" --handle solar.test --pds https://pds.solar.test > "$work/genesis.json"
 node "$oracle/plc-oracle.mjs" judge "$work/genesis.json" "$secret" solar.test https://pds.solar.test
+
+# A new account's did:plc, sent to the reference directory itself, which
+# checks it as plc.directory does: once with the store's rotation key alone,
+# once with an owner's recovery key ahead of it.
+mkfifo "$work/directory"
+node "$oracle/plc-directory.mjs" > "$work/directory" &
+directory_pid=$!
+trap 'kill "$directory_pid" 2>/dev/null; rm -rf "$work"' EXIT
+read -r _ _ directory < "$work/directory"
+"$bin" create-account "$work/plain.db" --handle plain.pds.test --hostname pds.test \
+  --plc "http://$directory" > "$work/plain.txt"
+recovery="$("$bin" plc genesis "$work/key" --handle x.test --pds x.test | python3 -c "import json,sys; print(json.load(sys.stdin)['operation']['rotationKeys'][0])")"
+"$bin" create-account "$work/recovered.db" --handle recovered.pds.test --hostname pds.test \
+  --plc "http://$directory" --recovery-key "$recovery" > "$work/recovered.txt"
+python3 -I - "$directory" "$work/plain.txt" "$work/recovered.txt" "$recovery" <<'PY'
+import json, re, sys, urllib.request
+directory, plain, recovered, recovery = sys.argv[1:5]
+for path, first in [(plain, None), (recovered, recovery)]:
+    text = open(path).read()
+    did = re.search(r"did:plc:[a-z2-7]{24}", text).group(0)
+    rotation = re.search(r"rotation key (did:key:\S+)", text).group(1)
+    data = json.load(urllib.request.urlopen(f"http://{directory}/{did}/data"))
+    want = ([first] if first else []) + [rotation]
+    assert data["rotationKeys"] == want, (data["rotationKeys"], want)
+    assert data["services"]["atproto_pds"]["endpoint"] == "https://pds.test"
+print("the reference directory took both new accounts' first operations, as made here")
+PY

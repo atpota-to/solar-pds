@@ -868,3 +868,164 @@ fn a_new_plc_account_from_the_command_line() {
     assert!(!wrong.status.success());
     assert!(text(&wrong).contains(&did), "{}", text(&wrong));
 }
+
+/// A PLC directory on this machine that keeps the operations sent to it,
+/// or refuses them all, and gives each DID's back at `/<did>/log`. The
+/// directory itself is `tools/compare-plc.sh`'s to check against.
+/// The operations a stand-in directory was sent, by DID.
+type Sent = std::sync::Arc<std::sync::Mutex<Vec<(String, serde_json::Value)>>>;
+
+fn stand_in_directory(accept: bool) -> (String, Sent) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let kept = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let ops = kept.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut got = Vec::new();
+            let mut piece = [0u8; 4096];
+            let end = loop {
+                if let Some(at) = got.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break at;
+                }
+                let n = stream.read(&mut piece).unwrap();
+                assert!(n > 0);
+                got.extend_from_slice(&piece[..n]);
+            };
+            let head = String::from_utf8(got[..end].to_vec()).unwrap();
+            let length: usize = head
+                .lines()
+                .find_map(|l| {
+                    l.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .map(|v| v.trim().parse().unwrap())
+                })
+                .unwrap_or(0);
+            let mut body = got[end + 4..].to_vec();
+            while body.len() < length {
+                let n = stream.read(&mut piece).unwrap();
+                body.extend_from_slice(&piece[..n]);
+            }
+            let mut words = head.split(' ');
+            let (method, path) = (words.next().unwrap(), words.next().unwrap());
+            let (status, answer) = match (method, path.strip_suffix("/log")) {
+                ("POST", _) if accept => {
+                    let op: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                    ops.lock().unwrap().push((path[1..].to_owned(), op));
+                    ("200 OK", String::new())
+                }
+                ("POST", _) => ("400 Bad Request", r#"{"message":"no"}"#.to_owned()),
+                ("GET", Some(did)) => {
+                    let log: Vec<serde_json::Value> = ops
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .filter(|(d, _)| d == &did[1..])
+                        .map(|(_, op)| op.clone())
+                        .collect();
+                    ("200 OK", serde_json::to_string(&log).unwrap())
+                }
+                _ => ("404 Not Found", String::new()),
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+        }
+    });
+    (url, kept)
+}
+
+/// An account made with a new did:plc: its first operation goes to the
+/// directory, signed with the store's rotation key, and the account is
+/// made only once the directory gives the operation back.
+#[test]
+fn an_account_with_a_new_did_plc() {
+    let dir = TempDir::new("cli-new-plc");
+    let (url, kept) = stand_in_directory(true);
+    let made = solarpds(
+        &dir,
+        &[
+            "create-account",
+            "s.db",
+            "--handle",
+            "Me.PDS.Example.com",
+            "--hostname",
+            "pds.example.com",
+            "--plc",
+            &url,
+        ],
+    );
+    assert!(made.status.success(), "{}", text(&made));
+    let sent = kept.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    let (did, op) = &sent[0];
+    assert!(text(&made).contains(did.as_str()), "{}", text(&made));
+    assert_eq!(
+        op["alsoKnownAs"],
+        serde_json::json!(["at://me.pds.example.com"])
+    );
+    assert_eq!(
+        op["services"]["atproto_pds"]["endpoint"],
+        serde_json::json!("https://pds.example.com")
+    );
+    // Signed with the store's own rotation key, which is the only one, and
+    // which is not the repo's key.
+    let rotation = op["rotationKeys"][0].as_str().unwrap();
+    assert_eq!(op["rotationKeys"].as_array().unwrap().len(), 1);
+    assert_ne!(
+        op["verificationMethods"]["atproto"].as_str(),
+        Some(rotation)
+    );
+    assert!(text(&made).contains(rotation), "{}", text(&made));
+    // The account, with its handle and document.
+    let listed = solarpds(&dir, &["accounts", "s.db"]);
+    assert!(
+        text(&listed).contains(&format!("{did}  me.pds.example.com")),
+        "{}",
+        text(&listed)
+    );
+    // A second account from the same store is signed with the same rotation
+    // key, and asks for a DNS record only when its handle is not the host.
+    let second = solarpds(
+        &dir,
+        &[
+            "create-account",
+            "s.db",
+            "--handle",
+            "pds.example.com",
+            "--hostname",
+            "pds.example.com",
+            "--plc",
+            &url,
+        ],
+    );
+    assert!(second.status.success(), "{}", text(&second));
+    assert!(!text(&second).contains("TXT"), "{}", text(&second));
+    assert!(text(&made).contains("TXT"), "{}", text(&made));
+    let sent = kept.lock().unwrap().clone();
+    assert_eq!(sent[1].1["rotationKeys"][0].as_str(), Some(rotation));
+
+    // A directory that refuses: no account is made.
+    let (refusing, _) = stand_in_directory(false);
+    let refused = solarpds(
+        &dir,
+        &[
+            "create-account",
+            "other.db",
+            "--handle",
+            "x.example.com",
+            "--hostname",
+            "pds.example.com",
+            "--plc",
+            &refusing,
+        ],
+    );
+    assert!(!refused.status.success());
+    assert!(text(&refused).contains("refused"), "{}", text(&refused));
+    let listed = solarpds(&dir, &["accounts", "other.db"]);
+    assert!(!text(&listed).contains("did:plc"), "{}", text(&listed));
+}
