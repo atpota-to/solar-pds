@@ -1,0 +1,52 @@
+{
+  "name": "threads-glibc-2",
+  "binary_bytes": 1575032,
+  "startup": {
+    "VmHWM": 3752,
+    "VmRSS": 3752,
+    "Threads": 1
+  },
+  "idle_empty_switches": 0,
+  "idle_seconds": 20,
+  "one_by_one_seconds": 0.224,
+  "one_by_one_requests": 2000,
+  "after_one_by_one": {
+    "VmHWM": 5404,
+    "VmRSS": 5404,
+    "Threads": 1
+  },
+  "fresh_seconds": 0.127,
+  "after_fresh": {
+    "VmHWM": 5432,
+    "VmRSS": 5432,
+    "Threads": 1
+  },
+  "held_32": {
+    "VmHWM": 6284,
+    "VmRSS": 6284,
+    "Threads": 33
+  },
+  "held_32_idle_switches": 0,
+  "after_held": {
+    "VmHWM": 6284,
+    "VmRSS": 6284,
+    "Threads": 1
+  },
+  "exports_4_seconds": 0.867,
+  "export_bytes": 84511836,
+  "after_exports": {
+    "VmHWM": 7692,
+    "VmRSS": 7692,
+    "Threads": 1
+  },
+  "during_slow_reader": {
+    "VmHWM": 7692,
+    "VmRSS": 7692,
+    "Threads": 2
+  },
+  "after_slow_reader": {
+    "VmHWM": 7692,
+    "VmRSS": 7692,
+    "Threads": 1
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "name": "tokio-glibc-1",
+  "binary_bytes": 1659256,
+  "startup": {
+    "VmHWM": 3900,
+    "VmRSS": 3900,
+    "Threads": 1
+  },
+  "idle_empty_switches": 0,
+  "idle_seconds": 20,
+  "one_by_one_seconds": 0.248,
+  "one_by_one_requests": 2000,
+  "after_one_by_one": {
+    "VmHWM": 5376,
+    "VmRSS": 5376,
+    "Threads": 1
+  },
+  "fresh_seconds": 0.076,
+  "after_fresh": {
+    "VmHWM": 5376,
+    "VmRSS": 5376,
+    "Threads": 1
+  },
+  "held_32": {
+    "VmHWM": 5620,
+    "VmRSS": 5620,
+    "Threads": 1
+  },
+  "held_32_idle_switches": 0,
+  "after_held": {
+    "VmHWM": 5620,
+    "VmRSS": 5620,
+    "Threads": 1
+  },
+  "exports_4_seconds": 0.767,
+  "export_bytes": 84511836,
+  "after_exports": {
+    "VmHWM": 6432,
+    "VmRSS": 6432,
+    "Threads": 1
+  },
+  "during_slow_reader": {
+    "VmHWM": 6432,
+    "VmRSS": 6432,
+    "Threads": 1
+  },
+  "after_slow_reader": {
+    "VmHWM": 6432,
+    "VmRSS": 6432,
+    "Threads": 1
+  }
+}

@@ -1,7 +1,7 @@
 //! One request in, one response out.
 
 use solarpds_drisl::{Cid, json_string, to_json};
-use solarpds_http::{QueryError, Request, single};
+use solarpds_http::{Head, Length, QueryError, Request, single, write_head};
 use solarpds_mst::BlockStore;
 use solarpds_repo::{write_block, write_header};
 use solarpds_store::{Account, Export, Store};
@@ -65,6 +65,59 @@ pub struct Response {
     pub headers: Vec<(&'static str, Cow<'static, str>)>,
     /// The body.
     pub body: Body,
+}
+
+/// Appends the head of a response to `out`, framed as `length` says.
+///
+/// `date` is the time in seconds since 1970, if it is known. Returns
+/// `false`, writing nothing, if a header cannot be written, which no
+/// response made by [`respond`] causes.
+pub fn write_response_head(
+    out: &mut Vec<u8>,
+    response: &Response,
+    length: Length,
+    keep_alive: bool,
+    date: Option<u64>,
+) -> bool {
+    let headers: Vec<(&str, &str)> = response
+        .headers
+        .iter()
+        .map(|(name, value)| (*name, value.as_ref()))
+        .collect();
+    write_head(
+        out,
+        &Head {
+            status: response.status,
+            length,
+            keep_alive,
+            date,
+            headers: &headers,
+        },
+    )
+}
+
+/// Appends a whole response to `out`: its head and then `body`, or the
+/// head alone if `head_only`, as for a `HEAD` request.
+pub fn write_whole_response(
+    out: &mut Vec<u8>,
+    response: &Response,
+    body: &[u8],
+    keep_alive: bool,
+    head_only: bool,
+    date: Option<u64>,
+) -> bool {
+    // The statuses that never have a body are sent with no length either.
+    let length = match response.status {
+        204 | 304 => Length::Absent,
+        _ => Length::Known(body.len() as u64),
+    };
+    if !write_response_head(out, response, length, keep_alive, date) {
+        return false;
+    }
+    if !head_only && length != Length::Absent {
+        out.extend_from_slice(body);
+    }
+    true
 }
 
 const JSON: &str = "application/json";
@@ -140,8 +193,9 @@ fn error_body(error: &str, message: &str) -> Vec<u8> {
 }
 
 /// The response for a request that was refused before it reached a handler,
-/// such as one that is not valid HTTP.
-pub(crate) fn refusal(status: u16, error: &str, message: &str) -> Response {
+/// such as one that is not valid HTTP: a status, and a body in the shape
+/// XRPC reports errors.
+pub fn refusal(status: u16, error: &str, message: &str) -> Response {
     with(status, JSON, error_body(error, message))
 }
 

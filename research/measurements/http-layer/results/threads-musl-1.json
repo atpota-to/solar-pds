@@ -1,0 +1,52 @@
+{
+  "name": "threads-musl-1",
+  "binary_bytes": 1823528,
+  "startup": {
+    "VmHWM": 1880,
+    "VmRSS": 1880,
+    "Threads": 1
+  },
+  "idle_empty_switches": 0,
+  "idle_seconds": 20,
+  "one_by_one_seconds": 0.226,
+  "one_by_one_requests": 2000,
+  "after_one_by_one": {
+    "VmHWM": 3256,
+    "VmRSS": 3148,
+    "Threads": 1
+  },
+  "fresh_seconds": 0.137,
+  "after_fresh": {
+    "VmHWM": 3384,
+    "VmRSS": 3152,
+    "Threads": 1
+  },
+  "held_32": {
+    "VmHWM": 3704,
+    "VmRSS": 3704,
+    "Threads": 33
+  },
+  "held_32_idle_switches": 0,
+  "after_held": {
+    "VmHWM": 3384,
+    "VmRSS": 3152,
+    "Threads": 1
+  },
+  "exports_4_seconds": 1.261,
+  "export_bytes": 84511836,
+  "after_exports": {
+    "VmHWM": 4408,
+    "VmRSS": 4152,
+    "Threads": 1
+  },
+  "during_slow_reader": {
+    "VmHWM": 4408,
+    "VmRSS": 4244,
+    "Threads": 2
+  },
+  "after_slow_reader": {
+    "VmHWM": 4408,
+    "VmRSS": 4152,
+    "Threads": 1
+  }
+}

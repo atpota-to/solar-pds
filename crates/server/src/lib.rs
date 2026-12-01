@@ -13,5 +13,7 @@
 mod respond;
 mod serve;
 
-pub use respond::{App, Body, Config, Response, respond};
+pub use respond::{
+    App, Body, Config, Response, refusal, respond, write_response_head, write_whole_response,
+};
 pub use serve::{Limits, serve};

@@ -1,0 +1,20 @@
+#!/bin/sh
+# Zig as a C compiler for the target named in SOLARPDS_ZIG_TARGET, such as
+# aarch64-linux-musl. Used by tools/build-static.sh to compile SQLite.
+#
+# Zig is used only to compile. Linking is left to Rust's own linker and the
+# copy of musl that ships with the Rust target, because the C library Zig
+# would link has its own malloc, and that one keeps what it is given: see
+# research/measurements/http-layer.
+#
+# The build passes its own --target, in a spelling Zig does not read. It is
+# dropped in favour of the one named above.
+set -eu
+for arg do
+  shift
+  case "$arg" in --target=*) ;; *) set -- "$@" "$arg" ;; esac
+done
+if command -v zig >/dev/null 2>&1; then
+  exec zig cc -target "$SOLARPDS_ZIG_TARGET" "$@"
+fi
+exec python3 -m ziglang cc -target "$SOLARPDS_ZIG_TARGET" "$@"

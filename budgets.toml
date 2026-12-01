@@ -18,6 +18,10 @@ core_crates = 30
 # The same, with storage: the core plus SQLite. Measured: 36.
 store_crates = 38
 
+# Everything in the `solarpds` program, server included. The server added
+# one: the crate that splits a request's first lines. Measured: 37.
+server_crates = 39
+
 [footprint]
 # Bytes of flash the whole core needs on a 32-bit RISC-V microcontroller with
 # no operating system: code and read-only data of probes/footprint, which
@@ -25,12 +29,13 @@ store_crates = 38
 riscv32_flash_bytes = 152000
 
 # The `solarpds` program as it is copied onto a board: one static file for
-# 64-bit ARM Linux, with SQLite inside. The plan's ceiling for the finished
-# server is 6 MB. Today this is the command line and the store with no HTTP,
-# so the ceiling sits just above what was measured, and each thing added has
-# to raise it on purpose. The 32-bit ARM build is about the same size.
-# Measured: 1,685,512.
-aarch64_static_bytes = 1750000
+# 64-bit ARM Linux, with SQLite, musl and the read-only server inside. The
+# plan's ceiling for the finished server is 6 MB. There are no writes, no
+# accounts and no firehose in it yet, so the ceiling sits just above what was
+# measured, and each thing added has to raise it on purpose. The 32-bit ARM
+# build is about the same size.
+# Measured: 1,827,712.
+aarch64_static_bytes = 1900000
 
 [walk]
 # A full strict check of a 20,001-record repo. The peak must stay a matter of
@@ -76,6 +81,33 @@ store_bytes_per_file_byte = 1.8
 # This is the number to bring down before imports run from an SD card.
 # Measured: 4.22.
 import_written_per_file_byte = 5.5
+
+[server]
+# The running server, as the static x86-64 build, serving the made-up
+# 20,001-record repo on this machine's loopback (tools/measure-server.py).
+# Memory is the whole process as the kernel counted it, in KiB, so these
+# depend on the platform and the ceilings are loose. ARM will differ a
+# little; the static ARM builds are the same code and the same C library.
+#
+# After 200 requests, with nothing connected. The plan's target for idle
+# memory on the board is 8 MiB. Measured: 1,976.
+settled_kib = 2600
+# With 16 connections open and idle. Each has a thread, and a thread that
+# is waiting costs about 13 KiB. Measured: 2,184.
+held_16_kib = 2900
+# Times any thread of the process was run during 20 seconds with those 16
+# connections open and nothing asked of them. A timer or a poll anywhere in
+# the server would show here. There is none, and the budget is none.
+# Measured: 0.
+idle_switches = 0
+# The most memory ever resident, after 50 whole-repo exports, two at a
+# time. Measured: 4,420.
+peak_kib = 6000
+# How much the server's own memory grew between the fifth round of exports
+# and the twenty-fifth. This is here because of a real failure: built with
+# another C library's allocator, the same server grew by megabytes a round
+# and never stopped. Measured: 8.
+export_growth_kib = 128
 
 [small_memory]
 # What has to fit in RAM when the store runs with a 64 KiB cache, which is

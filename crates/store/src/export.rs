@@ -244,29 +244,58 @@ impl Store {
     /// file: the commit first, then every tree node, then every record.
     ///
     /// The repo is read as it stood at one moment, even if writes happen
-    /// meanwhile. A few blocks are in memory at a time.
+    /// meanwhile. One block is in memory at a time.
     ///
     /// A record that sits at two paths is written twice. Readers of CAR files
     /// are required to cope with that.
+    ///
+    /// This writes the same bytes as taking the export in pieces with
+    /// [`Store::export_next`]. It does not go through that, because it can
+    /// do better: with a writer that takes everything at once there is no
+    /// need to find the place again for each piece, or to hold a piece.
     pub fn export_repo(&self, did: &str, out: &mut dyn Write) -> Result<ExportReport, Error> {
-        /// How much to gather before each write.
-        const PIECE: usize = 64 * 1024;
-        // One read transaction, so every piece sees the same snapshot.
+        // One read transaction, so every query sees the same snapshot.
         let tx = self.conn.unchecked_transaction()?;
         let account = self.account(did)?.ok_or(Error::NoSuchAccount)?;
-        let mut export = self.export_start(&account, None);
-        let mut buf = Vec::with_capacity(PIECE);
-        loop {
-            buf.clear();
-            let more = self.export_next(&mut export, &mut buf, PIECE)?;
-            out.write_all(&buf)?;
-            if !more {
-                break;
+        let mut report = ExportReport {
+            nodes: 0,
+            records: 0,
+            bytes: 0,
+        };
+        let mut buf = Vec::new();
+        write_header(&mut buf, &account.commit);
+        write_block(&mut buf, &account.commit, &self.commit_bytes(&account)?);
+        out.write_all(&buf)?;
+        report.bytes += buf.len() as u64;
+
+        // The same order as the pieces come in: each table by its key.
+        for (sql, count) in [
+            (
+                "SELECT cid, bytes FROM node WHERE account = ?1 ORDER BY cid",
+                &mut report.nodes,
+            ),
+            (
+                "SELECT cid, bytes FROM record WHERE account = ?1 ORDER BY collection, rkey",
+                &mut report.records,
+            ),
+        ] {
+            let mut stmt = tx.prepare_cached(sql)?;
+            let mut rows = stmt.query([account.id])?;
+            while let Some(row) = rows.next()? {
+                let cid = cid_column(row.get_ref(0)?.as_blob().map_err(rusqlite::Error::from)?)?;
+                let bytes = row.get_ref(1)?.as_blob().map_err(rusqlite::Error::from)?;
+                buf.clear();
+                if !write_block(&mut buf, &cid, bytes) {
+                    return Err(Error::Corrupt("a stored block is too large to export"));
+                }
+                out.write_all(&buf)?;
+                report.bytes += buf.len() as u64;
+                *count += 1;
             }
         }
         out.flush()?;
         tx.commit()?;
-        Ok(export.report())
+        Ok(report)
     }
 }
 

@@ -4,9 +4,9 @@
     tools/budget.py            measure, print a table, exit 1 if over budget
     tools/budget.py --json     the same measurements as JSON on stdout
 
-Needs the pinned Rust toolchain with the two extra targets listed in
+Needs the pinned Rust toolchain with the extra targets listed in
 rust-toolchain.toml, and Python 3.11 or later. Two of the measurements need
-a tool each: the static ARM build needs cargo-zigbuild (see
+a tool each: the static builds need Zig to compile SQLite (see
 tools/build-static.sh) and the heap figures need valgrind (see
 tools/measure-heap.py). Sizes are read straight from the files, so no
 binutils for other architectures.
@@ -61,6 +61,19 @@ def static_binary_bytes():
     """Size of the `solarpds` program built as one static file for 64-bit ARM."""
     run([os.path.join(ROOT, "tools", "build-static.sh"), "aarch64"])
     return os.path.getsize(os.path.join(ROOT, "target", "aarch64-unknown-linux-musl", "release", "solarpds"))
+
+
+def server():
+    """The running server, as the static x86-64 build: memory, wake-ups, growth."""
+    run([os.path.join(ROOT, "tools", "build-static.sh"), "x86_64"])
+    out = run([sys.executable, os.path.join(ROOT, "tools", "measure-server.py"),
+               "--records", str(REPO_RECORDS), "--metrics"])
+    found = {}
+    for line in out.splitlines():
+        if line.startswith("METRIC "):
+            _, name, value = line.split()
+            found[name] = int(value)
+    return found
 
 
 def small_memory():
@@ -122,6 +135,7 @@ def main():
         budgets = tomllib.load(f)
     m = repo_metrics()
     small = small_memory()
+    serving = server()
     cases = ["new_post", "new_like", "random_edit", "random_delete"]
 
     def worst(suffix):
@@ -130,6 +144,7 @@ def main():
     measured = {
         ("dependencies", "core_crates"): crates_of("solarpds-repo"),
         ("dependencies", "store_crates"): crates_of("solarpds-store"),
+        ("dependencies", "server_crates"): crates_of("solarpds"),
         ("footprint", "riscv32_flash_bytes"): footprint(),
         ("footprint", "aarch64_static_bytes"): static_binary_bytes(),
         ("walk", "peak_heap_bytes"): m["walk_peak_heap_bytes"],
@@ -143,6 +158,11 @@ def main():
         ("store", "export_peak_kib"): m["store_export_rss_kib"],
         ("store", "store_bytes_per_file_byte"): m["store_store_bytes_per_file_byte"],
         ("store", "import_written_per_file_byte"): m["store_import_written_per_file_byte"],
+        ("server", "settled_kib"): serving["settled_kib"],
+        ("server", "held_16_kib"): serving["held_16_kib"],
+        ("server", "idle_switches"): serving["idle_switches"],
+        ("server", "peak_kib"): serving["peak_kib"],
+        ("server", "export_growth_kib"): serving["export_growth_kib"],
         ("small_memory", "read_bytes"): small["read_record_cache_64"],
         ("small_memory", "export_bytes"): small["export_cache_64"],
         ("small_memory", "import_bytes"): small["import_cache_64"],
@@ -166,7 +186,9 @@ def main():
             continue
         flag = "" if value <= budget else "   OVER"
         over += value > budget
-        print(f"{section + '.' + key:30} {value:>12,.2f} {budget:>12,.2f} {value / budget:>6.0%}{flag}")
+        # A budget of nothing has no share to be used.
+        used = f"{value / budget:>6.0%}" if budget else f"{'':>6}"
+        print(f"{section + '.' + key:30} {value:>12,.2f} {budget:>12,.2f} {used}{flag}")
     # A budget nobody measures is a budget nobody keeps.
     for section, keys in budgets.items():
         for key in keys:

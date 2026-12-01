@@ -94,7 +94,12 @@ What the table shows, stated narrowly:
   copied it would wake just as often in any language.
 - **tokio and axum cost 0.37 MB** over plain threads in the size-tuned build and
   added no wake-ups. So the default is tokio's single-threaded runtime, and the
-  HTTP layer on top of it is still to choose.
+  HTTP layer on top of it is still to choose. *Since: chosen, and it is not
+  tokio. Built both ways on the real server, the two idle the same and use
+  the same memory in the static build; a thread for each connection needs
+  six fewer crates and nothing but the standard library. The measurement is
+  in [`research/measurements/http-layer`](../research/measurements/http-layer)
+  and [server.md](server.md) says what was built.*
 - **Cross-compiled for 64-bit ARM** (built, not run): Rust 1.5 to 1.8 MB, Go
   9.0 MB, C 0.8 MB.
 - **Outbound HTTPS** adds about 1.0 MB with `rustls` and `ring`, or 1.8 MB with
@@ -414,7 +419,7 @@ done when its check passes, not when the code is written.
 | --- | --- | --- |
 | 0 | **Measure.** As the study says: a Pi Zero 2 W, a power board, a meter. Run Cocoon and zds on it as yardsticks, zds because it is the closest design and already builds for small ARM boards | a week of watt-hours logged; idle memory and wake-ups for both recorded; relays reconnect after the power is pulled |
 | 1 | **The core.** `syntax`, `drisl`, `mst`, `repo`. *Built, apart from firehose frames and the `auth` crate, which move to the steps that first use them* | the official vectors, the model tests and the differential tests pass; the 220,000-record repo loads, verifies and re-exports unchanged. *Met, with one caveat: the tree agrees with the reference TypeScript implementation, run side by side and on real repos, but has not been compared with a second implementation* |
-| 2 | **A read-only server.** Serve an imported repo: `describeServer`, `getRepo`, `getRecord`, `listRecords`, `getBlob`, the status calls, the handle check. Settles the HTTP layer. *Under way: [the store](store.md) imports, reads and exports repos. JSON and the HTTP layer are next* | standard tools read a repo from it; idle memory and wake-ups are under target on the Pi |
+| 2 | **A read-only server.** Serve an imported repo: `describeServer`, `getRepo`, `getRecord`, `listRecords`, `getBlob`, the status calls, the handle check. Settles the HTTP layer. *Under way: [the store](store.md) imports, reads and exports repos, and [the server](server.md) answers `describeServer`, `getRepo`, `getRecord`, `listRecords`, proofs and the status calls. Still to come in this step: blobs, handles and the handle check* | standard tools read a repo from it; idle memory and wake-ups are under target on the Pi |
 | 3 | **Writes and the firehose.** The commit transaction, the event log, `subscribeRepos`, crawl requests, fault injection | a local strict relay and the checker accept 10,000 random commits; a throwaway account's posts arrive through a real relay |
 | 4 | **The Bluesky app.** Sessions, app passwords, the proxy, preferences, blob upload, service tokens | a post with an image, a video upload, a custom feed and a DM all work from the official app |
 | 5 | **Identity and moving in.** `plc`, `migrate`, the command line for accounts and keys | a test account moves from a reference PDS to ours and back |

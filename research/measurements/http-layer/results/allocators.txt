@@ -1,0 +1,42 @@
+Anonymous memory of the server (RssAnon, KiB) after rounds of whole-repo
+exports, by the C library the binary was linked against. Same source, same
+store (one repo of 220,262 records, 84 MB as a CAR file), same client
+(growth.py), x86-64, 30 November and 1 December 2026.
+
+glibc 2.39, dynamic (cargo build --release)
+  threads, 1 at once, each of 12 rounds:
+    2532 2532 2564 2564 2564 2564 2564 2564 2564 2564 2564 2564
+  threads, 4 at once, each of 12 rounds:
+    3000 3004 3004 3004 3032 3032 3036 3068 3048 3072 3088 3072
+  tokio, 1 at once, each of 12 rounds:
+    2584 2612 2612 2612 2612 2612 2612 2612 2612 2612 2612 2612
+  tokio, 4 at once, each of 12 rounds:
+    2828 2876 2900 2900 2900 2900 2900 2900 2900 2900 2900 2900
+
+Zig 0.17.1's C library, static (cargo zigbuild --target x86_64-unknown-linux-musl)
+  threads, 1 at once, every 6th of 90 rounds:
+    4500 7348 7516 7784 8008 8092 8108 9064 9716 20800 23248 23628 24060 24504 24964
+    after the last round: 25348
+  threads, 4 at once, every 6th of 90 rounds:
+    4536 6832 7248 8084 9044 10324 11620 38480 59408 60888 61060 61112 61288 61516 61548
+    after the last round: 61568
+  tokio, 1 at once, each of 12 rounds:
+    4524 4652 5140 5292 7488 7500 7524 7552 7588 7608 7700 7808
+  tokio, 4 at once, each of 12 rounds:
+    5360 6284 16340 16508 16684 16756 17836 18496 18932 18996 19132 19268
+
+musl 1.2.5 as shipped with the Rust target, static (linked by rust-lld;
+tools/build-static.sh and ./build.sh)
+  threads, 4 at once, every 3rd of 45 rounds:
+    2500 2540 2600 2632 2628 2628 2648 2632 2640 2660 2640 2640 2660 2640 2664
+  then 1 at once, every 2nd of 30 more rounds:
+    2640 2664 2664 2640 2660 2664 2644 2664 2660 2644 2664 2664 2644 2660 2664
+
+Where the growth came from, in the Zig-linked build: a trace of its memory
+mapping calls over 30 exports (strace -f -e trace=mmap,munmap,brk,mremap)
+showed 136 anonymous mappings of 126,976 bytes, each then trimmed by an
+unmap of 61,440 to leave 64 KiB at a 64 KiB boundary, and none of them
+unmapped again. No brk calls at all. The file lib/c/malloc.zig in that Zig
+release provides malloc for its static musl builds, and picks
+std.heap.SmpAllocator when the program has threads. That is consistent
+with the trace: memory taken in 64 KiB slabs, and none returned.
