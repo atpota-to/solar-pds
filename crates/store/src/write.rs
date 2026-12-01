@@ -526,6 +526,26 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// The events after `after`, oldest first, up to 64 of them and about
+    /// `max_bytes` of frames: at least one if there is one, however large.
+    pub fn next_events(&self, after: i64, max_bytes: usize) -> Result<Vec<(i64, Vec<u8>)>, Error> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT seq, frame FROM event WHERE seq > ?1 ORDER BY seq LIMIT 64")?;
+        let mut rows = stmt.query([after])?;
+        let mut out = Vec::new();
+        let mut bytes = 0usize;
+        while let Some(row) = rows.next()? {
+            if !out.is_empty() && bytes >= max_bytes {
+                break;
+            }
+            let frame: Vec<u8> = row.get(1)?;
+            bytes += frame.len();
+            out.push((row.get(0)?, frame));
+        }
+        Ok(out)
+    }
+
     /// The numbers of the oldest and newest events kept, if there are any.
     pub fn event_range(&self) -> Result<Option<(i64, i64)>, Error> {
         let (low, high): (Option<i64>, Option<i64>) =

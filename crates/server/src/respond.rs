@@ -1,12 +1,15 @@
 //! One request in, one response out.
 
 use solarpds_drisl::{Cid, Value, json_string, to_json};
+use solarpds_http::websocket;
 use solarpds_http::{Head, Length, QueryError, Request, single, write_head};
 use solarpds_mst::BlockStore;
 use solarpds_repo::{write_block, write_header};
 use solarpds_store::{Account, Export, Store};
 use solarpds_syntax::{AtIdentifier, Did, Handle, Nsid, RecordKey, Tid};
 use std::borrow::Cow;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 /// What the server has to be told.
 #[derive(Debug, Clone)]
@@ -21,6 +24,46 @@ pub struct Config {
 pub struct App {
     store: Store,
     did: String,
+    events: Arc<Events>,
+}
+
+/// Where firehose subscribers wait for news.
+///
+/// A count goes up each time there may be new events; a subscriber that has
+/// seen every event waits for it to change, with no timeout, so a quiet
+/// firehose costs nothing. Whoever commits a write in this process moves it
+/// on, and so does any frame a subscriber's client sends, which is how
+/// events written by another process, such as the command line, are found.
+#[derive(Debug, Default)]
+pub struct Events {
+    count: Mutex<u64>,
+    changed: Condvar,
+}
+
+impl Events {
+    /// Says there may be new events, waking every subscriber.
+    pub fn poke(&self) {
+        let mut count = self.count.lock().unwrap_or_else(PoisonError::into_inner);
+        *count = count.wrapping_add(1);
+        self.changed.notify_all();
+    }
+
+    /// The count as it stands.
+    pub fn count(&self) -> u64 {
+        *self.count.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits until the count is no longer `seen`, or `stop` says to stop.
+    pub fn wait(&self, seen: u64, stop: &AtomicBool) -> u64 {
+        let count = self.count.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = self
+            .changed
+            .wait_while(count, |count| {
+                *count == seen && !stop.load(Ordering::Relaxed)
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        *count
+    }
 }
 
 impl App {
@@ -36,12 +79,21 @@ impl App {
                 config.hostname
             ));
         }
-        Ok(App { store, did })
+        Ok(App {
+            store,
+            did,
+            events: Arc::new(Events::default()),
+        })
     }
 
     /// The store.
     pub fn store(&self) -> &Store {
         &self.store
+    }
+
+    /// Where firehose subscribers wait.
+    pub fn events(&self) -> &Arc<Events> {
+        &self.events
     }
 }
 
@@ -55,6 +107,10 @@ pub enum Body {
     Repo(Export),
     /// A blob: its file, to be read and sent as it comes, and its size.
     Blob(std::path::PathBuf, u64),
+    /// The answer to a firehose subscription's handshake. The connection
+    /// becomes a WebSocket that is sent events after this number, or from
+    /// now on if there is none.
+    Subscribe(Option<i64>),
 }
 
 /// A response, short of how it is framed on the wire.
@@ -758,6 +814,9 @@ fn route(app: &App, request: &Request<'_>) -> Handled {
     }
     let reading = matches!(request.method, "GET" | "HEAD");
     if let Some(nsid) = request.path.strip_prefix("/xrpc/") {
+        if nsid == "com.atproto.sync.subscribeRepos" {
+            return subscribe(app, request);
+        }
         // An unknown name is answered before the method is looked at, so
         // that a client learns the call is not here whichever way it asks.
         let handler = handler(nsid).ok_or_else(not_implemented)?;
@@ -793,6 +852,63 @@ fn route(app: &App, request: &Request<'_>) -> Handled {
             message: "Not Found".into(),
         }),
     }
+}
+
+/// The firehose: the WebSocket handshake, answered. What the cursor means
+/// is for the listener, which sends the events.
+fn subscribe(_: &App, request: &Request<'_>) -> Handled {
+    let has_token = |header: &str, token: &str| {
+        request.header(header).is_some_and(|value| {
+            value
+                .split(',')
+                .any(|part| part.trim().eq_ignore_ascii_case(token))
+        })
+    };
+    let upgrade = request.method == "GET"
+        && request.http11
+        && has_token("upgrade", "websocket")
+        && has_token("connection", "upgrade");
+    if !upgrade {
+        let mut refused = refusal(
+            426,
+            "InvalidRequest",
+            "subscribeRepos is a WebSocket: ask with GET, HTTP/1.1 and Upgrade: websocket",
+        );
+        refused.headers.push(("upgrade", "websocket".into()));
+        return Ok(refused);
+    }
+    if request.header("sec-websocket-version").map(str::trim) != Some("13") {
+        let mut refused = refusal(400, "InvalidRequest", "only WebSocket version 13 is spoken");
+        refused.headers.push(("sec-websocket-version", "13".into()));
+        return Ok(refused);
+    }
+    let accept = request
+        .header("sec-websocket-key")
+        .and_then(websocket::accept_key)
+        .ok_or_else(|| invalid("Sec-WebSocket-Key is missing or malformed"))?;
+    let params = Params(request.query.unwrap_or_default());
+    let cursor = match params.optional("cursor")? {
+        Some(text) => {
+            let ok =
+                !text.is_empty() && text.len() <= 18 && text.bytes().all(|b| b.is_ascii_digit());
+            Some(
+                text.parse::<i64>()
+                    .ok()
+                    .filter(|_| ok)
+                    .ok_or_else(|| invalid("cursor must be a whole number"))?,
+            )
+        }
+        None => None,
+    };
+    Ok(Response {
+        status: 101,
+        headers: vec![
+            ("upgrade", "websocket".into()),
+            ("connection", "Upgrade".into()),
+            ("sec-websocket-accept", accept.into()),
+        ],
+        body: Body::Subscribe(cursor),
+    })
 }
 
 fn not_implemented() -> Failure {

@@ -24,6 +24,9 @@ solarpds-server = { path = "crates/server" }
 solarpds-testkit = { path = "tools/testkit" }
 
 sha2 = { version = "0.10", default-features = false }
+# For the WebSocket handshake only, which RFC 6455 defines with SHA-1. It
+# shares everything but itself with sha2.
+sha1 = { version = "0.10", default-features = false }
 k256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 

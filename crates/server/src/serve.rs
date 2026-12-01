@@ -14,10 +14,11 @@
 use crate::respond::{
     App, Body, Response, log, refusal, respond, write_response_head, write_whole_response,
 };
-use solarpds_http::{Length, begin_chunk, end_chunk, parse, write_last_chunk};
+use solarpds_http::{Length, begin_chunk, end_chunk, parse, websocket, write_last_chunk};
+use solarpds_repo::{encode_error, encode_info};
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -33,6 +34,9 @@ pub struct Limits {
     /// told the server is busy. Either can take minutes to a slow reader,
     /// and this keeps a few of them from taking every place.
     pub max_streams: usize,
+    /// Firehose subscribers at once. Each holds two threads for as long as
+    /// it stays. One more is told the server is busy.
+    pub max_subscribers: usize,
     /// The largest head a request may have, in bytes.
     pub max_head: usize,
     /// How long a new connection may take to begin its first request. A
@@ -61,6 +65,7 @@ impl Default for Limits {
         Limits {
             max_connections: 64,
             max_streams: 4,
+            max_subscribers: 8,
             max_head: 16 * 1024,
             first: Duration::from_secs(10),
             idle: Duration::from_secs(120),
@@ -126,6 +131,7 @@ struct Shared {
     limits: Limits,
     places: Mutex<Places>,
     streams: AtomicUsize,
+    subscribers: AtomicUsize,
 }
 
 impl Shared {
@@ -245,6 +251,7 @@ pub fn serve(listener: TcpListener, app: App, limits: Limits) -> io::Error {
         limits,
         places: Mutex::new(Places::default()),
         streams: AtomicUsize::new(0),
+        subscribers: AtomicUsize::new(0),
     });
     let mut failures = 0u32;
     loop {
@@ -589,6 +596,33 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     keep_alive
                 }
             }
+            Body::Subscribe(cursor) => {
+                if head_only {
+                    let refused = refusal(
+                        400,
+                        "InvalidRequest",
+                        "a subscription is asked for with GET",
+                    );
+                    send_refusal(&mut stream, &mut out, &refused, false, true, limits)?;
+                    false
+                } else if let Some(held) =
+                    StreamPlace::take(&shared.subscribers, limits.max_subscribers)
+                {
+                    head(&mut out, &response, Length::Absent, true)?;
+                    send(&mut stream, &out, limits)?;
+                    let result = subscription(stream, std::mem::take(&mut buf), *cursor, place);
+                    drop(held);
+                    return result;
+                } else {
+                    let refused = refusal(
+                        503,
+                        "ServiceUnavailable",
+                        "Too many firehose subscribers; try again shortly",
+                    );
+                    send_refusal(&mut stream, &mut out, &refused, keep_alive, false, limits)?;
+                    keep_alive
+                }
+            }
             Body::Blob(path, size) => {
                 // A large blob can hold its connection as long as a slow
                 // reader takes, like an export, and shares the same places.
@@ -659,6 +693,159 @@ fn send_bytes(
     head(out, response, Length::Known(body.len() as u64), keep_alive)?;
     send(stream, out, limits)?;
     send(stream, body, limits)
+}
+
+/// The largest frame a firehose client may send. It has nothing to say but
+/// pings and the close.
+const MAX_CLIENT_FRAME: usize = 4096;
+
+/// Locks a socket that two threads write to, so that their frames do not
+/// interleave.
+fn lock(writer: &Mutex<TcpStream>) -> MutexGuard<'_, TcpStream> {
+    writer.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Serves a firehose subscription on a connection that has been upgraded.
+///
+/// This thread reads what the client sends: it answers pings, honours the
+/// close, and takes any frame as a prompt to look for events another
+/// process may have written. A second thread sends events, the ones after
+/// the cursor first and then each as it comes, and between them waits
+/// without a timeout. Either ending ends both.
+fn subscription(
+    mut stream: TcpStream,
+    mut buf: Vec<u8>,
+    cursor: Option<i64>,
+    place: &Place,
+) -> io::Result<()> {
+    let shared = place.shared.clone();
+    let limits = shared.limits;
+    let writer = Arc::new(Mutex::new(stream.try_clone()?));
+    let (events, range) = {
+        let app = shared.app();
+        (app.events().clone(), app.store().event_range())
+    };
+    let range = range.map_err(io::Error::other)?;
+    let newest = range.map_or(0, |(_, high)| high);
+    let mut out = Vec::new();
+    // Where to start: from now on with no cursor; after the cursor with one,
+    // or from the oldest event kept if the cursor is older than that.
+    let after = match (cursor, range) {
+        (None, _) => newest,
+        (Some(cursor), _) if cursor > newest => {
+            encode_error_frame(&mut out, "FutureCursor", "Cursor in the future.");
+            websocket::write_close(&mut out, 1000, "FutureCursor");
+            let _ = send(&mut lock(&writer), &out, &limits);
+            close_gently(&mut stream);
+            return Ok(());
+        }
+        (Some(cursor), Some((oldest, _))) if cursor < oldest - 1 => {
+            let mut info = Vec::new();
+            encode_info(
+                "OutdatedCursor",
+                "Requested cursor exceeded limit. Possibly missing events",
+                &mut info,
+            );
+            websocket::write_frame(&mut out, websocket::BINARY, &info);
+            send(&mut lock(&writer), &out, &limits)?;
+            oldest - 1
+        }
+        (Some(cursor), _) => cursor,
+    };
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let sender = {
+        let (shared, writer, events, stop) =
+            (shared.clone(), writer.clone(), events.clone(), stop.clone());
+        std::thread::Builder::new()
+            .name("firehose".into())
+            .stack_size(limits.stack)
+            .spawn(move || {
+                let mut after = after;
+                let mut out = Vec::new();
+                'serving: while !stop.load(Ordering::Relaxed) {
+                    // Read the count before asking the store, so that news
+                    // that arrives in between is not missed.
+                    let seen = events.count();
+                    let batch = match shared.app().store().next_events(after, 1 << 20) {
+                        Ok(batch) => batch,
+                        Err(e) => {
+                            log(format_args!("reading events: {e}"));
+                            break;
+                        }
+                    };
+                    if batch.is_empty() {
+                        events.wait(seen, &stop);
+                        continue;
+                    }
+                    for (seq, frame) in batch {
+                        out.clear();
+                        websocket::write_frame(&mut out, websocket::BINARY, &frame);
+                        if send(&mut lock(&writer), &out, &shared.limits).is_err() {
+                            break 'serving;
+                        }
+                        after = seq;
+                    }
+                }
+                stop.store(true, Ordering::Relaxed);
+                // Wakes the reader, which is waiting on the socket.
+                let _ = lock(&writer).shutdown(Shutdown::Both);
+            })?
+    };
+
+    // The client has nothing to say but pings and the close, and it may
+    // say nothing for a long time: a relay pings every 30 s, and other
+    // readers may never. So there is no timeout on reading.
+    stream.set_read_timeout(None)?;
+    let mut piece = [0u8; 4096];
+    'reading: while !stop.load(Ordering::Relaxed) {
+        loop {
+            match websocket::read_frame(&buf, MAX_CLIENT_FRAME) {
+                Ok(Some((frame, used))) => {
+                    buf.drain(..used.min(buf.len()));
+                    events.poke();
+                    out.clear();
+                    match frame.opcode {
+                        websocket::PING => {
+                            websocket::write_frame(&mut out, websocket::PONG, &frame.payload);
+                            let _ = send(&mut lock(&writer), &out, &limits);
+                        }
+                        websocket::CLOSE => {
+                            websocket::write_close(&mut out, 1000, "");
+                            let _ = send(&mut lock(&writer), &out, &limits);
+                            break 'reading;
+                        }
+                        _ => {}
+                    }
+                }
+                Ok(None) => break,
+                Err(_) => {
+                    out.clear();
+                    websocket::write_close(&mut out, 1002, "");
+                    let _ = send(&mut lock(&writer), &out, &limits);
+                    break 'reading;
+                }
+            }
+        }
+        match stream.read(&mut piece) {
+            Ok(0) => break,
+            Ok(n) => buf.extend_from_slice(piece.get(..n).unwrap_or_default()),
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    stop.store(true, Ordering::Relaxed);
+    events.poke();
+    let _ = stream.shutdown(Shutdown::Both);
+    let _ = sender.join();
+    Ok(())
+}
+
+/// An error frame, which ends the stream.
+fn encode_error_frame(out: &mut Vec<u8>, error: &str, message: &str) {
+    let mut frame = Vec::new();
+    encode_error(error, message, &mut frame);
+    websocket::write_frame(out, websocket::BINARY, &frame);
 }
 
 /// Sends a refusal made by the listener itself, whose body is all there.

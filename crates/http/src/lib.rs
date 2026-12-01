@@ -21,6 +21,7 @@ extern crate alloc;
 mod query;
 mod request;
 mod response;
+pub mod websocket;
 
 pub use query::{QueryError, pairs, single};
 pub use request::{Body, MAX_HEADERS, Request, RequestError, parse};

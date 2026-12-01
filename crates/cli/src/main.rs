@@ -7,6 +7,11 @@
 //! solarpds record <store> <did> <collection> <record key>
 //! solarpds identity <store> <did-document.json> [--handle <handle>] [--any-key]
 //! solarpds blobs <store> <did> <file>...
+//! solarpds create-account <store> <did>
+//! solarpds signing-key <store> <did> <key-file>
+//! solarpds write <store> <did> create <collection> [<record key>] <record.json>
+//! solarpds write <store> <did> update <collection> <record key> <record.json>
+//! solarpds write <store> <did> delete <collection> <record key>
 //! solarpds serve <store> --hostname <name> [--listen <address:port>]
 //! ```
 //!
@@ -28,7 +33,20 @@
 //! as those fetched from its old server with `com.atproto.sync.getBlob`. A
 //! file no record refers to is not taken.
 //!
-//! Only `import` creates a store. The other commands need one that exists.
+//! `create-account` makes an account with an empty repo and a new signing
+//! key, which the store keeps, and prints the key's public half for the
+//! account's DID document. `signing-key` gives the store the key of an
+//! imported account, read from a file of 64 hexadecimal digits, with
+//! `p256:` in front for a P-256 key, so that it can be written to. `write`
+//! makes one commit. A record is JSON; a new one without a record key gets
+//! one made from the clock.
+//!
+//! A running server sends events written by another process to its
+//! firehose subscribers the next time each subscriber's client sends it
+//! anything: a relay pings every 30 seconds.
+//!
+//! Only `import` and `create-account` create a store. The other commands
+//! need one that exists.
 //!
 //! `serve` answers HTTP requests for what is in the store until it is
 //! stopped. It speaks plain HTTP and expects something in front of it to
@@ -45,10 +63,10 @@
 //! the store can run; it will move into the server's settings.
 
 use solarpds_drisl::{Value, from_json};
-use solarpds_repo::{Commit, PublicKey};
+use solarpds_repo::{Commit, Curve, PublicKey, SigningKey, check_data};
 use solarpds_server::{App, Config, Limits};
-use solarpds_store::{BlobAdded, ImportOptions, Store};
-use solarpds_syntax::Handle;
+use solarpds_store::{BlobAdded, ImportOptions, RecordWrite, Store};
+use solarpds_syntax::{Handle, Tid};
 use std::fs::File;
 use std::io::{BufWriter, Read, Write};
 use std::net::TcpListener;
@@ -63,7 +81,15 @@ const USAGE: &str = "usage:
   solarpds record <store> <did> <collection> <record key>
   solarpds identity <store> <did-document.json> [--handle <handle>] [--any-key]
   solarpds blobs <store> <did> <file>...
+  solarpds create-account <store> <did>
+  solarpds signing-key <store> <did> <key-file>
+  solarpds write <store> <did> create <collection> [<record key>] <record.json>
+  solarpds write <store> <did> update <collection> <record key> <record.json>
+  solarpds write <store> <did> delete <collection> <record key>
   solarpds serve <store> --hostname <name> [--listen <address:port>]";
+
+/// The largest record `write` takes, as JSON.
+const MAX_RECORD_JSON: u64 = 2 * 1024 * 1024;
 
 /// The largest DID document taken. Real ones are a kilobyte or two.
 const MAX_DID_DOC: u64 = 64 * 1024;
@@ -388,6 +414,152 @@ fn blobs(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+fn now_micros() -> Result<u64, String> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| "this machine's clock is set before 1970")?;
+    Ok(u64::try_from(now.as_micros()).unwrap_or(u64::MAX))
+}
+
+/// Makes an account with an empty repo and a new key.
+fn create_account(args: &[String]) -> Result<(), String> {
+    let [store, did] = args else {
+        return Err(USAGE.into());
+    };
+    // A secret key is 32 bytes from the operating system's own source of
+    // randomness; a value that is not a valid key is drawn again.
+    let key = (0..8)
+        .find_map(|_| {
+            let mut secret = [0u8; 32];
+            File::open("/dev/urandom")
+                .and_then(|mut f| f.read_exact(&mut secret))
+                .ok()?;
+            SigningKey::from_bytes(Curve::K256, &secret).ok()
+        })
+        .ok_or("no key could be made: /dev/urandom could not be read")?;
+    let store = open(store, true)?;
+    let made = store
+        .create_account(did, &key, now_micros()?)
+        .map_err(|e| e.to_string())?;
+    println!("created {did}, revision {}", made.rev);
+    println!("signing key did:key:{}", key.public().to_multikey());
+    Ok(())
+}
+
+/// Gives the store the signing key of an account it holds.
+fn signing_key(args: &[String]) -> Result<(), String> {
+    let [store, did, file] = args else {
+        return Err(USAGE.into());
+    };
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+    let text = text.trim();
+    let (curve, hex) = match text.strip_prefix("p256:") {
+        Some(hex) => (Curve::P256, hex),
+        None => (Curve::K256, text.strip_prefix("k256:").unwrap_or(text)),
+    };
+    let secret: Option<Vec<u8>> = (hex.len() == 64)
+        .then(|| {
+            (0..32)
+                .map(|i| {
+                    hex.get(2 * i..2 * i + 2)
+                        .and_then(|b| u8::from_str_radix(b, 16).ok())
+                })
+                .collect()
+        })
+        .flatten();
+    let key = secret
+        .and_then(|secret| SigningKey::from_bytes(curve, &secret).ok())
+        .ok_or_else(|| {
+            format!("{file}: not a key: 64 hexadecimal digits, after p256: for P-256")
+        })?;
+    let store = open(store, false)?;
+    store
+        .set_signing_key(did, &key)
+        .map_err(|e| e.to_string())?;
+    println!(
+        "{did} is signed with did:key:{}",
+        key.public().to_multikey()
+    );
+    Ok(())
+}
+
+/// Reads a record from a JSON file, as the data model requires of anything
+/// a client writes.
+fn read_record(file: &str) -> Result<Vec<u8>, String> {
+    let mut json = Vec::new();
+    File::open(file)
+        .and_then(|f| f.take(MAX_RECORD_JSON + 1).read_to_end(&mut json))
+        .map_err(|e| format!("{file}: {e}"))?;
+    if json.len() as u64 > MAX_RECORD_JSON {
+        return Err(format!("{file}: larger than {MAX_RECORD_JSON} bytes"));
+    }
+    let value = from_json(&json).map_err(|e| format!("{file}: {e}"))?;
+    check_data(&value).map_err(|e| format!("{file}: {e}"))?;
+    let mut bytes = Vec::new();
+    if !value.encode(&mut bytes) {
+        return Err(format!("{file}: a link that is not a CID"));
+    }
+    Ok(bytes)
+}
+
+/// Makes one commit.
+fn write(args: &[String]) -> Result<(), String> {
+    let now = now_micros()?;
+    let rkey_now = Tid::next(None, now, 0)
+        .ok_or("the clock is out of range")?
+        .to_string();
+    let (store, did, write, record) = match args {
+        [store, did, action, collection, rkey, file]
+            if action == "create" || action == "update" =>
+        {
+            (
+                store,
+                did,
+                (action.as_str(), collection, rkey.as_str()),
+                Some(read_record(file)?),
+            )
+        }
+        [store, did, action, collection, file] if action == "create" => (
+            store,
+            did,
+            (action.as_str(), collection, rkey_now.as_str()),
+            Some(read_record(file)?),
+        ),
+        [store, did, action, collection, rkey] if action == "delete" => (
+            store,
+            did,
+            (action.as_str(), collection, rkey.as_str()),
+            None,
+        ),
+        _ => return Err(USAGE.into()),
+    };
+    let (action, collection, rkey) = write;
+    let one = match (action, record.as_deref()) {
+        ("create", Some(record)) => RecordWrite::Create {
+            collection,
+            rkey,
+            record,
+        },
+        ("update", Some(record)) => RecordWrite::Update {
+            collection,
+            rkey,
+            record,
+        },
+        _ => RecordWrite::Delete { collection, rkey },
+    };
+    let store = open(store, false)?;
+    let done = store.write(did, &[one], now).map_err(|e| e.to_string())?;
+    let shown = match done.records.first().copied().flatten() {
+        Some(cid) => format!(" {cid}"),
+        None => String::new(),
+    };
+    println!(
+        "{action} at://{did}/{collection}/{rkey}{shown}: revision {}, event {}",
+        done.rev, done.seq
+    );
+    Ok(())
+}
+
 /// Serves the store over HTTP until the process is stopped.
 fn serve(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
@@ -457,6 +629,9 @@ fn run() -> ExitCode {
             "record" => record(rest),
             "identity" => identity(rest),
             "blobs" => blobs(rest),
+            "create-account" => create_account(rest),
+            "signing-key" => signing_key(rest),
+            "write" => write(rest),
             "serve" => serve(rest),
             _ => Err(USAGE.into()),
         },

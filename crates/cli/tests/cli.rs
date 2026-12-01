@@ -445,3 +445,158 @@ fn blob_files_are_taken_in() {
     ));
     assert_eq!(std::fs::read(stored).unwrap(), blobs[1].0);
 }
+
+#[test]
+fn an_account_is_made_and_written_to() {
+    let dir = TempDir::new("cli-writes");
+    let did = "did:plc:cccccccccccccccccccccccc";
+    let made = solarpds(&dir, &["create-account", "s.db", did]);
+    assert!(made.status.success(), "{}", text(&made));
+    assert!(
+        text(&made).contains("signing key did:key:z"),
+        "{}",
+        text(&made)
+    );
+    let again = solarpds(&dir, &["create-account", "s.db", did]);
+    assert!(!again.status.success());
+
+    std::fs::write(
+        dir.file("post.json"),
+        r#"{"$type":"app.bsky.feed.post","text":"hello","createdAt":"2026-12-01T00:00:00.000Z"}"#,
+    )
+    .unwrap();
+    let created = solarpds(
+        &dir,
+        &[
+            "write",
+            "s.db",
+            did,
+            "create",
+            "app.bsky.feed.post",
+            "3kfirst222222",
+            "post.json",
+        ],
+    );
+    assert!(created.status.success(), "{}", text(&created));
+    assert!(text(&created).contains("event 4"), "{}", text(&created));
+    // With no record key, one is made from the clock.
+    let keyless = solarpds(
+        &dir,
+        &[
+            "write",
+            "s.db",
+            did,
+            "create",
+            "app.bsky.feed.post",
+            "post.json",
+        ],
+    );
+    assert!(keyless.status.success(), "{}", text(&keyless));
+    let shown = solarpds(
+        &dir,
+        &["record", "s.db", did, "app.bsky.feed.post", "3kfirst222222"],
+    );
+    assert!(
+        text(&shown).contains("\"text\":\"hello\""),
+        "{}",
+        text(&shown)
+    );
+    let updated = solarpds(
+        &dir,
+        &[
+            "write",
+            "s.db",
+            did,
+            "update",
+            "app.bsky.feed.post",
+            "3kfirst222222",
+            "post.json",
+        ],
+    );
+    assert!(updated.status.success(), "{}", text(&updated));
+    let deleted = solarpds(
+        &dir,
+        &[
+            "write",
+            "s.db",
+            did,
+            "delete",
+            "app.bsky.feed.post",
+            "3kfirst222222",
+        ],
+    );
+    assert!(deleted.status.success(), "{}", text(&deleted));
+    let gone = solarpds(
+        &dir,
+        &["record", "s.db", did, "app.bsky.feed.post", "3kfirst222222"],
+    );
+    assert!(!gone.status.success());
+
+    for (json, about) in [
+        (
+            r#"{"$type":"app.bsky.feed.like","text":"x"}"#,
+            "not its collection",
+        ),
+        (r#"{"text":"x"}"#, "no $type"),
+        (r#"{"$type":"app.bsky.feed.post","n":1.5}"#, "whole number"),
+        (r#"[1]"#, "must be an object"),
+    ] {
+        std::fs::write(dir.file("bad.json"), json).unwrap();
+        let refused = solarpds(
+            &dir,
+            &[
+                "write",
+                "s.db",
+                did,
+                "create",
+                "app.bsky.feed.post",
+                "bad.json",
+            ],
+        );
+        assert!(!refused.status.success(), "{json}");
+        assert!(text(&refused).contains(about), "{json}: {}", text(&refused));
+    }
+}
+
+#[test]
+fn an_imported_account_is_given_its_key() {
+    let (dir, repo) = with_store("cli-signing-key");
+    std::fs::write(
+        dir.file("post.json"),
+        r#"{"$type":"app.bsky.feed.post","text":"moved"}"#,
+    )
+    .unwrap();
+    let write = [
+        "write",
+        "s.db",
+        DID,
+        "create",
+        "app.bsky.feed.post",
+        "post.json",
+    ];
+    let refused = solarpds(&dir, &write);
+    assert!(
+        text(&refused).contains("does not hold the account's signing key"),
+        "{}",
+        text(&refused)
+    );
+    std::fs::write(dir.file("key"), "p256:".to_owned() + &"07".repeat(32)).unwrap();
+    let given = solarpds(&dir, &["signing-key", "s.db", DID, "key"]);
+    assert!(given.status.success(), "{}", text(&given));
+    let written = solarpds(&dir, &write);
+    assert!(written.status.success(), "{}", text(&written));
+    for bad in [
+        "zz",
+        &"07".repeat(31),
+        &("q256:".to_owned() + &"07".repeat(32)),
+    ] {
+        std::fs::write(dir.file("bad-key"), bad).unwrap();
+        assert!(
+            !solarpds(&dir, &["signing-key", "s.db", DID, "bad-key"])
+                .status
+                .success(),
+            "{bad}"
+        );
+    }
+    let _ = repo;
+}

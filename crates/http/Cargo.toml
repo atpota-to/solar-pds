@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 httparse.workspace = true
+sha1.workspace = true
 
 [dev-dependencies]
 solarpds-testkit.workspace = true
