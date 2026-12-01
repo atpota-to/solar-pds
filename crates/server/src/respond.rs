@@ -406,6 +406,19 @@ fn repo_by_did(app: &App, did: &str) -> Result<Account, Failure> {
     })
 }
 
+/// The account a sync call names, if its repo may be read: not one that is
+/// deactivated, as the reference has it.
+fn available_repo(app: &App, did: &str) -> Result<Account, Failure> {
+    let account = repo_by_did(app, did)?;
+    if app.store.account_status(&account)?.is_some() {
+        return Err(named(
+            "RepoDeactivated",
+            format!("Repo has been deactivated: {did}"),
+        ));
+    }
+    Ok(account)
+}
+
 /// The account a repo call names by handle or DID, and its DID.
 fn repo_by_identifier(
     app: &App,
@@ -417,10 +430,15 @@ fn repo_by_identifier(
         Ok(AtIdentifier::Handle(handle)) => app.store.account_by_handle(handle.as_str())?,
         Err(_) => return Err(invalid("repo must be a valid handle or DID")),
     };
-    Ok(found.map(|account| {
-        let did = account.did.clone();
-        (account, did)
-    }))
+    // A deactivated account's repo is not served here, as in the reference.
+    let Some(account) = found else {
+        return Ok(None);
+    };
+    if app.store.account_status(&account)?.is_some() {
+        return Ok(None);
+    }
+    let did = account.did.clone();
+    Ok(Some((account, did)))
 }
 
 fn field(out: &mut Vec<u8>, name: &str, value: &str) {
@@ -466,7 +484,7 @@ fn get_repo(app: &App, params: &Params<'_>) -> Handled {
         Some(text) => Some(Tid::parse(&text).map_err(|_| invalid("since must be a valid TID"))?),
         None => None,
     };
-    let account = repo_by_did(app, &did)?;
+    let account = available_repo(app, &did)?;
     let mut response = with(200, CAR, Vec::new());
     response.body = Body::Repo(app.store.export_start(&account, since));
     Ok(response)
@@ -498,7 +516,7 @@ fn sync_get_record(app: &App, params: &Params<'_>) -> Handled {
     let did = params.did()?;
     let collection = params.collection()?;
     let rkey = params.rkey()?;
-    let account = repo_by_did(app, &did)?;
+    let account = available_repo(app, &did)?;
     let mut car = Vec::new();
     write_header(&mut car, &account.commit);
     write_block(
@@ -687,7 +705,7 @@ fn get_blob(app: &App, params: &Params<'_>) -> Handled {
     let did = params.did()?;
     let cid =
         Cid::parse(&params.required("cid")?).map_err(|_| invalid("cid must be a valid CID"))?;
-    let account = repo_by_did(app, &did)?;
+    let account = available_repo(app, &did)?;
     let blob = app
         .store
         .blob(&account, &cid)?
@@ -729,7 +747,7 @@ fn list_blobs(app: &App, params: &Params<'_>) -> Handled {
         }
         None => None,
     };
-    let account = repo_by_did(app, &did)?;
+    let account = available_repo(app, &did)?;
     let cids = app
         .store
         .list_blobs(&account, since, cursor.as_ref(), limit)?;
@@ -773,7 +791,7 @@ fn atproto_did(app: &App, request: &Request<'_>) -> Handled {
 }
 
 fn get_latest_commit(app: &App, params: &Params<'_>) -> Handled {
-    let account = repo_by_did(app, &params.did()?)?;
+    let account = available_repo(app, &params.did()?)?;
     let mut body = b"{".to_vec();
     field(&mut body, "cid", &account.commit.to_string());
     body.push(b',');
@@ -784,22 +802,35 @@ fn get_latest_commit(app: &App, params: &Params<'_>) -> Handled {
 
 /// One account as the sync calls describe it. Every account here is
 /// active: there is no way yet to make one anything else.
-fn repo_status(out: &mut Vec<u8>, account: &Account, head: bool) {
+/// An account's place in `listRepos` (with its head) or its answer to
+/// `getRepoStatus` (without, and with its revision only while it is
+/// active), as the reference gives them.
+fn repo_status(out: &mut Vec<u8>, account: &Account, listed: bool, status: Option<&str>) {
     out.push(b'{');
     field(out, "did", &account.did);
-    if head {
+    if listed {
         out.push(b',');
         field(out, "head", &account.commit.to_string());
     }
-    out.push(b',');
-    field(out, "rev", &account.rev.to_string());
-    out.extend_from_slice(b",\"active\":true}");
+    if listed || status.is_none() {
+        out.push(b',');
+        field(out, "rev", &account.rev.to_string());
+    }
+    match status {
+        None => out.extend_from_slice(b",\"active\":true"),
+        Some(status) => {
+            out.extend_from_slice(b",\"active\":false,");
+            field(out, "status", status);
+        }
+    }
+    out.push(b'}');
 }
 
 fn get_repo_status(app: &App, params: &Params<'_>) -> Handled {
     let account = repo_by_did(app, &params.did()?)?;
+    let status = app.store.account_status(&account)?;
     let mut body = Vec::new();
-    repo_status(&mut body, &account, false);
+    repo_status(&mut body, &account, false, status.as_deref());
     Ok(with(200, JSON, body))
 }
 
@@ -812,7 +843,8 @@ fn list_repos(app: &App, params: &Params<'_>) -> Handled {
         if i > 0 {
             body.push(b',');
         }
-        repo_status(&mut body, account, true);
+        let status = app.store.account_status(account)?;
+        repo_status(&mut body, account, true, status.as_deref());
     }
     body.push(b']');
     if let Some(last) = accounts.last().filter(|_| accounts.len() == limit) {

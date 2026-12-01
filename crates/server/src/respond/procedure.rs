@@ -379,7 +379,16 @@ fn session_answer(app: &App, account: &Account, access: Option<(&str, &str)>) ->
         body.extend_from_slice(b",\"didDoc\":");
         to_json(&doc, &mut body).map_err(internal)?;
     }
-    body.extend_from_slice(b",\"active\":true}");
+    // A deactivated account may still sign in, as in the reference: a
+    // client moving it, or moving it back, needs a session.
+    match app.store.account_status(account)? {
+        None => body.extend_from_slice(b",\"active\":true}"),
+        Some(status) => {
+            body.extend_from_slice(b",\"active\":false,");
+            field(&mut body, "status", &status);
+            body.push(b'}');
+        }
+    }
     Ok(with(200, JSON, body))
 }
 
@@ -1037,6 +1046,7 @@ fn write_failure(e: WriteError) -> Failure {
         WriteError::NoSuchAccount => named("RepoNotFound", e.to_string()),
         WriteError::NoSigningKey | WriteError::KeyNotInDocument | WriteError::Clock => internal(e),
         WriteError::Swap(_) => named("InvalidSwap", e.to_string()),
+        WriteError::Deactivated => named("AccountDeactivated", "Account is deactivated".into()),
         WriteError::BlobNotFound(..) | WriteError::BlobDiffers(..) => {
             named("BlobNotFound", e.to_string())
         }

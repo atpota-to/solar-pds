@@ -162,6 +162,8 @@ pub enum WriteError {
     Clock,
     /// The repo, or a record in it, is not what [`Expect`] says it must be.
     Swap(String),
+    /// The account is not active here: being moved in, or moved away.
+    Deactivated,
 }
 
 impl fmt::Display for WriteError {
@@ -188,6 +190,7 @@ impl fmt::Display for WriteError {
             ),
             WriteError::Clock => f.write_str("no later revision can be made"),
             WriteError::Swap(what) => f.write_str(what),
+            WriteError::Deactivated => f.write_str("the account is deactivated"),
         }
     }
 }
@@ -362,6 +365,12 @@ impl Store {
                 .map_err(|_| Error::Corrupt("a stored DID document is malformed"))?;
             return Ok(atproto_key(&doc));
         }
+        self.signing_key_public(account)
+    }
+
+    /// The public half of the key the store signs the account's commits
+    /// with, if it holds one.
+    pub fn signing_key_public(&self, account: &Account) -> Result<Option<PublicKey>, Error> {
         let key: Option<Vec<u8>> = self
             .conn
             .prepare_cached("SELECT signing_key FROM account WHERE id = ?1")?
@@ -521,19 +530,22 @@ impl Store {
         self.check_private()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let mut stmt = tx.prepare_cached(
-            "SELECT id, did, commit_cid, rev, data_cid, handle, signing_key, did_doc
+            "SELECT id, did, commit_cid, rev, data_cid, handle, signing_key, did_doc, status
              FROM account WHERE did = ?1",
         )?;
-        type Found = (Account, Option<Vec<u8>>, Option<Vec<u8>>);
+        type Found = (Account, Option<Vec<u8>>, Option<Vec<u8>>, Option<String>);
         let found: Option<Found> = {
             let mut rows = stmt.query([did])?;
             match rows.next()? {
-                Some(row) => Some((account_row(row)?, row.get(6)?, row.get(7)?)),
+                Some(row) => Some((account_row(row)?, row.get(6)?, row.get(7)?, row.get(8)?)),
                 None => None,
             }
         };
         drop(stmt);
-        let (account, key, doc) = found.ok_or(WriteError::NoSuchAccount)?;
+        let (account, key, doc, status) = found.ok_or(WriteError::NoSuchAccount)?;
+        if status.is_some() {
+            return Err(WriteError::Deactivated);
+        }
         if let Some(commit) = &expect.commit
             && *commit != account.commit
         {

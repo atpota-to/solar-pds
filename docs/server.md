@@ -546,8 +546,9 @@ release of the program.
   snapshot of its own, which means a second connection to the store.
 - **Stopping cleanly.** The process ends when it is killed. With nothing
   written, nothing is lost by that.
-- **Account status.** Nothing is ever reported as taken down, suspended or
-  deactivated.
+- **Account status beyond deactivation.** An account can be deactivated
+  and activated again (see [identity](identity.md#account-status)); nothing
+  is ever taken down or suspended.
 
 ## what an independent review found
 

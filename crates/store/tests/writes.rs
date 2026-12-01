@@ -845,3 +845,78 @@ fn the_log_has_a_ceiling() {
     assert_eq!(high - low + 1, MAX_EVENTS_KEPT);
     assert_eq!(low, 1 + 64 + 41 + 1);
 }
+
+/// An account deactivated, as one moved away is, takes no writes, and
+/// relays are told; activated, as one moved in is, relays are told it is
+/// active, who it is and where its repo stands, in the reference's order.
+#[test]
+fn deactivated_and_activated() {
+    let dir = TempDir::new("status");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    store.create_account(DID, &key(), START).unwrap();
+    store
+        .set_identity(DID, Some("w.test"), &doc_naming(&key()), START + 1)
+        .unwrap();
+    let account = store.account(DID).unwrap().unwrap();
+    assert_eq!(store.account_status(&account).unwrap(), None);
+
+    let (_, before) = store.event_range().unwrap().unwrap();
+    store.deactivate(DID, START + 2).unwrap();
+    // Twice is once.
+    store.deactivate(DID, START + 3).unwrap();
+    assert_eq!(
+        store.account_status(&account).unwrap().as_deref(),
+        Some(solarpds_store::DEACTIVATED)
+    );
+    let events = store.events_after(before, 10).unwrap();
+    assert_eq!(events.len(), 1);
+    let (header, body) = frame(&events[0].1);
+    assert_eq!(text(header.get("t").unwrap()), "#account");
+    assert_eq!(body.get("active"), Some(&Value::Bool(false)));
+    assert_eq!(text(body.get("status").unwrap()), "deactivated");
+
+    let record = post("app.bsky.feed.post", "x");
+    let write = [RecordWrite::Create {
+        collection: "app.bsky.feed.post",
+        rkey: "3kaaaaaaaaaa2",
+        record: &record,
+    }];
+    assert!(matches!(
+        store.write(DID, &write, START + 4),
+        Err(WriteError::Deactivated)
+    ));
+
+    let (_, before) = store.event_range().unwrap().unwrap();
+    store.activate(DID, START + 5).unwrap();
+    store.activate(DID, START + 6).unwrap();
+    assert_eq!(store.account_status(&account).unwrap(), None);
+    let events = store.events_after(before, 10).unwrap();
+    let kinds: Vec<String> = events
+        .iter()
+        .map(|(_, bytes)| text(frame(bytes).0.get("t").unwrap()).to_owned())
+        .collect();
+    assert_eq!(kinds, ["#account", "#identity", "#sync"]);
+    let (_, account_event) = frame(&events[0].1);
+    assert_eq!(account_event.get("active"), Some(&Value::Bool(true)));
+    assert_eq!(account_event.get("status"), None);
+    let (_, identity) = frame(&events[1].1);
+    assert_eq!(text(identity.get("handle").unwrap()), "w.test");
+    // The #sync event's CAR holds the signed commit alone, at the revision
+    // the repo stands at.
+    let (_, sync) = frame(&events[2].1);
+    assert_eq!(text(sync.get("rev").unwrap()), account.rev.to_string());
+    let Some(Value::Bytes(car)) = sync.get("blocks") else {
+        panic!("no blocks")
+    };
+    let mut reader = CarReader::new(car.as_slice()).unwrap();
+    assert_eq!(reader.roots(), [account.commit]);
+    let (cid, bytes) = reader.next().unwrap().unwrap();
+    assert_eq!(cid, account.commit);
+    Commit::decode(bytes)
+        .unwrap()
+        .verify(&key().public())
+        .unwrap();
+    assert!(reader.next().is_none());
+    // And it takes writes again.
+    store.write(DID, &write, START + 7).unwrap();
+}

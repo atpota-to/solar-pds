@@ -20,6 +20,8 @@
 //! solarpds app-password <store> <did> create <name> [--privileged]
 //! solarpds app-password <store> <did> list
 //! solarpds app-password <store> <did> revoke <name>
+//! solarpds activate <store> <did>
+//! solarpds deactivate <store> <did>
 //! solarpds plc check <did> <log.json|->
 //! solarpds plc genesis <key-file> --handle <handle> --pds <url>
 //!                      [--signing-key <did:key>] [--rotation-key <did:key>]...
@@ -74,6 +76,12 @@
 //!
 //! Only `import` and `create-account` create a store. The other commands
 //! need one that exists.
+//!
+//! `deactivate` deactivates an account, as when it has moved away: its repo
+//! stays, it takes no writes, and its repo is not served; relays are told.
+//! `activate` makes it active again, or for the first time, as when it has
+//! moved in, once its DID document names the key the store signs with;
+//! relays are told it is active, who it is and where its repo stands.
 //!
 //! `plc check` checks a `did:plc`'s operations, as the PLC directory's
 //! `https://plc.directory/<did>/log` gives them, from a file or standard
@@ -151,6 +159,8 @@ const USAGE: &str = "usage:
   solarpds app-password <store> <did> create <name> [--privileged]
   solarpds app-password <store> <did> list
   solarpds app-password <store> <did> revoke <name>
+  solarpds activate <store> <did>
+  solarpds deactivate <store> <did>
   solarpds plc check <did> <log.json|->
   solarpds plc genesis <key-file> --handle <handle> --pds <url>
                        [--signing-key <did:key>] [--rotation-key <did:key>]...";
@@ -747,6 +757,50 @@ fn plc_genesis(args: &[String]) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
+/// The `activate` and `deactivate` commands.
+fn set_active(args: &[String], active: bool) -> Result<(), String> {
+    let [store, did] = args else {
+        return Err(USAGE.into());
+    };
+    let store = open(store, false)?;
+    let account = store
+        .account(did)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("no account {did} in that store"))?;
+    if active {
+        // Relays check what the repo is signed with against the DID
+        // document; one that names another key would refuse it.
+        let signing = store
+            .signing_key_public(&account)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("the store holds no signing key for {did}"))?;
+        let doc = store
+            .did_doc(&account)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| {
+                format!("the store has no DID document for {did}: give it one with identity first")
+            })?;
+        let named = Value::decode(&doc).ok().and_then(|doc| atproto_key(&doc));
+        if named.as_ref() != Some(&signing) {
+            return Err(format!(
+                "{did}'s DID document does not name the key the store signs with, \
+                 did:key:{}; relays would refuse its repo",
+                signing.to_multikey()
+            ));
+        }
+        store
+            .activate(did, now_micros()?)
+            .map_err(|e| e.to_string())?;
+        println!("{did} is active");
+    } else {
+        store
+            .deactivate(did, now_micros()?)
+            .map_err(|e| e.to_string())?;
+        println!("{did} is deactivated: its repo stays, and takes no writes");
+    }
+    Ok(())
+}
+
 /// Gives the store the signing key of an account it holds.
 fn signing_key(args: &[String]) -> Result<(), String> {
     let any_key = args.iter().any(|a| a == "--any-key");
@@ -1102,6 +1156,8 @@ fn run() -> ExitCode {
             "request-crawl" => request_crawl_command(rest),
             "app-password" => app_password(rest),
             "plc" => plc(rest),
+            "activate" => set_active(rest, true),
+            "deactivate" => set_active(rest, false),
             _ => Err(USAGE.into()),
         },
         Ok(None) => Err(USAGE.into()),

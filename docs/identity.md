@@ -79,6 +79,26 @@ DID's whole history before its document is believed. `plc genesis` makes a
 new DID's first operation and prints the DID and the operation; it sends
 nothing.
 
+## account status
+
+An account is active, or deactivated: as when it has moved away, or is
+being moved in and is not yet ready. Schema version 8 keeps which.
+`solarpds deactivate <store> <did>` and `solarpds activate <store> <did>`
+change it, and the firehose tells relays, as the reference tells them: an
+`#account` event when an account is deactivated, and on activation an
+`#account` event, an `#identity` event and a `#sync` event carrying the
+signed commit, so that a relay that has never seen the repo can start from
+it. Activation is refused while the stored DID document names another key
+than the one the store signs with, since relays would refuse the repo.
+
+A deactivated account, as in the reference: `getRepoStatus` and `listRepos`
+say `active: false` and `status: deactivated`; the sync calls answer
+`RepoDeactivated`; its records and description are not found; it may sign
+in, and a session says it is not active, since whatever is moving it needs
+one; and its writes are refused, `AccountDeactivated`. Checked by
+[`crates/store/tests/writes.rs`](../crates/store/tests/writes.rs) and
+[`crates/server/tests/deactivated.rs`](../crates/server/tests/deactivated.rs).
+
 ## how it is checked
 
 - **Against the reference library.**

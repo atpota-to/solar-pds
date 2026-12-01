@@ -7,7 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 const APPLICATION_ID: i64 = 0x7350_4453;
 
 /// The newest schema this code understands.
-const VERSION: i64 = 7;
+const VERSION: i64 = 8;
 
 /// How much memory SQLite may use for its page cache unless told otherwise,
 /// in KiB. Everything beyond this lives on disk, which is what keeps a large
@@ -59,7 +59,7 @@ struct Migration {
 /// What takes a store from each version to the next: the first entry from 1
 /// to 2, and so on. A new store is made at version 1 and brought up through
 /// all of them, so there is one path to the newest schema, not two.
-const MIGRATIONS: [Migration; 6] = [
+const MIGRATIONS: [Migration; 7] = [
     // An export of what is new since a revision reads these, so its cost
     // follows the size of the difference and not of the repo. Each also
     // holds the table's own key, which is the order a piece resumes in.
@@ -183,6 +183,14 @@ CREATE TABLE preference (
 -- Not secret: the tokens are the client's to read.
 ALTER TABLE app_password ADD COLUMN token_key TEXT;
 UPDATE app_password SET token_key = lower(hex(randomblob(16)));
+",
+        then: None,
+    },
+    // Accounts that are not active: one being moved in, or moved away.
+    Migration {
+        sql: "
+-- Why the account is not active: 'deactivated'. Null for an active one.
+ALTER TABLE account ADD COLUMN status TEXT;
 ",
         then: None,
     },

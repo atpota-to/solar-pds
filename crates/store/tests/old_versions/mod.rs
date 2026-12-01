@@ -2,8 +2,9 @@
 //! testing upgrades. One step for each version, newest first; a new version
 //! of the schema adds its own step here.
 
-/// What each version added, undone: the first entry takes version 7 to 6.
-const STEPS: [(i64, &str); 6] = [
+/// What each version added, undone: the first entry takes version 8 to 7.
+const STEPS: [(i64, &str); 7] = [
+    (8, "ALTER TABLE account DROP COLUMN status;"),
     (7, "ALTER TABLE app_password DROP COLUMN token_key;"),
     (
         6,
