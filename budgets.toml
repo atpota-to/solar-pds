@@ -115,16 +115,23 @@ import_written_per_file_byte = 5.5
 # little; the static ARM builds are the same code and the same C library.
 #
 # After 200 requests, with nothing connected. The plan's target for idle
-# memory on the board is 8 MiB. Measured: 2,232.
-settled_kib = 2600
+# memory on the board is 8 MiB.
+# Outbound HTTPS took this from 2,272 to 2,828 when both were measured side
+# by side, and nearly all of it is the program's own pages: memory the
+# server allocated went from 296 to 320 KiB, and pages of the program file
+# mapped in from 1,976 to 2,508, the file being 747 KB larger. Those are
+# clean and the kernel can drop them. Measured: 2,896.
+settled_kib = 3200
 # With 16 connections open and idle, after each has taken a page of 100
 # records and a whole export. Each has a thread, and a thread that is
 # waiting costs about 13 KiB. The exports fill SQLite's 2 MiB page cache,
 # which is most of the difference from the figure above. This is here
 # because of a real failure: each connection used to keep the room its
 # largest answer needed while it waited, and the same routine measured
-# 5,744 then. Measured: 4,776.
-held_16_kib = 5000
+# 5,744 then. Outbound HTTPS added the same 532 KiB of the program's own
+# pages here as above; what the server allocated went from 2,840 to 2,864.
+# Measured: 5,440.
+held_16_kib = 5800
 # Times any thread of the process was run during 20 seconds with those 16
 # connections open and nothing asked of them. A timer or a poll anywhere in
 # the server would show here. There is none, and the budget is none.
