@@ -380,6 +380,16 @@ fn move_out(dir: &TempDir, per_page: usize) -> Listed {
 /// tenth of the Pi Zero 2 W's 512 MB.
 const ENOUGH_KIB: u64 = 48 * 1024;
 
+/// Whether the command runs under an emulator, whose own memory /proc
+/// counts with the command's, and which grows with the code it has run: on
+/// qemu-aarch64 the run with one name a page measured 39 MB alone and 72 MB
+/// beside another, more than full pages did. The memory is checked natively
+/// only, as CI's check job runs these tests; under emulation that the
+/// command is stopped is checked.
+fn emulated() -> bool {
+    std::env::var("SOLARPDS_TEST_RUNNER").is_ok_and(|r| !r.trim().is_empty())
+}
+
 #[test]
 fn a_server_listing_full_pages_of_made_up_blobs_makes_the_command_hold_them_all() {
     let dir = TempDir::new("review14-listed-memory-full");
@@ -390,7 +400,7 @@ fn a_server_listing_full_pages_of_made_up_blobs_makes_the_command_hold_them_all(
     );
     assert!(!listed.status.success());
     assert!(
-        listed.peak_kib < ENOUGH_KIB,
+        emulated() || listed.peak_kib < ENOUGH_KIB,
         "moving out an account with no blobs, the command held {} KiB at most \
          over {} pages, each of 59,000 CIDs the new server made up: {}",
         listed.peak_kib,
@@ -417,5 +427,9 @@ fn a_server_listing_one_made_up_blob_a_page_is_stopped_holding_little() {
         "{}",
         listed.stderr
     );
-    assert!(listed.peak_kib < ENOUGH_KIB, "{} KiB", listed.peak_kib);
+    assert!(
+        emulated() || listed.peak_kib < ENOUGH_KIB,
+        "{} KiB",
+        listed.peak_kib
+    );
 }
