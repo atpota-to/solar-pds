@@ -311,7 +311,7 @@ all 16 places come to well under a megabyte.
 
 | | default | why |
 | --- | --- | --- |
-| connections at once | 64 | each has a thread. When all are taken, a new one takes the place of the connection that has waited longest on its client, for a request or for the rest of one; if every one is in the middle of an answer, the new one is told 503 and closed |
+| connections at once | 64 | each has a thread. When all are taken, a new one takes the place of the connection that has waited longest on its client, for a request or for the rest of one, or to go after an answer that ends it; if every one is in the middle of an answer, the new one is told 503 and closed. A connection closing on a client still sending, as one sending a body it was refused, keeps its place for up to 2 s, so that the client can read the refusal, while fewer than a quarter of the places are kept so |
 | exports and videos at once | 4 | either can take hours to a slow reader. When all four are taken, a new one takes the place of the one whose reader has stopped for longest, past a second; if all four are keeping up, it is told 503 and its connection carries on. A blob of up to 2 MiB, which covers the app's images, and an export that is the commit alone, need no such place |
 | a request's head | 16 KiB, 30 s from its first byte | a request sent a byte at a time is given up on |
 | a new connection with no request on it | 10 s | a proxy opens a connection when it has something to send |

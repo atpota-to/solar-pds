@@ -382,16 +382,40 @@ impl Place {
     }
 
     /// Marks the connection as closing: it only waits, for [`PATIENCE`] at
-    /// most, for the client to go. Its place may go to a newcomer, but only
-    /// after the places of connections that began waiting before its time is
-    /// up: an idle crowd arriving meanwhile gives way among itself, and the
-    /// client still sending a body it was refused gets to read the refusal.
-    /// Returns `false` if its place has been taken.
-    fn closing(&self) -> bool {
-        self.mark(|entry| {
-            entry.arriving_since = None;
-            entry.waiting_since = Some(Instant::now() + PATIENCE);
-        })
+    /// most, for the client to go. A client that has sent all it means to
+    /// loses nothing if the connection ends now, and its place may go to a
+    /// newcomer as an idle connection's may. A client still sending, as one
+    /// sending a body the server refused before reading it, would lose the
+    /// refusal if the connection ended with its input unread: with `until`,
+    /// its place goes to a newcomer only after the places of connections
+    /// that began waiting before then, so that an idle crowd arriving
+    /// meanwhile gives way among itself. A quarter of the places at most
+    /// are kept so; beyond that, a client still sending waits as an idle
+    /// one does, and a crowd of them cannot hold every place. Returns
+    /// `false` if its place has been taken.
+    fn closing(&self, until: Option<Instant>) -> bool {
+        let now = Instant::now();
+        let most = self.shared.limits.max_connections / 4;
+        let mut places = self.shared.places();
+        let kept = places
+            .entries
+            .iter()
+            .filter(|e| e.id != self.id && !e.displaced && e.waiting_since.is_some_and(|w| w > now))
+            .count();
+        match places.entry(self.id) {
+            Some(entry) if !entry.displaced => {
+                entry.arriving_since = None;
+                // Marked again once the client is found still sending: if
+                // no place may be kept for it, it keeps its turn.
+                entry.waiting_since = Some(match (until, entry.waiting_since) {
+                    (Some(until), _) if kept < most => until,
+                    (_, Some(since)) if since <= now => since,
+                    _ => now,
+                });
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Marks the connection as reading a request whose head began to arrive
@@ -1150,17 +1174,23 @@ fn late(buf: &[u8]) -> Next {
 /// to stop, and closing on it before then loses the answer.
 fn close_gently(stream: &mut TcpStream, place: &Place) {
     // Nothing more is asked of the connection: it only waits for the client
-    // to go, and its place may go to a newcomer meanwhile, after those
-    // waiting for a next request. A client that sends requests which end
-    // their connections, one after another, then holds no place for long.
-    if !place.closing() {
+    // to go, and its place may go to a newcomer meanwhile. A client that
+    // sends requests which end their connections, one after another, then
+    // holds no place for long. One still sending is given longer, as
+    // `Place::closing` says.
+    let until = Instant::now() + PATIENCE;
+    let mut sending = match unread(stream) {
+        Some(sending) => sending,
+        // The client has gone already.
+        None => return,
+    };
+    if !place.closing(sending.then_some(until)) {
         return;
     }
     let _ = stream.shutdown(Shutdown::Write);
-    let began = Instant::now();
     let mut scrap = [0u8; 4096];
-    while let Some(left) = PATIENCE
-        .checked_sub(began.elapsed())
+    while let Some(left) = until
+        .checked_duration_since(Instant::now())
         .filter(|d| !d.is_zero())
     {
         if stream.set_read_timeout(Some(left)).is_err() {
@@ -1168,8 +1198,29 @@ fn close_gently(stream: &mut TcpStream, place: &Place) {
         }
         match stream.read(&mut scrap) {
             Ok(0) | Err(_) => break,
+            Ok(_) if !sending => {
+                sending = true;
+                if !place.closing(Some(until)) {
+                    return;
+                }
+            }
             Ok(_) => {}
         }
+    }
+}
+
+/// Whether the client has sent what has not been read, without waiting:
+/// `None` if it has closed its side and sent nothing more, or the
+/// connection has failed.
+fn unread(stream: &TcpStream) -> Option<bool> {
+    stream.set_nonblocking(true).ok()?;
+    let peeked = stream.peek(&mut [0u8; 1]);
+    stream.set_nonblocking(false).ok()?;
+    match peeked {
+        Ok(0) => None,
+        Ok(_) => Some(true),
+        Err(e) if e.kind() == ErrorKind::WouldBlock => Some(false),
+        Err(_) => None,
     }
 }
 
