@@ -73,7 +73,8 @@ fn a_head_with_no_end_is_read_up_to_the_body_limit() {
     let url = endless_head(4 * 1024 * 1024);
     let began = Instant::now();
     // As move-in asks for a repo or a blob.
-    let got = open(&url, 4 * 1024 * 1024 * 1024);
+    // 4 GiB, or as near as a 32-bit system can count.
+    let got = open(&url, usize::try_from(4u64 << 30).unwrap_or(usize::MAX));
     let took = began.elapsed();
     eprintln!("{got:?} after {took:?}");
     assert!(

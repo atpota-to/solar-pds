@@ -20,7 +20,12 @@ use std::fs::File;
 use std::io::Read;
 
 /// The largest repo taken in or sent out, and the largest blob.
-const MAX_TRANSFER: usize = 4 * 1024 * 1024 * 1024;
+const MAX_TRANSFER: usize = if (usize::MAX as u64) < (4 << 30) {
+    // A 32-bit system can count to one byte short of it.
+    usize::MAX
+} else {
+    4 << 30
+};
 /// The largest JSON answer read from another server.
 const MAX_JSON: usize = 4 * 1024 * 1024;
 
