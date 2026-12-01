@@ -293,6 +293,22 @@ fn send_operation(
     Ok(kept)
 }
 
+/// Refuses a handle another account here has, before anything is sent to
+/// the PLC directory: found out after, it would leave a new account or a
+/// move half done, with the operation published for good.
+pub(crate) fn handle_free(store: &Store, handle: Option<&str>, did: &str) -> Result<(), String> {
+    let Some(handle) = handle else {
+        return Ok(());
+    };
+    match store.account_by_handle(handle).map_err(|e| e.to_string())? {
+        Some(other) if other.did != did => Err(format!(
+            "another account here, {}, has the handle {handle}",
+            other.did
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// Keeps a DID's document and handle in the store, as `state` makes them.
 fn keep_identity(store: &Store, did: &str, state: &State) -> Result<(), String> {
     let mut doc = Vec::new();
@@ -507,6 +523,7 @@ impl MoveIn<'_> {
                 endpoint: format!("https://{}", self.hostname),
             },
         ));
+        handle_free(&store, wanted.handle(), &did)?;
         // The old server signs what is asked of it with its rotation key.
         let Value::Map(made) = wanted.operation(None) else {
             return Err("the operation could not be made".into());
@@ -767,6 +784,7 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
         .last()
         .and_then(plc::cid)
         .ok_or("the DID's chain has no last operation")?;
+    handle_free(&store, wanted.handle(), did)?;
     let op = plc::sign(&wanted.operation(Some(&prev)), &rotation)
         .ok_or("the operation could not be signed")?;
     let now_state = send_operation(directory, did, &log, op, &wanted)?;

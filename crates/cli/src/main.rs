@@ -592,6 +592,8 @@ fn create_plc_account(args: &[String]) -> Result<(), String> {
         PublicKey::from_did_key(key).map_err(|_| format!("{key:?} is not a did:key"))?;
     }
     let store = open(store, true)?;
+    // No DID has an account here yet, so any holder is another account.
+    moving::handle_free(&store, Some(&handle), "")?;
     let rotation = store.plc_rotation_key().map_err(|e| e.to_string())?;
     let signing = new_signing_key()?;
     // The owner's own recovery keys come first, the more powerful: with one
