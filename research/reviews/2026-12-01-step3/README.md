@@ -1,3 +1,12 @@
+> **Kept as the reviewer wrote it, 1 December 2026.** An independent
+> reviewer was given the code for writes and the firehose, and not the
+> author's notes, and asked to find what was wrong and prove it. What was
+> done about each finding is in
+> [docs/server.md](../../../docs/server.md#what-a-review-of-writes-and-the-firehose-found).
+> The files in [`tests/`](tests) are copied into the crates, each as the part
+> of its name after the crate. The checker in [`probes/invert-go`](probes/invert-go)
+> is kept as an oracle in [`tests/oracles/indigo-go`](../../../tests/oracles/indigo-go).
+
 # Review of step 3: the write path and the firehose (commit b82a59d)
 
 Reviewed at `b82a59d`, against `451a228`. Read whole: `crates/repo/src/frame.rs`,

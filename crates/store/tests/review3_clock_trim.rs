@@ -10,6 +10,9 @@
 //! middle of the log, so the oldest event kept does not move, and a reader
 //! whose cursor is before them is not told it missed anything
 //! (`OutdatedCursor` is sent only for a cursor before the oldest event).
+//!
+//! Changed from the reviewer's only in unwrapping `Committed::seq`, which
+//! is now `None` when a write commits nothing.
 
 #![allow(
     clippy::unwrap_used,

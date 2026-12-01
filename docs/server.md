@@ -116,16 +116,32 @@ A subscription is two threads. One reads what the client sends: it answers
 pings and honours the close. The other sends events, and when there are
 none it waits on a condition variable with no timeout, so a quiet firehose
 costs no wake-ups; the measurement below holds a silent subscriber through
-its idle window. A write made in the server's own process wakes it at once.
-A write made by another process, as the command line's are, is found the
-next time the client sends anything. A relay pings every 30 seconds, and the
-reference consumer every 10, so such an event is at most that late, and
-finding it costs no wake-up the ping did not cause already.
+its idle window.
+
+Commits are made by the command line, a separate process, so the server
+has to hear of them. After each commit the store sends one byte to a Unix
+socket beside it, `<store>.poke`, which the server listens on with a thread
+that sleeps until a datagram comes. The server does not take the byte's
+word for anything: it asks SQLite whether another connection has committed
+since it last asked (`PRAGMA data_version`), and only then wakes the
+subscribers. A client's frame sets off the same question, which covers a
+write whose byte was lost, as when the socket cannot be made because the
+store's path is too long for one. Asking first matters: a client pinging as
+fast as it could, with seven others connected, used to wake all eight
+senders each time, and took the median time of an HTTP request from 0.09 ms
+to 3.93 ms. It is now 0.19 ms against 0.11 ms with nobody pinging.
 
 The server sends no pings of its own and has no timeout on reading from a
-subscriber, since a reader may legitimately say nothing for hours. A client
-that vanishes without closing holds its place until a write to it fails.
-There are at most 8 subscribers.
+subscriber, since a reader may legitimately say nothing for hours. There
+are at most 8 subscribers. When all 8 places are taken, a newcomer takes
+the place of the subscriber whose client has said nothing for longest, if
+that is over a minute. A relay pings every 30 seconds and the reference
+consumer every 10, so neither is ever the one to go; a client that never
+speaks keeps its place only while nobody else wants it. Eight clients that
+subscribe and then say nothing used to keep every relay out for as long as
+they stayed. A client that pings can still hold a place, which is the limit
+of what can be done without telling clients apart, and the server sees
+only the proxy in front of it.
 
 ## limits
 
@@ -141,7 +157,7 @@ There are at most 8 subscribers.
 | a listing's body | about 1 MiB | a page of a hundred large records would otherwise be a hundred megabytes; the page stops early and its cursor carries on |
 | a piece of an export | 64 KiB | the store is held for one piece, never while waiting on the client |
 | what a connection keeps between requests | 16 KiB of buffer | a large answer is written from where it is, and the room it needed goes back to the allocator |
-| firehose subscribers at once | 8 | each holds two threads for as long as it stays |
+| firehose subscribers at once | 8 | each holds two threads for as long as it stays. When all are taken, a new one takes the place of the subscriber whose client has been quiet for longest, past a minute; if none has been quiet that long, it is told 503 |
 
 There are no timers in the process. Each wait is a blocking call with a
 timeout the kernel keeps, and when nothing is asked of the server no thread
@@ -205,19 +221,26 @@ connects.
 - **A proof under writes**: proofs asked for while another connection keeps
   swapping the account between two repos each stand on their own blocks.
 - **The firehose** ([`crates/server/tests/firehose.rs`](../crates/server/tests/firehose.rs)),
-  with a WebSocket client written for the test: replay from a cursor, an
-  event from this process arriving at once, events from another process
-  found on the client's ping, which is answered, the close, both kinds of
-  cursor out of range, the cap on subscribers, refused handshakes, and a
-  frame a client may not send ending the subscription.
-- **The reference's firehose consumer**
+  with a WebSocket client written for the test: replay from a cursor, a
+  commit from another connection arriving at once through the socket, one
+  whose word was lost found on the client's ping, which is answered, the
+  close, both kinds of cursor out of range and a negative one, the cap on
+  subscribers and a quiet subscriber giving up its place, refused
+  handshakes, and a frame a client may not send ending the subscription.
+- **The reference's firehose consumer and a relay's own check**
   ([`tools/compare-firehose.sh`](../tools/compare-firehose.sh)):
   `@atproto/sync` reads random commits from the server, checks each message
   against the lexicon and each operation against a proof signed with the
-  account's key. Run by hand with 10,000 commits replayed from cursor 0 and
-  100 more while connected, it verified all 10,101. CI runs 1,100. It does
-  not run the tree backwards as a relay does; the store's own tests do that
-  for every commit they make.
+  account's key. Because it drops an operation whose proof fails without
+  saying so, the script also counts operations, checks each commit's
+  signature and checks that each follows the one before. Then Bluesky's
+  relay code (indigo's `VerifyCommitMessage`, in
+  [`tests/oracles/indigo-go`](../tests/oracles/indigo-go)) reads them all
+  again and runs each commit backwards against the tree it claims to
+  follow, as a relay does before taking it. The commits include posts with
+  new images and updates to what a record already is. Before this review,
+  10,101 commits were verified by the consumer alone; with both, CI runs
+  1,100 on each change.
 - All of it runs for 64-bit and 32-bit ARM under emulation as well.
 - **The reference implementation as the client**
   ([`tools/compare-server.sh`](../tools/compare-server.sh)). Bluesky's own
@@ -315,6 +338,11 @@ been traced. The board runs the static build.
   not here.
 - **Fetching blobs.** After an import, the blobs the records need are
   listed and not held. They are taken in from files.
+- **`#sync` after an import.** A migrated account is announced by its first
+  commit, not by a `#sync` event as the reference does when one is
+  activated. The firehose also carries the events of every account in the
+  store, imported ones whose document points elsewhere included; relays
+  check the host, so this is noise rather than harm.
 - **An export overtaken by a write** stops, and the client sees a body with
   no final chunk. That is correct and crude, and now that there are writes
   it will happen to long exports of busy accounts. A long export will want a
@@ -447,3 +475,62 @@ Eight findings, all fixed:
   **a blob cut short left its scratch file for ever**, and **an account with
   a long `did:web` could not keep blobs at all**, its directory name being
   longer than a file name may be.
+
+## what a review of writes and the firehose found
+
+A fourth reviewer took the write path and the firehose, with the code and
+not these notes, and wrote
+[`research/reviews/2026-12-01-step3`](../research/reviews/2026-12-01-step3).
+It checked commits with Bluesky's relay code as well as the reference
+consumer, over about 11,000 commits and 40,000 operations, including
+batches of 200, deleting down to an empty repo, writes to an imported repo,
+and keys that make the tree's root rise and fall. All of them verified,
+apart from finding 6. It found eleven problems:
+
+1. **Eight silent subscribers kept every relay off the firehose**, for as
+   long as they stayed. A newcomer now takes the place of the quietest,
+   past a minute: see [the firehose](#the-firehose).
+2. **A post could never use a new image.** A blob was taken in only if a
+   record already referred to it, and a record only if its blobs were
+   here. A blob can now come first and is kept for an hour for the record
+   that is about to refer to it, which must give it the same MIME type and
+   size ([store](store.md)).
+3. **The signing key was in a file every user on the machine could read.**
+   A new store is made readable by its owner alone, and a key is refused
+   in one that others can read.
+4. **A new handle was never announced.** Setting an identity now puts an
+   `#identity` event on the firehose, so relays and app views look again.
+5. **Commits from the command line reached subscribers only when a client
+   spoke**, up to 30 s late for a relay and never for a client that does
+   not ping. The store now tells the server through its socket.
+6. **An update to the record already there made an op a relay refuses**,
+   one whose new record is its old. It is left out of the commit, and on
+   its own makes no commit, as the reference does. The reference consumer
+   passed this; the relay's code did not.
+7. **`signing-key` took a key the stored DID document contradicts**, after
+   which every commit was refused by relays while the owner was told it
+   worked. The command checks, and the store will not sign with a key the
+   document does not name.
+8. **Events written while the clock was behind were trimmed from the middle
+   of the log**, where a reader's cursor could fall into the gap unseen. An
+   event is now stamped no earlier than the newest before it, and trimming
+   stops at the first event young enough to keep.
+9. **Any command opening the store broke a blob upload in another
+   process.** Only the scratch files of processes that have ended are
+   removed now.
+10. **Every client frame woke every subscriber.** One now wakes them only if
+    the store has changed.
+11. **A negative cursor was refused before the upgrade.** The lexicon allows
+    it; it is taken as zero.
+
+Its tests are in the crates. One is changed and says how: the new-image
+test calls the new way of taking a blob in. Another unwraps a commit's
+number, which is now absent when nothing was committed. It also named tests
+that asserted less than they seemed, and each now asserts what it claimed. The oracle that let finding 6 through
+now counts what it verifies, and the relay's check runs beside it in CI.
+
+Not changed, from its list of worries it could not prove: trimming is
+driven by writes, so a burst of events goes 64 per later write once it is
+three days old; a clock that jumps ahead leaves revisions ahead, which
+relays refuse until real time catches up, as with the reference; and the
+`#sync` event after an import, under [not done](#not-done).

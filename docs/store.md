@@ -12,7 +12,7 @@
 | | |
 | --- | --- |
 | [`crates/store`](../crates/store) | The SQLite file: its tables, importing a repo, exporting one, and reading records and tree nodes from it |
-| [`crates/cli`](../crates/cli) | The `solarpds` command, which for now has `import`, `export`, `accounts`, `record` (one record as JSON, the way `getRecord` answers), `identity`, `blobs` and `serve` |
+| [`crates/cli`](../crates/cli) | The `solarpds` command: `import`, `export`, `accounts`, `record` (one record as JSON, the way `getRecord` answers), `identity`, `blobs`, `create-account`, `signing-key`, `write` and `serve` |
 | `CarStream` in [`crates/repo`](../crates/repo) | A CAR reader that takes its input in pieces, so a file never has to be in memory whole |
 | [`tools/measure-store.py`](../tools/measure-store.py) | Imports and exports real repos and reports what each step cost |
 
@@ -24,7 +24,7 @@ The tables follow the build plan, and so far there are six:
 | `record` | each record whole, with its CID | account, collection, record key |
 | `node` | each tree node | account, CID |
 | `record_blob` | which records refer to which blobs, with the type and size each gives | account, blob CID, collection, record key |
-| `blob` | the blobs whose bytes are here | account, CID |
+| `blob` | the blobs whose bytes are here, and when each came | account, CID |
 | `event` | each firehose event, as the frame that is sent | a number that only goes up and is never used twice, even after old events are trimmed |
 
 Reading or listing records uses the `record` table alone and never touches
@@ -33,15 +33,27 @@ blocks are also indexed by revision, so that an export of what changed since
 a revision reads only that.
 
 A blob's bytes are a file, `<store>.blobs/<did>/<cid>`, beside the store,
-so a backup is still a copy of files. A blob is taken in only if some record
-refers to it, and the file is on disk before the store says the blob is
-there: a power cut can leave a stray file, never a row without one.
+so a backup is still a copy of files. The file is on disk before the store
+says the blob is there: a power cut can leave a stray file, never a row
+without one. A blob comes in one of two ways. One that a record already
+refers to, as after an import, takes its MIME type from the record. One for
+a record about to be written, as the image of a new post, comes first with
+the MIME type the caller gives, and is not served until a record refers to
+it; that record must give it the same type and size. A blob no record
+refers to is removed, file and all, the next time the store is opened an
+hour or more after it came. So is one whose last record has gone.
+
+The store file is made readable and writable by its owner alone, and SQLite
+gives its `-wal` and `-shm` files the same mode. A signing key is refused in
+a store that other users can read, such as one made before this was so;
+`chmod 600` on the three files puts that right.
 
 The schema has a version, and a store made by older code is brought up to
 date when it is opened, a step at a time, each in a transaction of its own.
 Version 2 added the indexes on revision; version 3 the handle, the DID
 document and the two blob tables, and its upgrade reads every record once to
-find the blobs it refers to; version 4 the signing key and the event log.
+find the blobs it refers to; version 4 the signing key and the event log;
+version 5 when each blob came.
 
 ## one write
 
@@ -53,10 +65,24 @@ ones come out, blob references follow their records, the account's head
 moves, and the event is appended, carrying the commit, the new nodes, the
 unchanged nodes that prove the change, and the new records. A record must
 name its collection as its `$type`, and every blob it refers to must be
-here. A commit whose blocks would come to more than 2,000,000 bytes, the
-firehose's limit, is refused. Up to 64 events older than three days are
-trimmed by each commit, so a commit's cost stays bounded however long the
-log was left.
+here with the type and size the record gives. A commit whose blocks would
+come to more than 2,000,000 bytes, the firehose's limit, is refused. An
+update to the record already there is left out, since a relay refuses an
+update whose record is the one it replaces; if nothing is left, no commit
+is made. If the store holds the account's DID document, the key it names
+must be the key the store signs with, or the write is refused: a relay
+would refuse the commit.
+
+Up to 64 events older than three days are trimmed by each commit, so a
+commit's cost stays bounded however long the log was left. Trimming takes
+from the front only and stops at the first event young enough to keep, and
+an event is stamped no earlier than the newest before it. A board with no
+clock of its own starts from the time it last saved, which can be days
+behind; events written then used to look days old and were trimmed from the
+middle of the log, where a reader's cursor could fall into the gap unseen.
+
+After a commit, a server running on the same store is told through its
+socket, `<store>.poke` ([server](server.md#the-firehose)).
 
 The plan asks for one sync per commit. Counted with strace on x86-64: a
 process making 207 commits made 237 syncs, one for each commit and the rest
@@ -66,14 +92,18 @@ the log for one commit; a server writing all day pays that once. A command
 that only reads makes none.
 
 The signing key is kept in the store as it is, 33 bytes in the account's
-row. Whoever has the store file can sign as the account. The plan's default
-is that the box holds the signing key and not the rotation key, which is
-what makes this tolerable: a stolen box can be cut off by the owner.
+row. Whoever can read the store file can sign as the account, which on the
+box is its owner and root. The plan's default is that the box holds the
+signing key and not the rotation key, which is what makes this tolerable: a
+stolen box can be cut off by the owner.
 
-How it is checked: 300 batches of random creates, updates and deletes
-against a plain map, every event decoded and checked as a relay checks it
-with only the blocks it carries; refused writes leaving the account and the
-log as they were; a diff after real writes; trimming; and the command-line
+How it is checked: 300 batches of random creates, updates, deletes and
+updates to what is already there, against a plain map, every event decoded
+and checked as a relay checks it with only the blocks it carries, and then
+everything deleted down to the empty tree; refused writes leaving the
+account and the log as they were; a diff after real writes; trimming, and
+numbers not used again even when the newest event is gone; and the
+command-line
 `write` killed with SIGKILL at a random moment 120 times, each time leaving
 a whole repo, the tree's nodes and records and nothing else, and a log
 whose commits chain to the head. Which of those kills landed inside the
@@ -276,9 +306,14 @@ there. And a record without a `$type` is accepted, for the reason given above.
 - **Blobs come in by hand.** A CAR file does not carry them, so an import
   knows which blobs its records need and holds none. `solarpds blobs` takes
   them in from files. Nothing yet fetches them from the account's old
-  server, and nothing removes one that no record needs any more.
-- **A stray blob file stays.** If taking in a blob is cut short, its scratch
-  file, named `.incoming-*`, is left in the account's blob directory.
+  server.
+- **An unused blob's hour is by the clock.** A blob taken in while the clock
+  was days behind, and not yet used when the clock is put right, is removed
+  at the next opening. Taking it in again puts it back.
+- **A stray blob file stays until its process has gone.** If taking in a
+  blob is cut short, its scratch file, named `.incoming-<process>-*`, is
+  removed the next time the store is opened, unless that process is still
+  running. Where there is no `/proc` to ask, it waits a day.
 - **No limit on how large a repo may be.** Each block is limited and each
   node is limited, but a file of a great many valid records is taken in full.
   A quota belongs with the server.
@@ -305,8 +340,9 @@ there. And a record without a `$type` is accepted, for the reason given above.
 - **The sequence floor.** The plan asks that event numbers never go back,
   even after a restore from backup. They never go back in one store; a
   restored copy carries on from wherever the copy was taken.
-- **Not read by a person.** Both reviews were by AI agents, and the counts
-  in the second one's report are its own claims.
+- **Not read by a person.** Every review was by an AI agent, and the counts
+  in their reports are their own claims. The review of writes and the
+  firehose is in [server.md](server.md#what-a-review-of-writes-and-the-firehose-found).
 
 ## running it
 
@@ -319,6 +355,7 @@ target/release/solarpds identity store.db did-document.json
 target/release/solarpds create-account store.db <did>
 target/release/solarpds write store.db <did> create app.bsky.feed.post post.json
 target/release/solarpds blobs store.db <did> blobs/*
+target/release/solarpds blobs store.db <did> picture.jpg   # before the post that shows it
 target/release/solarpds export store.db <did> out.car
 ```
 
