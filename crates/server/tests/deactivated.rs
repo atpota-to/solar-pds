@@ -155,10 +155,11 @@ fn a_deactivated_account_and_activated_again() {
         "POST /xrpc/com.atproto.repo.createRecord HTTP/1.1\r\nAuthorization: Bearer {access}\r\n\
          Content-Type: application/json\r\n"
     );
+    // Refused as the reference refuses it, as an authentication failure.
     let (status, json) = call(address, &write_head, &post);
     assert_eq!(
         (status, json["error"].as_str()),
-        (400, Some("AccountDeactivated"))
+        (401, Some("AccountDeactivated"))
     );
 
     // Activated from another connection to the store, as the command line

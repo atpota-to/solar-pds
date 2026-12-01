@@ -883,9 +883,23 @@ fn next_rkey() -> String {
     next.map(|t| t.to_string()).unwrap_or_default()
 }
 
+/// A write to a deactivated account, refused as the reference refuses it:
+/// when it looks the account up, before the records are looked at, as an
+/// authentication failure.
+fn deactivated() -> Failure {
+    Failure {
+        status: 401,
+        error: "AccountDeactivated",
+        message: "Account is deactivated".into(),
+    }
+}
+
 fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
     let body = json_body(body)?;
     writing_to(auth, &body)?;
+    if app.store.account_status(&auth.account)?.is_some() {
+        return Err(deactivated());
+    }
     let mut expect = Expect {
         commit: cid_field(&body, "swapCommit")?,
         records: Vec::new(),
@@ -1127,7 +1141,7 @@ fn write_failure(e: WriteError) -> Failure {
         WriteError::NoSuchAccount => named("RepoNotFound", e.to_string()),
         WriteError::NoSigningKey | WriteError::KeyNotInDocument | WriteError::Clock => internal(e),
         WriteError::Swap(_) => named("InvalidSwap", e.to_string()),
-        WriteError::Deactivated => named("AccountDeactivated", "Account is deactivated".into()),
+        WriteError::Deactivated => deactivated(),
         WriteError::BlobNotFound(..) | WriteError::BlobDiffers(..) => {
             named("BlobNotFound", e.to_string())
         }

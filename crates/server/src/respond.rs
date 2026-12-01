@@ -325,8 +325,9 @@ pub fn refusal(status: u16, error: &str, message: &str) -> Response {
     with(status, JSON, error_body(error, message))
 }
 
-/// The parameters of a request.
-struct Params<'a>(&'a str);
+/// The parameters of a request, and the DID of the account whose access
+/// token came with it, if one did and it is good.
+struct Params<'a>(&'a str, Option<String>);
 
 impl<'a> Params<'a> {
     /// A parameter's value, if it has one. An empty value is the same as
@@ -411,10 +412,10 @@ fn repo_by_did(app: &App, did: &str) -> Result<Account, Failure> {
 }
 
 /// The account a sync call names, if its repo may be read: not one that is
-/// deactivated, as the reference has it.
-fn available_repo(app: &App, did: &str) -> Result<Account, Failure> {
+/// deactivated, as the reference has it, unless the account itself asks.
+fn available_repo(app: &App, params: &Params<'_>, did: &str) -> Result<Account, Failure> {
     let account = repo_by_did(app, did)?;
-    if app.store.account_status(&account)?.is_some() {
+    if params.1.as_deref() != Some(did) && app.store.account_status(&account)?.is_some() {
         return Err(named(
             "RepoDeactivated",
             format!("Repo has been deactivated: {did}"),
@@ -423,8 +424,20 @@ fn available_repo(app: &App, did: &str) -> Result<Account, Failure> {
     Ok(account)
 }
 
-/// The account a repo call names by handle or DID, and its DID.
+/// The account a repo call names by handle or DID, and its DID; not one
+/// that is deactivated.
 fn repo_by_identifier(
+    app: &App,
+    params: &Params<'_>,
+) -> Result<Option<(Account, String)>, Failure> {
+    match any_repo_by_identifier(app, params)? {
+        Some((account, _)) if app.store.account_status(&account)?.is_some() => Ok(None),
+        found => Ok(found),
+    }
+}
+
+/// The account a repo call names by handle or DID, deactivated or not.
+fn any_repo_by_identifier(
     app: &App,
     params: &Params<'_>,
 ) -> Result<Option<(Account, String)>, Failure> {
@@ -434,15 +447,10 @@ fn repo_by_identifier(
         Ok(AtIdentifier::Handle(handle)) => app.store.account_by_handle(handle.as_str())?,
         Err(_) => return Err(invalid("repo must be a valid handle or DID")),
     };
-    // A deactivated account's repo is not served here, as in the reference.
-    let Some(account) = found else {
-        return Ok(None);
-    };
-    if app.store.account_status(&account)?.is_some() {
-        return Ok(None);
-    }
-    let did = account.did.clone();
-    Ok(Some((account, did)))
+    Ok(found.map(|account| {
+        let did = account.did.clone();
+        (account, did)
+    }))
 }
 
 fn field(out: &mut Vec<u8>, name: &str, value: &str) {
@@ -488,7 +496,7 @@ fn get_repo(app: &App, params: &Params<'_>) -> Handled {
         Some(text) => Some(Tid::parse(&text).map_err(|_| invalid("since must be a valid TID"))?),
         None => None,
     };
-    let account = available_repo(app, &did)?;
+    let account = available_repo(app, params, &did)?;
     let mut response = with(200, CAR, Vec::new());
     response.body = Body::Repo(app.store.export_start(&account, since));
     Ok(response)
@@ -520,7 +528,7 @@ fn sync_get_record(app: &App, params: &Params<'_>) -> Handled {
     let did = params.did()?;
     let collection = params.collection()?;
     let rkey = params.rkey()?;
-    let account = available_repo(app, &did)?;
+    let account = available_repo(app, params, &did)?;
     let mut car = Vec::new();
     write_header(&mut car, &account.commit);
     write_block(
@@ -640,9 +648,9 @@ fn list_records(app: &App, params: &Params<'_>) -> Handled {
 fn resolve_handle(app: &App, params: &Params<'_>) -> Handled {
     let handle = params.required("handle")?;
     let handle = Handle::new(&handle).map_err(|_| invalid("handle must be a valid handle"))?;
-    let account = app
-        .store
-        .account_by_handle(handle.as_str())?
+    // A deactivated account's handle is not resolved here, as in the
+    // reference.
+    let account = active_by_handle(app, handle.as_str())?
         .ok_or_else(|| invalid("Unable to resolve handle"))?;
     let mut body = b"{".to_vec();
     field(&mut body, "did", &account.did);
@@ -662,12 +670,20 @@ fn handle_in_document(doc: &[u8]) -> Option<String> {
 }
 
 fn describe_repo(app: &App, params: &Params<'_>) -> Handled {
-    let Some((account, did)) = repo_by_identifier(app, params)? else {
+    let Some((account, did)) = any_repo_by_identifier(app, params)? else {
         return Err(named(
             "RepoNotFound",
             format!("Could not find repo: {}", params.required("repo")?),
         ));
     };
+    // Said as the sync calls say it, as in the reference, even to the
+    // account itself.
+    if app.store.account_status(&account)?.is_some() {
+        return Err(named(
+            "RepoDeactivated",
+            format!("Repo has been deactivated: {}", params.required("repo")?),
+        ));
+    }
     // There is no way to look the document up yet: the owner gives it.
     let doc = app.store.did_doc(&account)?.ok_or_else(|| {
         invalid(format!(
@@ -709,7 +725,7 @@ fn get_blob(app: &App, params: &Params<'_>) -> Handled {
     let did = params.did()?;
     let cid =
         Cid::parse(&params.required("cid")?).map_err(|_| invalid("cid must be a valid CID"))?;
-    let account = available_repo(app, &did)?;
+    let account = available_repo(app, params, &did)?;
     let blob = app
         .store
         .blob(&account, &cid)?
@@ -751,7 +767,7 @@ fn list_blobs(app: &App, params: &Params<'_>) -> Handled {
         }
         None => None,
     };
-    let account = available_repo(app, &did)?;
+    let account = available_repo(app, params, &did)?;
     let cids = app
         .store
         .list_blobs(&account, since, cursor.as_ref(), limit)?;
@@ -788,14 +804,22 @@ fn atproto_did(app: &App, request: &Request<'_>) -> Handled {
     if Handle::new(host).is_err() {
         return Ok(not_found());
     }
-    Ok(match app.store.account_by_handle(host)? {
+    Ok(match active_by_handle(app, host)? {
         Some(account) => with(200, TEXT, account.did.into_bytes()),
         None => not_found(),
     })
 }
 
+/// The account with a handle, if it is not deactivated.
+fn active_by_handle(app: &App, handle: &str) -> Result<Option<Account>, Failure> {
+    match app.store.account_by_handle(handle)? {
+        Some(account) if app.store.account_status(&account)?.is_none() => Ok(Some(account)),
+        _ => Ok(None),
+    }
+}
+
 fn get_latest_commit(app: &App, params: &Params<'_>) -> Handled {
-    let account = available_repo(app, &params.did()?)?;
+    let account = available_repo(app, params, &params.did()?)?;
     let mut body = b"{".to_vec();
     field(&mut body, "cid", &account.commit.to_string());
     body.push(b',');
@@ -949,7 +973,7 @@ fn route(app: &App, request: &Request<'_>) -> Handled {
             let auth =
                 procedure::authenticate(app, request.header("authorization"), Needs::Access)?
                     .ok_or_else(|| internal("a token was checked and gave no one"))?;
-            let params = Params(request.query.unwrap_or_default());
+            let params = Params(request.query.unwrap_or_default(), None);
             return app.store.snapshot(|_| query(app, &auth, &params));
         }
         // An unknown name is answered before the method is looked at, so
@@ -961,9 +985,19 @@ fn route(app: &App, request: &Request<'_>) -> Handled {
                 request.method
             )));
         }
+        // A good access token lets its account read its own repo while it
+        // is deactivated, as in the reference. Any other token is not
+        // needed, and is not looked at further.
+        let reader = match request.header("authorization") {
+            Some(header) => procedure::authenticate(app, Some(header), Needs::Access)
+                .ok()
+                .flatten()
+                .map(|auth| auth.account.did),
+            None => None,
+        };
         // Some answers take several reads (a proof is the commit, the tree
         // and the record), and all of them must be of the same repo.
-        let params = Params(request.query.unwrap_or_default());
+        let params = Params(request.query.unwrap_or_default(), reader);
         return app.store.snapshot(|_| handler(app, &params));
     }
     if !reading {
@@ -1022,7 +1056,7 @@ fn subscribe(_: &App, request: &Request<'_>) -> Handled {
         .header("sec-websocket-key")
         .and_then(websocket::accept_key)
         .ok_or_else(|| invalid("Sec-WebSocket-Key is missing or malformed"))?;
-    let params = Params(request.query.unwrap_or_default());
+    let params = Params(request.query.unwrap_or_default(), None);
     // The lexicon allows any integer. One below zero is before every event,
     // as zero is, and is taken as zero, as the reference implementation
     // replays from the start for it.
