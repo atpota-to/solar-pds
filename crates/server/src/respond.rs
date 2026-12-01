@@ -42,6 +42,9 @@ pub struct App {
     /// When uploads no record took up were last cleared away. Opening the
     /// store does it, and so does an upload, at most once an hour.
     cleared: std::cell::Cell<std::time::Instant>,
+    /// The lexicons records are checked against as they are written, found
+    /// in the program's text when the first record is.
+    catalog: std::cell::OnceCell<solarpds_lexicon::Catalog>,
 }
 
 /// Where firehose subscribers wait for news.
@@ -109,6 +112,7 @@ impl App {
                 .map(|(target, url)| ((*target).to_owned(), (*url).to_owned()))
                 .collect(),
             cleared: std::cell::Cell::new(std::time::Instant::now()),
+            catalog: std::cell::OnceCell::new(),
         })
     }
 

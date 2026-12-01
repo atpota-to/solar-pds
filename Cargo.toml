@@ -17,6 +17,7 @@ publish = false
 solarpds-syntax = { path = "crates/syntax" }
 solarpds-drisl = { path = "crates/drisl" }
 solarpds-mst = { path = "crates/mst" }
+solarpds-lexicon = { path = "crates/lexicon" }
 solarpds-repo = { path = "crates/repo" }
 solarpds-store = { path = "crates/store" }
 solarpds-http = { path = "crates/http" }
@@ -28,6 +29,8 @@ sha2 = { version = "0.10", default-features = false }
 # For session tokens. Already part of the build, through the signature
 # crates' deterministic nonces.
 hmac = { version = "0.12", default-features = false }
+# Graphemes, for the lexicons' maxGraphemes: Unicode's own segmentation rules.
+unicode-segmentation = { version = "1", default-features = false }
 # For the WebSocket handshake only, which RFC 6455 defines with SHA-1. It
 # shares everything but itself with sha2.
 sha1 = { version = "0.10", default-features = false }

@@ -14,6 +14,8 @@ solarpds-mst.workspace = true
 solarpds-repo.workspace = true
 solarpds-store.workspace = true
 solarpds-http.workspace = true
+# Records checked against their lexicons as they are written.
+solarpds-lexicon.workspace = true
 # Requests passed on to the AppView and other services.
 solarpds-fetch.workspace = true
 # Sets each connection's send buffer, which the standard library cannot.

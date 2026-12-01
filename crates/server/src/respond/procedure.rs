@@ -8,7 +8,8 @@
 //! every session opened with it, the access tokens' as well.
 
 use super::{App, Failure, Handled, JSON, Params, Response, field, internal, invalid, named, with};
-use solarpds_drisl::{Cid, Value, from_json, json_string, to_json};
+use solarpds_drisl::{Cid, Key, Value, from_json, json_string, to_json};
+use solarpds_lexicon::Checked;
 use solarpds_repo::token;
 use solarpds_store::{Account, BlobAdded, BlobError, Expect, Intake, RecordWrite, WriteError};
 use solarpds_syntax::{AtIdentifier, Nsid, RecordKey, Tid};
@@ -772,18 +773,71 @@ fn rkey_field(value: &Value, required: bool) -> Result<Option<String>, Failure> 
     }
 }
 
-/// A record as given in JSON, checked as the data model requires and
-/// encoded. Its `$type` must be its collection, which the store checks.
-fn record_field(value: &Value, name: &str) -> Result<Vec<u8>, Failure> {
-    let record = value
-        .get(name)
-        .ok_or_else(|| invalid(format!("{name} is required")))?;
-    solarpds_repo::check_data(record).map_err(|e| invalid(format!("{name}: {e}")))?;
+/// Whether records are checked against their lexicons, as the body says.
+fn validate_field(body: &Value) -> Result<Option<bool>, Failure> {
+    match body.get("validate") {
+        None => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
+        Some(_) => Err(invalid("validate must be a boolean")),
+    }
+}
+
+/// A record as given in JSON, prepared as the reference prepares one: its
+/// collection taken as its `$type` if it has none, and refused if it names
+/// another; checked as the data model requires; checked against its lexicon
+/// unless `validate` is false; and encoded. With the encoding comes what
+/// the lexicon check found, `valid` or `unknown`, or nothing if there was
+/// none. A type no lexicon here describes is `unknown`, and refused if
+/// `validate` is true.
+fn record_field(
+    app: &App,
+    value: &Value,
+    name: &str,
+    (collection, rkey): (&str, &str),
+    validate: Option<bool>,
+) -> Result<(Vec<u8>, Option<&'static str>), Failure> {
+    let record = match value.get(name) {
+        None => return Err(invalid(format!("{name} is required"))),
+        Some(record @ Value::Map(map)) => match map.get("$type") {
+            None => {
+                let mut map = map.clone();
+                map.insert(Key("$type".to_owned()), Value::Text(collection.to_owned()));
+                std::borrow::Cow::Owned(Value::Map(map))
+            }
+            Some(Value::Text(t)) if t == collection => std::borrow::Cow::Borrowed(record),
+            Some(other) => {
+                let got = match other {
+                    Value::Text(t) => t.as_str(),
+                    _ => "something other than a string",
+                };
+                return Err(invalid(format!(
+                    "Invalid $type: expected {collection}, got {got}"
+                )));
+            }
+        },
+        Some(_) => return Err(invalid(format!("{name} must be an object"))),
+    };
+    solarpds_repo::check_data(&record).map_err(|e| invalid(format!("{name}: {e}")))?;
+    let status = match validate {
+        Some(false) => None,
+        _ => match app
+            .catalog
+            .get_or_init(solarpds_lexicon::builtin)
+            .validate_record(collection, rkey, &record)
+        {
+            Ok(Checked::Valid) => Some("valid"),
+            Ok(Checked::Unknown) if validate == Some(true) => {
+                return Err(invalid(format!("Unknown lexicon type: {collection}")));
+            }
+            Ok(Checked::Unknown) => Some("unknown"),
+            Err(e) => return Err(invalid(format!("Invalid {collection} record: {e}"))),
+        },
+    };
     let mut bytes = Vec::new();
     if !record.encode(&mut bytes) {
         return Err(invalid(format!("{name} holds a link that is not a CID")));
     }
-    Ok(bytes)
+    Ok((bytes, status))
 }
 
 /// One write as asked for, with what it owns.
@@ -792,6 +846,8 @@ struct Asked {
     collection: String,
     rkey: String,
     record: Option<Vec<u8>>,
+    /// What checking the record against its lexicon found, if it was.
+    status: Option<&'static str>,
 }
 
 /// The last record key made, so that the next is always later: two made in
@@ -834,15 +890,23 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
         commit: cid_field(&body, "swapCommit")?,
         records: Vec::new(),
     };
+    let validate = validate_field(&body)?;
     let mut asked = Vec::new();
     let single = call.nsid != "com.atproto.repo.applyWrites";
     match call.nsid.as_str() {
-        "com.atproto.repo.createRecord" => asked.push(Asked {
-            action: "create",
-            collection: collection_field(&body)?,
-            rkey: rkey_field(&body, false)?.unwrap_or_else(next_rkey),
-            record: Some(record_field(&body, "record")?),
-        }),
+        "com.atproto.repo.createRecord" => {
+            let collection = collection_field(&body)?;
+            let rkey = rkey_field(&body, false)?.unwrap_or_else(next_rkey);
+            let (record, status) =
+                record_field(app, &body, "record", (&collection, &rkey), validate)?;
+            asked.push(Asked {
+                action: "create",
+                collection,
+                rkey,
+                record: Some(record),
+                status,
+            });
+        }
         "com.atproto.repo.putRecord" => {
             let collection = collection_field(&body)?;
             let rkey = rkey_field(&body, true)?.unwrap_or_default();
@@ -854,11 +918,14 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
             if body.get("swapRecord").is_some() {
                 expect.records.push((0, cid_field(&body, "swapRecord")?));
             }
+            let (record, status) =
+                record_field(app, &body, "record", (&collection, &rkey), validate)?;
             asked.push(Asked {
                 action: if exists { "update" } else { "create" },
                 collection,
                 rkey,
-                record: Some(record_field(&body, "record")?),
+                record: Some(record),
+                status,
             });
         }
         "com.atproto.repo.deleteRecord" => {
@@ -881,6 +948,7 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
                 collection,
                 rkey,
                 record: None,
+                status: None,
             });
         }
         _ => {
@@ -888,28 +956,34 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
                 return Err(invalid("writes must be an array"));
             };
             for write in writes {
-                let (action, record) = match text(write, "$type") {
-                    Some("com.atproto.repo.applyWrites#create") => {
-                        ("create", Some(record_field(write, "value")?))
-                    }
-                    Some("com.atproto.repo.applyWrites#update") => {
-                        ("update", Some(record_field(write, "value")?))
-                    }
-                    Some("com.atproto.repo.applyWrites#delete") => ("delete", None),
+                let action = match text(write, "$type") {
+                    Some("com.atproto.repo.applyWrites#create") => "create",
+                    Some("com.atproto.repo.applyWrites#update") => "update",
+                    Some("com.atproto.repo.applyWrites#delete") => "delete",
                     _ => {
                         return Err(invalid(
                             "each write must be a create, an update or a delete",
                         ));
                     }
                 };
+                let collection = collection_field(write)?;
+                let rkey = match rkey_field(write, action != "create")? {
+                    Some(rkey) => rkey,
+                    None => next_rkey(),
+                };
+                let (record, status) = if action == "delete" {
+                    (None, None)
+                } else {
+                    let (record, status) =
+                        record_field(app, write, "value", (&collection, &rkey), validate)?;
+                    (Some(record), status)
+                };
                 asked.push(Asked {
                     action,
-                    collection: collection_field(write)?,
-                    rkey: match rkey_field(write, action != "create")? {
-                        Some(rkey) => rkey,
-                        None => next_rkey(),
-                    },
+                    collection,
+                    rkey,
                     record,
+                    status,
                 });
             }
         }
@@ -974,7 +1048,11 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
             field(&mut out, "rev", &rev.to_string());
             out.push(b'}');
         }
-        out.extend_from_slice(b",\"validationStatus\":\"unknown\"}");
+        if let Some(status) = first.status {
+            out.push(b',');
+            field(&mut out, "validationStatus", status);
+        }
+        out.push(b'}');
         return Ok(with(200, JSON, out));
     }
     answer_commit(
@@ -1030,7 +1108,10 @@ fn answer_commit(
                 );
                 out.push(b',');
                 field(&mut out, "cid", &cid.to_string());
-                out.extend_from_slice(b",\"validationStatus\":\"unknown\"");
+                if let Some(status) = asked.status {
+                    out.push(b',');
+                    field(&mut out, "validationStatus", status);
+                }
             }
             out.push(b'}');
         }

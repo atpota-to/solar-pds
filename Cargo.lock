@@ -551,6 +551,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "solarpds-lexicon"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "solarpds-drisl",
+ "solarpds-syntax",
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "solarpds-mst"
 version = "0.0.0"
 dependencies = [
@@ -593,6 +603,7 @@ dependencies = [
  "solarpds-drisl",
  "solarpds-fetch",
  "solarpds-http",
+ "solarpds-lexicon",
  "solarpds-mst",
  "solarpds-repo",
  "solarpds-store",
@@ -652,6 +663,12 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "unicode-segmentation"
+version = "1.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
 
 [[package]]
 name = "untrusted"

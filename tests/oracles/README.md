@@ -41,3 +41,7 @@ from the same key.
 (`reference-pds/run.mjs`) and moves an account from the reference PDS to
 Solar PDS and back with `solarpds move-in` and `move-out`, checking the
 directory, both servers' view of the account, and what each holds.
+
+`tools/compare-validation.sh` runs the same reference PDS and writes the
+same records to it and to Solar PDS, valid and invalid, and compares the
+status, the error and what each says its lexicon check found.

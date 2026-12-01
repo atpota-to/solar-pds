@@ -69,7 +69,11 @@ riscv32_with_http_flash_bytes = 183000
 # and moving accounts in and out. By symbol, 32,028 of it is the command
 # line's own code, 8,116 the store's, 7,232 the standard library's, and the
 # server, outbound client and core about 7,400 together. Measured: 3,010,304.
-aarch64_static_bytes = 3060000
+# Checking records against their lexicons added 80,768 over 53edacf: about
+# 20,600 of it the lexicon crate's code by symbol, 21,279 the lexicons'
+# text, and the rest, not told apart by symbol, unicode-segmentation's
+# grapheme tables and the server's use of it all. Measured: 3,091,072.
+aarch64_static_bytes = 3140000
 
 [walk]
 # A full strict check of a 20,001-record repo. The peak must stay a matter of

@@ -85,7 +85,7 @@ person chooses comes with OAuth, in step 7.
 | `com.atproto.server.createSession` | with a handle or DID and an app password, an access token for two hours and a refresh token for ninety days, as the reference gives them: JSON Web Tokens signed with HMAC-SHA256 under a secret the store keeps |
 | `com.atproto.server.refreshSession` | new tokens for a refresh token, which is used up; one used twice at once, as by two requests racing, gives the same replacement both times |
 | `com.atproto.server.getSession`, `deleteSession` | who is signed in; signing out, which ends the refresh token |
-| `com.atproto.repo.createRecord`, `putRecord`, `deleteRecord`, `applyWrites` | one commit each, as the command line makes them, with `swapCommit` and `swapRecord` checked inside the commit's transaction. A record must name its collection as its `$type` and keep to the data model; it is not checked against its lexicon, and `validationStatus` says `unknown` |
+| `com.atproto.repo.createRecord`, `putRecord`, `deleteRecord`, `applyWrites` | one commit each, as the command line makes them, with `swapCommit` and `swapRecord` checked inside the commit's transaction. A record must keep to the data model, and its `$type`, if it has one, must be its collection; one without is given it. Then it is checked against its lexicon, as [below](#records-and-their-lexicons) says |
 | `com.atproto.repo.uploadBlob` | the bytes, streamed to a file as they arrive, kept for an hour for the record about to refer to them. Also taken with a service token in place of a session, as Bluesky's video service uploads a video: one the account signed (see `getServiceAuth`) for this server and this method, not expired, checked against the key the account's DID document names, as the reference checks it |
 | `app.bsky.actor.getPreferences`, `putPreferences` | the app's preferences, kept as given. Each must name its kind; unlike the reference, they are not checked against the lexicon |
 | `com.atproto.server.getServiceAuth` | a token for another service to accept as the account, such as the video service before an upload: a JWT signed with the account's own key, which never leaves the store, with the reference's rules. A minute by default, an hour at most, a minute without a method; never for account management; for direct messages, only with a privileged app password |
@@ -117,6 +117,35 @@ with a service token and no session, as the video service does, and
 posted it, refreshed and signed out, fifteen checks in all; then Bluesky's
 relay code read every commit it made, with no failures. The video service
 itself has not been asked: it would look up the account's DID.
+
+### records and their lexicons
+
+A record written over the network is checked against its lexicon, as the
+reference checks it: `createRecord`, `putRecord` and each create and
+update of `applyWrites`. A record of a type the server has a lexicon for
+is `valid` or refused; one of any other type is taken as it is and is
+`unknown`; `validationStatus` in the answer says which. A client that sends
+`validate: true` has a record of an unknown type refused, and one that
+sends `validate: false` has nothing checked and is told nothing. A record
+refused is a 400 `InvalidRequest` that says where it went wrong, such as
+`Invalid app.bsky.feed.post record: record/text must not be longer than
+its maximum graphemes`. The record key is checked too: a profile is only
+ever `self`. Records written at the command line are not checked.
+
+The lexicons are those of the 24 record types the reference PDS
+(`@atproto/pds` 0.6.1) checks that the pinned `@atproto/api` has documents
+for, kept as text in the program
+([`crates/lexicon/src/lexicons.txt`](../crates/lexicon/src/lexicons.txt),
+made by [`tools/extract-lexicons.mjs`](../tools/extract-lexicons.mjs)),
+and only the definitions a record can reach, 21 KB. Each is read when a
+record needs it and let go after. The reference checks 14 more types,
+`site.standard`, `social.grain`, `place.stream` and two of its own spaces
+among them, from compiled code with no document to take; here they are
+`unknown`. The checker, [`crates/lexicon`](../crates/lexicon), takes the
+official vectors for records and for the string formats, and
+[`tools/compare-validation.sh`](../tools/compare-validation.sh) makes the
+same 41 writes to the reference PDS and to this server, valid and invalid,
+and compares the answers: all agree but the one type above.
 
 ## passing requests on
 
@@ -940,7 +969,8 @@ commit, as the reference's answer does; used refresh tokens past their
 time are cleared on each refresh, not only on each sign-in;
 `request-crawl bsky.network/` no longer asks for `//xrpc/...`; and the
 outbound client's comments and this page now say TLS 1.2 or 1.3, which is
-what it allows. Lexicon checks of records remain not done.
+what it allows. Lexicon checks of records were not done then; they are
+now, as [records and their lexicons](#records-and-their-lexicons) says.
 
 ## what a review of e310b3c found
 

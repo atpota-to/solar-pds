@@ -433,7 +433,8 @@ fn writing_over_the_network() {
         uri.starts_with(&format!("at://{DID}/app.bsky.feed.post/")),
         "{uri}"
     );
-    assert_eq!(made["validationStatus"], "unknown");
+    // Checked against its lexicon, which this server has.
+    assert_eq!(made["validationStatus"], "valid");
     // The firehose has it at once: a write in the server's own process.
     let event = frame(&mut firehose);
     assert!(event.windows(7).any(|w| w == b"#commit"));

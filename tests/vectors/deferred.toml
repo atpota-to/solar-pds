@@ -7,28 +7,12 @@
 
 [deferred]
 
-"syntax/aturi_syntax_valid.txt" = "the base server never parses AT URIs; belongs with Lexicon validation"
-"syntax/aturi_syntax_invalid.txt" = "the base server never parses AT URIs; belongs with Lexicon validation"
-"syntax/cid_syntax_valid.txt" = "the loose `cid` string format; belongs with Lexicon validation"
-"syntax/cid_syntax_invalid.txt" = "the loose `cid` string format; belongs with Lexicon validation"
-"syntax/datetime_syntax_valid.txt" = "belongs with Lexicon validation"
-"syntax/datetime_syntax_invalid.txt" = "belongs with Lexicon validation"
-"syntax/datetime_parse_invalid.txt" = "belongs with Lexicon validation"
-"syntax/language_syntax_valid.txt" = "belongs with Lexicon validation"
-"syntax/language_syntax_invalid.txt" = "belongs with Lexicon validation"
-"syntax/language_parse_invalid.txt" = "belongs with Lexicon validation"
-"syntax/uri_syntax_valid.txt" = "belongs with Lexicon validation"
-"syntax/uri_syntax_invalid.txt" = "belongs with Lexicon validation"
-
-"lexicon/lexicon-valid.json" = "the lexicon module is not built"
-"lexicon/lexicon-invalid.json" = "the lexicon module is not built"
-"lexicon/record-data-valid.json" = "the lexicon module is not built"
-"lexicon/record-data-invalid.json" = "the lexicon module is not built"
-"lexicon/catalog/permission-set.json" = "the lexicon module is not built"
-"lexicon/catalog/procedure.json" = "the lexicon module is not built"
-"lexicon/catalog/query.json" = "the lexicon module is not built"
-"lexicon/catalog/record.json" = "the lexicon module is not built"
-"lexicon/catalog/subscription.json" = "the lexicon module is not built"
+"lexicon/lexicon-valid.json" = "lexicon documents themselves are not checked, and only records are validated: the lexicons used are the reference's own"
+"lexicon/lexicon-invalid.json" = "lexicon documents themselves are not checked, and only records are validated: the lexicons used are the reference's own"
+"lexicon/catalog/permission-set.json" = "lexicon documents themselves are not checked, and only records are validated: the lexicons used are the reference's own"
+"lexicon/catalog/procedure.json" = "lexicon documents themselves are not checked, and only records are validated: the lexicons used are the reference's own"
+"lexicon/catalog/query.json" = "lexicon documents themselves are not checked, and only records are validated: the lexicons used are the reference's own"
+"lexicon/catalog/subscription.json" = "lexicon documents themselves are not checked, and only records are validated: the lexicons used are the reference's own"
 
 [not-vectors]
 "README.md" = "ours"
