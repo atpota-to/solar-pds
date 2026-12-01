@@ -512,15 +512,28 @@ type Head = (u16, Vec<(String, String)>, Vec<u8>);
 /// Continue` or `103 Early Hints`, which RFC 9110 has a client read past.
 /// Together they count towards the limit on the answer. Returns the status,
 /// the headers and whatever of the body came with the head.
+/// The most an answer's heads may take, interim ones with it, whatever its
+/// body may: a server that never ends its head is not read for long.
+const MAX_HEAD: usize = 64 * 1024;
+
 fn read_head(input: &mut dyn Read, max: usize) -> Result<Head, Error> {
+    let max = max.min(MAX_HEAD);
     let mut buf = Vec::new();
     let mut piece = [0u8; 8192];
     let mut interim = 0usize;
     loop {
+        // Where the blank line has not been found: only what comes after
+        // it, and the three bytes before, are searched again.
+        let mut searched = 0usize;
         let head_end = loop {
-            if let Some(at) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                break at + 4;
+            let from = searched.saturating_sub(3);
+            if let Some(at) = buf
+                .get(from..)
+                .and_then(|new| new.windows(4).position(|w| w == b"\r\n\r\n"))
+            {
+                break from + at + 4;
             }
+            searched = buf.len();
             if interim + buf.len() > max {
                 return Err(Error::TooLarge);
             }
