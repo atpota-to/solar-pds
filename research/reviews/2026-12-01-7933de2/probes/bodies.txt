@@ -1,0 +1,46 @@
+Content-Length and Transfer-Encoding together
+    -> 400 {"error":"InvalidRequest","message":"the request says in two ways wher  [closed]
+two Content-Length headers
+    -> 400 {"error":"InvalidRequest","message":"the request's Content-Length is n  [closed]
+Transfer-Encoding: gzip, chunked
+    -> 501 {"error":"InvalidRequest","message":"the only transfer encoding accept  [closed]
+chunked on HTTP/1.0
+    -> 400 {"error":"InvalidRequest","message":"the request says in two ways wher  [closed]
+chunk with an extension, then a pipelined GET
+    -> 200 {"accessJwt":"eyJhbGciOiJIUzI1NiIsInR5cCI6ImF0K2p3dCJ9.eyJzY29wZSI6ImN; 200 {"version":"0.0.0"}
+chunk size written +40 (a sign)
+    -> 200 {"accessJwt":"eyJhbGciOiJIUzI1NiIsInR5cCI6ImF0K2p3dCJ9.eyJzY29wZSI6ImN; 200 {"version":"0.0.0"}
+chunk size with spaces around it
+    -> 200 {"accessJwt":"eyJhbGciOiJIUzI1NiIsInR5cCI6ImF0K2p3dCJ9.eyJzY29wZSI6ImN; 200 {"version":"0.0.0"}
+chunk size with 15 leading digits
+    -> 200 {"accessJwt":"eyJhbGciOiJIUzI1NiIsInR5cCI6ImF0K2p3dCJ9.eyJzY29wZSI6ImN; 200 {"version":"0.0.0"}
+chunk size with 16 digits
+    -> (no answer)  [closed]
+chunk size huge (fffffffffffffff)
+    -> 400 {"error":"InvalidRequest","message":"the body is larger than 65536 byt  [closed]
+chunk size line ended by a bare LF
+    -> (no answer)  [closed]
+chunk data longer than its size
+    -> (no answer)  [closed]
+chunk data without its CRLF
+    -> (no answer)  [closed]
+trailer fields, then a pipelined GET
+    -> 200 {"accessJwt":"eyJhbGciOiJIUzI1NiIsInR5cCI6ImF0K2p3dCJ9.eyJzY29wZSI6ImN; 200 {"version":"0.0.0"}
+Content-Length body, then a pipelined GET
+    -> 200 {"accessJwt":"eyJhbGciOiJIUzI1NiIsInR5cCI6ImF0K2p3dCJ9.eyJzY29wZSI6ImN; 200 {"version":"0.0.0"}
+Content-Length one short (the GET's first byte is taken as body)
+    -> 400 {"error":"InvalidRequest","message":"the body is not valid JSON: somet; 400 {"error":"InvalidRequest","message":"Incorrect HTTP method (ET) expect
+GET with a body, then a pipelined GET
+    -> 200 {"version":"0.0.0"}  [closed]
+write with a bad token and a body that is a request
+    -> 400 {"error":"InvalidToken","message":"Token could not be verified"}  [closed]
+body larger than allowed (Content-Length 3000000)
+    -> 400 {"error":"InvalidRequest","message":"the body is larger than 2097152 b  [closed]
+Expect: 100-continue with Content-Length 0
+    -> 400 {"error":"InvalidRequest","message":"the body is not valid JSON: not v
+Expect: 100-continue and a bad token
+    -> 400 {"error":"InvalidToken","message":"Token could not be verified"}  [closed]
+Expect: 100-continue, body sent after the 100
+    -> 100 ; 200 {"accessJwt":"eyJhbGciOiJIUzI1NiIsInR5cCI6ImF0K2p3dCJ9.eyJzY29wZSI6ImN; 200 {"version":"0.0.0"}
+Expect: 100-continue on HTTP/1.0
+    -> 100 ; 200 {"accessJwt":"eyJhbGciOiJIUzI1NiIsInR5cCI6ImF0K2p3dCJ9.eyJzY29wZSI6ImN  [closed]

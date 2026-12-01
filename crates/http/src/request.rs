@@ -92,7 +92,7 @@ pub struct Request<'a> {
     /// How the body is delimited.
     pub body: Body,
     /// Whether the client is waiting for `100 Continue` before sending the
-    /// body.
+    /// body. Never for HTTP/1.0, where the header is ignored.
     pub expect_continue: bool,
     headers: [(&'a str, &'a str); MAX_HEADERS],
     header_count: usize,
@@ -268,7 +268,9 @@ pub fn parse(buf: &[u8], max_head: usize) -> Result<Option<(Request<'_>, usize)>
         http11,
         keep_alive: http11 && !close,
         body,
-        expect_continue,
+        // An HTTP/1.0 client knows nothing of `100 Continue`, and would take
+        // it for the answer: RFC 9110 has the server ignore the header then.
+        expect_continue: expect_continue && http11,
         headers,
         header_count,
     };

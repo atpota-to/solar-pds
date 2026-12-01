@@ -466,6 +466,15 @@ fn writing_over_the_network() {
         json!({"repo": DID, "collection": "app.bsky.actor.profile", "rkey": "self", "record": profile("three"), "swapCommit": made["commit"]["cid"]}),
     );
     assert_eq!(error_of(&stale), (400, "InvalidSwap".into()));
+    // The same record again: nothing changes, no commit is made, and the
+    // answer names none, as the reference's does.
+    let same = put(
+        json!({"repo": DID, "collection": "app.bsky.actor.profile", "rkey": "self", "record": profile("two")}),
+    );
+    assert_eq!(same.status, 200);
+    assert_eq!(same.json()["cid"], second.json()["cid"]);
+    assert_eq!(same.json().get("commit"), None);
+    assert!(second.json().get("commit").is_some());
 
     // A batch of three.
     let batch = post(

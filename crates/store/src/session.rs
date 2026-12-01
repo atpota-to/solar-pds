@@ -33,6 +33,9 @@ pub struct AppPassword {
     pub privileged: bool,
     /// When it was made, in microseconds since 1970.
     pub created: u64,
+    /// What the access tokens of the sessions it opens carry, to tell it
+    /// from a later app password given the same name. Not secret.
+    pub token_key: String,
 }
 
 /// A refresh token that was used: who it was for, and the token that
@@ -43,6 +46,8 @@ pub struct Refreshed {
     pub account: Account,
     /// The app password the session was opened with.
     pub app_password: String,
+    /// That app password's [`AppPassword::token_key`].
+    pub token_key: String,
     /// The id of the token that replaces the one used.
     pub next_id: String,
 }
@@ -53,6 +58,15 @@ fn app_password_hash(did: &str, password: &str) -> [u8; 32] {
     input.push(b':');
     input.extend_from_slice(password.as_bytes());
     sha256(&input)
+}
+
+fn app_password_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AppPassword> {
+    Ok(AppPassword {
+        name: row.get(0)?,
+        privileged: row.get(1)?,
+        created: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+        token_key: row.get(3)?,
+    })
 }
 
 fn micros(value: u64) -> Result<i64, Error> {
@@ -115,11 +129,13 @@ impl Store {
                 letters.push(char::from(BASE32.get(index).copied().unwrap_or(b'a')));
             }
         }
+        let token_key: String = random::<16>()?.iter().map(|b| format!("{b:02x}")).collect();
         let added = self
             .conn
             .prepare_cached(
-                "INSERT OR IGNORE INTO app_password (account, name, hash, privileged, created)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT OR IGNORE INTO app_password
+                 (account, name, hash, privileged, created, token_key)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )?
             .execute((
                 account.id,
@@ -127,6 +143,7 @@ impl Store {
                 app_password_hash(&account.did, &letters).as_slice(),
                 privileged,
                 micros(now_micros)?,
+                token_key,
             ))?;
         if added == 0 {
             return Err(Error::NameTaken(name.to_owned()));
@@ -137,16 +154,10 @@ impl Store {
     /// The account's app passwords, oldest first.
     pub fn app_passwords(&self, account: &Account) -> Result<Vec<AppPassword>, Error> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT name, privileged, created FROM app_password WHERE account = ?1
+            "SELECT name, privileged, created, token_key FROM app_password WHERE account = ?1
              ORDER BY created, name",
         )?;
-        let rows = stmt.query_map([account.id], |row| {
-            Ok(AppPassword {
-                name: row.get(0)?,
-                privileged: row.get(1)?,
-                created: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
-            })
-        })?;
+        let rows = stmt.query_map([account.id], app_password_row)?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
@@ -160,25 +171,27 @@ impl Store {
         Ok(self
             .conn
             .prepare_cached(
-                "SELECT name, privileged, created FROM app_password
+                "SELECT name, privileged, created, token_key FROM app_password
                  WHERE account = ?1 AND hash = ?2",
             )?
-            .query_row((account.id, hash.as_slice()), |row| {
-                Ok(AppPassword {
-                    name: row.get(0)?,
-                    privileged: row.get(1)?,
-                    created: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
-                })
-            })
+            .query_row((account.id, hash.as_slice()), app_password_row)
             .optional()?)
     }
 
-    /// Whether the account still has the app password by this name.
-    pub fn has_app_password(&self, account: &Account, name: &str) -> Result<bool, Error> {
+    /// Whether the account still has the app password by this name and
+    /// with this [`AppPassword::token_key`].
+    pub fn has_app_password(
+        &self,
+        account: &Account,
+        name: &str,
+        token_key: &str,
+    ) -> Result<bool, Error> {
         Ok(self
             .conn
-            .prepare_cached("SELECT 1 FROM app_password WHERE account = ?1 AND name = ?2")?
-            .query_row((account.id, name), |_| Ok(()))
+            .prepare_cached(
+                "SELECT 1 FROM app_password WHERE account = ?1 AND name = ?2 AND token_key = ?3",
+            )?
+            .query_row((account.id, name, token_key), |_| Ok(()))
             .optional()?
             .is_some())
     }
@@ -233,36 +246,67 @@ impl Store {
     ) -> Result<Option<Refreshed>, Error> {
         let now = micros(now_micros)?;
         let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        let found: Option<(i64, String, i64, Option<String>)> = tx
+        let found: Option<(i64, String, String, i64, Option<String>)> = tx
             .prepare_cached(
-                "SELECT t.account, t.app_password, t.expires, t.next_id FROM refresh_token t
+                "SELECT t.account, t.app_password, p.token_key, t.expires, t.next_id
+                 FROM refresh_token t
                  JOIN app_password p ON p.account = t.account AND p.name = t.app_password
                  WHERE t.id = ?1",
             )?
             .query_row([id], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
             })
             .optional()?;
-        let Some((account_id, app_password, expires, next)) = found else {
+        let Some((account_id, app_password, token_key, expires, next)) = found else {
             return Ok(None);
         };
         if expires <= now {
             return Ok(None);
         }
-        let next_id = next.unwrap_or_else(|| candidate_next.to_owned());
-        let grace_end = expires.min(now.saturating_add(micros(grace_micros)?));
-        tx.prepare_cached("UPDATE refresh_token SET expires = ?2, next_id = ?3 WHERE id = ?1")?
-            .execute((id, grace_end, &next_id))?;
-        tx.prepare_cached(
-            "INSERT OR IGNORE INTO refresh_token (id, account, app_password, expires)
-             VALUES (?1, ?2, ?3, ?4)",
-        )?
-        .execute((
-            &next_id,
-            account_id,
-            &app_password,
-            micros(next_expires_micros)?,
-        ))?;
+        let next_id = match next {
+            // Used before, within its grace: the same replacement, if that
+            // is still good. If it is gone it was signed out, and this token
+            // must not bring it back.
+            Some(next_id) => {
+                let still_there = tx
+                    .prepare_cached("SELECT 1 FROM refresh_token WHERE id = ?1")?
+                    .query_row([&next_id], |_| Ok(()))
+                    .optional()?
+                    .is_some();
+                if !still_there {
+                    return Ok(None);
+                }
+                next_id
+            }
+            None => {
+                let grace_end = expires.min(now.saturating_add(micros(grace_micros)?));
+                tx.prepare_cached(
+                    "UPDATE refresh_token SET expires = ?2, next_id = ?3 WHERE id = ?1",
+                )?
+                .execute((id, grace_end, candidate_next))?;
+                tx.prepare_cached(
+                    "INSERT INTO refresh_token (id, account, app_password, expires)
+                     VALUES (?1, ?2, ?3, ?4)",
+                )?
+                .execute((
+                    candidate_next,
+                    account_id,
+                    &app_password,
+                    micros(next_expires_micros)?,
+                ))?;
+                candidate_next.to_owned()
+            }
+        };
+        // Tokens of this account that are past their time, used ones among
+        // them, are of no more use.
+        tx.prepare_cached("DELETE FROM refresh_token WHERE account = ?1 AND expires <= ?2")?
+            .execute((account_id, now))?;
         let account = tx
             .prepare_cached(
                 "SELECT id, did, commit_cid, rev, data_cid, handle FROM account WHERE id = ?1",
@@ -275,6 +319,7 @@ impl Store {
         Ok(Some(Refreshed {
             account,
             app_password,
+            token_key,
             next_id,
         }))
     }

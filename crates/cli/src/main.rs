@@ -648,10 +648,11 @@ fn write(args: &[String]) -> Result<(), String> {
 /// Asks a relay to read this server's firehose. `relay` is a host name, or
 /// a URL for one reached otherwise, as in tests.
 fn request_crawl(relay: &str, hostname: &str) -> Result<(), String> {
-    let base = if relay.contains("://") {
-        relay.trim_end_matches('/').to_owned()
+    let relay_base = relay.trim_end_matches('/');
+    let base = if relay_base.contains("://") {
+        relay_base.to_owned()
     } else {
-        format!("https://{relay}")
+        format!("https://{relay_base}")
     };
     // A plain domain name needs no escaping in JSON.
     check_hostname(hostname)?;
@@ -804,11 +805,11 @@ fn serve(args: &[String]) -> Result<(), String> {
                     std::thread::sleep(Duration::from_secs(wait));
                     left.retain(|relay| match request_crawl(relay, &hostname) {
                         Ok(()) => {
-                            eprintln!("solarpds: {relay} was asked to read {hostname}");
+                            note(format_args!("{relay} was asked to read {hostname}"));
                             false
                         }
                         Err(e) => {
-                            eprintln!("solarpds: asking a relay to read this server: {e}");
+                            note(format_args!("asking a relay to read this server: {e}"));
                             true
                         }
                     });
@@ -818,10 +819,17 @@ fn serve(args: &[String]) -> Result<(), String> {
                 }
             });
         if let Err(e) = started {
-            eprintln!("solarpds: starting a thread: {e}");
+            note(format_args!("starting a thread: {e}"));
         }
     }
     Err(solarpds_server::serve(listener, app, Limits::default()).to_string())
+}
+
+/// Says something on standard error while the server runs. `eprintln!`
+/// panics if the write fails, as when whatever read the server's errors has
+/// gone, and a panic ends the whole process: a log line is not worth that.
+fn note(what: std::fmt::Arguments<'_>) {
+    let _ = writeln!(std::io::stderr(), "solarpds: {what}");
 }
 
 /// One number from a `/proc/self` file whose lines look like `name: value`.

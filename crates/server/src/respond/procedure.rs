@@ -48,6 +48,9 @@ pub(crate) enum Needs {
     AccessOrService,
     /// A refresh token.
     Refresh,
+    /// A refresh token, even one past its time: signing out is always
+    /// allowed, as the reference allows it.
+    RefreshAnyAge,
 }
 
 /// The procedures this server answers, with what each takes and needs.
@@ -55,7 +58,7 @@ pub(crate) fn procedure(nsid: &str) -> Option<(Takes, Needs)> {
     Some(match nsid {
         "com.atproto.server.createSession" => (Takes::Json(MAX_SMALL_BODY), Needs::Nothing),
         "com.atproto.server.refreshSession" => (Takes::Json(MAX_SMALL_BODY), Needs::Refresh),
-        "com.atproto.server.deleteSession" => (Takes::Json(MAX_SMALL_BODY), Needs::Refresh),
+        "com.atproto.server.deleteSession" => (Takes::Json(MAX_SMALL_BODY), Needs::RefreshAnyAge),
         "com.atproto.repo.createRecord"
         | "com.atproto.repo.putRecord"
         | "com.atproto.repo.deleteRecord"
@@ -165,7 +168,7 @@ pub(crate) fn authenticate(
         return Err(bad());
     }
     let exp = number(&claims, "exp").ok_or_else(bad)?;
-    if exp <= now_secs() {
+    if exp <= now_secs() && needs != Needs::RefreshAnyAge {
         return Err(auth_failure(400, "ExpiredToken", "Token has expired"));
     }
     if !text(&claims, "scope").is_some_and(|s| scopes.contains(&s)) {
@@ -176,8 +179,10 @@ pub(crate) fn authenticate(
     let token_id = match needs {
         Needs::Access | Needs::AccessOrService => {
             let name = text(&claims, "app").ok_or_else(bad)?;
-            // Revoking an app password ends its sessions at once.
-            if !app.store.has_app_password(&account, name)? {
+            let key = text(&claims, "appKey").ok_or_else(bad)?;
+            // Revoking an app password ends its sessions at once, and one
+            // made later with the same name has another key.
+            if !app.store.has_app_password(&account, name, key)? {
                 return Err(bad());
             }
             None
@@ -276,7 +281,7 @@ fn service_auth(app: &App, bearer: &str, nsid: &str) -> Result<Auth, Failure> {
 fn tokens(
     app: &App,
     account: &Account,
-    app_password: &str,
+    (app_password, token_key): (&str, &str),
     privileged: bool,
     refresh_id: &str,
 ) -> Result<(String, String, u64), Failure> {
@@ -295,6 +300,8 @@ fn tokens(
     field(&mut access, "aud", &app.did);
     access.push(b',');
     field(&mut access, "app", app_password);
+    access.push(b',');
+    field(&mut access, "appKey", token_key);
     access.extend_from_slice(format!(",\"iat\":{now},\"exp\":{}}}", now + ACCESS_SECS).as_bytes());
     let mut refresh = Vec::new();
     refresh.push(b'{');
@@ -408,7 +415,13 @@ fn create_session(app: &App, body: &[u8]) -> Handled {
         .check_app_password(&account, password)?
         .ok_or_else(refused)?;
     let id = new_token_id()?;
-    let (access, refresh, expires) = tokens(app, &account, &found.name, found.privileged, &id)?;
+    let (access, refresh, expires) = tokens(
+        app,
+        &account,
+        (&found.name, &found.token_key),
+        found.privileged,
+        &id,
+    )?;
     let now = now_secs();
     app.store
         .keep_refresh_token(&id, &account, &found.name, micros(expires), micros(now))?;
@@ -440,7 +453,7 @@ fn refresh_session(app: &App, auth: &Auth) -> Handled {
     let (access, refresh, _) = tokens(
         app,
         &refreshed.account,
-        &refreshed.app_password,
+        (&refreshed.app_password, &refreshed.token_key),
         privileged,
         &refreshed.next_id,
     )?;
@@ -458,12 +471,43 @@ fn get_session(app: &App, auth: &Auth, _: &Params<'_>) -> Handled {
     session_answer(app, &auth.account, None)
 }
 
-fn get_preferences(app: &App, auth: &Auth, _: &Params<'_>) -> Handled {
-    let mut body = b"{\"preferences\":".to_vec();
-    match app.store.preferences(&auth.account)? {
-        Some(bytes) => to_json(&bytes, &mut body).map_err(internal)?,
-        None => body.extend_from_slice(b"[]"),
+/// The kind of preference that holds the birth date. The reference shows it
+/// only to a full session, never to one opened with an app password, and
+/// every session here is one of those.
+const PERSONAL_DETAILS: &str = "app.bsky.actor.defs#personalDetailsPref";
+/// A kind the reference works out from the birth date when it is read, and
+/// never keeps.
+const DECLARED_AGE: &str = "app.bsky.actor.defs#declaredAgePref";
+
+/// Whether a preference's kind is the app's, as the reference has it:
+/// `app.bsky` or under it.
+fn app_preference(kind: &str) -> bool {
+    kind == "app.bsky" || kind.starts_with("app.bsky.")
+}
+
+/// The preferences kept, as a list.
+fn stored_preferences(app: &App, auth: &Auth) -> Result<Vec<Value>, Failure> {
+    let Some(bytes) = app.store.preferences(&auth.account)? else {
+        return Ok(Vec::new());
+    };
+    match Value::decode(&bytes).map_err(internal)? {
+        Value::Array(items) => Ok(items),
+        _ => Err(internal("the preferences kept are not a list")),
     }
+}
+
+fn get_preferences(app: &App, auth: &Auth, _: &Params<'_>) -> Handled {
+    // What an app password may see: the app's own, short of the birth date.
+    let shown: Vec<Value> = stored_preferences(app, auth)?
+        .into_iter()
+        .filter(|p| text(p, "$type").is_some_and(|t| app_preference(t) && t != PERSONAL_DETAILS))
+        .collect();
+    let mut bytes = Vec::new();
+    if !Value::Array(shown).encode(&mut bytes) {
+        return Err(internal("the preferences kept cannot be written"));
+    }
+    let mut body = b"{\"preferences\":".to_vec();
+    to_json(&bytes, &mut body).map_err(internal)?;
     body.push(b'}');
     Ok(with(200, JSON, body))
 }
@@ -577,19 +621,44 @@ fn get_service_auth(app: &App, auth: &Auth, params: &Params<'_>) -> Handled {
 
 fn put_preferences(app: &App, auth: &Auth, body: &[u8]) -> Handled {
     let body = json_body(body)?;
-    let Some(preferences @ Value::Array(items)) = body.get("preferences") else {
+    let Some(Value::Array(items)) = body.get("preferences") else {
         return Err(invalid("preferences must be an array"));
     };
-    // Each is an object naming its kind, as the lexicon has it. Those of
-    // the app's own kinds are the app's business.
-    if !items
-        .iter()
-        .all(|p| text(p, "$type").is_some_and(|t| !t.is_empty()))
-    {
-        return Err(invalid("each preference must be an object with a $type"));
+    // Each is an object naming its kind, as the lexicon has it, one of the
+    // app's. What is in each is the app's business.
+    let mut kinds = Vec::with_capacity(items.len());
+    for item in items {
+        kinds.push(
+            text(item, "$type")
+                .filter(|t| !t.is_empty())
+                .ok_or_else(|| invalid("Preference is missing a $type"))?,
+        );
     }
+    if !kinds.iter().all(|kind| app_preference(kind)) {
+        return Err(invalid(
+            "Some preferences are not in the app.bsky namespace",
+        ));
+    }
+    if kinds.contains(&PERSONAL_DETAILS) {
+        return Err(invalid(format!(
+            "Do not have authorization to set preferences: {PERSONAL_DETAILS}"
+        )));
+    }
+    // The new list replaces what an app password may set. What it may not,
+    // the birth date and anything kept from before that is not the app's,
+    // stays as it was. The declared age is worked out, never kept.
+    let mut kept: Vec<Value> = stored_preferences(app, auth)?
+        .into_iter()
+        .filter(|p| text(p, "$type").is_none_or(|t| !app_preference(t) || t == PERSONAL_DETAILS))
+        .collect();
+    kept.extend(
+        items
+            .iter()
+            .filter(|p| text(p, "$type") != Some(DECLARED_AGE))
+            .cloned(),
+    );
     let mut bytes = Vec::new();
-    if !preferences.encode(&mut bytes) {
+    if !Value::Array(kept).encode(&mut bytes) {
         return Err(invalid("a preference holds a link that is not a CID"));
     }
     app.store.set_preferences(&auth.account, &bytes)?;
@@ -601,7 +670,13 @@ fn writing_to(auth: &Auth, body: &Value) -> Result<(), Failure> {
     let repo = text(body, "repo").ok_or_else(|| invalid("repo is required"))?;
     let theirs = match AtIdentifier::new(repo) {
         Ok(AtIdentifier::Did(did)) => did.as_str() == auth.account.did,
-        Ok(AtIdentifier::Handle(handle)) => auth.account.handle.as_deref() == Some(handle.as_str()),
+        // Handles are not case-sensitive: signing in by one in capitals works,
+        // and so does naming the repo by it.
+        Ok(AtIdentifier::Handle(handle)) => auth
+            .account
+            .handle
+            .as_deref()
+            .is_some_and(|ours| ours.eq_ignore_ascii_case(handle.as_str())),
         Err(_) => return Err(invalid("repo must be a valid handle or DID")),
     };
     if !theirs {
@@ -663,14 +738,37 @@ struct Asked {
     record: Option<Vec<u8>>,
 }
 
+/// The last record key made, so that the next is always later: two made in
+/// the same microsecond, as in one batch of writes, would otherwise be one.
+static LAST_RKEY: std::sync::Mutex<Option<Tid>> = std::sync::Mutex::new(None);
+
+/// This process's clock id, the low ten bits of each record key it makes,
+/// chosen at random once, as the reference does: another process making
+/// keys at the same microsecond, such as the command line's `write`, then
+/// most likely makes different ones.
+fn clock_id() -> u16 {
+    static CLOCK_ID: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+    *CLOCK_ID.get_or_init(|| {
+        let mut bytes = [0u8; 2];
+        use std::io::Read;
+        let _ = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes));
+        u16::from_le_bytes(bytes) & 0x3ff
+    })
+}
+
 fn next_rkey() -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX))
         .unwrap_or(0);
-    Tid::next(None, now, 0)
-        .map(|t| t.to_string())
-        .unwrap_or_default()
+    let mut last = LAST_RKEY
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let next = Tid::next(*last, now, clock_id());
+    if next.is_some() {
+        *last = next;
+    }
+    next.map(|t| t.to_string()).unwrap_or_default()
 }
 
 fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
@@ -792,7 +890,9 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
     if done.seq.is_some() {
         app.events.poke();
     }
-    let commit = Some((done.commit, done.rev));
+    // A write that changed nothing made no commit, and the answer names
+    // none, as the reference's does.
+    let commit = done.seq.map(|_| (done.commit, done.rev));
     if single {
         if call.nsid == "com.atproto.repo.deleteRecord" {
             return answer_commit(app, &auth.account, commit, &[]);
@@ -811,11 +911,14 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
         );
         out.push(b',');
         field(&mut out, "cid", &cid.to_string());
-        out.extend_from_slice(b",\"commit\":{");
-        field(&mut out, "cid", &done.commit.to_string());
-        out.push(b',');
-        field(&mut out, "rev", &done.rev.to_string());
-        out.extend_from_slice(b"},\"validationStatus\":\"unknown\"}");
+        if let Some((commit, rev)) = commit {
+            out.extend_from_slice(b",\"commit\":{");
+            field(&mut out, "cid", &commit.to_string());
+            out.push(b',');
+            field(&mut out, "rev", &rev.to_string());
+            out.push(b'}');
+        }
+        out.extend_from_slice(b",\"validationStatus\":\"unknown\"}");
         return Ok(with(200, JSON, out));
     }
     answer_commit(
@@ -896,15 +999,49 @@ fn write_failure(e: WriteError) -> Failure {
 
 /// Begins an upload, once its token has been checked.
 pub(crate) fn begin_upload(app: &App, auth: &Auth) -> Result<Intake, Box<Response>> {
-    app.store.begin_blob(&auth.account).map_err(|e| {
-        super::log(format_args!("beginning an upload: {e}"));
+    let failed = |what: &str, e: &dyn std::fmt::Display| {
+        super::log(format_args!("{what}: {e}"));
         Box::new(super::refusal(
             500,
             "InternalServerError",
             "Internal Server Error",
         ))
-    })
+    };
+    // Uploads no record took up are kept an hour and then cleared away,
+    // checked for at most once an hour while the server runs.
+    if app.cleared.get().elapsed() >= CLEAR_EVERY {
+        app.cleared.set(std::time::Instant::now());
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX))
+            .unwrap_or(0);
+        app.store
+            .clear_unused_blobs(now)
+            .map_err(|e| failed("clearing unused uploads", &e))?;
+    }
+    // However fast an app uploads, no more than this waits to be used.
+    let unused = app
+        .store
+        .unused_blob_bytes(&auth.account)
+        .map_err(|e| failed("counting unused uploads", &e))?;
+    if unused >= MAX_UNUSED_BYTES {
+        return Err(Box::new(super::refusal(
+            429,
+            "RateLimitExceeded",
+            "1 GiB of uploads here is not yet used by any record: each is cleared an hour after it came",
+        )));
+    }
+    app.store
+        .begin_blob(&auth.account)
+        .map_err(|e| failed("beginning an upload", &e))
 }
+
+/// How often uploads no record took up are looked for while the server runs.
+const CLEAR_EVERY: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// The most bytes of uploads no record uses yet that one account may have
+/// here: enough for a few long videos at once.
+const MAX_UNUSED_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// Ends an upload: the blob is kept for an hour for the record about to
 /// refer to it.

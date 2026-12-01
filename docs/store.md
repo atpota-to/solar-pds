@@ -26,7 +26,7 @@ The tables follow the build plan, and so far there are ten:
 | `record_blob` | which records refer to which blobs, with the type and size each gives | account, blob CID, collection, record key |
 | `blob` | the blobs whose bytes are here, and when each came | account, CID |
 | `event` | each firehose event, as the frame that is sent | a number that only goes up and is never used twice, even after old events are trimmed |
-| `app_password` | each account's app passwords, as a SHA-256 of the DID and the password, whether privileged, and when made | account, name |
+| `app_password` | each account's app passwords, as a SHA-256 of the DID and the password, whether privileged, when made, and the random key its sessions' access tokens carry | account, name |
 | `refresh_token` | the refresh tokens given out and not used up, and the token each used one was replaced by | the token's id |
 | `secret` | secrets only this server knows, such as what session tokens are signed with | name |
 | `preference` | each account's preferences for the app | account |
@@ -67,7 +67,8 @@ date when it is opened, a step at a time, each in a transaction of its own.
 Version 2 added the indexes on revision; version 3 the handle, the DID
 document and the two blob tables, and its upgrade reads every record once to
 find the blobs it refers to; version 4 the signing key and the event log;
-version 5 when each blob came; version 6 what signing in needs.
+version 5 when each blob came; version 6 what signing in needs; version 7
+the key each app password's access tokens carry.
 
 ## one write
 

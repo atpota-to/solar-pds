@@ -475,7 +475,7 @@ minute and ten minutes later, if the first try fails, as when the network
 is not up yet at boot; then the thread that asked ends.
 
 Outbound requests are [`crates/fetch`](../crates/fetch): one HTTP/1.1
-request a connection, over TLS 1.3 with `rustls` and `ring`, trusting
+request a connection, over TLS 1.3 or 1.2 with `rustls` and `ring`, trusting
 Mozilla's roots, compiled in. Every part has a limit: ten seconds to
 connect, thirty for any read or write, a megabyte for the answer. The
 AppView and the PLC directory will be asked through the same crate. It
@@ -849,3 +849,71 @@ with:
 Three of its tests, and two of the earlier reviews', set up more
 subscribers from one block than the group limit now lets in, or stored a
 document naming no key; each is changed in its setup and says so.
+
+## what a review of 7933de2 found
+
+An eighth reviewer took 7933de2, which brought signing in, writes and
+uploads over the network, and wrote
+[`research/reviews/2026-12-01-7933de2`](../research/reviews/2026-12-01-7933de2).
+Thirteen findings, all dealt with:
+
+1. **Anyone could shut everyone out with slow sign-in bodies.** A body was
+   read with its connection's place held, and a sign-in needs no token, so
+   64 sign-ins sending a byte now and then kept every other client out, 30 s
+   at a time. The trailers of a chunked body had no limit at all, so one
+   connection could keep its place for ever. Now a body anyone may send
+   leaves its place free for a newcomer until all of it has come, as a head
+   still arriving does, and must all come within the 30 s a head has; and the
+   lines of a chunked body that are not data, sizes and trailers, are at most
+   16 KiB in all. Chunk sizes are read strictly: hex digits, no sign, no
+   white space in front.
+2. **A batch of writes without record keys was refused** six times in ten
+   with fifty likes, in a release build: two keys made in the same
+   microsecond were the same. Each key is now later than the last this
+   process made, and the low ten bits are a clock id chosen at random when
+   the process starts, as the reference does.
+3. **Signing out could be undone** within two hours by the refresh token
+   from before the last refresh, which put the signed-out token back for
+   ninety days. The reference has the same flaw. A used token now gives its
+   replacement again only while that replacement is still there.
+4. **A new app password given a revoked one's name brought back the old
+   one's access tokens** for the rest of their two hours. Each app password
+   now has a random key of its own, which its access tokens carry and each
+   request checks (schema version 7; access tokens from before it are
+   refused, and the clients refresh them).
+5. **`serve --crawl` could end the server.** Its thread wrote to standard
+   error with `eprintln!`, which panics when the reader has gone, and a
+   panic ends the process. It now writes the way the server's log does.
+6. **Finishing an upload held the store** while it synced the file and, for
+   bytes already here, read the whole of the old file again: 201 ms for a
+   120 MiB upload and 664 ms for the same one twice, on this machine's
+   disk. Both now happen before the store is taken.
+7. **An upload said to be over 128 MiB was told `100 Continue`** and read
+   that far before it was refused. It is now refused unread.
+8. **Preferences.** Any kind was kept; now only the app's (`app.bsky` and
+   under), as the reference has it. The birth date
+   (`personalDetailsPref`) is neither shown to nor taken from an app
+   password's session, privileged or not, as the reference does; one kept
+   from before stays as it is. Since every session here is an app
+   password's, nothing can set it yet. The declared age, which the
+   reference works out from the birth date when preferences are read, is
+   not worked out here, and is dropped when given.
+9. **A write naming its repo by the handle in capitals was refused** as
+   another account's. Handles are now compared without case.
+10. **Signing out with an expired refresh token was refused.** It is
+    allowed, as the reference allows it.
+11. **`Expect: 100-continue` was honoured on HTTP/1.0,** whose clients take
+    the `100` for the answer. It is now ignored there, as RFC 9110 says.
+12. **The outbound client took an interim answer for the answer**, such as
+    a relay's `100 Continue` before its 200. It now reads past them.
+13. **Uploads no record took up stayed until the server restarted.** An
+    upload now clears those over an hour old, at most once an hour, and an
+    account with 1 GiB of them is refused more until some clear (429).
+    That limit has no test of its own: a test would write a gigabyte.
+
+From its smaller notes: a `putRecord` that changes nothing now names no
+commit, as the reference's answer does; used refresh tokens past their
+time are cleared on each refresh, not only on each sign-in;
+`request-crawl bsky.network/` no longer asks for `//xrpc/...`; and the
+outbound client's comments and this page now say TLS 1.2 or 1.3, which is
+what it allows. Lexicon checks of records remain not done.

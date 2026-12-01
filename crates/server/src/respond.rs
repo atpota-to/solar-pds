@@ -38,6 +38,9 @@ pub struct App {
     /// The services requests are passed on to, by `did#service`, and their
     /// addresses.
     services: Vec<(String, String)>,
+    /// When uploads no record took up were last cleared away. Opening the
+    /// store does it, and so does an upload, at most once an hour.
+    cleared: std::cell::Cell<std::time::Instant>,
 }
 
 /// Where firehose subscribers wait for news.
@@ -104,6 +107,7 @@ impl App {
                 .iter()
                 .map(|(target, url)| ((*target).to_owned(), (*url).to_owned()))
                 .collect(),
+            cleared: std::cell::Cell::new(std::time::Instant::now()),
         })
     }
 

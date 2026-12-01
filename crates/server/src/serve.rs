@@ -1637,7 +1637,31 @@ fn run_procedure(
     };
     match takes {
         Takes::Json(max) => {
-            let bytes = match read_small_body(stream, buf, framing, expect_continue, max, limits)? {
+            // Anyone may send a body that needs no token, such as a
+            // sign-in's. Until all of it has come its place goes to a
+            // newcomer if every place is taken, as for a head still
+            // arriving, and all of it must come within the time a head has.
+            let open_to_anyone = auth.is_none();
+            let deadline = if open_to_anyone {
+                if !place.arriving(Instant::now()) {
+                    return Err(body_error("the place was taken"));
+                }
+                Some(Instant::now() + limits.head)
+            } else {
+                None
+            };
+            let read = read_small_body(
+                stream,
+                buf,
+                framing,
+                expect_continue,
+                (max, deadline),
+                limits,
+            )?;
+            if open_to_anyone && !place.busy() {
+                return Err(body_error("the place was taken"));
+            }
+            let bytes = match read {
                 Ok(bytes) => bytes,
                 Err(refused) => return Ok((*refused, false)),
             };
@@ -1645,6 +1669,12 @@ fn run_procedure(
             Ok((answer, true))
         }
         Takes::Blob => {
+            // One said to be too large is refused before it is invited.
+            if let solarpds_http::Body::Length(length) = framing
+                && length > solarpds_store::MAX_BLOB_LEN
+            {
+                return Ok((refusal(400, "BlobTooLarge", "the blob is too large"), false));
+            }
             if expect_continue
                 && !matches!(
                     framing,
@@ -1664,7 +1694,9 @@ fn run_procedure(
             };
             // The bytes go to the scratch file with the store not taken. A
             // connection that breaks off or is too slow ends here.
-            match intake.take(&mut body) {
+            // Synced to disk and its CID worked out, still with the store
+            // free: the slow part of finishing.
+            match intake.take(&mut body).and_then(|()| intake.settle()) {
                 Ok(()) => {}
                 Err(solarpds_store::BlobError::TooLarge) => {
                     return Ok((body_refused("the blob is too large"), false));
@@ -1693,7 +1725,7 @@ fn read_small_body(
     buf: &mut Vec<u8>,
     framing: solarpds_http::Body,
     expect_continue: bool,
-    max: usize,
+    (max, deadline): (usize, Option<Instant>),
     limits: &Limits,
 ) -> io::Result<Result<Vec<u8>, Box<Response>>> {
     let too_large = || {
@@ -1712,7 +1744,7 @@ fn read_small_body(
     if expect_continue && known != Some(0) {
         send(stream, b"HTTP/1.1 100 Continue\r\n\r\n", limits)?;
     }
-    let mut body = BodyReader::new(stream, buf, framing, limits);
+    let mut body = BodyReader::new(stream, buf, framing, limits).until(deadline);
     let mut bytes = Vec::new();
     let mut piece = [0u8; 8192];
     loop {
@@ -1756,7 +1788,7 @@ fn run_proxy(
             buf,
             framing,
             expect_continue,
-            MAX_PROXY_BODY,
+            (MAX_PROXY_BODY, None),
             limits,
         )? {
             Ok(bytes) => (bytes, true),
@@ -1831,6 +1863,13 @@ struct BodyReader<'a> {
     limits: &'a Limits,
     slice_start: Instant,
     slice_taken: usize,
+    /// What may still come of a chunked body's lines that are not data:
+    /// the sizes, their extensions, and the trailers. They count towards
+    /// the rate the body is read at but not towards its size, so without a
+    /// limit of their own a client could send them for ever.
+    framing_left: usize,
+    /// When the whole body must have come by, if it must.
+    deadline: Option<Instant>,
 }
 
 impl<'a> BodyReader<'a> {
@@ -1851,7 +1890,15 @@ impl<'a> BodyReader<'a> {
             limits,
             slice_start: Instant::now(),
             slice_taken: 0,
+            framing_left: limits.max_head,
+            deadline: None,
         }
+    }
+
+    /// The same, with all of the body to come by `deadline`.
+    fn until(mut self, deadline: Option<Instant>) -> Self {
+        self.deadline = deadline;
+        self
     }
 
     /// Reads more from the connection onto `buf`.
@@ -1860,10 +1907,16 @@ impl<'a> BodyReader<'a> {
             self.slice_start = Instant::now();
             self.slice_taken = 0;
         }
-        let left = self
-            .limits
-            .write
-            .checked_sub(self.slice_start.elapsed())
+        // The time left for this slice at the rate a body must keep, and no
+        // more than is left before the deadline.
+        let by_rate = self.limits.write.checked_sub(self.slice_start.elapsed());
+        let left = match self.deadline {
+            None => by_rate,
+            Some(deadline) => by_rate
+                .zip(deadline.checked_duration_since(Instant::now()))
+                .map(|(rate, deadline)| rate.min(deadline)),
+        };
+        let left = left
             .filter(|left| !left.is_zero())
             .ok_or_else(|| body_error("the body came too slowly"))?;
         self.stream.set_read_timeout(Some(left))?;
@@ -1886,16 +1939,23 @@ impl<'a> BodyReader<'a> {
         }
     }
 
-    /// A line from `buf`, without its end, reading more as needed.
+    /// A line of a chunked body's framing from `buf`, without its end,
+    /// reading more as needed. Each is at most 1 KiB, and all of them
+    /// together at most [`Limits::max_head`].
     fn line(&mut self) -> io::Result<Vec<u8>> {
         loop {
-            if let Some(at) = self.buf.windows(2).position(|w| w == b"\r\n") {
+            let found = self.buf.windows(2).position(|w| w == b"\r\n");
+            if found.unwrap_or(self.buf.len()) > 1024 {
+                return Err(body_error("a chunk's line is too long"));
+            }
+            if let Some(at) = found {
+                self.framing_left = self
+                    .framing_left
+                    .checked_sub(at + 2)
+                    .ok_or_else(|| body_error("the chunks' framing is too long"))?;
                 let line = self.buf.get(..at).unwrap_or_default().to_vec();
                 self.buf.drain(..at + 2);
                 return Ok(line);
-            }
-            if self.buf.len() > 1024 {
-                return Err(body_error("a chunk's line is too long"));
             }
             self.fill()?;
         }
@@ -1936,11 +1996,18 @@ impl Read for BodyReader<'_> {
                 }
                 Framing::Size => {
                     let line = self.line()?;
+                    // Hex digits, then perhaps white space before an
+                    // extension, and nothing else: no sign, no white space
+                    // in front, as RFC 9112 has it.
                     let digits = line.split(|&b| b == b';').next().unwrap_or_default();
                     let digits = std::str::from_utf8(digits)
                         .ok()
-                        .map(str::trim)
-                        .filter(|d| !d.is_empty() && d.len() <= 15)
+                        .map(|d| d.trim_end_matches([' ', '\t']))
+                        .filter(|d| {
+                            !d.is_empty()
+                                && d.len() <= 15
+                                && d.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
                         .ok_or_else(|| body_error("a chunk's size is malformed"))?;
                     let size = u64::from_str_radix(digits, 16)
                         .map_err(|_| body_error("a chunk's size is malformed"))?;

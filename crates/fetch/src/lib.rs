@@ -135,7 +135,7 @@ fn target(url: &str) -> Option<Target<'_>> {
     })
 }
 
-/// The TLS settings, made once: ring, TLS 1.3, Mozilla's roots.
+/// The TLS settings, made once: ring, TLS 1.2 or 1.3, Mozilla's roots.
 fn tls_config() -> Result<Arc<ClientConfig>, Error> {
     static CONFIG: OnceLock<Option<Arc<ClientConfig>>> = OnceLock::new();
     CONFIG
@@ -231,32 +231,44 @@ pub fn request(
 fn read_answer(input: &mut dyn Read, head_only: bool, max: usize) -> Result<Answer, Error> {
     let mut buf = Vec::new();
     let mut piece = [0u8; 8192];
-    let head_end = loop {
-        if let Some(at) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            break at + 4;
+    // Interim answers, such as `100 Continue` or `103 Early Hints`, may come
+    // before the answer, any number of them: RFC 9110 has a client read past
+    // them. Together they count towards the limit on the answer.
+    let mut interim = 0usize;
+    let (status, headers, head_end) = loop {
+        let head_end = loop {
+            if let Some(at) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                break at + 4;
+            }
+            if interim + buf.len() > max {
+                return Err(Error::TooLarge);
+            }
+            match read_some(input, &mut piece)? {
+                0 => return Err(Error::Answer("the connection ended before the head did")),
+                n => buf.extend_from_slice(piece.get(..n).unwrap_or_default()),
+            }
+        };
+        let mut slots = [httparse::EMPTY_HEADER; 64];
+        let mut parsed = httparse::Response::new(&mut slots);
+        let head = buf.get(..head_end).unwrap_or_default();
+        match parsed.parse(head) {
+            Ok(httparse::Status::Complete(_)) => {}
+            _ => return Err(Error::Answer("a malformed head")),
         }
-        if buf.len() > max {
-            return Err(Error::TooLarge);
+        let status = parsed.code.ok_or(Error::Answer("no status"))?;
+        if (100..200).contains(&status) && status != 101 {
+            interim += head_end;
+            buf.drain(..head_end);
+            continue;
         }
-        match read_some(input, &mut piece)? {
-            0 => return Err(Error::Answer("the connection ended before the head did")),
-            n => buf.extend_from_slice(piece.get(..n).unwrap_or_default()),
+        let mut headers = Vec::new();
+        for header in parsed.headers.iter() {
+            let value = std::str::from_utf8(header.value)
+                .map_err(|_| Error::Answer("a header that is not text"))?;
+            headers.push((header.name.to_ascii_lowercase(), value.trim().to_owned()));
         }
+        break (status, headers, head_end);
     };
-    let mut slots = [httparse::EMPTY_HEADER; 64];
-    let mut parsed = httparse::Response::new(&mut slots);
-    let head = buf.get(..head_end).unwrap_or_default();
-    match parsed.parse(head) {
-        Ok(httparse::Status::Complete(_)) => {}
-        _ => return Err(Error::Answer("a malformed head")),
-    }
-    let status = parsed.code.ok_or(Error::Answer("no status"))?;
-    let mut headers = Vec::new();
-    for header in parsed.headers.iter() {
-        let value = std::str::from_utf8(header.value)
-            .map_err(|_| Error::Answer("a header that is not text"))?;
-        headers.push((header.name.to_ascii_lowercase(), value.trim().to_owned()));
-    }
     let mut answer = Answer {
         status,
         headers,

@@ -1,0 +1,78 @@
+== cargo test -p solarpds-server --test review7_apply_writes_without_rkeys
+test creates_without_rkeys_in_one_batch ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.99s
+== cargo test -p solarpds-server --test review7_expect_continue_http10
+test no_interim_answer_for_http_1_0 ... FAILED
+thread 'no_interim_answer_for_http_1_0' (30251) panicked at crates/server/tests/review7_expect_continue_http10.rs:214:5:
+assertion `left == right` failed: the first answer an HTTP/1.0 client reads
+  left: 100
+ right: 200
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+== cargo test -p solarpds-server --test review7_preferences_scope
+warning: `solarpds-server` (test "review7_preferences_scope") generated 1 warning (run `cargo fix --test "review7_preferences_scope" -p solarpds-server` to apply 1 suggestion)
+test preferences_outside_the_namespace_are_refused ... FAILED
+test an_app_password_does_not_see_the_birth_date ... FAILED
+thread 'preferences_outside_the_namespace_are_refused' (30372) panicked at crates/server/tests/review7_preferences_scope.rs:218:5:
+assertion `left == right` failed: the reference: Some preferences are not in the app.bsky namespace
+  left: 200
+ right: 400
+thread 'an_app_password_does_not_see_the_birth_date' (30371) panicked at crates/server/tests/review7_preferences_scope.rs:238:5:
+an app-password session set the birth date (200) and reads it back (true): {"preferences":[{"$type":"app.bsky.actor.defs#personalDetailsPref","birthDate":"1990-01-01T00:00:00.000Z"}]}
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+error: test failed, to rerun pass `-p solarpds-server --test review7_preferences_scope`
+== cargo test -p solarpds-server --test review7_repo_handle_case
+test a_handle_in_capitals_names_the_same_repo ... FAILED
+thread 'a_handle_in_capitals_names_the_same_repo' (30491) panicked at crates/server/tests/review7_repo_handle_case.rs:220:5:
+assertion `left == right` failed: {"error":"InvalidToken","message":"Signed in as another account"}
+  left: 403
+ right: 200
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+== cargo test -p solarpds-server --test review7_reused_app_password_name
+test a_new_password_with_the_old_name_revives_old_tokens ... FAILED
+thread 'a_new_password_with_the_old_name_revives_old_tokens' (30611) panicked at crates/server/tests/review7_reused_app_password_name.rs:222:5:
+assertion `left == right` failed: an access token of the revoked password works again: {"handle":"writer.test","did":"did:plc:wwwwwwwwwwwwwwwwwwwwwwww","didDoc":{"id":"did:plc:wwwwwwwwwwwwwwwwwwwwwwww","alsoKnownAs":["at://writer.test"],"verificationMethod":[{"id":"did:plc:wwwwwwwwwwwwwwwwwwwwwwww#atproto","type":"Multikey","controller":"did:plc:wwwwwwwwwwwwwwwwwwwwwwww","publicKeyMultibase":"zQ3shXvE5Z6zm7kMzGzjKJMKnhvBMSVa8DGZvzXWfSuft7X4B"}]},"active":true}
+  left: (200, "")
+ right: (400, "InvalidToken")
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+== cargo test -p solarpds-server --test review7_sign_out_undone
+test an_expired_refresh_token_can_still_sign_out ... FAILED
+test the_previous_refresh_token_undoes_a_sign_out ... FAILED
+thread 'an_expired_refresh_token_can_still_sign_out' (30729) panicked at crates/server/tests/review7_sign_out_undone.rs:250:5:
+assertion `left == right` failed: the reference signs out with an expired refresh token: {"error":"ExpiredToken","message":"Token has expired"}
+  left: 400
+ right: 200
+thread 'the_previous_refresh_token_undoes_a_sign_out' (30730) panicked at crates/server/tests/review7_sign_out_undone.rs:230:5:
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+== cargo test -p solarpds-server --test review7_slow_sign_in_body_holds_places
+test slow_bodies_without_a_token_shut_everyone_out ... FAILED
+test trailers_keep_a_place_for_ever ... FAILED
+thread 'slow_bodies_without_a_token_shut_everyone_out' (30857) panicked at crates/server/tests/review7_slow_sign_in_body_holds_places.rs:266:5:
+assertion `left == right` failed: two slow sign-in bodies, sent by a client with no token, shut a newcomer out
+  left: Some(503)
+ right: Some(200)
+thread 'trailers_keep_a_place_for_ever' (30858) panicked at crates/server/tests/review7_slow_sign_in_body_holds_places.rs:310:5:
+a body that took 6.059557303s of trailers was answered (Some(200)), and 60 newcomers were turned away meanwhile
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.39s
+== cargo test -p solarpds-server --test review7_upload_too_large_up_front
+test an_upload_too_large_is_refused_before_it_is_sent ... FAILED
+thread 'an_upload_too_large_is_refused_before_it_is_sent' (30921) panicked at crates/server/tests/review7_upload_too_large_up_front.rs:213:5:
+assertion `left != right` failed: told to send 200 MB that will be refused once 128 MiB of it are in
+  left: 100
+ right: 100
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+== cargo test --release -p solarpds-server --test review7_apply_writes_without_rkeys
+test creates_without_rkeys_in_one_batch ... FAILED
+thread 'creates_without_rkeys_in_one_batch' (31006) panicked at crates/server/tests/review7_apply_writes_without_rkeys.rs:221:5:
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+batches refused: ["{\"error\":\"InvalidRequest\"
+== cargo test -p solarpds-fetch --test review7_interim_answers
+test an_interim_answer_is_read_past ... FAILED
+thread 'an_interim_answer_is_read_past' (31143) panicked at crates/fetch/tests/review7_interim_answers.rs:60:9:
+assertion `left == right` failed: HTTP/1.1 100 Continue
+  left: (100, [])
+ right: (200, [111, 107])
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+thread 'an_expired_refresh_token_can_still_sign_out' (31384) panicked at crates/server/tests/review7_sign_out_undone.rs:251:5:
+assertion `left == right` failed: the reference signs out with an expired refresh token: {"error":"ExpiredToken","message":"Token has expired"}
+thread 'the_previous_refresh_token_undoes_a_sign_out' (31385) panicked at crates/server/tests/review7_sign_out_undone.rs:231:5:
+signed out, and yet the previous refresh token gave a new session (200), whose refresh token then worked (Some(200))

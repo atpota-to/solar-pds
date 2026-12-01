@@ -195,12 +195,26 @@ pub struct Intake {
     file: File,
     hasher: CidHasher,
     size: u64,
+    /// What [`Intake::settle`] found, once it has been called.
+    settled: Option<Settled>,
+}
+
+/// The bytes taken in, readied for [`Store::finish_blob`].
+struct Settled {
+    cid: Cid,
+    /// Whether a file of that CID was already in place, whole.
+    whole_here: bool,
 }
 
 impl Intake {
     /// Takes the bytes `input` gives, to its end, onto what is already
     /// here. Refused once there are more than [`MAX_BLOB_LEN`].
     pub fn take(&mut self, input: &mut dyn Read) -> Result<(), BlobError> {
+        if self.settled.is_some() {
+            return Err(
+                Error::from(std::io::Error::other("the bytes were settled already")).into(),
+            );
+        }
         let mut chunk = vec![0u8; 64 * 1024];
         loop {
             let n = match input.read(&mut chunk) {
@@ -222,6 +236,24 @@ impl Intake {
     /// How many bytes have been taken.
     pub fn size(&self) -> u64 {
         self.size
+    }
+
+    /// Readies what has been taken for [`Store::finish_blob`]: works out its
+    /// CID, puts the bytes on disk for good, and, if a file of that CID is
+    /// already in place, reads it to see that it is whole. These are the slow
+    /// parts of finishing, and need nothing of the store: done first, they
+    /// keep the store free for others while they take seconds, as syncing
+    /// 100 MB to an SD card does. Nothing more can be taken after.
+    /// `finish_blob` does this itself if it has not been done.
+    pub fn settle(&mut self) -> Result<(), BlobError> {
+        if self.settled.is_some() {
+            return Ok(());
+        }
+        let cid = self.hasher.clone().finish(Codec::Raw);
+        self.file.sync_all().map_err(Error::from)?;
+        let whole_here = file_holds(&self.dir.join(cid.to_string()), &cid, self.size);
+        self.settled = Some(Settled { cid, whole_here });
+        Ok(())
     }
 }
 
@@ -484,6 +516,7 @@ impl Store {
             scratch,
             file,
             hasher: CidHasher::new(),
+            settled: None,
             size: 0,
         })
     }
@@ -497,14 +530,19 @@ impl Store {
         intake: Intake,
         unreferenced: Option<(&str, i64)>,
     ) -> Result<BlobAdded, BlobError> {
+        let mut intake = intake;
+        intake.settle()?;
         let Intake {
             dir,
             mut scratch,
             file,
-            hasher,
             size,
+            settled,
+            ..
         } = intake;
-        let cid = hasher.finish(Codec::Raw);
+        let Some(Settled { cid, whole_here }) = settled else {
+            return Err(Error::Corrupt("an upload was not settled").into());
+        };
 
         // What the records say about it. Each reference with a size must
         // agree with the bytes.
@@ -540,13 +578,17 @@ impl Store {
             path: dir.join(cid.to_string()),
         };
         // Here already, whole. A file that has been cut short or damaged is
-        // replaced by the bytes just checked.
-        let whole = file_holds(&info.path, &cid, size);
+        // replaced by the bytes just checked. It was read when the bytes
+        // were settled; that it is still there, at its length, is checked
+        // again now that the store is held.
+        let whole = whole_here
+            && fs::metadata(&info.path)
+                .map(|m| m.len() == size)
+                .unwrap_or(false);
         if self.blob(account, &cid)?.is_some() && whole {
             return Ok(BlobAdded::AlreadyHere(info));
         }
 
-        file.sync_all().map_err(Error::from)?;
         let size = i64::try_from(size).map_err(|_| BlobError::TooLarge)?;
         // The file goes into place and its row in under the write lock, so
         // that a cleanup in another process cannot remove the file between
@@ -593,6 +635,21 @@ impl Store {
             })
             .optional()?;
         Ok(found.filter(|_| self.blob_dir(account).join(cid.to_string()).exists()))
+    }
+
+    /// The bytes of the account's blobs that no record refers to: uploads
+    /// not yet taken up, and those left behind.
+    pub fn unused_blob_bytes(&self, account: &Account) -> Result<u64, Error> {
+        let total: i64 = self
+            .conn
+            .prepare_cached(
+                "SELECT coalesce(sum(b.size), 0) FROM blob b
+                 WHERE b.account = ?1
+                   AND NOT EXISTS (SELECT 1 FROM record_blob r
+                                   WHERE r.account = b.account AND r.cid = b.cid)",
+            )?
+            .query_row([account.id], |row| row.get(0))?;
+        Ok(u64::try_from(total).unwrap_or(0))
     }
 
     /// Removes the blobs that no record refers to and that were taken in

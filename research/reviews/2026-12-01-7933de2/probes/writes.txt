@@ -1,0 +1,38 @@
+applyWrites with no writes
+    -> 200 {"commit":{"cid":"bafyreibqb7jhou3yzguqrfnaelmuxtphgp5a6z65aqwmpse5vngbkaxq2y","rev":"3n3lrcbgog722"}}  (+1 events)
+createRecord, rkey '.'
+    -> 400 {"error":"InvalidRequest","message":"rkey must be a valid record key"}  (+0 events)
+createRecord, rkey '..'
+    -> 400 {"error":"InvalidRequest","message":"rkey must be a valid record key"}  (+0 events)
+createRecord, rkey 'self' for a post (the lexicon says tid)
+    -> 200 {"uri":"at://did:plc:probeprobeprobeprobe2222/app.bsky.feed.post/self","cid":"bafyreihj3srzhcnyc6xcnbjwfgyl4uqsco3pmie6hc54krjgxfkmwiaore","commit":{"  (+1 events)
+createRecord twice at the same rkey
+    -> 400 {"error":"InvalidRequest","message":"write 0: a record already exists there"}  (+0 events)
+createRecord, post with no createdAt and 5000 characters of text
+    -> 200 {"uri":"at://did:plc:probeprobeprobeprobe2222/app.bsky.feed.post/3n3lrcbgvwg22","cid":"bafyreifteg6nq7545ybgwhhvut3cqw644jeqbcam5btovuy7yl3z4zocge","c  (+1 events)
+createRecord, collection 'a.b' (not an NSID)
+    -> 400 {"error":"InvalidRequest","message":"collection must be a valid NSID"}  (+0 events)
+putRecord creates
+    -> 200 {"uri":"at://did:plc:probeprobeprobeprobe2222/app.bsky.actor.profile/self","cid":"bafyreibe7kumvihq6nk5kyypkwwm3m7bi6gfmtgoxuwig6bvsbqmwwgdwu","commit  (+1 events)
+putRecord, the same record again (the reference leaves out commit)
+    -> 200 {"uri":"at://did:plc:probeprobeprobeprobe2222/app.bsky.actor.profile/self","cid":"bafyreibe7kumvihq6nk5kyypkwwm3m7bi6gfmtgoxuwig6bvsbqmwwgdwu","commit  (+0 events)
+putRecord with swapRecord null on a record that is there
+    -> 400 {"error":"InvalidSwap","message":"the record at app.bsky.actor.profile/self is bafyreibe7kumvihq6nk5kyypkwwm3m7bi6gfmtgoxuwig6bvsbqmwwgdwu"}  (+0 events)
+putRecord with swapRecord on a record that is not there
+    -> 400 {"error":"InvalidSwap","message":"there is no record at app.bsky.actor.profile/other"}  (+0 events)
+deleteRecord, not there, with a wrong swapCommit (the reference: no-op, 200)
+    -> 200 {}  (+0 events)
+deleteRecord with a wrong swapRecord
+    -> 400 {"error":"InvalidSwap","message":"the record at app.bsky.actor.profile/self is bafyreibe7kumvihq6nk5kyypkwwm3m7bi6gfmtgoxuwig6bvsbqmwwgdwu"}  (+0 events)
+applyWrites update of a record that is not there
+    -> 400 {"error":"InvalidRequest","message":"write 0: no record there"}  (+0 events)
+applyWrites create then delete of one path
+    -> 400 {"error":"InvalidRequest","message":"write 1: path used twice in one commit"}  (+0 events)
+applyWrites of 201 writes
+    -> 400 {"error":"InvalidRequest","message":"more than 200 writes in one commit"}  (+0 events)
+createRecord with a blob that was never uploaded
+    -> 400 {"error":"BlobNotFound","message":"write 0: blob bafkreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm is not here"}  (+0 events)
+createRecord with a float in it
+    -> 400 {"error":"InvalidRequest","message":"the body is not valid JSON: a number that is not a whole number that fits in 64 bits (at byte 183)"}  (+0 events)
+putPreferences with a non-object
+    -> 400 {"error":"InvalidRequest","message":"each preference must be an object with a $type"}  (+0 events)

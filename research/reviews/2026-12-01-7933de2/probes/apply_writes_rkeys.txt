@@ -1,0 +1,8 @@
+batches of  2 likes with no rkey: 10 of 10 taken
+batches of 10 likes with no rkey: 10 of 10 taken
+batches of 50 likes with no rkey: 4 of 10 taken
+    refused: 400 {"error":"InvalidRequest","message":"write 3: path used twice in one commit"}
+    refused: 400 {"error":"InvalidRequest","message":"write 41: path used twice in one commit"}
+    refused: 400 {"error":"InvalidRequest","message":"write 4: path used twice in one commit"}
+    refused: 400 {"error":"InvalidRequest","message":"write 7: path used twice in one commit"}
+    refused: 400 {"error":"InvalidRequest","message":"write 8: path used twice in one commit"}

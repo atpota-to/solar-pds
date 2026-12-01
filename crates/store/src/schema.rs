@@ -7,7 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 const APPLICATION_ID: i64 = 0x7350_4453;
 
 /// The newest schema this code understands.
-const VERSION: i64 = 6;
+const VERSION: i64 = 7;
 
 /// How much memory SQLite may use for its page cache unless told otherwise,
 /// in KiB. Everything beyond this lives on disk, which is what keeps a large
@@ -59,7 +59,7 @@ struct Migration {
 /// What takes a store from each version to the next: the first entry from 1
 /// to 2, and so on. A new store is made at version 1 and brought up through
 /// all of them, so there is one path to the newest schema, not two.
-const MIGRATIONS: [Migration; 5] = [
+const MIGRATIONS: [Migration; 6] = [
     // An export of what is new since a revision reads these, so its cost
     // follows the size of the difference and not of the repo. Each also
     // holds the table's own key, which is the order a piece resumes in.
@@ -171,6 +171,18 @@ CREATE TABLE preference (
     account INTEGER PRIMARY KEY,
     bytes   BLOB NOT NULL
 ) STRICT;
+",
+        then: None,
+    },
+    // What tells an app password from a later one given the same name.
+    Migration {
+        sql: "
+-- Sixteen random bytes in lowercase hex, which the access tokens of the
+-- sessions an app password opens carry. Revoking one frees its name; a new
+-- one of that name has a new key, and the old one's tokens stay refused.
+-- Not secret: the tokens are the client's to read.
+ALTER TABLE app_password ADD COLUMN token_key TEXT;
+UPDATE app_password SET token_key = lower(hex(randomblob(16)));
 ",
         then: None,
     },

@@ -100,18 +100,40 @@ fn app_passwords() {
             "{bad:?}"
         );
     }
-    let listed: Vec<(String, bool)> = store
-        .app_passwords(&account)
-        .unwrap()
-        .into_iter()
-        .map(|p| (p.name, p.privileged))
-        .collect();
+    let all = store.app_passwords(&account).unwrap();
+    let listed: Vec<(String, bool)> = all.iter().map(|p| (p.name.clone(), p.privileged)).collect();
     assert_eq!(listed, [("phone".into(), false), ("chat".into(), true)]);
+    let (phone_key, chat_key) = (all[0].token_key.clone(), all[1].token_key.clone());
+    assert_eq!(phone_key.len(), 32);
+    assert_ne!(phone_key, chat_key);
+    assert!(
+        store
+            .has_app_password(&account, "phone", &phone_key)
+            .unwrap()
+    );
+    assert!(
+        !store
+            .has_app_password(&account, "phone", &chat_key)
+            .unwrap()
+    );
     assert!(store.revoke_app_password(&account, "phone").unwrap());
     assert!(!store.revoke_app_password(&account, "phone").unwrap());
     assert_eq!(store.check_app_password(&account, &password).unwrap(), None);
-    assert!(!store.has_app_password(&account, "phone").unwrap());
-    assert!(store.has_app_password(&account, "chat").unwrap());
+    assert!(
+        !store
+            .has_app_password(&account, "phone", &phone_key)
+            .unwrap()
+    );
+    assert!(store.has_app_password(&account, "chat", &chat_key).unwrap());
+    // A new one of the same name is another password, with another key.
+    store
+        .create_app_password(&account, "phone", false, NOW + 2)
+        .unwrap();
+    assert!(
+        !store
+            .has_app_password(&account, "phone", &phone_key)
+            .unwrap()
+    );
 }
 
 #[test]
