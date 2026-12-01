@@ -1,0 +1,467 @@
+Test runs for the review of e8dafcf
+All in a worktree detached at 2fd00ba unless said; debug builds; x86_64; loopback.
+The scratch directory is shortened to <work>.
+
+== 1. cargo test --workspace --no-fail-fast at 2fd00ba, with the review16 files in crates/cli/tests
+
+test binaries and doc-test sets run: 149
+passed 447, failed 2, ignored 2
+failed:
+test a_post_at_the_old_server_before_the_run_again_leaves_no_way_to_finish ... FAILED
+test a_blob_the_old_server_has_lost_can_be_left_behind ... FAILED
+ignored:
+test a_real_server_over_tls ... ignored
+test measure_with_default_limits ... ignored
+(The review16 files hold 5 tests in 3 binaries: the 2 findings fail, their 2 controls
+and the probe pass. Without them: 146 binaries, 444 passed, 0 failed, 2 ignored.)
+
+== 2. The two finding tests, three runs at 2fd00ba
+
+=== run 1
+     Running tests/review16_finish_after_write.rs (target/debug/deps/review16_finish_after_write-7481084476b97aef)
+test control_with_nothing_written_there_the_same_command_finishes ... ok
+test a_post_at_the_old_server_before_the_run_again_leaves_no_way_to_finish ... FAILED
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.88s
+     Running tests/review16_lost_blob.rs (target/debug/deps/review16_lost_blob-89a5e375f96d62a7)
+test control_with_every_blob_there_both_halves_go_through ... ok
+test a_blob_the_old_server_has_lost_can_be_left_behind ... FAILED
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+=== run 2
+     Running tests/review16_finish_after_write.rs (target/debug/deps/review16_finish_after_write-7481084476b97aef)
+test control_with_nothing_written_there_the_same_command_finishes ... ok
+test a_post_at_the_old_server_before_the_run_again_leaves_no_way_to_finish ... FAILED
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.87s
+     Running tests/review16_lost_blob.rs (target/debug/deps/review16_lost_blob-89a5e375f96d62a7)
+test control_with_every_blob_there_both_halves_go_through ... ok
+test a_blob_the_old_server_has_lost_can_be_left_behind ... FAILED
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+=== run 3
+     Running tests/review16_finish_after_write.rs (target/debug/deps/review16_finish_after_write-7481084476b97aef)
+test control_with_nothing_written_there_the_same_command_finishes ... ok
+test a_post_at_the_old_server_before_the_run_again_leaves_no_way_to_finish ... FAILED
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.84s
+     Running tests/review16_lost_blob.rs (target/debug/deps/review16_lost_blob-89a5e375f96d62a7)
+test control_with_every_blob_there_both_halves_go_through ... ok
+test a_blob_the_old_server_has_lost_can_be_left_behind ... FAILED
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+== 3. One run in full (RUST_BACKTRACE=0)
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running tests/review16_finish_after_write.rs (target/debug/deps/review16_finish_after_write-7481084476b97aef)
+
+running 2 tests
+test control_with_nothing_written_there_the_same_command_finishes ... ok
+test a_post_at_the_old_server_before_the_run_again_leaves_no_way_to_finish ... FAILED
+
+failures:
+
+---- a_post_at_the_old_server_before_the_run_again_leaves_no_way_to_finish stdout ----
+
+thread 'a_post_at_the_old_server_before_the_run_again_leaves_no_way_to_finish' (3270) panicked at crates/cli/tests/review16_finish_after_write.rs:400:5:
+the directory names this server, and after one post at the old server no command the program names makes the account active here:
+finish:
+the operation this move sends keeps none of these rotation keys of did:plc:via777kyonreh3et3xodlfku, only this store's and any given with --recovery-key: did:key:zQ3shWvyijpsQ2cCo7d4u9e3jdMgZM8Ry8bxNMSDt8vr7mm66
+the PLC directory may have taken the operation that names this server for did:plc:via777kyonreh3et3xodlfku. Once it answers, run this same command again: if the directory names https://pds.solar.test by then, that finishes the move; if it still names http://127.0.0.1:45515, nothing has moved, and the code may be spent, so run move-in without --token for a new one first
+solarpds: the PLC directory, sent did:plc:via777kyonreh3et3xodlfku's operation, answered 504 <h1>504 Gateway Time-out</h1>
+
+finish again:
+solarpds: did:plc:via777kyonreh3et3xodlfku has been written to at http://127.0.0.1:45515 since it was copied here; the copy here would lose that: run move-in again without --token to copy it again
+
+move-in without --token:
+solarpds: the PLC directory names this server for did:plc:via777kyonreh3et3xodlfku, not http://127.0.0.1:45515: to make the account active here again, run `solarpds activate`
+
+activate:
+solarpds: the store has no DID document for did:plc:via777kyonreh3et3xodlfku: give it one with identity first
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_post_at_the_old_server_before_the_run_again_leaves_no_way_to_finish
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.75s
+
+error: test failed, to rerun pass `-p solarpds --test review16_finish_after_write`
+     Running tests/review16_lost_blob.rs (target/debug/deps/review16_lost_blob-89a5e375f96d62a7)
+
+running 2 tests
+test a_blob_the_old_server_has_lost_can_be_left_behind ... FAILED
+test control_with_every_blob_there_both_halves_go_through ... ok
+
+failures:
+
+---- a_blob_the_old_server_has_lost_can_be_left_behind stdout ----
+
+thread 'a_blob_the_old_server_has_lost_can_be_left_behind' (3353) panicked at crates/cli/tests/review16_lost_blob.rs:377:5:
+the old server has lost one of three images for good; every run of the first half stops at it, before the code is asked for, so --leave-missing-blobs can never be given to the second half:
+first run:
+copied did:plc:glr7vkagd3reb56ic6jwyosh's repo: 9 records
+solarpds: http://127.0.0.1:43427 refused com.atproto.sync.getBlob: 400 InvalidRequest: Blob not found
+
+second run:
+did:plc:glr7vkagd3reb56ic6jwyosh's repo was copied here already, as the old server has it
+solarpds: http://127.0.0.1:43427 refused com.atproto.sync.getBlob: 400 InvalidRequest: Blob not found
+
+getBlob asked for: ["bafkreiamnslmyigt7edokty7cklorb4mdlbzeyx3lb6nkyrvyovjca6yg4", "bafkreiamnslmyigt7edokty7cklorb4mdlbzeyx3lb6nkyrvyovjca6yg4"]
+blobs here, in order of CID: [false, false, false]
+codes asked for: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_blob_the_old_server_has_lost_can_be_left_behind
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+error: test failed, to rerun pass `-p solarpds --test review16_lost_blob`
+error: 2 targets failed:
+    `-p solarpds --test review16_finish_after_write`
+    `-p solarpds --test review16_lost_blob`
+
+== 4. review16_lost_blob at 3101bb4 (e8dafcf's parent), from git archive, own target dir
+
+     Running tests/review16_lost_blob.rs (<work>/old-target/debug/deps/review16_lost_blob-89a5e375f96d62a7)
+test control_with_every_blob_there_both_halves_go_through ... ok
+test a_blob_the_old_server_has_lost_can_be_left_behind ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+== 5. The throwaway change probes/trial-fixes.diff applied at 2fd00ba: cargo test -p solarpds --no-fail-fast
+
+     Running unittests src/main.rs (target/debug/deps/solarpds-e95be4c23ce811dc)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/cli.rs (target/debug/deps/cli-2567f3ff24cc923e)
+test a_relay_is_asked_to_read_this_server ... ok
+test a_repo_from_the_future_needs_to_be_asked_for ... ok
+test a_failed_export_does_not_touch_what_was_there ... ok
+test a_new_plc_account_from_the_command_line ... ok
+test a_post_with_a_new_image ... ok
+test an_account_is_given_its_document_and_handle ... ok
+test an_account_is_made_and_written_to ... ok
+test an_imported_account_is_given_its_key ... ok
+test an_account_with_a_new_did_plc ... ok
+test arguments_that_are_not_text_are_refused_politely ... ok
+test only_import_creates_a_store ... ok
+test another_command_does_not_break_an_upload_in_progress ... ok
+test blob_files_are_taken_in ... ok
+test import_export_and_read ... ok
+test serve_answers_over_http ... ok
+test serve_needs_a_store_and_a_host_name ... ok
+test the_cache_size_can_be_set_and_must_be_a_number ... ok
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+     Running tests/crash.rs (target/debug/deps/crash-276e587c4750f7c7)
+test a_write_killed_at_any_moment_leaves_a_whole_repo ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.60s
+     Running tests/moving_hostile.rs (target/debug/deps/moving_hostile-857b2b766eafc6f9)
+test control_characters_from_the_old_server_are_escaped ... FAILED
+test a_listing_that_never_ends_is_not_asked_for ... ok
+test a_password_is_read_from_standard_input ... ok
+test the_rotation_keys_the_move_drops_are_named ... ok
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+     Running tests/moving_safely.rs (target/debug/deps/moving_safely-2562a230de2fe503)
+test a_move_out_that_stops_before_the_directory_leaves_the_account_active ... ok
+test a_write_during_move_out_is_refused_and_the_move_takes_it_all ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+     Running tests/review11_handle_taken_after_directory.rs (target/debug/deps/review11_handle_taken_after_directory-99f132473c43eaea)
+test a_handle_taken_here_is_found_out_after_the_did_is_published ... ok
+test two_different_handles_make_two_accounts ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+     Running tests/review11_move_back_in.rs (target/debug/deps/review11_move_back_in-1e92ece85c2c9361)
+test the_same_account_never_here_before_moves_in ... ok
+test an_account_moved_out_cannot_be_moved_back_in ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+     Running tests/review11_move_in_missing_blobs.rs (target/debug/deps/review11_move_in_missing_blobs-be15f7d7f1278898)
+test a_first_run_cut_short_in_the_blobs_finishes_without_them ... ok
+test a_blob_given_back_different_is_passed_over_in_silence ... ok
+test with_nothing_going_wrong_every_blob_comes ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+     Running tests/review11_move_out_loses_writes.rs (target/debug/deps/review11_move_out_loses_writes-a016c98daf4244f4)
+test a_post_written_during_move_out_is_left_behind ... ok
+test with_no_write_during_the_move_the_new_server_has_it_all ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+     Running tests/review12_move_in_older_repo.rs (target/debug/deps/review12_move_in_older_repo-0632e17b61fe3543)
+test move_in_refuses_while_the_directory_names_this_server ... ok
+test move_in_does_not_replace_a_newer_repo_with_an_older_one ... ok
+test move_in_replaces_an_older_repo_with_the_newer_one ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+     Running tests/review12_move_out_directory_refuses.rs (target/debug/deps/review12_move_out_directory_refuses-776474329be80ea2)
+test a_move_out_the_directory_refuses_leaves_the_account_active_here ... ok
+test a_move_out_the_directory_takes_ends_deactivated_here ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+     Running tests/review13_did_escapes.rs (target/debug/deps/review13_did_escapes-bcb273090bf4b57e)
+test control_characters_in_the_did_are_escaped ... ok
+test control_characters_in_a_refusal_are_escaped ... FAILED
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+     Running tests/review13_fresh_cursors.rs (target/debug/deps/review13_fresh_cursors-2f2c39fe29910b63)
+test fresh_cursors_keep_the_copy_going ... ok
+test a_repeated_cursor_stops_the_copy ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+     Running tests/review13_move_out_unsure.rs (target/debug/deps/review13_move_out_unsure-e548230be4a07103)
+test an_operation_that_lands_after_the_connection_broke_leaves_the_account_split ... ok
+test an_operation_taken_with_a_200_and_read_back_late_leaves_the_account_split ... ok
+test an_operation_that_lands_after_a_gateway_timeout_leaves_the_account_split ... ok
+test an_operation_the_directory_refuses_leaves_the_account_active_here ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.09s
+     Running tests/review14_listed_memory.rs (target/debug/deps/review14_listed_memory-a6ef2d348f8db9ba)
+test a_server_listing_full_pages_of_made_up_blobs_makes_the_command_hold_them_all ... ok
+test a_server_listing_one_made_up_blob_a_page_is_stopped_holding_little ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.51s
+     Running tests/review14_proxy_503.rs (target/debug/deps/review14_proxy_503-0241512dad967cdf)
+test an_operation_that_lands_after_a_503_from_a_front_that_passed_it_on_leaves_the_account_split ... ok
+test an_operation_the_directory_refuses_with_a_400_leaves_the_account_active_here ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.08s
+     Running tests/review15_finish_advice.rs (target/debug/deps/review15_finish_advice-86a1a9e82acdf33d)
+test control_a_finish_the_directory_answers_leaves_the_account_active_here ... ok
+test the_advice_names_what_the_directory_names_for_the_old_server ... ok
+test the_advice_after_an_unknown_answer_makes_the_account_active_here ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.79s
+     Running tests/review15_stale_listing.rs (target/debug/deps/review15_stale_listing-2e04517b85b01845)
+test an_old_server_listing_the_images_of_deleted_posts_is_moved_from ... ok
+test control_fewer_images_of_deleted_posts ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+     Running tests/review16_finish_after_write.rs (target/debug/deps/review16_finish_after_write-7481084476b97aef)
+test control_with_nothing_written_there_the_same_command_finishes ... ok
+test a_post_at_the_old_server_before_the_run_again_leaves_no_way_to_finish ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.76s
+     Running tests/review16_lost_blob.rs (target/debug/deps/review16_lost_blob-89a5e375f96d62a7)
+test control_with_every_blob_there_both_halves_go_through ... ok
+test a_blob_the_old_server_has_lost_can_be_left_behind ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+     Running tests/review16_probe_deactivate_fails.rs (target/debug/deps/review16_probe_deactivate_fails-a90f4e7340db67d3)
+test probe_a_deactivate_that_fails_after_the_move ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+     Running tests/review3_identity_event.rs (target/debug/deps/review3_identity_event-9593952381bd3fda)
+test a_new_handle_is_announced_on_the_firehose ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running tests/review3_key_file_mode.rs (target/debug/deps/review3_key_file_mode-9cf3d17b1d166af7)
+test a_store_holding_a_signing_key_is_not_readable_by_others ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/review3_signing_key_mismatch.rs (target/debug/deps/review3_signing_key_mismatch-4678d754d74542f3)
+test a_key_the_stored_document_does_not_name_does_not_sign_commits ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+     Running tests/review4_poke_blocks_write.rs (target/debug/deps/review4_poke_blocks_write-9cbfe5b9e8591827)
+test a_write_returns_when_nobody_reads_the_poke_socket ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+
+== 6. probes/reference-move-in.py, the binary at 2fd00ba, and 3101bb4's where a scenario compares: taken gap deactivated untaken odd lost (its peak RSS figures in this section are not right: the rusage a parent gets counts its own pages from before exec; sections 7 to 9 read VmHWM)
+
+taken: the directory keeps the operation and answers 504; the same command run again
+  move-in (copy): exit 0, 0.43 s, peak RSS 24640 KiB
+    copied did:plc:qb6kpgd4qu2pmfv3wtxt6zma's repo: 2 records
+    did:plc:qb6kpgd4qu2pmfv3wtxt6zma is here, deactivated, until the move is finished: 1 blobs copied this time, 0 the records refer to not here
+    http://localhost:38771 has been asked to email a code to the account's address. Finish with:
+      solarpds move-in <work>/work/move-in-zbin6_65/taken.db --from http://localhost:38771 --handle taken.test --password <password> --hostname pds.solar.test --token <code>
+  move-in (finish), the directory answering 504: exit 1, 0.39 s, peak RSS 25508 KiB
+    the operation this move sends keeps none of these rotation keys of did:plc:qb6kpgd4qu2pmfv3wtxt6zma, only this store's and any given with --recovery-key: did:key:zQ3shbo4NSUm5YQBywR1iSuYcpUtsD28ULugwzFbXJvaA6ZKC
+    the PLC directory may have taken the operation that names this server for did:plc:qb6kpgd4qu2pmfv3wtxt6zma. Once it answers, run this same command again: if the directory names https://pds.solar.test by then, that finishes the move; if it still names http://localhost:38771, nothing has moved, and the code may be spent, so run move-in without --token for a new one first
+    solarpds: the PLC directory, sent did:plc:qb6kpgd4qu2pmfv3wtxt6zma's operation, answered 504 <h1>504 Gateway Time-out</h1>
+  the directory names https://pds.solar.test; here: deactivated; there: (True, None)
+  the same command again: exit 0, 0.38 s, peak RSS 25636 KiB
+    the PLC directory names this server for did:plc:qb6kpgd4qu2pmfv3wtxt6zma already: finishing the move
+    did:plc:qb6kpgd4qu2pmfv3wtxt6zma has moved here: the PLC directory names https://pds.solar.test and this store's keys, it is active here, and deactivated at http://localhost:38771
+  the directory names https://pds.solar.test; here: active; there: (False, 'deactivated')
+  and once more: exit 1, 0.36 s, peak RSS 25764 KiB
+    solarpds: did:plc:qb6kpgd4qu2pmfv3wtxt6zma is already here, and active
+gap: as taken, with a post at the reference before the run again
+  move-in (copy): exit 0, 0.41 s, peak RSS 25892 KiB
+    copied did:plc:h26vwa5k2ec6n52br7mkk7gc's repo: 2 records
+    did:plc:h26vwa5k2ec6n52br7mkk7gc is here, deactivated, until the move is finished: 1 blobs copied this time, 0 the records refer to not here
+    http://localhost:38771 has been asked to email a code to the account's address. Finish with:
+      solarpds move-in <work>/work/move-in-zbin6_65/gap.db --from http://localhost:38771 --handle gap.test --password <password> --hostname pds.solar.test --token <code>
+  move-in (finish), the directory answering 504: exit 1, 0.39 s, peak RSS 26020 KiB
+    the operation this move sends keeps none of these rotation keys of did:plc:h26vwa5k2ec6n52br7mkk7gc, only this store's and any given with --recovery-key: did:key:zQ3shbo4NSUm5YQBywR1iSuYcpUtsD28ULugwzFbXJvaA6ZKC
+    the PLC directory may have taken the operation that names this server for did:plc:h26vwa5k2ec6n52br7mkk7gc. Once it answers, run this same command again: if the directory names https://pds.solar.test by then, that finishes the move; if it still names http://localhost:38771, nothing has moved, and the code may be spent, so run move-in without --token for a new one first
+    solarpds: the PLC directory, sent did:plc:h26vwa5k2ec6n52br7mkk7gc's operation, answered 504 <h1>504 Gateway Time-out</h1>
+  the directory names https://pds.solar.test; here: deactivated; there: (True, None)
+  post at the reference: {'uri': 'at://did:plc:h26vwa5k2ec6n52br7mkk7gc/app.bsky.feed.post/3n3mwy2bt722g', 'cid': 'bafyreicmw372cyutzv3dqpxkhujgqw4g2mw3lhrchckbqud6fxjyujn4ai', 'commit': {'cid': 'bafyreiejbd7eoipq54yq37z7yfb7eab5jxln4czu4q345gfrlbz7hkvehq', 'rev': '3n3mwy2bw4s2g'}, 'validationStatus': 'valid'}
+  the same command again: exit 1, 0.37 s, peak RSS 26280 KiB
+    solarpds: did:plc:h26vwa5k2ec6n52br7mkk7gc has been written to at http://localhost:38771 since it was copied here; the copy here would lose that: run move-in again without --token to copy it again
+  move-in without --token: exit 1, 0.37 s, peak RSS 26280 KiB
+    solarpds: the PLC directory names this server for did:plc:h26vwa5k2ec6n52br7mkk7gc, not http://localhost:38771: to make the account active here again, run `solarpds activate`
+  activate: exit 1, 0.00 s, peak RSS 26280 KiB
+    solarpds: the store has no DID document for did:plc:h26vwa5k2ec6n52br7mkk7gc: give it one with identity first
+  the directory names https://pds.solar.test; here: deactivated; there: (True, None)
+deactivated: as taken, the account deactivated at the reference by hand before the run again
+  move-in (copy): exit 0, 0.41 s, peak RSS 26536 KiB
+    copied did:plc:zuu726yjdykwvmkfoktlcqil's repo: 2 records
+    did:plc:zuu726yjdykwvmkfoktlcqil is here, deactivated, until the move is finished: 1 blobs copied this time, 0 the records refer to not here
+    http://localhost:38771 has been asked to email a code to the account's address. Finish with:
+      solarpds move-in <work>/work/move-in-zbin6_65/deact.db --from http://localhost:38771 --handle deact.test --password <password> --hostname pds.solar.test --token <code>
+  move-in (finish), the directory answering 504: exit 1, 0.38 s, peak RSS 26664 KiB
+    the operation this move sends keeps none of these rotation keys of did:plc:zuu726yjdykwvmkfoktlcqil, only this store's and any given with --recovery-key: did:key:zQ3shbo4NSUm5YQBywR1iSuYcpUtsD28ULugwzFbXJvaA6ZKC
+    the PLC directory may have taken the operation that names this server for did:plc:zuu726yjdykwvmkfoktlcqil. Once it answers, run this same command again: if the directory names https://pds.solar.test by then, that finishes the move; if it still names http://localhost:38771, nothing has moved, and the code may be spent, so run move-in without --token for a new one first
+    solarpds: the PLC directory, sent did:plc:zuu726yjdykwvmkfoktlcqil's operation, answered 504 <h1>504 Gateway Time-out</h1>
+  the directory names https://pds.solar.test; here: deactivated; there: (True, None)
+  deactivateAccount at the reference: None
+  there: (False, 'deactivated')
+  the same command again: exit 0, 0.37 s, peak RSS 26792 KiB
+    the PLC directory names this server for did:plc:zuu726yjdykwvmkfoktlcqil already: finishing the move
+    did:plc:zuu726yjdykwvmkfoktlcqil has moved here: the PLC directory names https://pds.solar.test and this store's keys, it is active here, and deactivated at http://localhost:38771
+  the directory names https://pds.solar.test; here: active; there: (False, 'deactivated')
+untaken: the directory drops the operation and answers 504
+  move-in (copy): exit 0, 0.41 s, peak RSS 27048 KiB
+    copied did:plc:x6y6buikszbhl33sjkkcyn6q's repo: 2 records
+    did:plc:x6y6buikszbhl33sjkkcyn6q is here, deactivated, until the move is finished: 1 blobs copied this time, 0 the records refer to not here
+    http://localhost:38771 has been asked to email a code to the account's address. Finish with:
+      solarpds move-in <work>/work/move-in-zbin6_65/untaken.db --from http://localhost:38771 --handle untaken.test --password <password> --hostname pds.solar.test --token <code>
+  move-in (finish), the directory answering 504: exit 1, 0.38 s, peak RSS 27304 KiB
+    the operation this move sends keeps none of these rotation keys of did:plc:x6y6buikszbhl33sjkkcyn6q, only this store's and any given with --recovery-key: did:key:zQ3shbo4NSUm5YQBywR1iSuYcpUtsD28ULugwzFbXJvaA6ZKC
+    the PLC directory may have taken the operation that names this server for did:plc:x6y6buikszbhl33sjkkcyn6q. Once it answers, run this same command again: if the directory names https://pds.solar.test by then, that finishes the move; if it still names http://localhost:38771, nothing has moved, and the code may be spent, so run move-in without --token for a new one first
+    solarpds: the PLC directory, sent did:plc:x6y6buikszbhl33sjkkcyn6q's operation, answered 504 <h1>504 Gateway Time-out</h1>
+  the directory names http://localhost:38771; here: deactivated; there: (True, None)
+  the same command again: exit 1, 0.38 s, peak RSS 27432 KiB
+    the operation this move sends keeps none of these rotation keys of did:plc:x6y6buikszbhl33sjkkcyn6q, only this store's and any given with --recovery-key: did:key:zQ3shbo4NSUm5YQBywR1iSuYcpUtsD28ULugwzFbXJvaA6ZKC
+    solarpds: http://localhost:38771 refused com.atproto.identity.signPlcOperation: 400 InvalidToken: Token is invalid
+  move-in without --token, for a new code: exit 0, 0.38 s, peak RSS 27620 KiB
+    did:plc:x6y6buikszbhl33sjkkcyn6q's repo was copied here already, as the old server has it
+    did:plc:x6y6buikszbhl33sjkkcyn6q is here, deactivated, until the move is finished: 0 blobs copied this time, 0 the records refer to not here
+    http://localhost:38771 has been asked to email a code to the account's address. Finish with:
+      solarpds move-in <work>/work/move-in-zbin6_65/untaken.db --from http://localhost:38771 --handle untaken.test --password <password> --hostname pds.solar.test --token <code>
+  move-in with the new code: exit 0, 0.39 s, peak RSS 27620 KiB
+    the operation this move sends keeps none of these rotation keys of did:plc:x6y6buikszbhl33sjkkcyn6q, only this store's and any given with --recovery-key: did:key:zQ3shbo4NSUm5YQBywR1iSuYcpUtsD28ULugwzFbXJvaA6ZKC
+    did:plc:x6y6buikszbhl33sjkkcyn6q has moved here: the PLC directory names https://pds.solar.test and this store's keys, it is active here, and deactivated at http://localhost:38771
+  the directory names https://pds.solar.test; here: active; there: (False, 'deactivated')
+odd: a record whose old-form blob reference has an empty MIME type, which the reference does not count as a blob and this program does
+  record: {'uri': 'at://did:plc:z2unc3xgz7gkdo6ftwoadbfh/test.solar.odd/3n3mwy6og7s2g', 'cid': 'bafyreigodecdtocus7fk4zerrmj3xz5rljavac6wyx7ymwb3u5cd6sdcye', 'commit': {'cid': 'bafyreigyw4uckyeocshujylugjnqnpoddb5e6hhzhj5y4xl3okcf37xopu', 'rev': '3n3mwy6oj5k2g'}, 'validationStatus': 'unknown'}
+  the reference lists: {'cursor': 'bafkreigv2qhl3ez7bw2lrudwyeu2uvc5f2dj3w2icphcbdyjmaujuntfm4', 'cids': ['bafkreigv2qhl3ez7bw2lrudwyeu2uvc5f2dj3w2icphcbdyjmaujuntfm4']}
+  its getBlob for bafkreib2vryygpd2puwiyoptxnupdflymexrpadjoyw2ifkmjlkkrxjkd4 : {'status': 400, 'body': '{"error":"BlobNotFound","message":"Blob not found"}'}
+  2fd00ba: move-in (copy): exit 1, 0.40 s, peak RSS 27620 KiB
+    copied did:plc:z2unc3xgz7gkdo6ftwoadbfh's repo: 3 records
+    solarpds: http://localhost:38771 refused com.atproto.sync.getBlob: 400 BlobNotFound: Blob not found
+  2fd00ba: move-in (copy) again: exit 1, 0.38 s, peak RSS 27620 KiB
+    did:plc:z2unc3xgz7gkdo6ftwoadbfh's repo was copied here already, as the old server has it
+    solarpds: http://localhost:38771 refused com.atproto.sync.getBlob: 400 BlobNotFound: Blob not found
+  3101bb4: move-in (copy): exit 0, 0.41 s, peak RSS 27620 KiB
+    copied did:plc:z2unc3xgz7gkdo6ftwoadbfh's repo: 3 records
+    did:plc:z2unc3xgz7gkdo6ftwoadbfh is here, deactivated, until the move is finished: 1 blobs copied this time, 1 the records refer to not here
+    run move-in again, without --token, to try for them again; the move will not finish without them unless --leave-missing-blobs is given
+    http://localhost:38771 has been asked to email a code to the account's address. Finish with:
+      solarpds move-in <work>/work/move-in-zbin6_65/odd-old.db --from http://localhost:38771 --handle odd.test --password <password> --hostname pds.solar.test --token <code>
+  3101bb4: move-in (finish): exit 1, 0.37 s, peak RSS 27620 KiB
+    solarpds: 1 blobs did:plc:z2unc3xgz7gkdo6ftwoadbfh's records refer to are not here, bafkreib2vryygpd2puwiyoptxnupdflymexrpadjoyw2ifkmjlkkrxjkd4 among them: run move-in again without --token to copy them, or give --leave-missing-blobs to move without them
+  3101bb4: move-in (finish) --leave-missing-blobs: exit 0, 0.41 s, peak RSS 27620 KiB
+    the operation this move sends keeps none of these rotation keys of did:plc:z2unc3xgz7gkdo6ftwoadbfh, only this store's and any given with --recovery-key: did:key:zQ3shbo4NSUm5YQBywR1iSuYcpUtsD28ULugwzFbXJvaA6ZKC
+    did:plc:z2unc3xgz7gkdo6ftwoadbfh has moved here: the PLC directory names https://pds.solar.test and this store's keys, it is active here, and deactivated at http://localhost:38771
+  the directory names https://pds.solar.test; here: active; there: (False, 'deactivated')
+lost: the reference has lost the file of one of two images
+  its getBlob for bafkreibjevscm2sdghh757nkrtohsqmcymggmafnzgetmgt37huvsbrkry : {'status': 400, 'body': '{"error":"InvalidRequest","message":"Blob not found"}'}
+  2fd00ba: move-in (copy): exit 1, 0.40 s, peak RSS 27620 KiB
+    copied did:plc:5bubehiw2rxrog3lswzljddw's repo: 2 records
+    solarpds: http://localhost:38771 refused com.atproto.sync.getBlob: 400 InvalidRequest: Blob not found
+  2fd00ba: move-in (copy) again: exit 1, 0.37 s, peak RSS 27620 KiB
+    did:plc:5bubehiw2rxrog3lswzljddw's repo was copied here already, as the old server has it
+    solarpds: http://localhost:38771 refused com.atproto.sync.getBlob: 400 InvalidRequest: Blob not found
+  3101bb4: move-in (copy): exit 1, 0.40 s, peak RSS 27620 KiB
+    copied did:plc:5bubehiw2rxrog3lswzljddw's repo: 2 records
+    solarpds: http://localhost:38771 refused com.atproto.sync.getBlob: 400 InvalidRequest: Blob not found
+
+== 7. probes/reference-move-in.py at 2fd00ba: workaround
+
+workaround: as odd at 2fd00ba, the code asked for by hand, the second half with --leave-missing-blobs
+  2fd00ba: move-in (copy): exit 1, 0.43 s, peak RSS 10500 KiB
+    copied did:plc:trgqfc73pq44mooi3wvjqjq5's repo: 3 records
+    solarpds: http://localhost:38807 refused com.atproto.sync.getBlob: 400 BlobNotFound: Blob not found
+  requestPlcOperationSignature by hand: None
+  2fd00ba: move-in (finish) --leave-missing-blobs: exit 0, 0.43 s, peak RSS 10476 KiB
+    the operation this move sends keeps none of these rotation keys of did:plc:trgqfc73pq44mooi3wvjqjq5, only this store's and any given with --recovery-key: did:key:zQ3shjhfsVUDz7mKeBhCQjk49cMLGmNewbmTjZgWqnZZumsF7
+    did:plc:trgqfc73pq44mooi3wvjqjq5 has moved here: the PLC directory names https://pds.solar.test and this store's keys, it is active here, and deactivated at http://localhost:38807
+  the directory names https://pds.solar.test; here: active; there: (False, 'deactivated')
+  of the 3 images the reference holds, here: 0
+
+== 8a. probes/reference-move-in.py: many (3,000 images), 2fd00ba first
+
+many: 3000 images in records of 100
+  2fd00ba: move-in (copy): exit 0, 16.55 s, peak RSS 11732 KiB
+    copied did:plc:vghy36uwqnqga6tzylfz7yge's repo: 31 records
+    did:plc:vghy36uwqnqga6tzylfz7yge is here, deactivated, until the move is finished: 3000 blobs copied this time, 0 the records refer to not here
+    http://localhost:46599 has been asked to email a code to the account's address. Finish with:
+      solarpds move-in <work>/work/move-in-lmcfg230/many.db --from http://localhost:46599 --handle many.test --password <password> --hostname pds.solar.test --token <code>
+  3101bb4: move-in (copy): exit 0, 14.13 s, peak RSS 11856 KiB
+    copied did:plc:vghy36uwqnqga6tzylfz7yge's repo: 31 records
+    did:plc:vghy36uwqnqga6tzylfz7yge is here, deactivated, until the move is finished: 3000 blobs copied this time, 0 the records refer to not here
+    http://localhost:46599 has been asked to email a code to the account's address. Finish with:
+      solarpds move-in <work>/work/move-in-lmcfg230/many-old.db --from http://localhost:46599 --handle many.test --password <password> --hostname pds.solar.test --token <code>
+  2fd00ba: move-in (finish): exit 0, 0.41 s, peak RSS 10900 KiB
+    the operation this move sends keeps none of these rotation keys of did:plc:vghy36uwqnqga6tzylfz7yge, only this store's and any given with --recovery-key: did:key:zQ3shNS43dzAsgu1EdT3y838DC1oNiywpPoGXasby1xYLRTh3
+    did:plc:vghy36uwqnqga6tzylfz7yge has moved here: the PLC directory names https://pds.solar.test and this store's keys, it is active here, and deactivated at http://localhost:46599
+  blobs here: 3000; the directory names https://pds.solar.test; here: active
+
+== 8b. the same, 3101bb4 first (OLD_FIRST=1)
+
+many: 3000 images in records of 100
+  3101bb4: move-in (copy): exit 0, 18.04 s, peak RSS 11884 KiB
+    copied did:plc:e4ecwetu6pymbpb7qapbfzj2's repo: 31 records
+    did:plc:e4ecwetu6pymbpb7qapbfzj2 is here, deactivated, until the move is finished: 3000 blobs copied this time, 0 the records refer to not here
+    http://localhost:46871 has been asked to email a code to the account's address. Finish with:
+      solarpds move-in <work>/work/move-in-1cdl4mdo/many-old.db --from http://localhost:46871 --handle many.test --password <password> --hostname pds.solar.test --token <code>
+  2fd00ba: move-in (copy): exit 0, 14.27 s, peak RSS 11508 KiB
+    copied did:plc:e4ecwetu6pymbpb7qapbfzj2's repo: 31 records
+    did:plc:e4ecwetu6pymbpb7qapbfzj2 is here, deactivated, until the move is finished: 3000 blobs copied this time, 0 the records refer to not here
+    http://localhost:46871 has been asked to email a code to the account's address. Finish with:
+      solarpds move-in <work>/work/move-in-1cdl4mdo/many.db --from http://localhost:46871 --handle many.test --password <password> --hostname pds.solar.test --token <code>
+  2fd00ba: move-in (finish): exit 0, 0.45 s, peak RSS 10820 KiB
+    the operation this move sends keeps none of these rotation keys of did:plc:e4ecwetu6pymbpb7qapbfzj2, only this store's and any given with --recovery-key: did:key:zQ3shkZbaKQmz5d17QjQNTU938asCHWjQpiEXEUfzBUCEfL16
+    did:plc:e4ecwetu6pymbpb7qapbfzj2 has moved here: the PLC directory names https://pds.solar.test and this store's keys, it is active here, and deactivated at http://localhost:46871
+  blobs here: 3000; the directory names https://pds.solar.test; here: active
+
+== 9. probes/reference-move-in.py with the trial change built (lines labelled 2fd00ba are the trial build): gap odd
+
+gap: as taken, with a post at the reference before the run again
+  move-in (copy): exit 0, 0.45 s, peak RSS 10288 KiB
+    copied did:plc:e3p67guv6t35dfqpvxjvuo5r's repo: 2 records
+    did:plc:e3p67guv6t35dfqpvxjvuo5r is here, deactivated, until the move is finished: 1 blobs copied this time, 0 the records refer to not here
+    http://localhost:39881 has been asked to email a code to the account's address. Finish with:
+      solarpds move-in <work>/work/move-in-w7d_4aje/gap.db --from http://localhost:39881 --handle gap.test --password <password> --hostname pds.solar.test --token <code>
+  move-in (finish), the directory answering 504: exit 1, 0.39 s, peak RSS 10024 KiB
+    the operation this move sends keeps none of these rotation keys of did:plc:e3p67guv6t35dfqpvxjvuo5r, only this store's and any given with --recovery-key: did:key:zQ3shjh6McBResBneqGCki3yXYjzsPsj3dQvibbxN7QYxBZqF
+    the PLC directory may have taken the operation that names this server for did:plc:e3p67guv6t35dfqpvxjvuo5r. Once it answers, run this same command again: if the directory names https://pds.solar.test by then, that finishes the move; if it still names http://localhost:39881, nothing has moved, and the code may be spent, so run move-in without --token for a new one first
+    solarpds: the PLC directory, sent did:plc:e3p67guv6t35dfqpvxjvuo5r's operation, answered 504 <h1>504 Gateway Time-out</h1>
+  the directory names https://pds.solar.test; here: deactivated; there: (True, None)
+  post at the reference: {'uri': 'at://did:plc:e3p67guv6t35dfqpvxjvuo5r/app.bsky.feed.post/3n3mxihdx622p', 'cid': 'bafyreicmw372cyutzv3dqpxkhujgqw4g2mw3lhrchckbqud6fxjyujn4ai', 'commit': {'cid': 'bafyreiepr6dfarc3purmqsmnazt7rolf46eackf7obec7nswq6wifjviia', 'rev': '3n3mxihe5ys2p'}, 'validationStatus': 'valid'}
+  the same command again: exit 0, 0.39 s, peak RSS 10240 KiB
+    the PLC directory names this server for did:plc:e3p67guv6t35dfqpvxjvuo5r already: finishing the move
+    did:plc:e3p67guv6t35dfqpvxjvuo5r has been written to at http://localhost:39881 since it was copied here; that is lost
+    did:plc:e3p67guv6t35dfqpvxjvuo5r has moved here: the PLC directory names https://pds.solar.test and this store's keys, it is active here, and deactivated at http://localhost:39881
+  move-in without --token: exit 1, 0.37 s, peak RSS 7340 KiB
+    solarpds: did:plc:e3p67guv6t35dfqpvxjvuo5r is already here, and active
+  activate: exit 0, 0.02 s, peak RSS 216 KiB
+    did:plc:e3p67guv6t35dfqpvxjvuo5r is active
+  the directory names https://pds.solar.test; here: active; there: (False, 'deactivated')
+odd: a record whose old-form blob reference has an empty MIME type, which the reference does not count as a blob and this program does
+  record: {'uri': 'at://did:plc:j4ekpihcdf5xedpudablpoqt/test.solar.odd/3n3mxii7ups2p', 'cid': 'bafyreigodecdtocus7fk4zerrmj3xz5rljavac6wyx7ymwb3u5cd6sdcye', 'commit': {'cid': 'bafyreidzts6ejrx5gwttfl7xl54mwj5lthq7hratfawwpicwj3qsxvfqge', 'rev': '3n3mxii7yms2p'}, 'validationStatus': 'unknown'}
+  the reference lists: {'cursor': 'bafkreigv2qhl3ez7bw2lrudwyeu2uvc5f2dj3w2icphcbdyjmaujuntfm4', 'cids': ['bafkreigv2qhl3ez7bw2lrudwyeu2uvc5f2dj3w2icphcbdyjmaujuntfm4']}
+  its getBlob for bafkreib2vryygpd2puwiyoptxnupdflymexrpadjoyw2ifkmjlkkrxjkd4 : {'status': 400, 'body': '{"error":"BlobNotFound","message":"Blob not found"}'}
+  2fd00ba: move-in (copy): exit 0, 0.44 s, peak RSS 10324 KiB
+    copied did:plc:j4ekpihcdf5xedpudablpoqt's repo: 3 records
+    http://localhost:39881 refused com.atproto.sync.getBlob: 400 BlobNotFound: Blob not found
+    did:plc:j4ekpihcdf5xedpudablpoqt is here, deactivated, until the move is finished: 1 blobs copied this time, 1 the records refer to not here
+    run move-in again, without --token, to try for them again; the move will not finish without them unless --leave-missing-blobs is given
+    http://localhost:39881 has been asked to email a code to the account's address. Finish with:
+      solarpds move-in <work>/work/move-in-w7d_4aje/odd.db --from http://localhost:39881 --handle odd.test --password <password> --hostname pds.solar.test --token <code>
+  2fd00ba: move-in (copy) again: exit 0, 0.39 s, peak RSS 10176 KiB
+    did:plc:j4ekpihcdf5xedpudablpoqt's repo was copied here already, as the old server has it
+    http://localhost:39881 refused com.atproto.sync.getBlob: 400 BlobNotFound: Blob not found
+    did:plc:j4ekpihcdf5xedpudablpoqt is here, deactivated, until the move is finished: 0 blobs copied this time, 1 the records refer to not here
+    run move-in again, without --token, to try for them again; the move will not finish without them unless --leave-missing-blobs is given
+    http://localhost:39881 has been asked to email a code to the account's address. Finish with:
+      solarpds move-in <work>/work/move-in-w7d_4aje/odd.db --from http://localhost:39881 --handle odd.test --password <password> --hostname pds.solar.test --token <code>
+
+== 10. probes/cli-probe_deactivate_fails.rs at 2fd00ba (-- --nocapture)
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running tests/review16_probe_deactivate_fails.rs (target/debug/deps/review16_probe_deactivate_fails-a90f4e7340db67d3)
+
+running 1 test
+finish: exit Some(1)
+the operation this move sends keeps none of these rotation keys of did:plc:yz6crst2oq2eh7dhvnakpzan, only this store's and any given with --recovery-key: did:key:zQ3shWvyijpsQ2cCo7d4u9e3jdMgZM8Ry8bxNMSDt8vr7mm66
+solarpds: http://127.0.0.1:32985 refused com.atproto.server.deactivateAccount: 502 UpstreamFailure: try again
+
+the directory names https://pds.solar.test; active here: true; deactivateAccount asked 1 time(s)
+the same command again: exit Some(1)
+solarpds: did:plc:yz6crst2oq2eh7dhvnakpzan is already here, and active
+
+active here: true; deactivateAccount asked 1 time(s)
+test probe_a_deactivate_that_fails_after_the_move ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+

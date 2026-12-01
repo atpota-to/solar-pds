@@ -1288,3 +1288,27 @@ built without its `tls12` feature, where its comment and this page said
 reached.
 
 Main was moved to 3101bb4 after this review, as its findings were low.
+
+## what a review of e8dafcf found
+
+A seventeenth reviewer took e8dafcf, the fixes for the review before, and
+wrote [`research/reviews/2026-12-01-e8dafcf`](../research/reviews/2026-12-01-e8dafcf).
+It ran each answer the directory can give against the reference PDS and
+found the second half's new path reached only when the directory's state
+is exactly the move's, and 3,000 blobs copied in the time and memory they
+took before. Two findings, both low, and both dealt with; each has its
+test, named `review16_*`.
+
+1. **One write at the old server, after an answer that did not come, left
+   no command that finished the move.** The second half now sees first
+   whether the directory names this server, and finishes the move if so,
+   saying what was written there since and which blobs are missing.
+2. **A blob the old server would not give stopped every first half**,
+   before `--leave-missing-blobs` could be used; the reference refuses to
+   serve an old-form blob reference with no MIME type, which this program
+   counts as a blob. It is now said and passed over, and the rest still
+   come.
+
+Its notes left as they are: a `deactivateAccount` at the old server that
+fails after the account is active here is not sent again, and finishing a
+move needs the old server to answer.

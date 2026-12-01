@@ -1,0 +1,90 @@
+diff --git a/crates/cli/src/moving.rs b/crates/cli/src/moving.rs
+index 9270e46..b755499 100644
+--- a/crates/cli/src/moving.rs
++++ b/crates/cli/src/moving.rs
+@@ -629,29 +629,6 @@ impl MoveIn<'_> {
+         {
+             return Err(format!("{did} is already here, and active"));
+         }
+-        // Nothing written there since the copy, or it would be lost.
+-        let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &did)])?;
+-        if text_of(&latest, "rev") != Some(account.rev.to_string().as_str()) {
+-            return Err(format!(
+-                "{did} has been written to at {} since it was copied here; \
+-                 the copy here would lose that: run move-in again without --token \
+-                 to copy it again",
+-                self.from
+-            ));
+-        }
+-        // Every blob the records refer to, or the records here would point
+-        // at images and videos that are nowhere once the old server is let
+-        // go.
+-        let missing = store.missing_blobs(&account).map_err(|e| e.to_string())?;
+-        if !missing.is_empty() && !self.leave_missing_blobs {
+-            return Err(format!(
+-                "{} blobs {did}'s records refer to are not here, {} among them: run move-in \
+-                 again without --token to copy them, or give --leave-missing-blobs to move \
+-                 without them",
+-                missing.len(),
+-                missing.first().map(Cid::to_string).unwrap_or_default()
+-            ));
+-        }
+         let signing = store
+             .signing_key_public(&account)
+             .map_err(|e| e.to_string())?
+@@ -695,8 +672,36 @@ impl MoveIn<'_> {
+         // store's keys already, and only what follows it is left to do.
+         if canonical(&state) == canonical(&wanted) {
+             println!("the PLC directory names this server for {did} already: finishing the move");
++            // TRIAL: whatever was written there since cannot be copied now.
++            let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &did)])?;
++            if text_of(&latest, "rev") != Some(account.rev.to_string().as_str()) {
++                println!("{did} has been written to at {} since it was copied here; that is lost", self.from);
++            }
+             return self.finish_after(&old, &store, &did, &state);
+         }
++        // Nothing written there since the copy, or it would be lost.
++        let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &did)])?;
++        if text_of(&latest, "rev") != Some(account.rev.to_string().as_str()) {
++            return Err(format!(
++                "{did} has been written to at {} since it was copied here; \
++                 the copy here would lose that: run move-in again without --token \
++                 to copy it again",
++                self.from
++            ));
++        }
++        // Every blob the records refer to, or the records here would point
++        // at images and videos that are nowhere once the old server is let
++        // go.
++        let missing = store.missing_blobs(&account).map_err(|e| e.to_string())?;
++        if !missing.is_empty() && !self.leave_missing_blobs {
++            return Err(format!(
++                "{} blobs {did}'s records refer to are not here, {} among them: run move-in \
++                 again without --token to copy them, or give --leave-missing-blobs to move \
++                 without them",
++                missing.len(),
++                missing.first().map(Cid::to_string).unwrap_or_default()
++            ));
++        }
+         handle_free(&store, wanted.handle(), &did)?;
+         // The old server signs what is asked of it with its rotation key.
+         let Value::Map(made) = wanted.operation(None) else {
+@@ -768,10 +773,16 @@ fn copy_blobs(old: &Remote, store: &Store, account: &Account) -> Result<usize, S
+     let mut copied = 0;
+     for wanted in store.missing_blobs(account).map_err(|e| e.to_string())? {
+         let cid = wanted.to_string();
+-        let mut blob = old.open(
++        let mut blob = match old.open(
+             "com.atproto.sync.getBlob",
+             &[("did", &account.did), ("cid", &cid)],
+-        )?;
++        ) {
++            Ok(blob) => blob,
++            Err(e) => {
++                println!("{e}");
++                continue;
++            }
++        };
+         let other = |got: &Cid| {
+             println!("{} gave back other bytes for blob {cid}: {got}", old.base);
+         };

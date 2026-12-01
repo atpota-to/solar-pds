@@ -136,9 +136,11 @@ fetched again, and a repo older than the old server's, as an account that
 moved away from here and was written to since leaves behind, is copied
 again in place of the old one. A repo here newer than the old server's is
 refused rather than copied over, and so is a move while the directory
-names this server, where the account here is the one that counts and is
-to be activated instead. Bytes the old server gives back for a blob
-that are not that blob are said and not kept. The second run, with
+names this server: then either a move here is under way, and running the
+second half again finishes it, or the account here is the one that counts
+and is to be activated. Bytes the old server gives back for a blob that
+are not that blob, and a blob it will not give, are said and passed over,
+and the rest still come. The second run, with
 `--token` and the code, refuses if anything has been written to the old
 server since the copy, which would be lost, or if a blob the records refer
 to is not here, unless `--leave-missing-blobs` is given for one the old
@@ -148,7 +150,10 @@ rotation key after any `--recovery-key`s, and the new signing key, and
 keeps the rest of the DID as it was; checks that operation follows the
 chain and says what was asked; sends it to the directory and reads it back;
 keeps the new document; activates the account here; and deactivates it
-there.
+there. If the directory gives no answer, the run says to run the same
+command again: once the directory names this server with this store's
+keys, that finishes the move whatever else has happened, and says what the
+old server took since the copy and which blobs are missing.
 
 `move-out` needs no code, since the store's own rotation key signs the
 move. It makes the account on the new server with a token signed by the
