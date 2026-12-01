@@ -974,12 +974,14 @@ fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, place: &Place, first: bool) -
                 }
                 // So is a request for another service: the answer is waited
                 // for with the store not taken.
-                let hosted = |handle: &str| {
-                    shared
-                        .app()
-                        .store()
-                        .account_by_handle(handle)
-                        .is_ok_and(|found| found.is_some())
+                let hosted = |who: &str| {
+                    let app = shared.app();
+                    let found = if who.starts_with("did:") {
+                        app.store().account(who)
+                    } else {
+                        app.store().account_by_handle(who)
+                    };
+                    found.is_ok_and(|found| found.is_some())
                 };
                 if let Some(call) = proxy_call(&request, &hosted) {
                     return Ok(Next::Proxy {
@@ -1133,7 +1135,14 @@ fn late(buf: &[u8]) -> Next {
 /// client sends for a short while, then close. The while is bounded by
 /// time and not by bytes: a proxy passing on a large body takes a moment
 /// to stop, and closing on it before then loses the answer.
-fn close_gently(stream: &mut TcpStream) {
+fn close_gently(stream: &mut TcpStream, place: &Place) {
+    // Nothing more is asked of the connection: it only waits for the client
+    // to go, and its place may go to a newcomer meanwhile, as a connection
+    // waiting for its next request's does. A client that sends requests
+    // which end their connections, one after another, then holds no place.
+    if !place.waiting() {
+        return;
+    }
     let _ = stream.shutdown(Shutdown::Write);
     let began = Instant::now();
     let mut scrap = [0u8; 4096];
@@ -1184,7 +1193,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                         whole(&mut out, &response, body, false, head_only)?;
                         send(&mut stream, &out, limits)?;
                     }
-                    close_gently(&mut stream);
+                    close_gently(&mut stream, place);
                     return Ok(());
                 }
                 Next::Close => return Ok(()),
@@ -1223,7 +1232,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                         )?;
                     }
                     if !keep_alive {
-                        close_gently(&mut stream);
+                        close_gently(&mut stream, place);
                         return Ok(());
                     }
                     if !place.waiting() {
@@ -1265,7 +1274,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     drop(response);
                     drop(turn);
                     if !keep_alive {
-                        close_gently(&mut stream);
+                        close_gently(&mut stream, place);
                         return Ok(());
                     }
                     if !place.waiting() {
@@ -1421,7 +1430,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                                 limits,
                             )?;
                             if !keep_alive {
-                                close_gently(&mut stream);
+                                close_gently(&mut stream, place);
                                 return Ok(());
                             }
                             continue;
@@ -1452,7 +1461,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
             }
         };
         if !keep_alive {
-            close_gently(&mut stream);
+            close_gently(&mut stream, place);
             return Ok(());
         }
     }
@@ -1521,7 +1530,7 @@ fn subscription(
             encode_error_frame(&mut out, "FutureCursor", "Cursor in the future.");
             websocket::write_close(&mut out, 1000, "FutureCursor");
             let _ = send(&mut lock(&writer), &out, &limits);
-            close_gently(&mut stream);
+            close_gently(&mut stream, place);
             return Ok(());
         }
         (Some(cursor), Some((oldest, _))) if cursor < oldest - 1 => {
@@ -1713,6 +1722,16 @@ fn run_procedure(
             {
                 return Ok((refusal(400, "BlobTooLarge", "the blob is too large"), false));
             }
+            let Some(auth) = auth else {
+                return Ok((body_refused("an upload needs a token"), false));
+            };
+            // Begun, or refused, as when too much waits unused, before the
+            // client is told to go on.
+            let begun = begin_upload(&shared.app(), &auth);
+            let mut intake = match begun {
+                Ok(intake) => intake,
+                Err(refused) => return Ok((*refused, false)),
+            };
             if expect_continue
                 && !matches!(
                     framing,
@@ -1722,18 +1741,10 @@ fn run_procedure(
                 send(stream, b"HTTP/1.1 100 Continue\r\n\r\n", limits)?;
             }
             let mut body = BodyReader::new(stream, buf, framing, limits);
-            let Some(auth) = auth else {
-                return Ok((body_refused("an upload needs a token"), false));
-            };
-            let begun = begin_upload(&shared.app(), &auth);
-            let mut intake = match begun {
-                Ok(intake) => intake,
-                Err(refused) => return Ok((*refused, false)),
-            };
             // The bytes go to the scratch file with the store not taken. A
-            // connection that breaks off or is too slow ends here.
-            // Synced to disk and its CID worked out, still with the store
-            // free: the slow part of finishing.
+            // connection that breaks off or is too slow ends here. Then they
+            // are synced to disk and their CID worked out, still with the
+            // store free: the slow part of finishing.
             match intake.take(&mut body).and_then(|()| intake.settle()) {
                 Ok(()) => {}
                 Err(solarpds_store::BlobError::TooLarge) => {
@@ -1936,7 +1947,10 @@ struct BodyReader<'a> {
     /// What may still come of a chunked body's lines that are not data:
     /// the sizes, their extensions, and the trailers. They count towards
     /// the rate the body is read at but not towards its size, so without a
-    /// limit of their own a client could send them for ever.
+    /// limit of their own a client could send them for ever. The allowance
+    /// is [`Limits::max_head`] and as many bytes again as the data that has
+    /// come: a long upload in small chunks needs about eight bytes of
+    /// framing for each chunk, and trailers sent for ever do not get far.
     framing_left: usize,
     /// When the whole body must have come by, if it must.
     deadline: Option<Instant>,
@@ -2011,7 +2025,7 @@ impl<'a> BodyReader<'a> {
 
     /// A line of a chunked body's framing from `buf`, without its end,
     /// reading more as needed. Each is at most 1 KiB, and all of them
-    /// together at most [`Limits::max_head`].
+    /// together within the allowance above.
     fn line(&mut self) -> io::Result<Vec<u8>> {
         loop {
             let found = self.buf.windows(2).position(|w| w == b"\r\n");
@@ -2096,6 +2110,7 @@ impl Read for BodyReader<'_> {
                 Framing::Chunk(left) => {
                     let n = self.some(out, left)?;
                     self.framing = Framing::Chunk(left - n as u64);
+                    self.framing_left = self.framing_left.saturating_add(n);
                     return Ok(n);
                 }
                 Framing::Trailers => {

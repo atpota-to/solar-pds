@@ -100,6 +100,9 @@ pub(crate) struct Auth {
     pub privileged: bool,
     /// What a refresh token is called, for a refresh token.
     pub token_id: Option<String>,
+    /// The key of the app password the session was opened with, for an
+    /// access token or a service token this server made for itself.
+    pub app_key: Option<String>,
 }
 
 pub(crate) fn now_secs() -> u64 {
@@ -179,21 +182,29 @@ pub(crate) fn authenticate(
     let token_id = match needs {
         Needs::Access | Needs::AccessOrService => {
             let name = text(&claims, "app").ok_or_else(bad)?;
-            let key = text(&claims, "appKey").ok_or_else(bad)?;
+            // A token from before app passwords had keys, schema 7, has none.
+            // Called expired, which every client answers by refreshing, it is
+            // replaced within one request; called invalid, the reference's
+            // client would fail with it until it ran out.
+            let Some(key) = text(&claims, "appKey") else {
+                return Err(auth_failure(400, "ExpiredToken", "Token has expired"));
+            };
             // Revoking an app password ends its sessions at once, and one
             // made later with the same name has another key.
             if !app.store.has_app_password(&account, name, key)? {
                 return Err(bad());
             }
-            None
+            (None, Some(key.to_owned()))
         }
-        _ => Some(text(&claims, "jti").ok_or_else(bad)?.to_owned()),
+        _ => (Some(text(&claims, "jti").ok_or_else(bad)?.to_owned()), None),
     };
+    let (token_id, app_key) = token_id;
     let privileged = text(&claims, "scope") == Some("com.atproto.appPassPrivileged");
     Ok(Some(Auth {
         account,
         privileged,
         token_id,
+        app_key,
     }))
 }
 
@@ -270,10 +281,26 @@ fn service_auth(app: &App, bearer: &str, nsid: &str) -> Result<Auth, Failure> {
             "bad jwt lexicon method (\"lxm\")",
         ));
     }
+    // Made by `getServiceAuth` for a session, it names that session's app
+    // password, and is good only while the app password is: revoking one
+    // ends at once what it opened, an upload's token included.
+    let app_key = text(&claims, "appKey").ok_or_else(|| {
+        refused(
+            "BadJwt",
+            "the token was not made here for a signed-in session",
+        )
+    })?;
+    if !app.store.has_app_password_key(&account, app_key)? {
+        return Err(refused(
+            "BadJwt",
+            "the app password the token was made for has been revoked",
+        ));
+    }
     Ok(Auth {
         account,
         privileged: false,
         token_id: None,
+        app_key: Some(app_key.to_owned()),
     })
 }
 
@@ -619,6 +646,15 @@ fn get_service_auth(app: &App, auth: &Auth, params: &Params<'_>) -> Handled {
     }
     claims.push(b',');
     field(&mut claims, "jti", &jti);
+    // A token for this server itself, such as an upload's from the video
+    // service, names the app password whose session asked for it, so that
+    // revoking that app password ends it too. Other services are not told.
+    if aud.as_ref() == app.did.as_str()
+        && let Some(key) = &auth.app_key
+    {
+        claims.push(b',');
+        field(&mut claims, "appKey", key);
+    }
     claims.push(b'}');
     let token = app
         .store

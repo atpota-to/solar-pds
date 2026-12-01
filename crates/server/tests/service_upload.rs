@@ -38,6 +38,8 @@ fn other_key() -> SigningKey {
 struct Server {
     address: SocketAddr,
     password: String,
+    /// The app password's key, which a token for this server names.
+    app_key: String,
     _dir: TempDir,
 }
 
@@ -64,6 +66,7 @@ fn start(name: &str, doc_key: &SigningKey) -> Server {
     let password = store
         .create_app_password(&account, "phone", false, now)
         .unwrap();
+    let app_key = store.app_passwords(&account).unwrap()[0].token_key.clone();
     let app = App::new(
         store,
         Config {
@@ -82,6 +85,7 @@ fn start(name: &str, doc_key: &SigningKey) -> Server {
     Server {
         address,
         password,
+        app_key,
         _dir: dir,
     }
 }
@@ -225,6 +229,7 @@ fn service_tokens_that_are_refused() {
             "exp": now() + 60,
             "lxm": UPLOAD,
             "jti": "abc",
+            "appKey": server.app_key,
         })
     };
     let with = |field: &str, value: Value| {
@@ -260,6 +265,19 @@ fn service_tokens_that_are_refused() {
                 &key(),
             ),
             "BadJwtIss",
+        ),
+        (
+            "naming no app password",
+            made(&with("appKey", serde_json::Value::Null), &key()),
+            "BadJwt",
+        ),
+        (
+            "naming an app password that is not there",
+            made(
+                &with("appKey", json!("00000000000000000000000000000000")),
+                &key(),
+            ),
+            "BadJwt",
         ),
         (
             "a signature that is not base64url",
@@ -318,6 +336,7 @@ fn the_key_is_the_one_the_document_names() {
         "aud": format!("did:web:{HOST}"),
         "exp": now() + 60,
         "lxm": UPLOAD,
+        "appKey": server.app_key,
     });
     let (status, json) = upload(&server, &made(&claims, &key()), b"bytes");
     assert_eq!(

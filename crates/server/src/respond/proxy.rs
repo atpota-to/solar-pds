@@ -123,14 +123,18 @@ fn printable(value: &str) -> bool {
 /// Resolving a handle: answered here for a handle hosted here, and passed on
 /// for anyone else's.
 const RESOLVE_HANDLE: &str = "com.atproto.identity.resolveHandle";
+/// A record: answered here from a repo hosted here, and passed on for any
+/// other, as the reference passes it on.
+const GET_RECORD: &str = "com.atproto.repo.getRecord";
 /// A custom feed: the token goes to its feed generator, through the AppView.
 const GET_FEED: &str = "app.bsky.feed.getFeed";
 
 /// Whether a request is for another service: an XRPC method this server
 /// does not answer itself. As in the reference, every such method goes to
 /// a service, the one an `atproto-proxy` header names or else the AppView.
-/// `hosted` says whether a handle is hosted here: `resolveHandle` is
-/// answered here for those, and for a client with no token.
+/// `hosted` says whether an account, by DID or handle, is hosted here:
+/// `resolveHandle` and `getRecord` are answered here for those, and for a
+/// client with no token.
 pub(crate) fn proxy_call(
     request: &Request<'_>,
     hosted: &dyn Fn(&str) -> bool,
@@ -140,11 +144,16 @@ pub(crate) fn proxy_call(
     if request.method == "OPTIONS" || Nsid::new(nsid).is_err() {
         return None;
     }
-    if nsid == RESOLVE_HANDLE {
-        let handle = single(request.query.unwrap_or_default(), "handle")
+    if nsid == RESOLVE_HANDLE || nsid == GET_RECORD {
+        let param = if nsid == RESOLVE_HANDLE {
+            "handle"
+        } else {
+            "repo"
+        };
+        let named = single(request.query.unwrap_or_default(), param)
             .ok()
             .flatten();
-        let ours = handle.as_deref().is_none_or(hosted);
+        let ours = named.as_deref().is_none_or(hosted);
         if ours || request.header("authorization").is_none() {
             return None;
         }

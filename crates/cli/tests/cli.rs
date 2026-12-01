@@ -830,7 +830,10 @@ fn a_new_plc_account_from_the_command_line() {
         .as_str()
         .unwrap()
         .to_owned();
-    assert_eq!(made["operation"]["rotationKeys"][0].as_str(), Some(key.as_str()));
+    assert_eq!(
+        made["operation"]["rotationKeys"][0].as_str(),
+        Some(key.as_str())
+    );
 
     // The account, signed with the key the operation names.
     let created = solarpds(&dir, &["create-account", "s.db", &did, "--key", "key"]);

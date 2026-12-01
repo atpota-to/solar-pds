@@ -196,6 +196,17 @@ impl Store {
             .is_some())
     }
 
+    /// Whether the account still has an app password with this
+    /// [`AppPassword::token_key`], whatever its name.
+    pub fn has_app_password_key(&self, account: &Account, token_key: &str) -> Result<bool, Error> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT 1 FROM app_password WHERE account = ?1 AND token_key = ?2")?
+            .query_row((account.id, token_key), |_| Ok(()))
+            .optional()?
+            .is_some())
+    }
+
     /// Takes an app password away, and every session opened with it.
     /// Returns whether there was one.
     pub fn revoke_app_password(&self, account: &Account, name: &str) -> Result<bool, Error> {
@@ -324,12 +335,29 @@ impl Store {
         }))
     }
 
-    /// Ends a session: its refresh token is no longer good. Returns whether
-    /// there was one.
+    /// Ends a session: its refresh token is no longer good, and nor is any
+    /// token of the same session, before it or after it. A token used
+    /// within the last two hours is still good for a request that raced
+    /// it, and must not bring the session back, however far back it is;
+    /// and one signed out with after it was used must not leave its
+    /// replacement good. Returns whether there was one.
     pub fn revoke_refresh_token(&self, id: &str) -> Result<bool, Error> {
         Ok(self
             .conn
-            .prepare_cached("DELETE FROM refresh_token WHERE id = ?1")?
+            .prepare_cached(
+                "WITH RECURSIVE
+                   back(id) AS (
+                     SELECT ?1
+                     UNION SELECT t.id FROM refresh_token t JOIN back ON t.next_id = back.id
+                   ),
+                   ahead(id) AS (
+                     SELECT next_id FROM refresh_token WHERE id = ?1 AND next_id IS NOT NULL
+                     UNION SELECT t.next_id FROM refresh_token t JOIN ahead ON t.id = ahead.id
+                       WHERE t.next_id IS NOT NULL
+                   )
+                 DELETE FROM refresh_token
+                 WHERE id IN (SELECT id FROM back) OR id IN (SELECT id FROM ahead)",
+            )?
             .execute([id])?
             > 0)
     }

@@ -511,7 +511,26 @@ fn the_appview_by_default_and_its_errors_as_given() {
         reply.json()["target"],
         json!("/xrpc/com.atproto.identity.resolveHandle?handle=someone.else.test")
     );
-    assert_eq!(appview.seen().len(), 5);
+    // So is a record from a repo hosted elsewhere; one from here is read
+    // here, by DID or by handle, with a token or without.
+    let elsewhere = "com.atproto.repo.getRecord?repo=did:plc:eeeeeeeeeeeeeeeeeeeeeeee&collection=app.bsky.feed.post&rkey=3k";
+    let reply = call(&server, "GET", elsewhere, &auth, "");
+    assert_eq!(reply.json()["target"], json!(format!("/xrpc/{elsewhere}")));
+    assert_eq!(call(&server, "GET", elsewhere, "", "").status, 400);
+    for repo in [DID, "proxied.test"] {
+        let here = format!(
+            "com.atproto.repo.getRecord?repo={repo}&collection=app.bsky.actor.profile&rkey=self"
+        );
+        for extra in [auth.as_str(), ""] {
+            let reply = call(&server, "GET", &here, extra, "");
+            assert_eq!(
+                reply.error(),
+                (400, "RecordNotFound".into()),
+                "{repo} {extra:?}"
+            );
+        }
+    }
+    assert_eq!(appview.seen().len(), 6);
 }
 
 #[test]

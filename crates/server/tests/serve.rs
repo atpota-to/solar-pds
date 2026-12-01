@@ -660,6 +660,10 @@ fn a_connection_waiting_for_nothing_gives_up_its_place() {
     // A crowd that only ever opens connections and waits cannot keep anyone
     // out.
     let crowd: Vec<TcpStream> = (0..20).map(|_| connect(&server)).collect();
+    // A connection is open before the server has taken it in. Under load the
+    // last of the crowd could otherwise still be waiting to be taken in when
+    // a newcomer's request is sent, and take its place before it is read.
+    std::thread::sleep(Duration::from_millis(300));
     for _ in 0..5 {
         assert_eq!(try_once(&server, LATEST).unwrap().status, 200);
     }

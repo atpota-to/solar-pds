@@ -1,0 +1,37 @@
+   Compiling solarpds-store v0.0.0 (<worktree>/crates/store)
+   Compiling solarpds-server v0.0.0 (<worktree>/crates/server)
+     Running tests/review9_chunked_upload_framing.rs (<scratchpad>/target9/debug/deps/review9_chunked_upload_framing-1ee4e8d9c26b073a)
+test a_forty_mebibyte_upload_in_sixteen_kibibyte_chunks ... FAILED
+test a_seventy_mebibyte_upload_in_go_sized_chunks ... FAILED
+test the_same_chunks_are_fine_below_the_cap ... ok
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.52s
+     Running tests/review9_closing_connections_hold_places.rs (<scratchpad>/target9/debug/deps/review9_closing_connections_hold_places-46db1802892e913e)
+test a_hundred_requests_a_second_that_end_their_connections_keep_everyone_out ... FAILED
+test the_same_flood_kept_alive_keeps_no_one_out ... ok
+review9-closing-holds: 686 connections over 7 s; of the newcomers, 11 answered and 29 turned away
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.14s
+     Running tests/review9_old_access_tokens.rs (<scratchpad>/target9/debug/deps/review9_old_access_tokens-0f74e5a09d963d0c)
+test an_access_token_from_before_version_7_is_not_refreshed ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+     Running tests/review9_service_token_after_revoke.rs (<scratchpad>/target9/debug/deps/review9_service_token_after_revoke-d815faa73d9104e8)
+test an_upload_token_outlives_its_app_password ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+     Running tests/review9_sign_out_two_back.rs (<scratchpad>/target9/debug/deps/review9_sign_out_two_back-6839ba09c36eee39)
+test signing_out_with_a_used_token_leaves_its_replacement ... FAILED
+test the_token_from_two_refreshes_back_undoes_a_sign_out ... FAILED
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+At e310b3c (the tree from `git archive e310b3c`, built in a target directory
+of its own; a debugging line that prints why a connection ended was added
+to serve.rs in that copy only), the same two server test files:
+
+review9_chunked_upload_framing:
+test a_forty_mebibyte_upload_in_sixteen_kibibyte_chunks ... ok  (200, size 41943040)
+test a_seventy_mebibyte_upload_in_go_sized_chunks ... ok        (200, size 73400320)
+test the_same_chunks_are_fine_below_the_cap ... ok              (200, size 25165824)
+test result: ok. 3 passed; 0 failed
+
+review9_closing_connections_hold_places:
+review9-closing-holds: 683 connections over 7 s; of the newcomers, 12 answered and 28 turned away
+review9-closing-control: 683 connections over 7 s; of the newcomers, 40 answered and 0 turned away
+test result: FAILED. 1 passed; 1 failed

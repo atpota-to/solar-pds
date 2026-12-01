@@ -92,6 +92,7 @@ person chooses comes with OAuth, in step 7.
 
 Revoking an app password ends every session it opened at once, access
 tokens included: each request checks that the password is still there.
+So does a token `getServiceAuth` made for an upload to this server.
 Errors are the reference's: 401 `AuthMissing` for no token, 400
 `InvalidToken` for a bad one, and 400 `ExpiredToken` for one past its time,
 which tells a client to refresh.
@@ -128,9 +129,10 @@ method this server does not answer itself is passed on, to the service an
 and `tools.ozone.*` nowhere, since no moderation service of one's own is
 configured. A method this server does answer, such as
 `app.bsky.actor.getPreferences`, is answered here whatever service the
-request names. `com.atproto.identity.resolveHandle` is answered here for
-a handle hosted here, and for anyone else's handle is passed on for a
-signed-in client and not found for anyone else. A browser's preflight is
+request names. `com.atproto.identity.resolveHandle` and
+`com.atproto.repo.getRecord` are answered here for an account hosted here,
+and for anyone else's are passed on for a signed-in client and not found
+for anyone else; the reference passes on the second without a token too. A browser's preflight is
 answered here, whatever it is for.
 
 Before anything is sent, the access token is checked as for any signed-in
@@ -184,7 +186,10 @@ larger one is 502. Answers in transit share 16 MiB: each counts as 2 MiB
 while it is fetched, since its size is not known, and as its own size from
 then until the client has all of it. A request that would go over waits up
 to ten seconds for room and is then told 503. So eight fetches at once at
-most, and many more small answers on their way to slow clients. Each
+most, and many more small answers on their way to slow clients. The cost
+falls on the account's own apps: one with a token that asks for large
+answers on many connections and reads them slowly holds the 16 MiB, and
+the others are told 503 until it has them. Each
 request opens its own connection and TLS session to the service.
 
 Checked by [`crates/server/tests/proxy.rs`](../crates/server/tests/proxy.rs)
@@ -972,3 +977,52 @@ Not done from its smaller notes: no overall deadline on a request passed
 on (each read has 30 s), no fallback from IPv6 to IPv4 when IPv6 is broken,
 upstream errors passed back as given where the reference rewrites a 500 as
 502, and only the first of repeated answer headers passed back.
+
+## what a review of e712020 found
+
+A tenth reviewer took the range from e310b3c to e712020, the uploads with a
+service token and the fixes for the two reviews before, and wrote
+[`research/reviews/2026-12-01-e712020`](../research/reviews/2026-12-01-e712020).
+Five findings, each dealt with:
+
+1. **Long uploads in chunks were cut off**, after about 2,048 chunks: the
+   new limit on a chunked body's framing counted every chunk's size line
+   for the whole of a 128 MiB upload. A 40 MiB upload in 16 KiB chunks
+   ended with no answer. The allowance now grows with the data: 16 KiB and
+   as many bytes again as have come, which a body in chunks of a few bytes
+   or more never reaches, and endless trailers still do.
+2. **Signing out held for one refresh only.** Two refreshes back, a token
+   still found its successor's successor within the two hours' grace, and
+   got a new access token. Signing out now ends every token of the
+   session, those before the one given and those after it. The reference
+   leaves both open.
+3. **A request that ended its connection held a place for two seconds**
+   while the server waited for the client to go, so a stream of small
+   requests that closed their connections turned newcomers away. That wait
+   now gives the place up to a newcomer, as waiting for a next request
+   does. This was older than the range.
+4. **Access tokens from before schema version 7 were answered 400
+   `InvalidToken`**, which the reference's client does not refresh on. They
+   are now answered as expired, and replaced in one request.
+5. **An upload's service token outlived the app password whose session
+   asked for it**, for up to an hour. A token `getServiceAuth` makes for
+   this server now names that app password's key, and an upload with it is
+   refused once the app password is gone. Tokens for other services are
+   not changed. The reference has no such check.
+
+From its smaller notes: an upload refused for the 1 GiB of unused uploads
+is now refused before `100 Continue` is sent, and `getRecord` for another
+account's record is passed on, as above. Left as they are, and said here: a
+slow app holding the proxy's memory, as above; the hourly clearing of
+unused uploads, which removes each file with the store held and so takes
+longer the more small uploads there are (up to 1 GiB of them); the birth
+date, which no session here can set; account-management methods this
+server does not have, such as `listAppPasswords`, which are answered 400
+`InvalidToken` where they were 501; and a service token that expires in
+the very second it is checked, refused here and taken by the reference.
+
+A test of the listener's, `a_connection_waiting_for_nothing_gives_up_its_place`,
+failed once while every test ran at once beside ARM tests under emulation:
+it opened twenty connections and asked at once, and one still waiting to
+be taken in could take the place of the request. It now gives the server
+a moment first.
