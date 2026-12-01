@@ -19,7 +19,8 @@ cuts out.
 > a board. [`docs/core.md`](docs/core.md), [`docs/store.md`](docs/store.md) and
 > [`docs/server.md`](docs/server.md) and [`docs/identity.md`](docs/identity.md) say what is built, how it is checked and
 > what it costs; [`docs/targets.md`](docs/targets.md) says where it builds
-> and how far it is from fitting an ESP32-S3.
+> and how far it is from fitting an ESP32-S3. [`docs/trying-it.md`](docs/trying-it.md)
+> has the steps for trying it with the Bluesky app, not yet run end to end.
 
 The name comes from the first setup we're tuning for: a Raspberry Pi Zero 2 W on
 a 10–20 W solar panel and a ~75 Wh battery. The software shouldn't depend on

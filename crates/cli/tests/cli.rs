@@ -801,3 +801,67 @@ fn a_relay_is_asked_to_read_this_server() {
     );
     assert!(!refused.status.success());
 }
+
+/// A new `did:plc` account made wholly from the command line, as for a first
+/// try with the Bluesky app: the DID's first operation, the account signed
+/// with the same key, and the document the operation makes, taken as the
+/// account's own. Nothing is sent anywhere.
+#[test]
+fn a_new_plc_account_from_the_command_line() {
+    let dir = TempDir::new("cli-plc-account");
+    std::fs::write(dir.file("key"), format!("{:064x}\n", 0x5eed_u32)).unwrap();
+    let made = solarpds(
+        &dir,
+        &[
+            "plc",
+            "genesis",
+            "key",
+            "--handle",
+            "solar.example.com",
+            "--pds",
+            "https://pds.example.com",
+        ],
+    );
+    assert!(made.status.success(), "{}", text(&made));
+    let made: serde_json::Value = serde_json::from_slice(&made.stdout).unwrap();
+    let did = made["did"].as_str().unwrap().to_owned();
+    assert!(did.starts_with("did:plc:") && did.len() == 32, "{did}");
+    let key = made["operation"]["verificationMethods"]["atproto"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(made["operation"]["rotationKeys"][0].as_str(), Some(key.as_str()));
+
+    // The account, signed with the key the operation names.
+    let created = solarpds(&dir, &["create-account", "s.db", &did, "--key", "key"]);
+    assert!(created.status.success(), "{}", text(&created));
+    assert!(text(&created).contains(&key), "{}", text(&created));
+
+    // The document the operation makes, from its chain of one.
+    std::fs::write(
+        dir.file("log.json"),
+        serde_json::to_vec(&serde_json::json!([made["operation"]])).unwrap(),
+    )
+    .unwrap();
+    let checked = solarpds(&dir, &["plc", "check", &did, "log.json"]);
+    assert!(checked.status.success(), "{}", text(&checked));
+    let doc: serde_json::Value = serde_json::from_slice(&checked.stdout).unwrap();
+    assert_eq!(doc["id"], serde_json::json!(did));
+    assert_eq!(
+        doc["service"][0]["serviceEndpoint"],
+        serde_json::json!("https://pds.example.com")
+    );
+    std::fs::write(dir.file("doc.json"), &checked.stdout).unwrap();
+    // Taken as the account's: its key is the one the store signs with.
+    let identity = solarpds(&dir, &["identity", "s.db", "doc.json"]);
+    assert!(identity.status.success(), "{}", text(&identity));
+    assert!(
+        text(&identity).contains("solar.example.com"),
+        "{}",
+        text(&identity)
+    );
+    // The same chain told of another DID is refused.
+    let wrong = solarpds(&dir, &["plc", "check", DID, "log.json"]);
+    assert!(!wrong.status.success());
+    assert!(text(&wrong).contains(&did), "{}", text(&wrong));
+}

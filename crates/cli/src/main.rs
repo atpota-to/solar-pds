@@ -7,7 +7,7 @@
 //! solarpds record <store> <did> <collection> <record key>
 //! solarpds identity <store> <did-document.json> [--handle <handle>] [--any-key]
 //! solarpds blobs <store> <did> <file>... [--mime <type>]
-//! solarpds create-account <store> <did>
+//! solarpds create-account <store> <did> [--key <key-file>]
 //! solarpds signing-key <store> <did> <key-file> [--any-key]
 //! solarpds write <store> <did> create <collection> [<record key>] <record.json>
 //! solarpds write <store> <did> update <collection> <record key> <record.json>
@@ -46,8 +46,8 @@
 //! that no record takes up is removed after the hour.
 //!
 //! `create-account` makes an account with an empty repo and a new signing
-//! key, which the store keeps, and prints the key's public half for the
-//! account's DID document. A store is made readable by its owner alone, and
+//! key, or the one in `--key`'s file, which the store keeps, and prints the
+//! key's public half for the account's DID document. A store is made readable by its owner alone, and
 //! a key is not put in one that others can read. `signing-key` gives the
 //! store the key of an imported account, read from a file of 64 hexadecimal
 //! digits, with `p256:` in front for a P-256 key, so that it can be written
@@ -128,7 +128,7 @@ const USAGE: &str = "usage:
   solarpds record <store> <did> <collection> <record key>
   solarpds identity <store> <did-document.json> [--handle <handle>] [--any-key]
   solarpds blobs <store> <did> <file>... [--mime <type>]
-  solarpds create-account <store> <did>
+  solarpds create-account <store> <did> [--key <key-file>]
   solarpds signing-key <store> <did> <key-file> [--any-key]
   solarpds write <store> <did> create <collection> [<record key>] <record.json>
   solarpds write <store> <did> update <collection> <record key> <record.json>
@@ -497,20 +497,25 @@ fn now_micros() -> Result<u64, String> {
 
 /// Makes an account with an empty repo and a new key.
 fn create_account(args: &[String]) -> Result<(), String> {
-    let [store, did] = args else {
-        return Err(USAGE.into());
+    let (store, did, key) = match args {
+        [store, did] => {
+            // A secret key is 32 bytes from the operating system's own
+            // source of randomness; a value that is not a valid key is
+            // drawn again.
+            let key = (0..8)
+                .find_map(|_| {
+                    let mut secret = [0u8; 32];
+                    File::open("/dev/urandom")
+                        .and_then(|mut f| f.read_exact(&mut secret))
+                        .ok()?;
+                    SigningKey::from_bytes(Curve::K256, &secret).ok()
+                })
+                .ok_or("no key could be made: /dev/urandom could not be read")?;
+            (store, did, key)
+        }
+        [store, did, flag, file] if flag == "--key" => (store, did, read_key_file(file)?),
+        _ => return Err(USAGE.into()),
     };
-    // A secret key is 32 bytes from the operating system's own source of
-    // randomness; a value that is not a valid key is drawn again.
-    let key = (0..8)
-        .find_map(|_| {
-            let mut secret = [0u8; 32];
-            File::open("/dev/urandom")
-                .and_then(|mut f| f.read_exact(&mut secret))
-                .ok()?;
-            SigningKey::from_bytes(Curve::K256, &secret).ok()
-        })
-        .ok_or("no key could be made: /dev/urandom could not be read")?;
     let store = open(store, true)?;
     let made = store
         .create_account(did, &key, now_micros()?)
@@ -520,7 +525,6 @@ fn create_account(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Gives the store the signing key of an account it holds.
 /// Reads a private key from a file: 64 hexadecimal digits, with `p256:` in
 /// front for a P-256 key, and `k256:` or nothing for secp256k1.
 fn read_key_file(file: &str) -> Result<SigningKey, String> {
@@ -651,6 +655,7 @@ fn plc_genesis(args: &[String]) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
+/// Gives the store the signing key of an account it holds.
 fn signing_key(args: &[String]) -> Result<(), String> {
     let any_key = args.iter().any(|a| a == "--any-key");
     let plain: Vec<&String> = args.iter().filter(|a| *a != "--any-key").collect();
