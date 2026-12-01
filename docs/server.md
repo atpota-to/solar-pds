@@ -293,7 +293,7 @@ ceilings in [`budgets.toml`](../budgets.toml):
 | times any thread ran in 20 s idle, 16 connections and a firehose subscriber open | 0 | none |
 | most ever resident, after 50 whole-repo exports | 4.5 MiB | 64 MiB peak |
 | growth in memory from the 5th round of exports to the 25th | 4 KiB | |
-| the static binary for 64-bit ARM | 2,045,696 bytes | 6 MB |
+| the static binary for 64-bit ARM | 2,793,216 bytes | 6 MB |
 
 With the largest real repo to hand (220,262 records, 84 MB), four exports at
 once peaked at 4.5 MiB and took 1.3 s on loopback.
@@ -343,15 +343,35 @@ been traced. The board runs the static build.
   is valid and means a path, not a port. The host name has to be a plain
   domain name, and anything else is refused at start.
 
+## asking relays
+
+A relay starts reading a server's firehose when the server asks it to, with
+one HTTPS request to the relay's `com.atproto.sync.requestCrawl`, after
+which the relay comes back of its own accord. `solarpds request-crawl
+<relay> --hostname <host>` asks once. `solarpds serve --crawl <relay>`
+asks each relay named once the server is listening, and twice more, a
+minute and ten minutes later, if the first try fails, as when the network
+is not up yet at boot; then the thread that asked ends.
+
+Outbound requests are [`crates/fetch`](../crates/fetch): one HTTP/1.1
+request a connection, over TLS 1.3 with `rustls` and `ring`, trusting
+Mozilla's roots, compiled in. Every part has a limit: ten seconds to
+connect, thirty for any read or write, a megabyte for the answer. The
+AppView and the PLC directory will be asked through the same crate. It
+added 8 crates, taking the program from 39 to 47, and 747,520 bytes to the
+static program for 64-bit ARM, where the plan had estimated about 1.0 MB.
+Reading the system's roots instead of compiling Mozilla's in was measured
+too: 37,760 bytes smaller and one crate more, at the price of a box whose
+trust depends on what its system holds. Compiled in, they change with each
+release of the program.
+
 ## not done
 
-- **Crawl requests.** A relay starts reading a server's firehose when the
-  server asks it to, with one HTTPS request. The server has no HTTPS client:
-  `rustls` with `ring` and the root certificates would add 8 crates, taking
-  the program from 38 to 46 against a ceiling of 39, and by the plan's
-  earlier measurement about 1 MB. Until that is decided, the owner can ask
-  once with curl: `curl -X POST https://<relay>/xrpc/com.atproto.sync.requestCrawl
-  -H 'content-type: application/json' -d '{"hostname":"<host>"}'`.
+- **A crawl request has not reached a real relay.** It has been tested
+  against a stand-in on this machine. The TLS check has been seen to
+  refuse a certificate authority that is not Mozilla's, which is all this
+  session's network allowed; a request that a real relay answers is still
+  to be seen.
 - **Writes over the network.** `createRecord`, `putRecord`, `deleteRecord`
   and `applyWrites` need someone signed in, which is step 4. The store's
   write path is what they will call.

@@ -12,7 +12,8 @@
 //! solarpds write <store> <did> create <collection> [<record key>] <record.json>
 //! solarpds write <store> <did> update <collection> <record key> <record.json>
 //! solarpds write <store> <did> delete <collection> <record key>
-//! solarpds serve <store> --hostname <name> [--listen <address:port>]
+//! solarpds serve <store> --hostname <name> [--listen <address:port>] [--crawl <relay>]...
+//! solarpds request-crawl <relay> --hostname <name>
 //! ```
 //!
 //! `import` takes a repo export from any PDS and stores it as a new account,
@@ -57,6 +58,13 @@
 //! Only `import` and `create-account` create a store. The other commands
 //! need one that exists.
 //!
+//! `request-crawl` asks a relay, by its host name, to read this server's
+//! firehose: one HTTPS request, after which the relay keeps coming back of
+//! its own accord. `--hostname` is this server's name, as with `serve`.
+//! `serve --crawl <relay>` asks each relay named once it is listening, and
+//! twice more, a minute and ten minutes later, if the first try fails, as
+//! when the network is not up yet at boot.
+//!
 //! `serve` answers HTTP requests for what is in the store until it is
 //! stopped. It speaks plain HTTP and expects something in front of it to
 //! provide HTTPS, so it listens on this machine only unless told otherwise:
@@ -81,7 +89,7 @@ use std::io::{BufWriter, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const USAGE: &str = "usage:
   solarpds import <store> <repo.car> [--did <did>] [--key <multikey>] [--any-revision]
@@ -95,7 +103,8 @@ const USAGE: &str = "usage:
   solarpds write <store> <did> create <collection> [<record key>] <record.json>
   solarpds write <store> <did> update <collection> <record key> <record.json>
   solarpds write <store> <did> delete <collection> <record key>
-  solarpds serve <store> --hostname <name> [--listen <address:port>]";
+  solarpds serve <store> --hostname <name> [--listen <address:port>] [--crawl <relay>]...
+  solarpds request-crawl <relay> --hostname <name>";
 
 /// The largest record `write` takes, as JSON.
 const MAX_RECORD_JSON: u64 = 2 * 1024 * 1024;
@@ -616,14 +625,71 @@ fn write(args: &[String]) -> Result<(), String> {
 }
 
 /// Serves the store over HTTP until the process is stopped.
+/// Asks a relay to read this server's firehose. `relay` is a host name, or
+/// a URL for one reached otherwise, as in tests.
+fn request_crawl(relay: &str, hostname: &str) -> Result<(), String> {
+    let base = if relay.contains("://") {
+        relay.trim_end_matches('/').to_owned()
+    } else {
+        format!("https://{relay}")
+    };
+    // A plain domain name needs no escaping in JSON.
+    check_hostname(hostname)?;
+    let body = format!("{{\"hostname\":\"{hostname}\"}}");
+    let answer = solarpds_fetch::request(
+        "POST",
+        &format!("{base}/xrpc/com.atproto.sync.requestCrawl"),
+        &[("content-type", "application/json")],
+        body.as_bytes(),
+        &solarpds_fetch::Limits::default(),
+    )
+    .map_err(|e| format!("{relay}: {e}"))?;
+    if answer.status != 200 {
+        let said = String::from_utf8_lossy(&answer.body);
+        let said: String = said.chars().take(300).collect();
+        return Err(format!("{relay}: {} {said}", answer.status));
+    }
+    Ok(())
+}
+
+/// The `request-crawl` command.
+fn request_crawl_command(args: &[String]) -> Result<(), String> {
+    let mut plain = Vec::new();
+    let mut hostname = None;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--hostname" => hostname = Some(rest.next().ok_or("--hostname needs a value")?),
+            _ => plain.push(arg.as_str()),
+        }
+    }
+    let ([relay], Some(hostname)) = (plain.as_slice(), hostname) else {
+        return Err(USAGE.into());
+    };
+    check_hostname(hostname)?;
+    request_crawl(relay, hostname)?;
+    println!("{relay} was asked to read {hostname}");
+    Ok(())
+}
+
+/// A host name as the server is reached by: a plain domain name.
+fn check_hostname(hostname: &str) -> Result<(), String> {
+    if Handle::new(hostname).is_err() {
+        return Err(format!("{hostname:?} is not a plain domain name"));
+    }
+    Ok(())
+}
+
 fn serve(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
     let (mut hostname, mut listen) = (None, "127.0.0.1:2583");
+    let mut crawl = Vec::new();
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--hostname" => hostname = Some(rest.next().ok_or("--hostname needs a value")?),
             "--listen" => listen = rest.next().ok_or("--listen needs a value")?,
+            "--crawl" => crawl.push(rest.next().ok_or("--crawl needs a relay")?.clone()),
             _ => plain.push(arg.as_str()),
         }
     }
@@ -642,6 +708,37 @@ fn serve(args: &[String]) -> Result<(), String> {
     println!("listening on {address}");
     // Standard output may be a pipe that someone is waiting on.
     std::io::stdout().flush().map_err(|e| e.to_string())?;
+    if !crawl.is_empty() {
+        let hostname = hostname.clone();
+        // A thread that ends once every relay has been asked, or has been
+        // tried three times: it wakes twice at most, and never once all is
+        // well.
+        let started = std::thread::Builder::new()
+            .name("crawl".into())
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                let mut left = crawl;
+                for wait in [0, 60, 600] {
+                    std::thread::sleep(Duration::from_secs(wait));
+                    left.retain(|relay| match request_crawl(relay, &hostname) {
+                        Ok(()) => {
+                            eprintln!("solarpds: {relay} was asked to read {hostname}");
+                            false
+                        }
+                        Err(e) => {
+                            eprintln!("solarpds: asking a relay to read this server: {e}");
+                            true
+                        }
+                    });
+                    if left.is_empty() {
+                        break;
+                    }
+                }
+            });
+        if let Err(e) = started {
+            eprintln!("solarpds: starting a thread: {e}");
+        }
+    }
     Err(solarpds_server::serve(listener, app, Limits::default()).to_string())
 }
 
@@ -688,6 +785,7 @@ fn run() -> ExitCode {
             "signing-key" => signing_key(rest),
             "write" => write(rest),
             "serve" => serve(rest),
+            "request-crawl" => request_crawl_command(rest),
             _ => Err(USAGE.into()),
         },
         Ok(None) => Err(USAGE.into()),

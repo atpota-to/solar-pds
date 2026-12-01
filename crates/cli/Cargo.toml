@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 solarpds-drisl.workspace = true
+solarpds-fetch.workspace = true
 solarpds-repo.workspace = true
 solarpds-store.workspace = true
 solarpds-server.workspace = true

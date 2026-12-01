@@ -754,3 +754,50 @@ fn another_command_does_not_break_an_upload_in_progress() {
         text(&done)
     );
 }
+
+/// Asking a relay to read this server: one POST of the server's host name
+/// to the relay's `requestCrawl`. A stand-in relay on this machine, over
+/// plain HTTP, takes the request.
+#[test]
+fn a_relay_is_asked_to_read_this_server() {
+    use std::io::{Read as _, Write as _};
+    let dir = TempDir::new("cli-request-crawl");
+    let relay = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = relay.local_addr().unwrap();
+    let taken = std::thread::spawn(move || {
+        let (mut stream, _) = relay.accept().unwrap();
+        let mut got = Vec::new();
+        let mut piece = [0u8; 1024];
+        while !got.windows(14).any(|w| w == b"\"pds.example\"}") {
+            let n = stream.read(&mut piece).unwrap();
+            assert!(n > 0, "{}", String::from_utf8_lossy(&got));
+            got.extend_from_slice(&piece[..n]);
+        }
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}")
+            .unwrap();
+        String::from_utf8(got).unwrap()
+    });
+    let url = format!("http://{address}");
+    let asked = solarpds(&dir, &["request-crawl", &url, "--hostname", "pds.example"]);
+    assert!(asked.status.success(), "{}", text(&asked));
+    let request = taken.join().unwrap();
+    assert!(
+        request.starts_with("POST /xrpc/com.atproto.sync.requestCrawl HTTP/1.1\r\n"),
+        "{request}"
+    );
+    assert!(
+        request.contains("content-type: application/json\r\n"),
+        "{request}"
+    );
+    assert!(
+        request.ends_with("\r\n\r\n{\"hostname\":\"pds.example\"}"),
+        "{request}"
+    );
+    // Not a plain domain name: nothing is sent.
+    let refused = solarpds(
+        &dir,
+        &["request-crawl", &url, "--hostname", "pds.example:2583"],
+    );
+    assert!(!refused.status.success());
+}

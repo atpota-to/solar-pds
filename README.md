@@ -115,8 +115,8 @@ Adapted from the study, which has the effort guesses for each phase. The
 [build plan](docs/build-plan.md) breaks phases 0 to 3 into eight smaller steps,
 each with a check that says when it is done. Step 1 of those, the protocol
 core, is built, and so is step 2, the read-only server. Step 3, writes and
-the firehose, is built apart from crawl requests. Step 0, measuring on the
-hardware, has not started.
+the firehose, is built; no running relay has read its firehose yet. Step 0,
+measuring on the hardware, has not started.
 
 0. **Measure.** A Pi Zero 2 W, a power board, a USB meter and
    [Cocoon](https://github.com/haileyok/cocoon) with a throwaway account. Done
