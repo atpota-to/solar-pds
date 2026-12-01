@@ -1,0 +1,4 @@
+# GOTOOLCHAIN=local GOFLAGS=-mod=mod /usr/lib/go-1.26/bin/go build -modfile=<copy of go.mod> -ldflags -X main.Version=compare -o compare-out/cocoon ./cmd/cocoon
+# ok, 94 s, go version go1.26.8 linux/amd64
+# last 30 of 1 lines
+$ /usr/lib/go-1.26/bin/go build -modfile=/home/user/pds-compare/compare-gomod-k3m8crw_/go.mod -ldflags -X main.Version=compare -o compare-out/cocoon ./cmd/cocoon

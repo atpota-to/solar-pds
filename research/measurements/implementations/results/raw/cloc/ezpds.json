@@ -1,0 +1,152 @@
+{
+ "Bourne Again Shell": {
+  "blank": 26,
+  "code": 158,
+  "comment": 44,
+  "nFiles": 4
+ },
+ "Bourne Shell": {
+  "blank": 259,
+  "code": 2059,
+  "comment": 1047,
+  "nFiles": 39
+ },
+ "CSS": {
+  "blank": 123,
+  "code": 1356,
+  "comment": 325,
+  "nFiles": 9
+ },
+ "Dockerfile": {
+  "blank": 25,
+  "code": 95,
+  "comment": 158,
+  "nFiles": 5
+ },
+ "Gradle": {
+  "blank": 11,
+  "code": 73,
+  "comment": 0,
+  "nFiles": 3
+ },
+ "HTML": {
+  "blank": 169,
+  "code": 2788,
+  "comment": 61,
+  "nFiles": 15
+ },
+ "JSON": {
+  "blank": 0,
+  "code": 9572,
+  "comment": 0,
+  "nFiles": 160
+ },
+ "JavaScript": {
+  "blank": 472,
+  "code": 3978,
+  "comment": 799,
+  "nFiles": 43
+ },
+ "Kotlin": {
+  "blank": 36,
+  "code": 167,
+  "comment": 35,
+  "nFiles": 5
+ },
+ "Markdown": {
+  "blank": 18387,
+  "code": 64494,
+  "comment": 1308,
+  "nFiles": 397
+ },
+ "Nix": {
+  "blank": 21,
+  "code": 140,
+  "comment": 31,
+  "nFiles": 3
+ },
+ "ProGuard": {
+  "blank": 3,
+  "code": 0,
+  "comment": 18,
+  "nFiles": 1
+ },
+ "Python": {
+  "blank": 22,
+  "code": 89,
+  "comment": 21,
+  "nFiles": 1
+ },
+ "Rust": {
+  "blank": 23323,
+  "code": 188193,
+  "comment": 42547,
+  "nFiles": 552
+ },
+ "SQL": {
+  "blank": 203,
+  "code": 1197,
+  "comment": 1042,
+  "nFiles": 86
+ },
+ "SUM": {
+  "blank": 50353,
+  "code": 333787,
+  "comment": 56703,
+  "nFiles": 1758
+ },
+ "SVG": {
+  "blank": 6,
+  "code": 118,
+  "comment": 38,
+  "nFiles": 6
+ },
+ "Svelte": {
+  "blank": 1557,
+  "code": 24939,
+  "comment": 204,
+  "nFiles": 106
+ },
+ "Swift": {
+  "blank": 259,
+  "code": 1487,
+  "comment": 498,
+  "nFiles": 19
+ },
+ "TOML": {
+  "blank": 187,
+  "code": 1152,
+  "comment": 646,
+  "nFiles": 35
+ },
+ "Text": {
+  "blank": 60,
+  "code": 555,
+  "comment": 0,
+  "nFiles": 16
+ },
+ "TypeScript": {
+  "blank": 2816,
+  "code": 22088,
+  "comment": 7114,
+  "nFiles": 222
+ },
+ "XML": {
+  "blank": 41,
+  "code": 145,
+  "comment": 247,
+  "nFiles": 8
+ },
+ "YAML": {
+  "blank": 2347,
+  "code": 8944,
+  "comment": 520,
+  "nFiles": 23
+ },
+ "header": {
+  "cloc_url": "github.com/AlDanial/cloc",
+  "cloc_version": "1.98",
+  "n_files": 1758,
+  "n_lines": 440843
+ }
+}

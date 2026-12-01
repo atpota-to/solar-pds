@@ -1,0 +1,86 @@
+{
+ "Bourne Again Shell": {
+  "blank": 0,
+  "code": 21,
+  "comment": 1,
+  "nFiles": 2
+ },
+ "Bourne Shell": {
+  "blank": 7,
+  "code": 74,
+  "comment": 7,
+  "nFiles": 3
+ },
+ "CSS": {
+  "blank": 57,
+  "code": 525,
+  "comment": 15,
+  "nFiles": 1
+ },
+ "HTML": {
+  "blank": 6,
+  "code": 62,
+  "comment": 4,
+  "nFiles": 1
+ },
+ "JSON": {
+  "blank": 1,
+  "code": 3594,
+  "comment": 0,
+  "nFiles": 7
+ },
+ "JavaScript": {
+  "blank": 97,
+  "code": 730,
+  "comment": 77,
+  "nFiles": 10
+ },
+ "Markdown": {
+  "blank": 1497,
+  "code": 4207,
+  "comment": 0,
+  "nFiles": 44
+ },
+ "Rust": {
+  "blank": 0,
+  "code": 31,
+  "comment": 0,
+  "nFiles": 1
+ },
+ "SUM": {
+  "blank": 5846,
+  "code": 35932,
+  "comment": 2998,
+  "nFiles": 165
+ },
+ "SVG": {
+  "blank": 35,
+  "code": 1182,
+  "comment": 5,
+  "nFiles": 7
+ },
+ "Text": {
+  "blank": 11,
+  "code": 32,
+  "comment": 0,
+  "nFiles": 1
+ },
+ "YAML": {
+  "blank": 23,
+  "code": 160,
+  "comment": 17,
+  "nFiles": 3
+ },
+ "Zig": {
+  "blank": 4112,
+  "code": 25314,
+  "comment": 2872,
+  "nFiles": 85
+ },
+ "header": {
+  "cloc_url": "github.com/AlDanial/cloc",
+  "cloc_version": "1.98",
+  "n_files": 165,
+  "n_lines": 44776
+ }
+}

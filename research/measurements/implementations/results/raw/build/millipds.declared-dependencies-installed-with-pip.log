@@ -1,0 +1,5 @@
+# (in an empty directory holding nothing) python3 -m pip install --quiet --use-pep517 --report <tmp>/pip-report.json --target site cbrrr >= 1.0.0, < 2 atmst >= 0.0.6 pyjwt[crypto] cryptography >= 45.0.0 aiohttp aiodns aiohttp-middlewares docopt apsw base58 jinja2
+# ok, 7 s, pip 24.0 from /usr/lib/python3/dist-packages/pip (python 3.13)
+# last 30 of 2 lines
+$ /usr/local/bin/python3 -m pip install --quiet --use-pep517 --report /home/user/pds-compare/compare-millipds-tmp-p5na2s1x/pip-report.json --target site cbrrr >= 1.0.0, < 2 atmst >= 0.0.6 pyjwt[crypto] cryptography >= 45.0.0 aiohttp aiodns aiohttp-middlewares docopt apsw base58 jinja2
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv

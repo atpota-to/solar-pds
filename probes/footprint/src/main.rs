@@ -119,6 +119,36 @@ fn exercise(car: &[u8], text: &str, secret: &[u8], now: u64) -> Option<usize> {
     Some(out.len() + seen + change.proof.len() + change.removed.len())
 }
 
+/// Reads a request, and writes a response with a record in it as JSON, in
+/// one piece and in chunks.
+#[cfg(feature = "http")]
+fn serve(input: &[u8], record: &[u8], now: u64) -> Option<usize> {
+    use solarpds_http::{
+        Head, Length, begin_chunk, end_chunk, pairs, parse, single, write_chunk, write_head,
+        write_last_chunk,
+    };
+    let (request, used) = parse(input, 16 * 1024).ok()??;
+    let query = request.query.unwrap_or_default();
+    let wanted = single(query, request.method).ok()??;
+    let mut out = Vec::new();
+    let head = Head {
+        status: if request.keep_alive { 200 } else { 400 },
+        length: if request.http11 { Length::Chunked } else { Length::UntilClose },
+        keep_alive: request.keep_alive,
+        date: Some(now),
+        headers: &[("content-type", request.header("accept")?)],
+    };
+    if !write_head(&mut out, &head) {
+        return None;
+    }
+    let at = begin_chunk(&mut out);
+    solarpds_drisl::to_json(record, &mut out).ok()?;
+    end_chunk(&mut out, at);
+    write_chunk(&mut out, wanted.as_bytes());
+    write_last_chunk(&mut out);
+    Some(out.len() + used + pairs(query).filter_map(Result::ok).count())
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn _start() -> ! {
     let car: &[u8] = black_box(&[]);
@@ -126,5 +156,7 @@ pub extern "C" fn _start() -> ! {
     let secret: &[u8] = black_box(&[]);
     let now: u64 = black_box(0);
     black_box(exercise(car, text, secret, now));
+    #[cfg(feature = "http")]
+    black_box(serve(car, secret, now));
     loop {}
 }

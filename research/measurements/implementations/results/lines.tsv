@@ -1,0 +1,830 @@
+source	kind	component	language	class	files	blank	comment	code	code_without_inline_tests
+solar-pds	engine-subset	(repo engine, also counted above)	Rust	code	20	384	931	3381	3160
+solar-pds	library	core: syntax, drisl, mst, repo	Rust	code	20	384	931	3381	3160
+solar-pds	server	http and server (read-only endpoints)	Rust	code	7	119	295	1326	1326
+solar-pds	server	store and cli	Rust	code	6	105	347	1340	1258
+solar-pds	tests	core: syntax, drisl, mst, repo	Rust	code	13	238	304	3554	3554
+solar-pds	tests	http and server (read-only endpoints)	Rust	code	5	110	160	1895	1895
+solar-pds	tests	store and cli	Rust	code	4	130	115	1508	1508
+solar-pds	tests	tests	JSON	data	2	0	0	352	352
+solar-pds	tests	tests	JavaScript	code	1	3	5	20	20
+solar-pds	tests	tests	Markdown	data	1	3	0	11	11
+solar-pds	tests	tools/testkit	Rust	code	1	14	17	98	98
+solar-pds	tests	tools/testkit	TOML	data	1	1	0	11	11
+solar-pds	tool	developer tools, not shipped	Bourne Shell	data	5	5	56	97	97
+solar-pds	tool	developer tools, not shipped	Python	code	6	117	106	560	560
+solar-pds	tool	developer tools, not shipped	Rust	code	7	91	152	1131	1074
+solar-pds	tool	developer tools, not shipped	TOML	data	2	6	6	38	38
+solar-pds	unassigned	(top)	Markdown	data	1	29	0	138	138
+solar-pds	unassigned	(top)	TOML	data	4	20	106	84	84
+solar-pds	unassigned	.github	YAML	data	1	19	11	63	63
+solar-pds	unassigned	crates	TOML	data	8	23	1	134	134
+solar-pds	unassigned	docs	HTML	code	2	26	0	1018	1018
+solar-pds	unassigned	docs	Markdown	data	7	295	0	1614	1614
+solar-pds	unassigned	research	Bourne Shell	data	9	8	28	227	227
+solar-pds	unassigned	research	C	code	1	6	2	96	96
+solar-pds	unassigned	research	Go	code	5	13	3	76	76
+solar-pds	unassigned	research	JSON	data	40	0	0	652	652
+solar-pds	unassigned	research	JavaScript	code	1	2	1	16	16
+solar-pds	unassigned	research	Markdown	data	5	195	0	570	570
+solar-pds	unassigned	research	Python	code	5	76	52	549	549
+solar-pds	unassigned	research	Rust	code	9	27	25	473	473
+solar-pds	unassigned	research	TOML	data	11	17	10	104	104
+solar-pds	unassigned	research	Text	data	17	7	0	423	423
+solar-pds	unassigned	research	TypeScript	code	1	2	1	17	17
+solar-pds	vendored	(vendored)	JSON	data	18	0	0	1821	1821
+solar-pds	vendored	(vendored)	Markdown	data	1	3	0	8	8
+solar-pds	vendored	(vendored)	Python	code	1	7	4	26	26
+solar-pds	vendored	(vendored)	TOML	data	1	4	6	28	28
+solar-pds	vendored	(vendored)	Text	data	25	86	0	786	786
+solar-pds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Bourne Shell	data	14	13	84	324	
+solar-pds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	C	code	1	6	2	96	
+solar-pds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Go	code	5	13	3	76	
+solar-pds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	HTML	code	2	26	0	1018	
+solar-pds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JSON	data	60	0	0	2825	
+solar-pds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JavaScript	code	2	5	6	36	
+solar-pds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	15	525	0	2341	
+solar-pds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Python	code	12	200	162	1135	
+solar-pds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Rust	code	72	1218	2346	14706	
+solar-pds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TOML	data	27	71	129	399	
+solar-pds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Text	data	42	93	0	1209	
+solar-pds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TypeScript	code	1	2	1	17	
+solar-pds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	YAML	data	1	19	11	63	
+reference	engine-subset	(repo engine, also counted above)	TypeScript	code	106	1166	2730	7442	7442
+reference	generated	distribution wrapper (bluesky-social/pds: service/)	YAML	data	1	831	0	3022	3022
+reference	generated	packages/oauth/oauth-provider-ui	PO File	data	7	2863	3325	6225	6225
+reference	generated	packages/oauth/oauth-provider-ui	TypeScript	code	3	23	11	314	314
+reference	library	workspace packages packages/pds depends on	JavaScript	code	1	7	23	86	86
+reference	library	workspace packages packages/pds depends on	Markdown	data	2	4	0	16	16
+reference	library	workspace packages packages/pds depends on	TypeScript	code	638	7039	16190	44024	44024
+reference	server	distribution wrapper (bluesky-social/pds: service/)	JSON	data	1	0	0	22	22
+reference	server	distribution wrapper (bluesky-social/pds: service/)	JavaScript	code	1	2	3	14	14
+reference	server	distribution wrapper (bluesky-social/pds: service/)	TypeScript	code	1	5	9	66	66
+reference	server	packages/pds and services/pds	Handlebars	code	6	18	0	918	918
+reference	server	packages/pds and services/pds	JSON	data	2	0	0	22	22
+reference	server	packages/pds and services/pds	Markdown	data	1	17	0	23	23
+reference	server	packages/pds and services/pds	TypeScript	code	322	2765	2251	26293	26293
+reference	tests	packages/oauth/oauth-provider-ui	JSON	data	1	0	0	24	24
+reference	tests	packages/oauth/oauth-provider-ui	TypeScript	code	7	86	9	596	596
+reference	tests	packages/pds and services/pds	JSON	data	1	0	0	16	16
+reference	tests	packages/pds and services/pds	TypeScript	code	111	3616	1153	27982	27982
+reference	tests	workspace packages packages/pds depends on	JSON	data	32	0	0	1389	1389
+reference	tests	workspace packages packages/pds depends on	JavaScript	code	2	2	6	15	15
+reference	tests	workspace packages packages/pds depends on	Markdown	data	1	1	0	2	2
+reference	tests	workspace packages packages/pds depends on	TypeScript	code	231	6947	2218	51449	51449
+reference	ui	packages/oauth/oauth-provider-ui	CSS	code	1	30	72	160	160
+reference	ui	packages/oauth/oauth-provider-ui	TypeScript	code	166	1571	1306	15941	15941
+reference	unassigned	(top)	Dockerfile	data	1	18	34	100	100
+reference	unassigned	(top)	HCL	data	1	5	0	26	26
+reference	unassigned	(top)	JSON	data	4	0	0	195	195
+reference	unassigned	(top)	JavaScript	code	4	5	108	123	123
+reference	unassigned	(top)	Markdown	data	6	188	0	410	410
+reference	unassigned	(top)	Text	data	3	39	0	189	189
+reference	unassigned	(top)	TypeScript	code	1	3	8	27	27
+reference	unassigned	(top)	YAML	data	2	3625	3	16517	16517
+reference	unassigned	(top)	make	data	1	18	0	70	70
+reference	unassigned	.agents	Markdown	data	14	760	0	2685	2685
+reference	unassigned	.changeset	JSON	data	1	0	0	14	14
+reference	unassigned	.changeset	Markdown	data	1	2	0	6	6
+reference	unassigned	.claude	JSON	data	1	0	0	81	81
+reference	unassigned	.github	Markdown	data	4	31	12	109	109
+reference	unassigned	.github	YAML	data	9	42	75	402	402
+reference	unassigned	.vscode	JSON	data	2	0	0	78	78
+reference	unassigned	.zed	JSON	data	2	0	0	109	109
+reference	unassigned	interop-test-files	JSON	data	2	0	0	28	28
+reference	unassigned	interop-test-files	Markdown	data	1	5	0	6	6
+reference	unassigned	interop-test-files	Text	data	20	76	0	585	585
+reference	unassigned	lexicons	JSON	data	235	20	0	14692	14692
+reference	unassigned	lexicons	Markdown	data	1	5	0	6	6
+reference	unassigned	lexicons-overrides	Markdown	data	1	13	0	41	41
+reference	unassigned	packages	Bourne Shell	data	3	39	25	136	136
+reference	unassigned	packages	CSS	code	1	1	1	4	4
+reference	unassigned	packages	Gradle	code	1	5	4	38	38
+reference	unassigned	packages	HTML	code	6	40	0	521	521
+reference	unassigned	packages	INI	data	1	0	0	2	2
+reference	unassigned	packages	JSON	data	540	1	0	36539	36539
+reference	unassigned	packages	JavaScript	code	20	45	62	482	482
+reference	unassigned	packages	Kotlin	code	4	52	0	235	235
+reference	unassigned	packages	Markdown	data	129	18194	43	33966	33966
+reference	unassigned	packages	Protocol Buffers	code	5	488	352	1714	1714
+reference	unassigned	packages	Ruby	code	1	5	1	25	25
+reference	unassigned	packages	Swift	code	4	62	0	261	261
+reference	unassigned	packages	TypeScript	code	1271	19346	11508	200970	200970
+reference	unassigned	packages	XML	data	1	0	0	2	2
+reference	unassigned	packages	YAML	data	2	0	8	55	55
+reference	unassigned	pds-dist:(top)	Bourne Shell	data	2	69	60	350	350
+reference	unassigned	pds-dist:(top)	Dockerfile	data	1	13	10	30	30
+reference	unassigned	pds-dist:(top)	Markdown	data	3	219	3	487	487
+reference	unassigned	pds-dist:(top)	Text	data	3	39	0	189	189
+reference	unassigned	pds-dist:(top)	YAML	data	1	0	2	41	41
+reference	unassigned	pds-dist:.github	YAML	data	2	9	4	101	101
+reference	unassigned	pds-dist:monitoring	JSON	data	1	0	0	773	773
+reference	unassigned	pds-dist:monitoring	Markdown	data	1	55	0	162	162
+reference	unassigned	pds-dist:monitoring	YAML	data	4	11	23	92	92
+reference	unassigned	pds-dist:pdsadmin	Bourne Shell	data	5	58	24	293	293
+reference	unassigned	scripts	JavaScript	code	1	18	17	86	86
+reference	unassigned	services	JSON	data	6	0	0	74	74
+reference	unassigned	services	Markdown	data	2	22	0	92	92
+reference	unassigned	services	TypeScript	code	5	31	13	196	196
+reference	unassigned	tsconfig	JSON	data	10	4	0	171	171
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Bourne Shell	data	3	39	25	136	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	CSS	code	2	31	73	164	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Dockerfile	data	1	18	34	100	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Gradle	code	1	5	4	38	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	HCL	data	1	5	0	26	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	HTML	code	6	40	0	521	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Handlebars	code	6	18	0	918	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	INI	data	1	0	0	2	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JSON	data	839	25	0	53432	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JavaScript	code	28	77	216	792	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Kotlin	code	4	52	0	235	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	163	19242	55	37362	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	PO File	data	7	2863	3325	6225	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Protocol Buffers	code	5	488	352	1714	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Ruby	code	1	5	1	25	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Swift	code	4	62	0	261	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Text	data	23	115	0	774	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TypeScript	code	2755	41427	34667	367792	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	XML	data	1	0	0	2	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	YAML	data	13	3667	86	16974	
+reference	whole-repository	(all tracked files of the main repository, also counted in the other rows)	make	data	1	18	0	70	
+rsky	engine-subset	(repo engine, also counted above)	Rust	code	54	1075	718	10311	6499
+rsky	generated	rsky-pds	Rust	code	2	2516	5	18370	18370
+rsky	generated	rsky-pds	TOML	data	1	2031	3	6105	6105
+rsky	library	rsky-* crates rsky-pds depends on	Rust	code	136	2852	2103	30697	16302
+rsky	server	rsky-pds	HTML	code	65	21	3	1913	1913
+rsky	server	rsky-pds	Rust	code	256	3921	4251	59488	43742
+rsky	tests	rsky-* crates rsky-pds depends on	JSON	data	3	0	0	144	144
+rsky	tests	rsky-* crates rsky-pds depends on	Rust	code	3	54	23	522	522
+rsky	tests	rsky-* crates rsky-pds depends on	Text	data	17	63	0	534	534
+rsky	tests	rsky-pds	JSON	data	67	0	0	435	435
+rsky	tests	rsky-pds	Rust	code	42	1475	1163	19826	19826
+rsky	unassigned	(top)	Markdown	data	5	107	0	423	423
+rsky	unassigned	(top)	TOML	data	1	5	0	56	56
+rsky	unassigned	.github	Bourne Shell	data	3	41	64	232	232
+rsky	unassigned	.github	Markdown	data	5	71	9	236	236
+rsky	unassigned	.github	YAML	data	6	56	66	822	822
+rsky	unassigned	.idea	XML	data	5	0	0	70	70
+rsky	unassigned	lexicons	JSON	data	29	0	0	1575	1575
+rsky	unassigned	rsky-common	Markdown	data	1	4	0	5	5
+rsky	unassigned	rsky-common	TOML	data	1	3	0	35	35
+rsky	unassigned	rsky-crypto	Markdown	data	1	7	0	9	9
+rsky	unassigned	rsky-crypto	TOML	data	1	2	0	22	22
+rsky	unassigned	rsky-daemon	Rust	code	14	348	232	3970	3970
+rsky	unassigned	rsky-daemon	TOML	data	1	3	0	43	43
+rsky	unassigned	rsky-feedgen	Dockerfile	data	1	3	5	5	5
+rsky	unassigned	rsky-feedgen	Markdown	data	1	14	0	30	30
+rsky	unassigned	rsky-feedgen	Rust	code	26	250	86	3169	3169
+rsky	unassigned	rsky-feedgen	SQL	code	60	38	99	297	297
+rsky	unassigned	rsky-feedgen	TOML	data	2	6	2	45	45
+rsky	unassigned	rsky-firehose	Dockerfile	data	1	3	4	9	9
+rsky	unassigned	rsky-firehose	Markdown	data	1	4	0	5	5
+rsky	unassigned	rsky-firehose	Rust	code	5	93	24	1045	1045
+rsky	unassigned	rsky-firehose	TOML	data	1	2	0	37	37
+rsky	unassigned	rsky-identity	Markdown	data	1	4	0	5	5
+rsky	unassigned	rsky-identity	TOML	data	1	2	0	26	26
+rsky	unassigned	rsky-jetstream-subscriber	Dockerfile	data	1	6	10	12	12
+rsky	unassigned	rsky-jetstream-subscriber	Markdown	data	1	2	0	3	3
+rsky	unassigned	rsky-jetstream-subscriber	Rust	code	6	34	1	573	573
+rsky	unassigned	rsky-jetstream-subscriber	TOML	data	1	1	0	23	23
+rsky	unassigned	rsky-labeler	Dockerfile	data	1	3	5	5	5
+rsky	unassigned	rsky-labeler	Markdown	data	1	3	0	4	4
+rsky	unassigned	rsky-labeler	Rust	code	4	60	11	649	649
+rsky	unassigned	rsky-labeler	TOML	data	1	1	0	39	39
+rsky	unassigned	rsky-lexicon	Markdown	data	1	4	0	5	5
+rsky	unassigned	rsky-lexicon	TOML	data	1	2	0	31	31
+rsky	unassigned	rsky-oauth	Markdown	data	1	5	0	6	6
+rsky	unassigned	rsky-oauth	TOML	data	1	2	0	26	26
+rsky	unassigned	rsky-pds	CSS	code	1	27	14	415	415
+rsky	unassigned	rsky-pds	Dockerfile	data	1	3	8	16	16
+rsky	unassigned	rsky-pds	Markdown	data	3	143	0	698	698
+rsky	unassigned	rsky-pds	Rust	code	1	12	4	334	334
+rsky	unassigned	rsky-pds	TOML	data	1	5	1	91	91
+rsky	unassigned	rsky-pds-router	Markdown	data	1	35	0	143	143
+rsky	unassigned	rsky-pds-router	Rust	code	12	229	250	4527	4527
+rsky	unassigned	rsky-pds-router	TOML	data	1	3	0	38	38
+rsky	unassigned	rsky-pds-router	Text	data	1	0	0	138	138
+rsky	unassigned	rsky-pdsadmin	Markdown	data	1	52	0	115	115
+rsky	unassigned	rsky-pdsadmin	Rust	code	19	265	207	1242	1242
+rsky	unassigned	rsky-pdsadmin	TOML	data	1	5	0	36	36
+rsky	unassigned	rsky-relay	Bourne Shell	data	1	5	0	17	17
+rsky	unassigned	rsky-relay	JSON	data	1	0	0	68	68
+rsky	unassigned	rsky-relay	Markdown	data	1	37	0	67	67
+rsky	unassigned	rsky-relay	Python	code	2	44	95	120	120
+rsky	unassigned	rsky-relay	Rust	code	25	690	361	6290	6290
+rsky	unassigned	rsky-relay	TOML	data	3	7	6	96	96
+rsky	unassigned	rsky-repo	Markdown	data	1	3	0	4	4
+rsky	unassigned	rsky-repo	TOML	data	1	3	0	43	43
+rsky	unassigned	rsky-satnav	CSS	code	3	8	1	610	610
+rsky	unassigned	rsky-satnav	JSON	data	2	0	0	946	946
+rsky	unassigned	rsky-satnav	JavaScript	code	1	0	1	8	8
+rsky	unassigned	rsky-satnav	Markdown	data	1	36	0	61	61
+rsky	unassigned	rsky-satnav	Rust	code	3	84	73	816	816
+rsky	unassigned	rsky-satnav	SVG	data	1	5	5	35	35
+rsky	unassigned	rsky-satnav	TOML	data	2	10	7	39	39
+rsky	unassigned	rsky-space	Markdown	data	1	9	0	36	36
+rsky	unassigned	rsky-space	TOML	data	1	2	2	31	31
+rsky	unassigned	rsky-space-host	TOML	data	1	3	1	42	42
+rsky	unassigned	rsky-syntax	Markdown	data	2	8	0	14	14
+rsky	unassigned	rsky-syntax	TOML	data	1	1	0	19	19
+rsky	unassigned	rsky-video	Rust	code	12	394	521	2779	2779
+rsky	unassigned	rsky-video	TOML	data	1	15	12	47	47
+rsky	unassigned	rsky-wintermute	Markdown	data	1	70	0	274	274
+rsky	unassigned	rsky-wintermute	Rust	code	34	2799	1521	23395	23395
+rsky	unassigned	rsky-wintermute	SQL	code	8	457	723	1065	1065
+rsky	unassigned	rsky-wintermute	TOML	data	1	13	0	84	84
+rsky	unassigned	scripts	Bourne Shell	data	4	68	75	285	285
+rsky	unassigned	scripts	Python	code	1	34	24	137	137
+rsky	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Bourne Shell	data	8	114	139	534	
+rsky	whole-repository	(all tracked files of the main repository, also counted in the other rows)	CSS	code	4	35	15	1025	
+rsky	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Dockerfile	data	5	18	32	47	
+rsky	whole-repository	(all tracked files of the main repository, also counted in the other rows)	HTML	code	65	21	3	1913	
+rsky	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JSON	data	102	0	0	3168	
+rsky	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JavaScript	code	1	0	1	8	
+rsky	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	31	618	9	2143	
+rsky	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Python	code	3	78	119	257	
+rsky	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Rust	code	600	16076	10836	177692	
+rsky	whole-repository	(all tracked files of the main repository, also counted in the other rows)	SQL	code	68	495	822	1362	
+rsky	whole-repository	(all tracked files of the main repository, also counted in the other rows)	SVG	data	1	5	5	35	
+rsky	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TOML	data	27	2127	34	7054	
+rsky	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Text	data	18	63	0	672	
+rsky	whole-repository	(all tracked files of the main repository, also counted in the other rows)	XML	data	5	0	0	70	
+rsky	whole-repository	(all tracked files of the main repository, also counted in the other rows)	YAML	data	6	56	66	822	
+atproto-crates	engine-subset	(repo engine, also counted above)	Rust	code	76	3733	9937	21144	11978
+atproto-crates	library	atproto-* crates atproto-pds depends on	Rust	code	190	10481	35765	68626	38853
+atproto-crates	server	crates/atproto-pds	CSS	code	1	23	537	427	427
+atproto-crates	server	crates/atproto-pds	JavaScript	code	3	49	123	683	683
+atproto-crates	server	crates/atproto-pds	Markdown	data	1	15	0	48	48
+atproto-crates	server	crates/atproto-pds	Rust	code	219	9814	44205	118987	79535
+atproto-crates	server	crates/atproto-pds	SQL	code	101	205	1665	1146	1146
+atproto-crates	server	crates/atproto-pds	Text	data	3	36	0	151	151
+atproto-crates	tests	atproto-* crates atproto-pds depends on	JSON	data	54	0	0	5073	5073
+atproto-crates	tests	atproto-* crates atproto-pds depends on	Markdown	data	9	57	0	257	257
+atproto-crates	tests	atproto-* crates atproto-pds depends on	Rust	code	102	2846	4459	25090	25090
+atproto-crates	tests	atproto-* crates atproto-pds depends on	TOML	data	1	6	0	24	24
+atproto-crates	tests	crates/atproto-pds	JSON	data	2	0	0	279	279
+atproto-crates	tests	crates/atproto-pds	JavaScript	code	1	25	13	272	272
+atproto-crates	tests	crates/atproto-pds	Python	code	1	33	26	123	123
+atproto-crates	tests	crates/atproto-pds	Rust	code	152	6763	12483	75801	75801
+atproto-crates	tests	crates/atproto-pds	TOML	data	1	10	6	38	38
+atproto-crates	tests	tests	JSON	data	18	0	0	1821	1821
+atproto-crates	tests	tests	Markdown	data	1	18	0	65	65
+atproto-crates	tests	tests	Text	data	25	86	0	786	786
+atproto-crates	unassigned	(top)	Dockerfile	data	5	58	332	138	138
+atproto-crates	unassigned	(top)	Markdown	data	3	1092	19	12096	12096
+atproto-crates	unassigned	(top)	TOML	data	4	19	134	159	159
+atproto-crates	unassigned	.cargo	TOML	data	1	4	54	5	5
+atproto-crates	unassigned	.tangled	YAML	data	1	32	326	119	119
+atproto-crates	unassigned	crates	Dockerfile	data	1	23	90	51	51
+atproto-crates	unassigned	crates	HTML	code	1	51	19	2014	2014
+atproto-crates	unassigned	crates	JSON	data	426	36	0	26013	26013
+atproto-crates	unassigned	crates	Markdown	data	26	2054	13	8394	8394
+atproto-crates	unassigned	crates	Rust	code	293	10207	27352	109126	109126
+atproto-crates	unassigned	crates	SQL	code	21	52	231	363	363
+atproto-crates	unassigned	crates	TOML	data	22	174	720	1166	1166
+atproto-crates	unassigned	crates	YAML	data	1	5	49	50	50
+atproto-crates	unassigned	docs	Markdown	data	10	883	0	2870	2870
+atproto-crates	unassigned	tools	Bourne Shell	data	7	40	114	216	216
+atproto-crates	unassigned	tools	JSON	data	6	0	0	109	109
+atproto-crates	unassigned	tools	JavaScript	code	27	530	973	5627	5627
+atproto-crates	unassigned	tools	Markdown	data	5	128	0	473	473
+atproto-crates	unassigned	tools	YAML	data	3	1151	0	4264	4264
+atproto-crates	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Bourne Shell	data	7	40	114	216	
+atproto-crates	whole-repository	(all tracked files of the main repository, also counted in the other rows)	CSS	code	1	23	537	427	
+atproto-crates	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Dockerfile	data	6	81	422	189	
+atproto-crates	whole-repository	(all tracked files of the main repository, also counted in the other rows)	HTML	code	1	51	19	2014	
+atproto-crates	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JSON	data	506	36	0	33295	
+atproto-crates	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JavaScript	code	31	604	1109	6582	
+atproto-crates	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	55	4247	32	24203	
+atproto-crates	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Python	code	1	33	26	123	
+atproto-crates	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Rust	code	956	40111	124264	397630	
+atproto-crates	whole-repository	(all tracked files of the main repository, also counted in the other rows)	SQL	code	122	257	1896	1509	
+atproto-crates	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TOML	data	29	213	914	1392	
+atproto-crates	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Text	data	28	122	0	937	
+atproto-crates	whole-repository	(all tracked files of the main repository, also counted in the other rows)	YAML	data	5	1188	375	4433	
+vlpds	engine-subset	(repo engine, also counted above)	Rust	code	18	660	942	7733	5977
+vlpds	library	vlatproto (sibling repo)	Rust	code	16	506	681	6030	4384
+vlpds	library	vlsync crates vlpds depends on (sibling repo)	Rust	code	24	796	1372	8617	6340
+vlpds	server	src/	HTML	code	1	3	0	142	142
+vlpds	server	src/	Rust	code	150	7004	13011	94092	77687
+vlpds	server	src/	Text	data	3	4	0	9928	9928
+vlpds	tests	src/	Bourne Shell	data	15	51	167	686	686
+vlpds	tests	src/	Dockerfile	data	2	1	5	24	24
+vlpds	tests	src/	Go	code	3	59	63	1026	1026
+vlpds	tests	src/	JSON	data	126	1	0	41517	41517
+vlpds	tests	src/	JavaScript	code	34	559	1698	6602	6602
+vlpds	tests	src/	Markdown	data	56	1566	0	9854	9854
+vlpds	tests	src/	Python	code	34	1571	1015	11869	11869
+vlpds	tests	src/	Rust	code	212	4900	7656	62520	62520
+vlpds	tests	src/	TOML	data	2	5	7	41	41
+vlpds	tests	src/	Text	data	45	101	0	8415	8415
+vlpds	tests	src/	YAML	data	6	23	47	352	352
+vlpds	tests	src/	diff	data	1	2	33	73	73
+vlpds	tests	ui/	TypeScript	code	3	21	0	184	184
+vlpds	tests	vlatproto (sibling repo)	JSON	data	1	0	0	118	118
+vlpds	tests	vlsync crates vlpds depends on (sibling repo)	Rust	code	2	24	3	244	244
+vlpds	ui	ui/	CSS	code	7	134	117	7626	7626
+vlpds	ui	ui/	HTML	code	1	0	0	16	16
+vlpds	ui	ui/	TypeScript	code	107	1613	1442	25719	25719
+vlpds	unassigned	(top)	Dockerfile	data	1	5	65	69	69
+vlpds	unassigned	(top)	Markdown	data	2	424	0	5660	5660
+vlpds	unassigned	(top)	TOML	data	3	16	79	145	145
+vlpds	unassigned	.cargo	TOML	data	1	2	2	6	6
+vlpds	unassigned	.github	YAML	data	2	27	14	186	186
+vlpds	unassigned	build	Bourne Shell	data	2	0	24	55	55
+vlpds	unassigned	build	Dockerfile	data	1	1	1	8	8
+vlpds	unassigned	build	YAML	data	1	0	0	28	28
+vlpds	unassigned	checker	Go	code	5	102	95	1223	1223
+vlpds	unassigned	checker-rs	Markdown	data	1	7	0	44	44
+vlpds	unassigned	checker-rs	Rust	code	1	55	69	877	877
+vlpds	unassigned	checker-rs	TOML	data	1	4	3	21	21
+vlpds	unassigned	deploy	JavaScript	code	1	9	7	50	50
+vlpds	unassigned	deploy	Markdown	data	5	62	0	340	340
+vlpds	unassigned	deploy	YAML	data	37	286	671	2965	2965
+vlpds	unassigned	docs	HTML	code	2	67	0	1444	1444
+vlpds	unassigned	docs	Markdown	data	36	1423	1	8684	8684
+vlpds	unassigned	lexicons	JSON	data	40	0	0	2038	2038
+vlpds	unassigned	lexicons	Python	code	1	0	7	36	36
+vlpds	unassigned	ops	Markdown	data	1	494	0	2257	2257
+vlpds	unassigned	ops	YAML	data	1	93	373	836	836
+vlpds	unassigned	passkey-differential	Rust	code	1	3	3	12	12
+vlpds	unassigned	passkey-differential	TOML	data	1	4	5	26	26
+vlpds	unassigned	tools	Python	code	1	22	14	149	149
+vlpds	unassigned	ui	JSON	data	5	0	0	2409	2409
+vlpds	unassigned	ui	JavaScript	code	11	127	126	1628	1628
+vlpds	unassigned	ui	Markdown	data	1	28	0	108	108
+vlpds	unassigned	ui	Python	code	1	2	5	21	21
+vlpds	unassigned	ui	SVG	data	1	0	0	1	1
+vlpds	unassigned	ui	TypeScript	code	1	3	4	21	21
+vlpds	unassigned	vlatproto:(top)	Markdown	data	1	14	0	41	41
+vlpds	unassigned	vlatproto:(top)	TOML	data	3	6	11	49	49
+vlpds	unassigned	vlsync:(top)	Markdown	data	1	17	0	59	59
+vlpds	unassigned	vlsync:(top)	TOML	data	3	2	6	17	17
+vlpds	unassigned	vlsync:crates	Markdown	data	1	12	0	48	48
+vlpds	unassigned	vlsync:crates	Rust	code	14	352	616	3623	3623
+vlpds	unassigned	vlsync:crates	TOML	data	6	14	63	133	133
+vlpds	unassigned	vlsync:docs	Markdown	data	1	62	0	330	330
+vlpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Bourne Shell	data	17	51	191	741	
+vlpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	CSS	code	7	134	117	7626	
+vlpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Dockerfile	data	4	7	71	101	
+vlpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Go	code	8	161	158	2249	
+vlpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	HTML	code	4	70	0	1602	
+vlpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JSON	data	171	1	0	45964	
+vlpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JavaScript	code	46	695	1831	8280	
+vlpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	102	4004	1	26947	
+vlpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Python	code	37	1595	1041	12075	
+vlpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Rust	code	364	11962	20739	157501	
+vlpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	SVG	data	1	0	0	1	
+vlpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TOML	data	8	31	96	239	
+vlpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Text	data	48	105	0	18343	
+vlpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TypeScript	code	111	1637	1446	25924	
+vlpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	YAML	data	47	429	1105	4367	
+vlpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	diff	data	1	2	33	73	
+rustproto	engine-subset	(repo engine, also counted above)	Rust	code	18	514	532	2965	2074
+rustproto	server	src/ without src/cli	Rust	code	145	4688	5768	32646	27973
+rustproto	tests	src/ without src/cli	Rust	code	5	291	100	1674	1674
+rustproto	tests	src/cli	Rust	code	1	35	14	248	248
+rustproto	tool	src/cli	Rust	code	29	700	406	4256	4102
+rustproto	unassigned	(top)	Markdown	data	1	19	0	26	26
+rustproto	unassigned	(top)	TOML	data	2	15	179	127	127
+rustproto	unassigned	(top)	Text	data	1	4	0	17	17
+rustproto	unassigned	.cargo	TOML	data	1	0	7	2	2
+rustproto	unassigned	bash	Bourne Shell	data	24	83	3	93	93
+rustproto	unassigned	data	Markdown	data	1	7	0	22	22
+rustproto	unassigned	docs	Markdown	data	6	377	0	1143	1143
+rustproto	unassigned	powershell	PowerShell	data	26	81	9	362	362
+rustproto	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Bourne Shell	data	24	83	3	93	
+rustproto	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	8	403	0	1191	
+rustproto	whole-repository	(all tracked files of the main repository, also counted in the other rows)	PowerShell	data	26	81	9	362	
+rustproto	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Rust	code	180	5714	6288	38824	
+rustproto	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TOML	data	3	15	186	129	
+rustproto	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Text	data	1	4	0	17	
+cocoon	server	all Go packages in the repo	CSS	code	1	39	14	888	888
+cocoon	server	all Go packages in the repo	Go	code	165	3102	2059	22413	22413
+cocoon	server	all Go packages in the repo	HTML	code	10	29	0	692	692
+cocoon	tests	all Go packages in the repo	Go	code	112	2282	1831	26053	26053
+cocoon	tests	all Go packages in the repo	JSON	data	5	0	0	782	782
+cocoon	tests	all Go packages in the repo	JavaScript	code	1	12	21	204	204
+cocoon	tests	all Go packages in the repo	YAML	data	1	5	0	23	23
+cocoon	unassigned	(top)	Bourne Shell	data	2	14	2	74	74
+cocoon	unassigned	(top)	Dockerfile	data	2	17	4	37	37
+cocoon	unassigned	(top)	JSON	data	1	0	0	45	45
+cocoon	unassigned	(top)	Markdown	data	2	104	0	306	306
+cocoon	unassigned	(top)	YAML	data	3	31	37	364	364
+cocoon	unassigned	(top)	make	data	1	14	2	66	66
+cocoon	unassigned	.github	YAML	data	1	12	18	107	107
+cocoon	unassigned	contrib	Nix	data	1	0	0	41	41
+cocoon	unassigned	docs	Markdown	data	2	26	0	213	213
+cocoon	unassigned	lexicons	JSON	data	40	0	0	2072	2072
+cocoon	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Bourne Shell	data	2	14	2	74	
+cocoon	whole-repository	(all tracked files of the main repository, also counted in the other rows)	CSS	code	1	39	14	888	
+cocoon	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Dockerfile	data	2	17	4	37	
+cocoon	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Go	code	277	5384	3890	48466	
+cocoon	whole-repository	(all tracked files of the main repository, also counted in the other rows)	HTML	code	10	29	0	692	
+cocoon	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JSON	data	46	0	0	2899	
+cocoon	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JavaScript	code	1	12	21	204	
+cocoon	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	4	130	0	519	
+cocoon	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Nix	data	1	0	0	41	
+cocoon	whole-repository	(all tracked files of the main repository, also counted in the other rows)	YAML	data	5	48	55	494	
+cocoon	whole-repository	(all tracked files of the main repository, also counted in the other rows)	make	data	1	14	2	66	
+zds	engine-subset	(repo engine, also counted above)	Zig	code	18	1564	1314	8453	4773
+zds	generated	src/	Zig	code	1	0	1	17	17
+zds	library	zat (sibling repo, same author)	Zig	code	48	2952	2162	17992	10695
+zds	server	src/	C	code	1	23	31	309	309
+zds	server	src/	CSS	code	10	2	33	467	467
+zds	server	src/	HTML	code	3	52	68	608	608
+zds	server	src/	JavaScript	code	5	64	214	2751	2751
+zds	server	src/	Markdown	data	2	27	0	149	149
+zds	server	src/	SVG	data	1	0	0	11	11
+zds	server	src/	Text	data	3	41	0	163	163
+zds	server	src/	Zig	code	70	3386	1667	34870	28360
+zds	tests	src/	Bourne Shell	data	4	38	0	357	357
+zds	tests	src/	JavaScript	code	1	21	0	202	202
+zds	tests	src/	Markdown	data	2	116	0	537	537
+zds	tests	src/	Python	code	2	19	14	202	202
+zds	tests	src/	TypeScript	code	1	16	0	110	110
+zds	tests	src/	Zig	code	8	176	14	2009	2009
+zds	tests	zat (sibling repo, same author)	JSON	data	7	1	0	3594	3594
+zds	tests	zat (sibling repo, same author)	JavaScript	code	1	3	0	20	20
+zds	tests	zat (sibling repo, same author)	Markdown	data	6	68	0	263	263
+zds	tests	zat (sibling repo, same author)	Rust	code	1	0	0	31	31
+zds	tests	zat (sibling repo, same author)	Zig	code	21	970	574	6052	6052
+zds	unassigned	(top)	Dockerfile	data	2	18	19	96	96
+zds	unassigned	(top)	Markdown	data	3	230	0	1792	1792
+zds	unassigned	(top)	TOML	data	1	6	4	41	41
+zds	unassigned	(top)	Zig	code	1	26	16	220	220
+zds	unassigned	.agents	Markdown	data	2	14	0	112	112
+zds	unassigned	.tangled	YAML	data	5	25	47	242	242
+zds	unassigned	config	JSON	data	2	0	0	63	63
+zds	unassigned	config	YAML	data	1	1	8	12	12
+zds	unassigned	dev	Bourne Shell	data	1	3	0	24	24
+zds	unassigned	dev	JSON	data	1	0	0	23	23
+zds	unassigned	dev	JavaScript	code	1	15	0	116	116
+zds	unassigned	docs	Markdown	data	42	1221	0	5381	5381
+zds	unassigned	lexicons	JSON	data	1	0	0	43	43
+zds	unassigned	scripts	Bourne Again Shell	data	1	0	0	13	13
+zds	unassigned	scripts	Bourne Shell	data	1	12	10	75	75
+zds	unassigned	scripts	Markdown	data	1	5	0	7	7
+zds	unassigned	tools	Bourne Shell	data	16	160	253	2009	2009
+zds	unassigned	tools	C	code	1	2	0	32	32
+zds	unassigned	tools	Go	code	7	105	55	1538	1538
+zds	unassigned	tools	JSON	data	4	6	0	54	54
+zds	unassigned	tools	JavaScript	code	4	48	81	795	795
+zds	unassigned	tools	Markdown	data	2	4	0	20	20
+zds	unassigned	tools	Python	code	21	381	305	2747	2747
+zds	unassigned	tools	SQL	code	1	0	4	31	31
+zds	unassigned	tools	YAML	data	6	1019	6	3795	3795
+zds	unassigned	tools	Zig	code	3	26	2	241	241
+zds	unassigned	tools	diff	data	1	0	31	31	31
+zds	unassigned	zat:(top)	Markdown	data	4	367	0	1267	1267
+zds	unassigned	zat:(top)	Zig	code	1	49	19	381	381
+zds	unassigned	zat:.agents	Markdown	data	2	5	0	25	25
+zds	unassigned	zat:.githooks	Bourne Shell	data	1	0	0	8	8
+zds	unassigned	zat:.tangled	YAML	data	3	23	17	160	160
+zds	unassigned	zat:design	Markdown	data	1	34	0	170	170
+zds	unassigned	zat:devlog	Markdown	data	23	890	0	1935	1935
+zds	unassigned	zat:devlog	SVG	data	6	35	5	1178	1178
+zds	unassigned	zat:examples	Markdown	data	8	133	0	547	547
+zds	unassigned	zat:examples	Zig	code	9	73	75	361	361
+zds	unassigned	zat:scripts	Bourne Again Shell	data	2	0	1	21	21
+zds	unassigned	zat:scripts	Bourne Shell	data	2	7	7	66	66
+zds	unassigned	zat:scripts	JavaScript	code	3	42	28	315	315
+zds	unassigned	zat:scripts	Zig	code	6	68	42	528	528
+zds	unassigned	zat:site	CSS	code	1	57	15	525	525
+zds	unassigned	zat:site	HTML	code	1	6	4	62	62
+zds	unassigned	zat:site	JavaScript	code	3	50	40	335	335
+zds	unassigned	zat:site	SVG	data	1	0	0	4	4
+zds	unassigned	zat:site	Text	data	1	11	0	32	32
+zds	vendored	(vendored)	C/C++ Header	code	3	1693	2670	10680	10680
+zds	vendored	(vendored)	JavaScript	code	3	2	9	60	60
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Bourne Again Shell	data	1	0	0	13	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Bourne Shell	data	22	213	263	2465	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	C	code	2	25	31	341	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	C/C++ Header	code	3	1693	2670	10680	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	CSS	code	10	2	33	467	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Dockerfile	data	2	18	19	96	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Go	code	7	105	55	1538	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	HTML	code	3	52	68	608	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JSON	data	8	6	0	183	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JavaScript	code	11	148	295	3864	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	54	1617	0	7998	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Python	code	23	400	319	2949	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	SQL	code	1	0	4	31	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	SVG	data	1	0	0	11	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TOML	data	1	6	4	41	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Text	data	3	41	0	163	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TypeScript	code	1	16	0	110	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	YAML	data	12	1045	61	4049	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Zig	code	83	3614	1700	37357	
+zds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	diff	data	1	0	31	31	
+pegasus	engine-subset	(repo engine, also counted above)	OCaml	code	18	369	163	3294	3294
+pegasus	generated	pegasus/lib and bin	OCaml	code	251	1571	492	7952	7952
+pegasus	library	mist, ipld, kleidos, hermes, hermes_ppx, hermes-cli	Markdown	data	1	24	0	53	53
+pegasus	library	mist, ipld, kleidos, hermes, hermes_ppx, hermes-cli	OCaml	code	33	688	487	8348	8348
+pegasus	server	pegasus/lib and bin	OCaml	code	129	1166	1196	13881	13881
+pegasus	server	pegasus/lib and bin	SQL	code	13	43	1	220	220
+pegasus	tests	mist, ipld, kleidos, hermes, hermes_ppx, hermes-cli	OCaml	code	17	353	177	4426	4426
+pegasus	tests	pegasus/lib and bin	OCaml	code	9	123	31	1728	1728
+pegasus	unassigned	(top)	Dockerfile	data	1	17	0	33	33
+pegasus	unassigned	(top)	JSON	data	1	0	0	25	25
+pegasus	unassigned	(top)	Markdown	data	1	63	0	110	110
+pegasus	unassigned	(top)	YAML	data	3	421	0	2298	2298
+pegasus	unassigned	.github	YAML	data	1	13	0	102	102
+pegasus	unassigned	frontend	JavaScript	code	1	12	0	97	97
+pegasus	unassigned	frontend	Markdown	data	1	17	0	32	32
+pegasus	unassigned	hermes	Markdown	data	1	79	0	278	278
+pegasus	unassigned	hermes-cli	OCaml	code	1	10	16	150	150
+pegasus	unassigned	ipld	Markdown	data	1	30	0	86	86
+pegasus	unassigned	mist	Markdown	data	1	27	0	65	65
+pegasus	unassigned	pegasus	Markdown	data	1	22	0	58	58
+pegasus	unassigned	public	CSS	code	1	8	0	64	64
+pegasus	unassigned	tools	Bourne Shell	data	1	8	0	30	30
+pegasus	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Bourne Shell	data	1	8	0	30	
+pegasus	whole-repository	(all tracked files of the main repository, also counted in the other rows)	CSS	code	1	8	0	64	
+pegasus	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Dockerfile	data	1	17	0	33	
+pegasus	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JSON	data	1	0	0	25	
+pegasus	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JavaScript	code	1	12	0	97	
+pegasus	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	7	262	0	682	
+pegasus	whole-repository	(all tracked files of the main repository, also counted in the other rows)	OCaml	code	440	3911	2399	36485	
+pegasus	whole-repository	(all tracked files of the main repository, also counted in the other rows)	SQL	code	13	43	1	220	
+pegasus	whole-repository	(all tracked files of the main repository, also counted in the other rows)	YAML	data	4	434	0	2400	
+cirrus	library	packages/oauth-provider and packages/spaces	TypeScript	code	30	851	1927	8326	8326
+cirrus	server	packages/pds	HTML	code	1	44	0	892	892
+cirrus	server	packages/pds	TypeScript	code	35	1124	1883	7992	7992
+cirrus	tests	packages/oauth-provider and packages/spaces	JSON	data	2	0	0	23	23
+cirrus	tests	packages/oauth-provider and packages/spaces	TypeScript	code	17	688	306	5995	5995
+cirrus	tests	packages/pds	JSON	data	2	0	0	33	33
+cirrus	tests	packages/pds	TypeScript	code	50	1785	565	13094	13094
+cirrus	tool	packages/pds/src/cli	TypeScript	code	34	871	1014	7800	7800
+cirrus	unassigned	(top)	JSON	data	4	0	0	95	95
+cirrus	unassigned	(top)	Markdown	data	2	122	0	262	262
+cirrus	unassigned	(top)	YAML	data	2	3226	10	12814	12814
+cirrus	unassigned	.changeset	JSON	data	1	0	0	15	15
+cirrus	unassigned	.changeset	Markdown	data	1	2	0	6	6
+cirrus	unassigned	.github	YAML	data	5	21	22	175	175
+cirrus	unassigned	apps	CSS	code	1	6	0	32	32
+cirrus	unassigned	apps	HTML	code	1	0	0	18	18
+cirrus	unassigned	apps	JSON	data	3	0	0	104	104
+cirrus	unassigned	apps	TypeScript	code	31	483	338	8643	8643
+cirrus	unassigned	demos	JSON	data	1	0	0	27	27
+cirrus	unassigned	demos	Markdown	data	1	35	0	68	68
+cirrus	unassigned	docs	JSON	data	4	0	0	54	54
+cirrus	unassigned	docs	JavaScript	code	1	2	2	134	134
+cirrus	unassigned	docs	Markdown	data	36	1208	0	2211	2211
+cirrus	unassigned	docs	SVG	data	2	0	0	6	6
+cirrus	unassigned	docs	TypeScript	code	1	1	0	6	6
+cirrus	unassigned	packages	JSON	data	56	0	0	2519	2519
+cirrus	unassigned	packages	JavaScript	code	4	76	65	333	333
+cirrus	unassigned	packages	Markdown	data	14	894	0	1880	1880
+cirrus	unassigned	packages	TypeScript	code	72	994	1397	13475	13475
+cirrus	unassigned	plans	Markdown	data	12	629	0	1696	1696
+cirrus	whole-repository	(all tracked files of the main repository, also counted in the other rows)	CSS	code	1	6	0	32	
+cirrus	whole-repository	(all tracked files of the main repository, also counted in the other rows)	HTML	code	2	44	0	910	
+cirrus	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JSON	data	73	0	0	2870	
+cirrus	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JavaScript	code	5	78	67	467	
+cirrus	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	66	2890	0	6123	
+cirrus	whole-repository	(all tracked files of the main repository, also counted in the other rows)	SVG	data	2	0	0	6	
+cirrus	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TypeScript	code	270	6797	7430	65331	
+cirrus	whole-repository	(all tracked files of the main repository, also counted in the other rows)	YAML	data	7	3247	32	12989	
+pdsjs	generated	core, node, storage-sqlite, blobs-fs, lexicon-resolver, docker/	JavaScript	code	1	1	12	3806	3806
+pdsjs	library	packages/spaces (optional, in the container image)	JavaScript	code	31	508	2038	4799	4799
+pdsjs	server	core, node, storage-sqlite, blobs-fs, lexicon-resolver, docker/	JSON	data	1	0	0	12	12
+pdsjs	server	core, node, storage-sqlite, blobs-fs, lexicon-resolver, docker/	JavaScript	code	56	2043	6754	15933	15933
+pdsjs	server	core, node, storage-sqlite, blobs-fs, lexicon-resolver, docker/	Markdown	data	1	3	0	5	5
+pdsjs	tests	core, node, storage-sqlite, blobs-fs, lexicon-resolver, docker/	JavaScript	code	38	798	654	5901	5901
+pdsjs	tests	packages/account-ui	JavaScript	code	1	40	188	276	276
+pdsjs	tests	packages/spaces (optional, in the container image)	JavaScript	code	25	520	321	5507	5507
+pdsjs	tests	test	JSON	data	3	0	0	388	388
+pdsjs	tests	test	JavaScript	code	59	2492	2297	20448	20448
+pdsjs	ui	packages/account-ui	CSS	code	1	39	17	203	203
+pdsjs	ui	packages/account-ui	HTML	code	1	0	0	13	13
+pdsjs	ui	packages/account-ui	JSX	code	75	417	517	8881	8881
+pdsjs	ui	packages/account-ui	JavaScript	code	12	90	426	1061	1061
+pdsjs	unassigned	(top)	Dockerfile	data	1	12	19	42	42
+pdsjs	unassigned	(top)	JSON	data	5	0	0	175	175
+pdsjs	unassigned	(top)	JavaScript	code	1	4	164	135	135
+pdsjs	unassigned	(top)	Markdown	data	3	135	0	383	383
+pdsjs	unassigned	(top)	TOML	data	1	9	24	25	25
+pdsjs	unassigned	(top)	YAML	data	3	1007	11	3899	3899
+pdsjs	unassigned	.changeset	JSON	data	1	0	0	28	28
+pdsjs	unassigned	.changeset	Markdown	data	10	31	0	198	198
+pdsjs	unassigned	.pdsjs	Markdown	data	1	10	0	40	40
+pdsjs	unassigned	.pdsjs	YAML	data	9	64	105	471	471
+pdsjs	unassigned	.tangled	YAML	data	2	21	85	97	97
+pdsjs	unassigned	docs	Markdown	data	51	6384	0	24209	24209
+pdsjs	unassigned	examples	JSON	data	7	0	0	101	101
+pdsjs	unassigned	examples	JavaScript	code	8	281	375	3003	3003
+pdsjs	unassigned	examples	Markdown	data	6	31	0	100	100
+pdsjs	unassigned	examples	TOML	data	1	7	35	12	12
+pdsjs	unassigned	examples	TypeScript	code	1	4	1	20	20
+pdsjs	unassigned	packages	Bourne Shell	data	1	3	8	16	16
+pdsjs	unassigned	packages	CSS	code	3	108	53	947	947
+pdsjs	unassigned	packages	Dockerfile	data	2	19	54	53	53
+pdsjs	unassigned	packages	HTML	code	3	0	0	70	70
+pdsjs	unassigned	packages	JSON	data	28	0	0	904	904
+pdsjs	unassigned	packages	JSX	code	131	708	1938	11379	11379
+pdsjs	unassigned	packages	JavaScript	code	284	5331	15388	53676	53676
+pdsjs	unassigned	packages	Markdown	data	35	1644	0	7975	7975
+pdsjs	unassigned	packages	YAML	data	1	1	3	28	28
+pdsjs	unassigned	scripts	Bourne Shell	data	1	10	12	57	57
+pdsjs	unassigned	scripts	JavaScript	code	18	472	886	4087	4087
+pdsjs	unassigned	scripts	Markdown	data	2	38	0	163	163
+pdsjs	unassigned	scripts	SVG	data	1	0	0	5	5
+pdsjs	unassigned	scripts	TypeScript	code	2	29	16	326	326
+pdsjs	unassigned	types	TypeScript	code	1	2	7	7	7
+pdsjs	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Bourne Shell	data	2	13	20	73	
+pdsjs	whole-repository	(all tracked files of the main repository, also counted in the other rows)	CSS	code	4	147	70	1150	
+pdsjs	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Dockerfile	data	3	31	73	95	
+pdsjs	whole-repository	(all tracked files of the main repository, also counted in the other rows)	HTML	code	4	0	0	83	
+pdsjs	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JSON	data	45	0	0	1608	
+pdsjs	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JSX	code	206	1125	2455	20260	
+pdsjs	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JavaScript	code	534	12580	29503	118632	
+pdsjs	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	109	8276	0	33073	
+pdsjs	whole-repository	(all tracked files of the main repository, also counted in the other rows)	SVG	data	1	0	0	5	
+pdsjs	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TOML	data	2	16	59	37	
+pdsjs	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TypeScript	code	4	35	24	353	
+pdsjs	whole-repository	(all tracked files of the main repository, also counted in the other rows)	YAML	data	15	1093	204	4495	
+alteran	server	src/	JSON	data	14	0	0	6886	6886
+alteran	server	src/	JavaScript	code	1	28	9	183	183
+alteran	server	src/	SQL	code	14	0	19	262	262
+alteran	server	src/	TypeScript	code	179	2030	1282	15273	15273
+alteran	tests	src/	JSON	data	1	0	0	16	16
+alteran	tests	src/	TypeScript	code	76	1391	339	9989	9989
+alteran	unassigned	(top)	JSON	data	4	0	0	159	159
+alteran	unassigned	(top)	JavaScript	code	1	1	1	89	89
+alteran	unassigned	(top)	Markdown	data	2	228	0	630	630
+alteran	unassigned	(top)	Nix	data	1	3	0	17	17
+alteran	unassigned	(top)	TypeScript	code	3	6	0	21	21
+alteran	unassigned	(top)	YAML	data	1	3	9	3	3
+alteran	unassigned	.github	YAML	data	2	6	7	98	98
+alteran	unassigned	docs	Markdown	data	6	508	0	1480	1480
+alteran	unassigned	scripts	Bourne Shell	data	10	248	135	1368	1368
+alteran	unassigned	scripts	JavaScript	code	2	18	19	67	67
+alteran	unassigned	scripts	Markdown	data	1	33	0	117	117
+alteran	unassigned	scripts	TypeScript	code	15	281	249	1898	1898
+alteran	unassigned	types	TypeScript	code	2	3	3	66	66
+alteran	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Bourne Shell	data	10	248	135	1368	
+alteran	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JSON	data	19	0	0	7061	
+alteran	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JavaScript	code	4	47	29	339	
+alteran	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	9	769	0	2227	
+alteran	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Nix	data	1	3	0	17	
+alteran	whole-repository	(all tracked files of the main repository, also counted in the other rows)	SQL	code	14	0	19	262	
+alteran	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TypeScript	code	275	3711	1873	27247	
+alteran	whole-repository	(all tracked files of the main repository, also counted in the other rows)	YAML	data	3	9	16	101	
+micropod	server	src/	JavaScript	code	18	603	171	4727	4727
+micropod	tests	src/	JavaScript	code	18	497	112	3195	3195
+micropod	unassigned	(top)	JSON	data	1	0	0	41	41
+micropod	unassigned	(top)	JavaScript	code	2	1	0	18	18
+micropod	unassigned	(top)	Markdown	data	1	30	0	133	133
+micropod	unassigned	scripts	JavaScript	code	4	35	10	178	178
+micropod	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JSON	data	1	0	0	41	
+micropod	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JavaScript	code	42	1136	293	8118	
+micropod	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	1	30	0	133	
+arroba	engine-subset	(repo engine, also counted above)	Python	code	5	630	1040	1311	1311
+arroba	library	lexrpc (sibling repo, same author)	JSON	data	606	28	0	35826	35826
+arroba	library	lexrpc (sibling repo, same author)	Markdown	data	4	69	0	154	154
+arroba	library	lexrpc (sibling repo, same author)	Python	code	5	261	415	786	786
+arroba	server	arroba/ and app.py	Python	code	20	1464	2033	3525	3525
+arroba	tests	arroba/ and app.py	JSON	data	4	0	0	189	189
+arroba	tests	arroba/ and app.py	Markdown	data	2	3	0	10	10
+arroba	tests	arroba/ and app.py	Python	code	23	1367	1091	5692	5692
+arroba	tests	arroba/ and app.py	Text	data	1	0	0	156	156
+arroba	tests	lexrpc (sibling repo, same author)	JSON	data	9	0	0	834	834
+arroba	tests	lexrpc (sibling repo, same author)	Markdown	data	2	3	0	10	10
+arroba	tests	lexrpc (sibling repo, same author)	Python	code	8	463	248	2488	2488
+arroba	tests	lexrpc (sibling repo, same author)	Text	data	23	77	0	604	604
+arroba	unassigned	(top)	Markdown	data	1	90	6	386	386
+arroba	unassigned	(top)	Python	code	3	25	20	80	80
+arroba	unassigned	(top)	TOML	data	1	11	4	81	81
+arroba	unassigned	(top)	YAML	data	2	7	12	23	23
+arroba	unassigned	.circleci	YAML	data	1	9	9	41	41
+arroba	unassigned	.github	YAML	data	3	14	25	69	69
+arroba	unassigned	docs	Bourne Shell	data	1	7	12	15	15
+arroba	unassigned	docs	CSS	code	1	6	4	23	23
+arroba	unassigned	docs	HTML	code	2	8	0	18	18
+arroba	unassigned	docs	Python	code	1	83	203	81	81
+arroba	unassigned	docs	reStructuredText	data	2	240	54	645	645
+arroba	unassigned	lexrpc:(top)	Markdown	data	1	91	0	318	318
+arroba	unassigned	lexrpc:(top)	TOML	data	1	11	7	69	69
+arroba	unassigned	lexrpc:(top)	YAML	data	1	3	3	14	14
+arroba	unassigned	lexrpc:.circleci	YAML	data	1	8	7	31	31
+arroba	unassigned	lexrpc:.github	YAML	data	3	11	24	51	51
+arroba	unassigned	lexrpc:docs	Bourne Shell	data	1	7	12	15	15
+arroba	unassigned	lexrpc:docs	CSS	code	1	6	4	23	23
+arroba	unassigned	lexrpc:docs	HTML	code	2	8	0	18	18
+arroba	unassigned	lexrpc:docs	Python	code	1	83	203	80	80
+arroba	unassigned	lexrpc:docs	reStructuredText	data	2	161	67	424	424
+arroba	unassigned	lexrpc:examples	Python	code	2	16	8	53	53
+arroba	unassigned	scripts	Python	code	1	44	24	136	136
+arroba	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Bourne Shell	data	1	7	12	15	
+arroba	whole-repository	(all tracked files of the main repository, also counted in the other rows)	CSS	code	1	6	4	23	
+arroba	whole-repository	(all tracked files of the main repository, also counted in the other rows)	HTML	code	2	8	0	18	
+arroba	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JSON	data	4	0	0	189	
+arroba	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	3	93	6	396	
+arroba	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Python	code	48	2983	3371	9514	
+arroba	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TOML	data	1	11	4	81	
+arroba	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Text	data	1	0	0	156	
+arroba	whole-repository	(all tracked files of the main repository, also counted in the other rows)	YAML	data	6	30	46	133	
+arroba	whole-repository	(all tracked files of the main repository, also counted in the other rows)	reStructuredText	data	2	240	54	645	
+millipds	engine-subset	(repo engine, also counted above)	C	code	1	137	94	1311	1311
+millipds	engine-subset	(repo engine, also counted above)	Python	code	13	265	312	975	975
+millipds	library	atmst and cbrrr (sibling repos, same author)	C	code	1	137	94	1311	1311
+millipds	library	atmst and cbrrr (sibling repos, same author)	Python	code	13	265	312	975	975
+millipds	server	src/millipds	HTML	code	4	12	0	149	149
+millipds	server	src/millipds	Python	code	15	517	492	2587	2587
+millipds	tests	atmst and cbrrr (sibling repos, same author)	Python	code	6	68	22	342	342
+millipds	tests	atmst and cbrrr (sibling repos, same author)	YAML	data	2	0	0	54	54
+millipds	tests	src/millipds	Bourne Shell	data	2	18	5	49	49
+millipds	tests	src/millipds	Python	code	9	356	252	1916	1916
+millipds	tests	src/millipds	YAML	data	1	0	0	30	30
+millipds	unassigned	(top)	Dockerfile	data	1	9	8	12	12
+millipds	unassigned	(top)	JSON	data	1	0	0	5	5
+millipds	unassigned	(top)	Markdown	data	1	14	0	25	25
+millipds	unassigned	(top)	TOML	data	1	7	0	60	60
+millipds	unassigned	.vscode	JSON	data	1	0	0	15	15
+millipds	unassigned	atmst:(top)	Markdown	data	1	13	0	31	31
+millipds	unassigned	atmst:(top)	TOML	data	1	4	0	35	35
+millipds	unassigned	atmst:.github	YAML	data	1	0	0	38	38
+millipds	unassigned	atmst:.vscode	JSON	data	1	0	0	5	5
+millipds	unassigned	atmst:docs	DOS Batch	data	1	8	1	26	26
+millipds	unassigned	atmst:docs	Python	code	1	9	10	10	10
+millipds	unassigned	atmst:docs	make	data	1	4	7	9	9
+millipds	unassigned	atmst:docs	reStructuredText	data	3	34	18	42	42
+millipds	unassigned	dag-cbrrr:(top)	Markdown	data	1	28	0	84	84
+millipds	unassigned	dag-cbrrr:(top)	Python	code	4	32	19	110	110
+millipds	unassigned	dag-cbrrr:(top)	TOML	data	1	5	0	39	39
+millipds	unassigned	dag-cbrrr:.github	YAML	data	1	0	0	35	35
+millipds	unassigned	docs	Markdown	data	4	79	0	187	187
+millipds	unassigned	migration_scripts	Python	code	3	36	30	45	45
+millipds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Bourne Shell	data	2	18	5	49	
+millipds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Dockerfile	data	1	9	8	12	
+millipds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	HTML	code	4	12	0	149	
+millipds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JSON	data	2	0	0	20	
+millipds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	5	93	0	212	
+millipds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Python	code	27	909	774	4548	
+millipds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TOML	data	1	7	0	60	
+millipds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	YAML	data	1	0	0	30	
+picopds	server	all Python files	Markdown	data	1	20	0	42	42
+picopds	server	all Python files	Python	code	9	266	155	1104	1104
+picopds	server	all Python files	Text	data	1	0	0	8	8
+picopds	tests	all Python files	Python	code	1	9	1	19	19
+picopds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	1	20	0	42	
+picopds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Python	code	10	275	156	1123	
+picopds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Text	data	1	0	0	8	
+tranquil	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Bourne Shell	data	3	15	0	315	
+tranquil	whole-repository	(all tracked files of the main repository, also counted in the other rows)	CSS	code	5	1039	0	5202	
+tranquil	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Dockerfile	data	3	9	0	79	
+tranquil	whole-repository	(all tracked files of the main repository, also counted in the other rows)	HTML	code	16	43	0	994	
+tranquil	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JSON	data	475	0	0	23218	
+tranquil	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JavaScript	code	1	0	0	6	
+tranquil	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	13	395	0	1068	
+tranquil	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Nix	data	8	111	7	668	
+tranquil	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Rust	code	535	21564	1706	204965	
+tranquil	whole-repository	(all tracked files of the main repository, also counted in the other rows)	SQL	code	59	57	16	707	
+tranquil	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Svelte	code	64	1210	0	11739	
+tranquil	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TOML	data	50	280	701	1375	
+tranquil	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Text	data	54	94	0	308	
+tranquil	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TypeScript	code	52	1685	3	12321	
+tranquil	whole-repository	(all tracked files of the main repository, also counted in the other rows)	YAML	data	10	625	2	2508	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Bourne Shell	data	14	293	455	2104	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	C	code	136	4728	7269	54930	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	C++	code	10	395	199	5722	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	C/C++ Header	code	71	830	2486	2977	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	CMake	data	1	93	101	740	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	CSS	code	1	5	15	42	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Dockerfile	data	4	47	133	233	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	HTML	code	1	0	0	12	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JSON	data	9	0	0	10621	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JavaScript	code	2	3	5	45	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	31	1072	12	3043	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Python	code	3	47	41	200	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	SVG	data	3	0	0	3	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Svelte	code	27	345	25	5064	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TOML	data	2	29	197	49	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Text	data	1	0	0	3	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TypeScript	code	21	255	313	2060	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	YAML	data	26	145	440	1559	
+metalbear	whole-repository	(all tracked files of the main repository, also counted in the other rows)	make	data	1	8	0	35	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Bourne Again Shell	data	4	26	44	158	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Bourne Shell	data	39	259	1047	2059	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	CSS	code	9	123	325	1356	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Dockerfile	data	5	25	158	95	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Gradle	code	3	11	0	73	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	HTML	code	15	169	61	2788	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JSON	data	160	0	0	9572	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	JavaScript	code	43	472	799	3978	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Kotlin	code	5	36	35	167	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Markdown	data	397	18387	1308	64494	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Nix	data	3	21	31	140	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	ProGuard	code	1	3	18	0	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Python	code	1	22	21	89	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Rust	code	552	23323	42547	188193	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	SQL	code	86	203	1042	1197	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	SVG	data	6	6	38	118	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Svelte	code	106	1557	204	24939	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Swift	code	19	259	498	1487	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TOML	data	35	187	646	1152	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	Text	data	16	60	0	555	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	TypeScript	code	222	2816	7114	22088	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	XML	data	8	41	247	145	
+ezpds	whole-repository	(all tracked files of the main repository, also counted in the other rows)	YAML	data	23	2347	520	8944	

@@ -1,0 +1,6 @@
+# (in an empty directory holding package.json) npm install --omit=dev --ignore-scripts --no-audit --no-fund
+# ok, 13 s, 10.9.9
+# last 30 of 3 lines
+$ npm install --omit=dev --ignore-scripts --no-audit --no-fund
+
+added 158 packages in 14s

@@ -1,0 +1,1053 @@
+# What tools/compare-implementations.py measures, and how.
+#
+# One [[source]] per implementation. Fields:
+#
+#   name, title        short name used in file names, and the name shown in tables
+#   url, commit        where to clone from, and the commit to check out
+#   dir                directory name under the cache, when it differs from name
+#   licence, language, version, accounts, does
+#                      shown in the tables as written here; not measured
+#   mechanical_only    true for licences this project does not read. The script
+#                      then only runs git, cloc over the whole checkout, and a
+#                      count of the entries in a top-level lockfile. No other
+#                      key that reads files is accepted for such a source.
+#   local              true for this repository itself
+#
+#   [[source.repo]]        a second repository: a sibling library by the same
+#                          author, or a distribution wrapper
+#   [[source.component]]   kind (server, library, ui or tool), roots (package
+#                          directories), src (the parts of each root that are
+#                          source; the whole root when left out), label
+#   tests, generated, vendored, not_tests
+#                          regular expressions on a file's path, on top of the
+#                          rules in the script that apply to every source
+#   [[source.test_roots]]  directories that are tests although no rule says so
+#   [source.engine]        the parts that make up the repo engine alone
+#   [[source.deps]]        one dependency count: method and what it needs.
+#                          Methods: cargo-tree, go-list, go-mod, pnpm-closure,
+#                          npm-lock, npm-manifest, npm-resolve, deno-lock,
+#                          pip-report, zig-zon, dune-project, lockfile-total.
+#                          The first one listed is the one the summary shows.
+#   [[source.build]]       one build for the size table
+#   [[source.size]]        a size that was not measured by the script: a figure
+#                          from the project's docs, or one measured elsewhere
+#
+# Paths were chosen from directory names and manifests only.
+
+# ------------------------------------------------------------------ ours
+
+[[source]]
+name = "solar-pds"
+title = "Solar PDS (ours, unfinished)"
+local = true
+licence = "MIT or Apache-2.0"
+language = "Rust"
+version = "0.0.0"
+accounts = "one"
+does = "Repo engine (tree, commits, signatures, CAR), a SQLite store, CAR import and export, a command line, and a server for the calls that need no signing in. No writes over HTTP, auth, OAuth, blobs or firehose yet"
+vendored = ["^tests/vectors/", "^tests/oracles/reference-ts/node_modules/"]
+
+  [[source.component]]
+  kind = "library"
+  label = "core: syntax, drisl, mst, repo"
+  roots = ["crates/syntax", "crates/drisl", "crates/mst", "crates/repo"]
+  src = ["src"]
+
+  [[source.component]]
+  kind = "server"
+  label = "store and cli"
+  roots = ["crates/store", "crates/cli"]
+  src = ["src"]
+  [[source.component]]
+  kind = "server"
+  label = "http and server (read-only endpoints)"
+  roots = ["crates/http", "crates/server"]
+  src = ["src"]
+
+  [[source.component]]
+  kind = "tool"
+  label = "developer tools, not shipped"
+  roots = ["tools", "probes"]
+
+  [[source.test_roots]]
+  path = "tests"
+  [[source.test_roots]]
+  path = "tools/testkit"
+
+  [source.engine]
+  includes = "syntax, DRISL (CBOR, CID, base32, base58 and varints written here), the tree, commits, CAR and key handling. Curve arithmetic and SHA-2 come from third-party crates"
+    [[source.engine.part]]
+    path = "crates/syntax/src"
+    [[source.engine.part]]
+    path = "crates/drisl/src"
+    [[source.engine.part]]
+    path = "crates/mst/src"
+    [[source.engine.part]]
+    path = "crates/repo/src"
+
+  [[source.deps]]
+  label = "cli (solarpds): core, store, SQLite, http and server"
+  method = "cargo-tree"
+  package = "solarpds"
+  [[source.deps]]
+  label = "core and store (solarpds-store)"
+  method = "cargo-tree"
+  package = "solarpds-store"
+  [[source.deps]]
+  label = "core alone (solarpds-repo)"
+  method = "cargo-tree"
+  package = "solarpds-repo"
+  [[source.deps]]
+  label = "Cargo.lock, every entry"
+  method = "lockfile-total"
+  lockfile = "Cargo.lock"
+
+  [[source.build]]
+  label = "solarpds, x86-64 Linux, glibc, as found in target/release"
+  origin = "measured here, not built by this script"
+  artifacts = ["target/release/solarpds"]
+  strip = false
+  note = "release profile: opt-level s, LTO, one codegen unit, panic=abort, stripped by cargo. The size of a file an earlier build left in target/; this script did not build it"
+
+  [[source.size]]
+  label = "solarpds with SQLite and the read-only server, aarch64 Linux, static musl"
+  origin = "built by tools/build-static.sh on 1 Dec 2026, entered by hand"
+  bytes = 1829888
+  linkage = "static"
+  note = "same release profile, stripped"
+  [[source.size]]
+  label = "solarpds with SQLite and the read-only server, armv7 Linux, static musl"
+  origin = "built by tools/build-static.sh on 1 Dec 2026, entered by hand"
+  bytes = 1796448
+  linkage = "static"
+  note = "same release profile, stripped"
+  [[source.size]]
+  label = "solarpds with SQLite and the read-only server, x86-64 Linux, static musl"
+  origin = "built by tools/build-static.sh on 1 Dec 2026, entered by hand"
+  bytes = 1984808
+  linkage = "static"
+  note = "same release profile, stripped"
+  [[source.size]]
+  label = "protocol core alone, riscv32imc, no operating system"
+  origin = "measured by tools/budget.py on 1 Dec 2026, entered by hand"
+  bytes = 144746
+  linkage = "static"
+  note = "bytes of flash (code and read-only data) of probes/footprint, which links every part of the core and none of the store or server. With the HTTP layer linked in as well it is 160,686"
+
+# ------------------------------------------------------------- permissive
+
+[[source]]
+name = "reference"
+title = "reference PDS"
+url = "https://github.com/bluesky-social/atproto"
+dir = "atproto"
+commit = "fd0f815af7cbbd4db21301449e1036ae70e2c2ce"
+licence = "MIT or Apache-2.0"
+language = "TypeScript on Node"
+version = "@atproto/pds 0.6.0"
+accounts = "many"
+does = "Full PDS: Sync 1.1 firehose, app passwords, OAuth server, email 2FA, migration, lexicon validation, read-after-write, Spaces key rollout"
+# Message catalogues and SVG-in-TSX icon sets are not hand-written logic, but
+# only the catalogues can be told apart by name.
+generated = ["/locales/.*\\.(po|js|ts)$"]
+
+  [[source.repo]]
+  name = "pds-dist"
+  url = "https://github.com/bluesky-social/pds"
+  commit = "f3ce8887cbcecf7cda942d482d1c536b7e725fe1"
+
+  [[source.component]]
+  kind = "server"
+  label = "packages/pds and services/pds"
+  roots = ["packages/pds"]
+  src = ["src"]
+  [[source.component]]
+  kind = "server"
+  label = "packages/pds and services/pds"
+  roots = ["services/pds"]
+  [[source.component]]
+  kind = "server"
+  label = "distribution wrapper (bluesky-social/pds: service/)"
+  repo = "pds-dist"
+  roots = ["service"]
+
+  # Every workspace package the production dependencies of packages/pds reach,
+  # found by walking pnpm-lock.yaml (results/raw/deps lists them).
+  [[source.component]]
+  kind = "library"
+  label = "workspace packages packages/pds depends on"
+  roots = [
+    "packages/aws", "packages/car", "packages/common", "packages/common-web",
+    "packages/crypto", "packages/did", "packages/identity",
+    "packages/internal/did-resolver", "packages/internal/fetch",
+    "packages/internal/fetch-node", "packages/internal/handle-resolver",
+    "packages/internal/handle-resolver-node", "packages/internal/identity-resolver",
+    "packages/internal/opentelemetry-node", "packages/internal/pipe",
+    "packages/internal/simple-store", "packages/internal/simple-store-memory",
+    "packages/internal/simple-store-redis", "packages/internal/xrpc-utils",
+    "packages/lex/lex-cbor", "packages/lex/lex-client", "packages/lex/lex-data",
+    "packages/lex/lex-document", "packages/lex/lex-json", "packages/lex/lex-resolver",
+    "packages/lex/lex-rpc", "packages/lex/lex-schema", "packages/lexicon",
+    "packages/oauth/jwk", "packages/oauth/jwk-jose", "packages/oauth/oauth-provider",
+    "packages/oauth/oauth-provider-api", "packages/oauth/oauth-resolver",
+    "packages/oauth/oauth-scopes", "packages/oauth/oauth-types", "packages/repo",
+    "packages/space", "packages/star", "packages/syntax", "packages/ws-client",
+    "packages/xrpc", "packages/xrpc-server",
+  ]
+  src = ["src"]
+  [[source.component]]
+  kind = "ui"
+  label = "packages/oauth/oauth-provider-ui"
+  roots = ["packages/oauth/oauth-provider-ui"]
+  src = ["src"]
+
+  [source.engine]
+  includes = "packages repo, car, syntax, crypto, common-web, lex-cbor, lex-data and lex-json: everything packages/repo depends on inside the workspace. CBOR (cborg), CIDs and multibase (multiformats), curves and hashes (@noble) are third-party"
+    [[source.engine.part]]
+    path = "packages/repo/src"
+    [[source.engine.part]]
+    path = "packages/car/src"
+    [[source.engine.part]]
+    path = "packages/syntax/src"
+    [[source.engine.part]]
+    path = "packages/crypto/src"
+    [[source.engine.part]]
+    path = "packages/common-web/src"
+    [[source.engine.part]]
+    path = "packages/lex/lex-cbor/src"
+    [[source.engine.part]]
+    path = "packages/lex/lex-data/src"
+    [[source.engine.part]]
+    path = "packages/lex/lex-json/src"
+
+  [[source.deps]]
+  label = "packages/pds in the monorepo"
+  method = "pnpm-closure"
+  lockfile = "pnpm-lock.yaml"
+  importer = "packages/pds"
+  [[source.deps]]
+  label = "distribution wrapper (service/), as installed"
+  method = "pnpm-closure"
+  repo = "pds-dist"
+  lockfile = "service/pnpm-lock.yaml"
+  importer = "."
+  first_party = "^@atproto(-labs)?/"
+
+  [[source.build]]
+  label = "production install of the distribution wrapper"
+  repo = "pds-dist"
+  cwd = "service"
+  commands = [["pnpm", "install", "--prod", "--frozen-lockfile"]]
+  measure_dirs = ["node_modules", "."]
+  clean = ["service/node_modules"]
+  toolchain = ["pnpm", "--version"]
+  note = "the command the Dockerfile runs. The published @atproto packages hold built JavaScript. The Node runtime is not included"
+    [[source.build.system]]
+    label = "for scale: the Node runtime on this machine (node 22 binary)"
+    path = "/opt/node22/bin/node"
+    note = "every Node implementation needs one of these beside its install; the reference's image uses Node 24"
+
+  [[source.size]]
+  label = "memory recommended for 1 to 20 users"
+  origin = "their docs"
+  where = "bluesky-social/pds README.md, hardware table"
+  note = "1 GB of RAM"
+
+[[source]]
+name = "rsky"
+title = "rsky-pds"
+url = "https://github.com/blacksky-algorithms/rsky"
+commit = "803c8a722fb4b6231be9e833a8024243879b8a51"
+licence = "Apache-2.0"
+language = "Rust"
+version = "rsky-pds 1.14.21"
+accounts = "many"
+does = "Full PDS: Sync 1.1, app passwords, OAuth, migration, read-after-write, Spaces. Record validation is type and blob limits only"
+generated = ["^rsky-pds/src/lexicon/"]
+
+  [[source.component]]
+  kind = "server"
+  label = "rsky-pds"
+  roots = ["rsky-pds"]
+  src = ["src", "templates", "build.rs"]
+  [[source.component]]
+  kind = "library"
+  label = "rsky-* crates rsky-pds depends on"
+  roots = ["rsky-common", "rsky-crypto", "rsky-identity", "rsky-lexicon", "rsky-oauth",
+           "rsky-repo", "rsky-space", "rsky-space-host", "rsky-syntax"]
+  src = ["src"]
+
+  [source.engine]
+  includes = "rsky-repo, rsky-syntax, rsky-crypto and rsky-common. CBOR (serde_ipld_dagcbor), CIDs, multibase and the curves (secp256k1, p256) are third-party"
+    [[source.engine.part]]
+    path = "rsky-repo/src"
+    [[source.engine.part]]
+    path = "rsky-syntax/src"
+    [[source.engine.part]]
+    path = "rsky-crypto/src"
+    [[source.engine.part]]
+    path = "rsky-common/src"
+
+  [[source.deps]]
+  label = "rsky-pds"
+  method = "cargo-tree"
+  package = "rsky-pds"
+  env = { RUSTUP_TOOLCHAIN = "1.97.0" }
+  [[source.deps]]
+  label = "Cargo.lock, every entry"
+  method = "lockfile-total"
+  lockfile = "Cargo.lock"
+
+  [[source.build]]
+  label = "rsky-pds, release, x86-64 Linux glibc"
+  commands = [["cargo", "build", "--release", "--locked", "--package", "rsky-pds"]]
+  env = { RUSTUP_TOOLCHAIN = "1.97.0" }
+  artifacts = ["target/release/rsky-pds"]
+  clean = ["target"]
+  toolchain = ["cargo", "--version"]
+  note = "release profile is cargo's default with debug off. The repo pins Rust 1.86; built with 1.97.0"
+
+[[source]]
+name = "atproto-crates"
+title = "atproto-crates PDS"
+url = "https://tangled.org/ngerakines.me/atproto-crates"
+commit = "4a8b9a4a94454b4a9816963de74c39266bc26b94"
+licence = "MIT"
+language = "Rust"
+version = "atproto-pds 0.15.0"
+accounts = "many"
+does = "Full PDS: Sync 1.1, app passwords, OAuth, passkeys, migration with a wizard, full record validation, Spaces. No read-after-write"
+
+  [[source.component]]
+  kind = "server"
+  label = "crates/atproto-pds"
+  roots = ["crates/atproto-pds"]
+  src = ["src", "migrations", "assets", "build.rs"]
+  [[source.component]]
+  kind = "library"
+  label = "atproto-* crates atproto-pds depends on"
+  roots = ["crates/atproto-client", "crates/atproto-dasl", "crates/atproto-firehose",
+           "crates/atproto-identity", "crates/atproto-lexicon", "crates/atproto-oauth",
+           "crates/atproto-record", "crates/atproto-repo", "crates/atproto-space",
+           "crates/atproto-xrpcs"]
+  src = ["src", "build.rs"]
+
+  [[source.test_roots]]
+  path = "tests"
+
+  [source.engine]
+  includes = "atproto-repo (tree, commits), atproto-dasl (CBOR, CIDs, CAR, written here) and atproto-record (AT-URIs, TIDs, datetimes, and also community lexicon types). Keys live in atproto-identity, which is left out because it is mostly DID and handle resolution; curves and hashes are third-party"
+    [[source.engine.part]]
+    path = "crates/atproto-repo/src"
+    [[source.engine.part]]
+    path = "crates/atproto-dasl/src"
+    [[source.engine.part]]
+    path = "crates/atproto-record/src"
+
+  [[source.deps]]
+  label = "atproto-pds, features the Dockerfile builds (clap, smtp, metrics, hickory-dns)"
+  method = "cargo-tree"
+  package = "atproto-pds"
+  args = ["--features", "clap,smtp,metrics,hickory-dns"]
+  [[source.deps]]
+  label = "atproto-pds, default features"
+  method = "cargo-tree"
+  package = "atproto-pds"
+  [[source.deps]]
+  label = "Cargo.lock, every entry"
+  method = "lockfile-total"
+  lockfile = "Cargo.lock"
+
+  [[source.build]]
+  label = "pds, release, features of Dockerfile.pds, x86-64 Linux glibc"
+  commands = [["cargo", "build", "--release", "--locked", "-p", "atproto-pds", "--bin", "pds",
+               "--features", "clap,smtp,metrics,hickory-dns"]]
+  artifacts = ["target/release/pds"]
+  clean = ["target"]
+  toolchain = ["cargo", "--version"]
+  note = "release profile is cargo's default (no LTO, not stripped)"
+
+[[source]]
+name = "vlpds"
+title = "vlpds"
+url = "https://github.com/jazware/vlpds"
+commit = "1b7958e32eae510c16d8854380b4d0627f6244a3"
+licence = "MIT"
+language = "Rust"
+version = "1.5.1"
+accounts = "many, clustered"
+does = "Full PDS on an object-store bucket, clustered: Sync 1.1, scoped app passwords, OAuth, TOTP, email codes and passkeys, migration, read-after-write, Spaces behind a flag (features from its docs)"
+
+  [[source.repo]]
+  name = "vlsync"
+  url = "https://github.com/jazware/vlsync"
+  commit = "a1464f71605695102456aaaa8ec54475210779e6"
+  [[source.repo]]
+  name = "vlatproto"
+  url = "https://github.com/jazware/vlatproto"
+  commit = "3b20ae7ca73db0b7bc6f9aae41c8c5907e687d9b"
+
+  [[source.component]]
+  kind = "server"
+  label = "src/"
+  roots = [""]
+  src = ["src", "build.rs"]
+  [[source.component]]
+  kind = "ui"
+  label = "ui/"
+  roots = ["ui"]
+  src = ["src", "index.html"]
+  # Same author, separate repositories, pinned by commit in Cargo.toml. These
+  # are the crates `cargo tree -p vlpds` shows. The fork of SlateDB they build
+  # on (github.com/jazware/slatedb) is counted as third-party.
+  [[source.component]]
+  kind = "library"
+  label = "vlatproto (sibling repo)"
+  repo = "vlatproto"
+  roots = [""]
+  src = ["src"]
+  [[source.component]]
+  kind = "library"
+  label = "vlsync crates vlpds depends on (sibling repo)"
+  repo = "vlsync"
+  roots = ["crates/vlsync-store", "crates/vlsync-firehose", "crates/vlsync-heapprof",
+           "crates/vlsync-slatedb", "crates/slate-metrics"]
+  src = ["src"]
+
+  [source.engine]
+  includes = "the whole of vlatproto: DAG-CBOR, CIDs, TIDs, CAR and the tree written there, and also firehose frames, PLC operations, DID resolution and HTTP clients, which cannot be split off by directory. vlpds's own lazy tree (src/mst_lazy.rs, src/mst_store.rs) is added. Curves are third-party"
+    [[source.engine.part]]
+    repo = "vlatproto"
+    path = "src"
+    [[source.engine.part]]
+    path = "src/mst_lazy.rs"
+    [[source.engine.part]]
+    path = "src/mst_store.rs"
+
+  [[source.deps]]
+  label = "vlpds, default features"
+  method = "cargo-tree"
+  package = "vlpds"
+  env = { RUSTUP_TOOLCHAIN = "1.97.0" }
+  first_party = "^(vlatproto|vlsync-store|vlsync-firehose|vlsync-heapprof|vlsync-slatedb|slate-metrics)$"
+  [[source.deps]]
+  label = "Cargo.lock, every entry"
+  method = "lockfile-total"
+  lockfile = "Cargo.lock"
+
+  [[source.build]]
+  label = "vlpds, release, x86-64 Linux glibc"
+  commands = [["cargo", "build", "--profile", "release", "--locked", "--bin", "vlpds"]]
+  env = { RUSTUP_TOOLCHAIN = "1.97.0", CARGO_PROFILE_RELEASE_DEBUG = "0" }
+  artifacts = ["target/release/vlpds"]
+  clean = ["target"]
+  toolchain = ["cargo", "--version"]
+  note = "release profile: opt-level 3, thin LTO; debug info off as in its Dockerfile. Its .cargo/config.toml sets target-cpu=native. The repo pins Rust 1.100.0; built with 1.97.0. The web UI is not built first"
+  failure_note = "The repo pins Rust 1.100.0, which is not installed here."
+
+  [[source.size]]
+  label = "memory"
+  origin = "their docs, as quoted in the earlier report"
+  where = "research/pds-anatomy-and-implementations.md, footprint table"
+  note = "over 768 MiB fixed. Not found again in this pass"
+
+[[source]]
+name = "rustproto"
+title = "rustproto"
+url = "https://github.com/threddyrex/rustproto"
+commit = "ff0712ba0bbdf8726d6dcc0fdc743113ae876d41"
+licence = "MIT"
+language = "Rust"
+version = "0.4.0"
+accounts = "one"
+does = "PDS with Sync 1.1, OAuth, passkeys and Spaces; migration is activate and deactivate only. One crate that also holds command-line tools"
+
+  [[source.component]]
+  kind = "server"
+  label = "src/ without src/cli"
+  roots = [""]
+  src = ["src"]
+  [[source.component]]
+  kind = "tool"
+  label = "src/cli"
+  roots = ["src/cli"]
+
+  [source.engine]
+  includes = "src/mst, src/repo and src/uri. What they delegate was not checked beyond the manifest: curves (k256, p256) and SHA-2 are third-party crates, and no CBOR or CID crate is listed"
+    [[source.engine.part]]
+    path = "src/mst"
+    [[source.engine.part]]
+    path = "src/repo"
+    [[source.engine.part]]
+    path = "src/uri"
+
+  [[source.deps]]
+  label = "rustproto"
+  method = "cargo-tree"
+  package = "rustproto"
+  [[source.deps]]
+  label = "Cargo.lock, every entry"
+  method = "lockfile-total"
+  lockfile = "Cargo.lock"
+
+  [[source.build]]
+  label = "rustproto, release, x86-64 Linux glibc"
+  commands = [["cargo", "build", "--release", "--locked"]]
+  artifacts = ["target/release/rustproto"]
+  clean = ["target"]
+  toolchain = ["cargo", "--version"]
+  note = "release profile is cargo's default (no LTO, not stripped). Links the system OpenSSL through native-tls"
+
+[[source]]
+name = "cocoon"
+title = "Cocoon"
+url = "https://github.com/haileyok/cocoon"
+commit = "ec9eb1809820faeb8a991eb2221112a0df8cc289"
+licence = "MIT"
+language = "Go"
+version = "commit ec9eb18"
+accounts = "many"
+does = "Full PDS: Sync 1.1, OAuth, email codes, TOTP and YubiKey, migration, Spaces. No app passwords, no record validation, no read-after-write"
+
+  [[source.component]]
+  kind = "server"
+  label = "all Go packages in the repo"
+  roots = [""]
+  src = ["cmd", "identity", "internal", "metrics", "models", "oauth", "plc",
+         "recording_blockstore", "server", "space", "sqlite_blockstore"]
+
+  [[source.deps]]
+  label = "cmd/cocoon"
+  method = "go-list"
+  package = "./cmd/cocoon"
+  go = "/usr/lib/go-1.26/bin/go"
+  lower_go_directive_to = "1.26.8"
+  [[source.deps]]
+  label = "go.mod"
+  method = "go-mod"
+
+  [[source.build]]
+  label = "cocoon, x86-64 Linux glibc, cgo on"
+  commands = [["/usr/lib/go-1.26/bin/go", "build", "-modfile={modfile}", "-ldflags", "-X main.Version=compare",
+               "-o", "compare-out/cocoon", "./cmd/cocoon"]]
+  env = { GOTOOLCHAIN = "local", GOFLAGS = "-mod=mod" }
+  lower_go_directive_to = "1.26.8"
+  artifacts = ["compare-out/cocoon"]
+  clean = ["compare-out"]
+  toolchain = ["/usr/lib/go-1.26/bin/go", "version"]
+  note = "the Makefile's build command. go.mod asks for Go 1.26.10; built with Ubuntu's 1.26.8 from a copy of go.mod with the go line lowered, the checkout unchanged"
+
+  [[source.size]]
+  label = "cocoon, amd64, stripped"
+  origin = "earlier report, measured by hand on 28 Nov 2026"
+  bytes_stripped = 38100000
+  where = "research/pds-anatomy-and-implementations.md, footprint table"
+  note = "38.1 MB as written there; 35.6 MB for arm64"
+
+[[source]]
+name = "zds"
+title = "zds"
+url = "https://tangled.org/zat.dev/zds"
+commit = "b5a217f5a7aba487964b7a349f9befeb03f652f7"
+licence = "MIT"
+language = "Zig"
+version = "0.25.0"
+accounts = "many"
+does = "Full PDS: Sync 1.1, app passwords, OAuth, passkeys, migration, Spaces behind a flag; validation for about 20 record types. No read-after-write"
+# Zig keeps helpers for tests beside the code under names like these.
+tests = ["(^|/)[^/]*_(test|bench|fuzz)[^/]*\\.zig$"]
+# Sean Barrett's single-header C libraries, copied into src/http/landing/preview.
+vendored = ["(^|/)stb_[a-z_]+\\.h$"]
+
+  # zds pins zat by release tag (v0.7.0-beta.1); this is that tag's commit.
+  [[source.repo]]
+  name = "zat"
+  url = "https://tangled.org/zat.dev/zat"
+  commit = "b4202553b179e4efa8269e19796658091753305d"
+
+  [[source.component]]
+  kind = "server"
+  label = "src/"
+  roots = [""]
+  src = ["src"]
+  [[source.component]]
+  kind = "library"
+  label = "zat (sibling repo, same author)"
+  repo = "zat"
+  roots = [""]
+  src = ["src"]
+
+  [source.engine]
+  includes = "zat's src/internal/repo (CBOR, CAR and the tree, written there), src/internal/syntax and src/internal/crypto. Whether zat's crypto wraps Zig's standard library was not checked"
+    [[source.engine.part]]
+    repo = "zat"
+    path = "src/internal/repo"
+    [[source.engine.part]]
+    repo = "zat"
+    path = "src/internal/syntax"
+    [[source.engine.part]]
+    repo = "zat"
+    path = "src/internal/crypto"
+
+  [[source.deps]]
+  label = "zds"
+  method = "zig-zon"
+  first_party = "^zat$"
+  [[source.deps]]
+  label = "zat"
+  method = "zig-zon"
+  repo = "zat"
+
+  [[source.build]]
+  label = "zds, ReleaseSafe, x86-64 Linux glibc"
+  commands = [["python3", "-m", "ziglang", "build", "deploy-build", "-Dtarget=x86_64-linux-gnu",
+               "-Doptimize=ReleaseSafe"]]
+  artifacts = ["zig-out/bin/zds"]
+  clean = [".zig-cache", "zig-out"]
+  toolchain = ["python3", "-m", "ziglang", "version"]
+  note = "the build step its Dockerfile runs, without the repo's fetch script before it"
+  failure_note = "Zig 0.17.1 is the version zds asks for, but its package fetcher could not download the dependencies through this machine's HTTPS proxy. Fetching the tangled.org archives with curl worked; two further dependencies (zzstoatzz/pmdeflate v0.1.1 and madler/zlib v1.3.2) are GitHub archive URLs, which the proxy refuses with 403, so the build was not taken further."
+
+  [[source.size]]
+  label = "zds binary in its container image"
+  origin = "their docs"
+  bytes = 13600000
+  where = "zds CHANGELOG.md, entry under 0.17.0 (23 Nov 2026)"
+  note = "13.6 MB with zlib-compressed debug info, down from 29.9 MB; architecture not stated"
+  [[source.size]]
+  label = "memory on a Raspberry Pi 1"
+  origin = "an operator's README, as quoted in the earlier report"
+  where = "https://tangled.org/chadtmiller.com/zds-pi-setup"
+  note = "about 7 MB, no method given"
+
+[[source]]
+name = "pegasus"
+title = "pegasus"
+url = "https://tangled.org/futur.blue/pegasus"
+commit = "1cb3fc21938d2f729e2eeb63c125a2d31f80dfd8"
+licence = "MPL-2.0"
+language = "OCaml"
+version = "no version in the manifest"
+accounts = "many"
+does = "PDS with OAuth, passkeys and TOTP, migration. No app passwords, no Spaces. Sync 1.1 behaviour not read"
+generated = ["^pegasus/lexicons/"]
+
+  [[source.component]]
+  kind = "server"
+  label = "pegasus/lib and bin"
+  roots = ["pegasus", "bin"]
+  src = ["lib", "main.ml", "gen_keys.ml", "dune", "lexicons"]
+  [[source.component]]
+  kind = "library"
+  label = "mist, ipld, kleidos, hermes, hermes_ppx, hermes-cli"
+  roots = ["mist", "ipld", "hermes", "hermes_ppx", "hermes-cli"]
+  src = ["lib"]
+  [[source.component]]
+  kind = "library"
+  label = "mist, ipld, kleidos, hermes, hermes_ppx, hermes-cli"
+  roots = ["kleidos"]
+  [[source.component]]
+  kind = "ui"
+  label = "frontend"
+  roots = ["frontend"]
+  src = ["src", "client"]
+
+  [source.engine]
+  includes = "mist (repo and tree), ipld (DAG-CBOR, CIDs, CAR per its description) and kleidos (k256 and p256 signing on top of third-party curve code)"
+    [[source.engine.part]]
+    path = "mist/lib"
+    [[source.engine.part]]
+    path = "ipld/lib"
+    [[source.engine.part]]
+    path = "kleidos"
+
+  [[source.deps]]
+  label = "pegasus and its libraries"
+  method = "dune-project"
+  packages = ["pegasus", "mist", "ipld", "kleidos", "hermes", "hermes_ppx", "hermes-cli", "frontend"]
+
+  [[source.size]]
+  label = "pegasus binary"
+  origin = "not built here"
+  note = "needs OCaml 5.4.1 and dune 3.23 or later; Ubuntu 24.04 offers OCaml 4.14.1 and dune 3.14"
+
+[[source]]
+name = "cirrus"
+title = "Cirrus"
+url = "https://github.com/ascorbic/cirrus"
+commit = "0b6c9079484fb0576ca7db07d33e19926a6225e1"
+licence = "MIT"
+language = "TypeScript on Cloudflare Workers"
+version = "@getcirrus/pds 0.20.1"
+accounts = "one"
+does = "Single-account PDS on Cloudflare Workers: Sync 1.1, app passwords, OAuth, passkeys, migration, 19 bundled schemas, Spaces behind a flag"
+
+  [[source.component]]
+  kind = "server"
+  label = "packages/pds"
+  roots = ["packages/pds"]
+  src = ["src"]
+  # The set-up and operator command line shipped in the same package. It does
+  # not run in the Worker.
+  [[source.component]]
+  kind = "tool"
+  label = "packages/pds/src/cli"
+  roots = ["packages/pds/src/cli"]
+  [[source.component]]
+  kind = "library"
+  label = "packages/oauth-provider and packages/spaces"
+  roots = ["packages/oauth-provider", "packages/spaces"]
+  src = ["src"]
+
+  [[source.deps]]
+  label = "packages/pds"
+  method = "pnpm-closure"
+  lockfile = "pnpm-lock.yaml"
+  importer = "packages/pds"
+
+  [[source.size]]
+  label = "worker bundle"
+  origin = "not measured"
+  note = "runs only on Cloudflare Workers; there is no binary or install to weigh, and no one-command bundle step was found in the manifests"
+
+[[source]]
+name = "pdsjs"
+title = "pds.js"
+url = "https://tangled.org/chadtmiller.com/pds.js"
+commit = "72a7c998bdc765c3d196b1f0a8f65ac54016c862"
+licence = "MIT"
+language = "JavaScript on Node, Deno or Workers"
+version = "@pdsjs/core 2.5.2"
+accounts = "one"
+does = "Single-account PDS: Sync 1.1, app passwords, OAuth, passkeys, migration, record validation, Spaces as an optional package"
+
+  # What the container image is made of (docker/package.json and the Dockerfile).
+  [[source.component]]
+  kind = "server"
+  label = "core, node, storage-sqlite, blobs-fs, lexicon-resolver, docker/"
+  roots = ["packages/core", "packages/node", "packages/storage-sqlite", "packages/blobs-fs",
+           "packages/lexicon-resolver"]
+  src = ["src"]
+  [[source.component]]
+  kind = "server"
+  label = "core, node, storage-sqlite, blobs-fs, lexicon-resolver, docker/"
+  roots = ["docker"]
+  [[source.component]]
+  kind = "library"
+  label = "packages/spaces (optional, in the container image)"
+  roots = ["packages/spaces"]
+  src = ["src"]
+  [[source.component]]
+  kind = "ui"
+  label = "packages/account-ui"
+  roots = ["packages/account-ui"]
+  src = ["src", "index.html"]
+
+  # End-to-end tests for the whole workspace, at the top of the repo.
+  [[source.test_roots]]
+  path = "test"
+
+  [[source.deps]]
+  label = "container image (docker/)"
+  method = "pnpm-closure"
+  lockfile = "pnpm-lock.yaml"
+  importer = "docker"
+
+  [[source.build]]
+  label = "production install for the container image"
+  commands = [["pnpm", "install", "--prod", "--frozen-lockfile", "--filter", "pds-container..."]]
+  measure_dirs = ["node_modules", "packages/core/src", "packages/node/src", "packages/storage-sqlite/src",
+                  "packages/blobs-fs/src", "packages/lexicon-resolver/src", "packages/spaces/src"]
+  clean = ["node_modules", "docker/node_modules", "packages/core/node_modules", "packages/node/node_modules",
+           "packages/storage-sqlite/node_modules", "packages/blobs-fs/node_modules",
+           "packages/lexicon-resolver/node_modules", "packages/spaces/node_modules"]
+  toolchain = ["pnpm", "--version"]
+  note = "the install command of its Dockerfile. pnpm's filter also follows the dev link from packages/node to account-ui, so that package's dependencies (React and others) are installed too; the lockfile walk in deps.tsv does not count them. The source is plain JavaScript and runs unbuilt. The Node runtime is not included"
+
+[[source]]
+name = "alteran"
+title = "Alteran"
+url = "https://github.com/alteran-social/alteran"
+commit = "1da7f6c07fa81184de6dfe259849ab80015a56fc"
+licence = "MIT"
+language = "TypeScript on Cloudflare Workers"
+version = "0.9.8"
+accounts = "one"
+does = "Single-account PDS on Cloudflare Workers: app passwords, OAuth. Sync 1.1 only partly; migration described but not in code"
+
+  [[source.component]]
+  kind = "server"
+  label = "src/"
+  roots = [""]
+  src = ["src", "mod.ts", "index.js", "migrations"]
+
+  [[source.deps]]
+  label = "package.json dependencies"
+  method = "deno-lock"
+  lockfile = "deno.lock"
+  manifest = "package.json"
+
+  [[source.size]]
+  label = "worker bundle"
+  origin = "not measured"
+  note = "runs only on Cloudflare Workers"
+
+[[source]]
+name = "micropod"
+title = "micropod"
+url = "https://github.com/samuelgoto/micropod"
+commit = "3b70ae145d6cd1ce67b75dc90494e7b26ed6b280"
+licence = "Apache-2.0"
+language = "JavaScript on Node"
+version = "1.0.0"
+accounts = "one"
+does = "Single-account PDS with OAuth. No Sync 1.1 fields, no app passwords, no migration, no record validation"
+
+  [[source.component]]
+  kind = "server"
+  label = "src/"
+  roots = [""]
+  src = ["src"]
+
+  [[source.deps]]
+  label = "package.json, resolved today"
+  method = "npm-resolve"
+  [[source.deps]]
+  label = "package.json, direct"
+  method = "npm-manifest"
+
+  [[source.build]]
+  label = "production install"
+  scratch_copy = ["package.json"]
+  commands = [["npm", "install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"]]
+  measure_dirs = ["node_modules"]
+  toolchain = ["npm", "--version"]
+  note = "the repository has no lockfile, so versions are whatever npm resolves today. Install scripts off. Its own source is 18 files beside this. The Node runtime is not included"
+
+[[source]]
+name = "arroba"
+title = "arroba"
+url = "https://github.com/snarfed/arroba"
+commit = "fe5836c27e8b2f63104af4f82f515117b0383460"
+licence = "CC0-1.0"
+language = "Python library"
+version = "3.1"
+accounts = "many"
+does = "A library an app embeds, not a server on its own: repo, tree, Sync 1.1 firehose, XRPC handlers, import. No OAuth server, no app passwords"
+
+  [[source.repo]]
+  name = "lexrpc"
+  url = "https://github.com/snarfed/lexrpc"
+  commit = "49454f874569aba6ddb422729a29d8f4d2fd5654"
+
+  [[source.component]]
+  kind = "server"
+  label = "arroba/ and app.py"
+  roots = [""]
+  src = ["arroba", "app.py"]
+  [[source.component]]
+  kind = "library"
+  label = "lexrpc (sibling repo, same author)"
+  repo = "lexrpc"
+  roots = [""]
+  src = ["lexrpc"]
+
+  [source.engine]
+  includes = "arroba/mst.py, repo.py, diff.py, storage.py and util.py. DAG-CBOR (dag-cbor, libipld), CIDs (multiformats), CAR (carbox) and curves (cryptography) are third-party"
+    [[source.engine.part]]
+    path = "arroba/mst.py"
+    [[source.engine.part]]
+    path = "arroba/repo.py"
+    [[source.engine.part]]
+    path = "arroba/diff.py"
+    [[source.engine.part]]
+    path = "arroba/storage.py"
+    [[source.engine.part]]
+    path = "arroba/util.py"
+
+  [[source.deps]]
+  label = "pyproject.toml dependencies, no extras"
+  method = "pip-report"
+
+  [[source.build]]
+  label = "declared dependencies installed with pip"
+  pip_target = "site"
+  scratch_copy = []
+  measure_dirs = ["site"]
+  toolchain = ["python3", "-m", "pip", "--version"]
+  note = "into an empty directory. Includes lexrpc. arroba's own source and the Python runtime are not included"
+
+[[source]]
+name = "millipds"
+title = "millipds (archived)"
+url = "https://github.com/DavidBuchanan314/millipds"
+commit = "faf0c36ba65183eba47c1d4f50d084aa11f4ce95"
+licence = "MIT"
+language = "Python"
+version = "version from git tags"
+accounts = "a few, created by CLI"
+does = "Small PDS: Sync 1.1 firehose except #sync, an OAuth stub. No app passwords, no migration, no record validation"
+
+  [[source.repo]]
+  name = "atmst"
+  url = "https://github.com/DavidBuchanan314/atmst"
+  commit = "edb64d31f881c862787a94507f0a7ce1e8007a47"
+  [[source.repo]]
+  name = "dag-cbrrr"
+  url = "https://github.com/DavidBuchanan314/dag-cbrrr"
+  commit = "b990eed9617009d8b3661a5f7928f3b0d84cc941"
+
+  [[source.component]]
+  kind = "server"
+  label = "src/millipds"
+  roots = [""]
+  src = ["src"]
+  [[source.component]]
+  kind = "library"
+  label = "atmst and cbrrr (sibling repos, same author)"
+  repo = "atmst"
+  roots = [""]
+  src = ["src"]
+  [[source.component]]
+  kind = "library"
+  label = "atmst and cbrrr (sibling repos, same author)"
+  repo = "dag-cbrrr"
+  roots = [""]
+  src = ["src"]
+
+  [source.engine]
+  includes = "atmst (tree, block stores, CAR) and cbrrr (DAG-CBOR and CIDs in C), both at their latest commit, not at a version millipds pins. Commits and signing are inside millipds and not separable by directory; curves come from cryptography"
+    [[source.engine.part]]
+    repo = "atmst"
+    path = "src"
+    [[source.engine.part]]
+    repo = "dag-cbrrr"
+    path = "src"
+
+  [[source.deps]]
+  label = "pyproject.toml dependencies, no extras"
+  method = "pip-report"
+
+  [[source.build]]
+  label = "declared dependencies installed with pip"
+  pip_target = "site"
+  scratch_copy = []
+  measure_dirs = ["site"]
+  toolchain = ["python3", "-m", "pip", "--version"]
+  note = "into an empty directory. Includes atmst and cbrrr. millipds's own source and the Python runtime are not included"
+
+[[source]]
+name = "picopds"
+title = "picopds (archived)"
+url = "https://github.com/DavidBuchanan314/picopds"
+commit = "4fe7292cc36c897e1f2fbaa8aaccc18732c18084"
+licence = "MIT"
+language = "Python"
+version = "none"
+accounts = "one, hard-coded"
+does = "One hard-coded account: repo, basic XRPC and a firehose without Sync 1.1 fields"
+
+  [[source.component]]
+  kind = "server"
+  label = "all Python files"
+  roots = [""]
+
+  [[source.deps]]
+  label = "requirements.txt"
+  method = "pip-report"
+  requirements = "requirements.txt"
+
+  [[source.build]]
+  label = "declared dependencies installed with pip"
+  pip_target = "site"
+  requirements = "requirements.txt"
+  scratch_copy = []
+  measure_dirs = ["site"]
+  toolchain = ["python3", "-m", "pip", "--version"]
+  note = "into an empty directory. picopds's own source and the Python runtime are not included"
+    [[source.build.system]]
+    label = "for scale: the Python runtime on this machine (python3.13 binary)"
+    path = "/usr/local/bin/python3.13"
+    note = "every Python implementation needs this and the standard library beside its install"
+    [[source.build.system]]
+    label = "for scale: the Python standard library on this machine"
+    path = "/usr/local/lib/python3.13"
+    skip = ["site-packages", "dist-packages", "__pycache__", "test", "tests", "idle_test"]
+    note = "without installed packages, bytecode caches and the test suites"
+
+# --------------------------------------------------- counted mechanically
+#
+# AGPL. Never read, never built. cloc over the whole checkout and a count of
+# lockfile entries are the only things run on them.
+
+[[source]]
+name = "tranquil"
+title = "Tranquil"
+url = "https://tangled.org/tranquil.farm/tranquil-pds"
+commit = "8846bec3ec948ee58057632467e1f347b4527585"
+licence = "AGPL-3.0-or-later"
+language = "Rust"
+mechanical_only = true
+accounts = "many"
+does = "From its docs, as in the earlier report: full PDS with scoped app passwords, OAuth, passkeys and TOTP, migration with a web migrator; Postgres by default"
+
+  [[source.deps]]
+  label = "Cargo.lock"
+  method = "lockfile-total"
+  lockfile = "Cargo.lock"
+
+  [[source.size]]
+  label = "binary"
+  origin = "not built"
+  note = "never built here (licence rule). No binary size or memory figure was found in its README or docs"
+
+[[source]]
+name = "metalbear"
+title = "MetalBear"
+url = "https://github.com/ewanc26/metalbear"
+commit = "3dd15fa8c27d23a7c772da60a0dc2273a186fe1a"
+licence = "AGPL-3.0"
+language = "C23"
+mechanical_only = true
+accounts = "many, with a single-user switch"
+does = "From its docs, as in the earlier report: PDS with app passwords, OAuth, TOTP and a passkey module, migration out and partly in; no Spaces"
+no_deps = "not counted: no lockfile in the top directory"
+
+  [[source.size]]
+  label = "binary"
+  origin = "their docs"
+  bytes = 79000
+  linkage = "dynamic"
+  where = "MetalBear README.md, Performance table"
+  note = "79 KB; container image 176 MB, same table. Measured by its author on an Apple laptop in Docker. The earlier report says, from its docs, that it links system libraries"
+  [[source.size]]
+  label = "memory"
+  origin = "their docs"
+  where = "MetalBear README.md, Performance table"
+  note = "12.7 MiB idle; 29.5 MiB peak under load"
+
+[[source]]
+name = "ezpds"
+title = "ezpds"
+url = "https://github.com/malpercio-dev/ezpds"
+commit = "3ad2bd47c11b4ebd4ea7ac4a032affc7e76e709c"
+licence = "AGPL-3.0-only"
+language = "Rust"
+mechanical_only = true
+accounts = "many, invite-only"
+does = "From its docs, as in the earlier report: full PDS with app passwords, OAuth, device-key sessions, migration, read-after-write, Spaces"
+
+  [[source.deps]]
+  label = "Cargo.lock"
+  method = "lockfile-total"
+  lockfile = "Cargo.lock"
+
+  [[source.size]]
+  label = "binary"
+  origin = "not built"
+  note = "never built here (licence rule). No binary size was found in its README or top-level docs"
+  [[source.size]]
+  label = "memory in production"
+  origin = "their docs, as quoted in the earlier report"
+  where = "research/pds-anatomy-and-implementations.md, footprint table"
+  note = "about 470 MB average. Not found again in this pass"

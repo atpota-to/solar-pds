@@ -1,0 +1,62 @@
+{
+ "DOS Batch": {
+  "blank": 8,
+  "code": 26,
+  "comment": 1,
+  "nFiles": 1
+ },
+ "JSON": {
+  "blank": 0,
+  "code": 5,
+  "comment": 0,
+  "nFiles": 1
+ },
+ "Markdown": {
+  "blank": 13,
+  "code": 31,
+  "comment": 0,
+  "nFiles": 1
+ },
+ "Python": {
+  "blank": 256,
+  "code": 1014,
+  "comment": 296,
+  "nFiles": 16
+ },
+ "SUM": {
+  "blank": 319,
+  "code": 1224,
+  "comment": 322,
+  "nFiles": 26
+ },
+ "TOML": {
+  "blank": 4,
+  "code": 35,
+  "comment": 0,
+  "nFiles": 1
+ },
+ "YAML": {
+  "blank": 0,
+  "code": 62,
+  "comment": 0,
+  "nFiles": 2
+ },
+ "header": {
+  "cloc_url": "github.com/AlDanial/cloc",
+  "cloc_version": "1.98",
+  "n_files": 26,
+  "n_lines": 1865
+ },
+ "make": {
+  "blank": 4,
+  "code": 9,
+  "comment": 7,
+  "nFiles": 1
+ },
+ "reStructuredText": {
+  "blank": 34,
+  "code": 42,
+  "comment": 18,
+  "nFiles": 3
+ }
+}

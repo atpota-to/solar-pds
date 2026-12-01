@@ -1,0 +1,33 @@
+# RUSTUP_TOOLCHAIN=1.97.0 CARGO_PROFILE_RELEASE_DEBUG=0 cargo build --profile release --locked --bin vlpds
+# ok, 589 s, cargo 1.97.0 (c980f4866 2026-06-30)
+# last 30 of 407 lines
+   Compiling hostname v0.4.2
+   Compiling resolv-conf v0.7.6
+   Compiling quoted_printable v0.5.2
+   Compiling psl-types v2.0.11
+   Compiling byteorder v1.5.0
+   Compiling email_address v0.2.9
+   Compiling constant_time_eq v0.4.2
+   Compiling nu-ansi-term v0.50.3
+   Compiling tracing-subscriber v0.3.23
+   Compiling vlsync-slatedb v0.1.0 (https://github.com/jazware/vlsync?rev=a1464f71605695102456aaaa8ec54475210779e6#a1464f71)
+   Compiling slate-metrics v0.1.0 (https://github.com/jazware/vlsync?rev=a1464f71605695102456aaaa8ec54475210779e6#a1464f71)
+   Compiling lettre v0.11.23
+   Compiling hdrhistogram v7.6.0
+   Compiling psl v2.1.263
+   Compiling hickory-resolver v0.26.3
+   Compiling chacha20poly1305 v0.11.0
+   Compiling rcgen v0.14.10
+   Compiling argon2 v0.5.3
+   Compiling brotli-decompressor v6.0.1
+   Compiling clap v4.6.7
+   Compiling regex v1.13.1
+   Compiling sha1 v0.11.0
+   Compiling unicode-segmentation v1.13.3
+   Compiling tikv-jemalloc-ctl v0.7.0
+   Compiling tikv-jemallocator v0.7.0
+   Compiling vlsync-store v0.1.0 (https://github.com/jazware/vlsync?rev=a1464f71605695102456aaaa8ec54475210779e6#a1464f71)
+   Compiling vlsync-heapprof v0.1.0 (https://github.com/jazware/vlsync?rev=a1464f71605695102456aaaa8ec54475210779e6#a1464f71)
+   Compiling vlsync-firehose v0.1.0 (https://github.com/jazware/vlsync?rev=a1464f71605695102456aaaa8ec54475210779e6#a1464f71)
+   Compiling vlpds v1.5.1 (/home/user/pds-compare/vlpds)
+    Finished `release` profile [optimized] target(s) in 9m 49s

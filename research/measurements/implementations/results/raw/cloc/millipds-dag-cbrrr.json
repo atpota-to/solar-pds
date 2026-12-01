@@ -1,0 +1,44 @@
+{
+ "C": {
+  "blank": 137,
+  "code": 1311,
+  "comment": 94,
+  "nFiles": 1
+ },
+ "Markdown": {
+  "blank": 28,
+  "code": 84,
+  "comment": 0,
+  "nFiles": 1
+ },
+ "Python": {
+  "blank": 118,
+  "code": 423,
+  "comment": 67,
+  "nFiles": 8
+ },
+ "SUM": {
+  "blank": 288,
+  "code": 1922,
+  "comment": 161,
+  "nFiles": 13
+ },
+ "TOML": {
+  "blank": 5,
+  "code": 39,
+  "comment": 0,
+  "nFiles": 1
+ },
+ "YAML": {
+  "blank": 0,
+  "code": 65,
+  "comment": 0,
+  "nFiles": 2
+ },
+ "header": {
+  "cloc_url": "github.com/AlDanial/cloc",
+  "cloc_version": "1.98",
+  "n_files": 13,
+  "n_lines": 2371
+ }
+}

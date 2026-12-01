@@ -1,0 +1,50 @@
+{
+ "Bourne Shell": {
+  "blank": 83,
+  "code": 93,
+  "comment": 3,
+  "nFiles": 24
+ },
+ "Markdown": {
+  "blank": 403,
+  "code": 1191,
+  "comment": 0,
+  "nFiles": 8
+ },
+ "PowerShell": {
+  "blank": 81,
+  "code": 362,
+  "comment": 9,
+  "nFiles": 26
+ },
+ "Rust": {
+  "blank": 5714,
+  "code": 38824,
+  "comment": 6288,
+  "nFiles": 180
+ },
+ "SUM": {
+  "blank": 6300,
+  "code": 40616,
+  "comment": 6486,
+  "nFiles": 242
+ },
+ "TOML": {
+  "blank": 15,
+  "code": 129,
+  "comment": 186,
+  "nFiles": 3
+ },
+ "Text": {
+  "blank": 4,
+  "code": 17,
+  "comment": 0,
+  "nFiles": 1
+ },
+ "header": {
+  "cloc_url": "github.com/AlDanial/cloc",
+  "cloc_version": "1.98",
+  "n_files": 242,
+  "n_lines": 53402
+ }
+}

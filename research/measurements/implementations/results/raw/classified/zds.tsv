@@ -1,0 +1,2 @@
+rule	repo	path	code
+generated-by-marker	.	src/internal/web/icons/generated.zig	17

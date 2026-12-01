@@ -1,0 +1,62 @@
+{
+ "CSS": {
+  "blank": 6,
+  "code": 32,
+  "comment": 0,
+  "nFiles": 1
+ },
+ "HTML": {
+  "blank": 44,
+  "code": 910,
+  "comment": 0,
+  "nFiles": 2
+ },
+ "JSON": {
+  "blank": 0,
+  "code": 2870,
+  "comment": 0,
+  "nFiles": 73
+ },
+ "JavaScript": {
+  "blank": 78,
+  "code": 467,
+  "comment": 67,
+  "nFiles": 5
+ },
+ "Markdown": {
+  "blank": 2890,
+  "code": 6123,
+  "comment": 0,
+  "nFiles": 66
+ },
+ "SUM": {
+  "blank": 13062,
+  "code": 88728,
+  "comment": 7529,
+  "nFiles": 426
+ },
+ "SVG": {
+  "blank": 0,
+  "code": 6,
+  "comment": 0,
+  "nFiles": 2
+ },
+ "TypeScript": {
+  "blank": 6797,
+  "code": 65331,
+  "comment": 7430,
+  "nFiles": 270
+ },
+ "YAML": {
+  "blank": 3247,
+  "code": 12989,
+  "comment": 32,
+  "nFiles": 7
+ },
+ "header": {
+  "cloc_url": "github.com/AlDanial/cloc",
+  "cloc_version": "1.98",
+  "n_files": 426,
+  "n_lines": 109319
+ }
+}

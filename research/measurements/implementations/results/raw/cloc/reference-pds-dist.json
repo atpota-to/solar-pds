@@ -1,0 +1,62 @@
+{
+ "Bourne Shell": {
+  "blank": 127,
+  "code": 643,
+  "comment": 84,
+  "nFiles": 7
+ },
+ "Dockerfile": {
+  "blank": 13,
+  "code": 30,
+  "comment": 10,
+  "nFiles": 1
+ },
+ "JSON": {
+  "blank": 0,
+  "code": 795,
+  "comment": 0,
+  "nFiles": 2
+ },
+ "JavaScript": {
+  "blank": 2,
+  "code": 14,
+  "comment": 3,
+  "nFiles": 1
+ },
+ "Markdown": {
+  "blank": 274,
+  "code": 649,
+  "comment": 3,
+  "nFiles": 4
+ },
+ "SUM": {
+  "blank": 1311,
+  "code": 5642,
+  "comment": 138,
+  "nFiles": 27
+ },
+ "Text": {
+  "blank": 39,
+  "code": 189,
+  "comment": 0,
+  "nFiles": 3
+ },
+ "TypeScript": {
+  "blank": 5,
+  "code": 66,
+  "comment": 9,
+  "nFiles": 1
+ },
+ "YAML": {
+  "blank": 851,
+  "code": 3256,
+  "comment": 29,
+  "nFiles": 8
+ },
+ "header": {
+  "cloc_url": "github.com/AlDanial/cloc",
+  "cloc_version": "1.98",
+  "n_files": 27,
+  "n_lines": 7091
+ }
+}

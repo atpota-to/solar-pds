@@ -28,13 +28,19 @@ server_crates = 39
 # links every part of the core. Measured: 144,746.
 riscv32_flash_bytes = 152000
 
+# The same image with the HTTP layer linked in as well: reading a request,
+# writing a response in chunks, and a record as JSON. That is everything
+# between the network stack and the store that a microcontroller would run
+# unchanged. It adds about 16 KB. Measured: 160,686.
+riscv32_with_http_flash_bytes = 168000
+
 # The `solarpds` program as it is copied onto a board: one static file for
 # 64-bit ARM Linux, with SQLite, musl and the read-only server inside. The
 # plan's ceiling for the finished server is 6 MB. There are no writes, no
 # accounts and no firehose in it yet, so the ceiling sits just above what was
 # measured, and each thing added has to raise it on purpose. The 32-bit ARM
 # build is about the same size.
-# Measured: 1,827,712.
+# Measured: 1,829,888.
 aarch64_static_bytes = 1900000
 
 [walk]

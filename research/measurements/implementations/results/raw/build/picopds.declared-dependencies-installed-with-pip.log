@@ -1,0 +1,5 @@
+# (in an empty directory holding nothing) python3 -m pip install --quiet --use-pep517 --report <tmp>/pip-report.json --target site cryptography pyjwt[crypto] aiohttp aiohttp_cors dag_cbor more_itertools multiformats cachetools
+# ok, 4 s, pip 24.0 from /usr/lib/python3/dist-packages/pip (python 3.13)
+# last 30 of 2 lines
+$ /usr/local/bin/python3 -m pip install --quiet --use-pep517 --report /home/user/pds-compare/compare-picopds-tmp-b46kaznm/pip-report.json --target site cryptography pyjwt[crypto] aiohttp aiohttp_cors dag_cbor more_itertools multiformats cachetools
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv

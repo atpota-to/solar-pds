@@ -1,0 +1,2 @@
+rule	repo	path	code
+generated-by-marker	.	packages/lexicon-resolver/src/schemas/published.js	3806

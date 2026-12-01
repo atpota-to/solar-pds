@@ -1,0 +1,110 @@
+{
+ "Bourne Shell": {
+  "blank": 51,
+  "code": 741,
+  "comment": 191,
+  "nFiles": 17
+ },
+ "CSS": {
+  "blank": 134,
+  "code": 7626,
+  "comment": 117,
+  "nFiles": 7
+ },
+ "Dockerfile": {
+  "blank": 7,
+  "code": 101,
+  "comment": 71,
+  "nFiles": 4
+ },
+ "Go": {
+  "blank": 161,
+  "code": 2249,
+  "comment": 158,
+  "nFiles": 8
+ },
+ "HTML": {
+  "blank": 70,
+  "code": 1602,
+  "comment": 0,
+  "nFiles": 4
+ },
+ "JSON": {
+  "blank": 1,
+  "code": 45964,
+  "comment": 0,
+  "nFiles": 171
+ },
+ "JavaScript": {
+  "blank": 695,
+  "code": 8280,
+  "comment": 1831,
+  "nFiles": 46
+ },
+ "Markdown": {
+  "blank": 4004,
+  "code": 26947,
+  "comment": 1,
+  "nFiles": 102
+ },
+ "Python": {
+  "blank": 1595,
+  "code": 12075,
+  "comment": 1041,
+  "nFiles": 37
+ },
+ "Rust": {
+  "blank": 11962,
+  "code": 157501,
+  "comment": 20739,
+  "nFiles": 364
+ },
+ "SUM": {
+  "blank": 20884,
+  "code": 312033,
+  "comment": 26829,
+  "nFiles": 976
+ },
+ "SVG": {
+  "blank": 0,
+  "code": 1,
+  "comment": 0,
+  "nFiles": 1
+ },
+ "TOML": {
+  "blank": 31,
+  "code": 239,
+  "comment": 96,
+  "nFiles": 8
+ },
+ "Text": {
+  "blank": 105,
+  "code": 18343,
+  "comment": 0,
+  "nFiles": 48
+ },
+ "TypeScript": {
+  "blank": 1637,
+  "code": 25924,
+  "comment": 1446,
+  "nFiles": 111
+ },
+ "YAML": {
+  "blank": 429,
+  "code": 4367,
+  "comment": 1105,
+  "nFiles": 47
+ },
+ "diff": {
+  "blank": 2,
+  "code": 73,
+  "comment": 33,
+  "nFiles": 1
+ },
+ "header": {
+  "cloc_url": "github.com/AlDanial/cloc",
+  "cloc_version": "1.98",
+  "n_files": 976,
+  "n_lines": 359746
+ }
+}

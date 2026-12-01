@@ -1,6 +1,6 @@
 # where it builds, and what was checked there
 
-> **Status, 30 November 2026.** Everything here was built and run on one
+> **Status, 1 December 2026.** Everything here was built and run on one
 > x86-64 machine. ARM was reached through emulation, which tells you whether
 > the code is right and nothing about speed or power. No board has run any of
 > it. Nothing was built for the ESP32-S3's processor: that needs a compiler
@@ -13,15 +13,16 @@
 | x86-64 Linux | yes | all, on every change | everything in [`budgets.toml`](../budgets.toml) |
 | 64-bit ARM Linux (Pi Zero 2 W, Pi 3, 4, 5) | yes | all, under emulation, on every change | static binary size; the core's heap |
 | 32-bit ARM Linux (ARMv7) | yes | all, under emulation, on every change | static binary size; the core's heap |
-| 32-bit RISC-V, no operating system (the ESP32-C3's kind of processor) | the core only | none | flash size |
+| 32-bit RISC-V, no operating system (the ESP32-C3's kind of processor) | the core and the HTTP layer | none | flash size |
 | ESP32-S3 (Xtensa) | no | none | nothing |
 
 ## ARM Linux
 
 [`tools/test-arm.sh`](../tools/test-arm.sh) builds the whole workspace for
 64-bit and 32-bit ARM and runs every test under QEMU's user-mode emulation.
-All 129 pass on both. The 32-bit run is there mostly because a 32-bit word is
-where arithmetic on lengths goes wrong, and none did.
+All 179 pass on both, the ones that drive the server over sockets included.
+The 32-bit run is there mostly because a 32-bit word is where arithmetic on
+lengths goes wrong, and none did.
 
 [`tools/build-static.sh`](../tools/build-static.sh) builds the two programs as
 single static files, the form they would be copied onto a board in, and puts
@@ -30,11 +31,11 @@ check the export.
 
 | | 64-bit ARM | 32-bit ARM |
 | --- | --- | --- |
-| `solarpds`: the command line, the store and SQLite | 1,685,512 bytes | 1,681,084 bytes |
-| `repocheck`: the core and no SQLite | 581,288 bytes | 604,800 bytes |
+| `solarpds`: the command line, the store, SQLite and the read-only server | 1,829,888 bytes | 1,796,448 bytes |
+| `repocheck`: the core and no SQLite | 613,312 bytes | 669,916 bytes |
 
 The build plan's ceiling for the finished server is 6 MB. This is not the
-finished server: there is no HTTP, no accounts and no firehose in it. The
+finished server: it cannot write, and has no accounts and no firehose. The
 budget is set just above today's figure so that each of those has to raise it
 on purpose.
 
@@ -46,12 +47,25 @@ The synthetic repo that the budgets are measured on came out byte for byte
 the same on x86-64 and 32-bit ARM, and so did every count that does not
 depend on the size of a pointer.
 
+**How they are linked matters.** SQLite is C, so a static build needs a C
+compiler that targets musl, and Zig is used for that. The first version of
+the script let Zig link as well. The C library Zig links has an allocator of
+its own, and under it the server's memory rose with every repo export it
+served, to 61 MiB after 90 rounds where musl's allocator stays at 2.6. The
+static builds now use Zig only to compile, and link with Rust's linker
+against the musl that comes with each Rust target. The numbers are in
+[`research/measurements/http-layer`](../research/measurements/http-layer),
+and a budget now measures that growth on every change.
+
 What emulation cannot say:
 
 - **Memory as the kernel sees it.** Under emulation the kernel counts the
-  emulator. The figures of 8 MiB to import and 5.5 MiB to export are from
-  x86-64 with glibc. The static ARM builds use musl, whose allocator behaves
-  differently, so the real figures on a Pi are not known.
+  emulator. The nearest thing available is the same static build for x86-64,
+  run directly: it has the same C library and allocator as the ARM builds.
+  On three real repos it peaked at 5.6 to 6.7 MiB importing and 3.1 to
+  4.1 MiB exporting, a little under the glibc figures in
+  [store.md](store.md). The server's own figures are in
+  [server.md](server.md). ARM's will differ somewhat, and are not known.
 - **Time and power.** Not at all.
 - **Storage.** An SD card is slower than this machine's disk by a large
   factor, and unevenly. The store's settings were chosen with that in mind
@@ -114,6 +128,7 @@ share that I would vouch for.
 | | needs | has |
 | --- | --- | --- |
 | flash, core | about 145 KB (measured for 32-bit RISC-V; Xtensa should be near it, and has not been built) | megabytes |
+| flash, reading requests and writing responses and JSON | 16 KB more (measured the same way) | megabytes |
 | flash, SQLite and the store | about 1.1 MB more, going by the two ARM programs above | megabytes |
 | RAM, core: one commit | 48 KB | 512 KB on the chip |
 | RAM, store: read or export | 194 KB | 512 KB less the radio's share: tight |
@@ -127,9 +142,12 @@ So far, then:
 - The store as it is built fits a module with PSRAM, which is the one the
   dare names, and does not fit one without. On the chip alone it would need
   SQLite cut down, or a store written for flash that keeps no cache.
-- None of this includes Wi-Fi, TLS or the HTTP server. Those are the larger
-  unknowns now, and the reason the HTTP layer is being written so that its
-  parsing and routing need no operating system.
+- The HTTP layer is written so that it needs no operating system: reading a
+  request, writing a response and turning a record into JSON build for the
+  same bare RISC-V target and add 16 KB. The handlers above it need the
+  store, and the listener needs threads and sockets, which Espressif's
+  framework provides and which I have not tried there.
+- None of this includes Wi-Fi or TLS. Those are the larger unknowns now.
 
 What is not known, in rough order of how much it could hurt:
 

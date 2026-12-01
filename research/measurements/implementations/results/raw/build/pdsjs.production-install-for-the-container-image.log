@@ -1,0 +1,10 @@
+# pnpm install --prod --frozen-lockfile --filter pds-container...
+# ok, 1 s, 10.7.0
+# last 30 of 7 lines
+$ pnpm install --prod --frozen-lockfile --filter pds-container...
+Scope: 13 of 31 workspace projects
+Lockfile is up to date, resolution step is skipped
+Progress: resolved 1, reused 0, downloaded 0, added 0
+.                                        |  +68 +++++++
+Progress: resolved 68, reused 68, downloaded 0, added 68, done
+Done in 900ms using pnpm v10.7.0
