@@ -465,6 +465,7 @@ fn a_refused_import_leaves_nothing_behind() {
         expect_did: Some(DID),
         key: Some(&key),
         latest_rev_micros: Some(repo.commit.rev.timestamp_micros()),
+        deactivated: false,
     };
     store.import_repo(&mut &whole[..], &options).unwrap();
     assert_eq!(store.account_dids().unwrap(), vec![DID.to_owned()]);

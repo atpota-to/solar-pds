@@ -172,8 +172,9 @@ fn connect(target: &Target<'_>, limits: &Limits) -> Result<TcpStream, Error> {
     Err(Error::Connect(last))
 }
 
-/// Makes one request and reads its answer whole. `headers` are added to
-/// `Host`, `Connection: close` and, with a body, `Content-Length`.
+/// Makes one request and reads its answer whole, up to
+/// [`Limits::max_answer`]. `headers` are added to `Host`, `Connection:
+/// close` and, with a body, `Content-Length`.
 pub fn request(
     method: &str,
     url: &str,
@@ -181,61 +182,341 @@ pub fn request(
     body: &[u8],
     limits: &Limits,
 ) -> Result<Answer, Error> {
+    let mut sent = body;
+    let length = body.len() as u64;
+    let with_body = !body.is_empty() || method != "GET";
+    let opened = open(
+        method,
+        url,
+        headers,
+        with_body.then_some((&mut sent as &mut dyn Read, length)),
+        limits,
+    )?;
+    let Opened {
+        status,
+        headers,
+        mut body,
+    } = opened;
+    let mut whole = Vec::new();
+    if let Err(e) = body.read_to_end(&mut whole) {
+        return Err(body.failure.take().unwrap_or(Error::Io(e)));
+    }
+    Ok(Answer {
+        status,
+        headers,
+        body: whole,
+    })
+}
+
+/// An answer whose body is read as it arrives.
+pub struct Opened {
+    /// The status code.
+    pub status: u16,
+    /// The headers, names in lowercase.
+    pub headers: Vec<(String, String)>,
+    /// The body, as it comes, up to [`Limits::max_answer`] bytes.
+    pub body: BodyReader,
+}
+
+impl Opened {
+    /// The value of the first header with this name, given in lowercase.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+impl fmt::Debug for Opened {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Opened")
+            .field("status", &self.status)
+            .field("headers", &self.headers)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Makes one request, sending `body`, if there is one, from a reader with
+/// its length given, and returns the answer with its body still to read:
+/// for a repo or a blob, which is taken in as it comes rather than held.
+pub fn open(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<(&mut dyn Read, u64)>,
+    limits: &Limits,
+) -> Result<Opened, Error> {
     let target = target(url).ok_or(Error::Url)?;
     let token = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic() && b != b':');
     let value = |s: &str| s.bytes().all(|b| b == b'\t' || (b' '..=b'~').contains(&b));
     if !token(method) || !headers.iter().all(|(n, v)| token(n) && value(v)) {
         return Err(Error::Url);
     }
-    let mut out = Vec::with_capacity(256 + body.len());
+    let mut head = Vec::with_capacity(256);
     let host = if target.port == if target.tls { 443 } else { 80 } {
         target.host.to_owned()
     } else {
         format!("{}:{}", target.host, target.port)
     };
-    out.extend_from_slice(
+    head.extend_from_slice(
         format!(
             "{method} {} HTTP/1.1\r\nhost: {host}\r\nconnection: close\r\nuser-agent: solarpds\r\n",
             target.path
         )
         .as_bytes(),
     );
-    if !body.is_empty() || method != "GET" {
-        out.extend_from_slice(format!("content-length: {}\r\n", body.len()).as_bytes());
+    if let Some((_, length)) = &body {
+        head.extend_from_slice(format!("content-length: {length}\r\n").as_bytes());
     }
     for (name, value) in headers {
-        out.extend_from_slice(format!("{name}: {value}\r\n").as_bytes());
+        head.extend_from_slice(format!("{name}: {value}\r\n").as_bytes());
     }
-    out.extend_from_slice(b"\r\n");
-    out.extend_from_slice(body);
+    head.extend_from_slice(b"\r\n");
 
     let stream = connect(&target, limits)?;
     let head_only = method == "HEAD";
-    if target.tls {
+    let mut input: Box<dyn ReadWrite> = if target.tls {
         let name = ServerName::try_from(target.host.to_owned()).map_err(|_| Error::Url)?;
         let connection = ClientConnection::new(tls_config()?, name)
             .map_err(|e| Error::Io(io::Error::other(e)))?;
-        let mut tls = StreamOwned::new(connection, stream);
-        tls.write_all(&out)?;
-        tls.flush()?;
-        read_answer(&mut tls, head_only, limits.max_answer)
+        Box::new(StreamOwned::new(connection, stream))
     } else {
-        let mut stream = stream;
-        stream.write_all(&out)?;
-        read_answer(&mut stream, head_only, limits.max_answer)
+        Box::new(stream)
+    };
+    input.write_all(&head)?;
+    if let Some((reader, length)) = body {
+        // Exactly the length said, no more and no less.
+        let sent = io::copy(&mut reader.take(length), &mut input)?;
+        if sent != length {
+            return Err(Error::Io(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "the body to send was shorter than its length",
+            )));
+        }
+    }
+    input.flush()?;
+    let max = limits.max_answer;
+    let (status, headers, rest) = read_head(&mut input, max)?;
+    let framing = framing(status, &headers, head_only, max)?;
+    Ok(Opened {
+        status,
+        headers,
+        body: BodyReader {
+            input,
+            buf: rest,
+            framing,
+            left: max as u64,
+            failure: None,
+        },
+    })
+}
+
+/// How an answer's body is delimited: not at all for `HEAD` and the
+/// statuses that have none, then chunks, a length, or the connection's end.
+fn framing(
+    status: u16,
+    headers: &[(String, String)],
+    head_only: bool,
+    max: usize,
+) -> Result<Frame, Error> {
+    if head_only || status == 204 || status == 304 {
+        return Ok(Frame::Done);
+    }
+    if headers
+        .iter()
+        .any(|(n, v)| n == "transfer-encoding" && v.to_ascii_lowercase().contains("chunked"))
+    {
+        return Ok(Frame::Size);
+    }
+    match headers.iter().find(|(n, _)| n == "content-length") {
+        Some((_, length)) => {
+            let length: u64 = length
+                .parse()
+                .map_err(|_| Error::Answer("a malformed content-length"))?;
+            if length > max as u64 {
+                return Err(Error::TooLarge);
+            }
+            Ok(Frame::Length(length))
+        }
+        None => Ok(Frame::ToEnd),
     }
 }
 
-/// Reads an answer: the head, then the body by its length, in chunks, or to
-/// the end of the connection.
-fn read_answer(input: &mut dyn Read, head_only: bool, max: usize) -> Result<Answer, Error> {
+/// A connection, plain or over TLS, read from and written to.
+trait ReadWrite: Read + Write + Send {}
+impl<T: Read + Write + Send> ReadWrite for T {}
+
+/// Where a body reader is in the body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Frame {
+    /// This many bytes left.
+    Length(u64),
+    /// A chunk's size line comes next.
+    Size,
+    /// This many bytes of the chunk left, then its line end.
+    Chunk(u64),
+    /// To the end of the connection, which must be a clean one.
+    ToEnd,
+    /// The end.
+    Done,
+}
+
+/// An answer's body, as it arrives: what came with the head first, then
+/// the connection, chunks taken apart. Refused past [`Limits::max_answer`]
+/// bytes. When a read fails, [`BodyReader::failure`] says why.
+pub struct BodyReader {
+    input: Box<dyn ReadWrite>,
+    buf: Vec<u8>,
+    framing: Frame,
+    left: u64,
+    failure: Option<Error>,
+}
+
+impl fmt::Debug for BodyReader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BodyReader")
+            .field("framing", &self.framing)
+            .finish_non_exhaustive()
+    }
+}
+
+impl BodyReader {
+    /// Why the last read failed, if it did, taken: the answer was too
+    /// large, or malformed, or the connection failed.
+    pub fn failure(&mut self) -> Option<Error> {
+        self.failure.take()
+    }
+
+    fn fail(&mut self, e: Error) -> io::Error {
+        let out = match &e {
+            Error::Io(io) => io::Error::new(io.kind(), io.to_string()),
+            other => io::Error::new(io::ErrorKind::InvalidData, other.to_string()),
+        };
+        self.failure = Some(e);
+        out
+    }
+
+    /// More from the connection onto `buf`; `false` at its end.
+    fn fill(&mut self) -> Result<bool, Error> {
+        let mut piece = [0u8; 16 * 1024];
+        let n = read_some(&mut self.input, &mut piece)?;
+        self.buf
+            .extend_from_slice(piece.get(..n).unwrap_or_default());
+        Ok(n > 0)
+    }
+
+    /// Up to `limit` bytes of data into `out`, from `buf` first.
+    fn data(&mut self, out: &mut [u8], limit: u64, at_end: &'static str) -> Result<usize, Error> {
+        if self.buf.is_empty() && !self.fill()? {
+            return if at_end.is_empty() {
+                Ok(0)
+            } else {
+                Err(Error::Answer(at_end))
+            };
+        }
+        let n = out
+            .len()
+            .min(self.buf.len())
+            .min(usize::try_from(limit).unwrap_or(usize::MAX));
+        if n as u64 > self.left {
+            return Err(Error::TooLarge);
+        }
+        self.left -= n as u64;
+        if let (Some(to), Some(from)) = (out.get_mut(..n), self.buf.get(..n)) {
+            to.copy_from_slice(from);
+        }
+        self.buf.drain(..n);
+        Ok(n)
+    }
+
+    /// A line of the chunked framing, without its end.
+    fn line(&mut self) -> Result<Vec<u8>, Error> {
+        loop {
+            if let Some(at) = self.buf.windows(2).position(|w| w == b"\r\n") {
+                let line = self.buf.get(..at).unwrap_or_default().to_vec();
+                self.buf.drain(..at + 2);
+                return Ok(line);
+            }
+            if self.buf.len() > 1024 {
+                return Err(Error::Answer("a chunk size line too long"));
+            }
+            if !self.fill()? {
+                return Err(Error::Answer("the body ended short"));
+            }
+        }
+    }
+
+    fn step(&mut self, out: &mut [u8]) -> Result<usize, Error> {
+        loop {
+            match self.framing {
+                Frame::Done | Frame::Length(0) => {
+                    self.framing = Frame::Done;
+                    return Ok(0);
+                }
+                Frame::Length(left) => {
+                    let n = self.data(out, left, "the body ended short")?;
+                    self.framing = Frame::Length(left - n as u64);
+                    return Ok(n);
+                }
+                Frame::ToEnd => {
+                    let n = self.data(out, u64::MAX, "")?;
+                    if n == 0 {
+                        self.framing = Frame::Done;
+                    }
+                    return Ok(n);
+                }
+                Frame::Size => {
+                    let line = self.line()?;
+                    let line = std::str::from_utf8(&line)
+                        .map_err(|_| Error::Answer("a malformed chunk size"))?;
+                    let digits = line.split(';').next().unwrap_or_default().trim();
+                    let size = u64::from_str_radix(digits, 16)
+                        .map_err(|_| Error::Answer("a malformed chunk size"))?;
+                    // Trailers are not wanted: the answer is whole.
+                    self.framing = if size == 0 {
+                        Frame::Done
+                    } else {
+                        Frame::Chunk(size)
+                    };
+                }
+                Frame::Chunk(0) => {
+                    if !self.line()?.is_empty() {
+                        return Err(Error::Answer("a chunk without its line end"));
+                    }
+                    self.framing = Frame::Size;
+                }
+                Frame::Chunk(left) => {
+                    let n = self.data(out, left, "the body ended short")?;
+                    self.framing = Frame::Chunk(left - n as u64);
+                    return Ok(n);
+                }
+            }
+        }
+    }
+}
+
+impl Read for BodyReader {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if out.is_empty() {
+            return Ok(0);
+        }
+        self.step(out).map_err(|e| self.fail(e))
+    }
+}
+
+/// An answer's status, its headers, and what of its body came with them.
+type Head = (u16, Vec<(String, String)>, Vec<u8>);
+
+/// Reads an answer's head, past any interim answers, such as `100
+/// Continue` or `103 Early Hints`, which RFC 9110 has a client read past.
+/// Together they count towards the limit on the answer. Returns the status,
+/// the headers and whatever of the body came with the head.
+fn read_head(input: &mut dyn Read, max: usize) -> Result<Head, Error> {
     let mut buf = Vec::new();
     let mut piece = [0u8; 8192];
-    // Interim answers, such as `100 Continue` or `103 Early Hints`, may come
-    // before the answer, any number of them: RFC 9110 has a client read past
-    // them. Together they count towards the limit on the answer.
     let mut interim = 0usize;
-    let (status, headers, head_end) = loop {
+    loop {
         let head_end = loop {
             if let Some(at) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
                 break at + 4;
@@ -267,51 +548,9 @@ fn read_answer(input: &mut dyn Read, head_only: bool, max: usize) -> Result<Answ
                 .map_err(|_| Error::Answer("a header that is not text"))?;
             headers.push((header.name.to_ascii_lowercase(), value.trim().to_owned()));
         }
-        break (status, headers, head_end);
-    };
-    let mut answer = Answer {
-        status,
-        headers,
-        body: Vec::new(),
-    };
-    let mut rest = buf.split_off(head_end);
-    if head_only || status == 204 || status == 304 || (100..200).contains(&status) {
-        return Ok(answer);
+        let rest = buf.split_off(head_end);
+        return Ok((status, headers, rest));
     }
-    let chunked = answer
-        .header("transfer-encoding")
-        .is_some_and(|v| v.to_ascii_lowercase().contains("chunked"));
-    if chunked {
-        answer.body = read_chunked(input, rest, max)?;
-    } else if let Some(length) = answer.header("content-length") {
-        let length: usize = length
-            .parse()
-            .map_err(|_| Error::Answer("a malformed content-length"))?;
-        if length > max {
-            return Err(Error::TooLarge);
-        }
-        while rest.len() < length {
-            match read_some(input, &mut piece)? {
-                0 => return Err(Error::Answer("the body ended short")),
-                n => rest.extend_from_slice(piece.get(..n).unwrap_or_default()),
-            }
-        }
-        rest.truncate(length);
-        answer.body = rest;
-    } else {
-        // Delimited by the end of the connection: only a clean end counts.
-        loop {
-            match read_some(input, &mut piece)? {
-                0 => break,
-                n => rest.extend_from_slice(piece.get(..n).unwrap_or_default()),
-            }
-            if rest.len() > max {
-                return Err(Error::TooLarge);
-            }
-        }
-        answer.body = rest;
-    }
-    Ok(answer)
 }
 
 fn read_some(input: &mut dyn Read, piece: &mut [u8]) -> Result<usize, Error> {
@@ -324,52 +563,28 @@ fn read_some(input: &mut dyn Read, piece: &mut [u8]) -> Result<usize, Error> {
     }
 }
 
-/// Reads a chunked body, given what has already arrived after the head.
-fn read_chunked(input: &mut dyn Read, mut buf: Vec<u8>, max: usize) -> Result<Vec<u8>, Error> {
-    let mut body = Vec::new();
-    let mut piece = [0u8; 8192];
-    let mut fill = |buf: &mut Vec<u8>| -> Result<(), Error> {
-        match read_some(input, &mut piece)? {
-            0 => Err(Error::Answer("the body ended short")),
-            n => {
-                buf.extend_from_slice(piece.get(..n).unwrap_or_default());
-                Ok(())
-            }
-        }
+/// Reads a whole answer from `input`, as [`request`] does: for tests.
+#[cfg(test)]
+fn read_answer(raw: &[u8], head_only: bool, max: usize) -> Result<Answer, Error> {
+    let mut input: Box<dyn ReadWrite> = Box::new(io::Cursor::new(raw.to_vec()));
+    let (status, headers, rest) = read_head(&mut input, max)?;
+    let framing = framing(status, &headers, head_only, max)?;
+    let mut body = BodyReader {
+        input,
+        buf: rest,
+        framing,
+        left: max as u64,
+        failure: None,
     };
-    loop {
-        // The size line.
-        let line_end = loop {
-            if let Some(at) = buf.windows(2).position(|w| w == b"\r\n") {
-                break at;
-            }
-            if buf.len() > 1024 {
-                return Err(Error::Answer("a chunk size line too long"));
-            }
-            fill(&mut buf)?;
-        };
-        let line = std::str::from_utf8(buf.get(..line_end).unwrap_or_default())
-            .map_err(|_| Error::Answer("a malformed chunk size"))?;
-        let digits = line.split(';').next().unwrap_or_default().trim();
-        let size = usize::from_str_radix(digits, 16)
-            .map_err(|_| Error::Answer("a malformed chunk size"))?;
-        buf.drain(..line_end + 2);
-        if size == 0 {
-            // Trailers are not wanted; the answer is whole.
-            return Ok(body);
-        }
-        if body.len().saturating_add(size) > max {
-            return Err(Error::TooLarge);
-        }
-        while buf.len() < size + 2 {
-            fill(&mut buf)?;
-        }
-        body.extend_from_slice(buf.get(..size).unwrap_or_default());
-        if buf.get(size..size + 2) != Some(b"\r\n") {
-            return Err(Error::Answer("a chunk without its line end"));
-        }
-        buf.drain(..size + 2);
+    let mut whole = Vec::new();
+    if let Err(e) = body.read_to_end(&mut whole) {
+        return Err(body.failure().unwrap_or(Error::Io(e)));
     }
+    Ok(Answer {
+        status,
+        headers,
+        body: whole,
+    })
 }
 
 #[cfg(test)]
@@ -408,7 +623,7 @@ mod tests {
 
     #[test]
     fn answers() {
-        let read = |raw: &[u8]| read_answer(&mut &raw[..], false, 1000);
+        let read = |raw: &[u8]| read_answer(raw, false, 1000);
         let a = read(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nX-A: b\r\n\r\nhelloEXTRA").unwrap();
         assert_eq!(
             (a.status, a.body.as_slice(), a.header("x-a")),

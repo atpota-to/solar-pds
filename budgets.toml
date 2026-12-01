@@ -63,8 +63,13 @@ riscv32_with_http_flash_bytes = 183000
 # token and the fixes from two reviews added 44,288 more, nearly all of it
 # the server crate's own code (47,756 bytes of it, by symbol, against
 # 7933de2). Measured: 2,901,888. The did:plc operations and the two `plc`
-# commands added 29,952. Measured: 2,931,840.
-aarch64_static_bytes = 2950000
+# commands added 29,952. Measured: 2,931,840. Step 5 added 77,184 over
+# b47de1f (2,933,120 then): making accounts with a new did:plc, the PLC
+# directory client, account status, the outbound client's streaming body,
+# and moving accounts in and out. By symbol, 32,028 of it is the command
+# line's own code, 8,116 the store's, 7,232 the standard library's, and the
+# server, outbound client and core about 7,400 together. Measured: 3,010,304.
+aarch64_static_bytes = 3060000
 
 [walk]
 # A full strict check of a 20,001-record repo. The peak must stay a matter of

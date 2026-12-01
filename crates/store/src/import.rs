@@ -32,6 +32,9 @@ pub struct ImportOptions<'a> {
     /// epoch: the caller's clock plus whatever leeway it allows. A repo whose
     /// revision is later than this is refused.
     pub latest_rev_micros: Option<u64>,
+    /// Whether the account comes in deactivated, as one being moved in
+    /// does until it is ready: see [`Store::activate`](crate::Store::activate).
+    pub deactivated: bool,
 }
 
 /// What an import took in.
@@ -291,13 +294,15 @@ fn import(
         return Err(ImportError::AccountExists(commit.did));
     }
     tx.execute(
-        "INSERT INTO account (did, commit_cid, commit_bytes, rev, data_cid) VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO account (did, commit_cid, commit_bytes, rev, data_cid, status)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         (
             &commit.did,
             root.as_bytes().as_slice(),
             &scratch,
             rev,
             commit.data.as_bytes().as_slice(),
+            options.deactivated.then_some(crate::DEACTIVATED),
         ),
     )?;
     let account = tx.last_insert_rowid();

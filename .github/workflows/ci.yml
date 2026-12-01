@@ -124,3 +124,8 @@ jobs:
       # made here, which the reference must make byte for byte.
       - name: Have the reference judge did:plc operations
         run: tools/compare-plc.sh
+
+      # An account moved from the reference PDS to this one and back, with
+      # the reference PLC directory between them, all on the runner.
+      - name: Move an account from the reference and back
+        run: tools/compare-moving.sh

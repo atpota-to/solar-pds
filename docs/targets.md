@@ -33,15 +33,15 @@ check the export.
 
 | | 64-bit ARM | 32-bit ARM |
 | --- | --- | --- |
-| `solarpds`: the command line, the store, SQLite and the server | 2,931,840 bytes | 2,739,424 bytes |
+| `solarpds`: the command line, the store, SQLite and the server | 3,010,304 bytes | 2,750,048 bytes |
 | `repocheck`: the core and no SQLite | 634,384 bytes | 688,364 bytes |
 
 The build plan's ceiling for the finished server is 6 MB. This is not the
 finished server. It has accounts, writes, the firehose, sign-in with app
 passwords, writes over the network and the requests it passes on to the
-AppView, and the `did:plc` operations; OAuth is still to come. The budget
-is set just above today's figure so that each thing added has to raise it
-on purpose.
+AppView, `did:plc` accounts, and moving accounts in and out; OAuth is
+still to come. The budget is set just above today's figure so that each
+thing added has to raise it on purpose.
 
 The static builds were also given the largest real repo there is to hand,
 220,262 records in 84 MB. Both imported it and exported a file that passes

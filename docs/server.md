@@ -437,7 +437,7 @@ the file, which the kernel can drop:
 | times any thread ran in 20 s idle, 16 connections and a firehose subscriber open | 0 | none |
 | most ever resident, after 50 whole-repo exports | 5.5 MiB (5,636 KiB) | 64 MiB peak |
 | growth in memory from the 5th round of exports to the 25th | 4 KiB | |
-| the static binary for 64-bit ARM | 2,931,840 bytes, with the `did:plc` commands | 6 MB |
+| the static binary for 64-bit ARM | 3,010,304 bytes, with step 5's commands | 6 MB |
 
 With the largest real repo to hand (220,262 records, 84 MB), four exports at
 once peaked at 4.5 MiB and took 1.3 s on loopback.
@@ -1027,3 +1027,34 @@ failed once while every test ran at once beside ARM tests under emulation:
 it opened twenty connections and asked at once, and one still waiting to
 be taken in could take the place of the request. It now gives the server
 a moment first.
+
+## what a review of b47de1f found
+
+An eleventh reviewer took b47de1f, the fixes for the review before, and
+wrote [`research/reviews/2026-12-01-b47de1f`](../research/reviews/2026-12-01-b47de1f).
+Two findings, both low, and both dealt with:
+
+1. **A closing connection's place could be taken while its client was
+   still sending a body it had been refused.** Marking a closing
+   connection as waiting let an idle crowd that arrived after it take its
+   place first; the server then closed on the incoming body, the kernel
+   reset the connection, and a client that sends its whole body before
+   reading, such as Python's `http.client`, never read the refusal. Go's
+   client and proxy and Node's read it in time. A closing connection now
+   gives way only after the connections that began waiting before its two
+   seconds are up: the crowd gives way among itself, and a flood of
+   connections that end, which the review before found holding places,
+   still gives way to newcomers.
+2. **Signing out more than two hours after a token's last use did not end
+   its session**: the used token was cleared away at the end of its grace,
+   and signing out with it then found nothing to follow. A used token is
+   now kept while any later token of its session is still good, so a
+   session keeps a row for each refresh until it ends. The reference has
+   the same gap.
+
+Its smaller notes are left as they are: a body sent in chunks of a few
+bytes costs about twenty times as much to read per byte as one in large
+chunks (it needs a token); `getRecord` passed on carries a service token
+where the reference sends none; the store is asked whether a handle is
+hosted here before a request without a token is turned away; and upload
+tokens made before the upgrade are refused once after it.

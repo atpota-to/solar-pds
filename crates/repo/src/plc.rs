@@ -320,52 +320,61 @@ fn prev_of(op: &Map) -> Result<Option<Cid>, PlcError> {
     }
 }
 
+/// What a set of fields says a DID is: the four an operation sets, as a
+/// PDS also gives them when it recommends what a DID moving to it should
+/// say (`com.atproto.identity.getRecommendedDidCredentials`).
+pub fn state_of(fields: &Value) -> Result<State, PlcError> {
+    match fields {
+        Value::Map(fields) => state_fields(fields),
+        _ => Err(PlcError::Malformed("the fields are not an object")),
+    }
+}
+
+fn state_fields(op: &Map) -> Result<State, PlcError> {
+    let rotation_keys = texts(op.get("rotationKeys"), "rotationKeys")?;
+    let also_known_as = texts(op.get("alsoKnownAs"), "alsoKnownAs")?;
+    let Some(Value::Map(methods)) = op.get("verificationMethods") else {
+        return Err(PlcError::Malformed("verificationMethods"));
+    };
+    let verification_methods = methods
+        .iter()
+        .map(|(name, key)| match key {
+            Value::Text(key) => Ok((name.0.clone(), key.clone())),
+            _ => Err(PlcError::Malformed("verificationMethods")),
+        })
+        .collect::<Result<_, _>>()?;
+    let Some(Value::Map(found)) = op.get("services") else {
+        return Err(PlcError::Malformed("services"));
+    };
+    let services = found
+        .iter()
+        .map(|(name, service)| {
+            let Value::Map(service) = service else {
+                return Err(PlcError::Malformed("services"));
+            };
+            Ok((
+                name.0.clone(),
+                Service {
+                    kind: field_text(service, "type")?.to_owned(),
+                    endpoint: field_text(service, "endpoint")?.to_owned(),
+                },
+            ))
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(State {
+        rotation_keys,
+        verification_methods,
+        also_known_as,
+        services,
+    })
+}
+
 /// Takes an operation apart, the legacy `create` form among them, which
 /// some early DIDs began with, and is read as the reference reads it.
 fn parse(op: &Map) -> Result<Parsed, PlcError> {
     field_text(op, "sig")?;
     match field_text(op, "type")? {
-        "plc_operation" => {
-            let rotation_keys = texts(op.get("rotationKeys"), "rotationKeys")?;
-            let also_known_as = texts(op.get("alsoKnownAs"), "alsoKnownAs")?;
-            let Some(Value::Map(methods)) = op.get("verificationMethods") else {
-                return Err(PlcError::Malformed("verificationMethods"));
-            };
-            let verification_methods = methods
-                .iter()
-                .map(|(name, key)| match key {
-                    Value::Text(key) => Ok((name.0.clone(), key.clone())),
-                    _ => Err(PlcError::Malformed("verificationMethods")),
-                })
-                .collect::<Result<_, _>>()?;
-            let Some(Value::Map(found)) = op.get("services") else {
-                return Err(PlcError::Malformed("services"));
-            };
-            let services = found
-                .iter()
-                .map(|(name, service)| {
-                    let Value::Map(service) = service else {
-                        return Err(PlcError::Malformed("services"));
-                    };
-                    Ok((
-                        name.0.clone(),
-                        Service {
-                            kind: field_text(service, "type")?.to_owned(),
-                            endpoint: field_text(service, "endpoint")?.to_owned(),
-                        },
-                    ))
-                })
-                .collect::<Result<_, _>>()?;
-            Ok(Parsed::Operation(
-                State {
-                    rotation_keys,
-                    verification_methods,
-                    also_known_as,
-                    services,
-                },
-                prev_of(op)?,
-            ))
-        }
+        "plc_operation" => Ok(Parsed::Operation(state_fields(op)?, prev_of(op)?)),
         "create" => {
             let signing_key = field_text(op, "signingKey")?.to_owned();
             let recovery_key = field_text(op, "recoveryKey")?.to_owned();

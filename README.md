@@ -14,7 +14,9 @@ cuts out.
 > and what the Bluesky app asks of the AppView, the chat service and feed
 > generators is passed on as the account. That has been tested with the
 > reference's client library against stand-in services, not yet with the
-> app itself. It builds for 64-bit and
+> app itself. Accounts can be made with a new `did:plc`, and moved in from
+> another PDS and back out; that has been done with the reference PDS and
+> PLC directory on one machine, not over the internet. It builds for 64-bit and
 > 32-bit ARM and passes its tests there under emulation. Nothing has run on
 > a board. [`docs/core.md`](docs/core.md), [`docs/store.md`](docs/store.md) and
 > [`docs/server.md`](docs/server.md) and [`docs/identity.md`](docs/identity.md) say what is built, how it is checked and

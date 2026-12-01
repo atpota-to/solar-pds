@@ -22,6 +22,10 @@
 //! solarpds app-password <store> <did> revoke <name>
 //! solarpds activate <store> <did>
 //! solarpds deactivate <store> <did>
+//! solarpds move-in <store> --from <pds url> --handle <handle> --password <password>
+//!                  --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
+//! solarpds move-out <store> <did> --to <pds url> --password <password> [--handle <handle>]
+//!                   [--email <email>] [--invite <code>] [--plc <url>]
 //! solarpds plc check <did> <log.json|->
 //! solarpds plc genesis <key-file> --handle <handle> --pds <url>
 //!                      [--signing-key <did:key>] [--rotation-key <did:key>]...
@@ -83,6 +87,24 @@
 //! moved in, once its DID document names the key the store signs with;
 //! relays are told it is active, who it is and where its repo stands.
 //!
+//! `move-in` moves an account here from another PDS, in two runs. The
+//! first signs in there with the account's password (a full one, not an
+//! app password), copies the repo, its blobs and the preferences into the
+//! store, the account deactivated and with a new signing key, and asks the
+//! other server to email the account a code. The second, given `--token`
+//! and the code, checks nothing has been written there since, has the other
+//! server sign the PLC operation that names this server at
+//! `https://<hostname>`, this store's rotation key after any
+//! `--recovery-key`s, and the new signing key; checks it; sends it to the
+//! PLC directory; activates the account here and deactivates it there.
+//! `move-out` moves an account from here to another PDS: it makes the
+//! account there with a token signed by the account's key (or signs in, if
+//! the account is there already, as when moving back), sends the repo, the
+//! blobs it asks for and the preferences, signs the PLC operation it
+//! recommends with this store's rotation key, keeping any other rotation
+//! keys ahead of its own, activates the account there and deactivates it
+//! here. Only `did:plc` accounts move.
+//!
 //! `plc check` checks a `did:plc`'s operations, as the PLC directory's
 //! `https://plc.directory/<did>/log` gives them, from a file or standard
 //! input: each signed by a rotation key of the one before, the first hashing
@@ -127,6 +149,8 @@
 //! pages, in KiB. The default is 2048. It is here for measuring how small
 //! the store can run; it will move into the server's settings.
 
+mod moving;
+
 use solarpds_drisl::{Value, from_json};
 use solarpds_repo::{Commit, Curve, PublicKey, SigningKey, atproto_key, check_data, plc};
 use solarpds_server::{App, Config, Limits, plc_directory};
@@ -161,6 +185,10 @@ const USAGE: &str = "usage:
   solarpds app-password <store> <did> revoke <name>
   solarpds activate <store> <did>
   solarpds deactivate <store> <did>
+  solarpds move-in <store> --from <pds url> --handle <handle> --password <password>
+                   --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
+  solarpds move-out <store> <did> --to <pds url> --password <password> [--handle <handle>]
+                    [--email <email>] [--invite <code>] [--plc <url>]
   solarpds plc check <did> <log.json|->
   solarpds plc genesis <key-file> --handle <handle> --pds <url>
                        [--signing-key <did:key>] [--rotation-key <did:key>]...";
@@ -238,6 +266,7 @@ fn import(args: &[String]) -> Result<(), String> {
         expect_did: did,
         key: key.as_ref(),
         latest_rev_micros,
+        deactivated: false,
     };
     let report = store
         .import_repo(&mut input, &options)
@@ -1156,6 +1185,8 @@ fn run() -> ExitCode {
             "request-crawl" => request_crawl_command(rest),
             "app-password" => app_password(rest),
             "plc" => plc(rest),
+            "move-in" => moving::move_in(rest),
+            "move-out" => moving::move_out(rest),
             "activate" => set_active(rest, true),
             "deactivate" => set_active(rest, false),
             _ => Err(USAGE.into()),

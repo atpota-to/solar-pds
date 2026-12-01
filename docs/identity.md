@@ -1,12 +1,14 @@
 # identity
 
 > **Status, 1 December 2026.** Step 5 of the [build plan](build-plan.md)
-> is under way. The core makes, signs and checks the operations of a
-> `did:plc` and writes the DID document they describe. The store keeps a
-> rotation key of its own, and `create-account` makes an account with a new
-> `did:plc`, sent to the PLC directory and read back from it; the reference
-> directory, run on this machine, has taken such operations. No account has
-> moved in or out yet.
+> has met its check on this machine: an account moved from the reference
+> PDS to Solar PDS and back, with the reference PLC directory between them
+> (`tools/compare-moving.sh`). The core makes, signs and checks the
+> operations of a `did:plc`; the store keeps a rotation key of its own;
+> `create-account` makes an account with a new `did:plc`; accounts can be
+> deactivated and activated; and `move-in` and `move-out` move an account.
+> None of it has met the real PLC directory or a real PDS over the
+> internet.
 
 ## what a did:plc is
 
@@ -99,6 +101,49 @@ one; and its writes are refused, `AccountDeactivated`. Checked by
 [`crates/store/tests/writes.rs`](../crates/store/tests/writes.rs) and
 [`crates/server/tests/deactivated.rs`](../crates/server/tests/deactivated.rs).
 
+## moving in and out
+
+Moving an account is the migration the reference describes, done by the
+command line on both ends that are this server's own.
+
+```text
+solarpds move-in <store> --from <pds url> --handle <handle> --password <password>
+                 --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
+solarpds move-out <store> <did> --to <pds url> --password <password> [--handle <handle>]
+                  [--email <email>] [--invite <code>] [--plc <url>]
+```
+
+`move-in` runs twice. The first run signs in to the old server with the
+account's password; a full password, since an app password may not change
+an identity. It copies the repo straight from the connection into the
+store, checked whole and against the key the DID names; then the blobs the
+old server lists, each as it comes; then the preferences, the birth date
+included. The account is here, deactivated, with a new signing key. Last,
+the old server is asked to email the account a code. The second run, with
+`--token` and the code, refuses if anything has been written to the old
+server since the copy, which would be lost; has the old server sign the
+operation that names this server at `https://<hostname>`, this store's
+rotation key after any `--recovery-key`s, and the new signing key, and
+keeps the rest of the DID as it was; checks that operation follows the
+chain and says what was asked; sends it to the directory and reads it back;
+keeps the new document; activates the account here; and deactivates it
+there.
+
+`move-out` needs no code, since the store's own rotation key signs the
+move. It makes the account on the new server with a token signed by the
+account's key, which shows the account is the DID's, or signs in there if
+the account is there already, as when moving back. It sends the repo,
+written to a file beside the store and sent from it; the blobs the new
+server says it is missing; and the preferences. It signs the operation the
+new server recommends, keeping any other rotation keys, such as the
+owner's recovery key, ahead of the new server's; checks and sends it;
+activates the account there; and deactivates it here.
+
+Repos and blobs go through as they come, not held in memory: the outbound
+client hands an answer's body to the store as a reader, and sends a body
+from a file. Only `did:plc` accounts move: a `did:web` names its server in
+its own domain's document.
+
 ## how it is checked
 
 - **Against the reference library.**
@@ -121,6 +166,15 @@ one; and its writes are refused, `AccountDeactivated`. Checked by
 - [`crates/repo/tests/plc.rs`](../crates/repo/tests/plc.rs) checks those
   chains, their shorter beginnings, the same chains named for the wrong DID
   or reordered, and chains made here, changed, ended and tampered with.
+- **Moving, against the reference PDS.** [`tools/compare-moving.sh`](../tools/compare-moving.sh)
+  runs `@atproto/pds` 0.6.1 and `@did-plc/server` 0.0.1 on this machine.
+  The reference PDS makes an account and writes two posts, one with an
+  image, and preferences; `move-in` brings it here, with the code the
+  reference would have emailed read from its database, and the commit
+  arrives unchanged, with its image; a post is written here; `move-out`
+  takes it back, and the reference then holds all three posts. At each end
+  the directory names the right server and keys, and the account is active
+  on one side and deactivated on the other.
 - **Against the reference directory.** `tools/compare-plc.sh` also runs
   `@did-plc/server` 0.0.1, the reference directory, with its in-memory
   database, and makes two accounts with new DIDs against it, one with a
@@ -135,10 +189,18 @@ one; and its writes are refused, `AccountDeactivated`. Checked by
   since this session's network intercepts TLS with a certificate authority
   the program does not trust; the reference directory has been reached on
   this machine over plain HTTP.
-- **Changing a DID**: a new handle, a new signing key, a new host. The core
-  makes such operations; nothing here sends one yet.
-- **Moving in and out**: creating an account for an existing DID, taking
-  its repo and blobs from the old server, and the operation that names the
-  new one. That is the rest of step 5, and its check is an account that
-  moves from a reference PDS to this one and back.
+- **Changing a DID** in place: a new handle, a new signing key. The core
+  makes such operations and `move-out` sends one; there is no command for
+  them alone yet.
+- **Moving to or from a real server.** Only the reference PDS on this
+  machine has been tried. A real move goes over HTTPS to a real PDS and
+  the real directory, with a real email code.
+- **Moving through the server's own API.** Migration tools such as `goat`
+  ask the old and new servers' XRPC methods (`createAccount` with a service
+  token, `importRepo`, `getRecommendedDidCredentials`, `signPlcOperation`,
+  `activateAccount`, `deactivateAccount`); this server does not answer
+  those yet, so only its own command line can move an account in or out.
+- **A move interrupted** half way, after the operation is sent and before
+  the account is activated, is finished by running `activate` and
+  `deactivate` by hand.
 - **Looking up `did:web`** documents.
