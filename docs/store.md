@@ -58,6 +58,13 @@ firehose's limit, is refused. Up to 64 events older than three days are
 trimmed by each commit, so a commit's cost stays bounded however long the
 log was left.
 
+The plan asks for one sync per commit. Counted with strace on x86-64: a
+process making 207 commits made 237 syncs, one for each commit and the rest
+for setting up SQLite's write-ahead log and folding it back into the database
+now and then. A single `solarpds write` makes 5, since it sets up and folds
+the log for one commit; a server writing all day pays that once. A command
+that only reads makes none.
+
 The signing key is kept in the store as it is, 33 bytes in the account's
 row. Whoever has the store file can sign as the account. The plan's default
 is that the box holds the signing key and not the rotation key, which is
