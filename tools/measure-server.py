@@ -12,10 +12,11 @@ loopback:
                  and a whole export, and stay open: resident memory, and
                  threads. A connection that kept what it needed for a large
                  answer while it waited for the next would show here.
-  idle           with those 16 still open, the context switches of every
-                 thread over the idle period. A switch is the process being
-                 run, which is what a timer or a poll would cause. The
-                 target is none at all.
+  idle           with those 16 still open, and a firehose subscriber that
+                 says nothing, the context switches of every thread over
+                 the idle period. A switch is the process being run, which
+                 is what a timer or a poll would cause. The target is none
+                 at all.
   exports        25 rounds of two whole-repo exports at once. Reports the
                  most memory ever resident, and how much the anonymous
                  memory grew between the fifth round and the last. A server
@@ -32,6 +33,7 @@ With --metrics it also prints `METRIC <name> <value>` lines for budget.py.
 import http.client
 import os
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -131,12 +133,26 @@ def main():
                 get(c, f"/xrpc/com.atproto.sync.getRepo?did={did}")
             time.sleep(0.5)
             with_held = status(pid)
+            # A firehose subscriber, which holds a thread waiting for events
+            # and one waiting on its socket. Neither may wake while nothing
+            # happens.
+            subscriber = socket.create_connection((host, int(port)))
+            subscriber.sendall(
+                b"GET /xrpc/com.atproto.sync.subscribeRepos HTTP/1.1\r\nHost: a\r\n"
+                b"Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+                b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+            )
+            answer = subscriber.recv(4096)
+            if not answer.startswith(b"HTTP/1.1 101"):
+                sys.exit(f"measure-server.py: the firehose answered {answer[:100]!r}")
+            time.sleep(0.5)
             before = switches(pid)
             time.sleep(idle_seconds)
             after = switches(pid)
             woken = sum(after[tid] - before[tid] for tid in before if tid in after)
             for c in held:
                 c.close()
+            subscriber.close()
             time.sleep(0.5)
 
             def export():
@@ -169,7 +185,7 @@ def main():
         ("settled_kib", settled["VmRSS"], "resident after 200 requests, KiB"),
         ("held_16_kib", with_held["VmRSS"], "resident with 16 connections open, KiB"),
         ("held_16_threads", with_held["Threads"], "threads with 16 connections open"),
-        ("idle_switches", woken, f"context switches in {idle_seconds} s idle, 16 connections open"),
+        ("idle_switches", woken, f"context switches in {idle_seconds} s idle, 16 connections and a subscriber"),
         ("peak_kib", end["VmHWM"], "most ever resident, after 50 exports, KiB"),
         ("export_growth_kib", growth, "anonymous memory, round 25 less round 5, KiB"),
         ("threads_after", end["Threads"], "threads once every connection has closed"),

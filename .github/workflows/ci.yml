@@ -93,6 +93,13 @@ jobs:
         run: tools/compare-reference.sh 20000 1 2 3
 
       # A repo served by `solarpds serve`, fetched and verified by the
-      # reference: the export, record proofs, proofs of absence, and JSON.
+      # reference: the export, record proofs, proofs of absence, JSON, the
+      # account's description and handle, and its blobs.
       - name: Have the reference verify what the server sends
         run: tools/compare-server.sh
+
+      # Random commits, read from the firehose by the reference's own
+      # consumer, which checks each against the lexicon and against proofs
+      # signed with the account's key.
+      - name: Have the reference read the firehose
+        run: tools/compare-firehose.sh 1000 100
