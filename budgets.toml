@@ -47,10 +47,9 @@ riscv32_with_http_flash_bytes = 183000
 
 # The `solarpds` program as it is copied onto a board: one static file for
 # 64-bit ARM Linux, with SQLite, musl, TLS and the server inside. The plan's
-# ceiling for the finished server is 6 MB. Sign-in, the proxy to the
-# AppView and OAuth are still to come, so the ceiling sits just above what
-# was measured, and each thing added has to raise it on purpose. The 32-bit
-# ARM build is a little smaller.
+# ceiling for the finished server is 6 MB. OAuth is still to come, so the
+# ceiling sits just above what was measured, and each thing added has to
+# raise it on purpose. The 32-bit ARM build is a little smaller.
 # Handles, blobs and the JSON reader added 53,888 bytes. Writes, the
 # firehose, WebSocket and the commands that write added 119,040, which is
 # what this ceiling was set low to make visible. The fixes from the reviews
@@ -58,8 +57,13 @@ riscv32_with_http_flash_bytes = 183000
 # that hears of other processes' commits, and the subscribers' places by
 # address. Outbound HTTPS with rustls and ring added 747,520, where the
 # plan had estimated about 1.0 MB; Mozilla's roots compiled in are 37,760
-# of it. Measured: 2,793,216.
-aarch64_static_bytes = 2850000
+# of it. Signing in with app passwords, writes and uploads over the network
+# and the request body reader added 64,128 (measured stripped at 7933de2:
+# 2,857,344). Passing requests on to the AppView, uploads with a service
+# token and the fixes from two reviews added 44,288 more, nearly all of it
+# the server crate's own code (47,756 bytes of it, by symbol, against
+# 7933de2). Measured: 2,901,888.
+aarch64_static_bytes = 2950000
 
 [walk]
 # A full strict check of a 20,001-record repo. The peak must stay a matter of
@@ -120,7 +124,8 @@ import_written_per_file_byte = 5.5
 # by side, and nearly all of it is the program's own pages: memory the
 # server allocated went from 296 to 320 KiB, and pages of the program file
 # mapped in from 1,976 to 2,508, the file being 747 KB larger. Those are
-# clean and the kernel can drop them. Measured: 2,896.
+# clean and the kernel can drop them. Measured: 2,896; with sign-in, the
+# proxy and the fixes from two reviews, 3,104 at e712020.
 settled_kib = 3200
 # With 16 connections open and idle, after each has taken a page of 100
 # records and a whole export. Each has a thread, and a thread that is
@@ -130,7 +135,7 @@ settled_kib = 3200
 # largest answer needed while it waited, and the same routine measured
 # 5,744 then. Outbound HTTPS added the same 532 KiB of the program's own
 # pages here as above; what the server allocated went from 2,840 to 2,864.
-# Measured: 5,440.
+# Measured: 5,440; 5,644 at e712020.
 held_16_kib = 5800
 # Times any thread of the process was run during 20 seconds with those 16
 # connections open and nothing asked of them. A timer or a poll anywhere in
@@ -139,7 +144,7 @@ held_16_kib = 5800
 # window. Measured: 0.
 idle_switches = 0
 # The most memory ever resident, after 50 whole-repo exports, two at a
-# time. Measured: 4,648.
+# time. Measured: 4,648; 5,636 at e712020.
 peak_kib = 6000
 # How much the server's own memory grew between the fifth round of exports
 # and the twenty-fifth. This is here because of a real failure: built with

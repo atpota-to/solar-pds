@@ -10,9 +10,11 @@ cuts out.
 > into a store, read and exported, and `solarpds serve` answers the calls
 > that need no signing in, blobs and handles included, and serves the
 > firehose. The owner makes accounts from the command line, and an account
-> signs in with an app password to post, upload and keep its preferences;
-> what the Bluesky app asks of the AppView is not passed on yet, so the app
-> can post and shows nothing else. It builds for 64-bit and
+> signs in with an app password to post, upload and keep its preferences,
+> and what the Bluesky app asks of the AppView, the chat service and feed
+> generators is passed on as the account. That has been tested with the
+> reference's client library against stand-in services, not yet with the
+> app itself. It builds for 64-bit and
 > 32-bit ARM and passes its tests there under emulation. Nothing has run on
 > a board. [`docs/core.md`](docs/core.md), [`docs/store.md`](docs/store.md) and
 > [`docs/server.md`](docs/server.md) say what is built, how it is checked and
