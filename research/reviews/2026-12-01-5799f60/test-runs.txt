@@ -1,0 +1,267 @@
+== at 5799f60, x86_64, debug build
+
+$ cargo test -p solarpds-server --test review12_descriptions_unchecked
+running 5 tests
+a_profile_description_that_is_not_text_is_refused --- FAILED
+a_feed_generator_description_past_its_limit_is_refused --- FAILED
+a_link_card_description_that_is_not_text_is_refused --- FAILED
+a_profile_description_past_its_limit_is_refused --- FAILED
+.
+failures:
+---- a_profile_description_that_is_not_text_is_refused stdout ----
+thread 'a_profile_description_that_is_not_text_is_refused' (25172) panicked at crates/server/tests/review12_descriptions_unchecked.rs:162:5:
+assertion `left == right` failed: a profile description that is a number is taken ("valid"); the reference refuses it
+  left: 200
+ right: 400
+---- a_feed_generator_description_past_its_limit_is_refused stdout ----
+thread 'a_feed_generator_description_past_its_limit_is_refused' (25169) panicked at crates/server/tests/review12_descriptions_unchecked.rs:173:5:
+assertion `left == right` failed: a feed generator description of 301 graphemes is taken ("valid"); the reference refuses it: maxGraphemes is 300
+  left: 200
+ right: 400
+---- a_link_card_description_that_is_not_text_is_refused stdout ----
+thread 'a_link_card_description_that_is_not_text_is_refused' (25170) panicked at crates/server/tests/review12_descriptions_unchecked.rs:184:5:
+assertion `left == right` failed: a link card whose description is an object is taken ("valid"); the reference refuses it
+  left: 200
+ right: 400
+---- a_profile_description_past_its_limit_is_refused stdout ----
+thread 'a_profile_description_past_its_limit_is_refused' (25171) panicked at crates/server/tests/review12_descriptions_unchecked.rs:150:5:
+assertion `left == right` failed: a profile description of 300 graphemes is taken ("valid"); the reference refuses it: maxGraphemes is 256
+  left: 200
+ right: 400
+failures:
+    a_feed_generator_description_past_its_limit_is_refused
+    a_link_card_description_that_is_not_text_is_refused
+    a_profile_description_past_its_limit_is_refused
+    a_profile_description_that_is_not_text_is_refused
+test result: FAILED. 1 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.35s
+
+$ cargo test -p solarpds-lexicon --test review12_nested_type
+running 4 tests
+. 1/4
+a_strong_ref_typed_as_something_else_is_refused --- FAILED
+a_strong_ref_typed_with_main_is_refused --- FAILED
+a_union_member_named_with_main_is_not_a_member --- FAILED
+failures:
+---- a_strong_ref_typed_as_something_else_is_refused stdout ----
+thread 'a_strong_ref_typed_as_something_else_is_refused' (25253) panicked at crates/lexicon/tests/review12_nested_type.rs:51:5:
+a like whose subject says it is an app.bsky.feed.post is Ok(Valid); the reference refuses it ($type must be com.atproto.repo.strongRef)
+---- a_strong_ref_typed_with_main_is_refused stdout ----
+thread 'a_strong_ref_typed_with_main_is_refused' (25254) panicked at crates/lexicon/tests/review12_nested_type.rs:64:5:
+a like whose subject says com.atproto.repo.strongRef#main is Ok(Valid); the reference refuses it
+---- a_union_member_named_with_main_is_not_a_member stdout ----
+thread 'a_union_member_named_with_main_is_not_a_member' (25255) panicked at crates/lexicon/tests/review12_nested_type.rs:77:5:
+assertion `left == right` failed: an embed named app.bsky.embed.images#main is checked as an image embed here; the reference finds no such member and, the union being open, takes the post
+  left: Err("record/embed must have the property \"images\"")
+ right: Ok(Valid)
+failures:
+    a_strong_ref_typed_as_something_else_is_refused
+    a_strong_ref_typed_with_main_is_refused
+    a_union_member_named_with_main_is_not_a_member
+test result: FAILED. 1 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+$ cargo test -p solarpds --test review12_move_out_directory_refuses
+running 2 tests
+. 1/2
+a_move_out_the_directory_refuses_leaves_the_account_active_here --- FAILED
+failures:
+---- a_move_out_the_directory_refuses_leaves_the_account_active_here stdout ----
+thread 'a_move_out_the_directory_refuses_leaves_the_account_active_here' (25288) panicked at crates/cli/tests/review12_move_out_directory_refuses.rs:366:5:
+the directory refused the operation and still names this server, yet the account is left deactivated here; move-out said:
+did:plc:uzv7h6rudgtw4dndhdkptmgq is deactivated here while it moves: writes are refused until it is done
+0 blobs sent to http://127.0.0.1:46737
+solarpds: the PLC directory refused did:plc:uzv7h6rudgtw4dndhdkptmgq's operation: 503 try again later
+failures:
+    a_move_out_the_directory_refuses_leaves_the_account_active_here
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.62s
+
+$ cargo test -p solarpds --test review12_move_in_older_repo
+running 2 tests
+. 1/2
+move_in_does_not_replace_a_newer_repo_with_an_older_one --- FAILED
+failures:
+---- move_in_does_not_replace_a_newer_repo_with_an_older_one stdout ----
+thread 'move_in_does_not_replace_a_newer_repo_with_an_older_one' (25522) panicked at crates/cli/tests/review12_move_in_older_repo.rs:304:5:
+assertion `left == right` failed: the store held the newer repo (8 records); move-in replaced it with the old server's older one (6 records left). It said:
+copied did:plc:pkmgiyrkwbfx7igk7aamclki's repo: 6 records
+did:plc:pkmgiyrkwbfx7igk7aamclki is here, deactivated, until the move is finished: 0 blobs copied this time, 0 the records refer to not here
+http://127.0.0.1:38651 has been asked to email a code to the account's address. Finish with:
+  solarpds move-in s.db --from http://127.0.0.1:38651 --handle mover.test --password <password> --hostname pds.solar.test --token <code>
+  left: bafyreigy474tj7ipa3dhsfsiahj36kckfybosjuudsjr43c22ab5t6e6ka
+ right: bafyreiazgw6iwdl6njy4gek3zsumh73q25b6jrdim7d43drsqhpfdejarm
+failures:
+    move_in_does_not_replace_a_newer_repo_with_an_older_one
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+== the whole suite at 5799f60, before any review12 file was added: cargo test --workspace (debug, x86_64)
+   122 test binaries run; 132 "test result" lines (unit, integration and doc tests), all with 0 failed
+
+== the fix for finding 2 checked: tools/extract-lexicons.mjs keeping fields named description
+   probes/extract-lexicons-keeping-fields.mjs is the script with one line changed (and its root taken
+   from the command line). lexicons.txt was made with it in the worktree, the tests below were run,
+   and the tracked lexicons.txt was then restored to 5799f60's.
+   compare-lexicons.mjs then: 60 definitions compared, 3 different (the three ageassurance artefacts only)
+   cargo test -p solarpds-server --test review12_descriptions_unchecked: ok. 5 passed
+   cargo test -p solarpds-server --test validation: ok. 1 passed
+   cargo test -p solarpds-lexicon --test vectors: ok. 6 passed
+
+== probes/compare-lexicons.mjs: the reference's compiled record schemas against lexicons.txt
+   (the app.bsky.ageassurance.defs#access lines are this probe's own artefact: plain strings
+   with knownValues are one memoized l.string() object in the reference, so the probe names
+   them after the first definition it finds; they are the same constraint on both sides)
+DIFFERENT app.bsky.actor.profile
+    record.properties.description: reference {"type":"string","maxLength":2560,"maxGraphemes":256} / solar undefined
+DIFFERENT app.bsky.embed.external#external
+    properties.description: reference {"type":"string"} / solar undefined
+DIFFERENT app.bsky.feed.generator
+    record.properties.description: reference {"type":"string","maxLength":3000,"maxGraphemes":300} / solar undefined
+DIFFERENT app.bsky.graph.list
+    record.properties.purpose.ref: reference "app.bsky.ageassurance.defs#access" / solar "app.bsky.graph.defs#listPurpose"
+    record.properties.description: reference {"type":"string","maxLength":3000,"maxGraphemes":300} / solar undefined
+DIFFERENT app.bsky.graph.starterpack
+    record.properties.description: reference {"type":"string","maxLength":3000,"maxGraphemes":300} / solar undefined
+DIFFERENT app.bsky.labeler.defs#labelerPolicies
+    properties.labelValues.items.ref: reference "app.bsky.ageassurance.defs#access" / solar "com.atproto.label.defs#labelValue"
+DIFFERENT app.bsky.labeler.service
+    record.properties.reasonTypes.items.ref: reference "app.bsky.ageassurance.defs#access" / solar "com.atproto.moderation.defs#reasonType"
+    record.properties.subjectTypes.items.ref: reference "app.bsky.ageassurance.defs#access" / solar "com.atproto.moderation.defs#subjectType"
+DIFFERENT com.atproto.label.defs#labelValueDefinitionStrings
+    properties.description: reference {"type":"string","maxLength":100000,"maxGraphemes":10000} / solar undefined
+60 definitions compared, 8 different
+
+== probes/validation-corpus.mjs, validation-reference.mjs, review12_probe_validate.rs, validation-compare.py
+  30 reference=invalid    solar=valid    typed object with another $type | e.g. app.bsky.actor.link labels/values/0: typed object with another $type rkey=3kaaaaaaaaaa2
+  22 reference=legacy     solar=valid    legacy blob shape | e.g. app.bsky.actor.contentVisibilityDeclaration legacy blob shape rkey=self
+  20 reference=invalid    solar=valid    description | e.g. app.bsky.actor.profile description rkey=self
+  14 reference=invalid    solar=valid    typed object with #main | e.g. app.bsky.actor.profile joinedViaStarterPack: typed object with #main rkey=self
+  13 reference=valid      solar=baddata  unknown member holding a bad blob | e.g. app.bsky.actor.link labels: unknown member holding a bad blob rkey=3kaaaaaaaaaa2
+  13 reference=valid      solar=baddata  member with an empty $type | e.g. app.bsky.actor.link labels: member with an empty $type rkey=3kaaaaaaaaaa2
+  13 reference=invalid    solar=valid    two to the 53 | e.g. app.bsky.feed.generator descriptionFacets/0/index/byteStart: two to the 53 rkey=3kaaaaaaaaaa2
+  11 reference=valid      solar=invalid  format cid QmbWqxBEKC3P8tqsKc98xmWNzrzDtRLMiMPL8wBu | e.g. app.bsky.actor.profile joinedViaStarterPack/cid: format cid QmbWqxBEKC3P8tqsKc98xmWNzrzDtRLMiMPL8wBu rkey=self
+   6 reference=invalid    solar=valid    blob size -1 | e.g. app.bsky.actor.link icon: blob size -1 rkey=3kaaaaaaaaaa2
+   6 reference=invalid    solar=valid    blob dag-cbor ref | e.g. app.bsky.actor.link icon: blob dag-cbor ref rkey=3kaaaaaaaaaa2
+   4 reference=invalid    solar=unknown  compiled-only or unknown, nonsense | e.g. site.standard.document compiled-only or unknown, nonsense rkey=3kaaaaaaaaaa2
+   3 reference=valid      solar=invalid  //aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | e.g. app.bsky.actor.link url: format uri https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa rkey=3kaaaaaaaaaa2
+   3 reference=valid      solar=badjson  bytes url alphabet | e.g. com.germnetwork.declaration currentKey: bytes url alphabet rkey=self
+   3 reference=invalid    solar=unknown  compiled-only or unknown | e.g. site.standard.publication compiled-only or unknown rkey=3kaaaaaaaaaa2
+   2 reference=valid      solar=invalid  member app.bsky.embed.external#main with #main | e.g. app.bsky.actor.status embed: member app.bsky.embed.external#main with #main rkey=self
+   2 reference=valid      solar=invalid  member app.bsky.embed.external#main as #main with wrong fiel | e.g. app.bsky.actor.status embed: member app.bsky.embed.external#main as #main with wrong fields rkey=self
+   1 reference=valid      solar=invalid  member app.bsky.embed.images#main as #main with wrong fields | e.g. app.bsky.feed.post embed: member app.bsky.embed.images#main as #main with wrong fields rkey=3kaaaaaaaaaa2
+   1 reference=valid      solar=invalid  member app.bsky.embed.video#main as #main with wrong fields | e.g. app.bsky.feed.post embed: member app.bsky.embed.video#main as #main with wrong fields rkey=3kaaaaaaaaaa2
+   1 reference=valid      solar=invalid  member app.bsky.embed.gallery#main as #main with wrong field | e.g. app.bsky.feed.post embed: member app.bsky.embed.gallery#main as #main with wrong fields rkey=3kaaaaaaaaaa2
+   1 reference=valid      solar=invalid  member app.bsky.embed.record#main as #main with wrong fields | e.g. app.bsky.feed.post embed: member app.bsky.embed.record#main as #main with wrong fields rkey=3kaaaaaaaaaa2
+   1 reference=valid      solar=invalid  member app.bsky.embed.recordWithMedia#main as #main with wro | e.g. app.bsky.feed.post embed: member app.bsky.embed.recordWithMedia#main as #main with wrong fields rkey=3kaaaaaaaaaa2
+   1 reference=invalid    solar=valid    minus two to the 53 | e.g. com.atproto.lexicon.schema lexicon: minus two to the 53 rkey=com.example.thi
+   1 reference=valid      solar=unknown  compiled-only or unknown | e.g. site.standard.document compiled-only or unknown rkey=3kaaaaaaaaaa2
+172 of 7445 cases differ
+
+== probes/formats-fuzz.mjs and review12_probe_formats.rs: string formats, 4000 mutations a format
+  77 of 32130 differ
+  cid: "QmbWqBEKC3P8t\u{2028}qsKc98xmWNzrzDtRLMiMPL8wBuTGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqKc98xmWNzrzDtRLMiMPL8wBBuTGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqZKc98xmWNzrzDtRLMiMPL8wBuTGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqqqsKc98xmWNzrzDtRMiMPL8wBuTGMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqsK\u{feff}c98xmNzrzDtRLMiMPL8wBuTGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqsKc98\u{3000}mWNzrzDtRLMiMPL8wBuTGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqsKc98xZWNzrzDtRLMiMPL8wBuTGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqsKc98xmWN9rzDtRLMiMPL8wBuTGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqsKc98xmWNzrZDtRLMiMPL8wBuTGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqsKc98xmWNzrzDtLMiMPL8wBBuTGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqsKc98xmWNzrzDtRLMiMPL8wBuTGaMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqsKc98xmWNzrzDtRLMiMPL8wBuTGsM\u{3000}R" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqsKc98xmWNzrzDtRLMiMPL8wBuTGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqsKc98xmWNzrzDtRLMiMPL8wBuTGsZnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqsKc98xmWNzrzDtRLMiMPL\u{feff}wBuTGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqsKc98xmWNzrzDtRL\u{2028}iMPL8wBuTGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqsKc98xmWNzzDtRLMMPL8wBuTGGGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqsKc98xmWNzzDttRLMiMPL8wBuTGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqsKc98xm\u{2028}NzrzDtRLMiMPL8wBuTGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqsKc98xm\u{3000}NzrzDtRLMiMPL8wBuTGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tqsKc\u{2028}8xmWNzrzDtRLMiMPL8wBuTGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3P8tsKc98xmWNzrzDtRLMiMPLa8wBuTGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3PatqsKc98xmWNzrzDtRLMiMPL8wBuTGsMnR" reference Some(true), here false
+  cid: "QmbWqxBEKC3\u{feff}8tqsKc98xmWNzrzDtRLMiMPL8wBuTGsMnR" reference Some(true), here false
+  cid: "QmbZWqBEKC3P8tqsKc98xmWNzrzDtRLMiMPL8wBuTGsMnR" reference Some(true), here false
+  cid: "QmbbbWqxBEKC3P8tqKc98xmNzrzDtRLMiMPL8wBuTGsMnR" reference Some(true), here false
+  cid: "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy=" reference Some(true), here false
+  uri: "A:B\u{feff}" reference Some(false), here true
+  uri: "AT://DID:PLC:X/A.B.C/\u{feff}//DID:PLC:X/A.B.C/D" reference Some(false), here true
+  uri: "AT://DID:PLC:X/A.B.\u{feff}C/D" reference Some(false), here true
+  uri: "AT://DID:PL\u{85}C:X/A.B.C/D" reference Some(true), here false
+  uri: "AT://DID:PL\u{feff}C:X/A.BC/D" reference Some(false), here true
+  uri: "AT://DI\u{feff}D:PLC:X/A.B.C/DDI\u{feff}D:PLC:X/A.B.C/D" reference Some(false), here true
+  uri: "AT:\u{85}:://DID:PLC:X/A.B.C/D" reference Some(true), here false
+  uri: "H://X/Y\u{feff}" reference Some(false), here true
+  uri: "H://\u{feff}X/Y" reference Some(false), here true
+  uri: "HTTPS://EXAMPLE.C\u{85}M/A?B=C#D" reference Some(true), here false
+  uri: "MAILTO:AB\u{85}" reference Some(true), here false
+  uri: "URN.:ISBN:\u{85}" reference Some(true), here false
+  uri: "URN:ISBN::1\u{85}" reference Some(true), here false
+  uri: "URN:ISN:1\u{feff}" reference Some(false), here true
+  uri: "a-://did:plc:x/a.b.\u{feff}\u{feff}\u{feff}/d" reference Some(false), here true
+  uri: "a:\u{85}" reference Some(true), here false
+  uri: "a:\u{feff}b" reference Some(false), here true
+  uri: "a:b\u{85}b" reference Some(true), here false
+  uri: "a:b\u{feff}" reference Some(false), here true
+  uri: "at://di\u{feff}d:plccc:x///a.b.c/d" reference Some(false), here true
+  uri: "at://did:pl\u{feff}:x/a.b.c/d" reference Some(false), here true
+  uri: "at://did:plc:x/*.\u{feff}9.c/d" reference Some(false), here true
+  uri: "at://did:plc:x/\u{85}a.b.c/d" reference Some(true), here false
+  uri: "at://did:plc\u{85}x/a.b#.c/d/did:plc\u{85}x/a.b#.c/d" reference Some(true), here false
+  uri: "dn:\u{85}" reference Some(true), here false
+  uri: "dns::\u{85}:x" reference Some(true), here false
+  uri: "dns:\u{feff}_" reference Some(false), here true
+  uri: "dns:\u{feff}x" reference Some(false), here true
+  uri: "dns:x\u{feff}dns:x\u{feff}" reference Some(false), here true
+  uri: "h://\u{85}x@y" reference Some(true), here false
+  uri: "h://x/\u{85}/x/\u{85}" reference Some(true), here false
+  uri: "h://x/\u{feff}" reference Some(false), here true
+  uri: "h://x/yx/yyx/y\u{feff}" reference Some(false), here true
+  uri: "h://x\u{85}/y" reference Some(true), here false
+  uri: "h:\u{feff}/x/*y" reference Some(false), here true
+  uri: "https://e\u{85}ample.com/a?b=c#dmple.com/a?b=c#d" reference Some(true), here false
+  uri: "https://examp\u{85}le.com/a?b=c#d" reference Some(true), here false
+  uri: "https://example.com/\u{85}a?b=c#d" reference Some(true), here false
+  uri: "https://example.com/a?b=c#dple.com/a?b=c#dple.com/a?b=\u{feff}#dple.com/a?b=c#d" reference Some(false), here true
+  uri: "htts://e\u{feff}ample.cm/a?b=c#d" reference Some(false), here true
+  uri: "mailto:a\u{feff}@b" reference Some(false), here true
+  uri: "urn:i\u{feff}bnZ1n:1" reference Some(false), here true
+  uri: "urn:ibbbbn:1\u{feff}" reference Some(false), here true
+  uri: "urn:is\u{85}bn:1:isbn:1" reference Some(true), here false
+  uri: "urn:is\u{feff}n:1n:1" reference Some(false), here true
+  uri: "urn:isbn:111rn:isbn:111\u{85}" reference Some(true), here false
+  uri: "urn:isbn\u{feff}1" reference Some(false), here true
+  uri: "urn:isbn\u{feff}11" reference Some(false), here true
+  uri: "urn:isbn\u{feff}1\u{feff}1" reference Some(false), here true
+  uri: "uurn:isbn:1\u{85}1\u{85}" reference Some(true), here false
+
+== probes/reference-records.py: the reference PDS run on this machine, and solarpds serve (debug)
+DIFFERENT profile description, 300 graphemes: reference (400, 'InvalidRequest', None), solar (200, None, 'valid')
+DIFFERENT profile description, a number: reference (400, 'InvalidRequest', None), solar (200, None, 'valid')
+same      profile description, 256 graphemes (control): reference (200, None, 'valid'), solar (200, None, 'valid')
+DIFFERENT feed generator description, 301 graphemes: reference (400, 'InvalidRequest', None), solar (200, None, 'valid')
+same      feed generator description, 300 graphemes (control): reference (200, None, 'valid'), solar (200, None, 'valid')
+DIFFERENT link card description, an object: reference (400, 'InvalidRequest', None), solar (200, None, 'valid')
+same      link card description, text (control): reference (200, None, 'valid'), solar (200, None, 'valid')
+DIFFERENT labeler label description, a number: reference (400, 'InvalidRequest', None), solar (200, None, 'valid')
+same      labeler label description, text (control): reference (200, None, 'valid'), solar (200, None, 'valid')
+DIFFERENT like of a strongRef typed as a post: reference (400, 'InvalidRequest', None), solar (200, None, 'valid')
+DIFFERENT like of a strongRef typed with #main: reference (400, 'InvalidRequest', None), solar (200, None, 'valid')
+same      like of a strongRef typed as one (control): reference (200, None, 'valid'), solar (200, None, 'valid')
+DIFFERENT reply typed as a like: reference (400, 'InvalidRequest', None), solar (200, None, 'valid')
+DIFFERENT embed named images#main, no images: reference (200, None, 'valid'), solar (400, 'InvalidRequest', None)
+same      embed named com.example.embed (control): reference (200, None, 'valid'), solar (200, None, 'valid')
+DIFFERENT embed with an empty $type: reference (200, None, 'valid'), solar (400, 'InvalidRequest', None)
+DIFFERENT a CIDv0 in a like's subject: reference (200, None, 'valid'), solar (400, 'InvalidRequest', None)
+DIFFERENT a legacy blob shape in a field no lexicon names: reference (400, 'InvalidRequest', None), solar (400, 'BlobNotFound', None)
+DIFFERENT a facet byteEnd of 2^53: reference (500, 'InternalServerError', None), solar (200, None, 'valid')
+
+== review12_probe_migration.rs (release): the upgrade to schema 9 on one long version-8 chain
+1000 rows in one chain: the upgrade took 6.513194ms, 1 session(s)
+4380 rows in one chain: the upgrade took 18.862638ms, 1 session(s)
+20000 rows in one chain: the upgrade took 107.406056ms, 1 session(s)
+50000 rows in one chain: the upgrade took 270.29933ms, 1 session(s)
+
+== review12_probe_cost.rs (release): the lexicon check of the largest write
+a post of 2097065 bytes with 12263 facets: checked in 46.356061ms (Ok(Valid))
+200 posts with a quote and an image: checked in 13.692195ms
+16,000 minimal posts: checked in 288.79402ms   (a line added to the probe after the run above; same machine, release)

@@ -144,8 +144,14 @@ among them, from compiled code with no document to take; here they are
 `unknown`. The checker, [`crates/lexicon`](../crates/lexicon), takes the
 official vectors for records and for the string formats, and
 [`tools/compare-validation.sh`](../tools/compare-validation.sh) makes the
-same 41 writes to the reference PDS and to this server, valid and invalid,
-and compares the answers: all agree but the one type above.
+same 48 writes to the reference PDS and to this server, valid and invalid,
+and compares the answers: all agree but two, the type above, and an
+integer past 2^53, which the reference meets with an error of its own (a
+500) and this server refuses with a 400. Integers are held, as the
+reference holds them in records, to what a JavaScript number keeps exactly;
+`$type` inside a record is taken as the reference takes it, both where a
+field names an object and in a union; and `applyWrites` takes 200 writes at
+most.
 
 ## passing requests on
 
@@ -1151,3 +1157,43 @@ cannot be finished by running it again; and `--from` and `--to` take
 `http://`, which sends the password in the clear. The windows the reference has too, a write at the old
 server in the seconds a move finishes and the old server's commit served
 until the next write here, are as they are there.
+
+## what a review of 5799f60 found
+
+A thirteenth reviewer took 53edacf to 5799f60: the fixes for the review
+before, lexicon checks of records, and the closing rule for connections.
+It wrote [`research/reviews/2026-12-01-5799f60`](../research/reviews/2026-12-01-5799f60),
+compared 7,445 records of all 24 record types and 32,130 made-up strings
+in the lexicons' formats with the reference's own code, and ran the moves
+against stand-ins. Four findings, all dealt with; each has its test, named
+`review12_*`.
+
+1. **A `move-out` the directory refused left the account active nowhere**
+   (medium): deactivated here, while the directory still named this
+   server. Whatever stops a move now, the directory is asked again, and
+   the account is made active here again while it still names this server.
+2. **No field named `description` was checked** (medium-low): the lexicon
+   extraction dropped every key of that name, profile descriptions among
+   them. Only descriptions written for people are dropped now.
+3. **`move-in` could copy an older repo over a newer one here** (low,
+   though records are lost when it happens). A newer repo here is refused,
+   and so is moving in while the directory names this server.
+4. **`$type` inside a record was taken differently from the reference**
+   (low): an object a field names may give its `$type`, which must then be
+   that definition's name, and a union's member is chosen by its `$type`
+   exactly as written.
+
+Of its smaller notes, three are taken: integers past what a JavaScript
+number holds exactly are refused in records, `applyWrites` takes at most
+200 writes, and a token given to a sync call that is not good is refused,
+so the owner of a deactivated repo is told to refresh. Left as they are:
+the `uri` format's 8 KiB cap and its view of two unusual space characters,
+CIDv0 strings, which are refused here and taken there; a refresh token of
+any age ending its session, which is by design; and the quarter of the
+places a closing connection may keep, which makes the closing floods a
+quarter cheaper than at b47de1f, also by design.
+
+The same work found apart from the review that the program had not built
+for 32-bit ARM since 53edacf, a 4 GiB limit too large for a 32-bit
+integer; that is fixed, and the ARM tests in CI now run in one job for each
+processor, as together they had outgrown their 45 minutes.
