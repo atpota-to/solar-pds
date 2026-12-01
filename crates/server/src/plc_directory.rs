@@ -46,8 +46,7 @@ fn limits() -> solarpds_fetch::Limits {
 }
 
 fn said(answer: &solarpds_fetch::Answer) -> String {
-    let text = String::from_utf8_lossy(&answer.body);
-    let text: String = text.chars().take(300).collect();
+    let text = solarpds_fetch::printable(&answer.body, 300);
     format!("{} {}", answer.status, text.trim())
 }
 

@@ -172,6 +172,21 @@ fn connect(target: &Target<'_>, limits: &Limits) -> Result<TcpStream, Error> {
     Err(Error::Connect(last))
 }
 
+/// Text another server sent, made safe to show: at most `max` characters,
+/// with control characters, which a terminal could take as commands, written
+/// as escapes.
+pub fn printable(text: &[u8], max: usize) -> String {
+    let mut out = String::new();
+    for c in String::from_utf8_lossy(text).chars().take(max) {
+        if c.is_control() {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Makes one request and reads its answer whole, up to
 /// [`Limits::max_answer`]. `headers` are added to `Host`, `Connection:
 /// close` and, with a body, `Content-Length`.

@@ -1138,12 +1138,15 @@ named `review11_*`.
    (low): a write is now 401, `describeRepo` says `RepoDeactivated`, the
    handle does not resolve, and the account's own token may read its repo.
 
-Its smaller notes, left for now: `move-in` drops rotation keys the owner
-had at the old server and does not give again, without saying so; a move
-interrupted after its operation went to the directory cannot be finished
-by running it again; a hostile server can repeat a `listBlobs` or
-`listMissingBlobs` cursor for ever, and its error messages reach the
-terminal with control characters intact; and `--password` is given on the
+Of its smaller notes, three are dealt with since: `move-in` now names the
+rotation keys its operation does not keep, so that an owner who had a
+recovery key at the old server knows to give it again; a cursor a server
+gives a second time for `listBlobs` or `listMissingBlobs` stops the move
+rather than keeping it going for ever; and control characters in what
+another server or the directory says are written as escapes before they
+reach the terminal ([`crates/cli/tests/moving_hostile.rs`](../crates/cli/tests/moving_hostile.rs)).
+Left for now: a move interrupted after its operation went to the directory
+cannot be finished by running it again; and `--password` is given on the
 command line, where other local users can see it, and `--from` and `--to`
 take `http://`. The windows the reference has too, a write at the old
 server in the seconds a move finishes and the old server's commit served

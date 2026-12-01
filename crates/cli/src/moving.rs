@@ -95,16 +95,17 @@ impl Remote {
             .map(|t| format!("Bearer {t}"))
     }
 
-    /// What the server said when it refused.
+    /// What the server said when it refused, made safe to show.
     fn refused(&self, nsid: &str, status: u16, body: &[u8]) -> String {
         let said = from_json(body).ok();
-        let error = said.as_ref().and_then(|v| text_of(v, "error"));
-        let message = said.as_ref().and_then(|v| text_of(v, "message"));
+        let shown = |text: &str| solarpds_fetch::printable(text.as_bytes(), 300);
+        let error = said.as_ref().and_then(|v| text_of(v, "error")).map(shown);
+        let message = said.as_ref().and_then(|v| text_of(v, "message")).map(shown);
         match (error, message) {
             (Some(e), Some(m)) => format!("{} refused {nsid}: {status} {e}: {m}", self.base),
             (Some(e), None) => format!("{} refused {nsid}: {status} {e}", self.base),
             _ => {
-                let text: String = String::from_utf8_lossy(body).chars().take(200).collect();
+                let text = solarpds_fetch::printable(body, 200);
                 format!("{} refused {nsid}: {status} {text}", self.base)
             }
         }
@@ -556,6 +557,21 @@ impl MoveIn<'_> {
         let rotation = store.plc_rotation_key().map_err(|e| e.to_string())?;
         let mut rotation_keys = self.recovery.clone();
         rotation_keys.push(rotation.public().to_did_key());
+        // Said, so that an owner who had a recovery key of their own at the
+        // old server knows to give it again with --recovery-key.
+        let dropped: Vec<&str> = state
+            .rotation_keys
+            .iter()
+            .filter(|k| !rotation_keys.contains(k))
+            .map(String::as_str)
+            .collect();
+        if !dropped.is_empty() {
+            println!(
+                "the operation this move sends keeps none of these rotation keys of {did}, \
+                 only this store's and any given with --recovery-key: {}",
+                dropped.join(" ")
+            );
+        }
         let mut wanted = state.clone();
         wanted.rotation_keys = rotation_keys;
         wanted
@@ -610,6 +626,7 @@ impl MoveIn<'_> {
 /// said, and not kept.
 fn copy_blobs(old: &Remote, store: &Store, account: &Account) -> Result<usize, String> {
     let mut cursor: Option<String> = None;
+    let mut seen = std::collections::BTreeSet::new();
     let mut copied = 0;
     loop {
         let mut query = vec![("did", account.did.as_str()), ("limit", "500")];
@@ -659,11 +676,32 @@ fn copy_blobs(old: &Remote, store: &Store, account: &Account) -> Result<usize, S
                 }
             }
         }
-        cursor = text_of(&page, "cursor").map(str::to_owned);
+        cursor = next_cursor(&page, &mut seen, old, "com.atproto.sync.listBlobs")?;
         if cids.is_empty() || cursor.is_none() {
             return Ok(copied);
         }
     }
+}
+
+/// The cursor for a list's next page, if there is one. One given before is
+/// refused: a server that gave the same cursors over again would keep the
+/// list, and the command, going for ever.
+fn next_cursor(
+    page: &Value,
+    seen: &mut std::collections::BTreeSet<String>,
+    server: &Remote,
+    nsid: &str,
+) -> Result<Option<String>, String> {
+    let Some(cursor) = text_of(page, "cursor") else {
+        return Ok(None);
+    };
+    if !seen.insert(cursor.to_owned()) {
+        return Err(format!(
+            "{} gave a cursor for {nsid} that it had given before",
+            server.base
+        ));
+    }
+    Ok(Some(cursor.to_owned()))
 }
 
 /// The `move-out` command.
@@ -844,6 +882,7 @@ fn send_to_new(
     sent?;
     // The blobs the new server says it is missing.
     let mut cursor: Option<String> = None;
+    let mut seen = std::collections::BTreeSet::new();
     let mut blobs = 0;
     loop {
         let mut query = vec![("limit", "500")];
@@ -875,7 +914,7 @@ fn send_to_new(
             )?;
             blobs += 1;
         }
-        cursor = text_of(&page, "cursor").map(str::to_owned);
+        cursor = next_cursor(&page, &mut seen, new, "com.atproto.repo.listMissingBlobs")?;
         if missing.is_empty() || cursor.is_none() {
             break;
         }
