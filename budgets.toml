@@ -19,20 +19,24 @@ core_crates = 30
 store_crates = 38
 
 # Everything in the `solarpds` program, server included. The server added
-# one: the crate that splits a request's first lines. Measured: 37.
+# one: the crate that splits a request's first lines. The WebSocket
+# handshake added sha1. Measured: 38.
 server_crates = 39
 
 [footprint]
 # Bytes of flash the whole core needs on a 32-bit RISC-V microcontroller with
 # no operating system: code and read-only data of probes/footprint, which
-# links every part of the core. Measured: 144,746.
-riscv32_flash_bytes = 152000
+# links every part of the core. Firehose frames came into the probe with
+# step 3 and added 15,248 bytes; they are built as a sorted map, and written
+# field by field in order they would be smaller. Measured: 159,928.
+riscv32_flash_bytes = 168000
 
 # The same image with the HTTP layer linked in as well: reading a request,
 # writing a response in chunks, and a record as JSON. That is everything
 # between the network stack and the store that a microcontroller would run
-# unchanged. It adds about 16 KB. Measured: 160,978.
-riscv32_with_http_flash_bytes = 168000
+# unchanged. With step 3 the probe also answers a WebSocket handshake and
+# writes and reads a frame, which brings SHA-1. Measured: 181,036.
+riscv32_with_http_flash_bytes = 190000
 
 # The `solarpds` program as it is copied onto a board: one static file for
 # 64-bit ARM Linux, with SQLite, musl and the read-only server inside. The
@@ -40,8 +44,10 @@ riscv32_with_http_flash_bytes = 168000
 # accounts and no firehose in it yet, so the ceiling sits just above what was
 # measured, and each thing added has to raise it on purpose. The 32-bit ARM
 # build is about the same size.
-# Handles, blobs and the JSON reader added 53,888 bytes. Measured: 1,891,328.
-aarch64_static_bytes = 1900000
+# Handles, blobs and the JSON reader added 53,888 bytes. Writes, the
+# firehose, WebSocket and the commands that write added 119,040, which is
+# what this ceiling was set low to make visible. Measured: 2,010,368.
+aarch64_static_bytes = 2100000
 
 [walk]
 # A full strict check of a 20,001-record repo. The peak must stay a matter of
@@ -75,18 +81,18 @@ peak_heap_bytes_max = 64000
 # On real repos from 1,906 to 220,262 records, import peaked between 6.8 and
 # 8.6 MiB and export between 4.5 and 6.1 MiB.
 #
-# Measured: 8,256.
+# Measured: 8,432.
 import_peak_kib = 14000
-# Measured: 5,836.
+# Measured: 6,024.
 export_peak_kib = 9000
 # Bytes the store takes on disk for each byte of the export it holds. The
 # indexes on revision, which let a diff read only what it holds, took this
-# from 1.44 to 1.66. Measured: 1.66.
+# from 1.44 to 1.66. Measured: 1.67.
 store_bytes_per_file_byte = 1.8
 # Bytes sent to storage during an import, for each byte of the export. Most of
 # it is the write-ahead log and then the same pages again in the database.
 # This is the number to bring down before imports run from an SD card.
-# The indexes on revision took it from 4.22. Measured: 4.68.
+# The indexes on revision took it from 4.22. Measured: 4.69.
 import_written_per_file_byte = 5.5
 
 [server]
@@ -97,7 +103,7 @@ import_written_per_file_byte = 5.5
 # little; the static ARM builds are the same code and the same C library.
 #
 # After 200 requests, with nothing connected. The plan's target for idle
-# memory on the board is 8 MiB. Measured: 2,124.
+# memory on the board is 8 MiB. Measured: 2,236.
 settled_kib = 2600
 # With 16 connections open and idle, after each has taken a page of 100
 # records and a whole export. Each has a thread, and a thread that is
@@ -105,20 +111,21 @@ settled_kib = 2600
 # which is most of the difference from the figure above. This is here
 # because of a real failure: each connection used to keep the room its
 # largest answer needed while it waited, and the same routine measured
-# 5,744 then. Measured: 4,668.
+# 5,744 then. Measured: 4,780.
 held_16_kib = 5000
 # Times any thread of the process was run during 20 seconds with those 16
 # connections open and nothing asked of them. A timer or a poll anywhere in
 # the server would show here. There is none, and the budget is none.
-# Measured: 0.
+# A firehose subscriber that says nothing is connected through the same
+# window. Measured: 0.
 idle_switches = 0
 # The most memory ever resident, after 50 whole-repo exports, two at a
-# time. Measured: 4,744.
+# time. Measured: 4,884.
 peak_kib = 6000
 # How much the server's own memory grew between the fifth round of exports
 # and the twenty-fifth. This is here because of a real failure: built with
 # another C library's allocator, the same server grew by megabytes a round
-# and never stopped. Measured: 4.
+# and never stopped. Measured: -16.
 export_growth_kib = 128
 
 [small_memory]
@@ -133,13 +140,13 @@ export_growth_kib = 128
 # are all still to come on top.
 #
 # Reading one record. Nearly all of it is what SQLite sets up when it opens
-# a database, before any question is asked. Measured: 198,776.
+# a database, before any question is asked. Measured: 198,816.
 read_bytes = 215000
-# Exporting the 20,001-record repo. Measured: 199,784.
+# Exporting the 20,001-record repo. Measured: 199,872.
 export_bytes = 215000
-# Importing it. Measured: 485,256.
+# Importing it. Measured: 485,480.
 import_bytes = 520000
 # The deepest the stack got in any of them, signature checks included.
 # Import now reads each record a second time to find the blobs it refers
-# to, which goes as deep as the record nests. Measured: 8,312.
+# to, which goes as deep as the record nests. Measured: 7,592.
 stack_bytes = 12000

@@ -170,8 +170,32 @@ fn a_write_killed_at_any_moment_leaves_a_whole_repo() {
     )
     .unwrap();
 
-    let mut rng = Rng::new(0x6b69_6c6c);
+    // How long a whole write takes here, which under emulation is many
+    // times what it is on the machine itself. Kills are spread over that.
     let mut existing: Vec<String> = Vec::new();
+    let mut longest = Duration::ZERO;
+    for n in 0..3 {
+        let rkey = format!("timed{n}");
+        let began = std::time::Instant::now();
+        let done = program()
+            .current_dir(&dir.0)
+            .args([
+                "write",
+                "s.db",
+                DID,
+                "create",
+                "app.bsky.feed.post",
+                &rkey,
+                "post.json",
+            ])
+            .output()
+            .unwrap();
+        assert!(done.status.success());
+        longest = longest.max(began.elapsed());
+        existing.push(rkey);
+    }
+    let spread = u64::try_from(longest.as_micros()).unwrap().max(1000) * 6 / 5;
+    let mut rng = Rng::new(0x6b69_6c6c);
     let mut commits = check(&dir, &key);
     let (mut killed_with_effect, mut killed_without) = (0, 0);
     for n in 0..120 {
@@ -193,7 +217,7 @@ fn a_write_killed_at_any_moment_leaves_a_whole_repo() {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        std::thread::sleep(Duration::from_micros(rng.below(12_000)));
+        std::thread::sleep(Duration::from_micros(rng.below(spread)));
         let _ = child.kill();
         let _ = child.wait();
         let now = check(&dir, &key);

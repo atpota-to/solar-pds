@@ -18,7 +18,8 @@ use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use solarpds_drisl::{Cid, Value};
 use solarpds_mst::{MemoryStore, WalkOptions, walk};
 use solarpds_repo::{
-    CarReader, Commit, Curve, PublicKey, SigningKey, Write, apply_writes, write_block, write_header,
+    CarReader, Commit, CommitEvent, Curve, Event, PublicKey, SigningKey, Write, apply_writes,
+    encode_event, write_block, write_header,
 };
 use solarpds_syntax::{AtIdentifier, Tid};
 
@@ -116,7 +117,24 @@ fn exercise(car: &[u8], text: &str, secret: &[u8], now: u64) -> Option<usize> {
     for (cid, bytes) in &change.added {
         write_block(&mut out, cid, bytes);
     }
-    Some(out.len() + seen + change.proof.len() + change.removed.len())
+
+    // The firehose frame that announces the commit.
+    let mut frame = Vec::new();
+    encode_event(
+        now as i64,
+        now,
+        &Event::Commit(CommitEvent {
+            repo: &commit.did,
+            commit: root,
+            rev,
+            since: Some(commit.rev),
+            blocks: car,
+            ops: &change.ops,
+            prev_data: Some(change.prev_root),
+        }),
+        &mut frame,
+    );
+    Some(out.len() + frame.len() + seen + change.proof.len() + change.removed.len())
 }
 
 /// Reads a request, and writes a response with a record in it as JSON, in
@@ -146,7 +164,13 @@ fn serve(input: &[u8], record: &[u8], now: u64) -> Option<usize> {
     end_chunk(&mut out, at);
     write_chunk(&mut out, wanted.as_bytes());
     write_last_chunk(&mut out);
-    Some(out.len() + used + pairs(query).filter_map(Result::ok).count())
+
+    // The firehose: the WebSocket handshake, a frame out, and one in.
+    use solarpds_http::websocket::{BINARY, accept_key, read_frame, write_frame};
+    let accept = accept_key(request.header("sec-websocket-key")?)?;
+    write_frame(&mut out, BINARY, record);
+    let (frame, _) = read_frame(input.get(used..)?, 4096).ok()??;
+    Some(out.len() + used + accept.len() + frame.payload.len() + pairs(query).filter_map(Result::ok).count())
 }
 
 #[unsafe(no_mangle)]
