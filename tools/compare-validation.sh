@@ -86,6 +86,17 @@ cases = [
     ("nine tags", "app.bsky.feed.post", post(tags=["t"] * 9), {}, False),
     ("a bad language", "app.bsky.feed.post", post(langs=["en", "not a tag"]), {}, False),
     ("good languages", "app.bsky.feed.post", post(langs=["en", "pt-BR", "zh-Hant"]), {}, False),
+    ("a facet byteEnd of 2^53 - 1", "app.bsky.feed.post",
+     post(facets=[{"index": {"byteStart": 0, "byteEnd": 2**53 - 1},
+                   "features": [{"$type": "app.bsky.richtext.facet#tag", "tag": "x"}]}]), {}, False),
+    ("a facet byteEnd of 2^53", "app.bsky.feed.post",
+     post(facets=[{"index": {"byteStart": 0, "byteEnd": 2**53},
+                   "features": [{"$type": "app.bsky.richtext.facet#tag", "tag": "x"}]}]), {}, False),
+    ("a like whose subject says it is a post", "app.bsky.feed.like",
+     like({"$type": "app.bsky.feed.post", "uri": f"at://{solar_did}/app.bsky.feed.post/3kaaaaaaaaaa2", "cid": CID}), {}, False),
+    ("an embed named with #main", "app.bsky.feed.post", post(embed={"$type": "app.bsky.embed.images#main"}), {}, False),
+    ("a profile description of 257 graphemes", "app.bsky.actor.profile",
+     profile(description="d" * 257), {}, False),
     ("a facet byteStart below 0", "app.bsky.feed.post",
      post(facets=[{"index": {"byteStart": -1, "byteEnd": 2},
                    "features": [{"$type": "app.bsky.richtext.facet#tag", "tag": "x"}]}]), {}, False),
@@ -125,6 +136,9 @@ cases = [
 EXPECTED = {
     "a type the reference knows only compiled":
         "the reference holds this lexicon as compiled code, and no document of it is here",
+    "a facet byteEnd of 2^53":
+        "the reference fails with an error of its own (500) on an integer a JavaScript number "
+        "cannot hold; both refuse it, and here it is the 400 its record check would give",
 }
 
 def answer(got):
@@ -165,8 +179,11 @@ for rkey, length in [("self", 64), ("self", 65), ("other", 1)]:
         for server in got:
             print(f"            {server}: {got[server][0]} {json.dumps(got[server][1])[:300]}")
 
-# A batch: each result's check, and one bad record refusing all.
+# A batch: each result's check, and one bad record refusing all, and one
+# of more than 200 writes.
 for name, writes in [
+    ("a batch of 201", [{"$type": "com.atproto.repo.applyWrites#create", "collection": "com.example.thing",
+                         "value": {"n": n}} for n in range(201)]),
     ("a batch", [{"$type": "com.atproto.repo.applyWrites#create", "collection": "app.bsky.feed.post", "value": post()},
                  {"$type": "com.atproto.repo.applyWrites#create", "collection": "com.example.thing", "value": {"x": 1}}]),
     ("a batch with a bad record", [{"$type": "com.atproto.repo.applyWrites#create", "collection": "app.bsky.feed.post", "value": post()},

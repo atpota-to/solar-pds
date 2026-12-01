@@ -54,13 +54,17 @@ const walk = (id, name) => {
   })
 }
 wanted.forEach((id) => walk(id, 'main'))
-// Descriptions are for people; the validator does not read them. References
-// are written as lexicons write them, without the package's `lex:`.
+// Descriptions are for people; the validator does not read them. A field
+// that is named `description`, among an object's properties, is kept: a
+// profile has one. References are written as lexicons write them, without
+// the package's `lex:`.
 const strip = (value, key) => {
   if (Array.isArray(value)) return value.map((v) => strip(v, key))
   if (value && typeof value === 'object') {
     return Object.fromEntries(
-      Object.entries(value).filter(([k]) => k !== 'description').map(([k, v]) => [k, strip(v, k)]),
+      Object.entries(value)
+        .filter(([k]) => key === 'properties' || k !== 'description')
+        .map(([k, v]) => [k, strip(v, k)]),
     )
   }
   if ((key === 'ref' || key === 'refs') && typeof value === 'string') return value.replace(/^lex:/, '')

@@ -262,9 +262,15 @@ impl Check<'_> {
                 Ok(())
             }
             "integer" => {
+                // The reference checks records strictly: an integer a
+                // JavaScript number cannot hold exactly is refused.
+                const SAFE: i64 = (1 << 53) - 1;
                 let Value::Int(n) = value else {
                     return Err(wrong("an integer"));
                 };
+                if !(-SAFE..=SAFE).contains(n) {
+                    return Err(wrong("an integer of at most 53 bits"));
+                }
                 if int(schema, "const").is_some_and(|c| c != *n) {
                     return Err(wrong("its constant value"));
                 }
@@ -348,6 +354,18 @@ impl Check<'_> {
                         _ => Err(wrong(&format!("the token {}", type_name(&full)))),
                     };
                 }
+                // An object a ref names may say what it is, and if it does,
+                // it must say this, as the reference has it: `nsid` for a
+                // document's main definition, `nsid#name` for another.
+                if text(target, "type") == Some("object")
+                    && let Some(kind) = value.get("$type")
+                    && !matches!(kind, Value::Text(t) if t == type_name(&full))
+                {
+                    return Err(Invalid(format!(
+                        "{path}/$type must be {}",
+                        type_name(&full)
+                    )));
+                }
                 self.check(target, value, &target_doc, path, depth + 1)
             }
             "union" => {
@@ -361,9 +379,9 @@ impl Check<'_> {
                     .into_iter()
                     .map(|r| full_ref(r, doc))
                     .collect();
-                let chosen = refs
-                    .iter()
-                    .find(|r| type_name(r) == kind || r.as_str() == kind);
+                // Chosen by its `$type` as written: `nsid#main` names no
+                // member, as the reference has it.
+                let chosen = refs.iter().find(|r| type_name(r) == kind);
                 match chosen {
                     Some(full) => {
                         let held = self.doc_of(full);
