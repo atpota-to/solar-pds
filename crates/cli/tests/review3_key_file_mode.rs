@@ -7,6 +7,10 @@
 //! compromised service) can read them and sign commits as the account.
 //! `signing-key` puts a key into an existing store without looking at its
 //! mode either.
+//!
+//! Changed from the reviewer's to run the program through
+//! `SOLARPDS_TEST_RUNNER`, as the other command-line tests do, so that it
+//! also runs under emulation for ARM.
 
 #![cfg(unix)]
 #![allow(
@@ -32,7 +36,8 @@ fn a_store_holding_a_signing_key_is_not_readable_by_others() {
         .current_dir(&dir.0)
         .arg("-c")
         .arg(format!(
-            "umask 022; exec '{}' create-account s.db did:plc:kkkkkkkkkkkkkkkkkkkkkkkk",
+            "umask 022; exec {} '{}' create-account s.db did:plc:kkkkkkkkkkkkkkkkkkkkkkkk",
+            std::env::var("SOLARPDS_TEST_RUNNER").unwrap_or_default(),
             env!("CARGO_BIN_EXE_solarpds")
         ))
         .output()

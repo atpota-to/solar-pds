@@ -5,6 +5,10 @@
 //! Relays and app views cache identities and look again when they see an
 //! `#identity` event; the reference PDS sequences one on every handle
 //! change (`sequenceIdentity`). Here the network keeps the old handle.
+//!
+//! Changed from the reviewer's to run the program through
+//! `SOLARPDS_TEST_RUNNER`, as the other command-line tests do, so that it
+//! also runs under emulation for ARM.
 
 #![allow(
     clippy::unwrap_used,
@@ -23,12 +27,23 @@ use std::process::{Command, Output};
 
 const DID: &str = "did:plc:hhhhhhhhhhhhhhhhhhhhhhhh";
 
+/// The command to run the program with: under the emulator that
+/// `SOLARPDS_TEST_RUNNER` names, when the tests are built for another
+/// processor.
+fn program() -> Command {
+    match std::env::var("SOLARPDS_TEST_RUNNER") {
+        Ok(runner) if !runner.trim().is_empty() => {
+            let mut words = runner.split_whitespace();
+            let mut command = Command::new(words.next().unwrap());
+            command.args(words).arg(env!("CARGO_BIN_EXE_solarpds"));
+            command
+        }
+        _ => Command::new(env!("CARGO_BIN_EXE_solarpds")),
+    }
+}
+
 fn solarpds(dir: &TempDir, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_solarpds"))
-        .current_dir(&dir.0)
-        .args(args)
-        .output()
-        .unwrap()
+    program().current_dir(&dir.0).args(args).output().unwrap()
 }
 
 fn kind(frame: &[u8]) -> String {
