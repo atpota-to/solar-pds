@@ -8,6 +8,7 @@
 )]
 
 mod common;
+mod old_versions;
 
 use common::{Repo, TempDir};
 use solarpds_store::{ImportOptions, Store};
@@ -39,15 +40,9 @@ fn a_first_version_store_opens_for_reading_while_another_process_writes() {
     // Back to how the first version left a store, as the existing upgrade
     // test does it.
     let conn = rusqlite::Connection::open(&path).unwrap();
-    // Changed from the reviewer's: the schema has two more versions since.
-    conn.execute_batch(
-        "DROP INDEX node_by_rev; DROP INDEX record_by_rev;
-         DROP TABLE event; ALTER TABLE account DROP COLUMN signing_key;
-         DROP TABLE record_blob; DROP TABLE blob; DROP INDEX account_by_handle;
-         ALTER TABLE account DROP COLUMN handle; ALTER TABLE account DROP COLUMN did_doc;
-         PRAGMA user_version = 1;",
-    )
-    .unwrap();
+    // Changed from the reviewer's: the schema has had more versions since,
+    // and each is undone by the shared helper.
+    old_versions::back_to(&conn, 1);
     // Another process is in the middle of writing.
     conn.execute_batch("BEGIN IMMEDIATE").unwrap();
     let writer = std::thread::spawn(move || {

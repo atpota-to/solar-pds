@@ -37,6 +37,11 @@ pub enum Error {
     /// The store, or its `-wal` or `-shm` file, can be read or changed by
     /// users other than its owner, so it may not hold a signing key.
     NotPrivate(std::path::PathBuf),
+    /// A name that is empty, longer than 64 characters, or holds a control
+    /// character.
+    BadName,
+    /// The account already has something by this name.
+    NameTaken(String),
 }
 
 impl fmt::Display for Error {
@@ -63,6 +68,10 @@ impl fmt::Display for Error {
                  make the store and its -wal and -shm files its owner's alone (chmod 600)",
                 path.display()
             ),
+            Error::BadName => {
+                f.write_str("a name must be 1 to 64 characters, none of them control characters")
+            }
+            Error::NameTaken(name) => write!(f, "the account already has one named {name:?}"),
         }
     }
 }

@@ -8,6 +8,7 @@
 )]
 
 mod common;
+mod old_versions;
 
 use common::{Repo, TempDir, car_of, record_bytes};
 use solarpds_drisl::{Cid, Encoder};
@@ -502,14 +503,7 @@ fn a_store_from_the_first_version_is_upgraded_in_place() {
         drop(store);
         // Take it back to how the first version left a store.
         let conn = rusqlite::Connection::open(&path).unwrap();
-        conn.execute_batch(
-            "DROP INDEX node_by_rev; DROP INDEX record_by_rev;
-             DROP TABLE event; ALTER TABLE account DROP COLUMN signing_key;
-             DROP TABLE record_blob; DROP TABLE blob; DROP INDEX account_by_handle;
-             ALTER TABLE account DROP COLUMN handle; ALTER TABLE account DROP COLUMN did_doc;
-             PRAGMA user_version = 1;",
-        )
-        .unwrap();
+        old_versions::back_to(&conn, 1);
         drop(conn);
 
         let handles: Vec<_> = (0..3)
@@ -541,7 +535,7 @@ fn a_store_from_the_first_version_is_upgraded_in_place() {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
         let indexes: Vec<String> = conn
             .prepare("SELECT name FROM sqlite_schema WHERE type = 'index' AND name LIKE '%_by_rev' ORDER BY name")
             .unwrap()

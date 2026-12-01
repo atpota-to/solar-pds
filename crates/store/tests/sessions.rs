@@ -1,0 +1,215 @@
+//! Signing in: the server's secret, app passwords, refresh tokens and the
+//! app's preferences.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+mod common;
+
+use common::TempDir;
+use solarpds_repo::{Curve, SigningKey};
+use solarpds_store::{Error, Store};
+
+const DID: &str = "did:plc:ssssssssssssssssssssssss";
+const NOW: u64 = 1_800_000_000_000_000;
+const HOUR: u64 = 3600 * 1_000_000;
+
+fn store(dir: &TempDir) -> Store {
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    let key = SigningKey::from_bytes(Curve::K256, &[7; 32]).unwrap();
+    store.create_account(DID, &key, NOW).unwrap();
+    store
+}
+
+#[test]
+fn the_secret_is_made_once_and_kept() {
+    let dir = TempDir::new("session-secret");
+    let store = store(&dir);
+    let first = store.secret("jwt").unwrap();
+    assert_eq!(store.secret("jwt").unwrap(), first);
+    assert_ne!(store.secret("other").unwrap(), first);
+    drop(store);
+    let again = Store::open_existing(&dir.file("s.db")).unwrap();
+    assert_eq!(again.secret("jwt").unwrap(), first);
+}
+
+#[test]
+fn app_passwords() {
+    let dir = TempDir::new("session-app-passwords");
+    let store = store(&dir);
+    let account = store.account(DID).unwrap().unwrap();
+    let password = store
+        .create_app_password(&account, "phone", false, NOW)
+        .unwrap();
+    // Four groups of four base32 letters: 80 bits.
+    let groups: Vec<&str> = password.split('-').collect();
+    assert_eq!(groups.len(), 4, "{password}");
+    assert!(
+        groups.iter().all(|g| g.len() == 4
+            && g.bytes()
+                .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b))),
+        "{password}"
+    );
+    let found = store
+        .check_app_password(&account, &password)
+        .unwrap()
+        .unwrap();
+    assert_eq!((found.name.as_str(), found.privileged), ("phone", false));
+    // Typed in capitals, it is the same password.
+    assert!(
+        store
+            .check_app_password(&account, &password.to_uppercase())
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(
+        store
+            .check_app_password(&account, "aaaa-bbbb-cccc-dddd")
+            .unwrap(),
+        None
+    );
+    // Another account's password is not this one's.
+    let other = SigningKey::from_bytes(Curve::K256, &[8; 32]).unwrap();
+    store
+        .create_account("did:plc:oooooooooooooooooooooooo", &other, NOW)
+        .unwrap();
+    let other = store
+        .account("did:plc:oooooooooooooooooooooooo")
+        .unwrap()
+        .unwrap();
+    assert_eq!(store.check_app_password(&other, &password).unwrap(), None);
+
+    let chat = store
+        .create_app_password(&account, "chat", true, NOW + 1)
+        .unwrap();
+    assert_ne!(chat, password);
+    assert!(matches!(
+        store.create_app_password(&account, "phone", false, NOW),
+        Err(Error::NameTaken(name)) if name == "phone"
+    ));
+    for bad in ["", "a\nb", &"x".repeat(65)] {
+        assert!(
+            matches!(
+                store.create_app_password(&account, bad, false, NOW),
+                Err(Error::BadName)
+            ),
+            "{bad:?}"
+        );
+    }
+    let listed: Vec<(String, bool)> = store
+        .app_passwords(&account)
+        .unwrap()
+        .into_iter()
+        .map(|p| (p.name, p.privileged))
+        .collect();
+    assert_eq!(listed, [("phone".into(), false), ("chat".into(), true)]);
+    assert!(store.revoke_app_password(&account, "phone").unwrap());
+    assert!(!store.revoke_app_password(&account, "phone").unwrap());
+    assert_eq!(store.check_app_password(&account, &password).unwrap(), None);
+    assert!(!store.has_app_password(&account, "phone").unwrap());
+    assert!(store.has_app_password(&account, "chat").unwrap());
+}
+
+#[test]
+fn refresh_tokens() {
+    let dir = TempDir::new("session-refresh");
+    let store = store(&dir);
+    let account = store.account(DID).unwrap().unwrap();
+    store
+        .create_app_password(&account, "phone", false, NOW)
+        .unwrap();
+    store
+        .keep_refresh_token("first", &account, "phone", NOW + 90 * 24 * HOUR, NOW)
+        .unwrap();
+    // Used: replaced, and the replacement kept.
+    let used = store
+        .use_refresh_token(
+            "first",
+            "second",
+            NOW + HOUR,
+            2 * HOUR,
+            NOW + 91 * 24 * HOUR,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (
+            used.account.did.as_str(),
+            used.app_password.as_str(),
+            used.next_id.as_str()
+        ),
+        (DID, "phone", "second")
+    );
+    // Used again at once, as by two requests: the same replacement.
+    let again = store
+        .use_refresh_token(
+            "first",
+            "third",
+            NOW + HOUR + 1,
+            2 * HOUR,
+            NOW + 91 * 24 * HOUR,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(again.next_id, "second");
+    // Past its grace, the used one is no good; the new one is.
+    assert_eq!(
+        store
+            .use_refresh_token("first", "x", NOW + 4 * HOUR, 2 * HOUR, NOW + 92 * 24 * HOUR)
+            .unwrap(),
+        None
+    );
+    let next = store
+        .use_refresh_token(
+            "second",
+            "fourth",
+            NOW + 4 * HOUR,
+            2 * HOUR,
+            NOW + 92 * 24 * HOUR,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(next.next_id, "fourth");
+    // Unknown, revoked, or its app password taken away: no good.
+    assert_eq!(
+        store
+            .use_refresh_token("nope", "x", NOW, HOUR, NOW)
+            .unwrap(),
+        None
+    );
+    assert!(store.revoke_refresh_token("fourth").unwrap());
+    assert_eq!(
+        store
+            .use_refresh_token("fourth", "x", NOW + 5 * HOUR, HOUR, NOW)
+            .unwrap(),
+        None
+    );
+    store
+        .keep_refresh_token("fifth", &account, "phone", NOW + 90 * 24 * HOUR, NOW)
+        .unwrap();
+    store.revoke_app_password(&account, "phone").unwrap();
+    assert_eq!(
+        store
+            .use_refresh_token("fifth", "x", NOW + 5 * HOUR, HOUR, NOW)
+            .unwrap(),
+        None
+    );
+}
+
+#[test]
+fn preferences() {
+    let dir = TempDir::new("session-preferences");
+    let store = store(&dir);
+    let account = store.account(DID).unwrap().unwrap();
+    assert_eq!(store.preferences(&account).unwrap(), None);
+    store.set_preferences(&account, b"\x80").unwrap();
+    store.set_preferences(&account, b"\x81\x01").unwrap();
+    assert_eq!(
+        store.preferences(&account).unwrap().as_deref(),
+        Some(&b"\x81\x01"[..])
+    );
+}

@@ -188,6 +188,51 @@ pub(crate) fn clear_stale(root: &Path) {
     }
 }
 
+/// A blob part way in: see [`Store::begin_blob`].
+pub struct Intake {
+    dir: PathBuf,
+    scratch: Scratch,
+    file: File,
+    hasher: CidHasher,
+    size: u64,
+}
+
+impl Intake {
+    /// Takes the bytes `input` gives, to its end, onto what is already
+    /// here. Refused once there are more than [`MAX_BLOB_LEN`].
+    pub fn take(&mut self, input: &mut dyn Read) -> Result<(), BlobError> {
+        let mut chunk = vec![0u8; 64 * 1024];
+        loop {
+            let n = match input.read(&mut chunk) {
+                Ok(0) => return Ok(()),
+                Ok(n) => n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => return Err(Error::from(e).into()),
+            };
+            let piece = chunk.get(..n).unwrap_or_default();
+            self.size += n as u64;
+            if self.size > MAX_BLOB_LEN {
+                return Err(BlobError::TooLarge);
+            }
+            self.hasher.update(piece);
+            self.file.write_all(piece).map_err(Error::from)?;
+        }
+    }
+
+    /// How many bytes have been taken.
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+}
+
+impl fmt::Debug for Intake {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Intake")
+            .field("size", &self.size)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Removes a file when dropped, unless told to keep it.
 struct Scratch {
     path: PathBuf,
@@ -386,6 +431,16 @@ impl Store {
         input: &mut dyn Read,
         unreferenced: Option<(&str, i64)>,
     ) -> Result<BlobAdded, BlobError> {
+        let mut intake = self.begin_blob(account)?;
+        intake.take(input)?;
+        self.finish_blob(account, intake, unreferenced)
+    }
+
+    /// Begins taking in a blob for the account: a scratch file beside its
+    /// blobs, which [`Intake::take`] fills without touching the database, so
+    /// that a slow upload can be read with nothing locked. Then
+    /// [`Store::finish_blob`].
+    pub fn begin_blob(&self, account: &Account) -> Result<Intake, BlobError> {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let dir = self.blob_dir(account);
         fs::create_dir_all(&dir).map_err(Error::from)?;
@@ -394,7 +449,7 @@ impl Store {
         // behind. That process may have removed it in the moment before it
         // was locked, so the name is checked to still be this file, and a
         // new one tried if not.
-        let (mut scratch, mut file) = {
+        let (scratch, file) = {
             let mut attempts = 0;
             loop {
                 let scratch = Scratch {
@@ -413,24 +468,31 @@ impl Store {
                 }
             }
         };
-        let mut hasher = CidHasher::new();
-        let mut size = 0u64;
-        let mut chunk = vec![0u8; 64 * 1024];
-        loop {
-            let n = match input.read(&mut chunk) {
-                Ok(0) => break,
-                Ok(n) => n,
-                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                Err(e) => return Err(Error::from(e).into()),
-            };
-            let piece = chunk.get(..n).unwrap_or_default();
-            size += n as u64;
-            if size > MAX_BLOB_LEN {
-                return Err(BlobError::TooLarge);
-            }
-            hasher.update(piece);
-            file.write_all(piece).map_err(Error::from)?;
-        }
+        Ok(Intake {
+            dir,
+            scratch,
+            file,
+            hasher: CidHasher::new(),
+            size: 0,
+        })
+    }
+
+    /// Ends taking in a blob begun with [`Store::begin_blob`]: as
+    /// [`Store::add_blob`] with no `unreferenced`, as
+    /// [`Store::upload_blob`] with the MIME type and the time.
+    pub fn finish_blob(
+        &self,
+        account: &Account,
+        intake: Intake,
+        unreferenced: Option<(&str, i64)>,
+    ) -> Result<BlobAdded, BlobError> {
+        let Intake {
+            dir,
+            mut scratch,
+            file,
+            hasher,
+            size,
+        } = intake;
         let cid = hasher.finish(Codec::Raw);
 
         // What the records say about it. Each reference with a size must

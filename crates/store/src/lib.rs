@@ -13,12 +13,14 @@ mod error;
 mod export;
 mod import;
 mod schema;
+mod session;
 mod write;
 
-pub use blob::{BlobAdded, BlobError, BlobInfo, KEEP_UNUSED_MICROS, MAX_BLOB_LEN};
+pub use blob::{BlobAdded, BlobError, BlobInfo, Intake, KEEP_UNUSED_MICROS, MAX_BLOB_LEN};
 pub use error::{Error, ImportError};
 pub use export::{Export, ExportReport};
 pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
+pub use session::{AppPassword, Refreshed};
 pub use write::{Committed, MAX_EVENTS_KEPT, RecordWrite, WriteError};
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};

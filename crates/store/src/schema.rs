@@ -7,7 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 const APPLICATION_ID: i64 = 0x7350_4453;
 
 /// The newest schema this code understands.
-const VERSION: i64 = 5;
+const VERSION: i64 = 6;
 
 /// How much memory SQLite may use for its page cache unless told otherwise,
 /// in KiB. Everything beyond this lives on disk, which is what keeps a large
@@ -59,7 +59,7 @@ struct Migration {
 /// What takes a store from each version to the next: the first entry from 1
 /// to 2, and so on. A new store is made at version 1 and brought up through
 /// all of them, so there is one path to the newest schema, not two.
-const MIGRATIONS: [Migration; 4] = [
+const MIGRATIONS: [Migration; 5] = [
     // An export of what is new since a revision reads these, so its cost
     // follows the size of the difference and not of the repo. Each also
     // holds the table's own key, which is the order a piece resumes in.
@@ -128,6 +128,49 @@ CREATE TABLE event (
 -- refers to is kept for a while after this and then removed. Null for
 -- blobs taken in before this was kept, which a record referred to then.
 ALTER TABLE blob ADD COLUMN added INTEGER;
+",
+        then: None,
+    },
+    // Signing in: app passwords, the sessions they open, and what the app
+    // keeps for each account.
+    Migration {
+        sql: "
+-- Secrets only this server knows, by name: the key its session tokens are
+-- signed with.
+CREATE TABLE secret (
+    name  TEXT PRIMARY KEY,
+    value BLOB NOT NULL
+) STRICT;
+
+-- App passwords. Each is 80 random bits, so it is kept as a SHA-256 of the
+-- account's DID and the password: nothing slower is needed to keep it from
+-- being guessed.
+CREATE TABLE app_password (
+    account    INTEGER NOT NULL,
+    name       TEXT NOT NULL,
+    hash       BLOB NOT NULL,
+    privileged INTEGER NOT NULL,
+    created    INTEGER NOT NULL,
+    PRIMARY KEY (account, name)
+) STRICT;
+
+-- Refresh tokens given out and not yet used up, by their id. One that has
+-- been used names the token that replaced it, so that the same one used
+-- twice at once gets the same answer.
+CREATE TABLE refresh_token (
+    id           TEXT PRIMARY KEY,
+    account      INTEGER NOT NULL,
+    app_password TEXT NOT NULL,
+    expires      INTEGER NOT NULL,
+    next_id      TEXT
+) STRICT;
+CREATE INDEX refresh_token_by_account ON refresh_token (account, app_password);
+
+-- Each account's preferences for the app, as canonical DRISL.
+CREATE TABLE preference (
+    account INTEGER PRIMARY KEY,
+    bytes   BLOB NOT NULL
+) STRICT;
 ",
         then: None,
     },

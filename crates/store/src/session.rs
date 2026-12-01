@@ -1,0 +1,309 @@
+//! Signing in: the server's secret, app passwords, the refresh tokens of the
+//! sessions they open, and what the app keeps for each account.
+//!
+//! An account signs in with an app password, made from the command line.
+//! Each is 80 random bits, which nobody can guess even with the store in
+//! hand, so it is kept as a SHA-256 and needs no slow hash: a password a
+//! person chose would, and comes with OAuth.
+
+use crate::{Account, Error, Store, account_row};
+use rusqlite::{OptionalExtension, TransactionBehavior};
+use solarpds_drisl::sha256;
+use std::io::Read;
+
+/// How app passwords are written: lowercase base32, as the reference's are.
+const BASE32: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
+
+/// Random bytes from the operating system.
+pub(crate) fn random<const N: usize>() -> Result<[u8; N], Error> {
+    let mut out = [0u8; N];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut out))
+        .map_err(Error::from)?;
+    Ok(out)
+}
+
+/// An app password, as listed: never the password itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppPassword {
+    /// The name the owner gave it.
+    pub name: String,
+    /// Whether it may do what only the account's owner should, such as
+    /// reading direct messages.
+    pub privileged: bool,
+    /// When it was made, in microseconds since 1970.
+    pub created: u64,
+}
+
+/// A refresh token that was used: who it was for, and the token that
+/// replaces it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refreshed {
+    /// The account.
+    pub account: Account,
+    /// The app password the session was opened with.
+    pub app_password: String,
+    /// The id of the token that replaces the one used.
+    pub next_id: String,
+}
+
+fn app_password_hash(did: &str, password: &str) -> [u8; 32] {
+    let mut input = Vec::with_capacity(did.len() + 1 + password.len());
+    input.extend_from_slice(did.as_bytes());
+    input.push(b':');
+    input.extend_from_slice(password.as_bytes());
+    sha256(&input)
+}
+
+fn micros(value: u64) -> Result<i64, Error> {
+    i64::try_from(value).map_err(|_| Error::Corrupt("a time out of range"))
+}
+
+impl Store {
+    /// The secret by this name, made the first time it is asked for: 32
+    /// random bytes that never leave the store.
+    pub fn secret(&self, name: &str) -> Result<[u8; 32], Error> {
+        let read = |store: &Store| -> Result<Option<Vec<u8>>, Error> {
+            Ok(store
+                .conn
+                .prepare_cached("SELECT value FROM secret WHERE name = ?1")?
+                .query_row([name], |row| row.get(0))
+                .optional()?)
+        };
+        let value = match read(self)? {
+            Some(value) => value,
+            None => {
+                // Two processes may make one at once; the first kept wins.
+                self.conn
+                    .prepare_cached("INSERT OR IGNORE INTO secret (name, value) VALUES (?1, ?2)")?
+                    .execute((name, random::<32>()?.as_slice()))?;
+                read(self)?.ok_or(Error::Corrupt("a secret was not kept"))?
+            }
+        };
+        value
+            .try_into()
+            .map_err(|_| Error::Corrupt("a secret is not 32 bytes"))
+    }
+
+    /// Makes an app password for the account and returns it: the only time
+    /// it is ever seen. A name may be used once per account.
+    pub fn create_app_password(
+        &self,
+        account: &Account,
+        name: &str,
+        privileged: bool,
+        now_micros: u64,
+    ) -> Result<String, Error> {
+        if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
+            return Err(Error::BadName);
+        }
+        self.check_private()?;
+        // 80 random bits, sixteen base32 letters in four groups.
+        let bits = random::<10>()?;
+        let mut letters = String::with_capacity(19);
+        let mut acc: u32 = 0;
+        let mut have = 0;
+        for byte in bits {
+            acc = (acc << 8) | u32::from(byte);
+            have += 8;
+            while have >= 5 {
+                have -= 5;
+                let index = ((acc >> have) & 31) as usize;
+                if letters.len() % 5 == 4 {
+                    letters.push('-');
+                }
+                letters.push(char::from(BASE32.get(index).copied().unwrap_or(b'a')));
+            }
+        }
+        let added = self
+            .conn
+            .prepare_cached(
+                "INSERT OR IGNORE INTO app_password (account, name, hash, privileged, created)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?
+            .execute((
+                account.id,
+                name,
+                app_password_hash(&account.did, &letters).as_slice(),
+                privileged,
+                micros(now_micros)?,
+            ))?;
+        if added == 0 {
+            return Err(Error::NameTaken(name.to_owned()));
+        }
+        Ok(letters)
+    }
+
+    /// The account's app passwords, oldest first.
+    pub fn app_passwords(&self, account: &Account) -> Result<Vec<AppPassword>, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT name, privileged, created FROM app_password WHERE account = ?1
+             ORDER BY created, name",
+        )?;
+        let rows = stmt.query_map([account.id], |row| {
+            Ok(AppPassword {
+                name: row.get(0)?,
+                privileged: row.get(1)?,
+                created: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The app password `password` is, if it is one of the account's.
+    pub fn check_app_password(
+        &self,
+        account: &Account,
+        password: &str,
+    ) -> Result<Option<AppPassword>, Error> {
+        let hash = app_password_hash(&account.did, &password.to_ascii_lowercase());
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT name, privileged, created FROM app_password
+                 WHERE account = ?1 AND hash = ?2",
+            )?
+            .query_row((account.id, hash.as_slice()), |row| {
+                Ok(AppPassword {
+                    name: row.get(0)?,
+                    privileged: row.get(1)?,
+                    created: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+                })
+            })
+            .optional()?)
+    }
+
+    /// Whether the account still has the app password by this name.
+    pub fn has_app_password(&self, account: &Account, name: &str) -> Result<bool, Error> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT 1 FROM app_password WHERE account = ?1 AND name = ?2")?
+            .query_row((account.id, name), |_| Ok(()))
+            .optional()?
+            .is_some())
+    }
+
+    /// Takes an app password away, and every session opened with it.
+    /// Returns whether there was one.
+    pub fn revoke_app_password(&self, account: &Account, name: &str) -> Result<bool, Error> {
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let gone = tx
+            .prepare_cached("DELETE FROM app_password WHERE account = ?1 AND name = ?2")?
+            .execute((account.id, name))?;
+        tx.prepare_cached("DELETE FROM refresh_token WHERE account = ?1 AND app_password = ?2")?
+            .execute((account.id, name))?;
+        tx.commit()?;
+        Ok(gone > 0)
+    }
+
+    /// Keeps a refresh token that has been given out, and clears away the
+    /// account's tokens that have expired.
+    pub fn keep_refresh_token(
+        &self,
+        id: &str,
+        account: &Account,
+        app_password: &str,
+        expires_micros: u64,
+        now_micros: u64,
+    ) -> Result<(), Error> {
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        tx.prepare_cached("DELETE FROM refresh_token WHERE account = ?1 AND expires <= ?2")?
+            .execute((account.id, micros(now_micros)?))?;
+        tx.prepare_cached(
+            "INSERT OR IGNORE INTO refresh_token (id, account, app_password, expires)
+             VALUES (?1, ?2, ?3, ?4)",
+        )?
+        .execute((id, account.id, app_password, micros(expires_micros)?))?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Uses a refresh token: if it is still good, and its app password
+    /// still there, it is kept only `grace_micros` longer, and the token
+    /// that replaces it is kept until `next_expires_micros`. A token used
+    /// twice, as by two requests at once, names the same replacement both
+    /// times. `None` if it is not good.
+    pub fn use_refresh_token(
+        &self,
+        id: &str,
+        candidate_next: &str,
+        now_micros: u64,
+        grace_micros: u64,
+        next_expires_micros: u64,
+    ) -> Result<Option<Refreshed>, Error> {
+        let now = micros(now_micros)?;
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let found: Option<(i64, String, i64, Option<String>)> = tx
+            .prepare_cached(
+                "SELECT t.account, t.app_password, t.expires, t.next_id FROM refresh_token t
+                 JOIN app_password p ON p.account = t.account AND p.name = t.app_password
+                 WHERE t.id = ?1",
+            )?
+            .query_row([id], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
+            .optional()?;
+        let Some((account_id, app_password, expires, next)) = found else {
+            return Ok(None);
+        };
+        if expires <= now {
+            return Ok(None);
+        }
+        let next_id = next.unwrap_or_else(|| candidate_next.to_owned());
+        let grace_end = expires.min(now.saturating_add(micros(grace_micros)?));
+        tx.prepare_cached("UPDATE refresh_token SET expires = ?2, next_id = ?3 WHERE id = ?1")?
+            .execute((id, grace_end, &next_id))?;
+        tx.prepare_cached(
+            "INSERT OR IGNORE INTO refresh_token (id, account, app_password, expires)
+             VALUES (?1, ?2, ?3, ?4)",
+        )?
+        .execute((
+            &next_id,
+            account_id,
+            &app_password,
+            micros(next_expires_micros)?,
+        ))?;
+        let account = tx
+            .prepare_cached(
+                "SELECT id, did, commit_cid, rev, data_cid, handle FROM account WHERE id = ?1",
+            )?
+            .query_row([account_id], |row| Ok(account_row(row)))
+            .optional()?
+            .transpose()?
+            .ok_or(Error::NoSuchAccount)?;
+        tx.commit()?;
+        Ok(Some(Refreshed {
+            account,
+            app_password,
+            next_id,
+        }))
+    }
+
+    /// Ends a session: its refresh token is no longer good. Returns whether
+    /// there was one.
+    pub fn revoke_refresh_token(&self, id: &str) -> Result<bool, Error> {
+        Ok(self
+            .conn
+            .prepare_cached("DELETE FROM refresh_token WHERE id = ?1")?
+            .execute([id])?
+            > 0)
+    }
+
+    /// The account's preferences for the app, as canonical DRISL, if it
+    /// has saved any.
+    pub fn preferences(&self, account: &Account) -> Result<Option<Vec<u8>>, Error> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT bytes FROM preference WHERE account = ?1")?
+            .query_row([account.id], |row| row.get(0))
+            .optional()?)
+    }
+
+    /// Saves the account's preferences for the app, as canonical DRISL.
+    pub fn set_preferences(&self, account: &Account, bytes: &[u8]) -> Result<(), Error> {
+        self.conn
+            .prepare_cached("INSERT OR REPLACE INTO preference (account, bytes) VALUES (?1, ?2)")?
+            .execute((account.id, bytes))?;
+        Ok(())
+    }
+}
