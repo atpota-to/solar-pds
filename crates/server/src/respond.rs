@@ -986,14 +986,22 @@ fn route(app: &App, request: &Request<'_>) -> Handled {
             )));
         }
         // A good access token lets its account read its own repo while it
-        // is deactivated, as in the reference. A token given to a sync call
-        // that is not good is refused, as there, so that an owner whose
-        // token has run out is told to refresh it; elsewhere it is not
-        // needed, and not looked at further.
+        // is deactivated, as in the reference. A token given to one of the
+        // sync calls that read the repo, which the reference checks, is
+        // refused if it is not good, so that an owner whose token has run
+        // out is told to refresh it; elsewhere, getRepoStatus and listRepos
+        // among them, it is not needed, and not looked at further.
+        const CHECKS_TOKEN: [&str; 5] = [
+            "com.atproto.sync.getRepo",
+            "com.atproto.sync.getRecord",
+            "com.atproto.sync.getLatestCommit",
+            "com.atproto.sync.getBlob",
+            "com.atproto.sync.listBlobs",
+        ];
         let reader = match request.header("authorization") {
             Some(header) => match procedure::authenticate(app, Some(header), Needs::Access) {
                 Ok(auth) => auth.map(|auth| auth.account.did),
-                Err(refused) if nsid.starts_with("com.atproto.sync.") => return Err(refused),
+                Err(refused) if CHECKS_TOKEN.contains(&nsid) => return Err(refused),
                 Err(_) => None,
             },
             None => None,
