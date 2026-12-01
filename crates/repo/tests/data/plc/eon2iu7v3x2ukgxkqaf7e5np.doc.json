@@ -1,0 +1,26 @@
+{
+ "@context": [
+  "https://www.w3.org/ns/did/v1",
+  "https://w3id.org/security/multikey/v1",
+  "https://w3id.org/security/suites/secp256k1-2019/v1"
+ ],
+ "id": "did:plc:eon2iu7v3x2ukgxkqaf7e5np",
+ "alsoKnownAs": [
+  "at://safety.bsky.app"
+ ],
+ "verificationMethod": [
+  {
+   "id": "did:plc:eon2iu7v3x2ukgxkqaf7e5np#atproto",
+   "type": "Multikey",
+   "controller": "did:plc:eon2iu7v3x2ukgxkqaf7e5np",
+   "publicKeyMultibase": "zQ3shnze3W2cqkvvZoGRWKmQooC2p99bxg3A9sUczza2efur9"
+  }
+ ],
+ "service": [
+  {
+   "id": "#atproto_pds",
+   "type": "AtprotoPersonalDataServer",
+   "serviceEndpoint": "https://enoki.us-east.host.bsky.network"
+  }
+ ]
+}

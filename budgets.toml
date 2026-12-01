@@ -62,7 +62,8 @@ riscv32_with_http_flash_bytes = 183000
 # 2,857,344). Passing requests on to the AppView, uploads with a service
 # token and the fixes from two reviews added 44,288 more, nearly all of it
 # the server crate's own code (47,756 bytes of it, by symbol, against
-# 7933de2). Measured: 2,901,888.
+# 7933de2). Measured: 2,901,888. The did:plc operations and the two `plc`
+# commands added 29,952. Measured: 2,931,840.
 aarch64_static_bytes = 2950000
 
 [walk]

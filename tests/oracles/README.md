@@ -6,7 +6,7 @@ ship.
 
 | folder | what it runs | licence |
 | --- | --- | --- |
-| `reference-ts` | The tree from Bluesky's reference implementation, `@atproto/repo` from npm, pinned in `package.json`; its firehose consumer, `@atproto/sync`; and its client library, `@atproto/api`, which the Bluesky app is built on | MIT or Apache-2.0 |
+| `reference-ts` | The tree from Bluesky's reference implementation, `@atproto/repo` from npm, pinned in `package.json`; its firehose consumer, `@atproto/sync`; its client library, `@atproto/api`, which the Bluesky app is built on; and the `did:plc` library, `@did-plc/lib` | MIT or Apache-2.0 |
 | `indigo-go` | Bluesky's relay code, `github.com/bluesky-social/indigo`, pinned in `go.mod`: the check a relay makes of each firehose commit, inverting it against the tree it says it follows | MIT or Apache-2.0 |
 
 `tools/compare-reference.sh` generates a script of random tree operations with
@@ -29,3 +29,9 @@ the chat service goes through the server to a stand-in on the same machine
 server makes with the reference's own verifier from
 `@atproto/xrpc-server`. The relay's check then reads every commit the
 client's writes made.
+
+`tools/compare-plc.sh` has the reference's `did:plc` library make chains of
+operations, some tampered with, and `solarpds plc check` must come to the
+same end on each (`reference-ts/plc-oracle.mjs`). Then the reference must
+take a genesis operation `solarpds plc genesis` made, and make the same one
+from the same key.

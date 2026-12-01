@@ -17,7 +17,7 @@ cuts out.
 > app itself. It builds for 64-bit and
 > 32-bit ARM and passes its tests there under emulation. Nothing has run on
 > a board. [`docs/core.md`](docs/core.md), [`docs/store.md`](docs/store.md) and
-> [`docs/server.md`](docs/server.md) say what is built, how it is checked and
+> [`docs/server.md`](docs/server.md) and [`docs/identity.md`](docs/identity.md) say what is built, how it is checked and
 > what it costs; [`docs/targets.md`](docs/targets.md) says where it builds
 > and how far it is from fitting an ESP32-S3.
 

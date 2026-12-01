@@ -8,6 +8,7 @@
 //! - [`apply_writes`] turns a batch of record changes into a change to the
 //!   tree, and [`invert`] checks such a change the way a relay does.
 //! - [`encode_event`] writes the frames the firehose sends.
+//! - [`plc`] makes and checks the operations of a `did:plc`.
 //!
 //! Like the crates below it, this does no I/O and needs no operating system.
 #![no_std]
@@ -18,6 +19,7 @@ mod car;
 mod commit;
 mod frame;
 mod keys;
+pub mod plc;
 mod record;
 pub mod token;
 mod write;

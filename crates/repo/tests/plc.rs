@@ -1,0 +1,176 @@
+//! `did:plc` operations: real chains from the PLC directory, and chains made
+//! here, changed, ended and tampered with.
+//!
+//! The real chains are those of three of Bluesky's own services, as
+//! `https://plc.directory/<did>/log` gave them on 1 December 2026, beside the
+//! documents `https://plc.directory/<did>` served for them that day. The
+//! comparison with the reference library, in both directions, is
+//! `tools/compare-plc.sh`.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+use solarpds_drisl::{Value, from_json, to_json};
+use solarpds_repo::plc::{self, PlcError, State};
+use solarpds_repo::{Curve, SigningKey};
+
+fn key(n: u8, curve: Curve) -> SigningKey {
+    SigningKey::from_bytes(curve, &[n; 32]).unwrap()
+}
+
+fn json(value: &Value) -> serde_json::Value {
+    let mut bytes = Vec::new();
+    assert!(value.encode(&mut bytes));
+    let mut out = Vec::new();
+    to_json(&bytes, &mut out).unwrap();
+    serde_json::from_slice(&out).unwrap()
+}
+
+fn fixture(name: &str) -> Vec<u8> {
+    std::fs::read(format!(
+        "{}/tests/data/plc/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
+}
+
+#[test]
+fn real_chains_give_the_documents_the_directory_serves() {
+    for id in [
+        "ar7c4by46qjdydhdevvrndac",
+        "z72i7hdynmk6r22z27h6tvur",
+        "eon2iu7v3x2ukgxkqaf7e5np",
+    ] {
+        let did = format!("did:plc:{id}");
+        let Value::Array(log) = from_json(&fixture(&format!("{id}.log.json"))).unwrap() else {
+            panic!("{did}: not a list");
+        };
+        assert!(log.len() >= 3, "{did}: {} operations", log.len());
+        let state = plc::check_log(&did, &log)
+            .unwrap_or_else(|e| panic!("{did}: {e}"))
+            .unwrap();
+        let served: serde_json::Value =
+            serde_json::from_slice(&fixture(&format!("{id}.doc.json"))).unwrap();
+        assert_eq!(json(&plc::document(&did, &state)), served, "{did}");
+        // Each shorter chain is a chain too, ending where the DID was then.
+        for end in 1..log.len() {
+            assert!(
+                plc::check_log(&did, &log[..end]).is_ok(),
+                "{did}: first {end}"
+            );
+        }
+        // The same chain told of another DID, or in another order, is not.
+        assert!(matches!(
+            plc::check_log("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", &log),
+            Err(PlcError::GenesisHash(made)) if made == did
+        ));
+        let mut swapped = log.clone();
+        swapped.swap(1, 2);
+        assert_eq!(plc::check_log(&did, &swapped), Err(PlcError::Misordered));
+    }
+}
+
+#[test]
+fn a_chain_made_here() {
+    let recovery = key(1, Curve::K256);
+    let server = key(2, Curve::P256);
+    let repo = key(3, Curve::K256);
+    let rotation = vec![recovery.public().to_did_key(), server.public().to_did_key()];
+    let first = State::new(rotation.clone(), &repo.public(), "alice.test", "pds.test");
+    assert_eq!(first.handle(), Some("alice.test"));
+    assert_eq!(first.pds(), Some("https://pds.test"));
+    let genesis = plc::sign(&first.operation(None), &server).unwrap();
+    let did = plc::did_for_genesis(&genesis).unwrap();
+    assert_eq!(did.len(), "did:plc:".len() + 24);
+    assert_eq!(
+        plc::check_log(&did, std::slice::from_ref(&genesis)),
+        Ok(Some(first.clone()))
+    );
+    assert_eq!(
+        plc::signed_by(&rotation, &genesis),
+        Ok(rotation[1].as_str())
+    );
+
+    // A new handle, signed by the server's key.
+    let mut second = first.clone();
+    second.also_known_as = vec!["at://alice2.test".into()];
+    let prev = plc::cid(&genesis).unwrap();
+    let update = plc::sign(&second.operation(Some(&prev)), &server).unwrap();
+    let log = vec![genesis.clone(), update.clone()];
+    assert_eq!(plc::check_log(&did, &log), Ok(Some(second.clone())));
+
+    // Signed by the repo's key, which is no rotation key: refused.
+    let wrong = plc::sign(&second.operation(Some(&prev)), &repo).unwrap();
+    assert_eq!(
+        plc::check_log(&did, &[genesis.clone(), wrong]),
+        Err(PlcError::Signature)
+    );
+    // A field changed after signing: refused.
+    let Value::Map(mut changed) = update.clone() else {
+        panic!()
+    };
+    changed.insert(
+        solarpds_drisl::Key("alsoKnownAs".into()),
+        Value::Array(vec![Value::Text("at://mallory.test".into())]),
+    );
+    assert_eq!(
+        plc::check_log(&did, &[genesis.clone(), Value::Map(changed)]),
+        Err(PlcError::Signature)
+    );
+
+    // Ended by a tombstone, signed by the recovery key; nothing may follow.
+    let last = plc::cid(&update).unwrap();
+    let tomb = plc::sign(&plc::tombstone(&last), &recovery).unwrap();
+    assert_eq!(
+        plc::check_log(&did, &[genesis.clone(), update.clone(), tomb.clone()]),
+        Ok(None)
+    );
+    let after = plc::sign(
+        &second.operation(Some(&plc::cid(&tomb).unwrap())),
+        &recovery,
+    )
+    .unwrap();
+    assert_eq!(
+        plc::check_log(&did, &[genesis.clone(), update.clone(), tomb, after]),
+        Err(PlcError::Misordered)
+    );
+    // A tombstone cannot begin a chain, and an empty chain is none.
+    assert_eq!(plc::check_log(&did, &[]), Err(PlcError::Misordered));
+    let lone = plc::sign(&plc::tombstone(&prev), &recovery).unwrap();
+    assert_eq!(plc::check_log(&did, &[lone]), Err(PlcError::Misordered));
+}
+
+#[test]
+fn malformed_operations_are_refused() {
+    let k = key(9, Curve::K256);
+    let state = State::new(
+        vec![k.public().to_did_key()],
+        &k.public(),
+        "a.test",
+        "pds.test",
+    );
+    let genesis = plc::sign(&state.operation(None), &k).unwrap();
+    let did = plc::did_for_genesis(&genesis).unwrap();
+    let Value::Map(op) = genesis else { panic!() };
+    for (field, value) in [
+        ("type", Value::Text("plc_something".into())),
+        ("rotationKeys", Value::Text("not a list".into())),
+        ("services", Value::Array(vec![])),
+        ("prev", Value::Int(1)),
+        ("sig", Value::Int(1)),
+    ] {
+        let mut bad = op.clone();
+        bad.insert(solarpds_drisl::Key(field.into()), value);
+        assert!(
+            matches!(
+                plc::check_log(&did, &[Value::Map(bad)]),
+                Err(PlcError::Malformed(_))
+            ),
+            "{field}"
+        );
+    }
+}

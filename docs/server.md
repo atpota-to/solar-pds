@@ -432,7 +432,7 @@ the file, which the kernel can drop:
 | times any thread ran in 20 s idle, 16 connections and a firehose subscriber open | 0 | none |
 | most ever resident, after 50 whole-repo exports | 5.5 MiB (5,636 KiB) | 64 MiB peak |
 | growth in memory from the 5th round of exports to the 25th | 4 KiB | |
-| the static binary for 64-bit ARM | 2,901,888 bytes | 6 MB |
+| the static binary for 64-bit ARM | 2,931,840 bytes, with the `did:plc` commands | 6 MB |
 
 With the largest real repo to hand (220,262 records, 84 MB), four exports at
 once peaked at 4.5 MiB and took 1.3 s on loopback.

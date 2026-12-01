@@ -1,0 +1,96 @@
+[
+ {
+  "sig": "ODA4eEthXL4YuwX-QyxGDIHBeTqRsTYyCCzo_AN9mntxkTMRYLAtY-DqBBO42bpkxMLDAkXMMYeB650JQOrkog",
+  "prev": null,
+  "type": "plc_operation",
+  "services": {
+   "atproto_pds": {
+    "type": "AtprotoPersonalDataServer",
+    "endpoint": "https://bsky.social"
+   }
+  },
+  "alsoKnownAs": [
+   "at://moderation.bsky.social"
+  ],
+  "rotationKeys": [
+   "did:key:zQ3shhCGUqDKjStzuDxPkTxN6ujddP4RkEKJJouJGRRkaLGbg",
+   "did:key:zQ3shpKnbdPx3g3CmPf5cRVTPe1HtSwVn5ish3wSnDPQCbLJK"
+  ],
+  "verificationMethods": {
+   "atproto": "did:key:zQ3shXjHeiBuRCKmM36cuYnm7YEMzhGnCmCyW92sRJ9pribSF"
+  }
+ },
+ {
+  "sig": "0THblmS6BRf4U_tL85p4eF-dZMelwj3gcbTfPzvsHncVpJUUY8Lv12tUA8CURJqKgVmgYBj5l3tiKs8JFpMnRg",
+  "prev": "bafyreiaepyxaohhuci6azyzfnmliyaxq7pmrjcaww4b2fdi6ltinjxyn2e",
+  "type": "plc_operation",
+  "services": {
+   "atproto_pds": {
+    "type": "AtprotoPersonalDataServer",
+    "endpoint": "https://inkcap.us-east.host.bsky.network"
+   }
+  },
+  "alsoKnownAs": [
+   "at://moderation.bsky.social"
+  ],
+  "rotationKeys": [
+   "did:key:zQ3shhCGUqDKjStzuDxPkTxN6ujddP4RkEKJJouJGRRkaLGbg",
+   "did:key:zQ3shpKnbdPx3g3CmPf5cRVTPe1HtSwVn5ish3wSnDPQCbLJK"
+  ],
+  "verificationMethods": {
+   "atproto": "did:key:zQ3shoG4QW9B3zvKSSiRwwc1De7MFQLNBT9A71gr12GKwMgHu"
+  }
+ },
+ {
+  "sig": "L-b8nhRswXK0R_UZ8sXlkT66Q6BLNSR3fOQXwBLqmF94qBP0BVFXwFSn20CtViNR8BVrBZYG7S3Uiz-o6FMd0A",
+  "prev": "bafyreiesjqbxqxjgiznj27tx346b52kp3aya3wgig5s4kmseadse7k66ja",
+  "type": "plc_operation",
+  "services": {
+   "atproto_pds": {
+    "type": "AtprotoPersonalDataServer",
+    "endpoint": "https://inkcap.us-east.host.bsky.network"
+   },
+   "atproto_labeler": {
+    "type": "AtprotoLabeler",
+    "endpoint": "https://mod.bsky.app"
+   }
+  },
+  "alsoKnownAs": [
+   "at://moderation.bsky.social"
+  ],
+  "rotationKeys": [
+   "did:key:zQ3shhCGUqDKjStzuDxPkTxN6ujddP4RkEKJJouJGRRkaLGbg",
+   "did:key:zQ3shpKnbdPx3g3CmPf5cRVTPe1HtSwVn5ish3wSnDPQCbLJK"
+  ],
+  "verificationMethods": {
+   "atproto": "did:key:zQ3shoG4QW9B3zvKSSiRwwc1De7MFQLNBT9A71gr12GKwMgHu",
+   "atproto_label": "did:key:zQ3shmV1BNcX17coaDbfen6zArEad6SCLT3jVWCbC6Y9iinTa"
+  }
+ },
+ {
+  "sig": "mogJ04gDcOj_p-I3yINpiarpTbfyZxkq4vZbyAUo6SJM2-FcZsD8Tb2rhlx2_LGVDYnAmTJHLvNbI9u9431BWA",
+  "prev": "bafyreifjhek5sdo6pg4o2r244b5sb2pi6qklyz6ihdix2cbjimtsupibxm",
+  "type": "plc_operation",
+  "services": {
+   "atproto_pds": {
+    "type": "AtprotoPersonalDataServer",
+    "endpoint": "https://inkcap.us-east.host.bsky.network"
+   },
+   "atproto_labeler": {
+    "type": "AtprotoLabeler",
+    "endpoint": "https://mod.bsky.app"
+   }
+  },
+  "alsoKnownAs": [
+   "at://moderation.bsky.app"
+  ],
+  "rotationKeys": [
+   "did:key:zQ3shhCGUqDKjStzuDxPkTxN6ujddP4RkEKJJouJGRRkaLGbg",
+   "did:key:zQ3shpKnbdPx3g3CmPf5cRVTPe1HtSwVn5ish3wSnDPQCbLJK"
+  ],
+  "verificationMethods": {
+   "atproto": "did:key:zQ3shoG4QW9B3zvKSSiRwwc1De7MFQLNBT9A71gr12GKwMgHu",
+   "atproto_label": "did:key:zQ3shmV1BNcX17coaDbfen6zArEad6SCLT3jVWCbC6Y9iinTa"
+  }
+ }
+]
