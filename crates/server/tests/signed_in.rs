@@ -689,3 +689,105 @@ fn bodies_have_limits() {
     assert_eq!(read_reply(&mut stream, &mut pending).status, 200);
     assert_eq!(read_reply(&mut stream, &mut pending).status, 200);
 }
+
+#[test]
+fn service_tokens() {
+    let server = start("signed-in-service-auth", Limits::default());
+    let (access, _) = sign_in(&server);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let ask = |query: &str, token: &str| {
+        get(
+            &server,
+            &format!("com.atproto.server.getServiceAuth?{query}"),
+            Some(token),
+        )
+    };
+    let made = ask(
+        "aud=did:web:video.bsky.app&lxm=com.atproto.repo.uploadBlob",
+        &access,
+    );
+    assert_eq!(made.status, 200, "{}", String::from_utf8_lossy(&made.body));
+    let token = made.json()["token"].as_str().unwrap().to_owned();
+    // Three parts, signed with the account's own key, ES256K for this one.
+    let parts: Vec<&str> = token.split('.').collect();
+    assert_eq!(parts.len(), 3);
+    let header: Value = serde_json::from_slice(&token::from_base64url(parts[0]).unwrap()).unwrap();
+    assert_eq!(header, json!({"typ": "JWT", "alg": "ES256K"}));
+    let claims: Value = serde_json::from_slice(&token::from_base64url(parts[1]).unwrap()).unwrap();
+    assert_eq!(
+        (&claims["iss"], &claims["aud"], &claims["lxm"]),
+        (
+            &json!(DID),
+            &json!("did:web:video.bsky.app"),
+            &json!("com.atproto.repo.uploadBlob")
+        )
+    );
+    let signature = token::from_base64url(parts[2]).unwrap();
+    key()
+        .public()
+        .verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &signature)
+        .unwrap();
+
+    // What is refused, as the reference refuses it.
+    for (query, error) in [
+        ("aud=nonsense", "InvalidRequest"),
+        (
+            "aud=did:web:x.test&lxm=com.atproto.server.getSession",
+            "InvalidRequest",
+        ),
+        // Direct messages need a privileged app password.
+        (
+            "aud=did:web:api.bsky.chat&lxm=chat.bsky.convo.listConvos",
+            "InvalidRequest",
+        ),
+        (
+            &format!("aud=did:web:x.test&lxm=a.b.c&exp={}", now - 10),
+            "BadExpiration",
+        ),
+        (
+            &format!("aud=did:web:x.test&lxm=a.b.c&exp={}", now + 7200),
+            "BadExpiration",
+        ),
+        (
+            &format!("aud=did:web:x.test&exp={}", now + 600),
+            "BadExpiration",
+        ),
+    ] {
+        assert_eq!(
+            error_of(&ask(query, &access)),
+            (400, error.into()),
+            "{query}"
+        );
+    }
+    assert_eq!(
+        get(
+            &server,
+            "com.atproto.server.getServiceAuth?aud=did:web:x.test",
+            None
+        )
+        .status,
+        401
+    );
+    // A privileged app password may.
+    let store = Store::open_existing(&server.path).unwrap();
+    let account = store.account(DID).unwrap().unwrap();
+    let chat = store
+        .create_app_password(&account, "chat", true, 1_800_000_000_000_000)
+        .unwrap();
+    drop(store);
+    let reply = post(
+        &server,
+        "com.atproto.server.createSession",
+        None,
+        &json!({"identifier": DID, "password": chat}),
+    );
+    let privileged = reply.json()["accessJwt"].as_str().unwrap().to_owned();
+    let made = ask(
+        "aud=did:web:api.bsky.chat%23bsky_chat&lxm=chat.bsky.convo.listConvos",
+        &privileged,
+    );
+    assert_eq!(made.status, 200, "{}", String::from_utf8_lossy(&made.body));
+}

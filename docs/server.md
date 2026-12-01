@@ -87,6 +87,7 @@ person chooses comes with OAuth, in step 7.
 | `com.atproto.repo.createRecord`, `putRecord`, `deleteRecord`, `applyWrites` | one commit each, as the command line makes them, with `swapCommit` and `swapRecord` checked inside the commit's transaction. A record must name its collection as its `$type` and keep to the data model; it is not checked against its lexicon, and `validationStatus` says `unknown` |
 | `com.atproto.repo.uploadBlob` | the bytes, streamed to a file as they arrive, kept for an hour for the record about to refer to them |
 | `app.bsky.actor.getPreferences`, `putPreferences` | the app's preferences, kept as given. Each must name its kind; unlike the reference, they are not checked against the lexicon |
+| `com.atproto.server.getServiceAuth` | a token for another service to accept as the account, such as the video service before an upload: a JWT signed with the account's own key, which never leaves the store, with the reference's rules. A minute by default, an hour at most, a minute without a method; never for account management; for direct messages, only with a privileged app password |
 
 Revoking an app password ends every session it opened at once, access
 tokens included: each request checks that the password is still there.
@@ -107,7 +108,8 @@ over real connections, and by the reference's own client library,
 ([`tools/compare-client.sh`](../tools/compare-client.sh)): it signed in,
 posted, uploaded an image and posted it, edited the profile twice as the
 app does, liked and unliked, deleted a post, kept preferences through its
-own helpers, refreshed and signed out, eleven checks in all; then
+own helpers, asked for a service token, which the reference's own
+verifier accepted, refreshed and signed out, twelve checks in all; then
 Bluesky's relay code read every commit it made, with no failures.
 
 ## what it refuses
@@ -425,10 +427,11 @@ release of the program.
   to be seen.
 - **The rest of step 4.** Passing on what the app asks the AppView
   (`app.bsky.*` and `chat.bsky.*` with the `atproto-proxy` header), which
-  is the timeline, notifications, feeds and direct messages; service
-  tokens (`getServiceAuth`), which video uploads and feeds need; checking
-  records and preferences against their lexicons. Until the first is here
-  the Bluesky app can sign in and post, and shows nothing else.
+  is the timeline, notifications, feeds and direct messages; taking an
+  upload from the video service, which comes with a service token rather
+  than a session; checking records and preferences against their
+  lexicons. Until the first is here the Bluesky app can sign in and post,
+  and shows nothing else.
 - **Looking things up.** The server makes no requests of its own yet, so
   a DID document is only what the owner gave, and goes stale if the
   account's key or handle changes elsewhere. `identity.resolveHandle` is

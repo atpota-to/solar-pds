@@ -68,6 +68,7 @@ pub(crate) fn signed_in_query(nsid: &str) -> Option<fn(&App, &Auth, &Params<'_>)
     Some(match nsid {
         "com.atproto.server.getSession" => get_session,
         "app.bsky.actor.getPreferences" => get_preferences,
+        "com.atproto.server.getServiceAuth" => get_service_auth,
         _ => return None,
     })
 }
@@ -89,6 +90,8 @@ pub(crate) struct Call {
 pub(crate) struct Auth {
     /// The account.
     pub account: Account,
+    /// Whether the session was opened with a privileged app password.
+    pub privileged: bool,
     /// What a refresh token is called, for a refresh token.
     pub token_id: Option<String>,
 }
@@ -178,7 +181,12 @@ pub(crate) fn authenticate(
         }
         _ => Some(text(&claims, "jti").ok_or_else(bad)?.to_owned()),
     };
-    Ok(Some(Auth { account, token_id }))
+    let privileged = text(&claims, "scope") == Some("com.atproto.appPassPrivileged");
+    Ok(Some(Auth {
+        account,
+        privileged,
+        token_id,
+    }))
 }
 
 /// A token pair for a session, and the refresh token kept.
@@ -373,6 +381,113 @@ fn get_preferences(app: &App, auth: &Auth, _: &Params<'_>) -> Handled {
         Some(bytes) => to_json(&bytes, &mut body).map_err(internal)?,
         None => body.extend_from_slice(b"[]"),
     }
+    body.push(b'}');
+    Ok(with(200, JSON, body))
+}
+
+/// Methods a service token may never be made for: account management, which
+/// is asked of this server directly. The reference's list.
+const PROTECTED_METHODS: [&str; 16] = [
+    "com.atproto.admin.sendEmail",
+    "com.atproto.identity.requestPlcOperationSignature",
+    "com.atproto.identity.signPlcOperation",
+    "com.atproto.identity.updateHandle",
+    "com.atproto.server.activateAccount",
+    "com.atproto.server.confirmEmail",
+    "com.atproto.server.createAppPassword",
+    "com.atproto.server.deactivateAccount",
+    "com.atproto.server.getAccountInviteCodes",
+    "com.atproto.server.getSession",
+    "com.atproto.server.listAppPasswords",
+    "com.atproto.server.requestAccountDelete",
+    "com.atproto.server.requestEmailConfirmation",
+    "com.atproto.server.requestEmailUpdate",
+    "com.atproto.server.revokeAppPassword",
+    "com.atproto.server.updateEmail",
+];
+
+/// Whether a method needs a privileged app password, as direct messages do.
+fn privileged_method(lxm: &str) -> bool {
+    lxm.starts_with("chat.bsky.") || lxm == "com.atproto.server.createAccount"
+}
+
+/// A service token, signed with the account's own key, for another service
+/// to accept as the account: the video service, a feed, the AppView.
+fn get_service_auth(app: &App, auth: &Auth, params: &Params<'_>) -> Handled {
+    let aud = params.required("aud")?;
+    let (did, service) = match aud.split_once('#') {
+        Some((did, service)) => (did, Some(service)),
+        None => (aud.as_ref(), None),
+    };
+    let service_ok = service.is_none_or(|s| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(&b))
+    });
+    if solarpds_syntax::Did::new(did).is_err() || !service_ok {
+        return Err(invalid(
+            "aud must be a valid atproto DID or did#serviceId reference",
+        ));
+    }
+    let lxm = params.optional("lxm")?;
+    if let Some(lxm) = &lxm {
+        Nsid::new(lxm).map_err(|_| invalid("lxm must be a valid NSID"))?;
+        if PROTECTED_METHODS.contains(&lxm.as_ref()) {
+            return Err(invalid(format!(
+                "cannot request a service auth token for the following protected method: {lxm}"
+            )));
+        }
+        if privileged_method(lxm) && !auth.privileged {
+            return Err(invalid(format!(
+                "insufficient access to request a service auth token for the following method: {lxm}"
+            )));
+        }
+    }
+    let now = now_secs();
+    let exp = match params.optional("exp")? {
+        None => now + 60,
+        Some(text) => {
+            let exp: u64 = text
+                .parse()
+                .ok()
+                .filter(|_| text.len() <= 12 && text.bytes().all(|b| b.is_ascii_digit()))
+                .ok_or_else(|| invalid("exp must be a whole number"))?;
+            let bad = |message: &'static str| named("BadExpiration", message.into());
+            if exp < now {
+                return Err(bad("expiration is in past"));
+            }
+            if exp - now > 3600 {
+                return Err(bad(
+                    "cannot request a token with an expiration more than an hour in the future",
+                ));
+            }
+            if lxm.is_none() && exp - now > 60 {
+                return Err(bad(
+                    "cannot request a method-less token with an expiration more than a minute in the future",
+                ));
+            }
+            exp
+        }
+    };
+    let jti: String = new_token_id()?.chars().take(32).collect();
+    let mut claims = format!("{{\"iat\":{now},").into_bytes();
+    field(&mut claims, "iss", &auth.account.did);
+    claims.push(b',');
+    field(&mut claims, "aud", &aud);
+    claims.extend_from_slice(format!(",\"exp\":{exp}").as_bytes());
+    if let Some(lxm) = &lxm {
+        claims.push(b',');
+        field(&mut claims, "lxm", lxm);
+    }
+    claims.push(b',');
+    field(&mut claims, "jti", &jti);
+    claims.push(b'}');
+    let token = app
+        .store
+        .sign_service_token(&auth.account, &claims)?
+        .ok_or_else(|| internal("the store holds no key for a signed-in account"))?;
+    let mut body = b"{".to_vec();
+    field(&mut body, "token", &token);
     body.push(b'}');
     Ok(with(200, JSON, body))
 }

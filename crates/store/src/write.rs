@@ -332,6 +332,26 @@ fn trim_events(tx: &Transaction<'_>, micros: u64) -> Result<(), Error> {
 }
 
 impl Store {
+    /// A service token for the account, signed with the key the store holds
+    /// for it, which never leaves the store. `None` if it holds none.
+    pub fn sign_service_token(
+        &self,
+        account: &Account,
+        claims_json: &[u8],
+    ) -> Result<Option<String>, Error> {
+        let key: Option<Vec<u8>> = self
+            .conn
+            .prepare_cached("SELECT signing_key FROM account WHERE id = ?1")?
+            .query_row([account.id], |row| row.get(0))
+            .optional()?
+            .flatten();
+        let Some(key) = key else {
+            return Ok(None);
+        };
+        let key = key_from_bytes(&key)?;
+        Ok(Some(solarpds_repo::token::sign_service(claims_json, &key)))
+    }
+
     /// Keeps the account's signing key, so that the store can sign its
     /// commits. The key is the account itself: whoever has the store file
     /// can sign as the account.

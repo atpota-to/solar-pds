@@ -4,17 +4,18 @@
 // the profile, likes and unlikes, keeps preferences, refreshes the session
 // and signs out. Each answer is read back and checked.
 //
-//   node client-oracle.mjs <http:// base URL> <handle> <app password> <did>
+//   node client-oracle.mjs <http:// base URL> <handle> <app password> <did> <did:key>
 //
 // Test use only. Nothing but the server is asked: the client is pointed at
 // it, and what it would ask the AppView is not asked here.
 
 import assert from 'node:assert/strict'
 import { AtpAgent } from '@atproto/api'
+import { verifyJwt } from '@atproto/xrpc-server'
 
-const [, , service, handle, password, did] = process.argv
-if (!service || !handle || !password || !did) {
-  console.error('usage: node client-oracle.mjs <http:// base> <handle> <app password> <did>')
+const [, , service, handle, password, did, didKey] = process.argv
+if (!service || !handle || !password || !did || !didKey) {
+  console.error('usage: node client-oracle.mjs <http:// base> <handle> <app password> <did> <did:key>')
   process.exit(2)
 }
 
@@ -95,6 +96,22 @@ const prefs = await agent.getPreferences()
 assert.equal(prefs.moderationPrefs.adultContentEnabled, false)
 assert.ok(prefs.savedFeeds.some((f) => f.type === 'timeline' && f.value === 'following'))
 check('keep preferences')
+
+// A service token, as the app asks for one before uploading a video, checked
+// by the reference's own verifier against the account's key.
+const audience = 'did:web:video.bsky.app'
+const serviceAuth = await agent.com.atproto.server.getServiceAuth({
+  aud: audience,
+  lxm: 'com.atproto.repo.uploadBlob',
+  exp: Math.floor(Date.now() / 1000) + 30 * 60,
+})
+const verified = await verifyJwt(serviceAuth.data.token, audience, 'com.atproto.repo.uploadBlob', async (iss) => {
+  assert.equal(iss, did)
+  return didKey
+})
+assert.equal(verified.iss, did)
+assert.equal(verified.aud, audience)
+check('a service token, verified by the reference')
 
 // Refreshing the session, then using it.
 const before = agent.session.refreshJwt

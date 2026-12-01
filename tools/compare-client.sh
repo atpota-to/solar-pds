@@ -36,7 +36,7 @@ mkfifo "$work/out"
 "$bin" serve "$work/store.db" --hostname pds.test --listen 127.0.0.1:0 > "$work/out" &
 server=$!
 read -r _ _ address < "$work/out"
-node "$oracle/client-oracle.mjs" "http://$address" "$handle" "$password" "$did"
+node "$oracle/client-oracle.mjs" "http://$address" "$handle" "$password" "$did" "$key"
 # Every event those writes made, read back from the start by Bluesky's
 # relay code, which checks each commit as a relay does before taking it.
 events="$(python3 -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('select count(*) from event').fetchone()[0])" "$work/store.db")"

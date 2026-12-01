@@ -123,6 +123,23 @@ pub fn verify(token: &str, secret: &[u8]) -> Result<(String, Vec<u8>), TokenErro
     Ok((typ, claims))
 }
 
+/// A service token: claims, given as a JSON object, signed with an
+/// account's own key, as the reference's `createServiceJwt` makes them. The
+/// service it is for checks it against the account's DID document.
+pub fn sign_service(claims_json: &[u8], key: &crate::SigningKey) -> String {
+    let alg = match key.curve() {
+        crate::Curve::K256 => "ES256K",
+        crate::Curve::P256 => "ES256",
+    };
+    let mut token = base64url(alloc::format!("{{\"typ\":\"JWT\",\"alg\":\"{alg}\"}}").as_bytes());
+    token.push('.');
+    token.push_str(&base64url(claims_json));
+    let signature = key.sign(token.as_bytes());
+    token.push('.');
+    token.push_str(&base64url(&signature));
+    token
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
