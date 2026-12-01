@@ -385,8 +385,9 @@ fn control_characters_in_a_refusal_are_escaped() {
     // The control: what df8e4ac does handle.
     let dir = TempDir::new("review13-refusal-escapes");
     let (old, _, _, plc_url, _) = old_server(Blobs::Escapes);
+    // The refused blob is said and passed over, since e8dafcf's review; the
+    // refusal is what is checked here.
     let first = solarpds(&dir, &args(&old, &plc_url));
-    assert!(!first.status.success(), "{}", text(&first));
     let said = text(&first);
     assert!(
         !said.contains('\u{1b}') && !said.contains('\u{7}'),

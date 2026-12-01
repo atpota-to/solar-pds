@@ -183,6 +183,16 @@ impl Remote {
 
     /// Opens a GET whose answer is large, to be read as it comes.
     fn open(&self, nsid: &str, query: &[(&str, &str)]) -> Result<solarpds_fetch::Opened, String> {
+        self.try_open(nsid, query)?
+    }
+
+    /// As `open`, with a refusal kept apart from a failure to ask: the
+    /// outer error is the asking, the inner one the server's no.
+    fn try_open(
+        &self,
+        nsid: &str,
+        query: &[(&str, &str)],
+    ) -> Result<Result<solarpds_fetch::Opened, String>, String> {
         let auth = self.auth(None);
         let headers: Vec<(&str, &str)> =
             auth.iter().map(|a| ("authorization", a.as_str())).collect();
@@ -196,9 +206,9 @@ impl Remote {
         if opened.status != 200 {
             let mut body = Vec::new();
             let _ = (&mut opened.body).take(64 * 1024).read_to_end(&mut body);
-            return Err(self.refused(nsid, opened.status, &body));
+            return Ok(Err(self.refused(nsid, opened.status, &body)));
         }
-        Ok(opened)
+        Ok(Ok(opened))
     }
 
     /// Sends a large body from a file, as it is read.
@@ -508,8 +518,9 @@ impl MoveIn<'_> {
             name == PDS_SERVICE && s.endpoint == format!("https://{}", self.hostname)
         }) {
             return Err(format!(
-                "the PLC directory names this server for {did}, not {}: to make the account \
-                 active here again, run `solarpds activate`",
+                "the PLC directory names this server for {did}, not {}: if a move here was \
+                 under way, finish it by running move-in again with --token; if not, run \
+                 `solarpds activate` to make the account active here again",
                 self.from
             ));
         }
@@ -629,29 +640,6 @@ impl MoveIn<'_> {
         {
             return Err(format!("{did} is already here, and active"));
         }
-        // Nothing written there since the copy, or it would be lost.
-        let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &did)])?;
-        if text_of(&latest, "rev") != Some(account.rev.to_string().as_str()) {
-            return Err(format!(
-                "{did} has been written to at {} since it was copied here; \
-                 the copy here would lose that: run move-in again without --token \
-                 to copy it again",
-                self.from
-            ));
-        }
-        // Every blob the records refer to, or the records here would point
-        // at images and videos that are nowhere once the old server is let
-        // go.
-        let missing = store.missing_blobs(&account).map_err(|e| e.to_string())?;
-        if !missing.is_empty() && !self.leave_missing_blobs {
-            return Err(format!(
-                "{} blobs {did}'s records refer to are not here, {} among them: run move-in \
-                 again without --token to copy them, or give --leave-missing-blobs to move \
-                 without them",
-                missing.len(),
-                missing.first().map(Cid::to_string).unwrap_or_default()
-            ));
-        }
         let signing = store
             .signing_key_public(&account)
             .map_err(|e| e.to_string())?
@@ -693,9 +681,52 @@ impl MoveIn<'_> {
         // Run again after an answer that did not come: if the directory
         // took the operation after all, it names this server with this
         // store's keys already, and only what follows it is left to do.
+        // Before anything else is asked: once the directory names this
+        // server the account must be active somewhere, and here is where it
+        // can be, whatever the old server has taken since or lacks.
         if canonical(&state) == canonical(&wanted) {
             println!("the PLC directory names this server for {did} already: finishing the move");
+            let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &did)]);
+            if latest.as_ref().ok().and_then(|l| text_of(l, "rev"))
+                != Some(account.rev.to_string().as_str())
+            {
+                println!(
+                    "{} may have taken writes to {did} since it was copied here, and they are \
+                     not here",
+                    self.from
+                );
+            }
+            let missing = store.missing_blobs(&account).map_err(|e| e.to_string())?;
+            if !missing.is_empty() {
+                println!(
+                    "{} blobs {did}'s records refer to are not here",
+                    missing.len()
+                );
+            }
             return self.finish_after(&old, &store, &did, &state);
+        }
+        // Nothing written there since the copy, or it would be lost.
+        let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &did)])?;
+        if text_of(&latest, "rev") != Some(account.rev.to_string().as_str()) {
+            return Err(format!(
+                "{did} has been written to at {} since it was copied here; \
+                 the copy here would lose that: run move-in again without --token \
+                 to copy it again",
+                self.from
+            ));
+        }
+        // Every blob the records refer to, or the records here would point
+        // at images and videos that are nowhere once the old server is let
+        // go.
+        let missing = store.missing_blobs(&account).map_err(|e| e.to_string())?;
+        if !missing.is_empty() && !self.leave_missing_blobs {
+            return Err(format!(
+                "{} blobs {did}'s records refer to are not here, {} among them: run move-in \
+                 again without --token to copy them, or give --leave-missing-blobs to move \
+                 without them",
+                missing.len(),
+                missing.first().map(Cid::to_string).unwrap_or_default()
+            ));
         }
         handle_free(&store, wanted.handle(), &did)?;
         // The old server signs what is asked of it with its rotation key.
@@ -763,15 +794,24 @@ impl MoveIn<'_> {
 /// many. The old server is not asked to list them: the records say which
 /// are needed, and a list can hold blobs no record refers to any more, as
 /// the reference's does after an import over a repo, or never end. Bytes
-/// that are not the blob asked for are said, and not kept.
+/// that are not the blob asked for, and a blob the old server will not
+/// give, are said and passed over; a failure to ask stops the copy.
 fn copy_blobs(old: &Remote, store: &Store, account: &Account) -> Result<usize, String> {
     let mut copied = 0;
     for wanted in store.missing_blobs(account).map_err(|e| e.to_string())? {
         let cid = wanted.to_string();
-        let mut blob = old.open(
+        // One the old server will not give is said and passed over, so that
+        // the rest still come; it stays missing.
+        let mut blob = match old.try_open(
             "com.atproto.sync.getBlob",
             &[("did", &account.did), ("cid", &cid)],
-        )?;
+        )? {
+            Ok(blob) => blob,
+            Err(refused) => {
+                println!("{refused}: blob {cid} stays missing");
+                continue;
+            }
+        };
         let other = |got: &Cid| {
             println!("{} gave back other bytes for blob {cid}: {got}", old.base);
         };

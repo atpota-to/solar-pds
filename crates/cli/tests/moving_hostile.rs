@@ -371,8 +371,9 @@ fn a_listing_that_never_ends_is_not_asked_for() {
 fn control_characters_from_the_old_server_are_escaped() {
     let dir = TempDir::new("moving-hostile-escapes");
     let (old, _, _, plc_url, _) = old_server(Blobs::Escapes);
+    // The refused blob is said and passed over, since e8dafcf's review; the
+    // refusal is what is checked here.
     let first = solarpds(&dir, &args(&old, &plc_url));
-    assert!(!first.status.success(), "{}", text(&first));
     let said = text(&first);
     assert!(
         !said.contains('\u{1b}') && !said.contains('\u{7}'),
