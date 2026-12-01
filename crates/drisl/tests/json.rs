@@ -5,9 +5,9 @@
 
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
+use solarpds_drisl::Map;
 use solarpds_drisl::{Cid, ErrorKind, Key, Value, to_json};
 use solarpds_testkit::{Rng, b64, hex, json_to_value, read_json_vector};
-use std::collections::BTreeMap;
 
 fn json_of(drisl: &[u8]) -> String {
     let mut out = Vec::new();
@@ -86,7 +86,7 @@ fn strings_are_escaped_so_that_any_parser_reads_them_back() {
         let back: String = serde_json::from_str(&json).unwrap();
         assert_eq!(back, text);
         // The same goes for a map key.
-        let mut map = BTreeMap::new();
+        let mut map = Map::new();
         map.insert(Key::from(text), Value::Int(1));
         let json = json_of(&encode(&Value::Map(map)));
         let back: serde_json::Value = serde_json::from_str(&json).unwrap();
@@ -156,7 +156,7 @@ fn random_value(rng: &mut Rng, depth: usize) -> Value {
                 .collect(),
         ),
         _ => {
-            let mut map = BTreeMap::new();
+            let mut map = Map::new();
             for _ in 0..rng.index(5) {
                 map.insert(Key(random_text(rng)), random_value(rng, depth + 1));
             }
@@ -171,7 +171,7 @@ fn random_value(rng: &mut Rng, depth: usize) -> Value {
 fn random_values_survive_the_trip_through_json() {
     let mut rng = Rng::new(0x15_0a);
     for i in 0..20_000 {
-        let mut map = BTreeMap::new();
+        let mut map = Map::new();
         for _ in 0..rng.index(6) {
             map.insert(Key(random_text(&mut rng)), random_value(&mut rng, 1));
         }

@@ -251,3 +251,42 @@ fn an_upgraded_store_finds_the_blobs_its_records_need() {
     assert_eq!(rows(&conn), before);
     assert_eq!(store.list_blobs(&account, None, None, 100).unwrap(), want);
 }
+
+/// A blob stops being served when the last record that refers to it is
+/// deleted, and a scratch file left by a blob that was cut short is cleared
+/// when the store is next opened.
+#[test]
+fn a_blob_no_record_needs_is_not_served() {
+    let dir = TempDir::new("blob-unreferenced");
+    let blobs = blobs();
+    let repo = Repo::build_with_blobs(DID, 5, 4, &blobs);
+    let (store, account) = store_with(&dir, &repo);
+    let cid = Cid::of_raw(&blobs[0].0);
+    store.add_blob(&account, &mut &blobs[0].0[..]).unwrap();
+    assert!(store.blob(&account, &cid).unwrap().is_some());
+    let key = solarpds_repo::SigningKey::from_bytes(solarpds_repo::Curve::K256, &[5; 32]).unwrap();
+    store.set_signing_key(DID, &key).unwrap();
+    store
+        .write(
+            DID,
+            &[solarpds_store::RecordWrite::Delete {
+                collection: "app.bsky.feed.post",
+                rkey: "blob0",
+            }],
+            repo.commit.rev.timestamp_micros() + 1,
+        )
+        .unwrap();
+    assert_eq!(store.blob(&account, &cid).unwrap(), None);
+    assert!(
+        !store
+            .list_blobs(&account, None, None, 100)
+            .unwrap()
+            .contains(&cid)
+    );
+
+    let scratch = dir.file(&format!("s.db.blobs/{DID}/.incoming-1-1"));
+    std::fs::write(&scratch, b"half a blob").unwrap();
+    drop(store);
+    drop(Store::open_existing(&dir.file("s.db")).unwrap());
+    assert!(!scratch.exists());
+}

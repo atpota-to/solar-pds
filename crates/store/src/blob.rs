@@ -98,13 +98,17 @@ pub(crate) const INSERT_REFERENCE: &str = "INSERT OR IGNORE INTO record_blob
 /// Records which blobs one record refers to. A record that cannot be read
 /// refers to nothing: it was already accepted as a record, and is not
 /// refused now.
+///
+/// Returns about how many bytes the rows take, the index on them included,
+/// so that an import can count them against what it may store.
 pub(crate) fn note_references(
     insert: &mut Statement<'_>,
     account: i64,
     collection: &str,
     rkey: &str,
     record: &[u8],
-) -> Result<(), rusqlite::Error> {
+) -> Result<u64, rusqlite::Error> {
+    let mut bytes = 0u64;
     for found in blob_refs(record).unwrap_or_default() {
         insert.execute((
             account,
@@ -114,8 +118,12 @@ pub(crate) fn note_references(
             &found.mime,
             found.size,
         ))?;
+        // The row, and the index entry that repeats the collection and
+        // record key.
+        let place = (collection.len() + rkey.len()) as u64;
+        bytes += (Cid::LEN + found.mime.len() + 16) as u64 + 2 * place;
     }
-    Ok(())
+    Ok(bytes)
 }
 
 /// The migration's own step: finds the references in every record already
@@ -134,6 +142,32 @@ pub(crate) fn find_references(conn: &Connection) -> Result<(), Error> {
     Ok(())
 }
 
+/// Removes scratch files that blobs being taken in left behind, in every
+/// account's blob directory. Taking a blob in removes its own scratch file
+/// however it ends, unless the process itself is stopped, so one still there
+/// was left by a crash, a kill or a power cut. As with an import's scratch
+/// file, one belonging to another process doing this at this moment is
+/// removed too, and on Unix its open file stays usable.
+pub(crate) fn clear_stale(root: &Path) {
+    let Ok(accounts) = fs::read_dir(root) else {
+        return;
+    };
+    for account in accounts.flatten() {
+        let Ok(files) = fs::read_dir(account.path()) else {
+            continue;
+        };
+        for file in files.flatten() {
+            if file
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.starts_with(".incoming-"))
+            {
+                let _ = fs::remove_file(file.path());
+            }
+        }
+    }
+}
+
 /// Removes a file when dropped, unless told to keep it.
 struct Scratch {
     path: PathBuf,
@@ -148,19 +182,54 @@ impl Drop for Scratch {
     }
 }
 
+/// Whether the file at `path` is `size` bytes that hash to `cid`. It is read
+/// a piece at a time.
+fn file_holds(path: &Path, cid: &Cid, size: u64) -> bool {
+    let Ok(mut file) = File::open(path) else {
+        return false;
+    };
+    if file.metadata().map(|m| m.len()).ok() != Some(size) {
+        return false;
+    }
+    let mut hasher = CidHasher::new();
+    let mut chunk = vec![0u8; 64 * 1024];
+    loop {
+        match file.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => hasher.update(chunk.get(..n).unwrap_or_default()),
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(_) => return false,
+        }
+    }
+    hasher.finish(Codec::Raw) == *cid
+}
+
 /// Makes sure what has been written to a directory's entries is on disk.
 fn sync_dir(dir: &Path) -> std::io::Result<()> {
     File::open(dir)?.sync_all()
 }
 
 impl Store {
-    /// Where the account's blobs are kept.
-    fn blob_dir(&self, account: &Account) -> PathBuf {
+    /// Where all the blobs are kept: a directory beside the store.
+    pub(crate) fn blob_root(&self) -> PathBuf {
         let mut name = self.path.clone().into_os_string();
         name.push(".blobs");
-        // A DID has no slash and does not begin with a dot, so it is one
-        // safe name in a directory.
-        PathBuf::from(name).join(&account.did)
+        PathBuf::from(name)
+    }
+
+    /// Where the account's blobs are kept. A DID has no slash and does not
+    /// begin with a dot, so it is one safe name in a directory, unless it is
+    /// longer than a file name may be, as a `did:web` can be: then the name
+    /// is its hash.
+    fn blob_dir(&self, account: &Account) -> PathBuf {
+        if account.did.len() <= 200 {
+            return self.blob_root().join(&account.did);
+        }
+        let mut name = String::from("did-");
+        for byte in solarpds_drisl::sha256(account.did.as_bytes()) {
+            name.push_str(&format!("{byte:02x}"));
+        }
+        self.blob_root().join(name)
     }
 
     /// The blob with this CID, if it is here and a record in the account
@@ -313,7 +382,10 @@ impl Store {
             size,
             path: dir.join(cid.to_string()),
         };
-        if self.blob(account, &cid)?.is_some() && info.path.exists() {
+        // Here already, whole. A file that has been cut short or damaged is
+        // replaced by the bytes just checked.
+        let whole = file_holds(&info.path, &cid, size);
+        if self.blob(account, &cid)?.is_some() && whole {
             return Ok(BlobAdded::AlreadyHere(info));
         }
 

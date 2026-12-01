@@ -6,11 +6,10 @@
 //! frames back and sending them.
 
 use crate::write::RepoOp;
-use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt::Write as _;
-use solarpds_drisl::{Cid, Key, Value};
+use solarpds_drisl::{Cid, Key, Map, Value};
 use solarpds_syntax::Tid;
 
 /// One event on the firehose.
@@ -81,7 +80,7 @@ fn map<const N: usize>(entries: [(&str, Value); N]) -> Value {
         entries
             .into_iter()
             .map(|(k, v)| (Key::from(k), v))
-            .collect::<BTreeMap<_, _>>(),
+            .collect::<Map>(),
     )
 }
 
@@ -100,7 +99,7 @@ pub fn encode_event(seq: i64, micros: u64, event: &Event<'_>, out: &mut Vec<u8>)
                         RepoOp::Update { cid, prev, .. } => ("update", Some(cid), Some(prev)),
                         RepoOp::Delete { prev, .. } => ("delete", None, Some(prev)),
                     };
-                    let mut entries = BTreeMap::new();
+                    let mut entries = Map::new();
                     entries.insert(Key::from("action"), text(action));
                     entries.insert(Key::from("path"), text(op.path()));
                     entries.insert(Key::from("cid"), cid.map_or(Value::Null, link));

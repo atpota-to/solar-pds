@@ -1,0 +1,10 @@
+== upgrade, timed:
+did:plc:synthetic2222222222222222  (no handle)  revision 3kkdcrp5xf622  commit bafyreibkvj4zqkvbwi2vagwq32xf5kwzpwmigj2rzea7zwg7lcdlmogjmm
+took .188684454 s
+== record_blob after the upgrade vs after a fresh import (count, digest):
+up 1880 cb4f8fea8d3534e1 3
+fresh 1880 cb4f8fea8d3534e1 3
+== two processes open a schema-2 copy at once:
+did:plc:synthetic2222222222222222  (no handle)  revision 3kkdcrp5xf622  commit bafyreibkvj4zqkvbwi2vagwq32xf5kwzpwmigj2rzea7zwg7lcdlmogjmm
+second opener exit 0 after .016011980 s
+first opener: did:plc:synthetic2222222222222222  (no handle)  revision 3kkdcrp5xf622  commit bafyreibkvj4zqkvbwi2vagwq32xf5kwzpwmigj2rzea7zwg7lcdlmogjmm

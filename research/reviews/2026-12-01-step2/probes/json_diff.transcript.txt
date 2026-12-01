@@ -1,0 +1,3 @@
+seed 1: 300000 cases, 0 mismatches
+seed 7: 300001 cases, 0 mismatches
+seed 11: 300001 cases, 0 mismatches

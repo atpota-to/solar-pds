@@ -92,6 +92,11 @@ impl Default for Limits {
     }
 }
 
+/// The largest blob that needs no place for long answers: 2 MiB. The
+/// Bluesky app's images are at most 1 MB, and only 64 KiB of a blob is in
+/// memory at a time however large it is.
+const SMALL_BLOB: u64 = 2 * 1024 * 1024;
+
 /// The amount of a response the client has [`Limits::write`] to take.
 const SLICE: usize = 64 * 1024;
 
@@ -799,9 +804,11 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                 }
             }
             Body::Blob(path, size) => {
-                // A large blob can hold its connection as long as a slow
-                // reader takes, like an export, and shares the same places.
-                let held = if head_only || *size <= SLICE as u64 {
+                // A video can hold its connection as long as a slow reader
+                // takes, like an export, and shares the same places. An
+                // image does not: images are what a reader of the account's
+                // posts asks for most, and they must not wait on exports.
+                let held = if head_only || *size <= SMALL_BLOB {
                     None
                 } else {
                     match place.take_stream(limits.max_streams) {
@@ -815,6 +822,10 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                                 false,
                                 limits,
                             )?;
+                            if !keep_alive {
+                                close_gently(&mut stream);
+                                return Ok(());
+                            }
                             continue;
                         }
                     }

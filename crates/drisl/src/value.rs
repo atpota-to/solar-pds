@@ -2,7 +2,6 @@
 
 use crate::decode::{Decoder, Error, Item, Link, key_less};
 use crate::encode::Encoder;
-use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
@@ -65,7 +64,128 @@ pub enum Value {
     /// An array.
     Array(Vec<Value>),
     /// A map.
-    Map(BTreeMap<Key, Value>),
+    Map(Map),
+}
+
+/// A map, kept in canonical key order.
+///
+/// It is a sorted list rather than a tree. The maps in records are small,
+/// and a list of one entry costs a few dozen bytes where a tree's node
+/// costs hundreds; a body of many small objects would otherwise take nearly
+/// a hundred times its size in memory. Looking a key up is a binary search,
+/// and inserting one in the middle moves the entries after it, so building
+/// a large map a key at a time is slow: [`Map::from_entries`] sorts once.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Map(Vec<(Key, Value)>);
+
+impl Map {
+    /// An empty map.
+    pub fn new() -> Map {
+        Map(Vec::new())
+    }
+
+    /// A map of `entries` given in any order, or the first key that is
+    /// there twice.
+    pub fn from_entries(mut entries: Vec<(Key, Value)>) -> Result<Map, Key> {
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        if let Some(pair) = entries.windows(2).find(|pair| match pair {
+            [a, b] => a.0 == b.0,
+            _ => false,
+        }) && let Some((key, _)) = pair.first()
+        {
+            return Err(key.clone());
+        }
+        entries.shrink_to_fit();
+        Ok(Map(entries))
+    }
+
+    /// How many entries.
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Whether there are none.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn find(&self, key: &str) -> Result<usize, usize> {
+        let key = Key::from(key);
+        self.0.binary_search_by(|(k, _)| k.cmp(&key))
+    }
+
+    /// The value at `key`.
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        let at = self.find(key).ok()?;
+        self.0.get(at).map(|(_, v)| v)
+    }
+
+    /// Sets `key` to `value`, returning what was there.
+    pub fn insert(&mut self, key: Key, value: Value) -> Option<Value> {
+        match self.find(&key.0) {
+            Ok(at) => self
+                .0
+                .get_mut(at)
+                .map(|slot| core::mem::replace(&mut slot.1, value)),
+            Err(at) => {
+                self.0.insert(at, (key, value));
+                None
+            }
+        }
+    }
+
+    /// The entries, in canonical order.
+    pub fn iter(&self) -> impl Iterator<Item = (&Key, &Value)> {
+        self.0.iter().map(|(k, v)| (k, v))
+    }
+
+    /// The keys, in canonical order.
+    pub fn keys(&self) -> impl Iterator<Item = &Key> {
+        self.0.iter().map(|(k, _)| k)
+    }
+
+    /// The values, in the order of their keys.
+    pub fn values(&self) -> impl Iterator<Item = &Value> {
+        self.0.iter().map(|(_, v)| v)
+    }
+
+    /// The values, to change in place.
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut Value> {
+        self.0.iter_mut().map(|(_, v)| v)
+    }
+}
+
+impl FromIterator<(Key, Value)> for Map {
+    /// Later entries win over earlier ones with the same key, as with a
+    /// tree.
+    fn from_iter<I: IntoIterator<Item = (Key, Value)>>(entries: I) -> Map {
+        let mut map = Map::new();
+        for (key, value) in entries {
+            map.insert(key, value);
+        }
+        map
+    }
+}
+
+impl<'a> IntoIterator for &'a Map {
+    type Item = (&'a Key, &'a Value);
+    type IntoIter = core::iter::Map<
+        core::slice::Iter<'a, (Key, Value)>,
+        fn(&'a (Key, Value)) -> (&'a Key, &'a Value),
+    >;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter().map(|(k, v)| (k, v))
+    }
+}
+
+impl IntoIterator for Map {
+    type Item = (Key, Value);
+    type IntoIter = alloc::vec::IntoIter<(Key, Value)>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
+    }
 }
 
 impl Value {
@@ -98,12 +218,15 @@ impl Value {
                 Value::Array(items)
             }
             Item::Map(n) => {
-                let mut map = BTreeMap::new();
+                // The decoder has checked the keys are in canonical order
+                // and none repeats, so they go on the end.
+                let mut entries = Vec::with_capacity(n.min(RESERVE_ITEMS));
                 for _ in 0..n {
                     let key = Key::from(d.text()?);
-                    map.insert(key, Self::read(d)?);
+                    entries.push((key, Self::read(d)?));
                 }
-                Value::Map(map)
+                entries.shrink_to_fit();
+                Value::Map(Map(entries))
             }
         })
     }
@@ -168,7 +291,7 @@ impl Value {
     /// Looks up `key` if this is a map.
     pub fn get(&self, key: &str) -> Option<&Value> {
         match self {
-            Value::Map(map) => map.iter().find(|(k, _)| k.0 == key).map(|(_, v)| v),
+            Value::Map(map) => map.get(key),
             _ => None,
         }
     }

@@ -15,9 +15,7 @@
 
 use crate::cid::Cid;
 use crate::decode::MAX_DEPTH;
-use crate::value::{Key, Value};
-use alloc::collections::BTreeMap;
-use alloc::collections::btree_map::Entry;
+use crate::value::{Key, Map, Value};
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
@@ -168,6 +166,9 @@ impl Parser<'_> {
                 }
                 Some(b']') => {
                     self.at += 1;
+                    // An array grows by doubling; what it does not use is
+                    // given back.
+                    items.shrink_to_fit();
                     return Ok(Value::Array(items));
                 }
                 _ => return Err(self.fail(JsonErrorKind::Syntax)),
@@ -182,10 +183,11 @@ impl Parser<'_> {
         let start = self.at;
         self.expect(b'{')?;
         self.space();
-        let mut map = BTreeMap::new();
+        let mut entries = Vec::new();
+        let mut key_places = Vec::new();
         if self.peek() == Some(b'}') {
             self.at += 1;
-            return Ok(Value::Map(map));
+            return Ok(Value::Map(Map::new()));
         }
         loop {
             if self.peek() != Some(b'"') {
@@ -197,17 +199,8 @@ impl Parser<'_> {
             self.expect(b':')?;
             self.space();
             let value = self.value(depth)?;
-            match map.entry(Key(key)) {
-                Entry::Occupied(_) => {
-                    return Err(JsonError {
-                        at: key_at,
-                        kind: JsonErrorKind::DuplicateKey,
-                    });
-                }
-                Entry::Vacant(slot) => {
-                    slot.insert(value);
-                }
-            }
+            entries.push((Key(key), value));
+            key_places.push(key_at);
             self.space();
             match self.peek() {
                 Some(b',') => {
@@ -221,7 +214,35 @@ impl Parser<'_> {
                 _ => return Err(self.fail(JsonErrorKind::Syntax)),
             }
         }
+        // Sorted once, and checked for a key given twice.
+        let map = match Map::from_entries(entries) {
+            Ok(map) => map,
+            Err(repeated) => {
+                return Err(JsonError {
+                    at: self.second_place_of(&repeated.0, &key_places, start),
+                    kind: JsonErrorKind::DuplicateKey,
+                });
+            }
+        };
         special(map).map_err(|kind| JsonError { at: start, kind })
+    }
+
+    /// Where a repeated key appears for the second time, for the error.
+    fn second_place_of(&self, key: &str, places: &[usize], fallback: usize) -> usize {
+        let mut seen = 0;
+        for &at in places {
+            let mut p = Parser {
+                input: self.input,
+                at,
+            };
+            if p.string().is_ok_and(|k| k == key) {
+                seen += 1;
+                if seen == 2 {
+                    return at;
+                }
+            }
+        }
+        fallback
     }
 
     fn hex4(&mut self) -> Result<u32, JsonError> {
@@ -357,8 +378,9 @@ impl Parser<'_> {
             }
             frac_digits = self.input.get(frac_start..self.at).unwrap_or_default();
         }
-        // The exponent, held to a bound well past anything that could give
-        // a 64-bit integer, so that it cannot overflow.
+        // The exponent, held to a bound past the length of any input there
+        // could be, so that it cannot overflow and the digits cannot offset
+        // it back into range.
         let mut exponent: i64 = 0;
         if matches!(self.peek(), Some(b'e' | b'E')) {
             self.at += 1;
@@ -375,7 +397,7 @@ impl Parser<'_> {
             };
             let exp_start = self.at;
             while let Some(d @ b'0'..=b'9') = self.peek() {
-                exponent = (exponent * 10 + i64::from(d - b'0')).min(1_000_000);
+                exponent = (exponent * 10 + i64::from(d - b'0')).min(1 << 40);
                 self.at += 1;
             }
             if self.at == exp_start {
@@ -435,9 +457,9 @@ impl Parser<'_> {
 
 /// Turns `{"$link": ...}` and `{"$bytes": ...}` into what they stand for,
 /// and leaves any other object as a map.
-fn special(map: BTreeMap<Key, Value>) -> Result<Value, JsonErrorKind> {
-    let link = map.get(&Key::from("$link"));
-    let bytes = map.get(&Key::from("$bytes"));
+fn special(map: Map) -> Result<Value, JsonErrorKind> {
+    let link = map.get("$link");
+    let bytes = map.get("$bytes");
     match (link, bytes) {
         (None, None) => Ok(Value::Map(map)),
         (Some(Value::Text(text)), None) if map.len() == 1 => Cid::parse(text)

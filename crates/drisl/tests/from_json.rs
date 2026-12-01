@@ -8,9 +8,9 @@
     clippy::indexing_slicing
 )]
 
+use solarpds_drisl::Map;
 use solarpds_drisl::{Cid, JsonErrorKind, Key, MAX_DEPTH, Value, from_json, to_json, validate};
 use solarpds_testkit::{Rng, json_to_value};
-use std::collections::BTreeMap;
 
 fn ok(json: &str) -> Value {
     from_json(json.as_bytes()).unwrap_or_else(|e| panic!("{json:?}: {e}"))
@@ -109,7 +109,7 @@ fn strings() {
 #[test]
 fn structure() {
     assert_eq!(ok(" [ ] "), Value::Array(vec![]));
-    assert_eq!(ok("{}"), Value::Map(BTreeMap::new()));
+    assert_eq!(ok("{}"), Value::Map(Map::new()));
     assert_eq!(
         ok(r#"{"b":[true,false,null],"a":{"c":1}}"#),
         json_to_value(&serde_json::json!({"b": [true, false, null], "a": {"c": 1}})).unwrap()

@@ -1,0 +1,8 @@
+reading at 45000 B/s, 21x the floor of 65536 B per 30 s
+[   0.1s] taken 4096, server side ESTABLISHED, its send queue 3889370 bytes
+[  10.1s] taken 454669, server side ESTABLISHED, its send queue 3524826 bytes
+[  20.1s] taken 906253, server side ESTABLISHED, its send queue 3048666 bytes
+[  30.2s] taken 1357837, server side ESTABLISHED, its send queue 4048602 bytes
+[  40.2s] taken 1808397, server side ESTABLISHED, its send queue 3667674 bytes
+[  50.2s] taken 2259981, server side ESTABLISHED, its send queue 3191514 bytes
+[  57.7s] the server's side is now FIN_WAIT1; the client had taken 2595853 bytes, never once falling behind 45000 B/s

@@ -33,4 +33,4 @@ pub use decode::{Decoder, Error, ErrorKind, Item, Link, MAX_DEPTH, MAX_LINK_LEN,
 pub use encode::Encoder;
 pub use from_json::{JsonError, JsonErrorKind, from_json};
 pub use json::{json_string, to_json};
-pub use value::{Key, Value};
+pub use value::{Key, Map, Value};

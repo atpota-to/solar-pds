@@ -1,0 +1,57 @@
+Server: solarpds serve (release, Limits::default(): max_streams 4, write 30 s per 64 KiB)
+Store: a repo whose posts show a 200,000-byte image and a 30,000,000-byte blob,
+both taken in with `solarpds blobs` (setup_server.sh ... 200000,30000000).
+Machine: tcp_wmem 4096 16384 4194304, tcp_rmem 4096 131072 33554432.
+
+Each probe line asks for the 200 KB image and for a repo export, on fresh
+connections, while four slow readers fetch the 30 MB blob.
+
+== run 1: slow readers read 256 KiB every 5 s (about 52 KB/s each, 210 KB/s in all)
+$ python3 -I slow_readers.py 127.0.0.1:18432 did:plc:reviewreviewreviewreview bafkreibdiqhcq7zqnyrrb5ozprnyycmx3uplx6ymc6o3xeip32es5zg5l4 bafkreih7ig36ttbzp2o6cscltoul245upqn57pbwhvzyxxsac6e4zjppky 100 262144
+before: HTTP/1.1 200 OK | HTTP/1.1 200 OK
+t=  0.0s  blob: HTTP/1.1 503 Service Unavailable  | export: HTTP/1.1 503 Service Unavailable  | slow readers have read [262144, 262144, 262144, 262144]
+t= 10.0s  blob: HTTP/1.1 503 Service Unavailable  | export: HTTP/1.1 503 Service Unavailable  | slow readers have read [786432, 786432, 786432, 786432]
+t= 20.0s  blob: HTTP/1.1 503 Service Unavailable  | export: HTTP/1.1 503 Service Unavailable  | slow readers have read [1310720, 1310720, 1310720, 1310720]
+t= 30.0s  blob: HTTP/1.1 503 Service Unavailable  | export: HTTP/1.1 503 Service Unavailable  | slow readers have read [1835008, 1835008, 1835008, 1835008]
+t= 40.0s  blob: HTTP/1.1 503 Service Unavailable  | export: HTTP/1.1 503 Service Unavailable  | slow readers have read [2359296, 2359296, 2359296, 2359296]
+t= 50.0s  blob: HTTP/1.1 503 Service Unavailable  | export: HTTP/1.1 503 Service Unavailable  | slow readers have read [2883584, 2883584, 2883584, 2883584]
+t= 60.0s  blob: HTTP/1.1 503 Service Unavailable  | export: HTTP/1.1 503 Service Unavailable  | slow readers have read [3407872, 3407872, 3407872, 3407872]
+t= 70.0s  blob: HTTP/1.1 503 Service Unavailable  | export: HTTP/1.1 503 Service Unavailable  | slow readers have read [3932160, 3932160, 3932160, 3932160]
+t= 80.0s  blob: HTTP/1.1 503 Service Unavailable  | export: HTTP/1.1 503 Service Unavailable  | slow readers have read [4456448, 4456448, 4456448, 4456448]
+t= 90.0s  blob: HTTP/1.1 503 Service Unavailable  | export: HTTP/1.1 503 Service Unavailable  | slow readers have read [4980736, 4980736, 4980736, 4980736]
+after the slow readers left: HTTP/1.1 200 OK | HTTP/1.1 200 OK
+
+At 52 KB/s a reader takes about 9.6 minutes over the 30 MB blob (about 32
+minutes over a 100 MB video), and can ask again when it is done.
+
+== run 2: slow readers read 64 KiB every 5 s (about 13 KB/s each)
+t=  0.0s .. t= 30.0s  blob: 503 | export: 503
+t= 40.0s ..           blob: 200 | export: 200
+The server gave up on each reader after about 35 s: the 30-second allowance
+is per 64 KiB written into a send buffer of up to 4 MB, and the kernel only
+wakes a blocked writer once a good part of that buffer has drained, so a
+reader must drain roughly that much per 30 s to keep its place.
+
+== run 3: the slow readers fetch a 1,000,000-byte blob instead
+All probes answered 200 throughout: the whole blob fits in the server's
+socket send buffer, the write completes at once and the place is released.
+So the places are held only by readers of answers larger than the kernel
+buffers (about 4 MB here): long videos and repo exports. While they are
+held, every blob over 64 KiB, including ordinary images, is refused.
+
+== run 4: no large blob at all. The store holds a 100,002-record repo (a 17.6 MB
+export) and one 200,000-byte image (REVIEW_COUNT=100000 setup_server.sh ... 200000).
+The four slow readers ask for repo exports (getRepo), 256 KiB every 5 s each.
+$ python3 -I slow_readers.py 127.0.0.1:18433 did:plc:reviewreviewreviewreview repo bafkreih7ig36ttbzp2o6cscltoul245upqn57pbwhvzyxxsac6e4zjppky 60 262144
+before: HTTP/1.1 200 OK | HTTP/1.1 200 OK
+t=  0.0s  blob: HTTP/1.1 503 Service Unavailable  | export: HTTP/1.1 503 Service Unavailable  | slow readers have read [262144, 262144, 262144, 262144]
+t= 10.0s  blob: HTTP/1.1 503 Service Unavailable  | export: HTTP/1.1 503 Service Unavailable  | slow readers have read [786432, 786432, 786432, 786432]
+t= 20.0s  blob: HTTP/1.1 503 Service Unavailable  | export: HTTP/1.1 503 Service Unavailable  | slow readers have read [1310720, 1310720, 1310720, 1310720]
+t= 30.0s  blob: HTTP/1.1 503 Service Unavailable  | export: HTTP/1.1 503 Service Unavailable  | slow readers have read [1835008, 1835008, 1835008, 1835008]
+t= 40.0s  blob: HTTP/1.1 503 Service Unavailable  | export: HTTP/1.1 503 Service Unavailable  | slow readers have read [2359296, 2359296, 2359296, 2359296]
+t= 50.0s  blob: HTTP/1.1 503 Service Unavailable  | export: HTTP/1.1 503 Service Unavailable  | slow readers have read [2883584, 2883584, 2883584, 2883584]
+after the slow readers left: HTTP/1.1 200 OK | HTTP/1.1 200 OK
+
+So four readers of the account's own repo export, which every PDS serves
+to anyone, make the 200 KB image (sent in milliseconds to anyone else)
+answer 503. Before this change the same readers blocked only other exports.

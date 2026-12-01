@@ -1,0 +1,5 @@
+[ 181.9s] a fifth client asking for the 34 kB export of another repo every 5 s got:
+[ 181.9s]      6 x HTTP/1.1 503 Service Unavailable {"error":"ServiceUnavailable","message":"Too many repos are being sent at once; try again shortly"}
+[ 181.9s]     30 x HTTP/1.1 200 OK
+[ 181.9s] the four slow readers: [545792, 545792, 544768, 544768] bytes taken, ['still being served', 'still being served', 'still being served', 'still being served']
+[ 181.9s] they took 11993 B/s between them

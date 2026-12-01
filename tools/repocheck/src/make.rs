@@ -108,6 +108,24 @@ pub fn run(records: usize, path: &str, blobs: Option<&str>) -> Result<(), String
             .map_err(|e| e.to_string())?;
         blocks.push((cid, bytes));
     }
+    // And a video, larger than the server sends without a place for long
+    // answers, so that the comparison with the reference streams one.
+    if let Some(dir) = blobs {
+        let video: Vec<u8> = (0..3_000_000u32).map(|i| (i % 253) as u8).collect();
+        write_blob(dir, &video)?;
+        let json = format!(
+            r#"{{"$type":"app.bsky.feed.post","text":"a video","createdAt":"2026-01-01T00:00:00.000Z",
+                "embed":{{"$type":"app.bsky.embed.video",
+                "video":{{"$type":"blob","ref":{{"$link":"{}"}},"mimeType":"video/mp4","size":{}}}}}}}"#,
+            Cid::of_raw(&video),
+            video.len()
+        );
+        let post = encode_json(&json)?;
+        let cid = Cid::of_drisl(&post);
+        tree.insert(&mut store, b"app.bsky.feed.post/video", cid)
+            .map_err(|e| e.to_string())?;
+        blocks.push((cid, post));
+    }
     let profile = match blobs {
         Some(dir) => {
             let avatar = b"an avatar, referred to the old way".to_vec();

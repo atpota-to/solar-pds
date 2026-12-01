@@ -1,7 +1,6 @@
 //! Shared helpers for tests. Never part of a shipped build.
 
-use solarpds_drisl::{Cid, Key, Value};
-use std::collections::BTreeMap;
+use solarpds_drisl::{Cid, Key, Map, Value};
 use std::path::PathBuf;
 
 /// The vendored copy of the official atproto interop test files.
@@ -119,7 +118,7 @@ pub fn json_to_value(json: &serde_json::Value) -> Result<Value, String> {
                 };
                 return Ok(Value::Bytes(b64(s)));
             }
-            let mut out = BTreeMap::new();
+            let mut out = Map::new();
             for (k, v) in map {
                 out.insert(Key(k.clone()), json_to_value(v)?);
             }

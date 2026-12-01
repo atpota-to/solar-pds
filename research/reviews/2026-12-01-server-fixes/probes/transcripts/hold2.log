@@ -1,0 +1,11 @@
+[   0.0s] before: HTTP/1.1 200 OK
+[   0.3s] A: 64 silent connections open; a 65th client gets: HTTP/1.1 200 OK
+[   1.1s] B: 64 connections, each one byte into a request; a 65th client gets: HTTP/1.1 503 Service Unavailable, then ConnectionResetError
+[  27.1s] B: round 1: 64 connections each sent 39 bytes and got a 200: 64
+[  51.1s] B: round 2: 64 connections each sent 39 bytes and got a 200: 64
+[  77.1s] B: round 3: 64 connections each sent 39 bytes and got a 200: 64
+[ 101.2s] B: round 4: 64 connections each sent 39 bytes and got a 200: 64
+[ 127.2s] B: round 5: 64 connections each sent 39 bytes and got a 200: 64
+[ 131.2s] B: over 130s, a 65th client asking every 2s got: {'HTTP/1.1 503 Service Unavailable, then ConnectionResetError': 51, 'HTTP/1.1 503 Service Unavailable': 14}
+[ 131.2s] B: the 64 connections sent 12544 bytes in all: 96 B/s, 1.51 B/s per place
+[ 131.7s] after closing them: HTTP/1.1 200 OK

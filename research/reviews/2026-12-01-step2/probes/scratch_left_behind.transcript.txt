@@ -1,0 +1,24 @@
+== while it reads:
+-rw-r--r-- 1 root root  5000000 Dec  1 02:55 .incoming-3908-0
+== after the process was killed:
+-rw-r--r-- 1 root root  5000000 Dec  1 02:55 .incoming-3908-0
+== after opening the store again and taking in another blob:
+did:plc:reviewreviewreviewreview  alice.pds.test  revision 3ke6kgajywp22  commit bafyreicvmh7sgzqryiele7sch62nxfufs6cndasgch67zpklhql6oxwwei
+solarpds: 1 of 1 files were not taken
+-rw-r--r-- 1 root root  5000000 Dec  1 02:55 .incoming-3908-0
+
+== the same with kill -TERM (what systemd sends on stop) instead of kill -9:
+== while it reads:
+-rw-r--r-- 1 root root  5000000 Dec  1 02:55 .incoming-3908-0
+-rw-r--r-- 1 root root  5000000 Dec  1 02:55 .incoming-4661-0
+-rw-r--r-- 1 root root  5000000 Dec  1 02:55 .incoming-6393-0
+== after the process was killed:
+-rw-r--r-- 1 root root  5000000 Dec  1 02:55 .incoming-3908-0
+-rw-r--r-- 1 root root  5000000 Dec  1 02:55 .incoming-4661-0
+-rw-r--r-- 1 root root  5000000 Dec  1 02:55 .incoming-6393-0
+== after opening the store again and taking in another blob:
+did:plc:reviewreviewreviewreview  alice.pds.test  revision 3ke6kgajywp22  commit bafyreicvmh7sgzqryiele7sch62nxfufs6cndasgch67zpklhql6oxwwei
+solarpds: 1 of 1 files were not taken
+-rw-r--r-- 1 root root  5000000 Dec  1 02:55 .incoming-3908-0
+-rw-r--r-- 1 root root  5000000 Dec  1 02:55 .incoming-4661-0
+-rw-r--r-- 1 root root  5000000 Dec  1 02:55 .incoming-6393-0

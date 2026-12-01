@@ -114,5 +114,11 @@ fn blobs_a_record_refers_to() {
         ]
     );
     assert_eq!(blob_refs(&drisl(r#"{"text":"nothing"}"#)).unwrap(), vec![]);
+    // The current form must have exactly its four fields, as the
+    // reference's schema for it does.
+    let extra = format!(
+        r#"{{"image":{{"$type":"blob","ref":{{"$link":"{a}"}},"mimeType":"image/png","size":1,"alt":"x"}}}}"#
+    );
+    assert_eq!(blob_refs(&drisl(&extra)).unwrap(), vec![]);
     assert!(blob_refs(&[0xff]).is_err());
 }

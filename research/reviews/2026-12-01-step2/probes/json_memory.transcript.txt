@@ -1,0 +1,24 @@
+Peak resident memory added while from_json parses {"a":[<item>,<item>,...]},
+one input per process (tests/drisl-review_memory.rs, run as):
+
+  REVIEW_JSON_ITEM='<item>' REVIEW_JSON_SIZE=<bytes> \
+    cargo test -q --release -p solarpds-drisl --test review_memory -- --nocapture
+
+x86_64 Linux, release build:
+
+[{"":0},...]        input   153594 bytes  peak   14655488 bytes   95.4x
+[{"":0},...]        input  1048572 bytes  peak  100573184 bytes   95.9x
+[{"":[]},...]       input   153599 bytes  peak   12800000 bytes   83.3x
+[{"":[]},...]       input  1048575 bytes  peak   87977984 bytes   83.9x
+[{"a":0,"b":0},...] input   153587 bytes  peak    7999488 bytes   52.1x
+[{"a":0,"b":0},...] input  1048565 bytes  peak   55054336 bytes   52.5x
+[0,...]             input   153599 bytes  peak    2490368 bytes   16.2x
+[0,...]             input  1048575 bytes  peak   16809984 bytes   16.0x
+["",...]            input   153598 bytes  peak    1671168 bytes   10.9x
+["",...]            input  1048573 bytes  peak   11218944 bytes   10.7x
+[[],...]            input   153598 bytes  peak    1671168 bytes   10.9x
+[[],...]            input  1048573 bytes  peak   11218944 bytes   10.7x
+
+Each one-key object is a BTreeMap with one leaf node of 11 (Key, Value)
+slots, about 640 bytes, for 7 bytes of input. aarch64 (the Pi Zero 2 W on a
+64-bit OS) has the same type sizes.

@@ -7,9 +7,9 @@
 
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
+use solarpds_drisl::Map;
 use solarpds_drisl::{Cid, Key, Value, validate};
 use solarpds_testkit::{Rng, b64, read_json_vector};
-use std::collections::BTreeMap;
 
 fn random_text(rng: &mut Rng) -> String {
     const PIECES: &[&str] = &[
@@ -70,7 +70,7 @@ fn random_value(rng: &mut Rng, depth: usize) -> Value {
                 .collect(),
         ),
         _ => {
-            let mut map = BTreeMap::new();
+            let mut map = Map::new();
             for _ in 0..rng.index(5) {
                 map.insert(Key(random_text(rng)), random_value(rng, depth + 1));
             }

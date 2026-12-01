@@ -1,0 +1,190 @@
+>>> GET /.well-known/atproto-did HTTP/1.1 | Host: alice.pds.test
+    HTTP/1.1 200 OK
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: text/plain; charset=utf-8
+    access-control-allow-origin: *
+    content-length: 32
+    connection: close
+    body: b'did:plc:reviewreviewreviewreview'
+>>> GET /.well-known/atproto-did HTTP/1.1 | Host: ALICE.pds.test:443
+    HTTP/1.1 200 OK
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: text/plain; charset=utf-8
+    access-control-allow-origin: *
+    content-length: 32
+    connection: close
+    body: b'did:plc:reviewreviewreviewreview'
+>>> GET /.well-known/atproto-did HTTP/1.1 | Host: alice.pds.test:
+    HTTP/1.1 404 Not Found
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: text/plain; charset=utf-8
+    access-control-allow-origin: *
+    content-length: 14
+    connection: close
+    body: b'User not found'
+>>> GET /.well-known/atproto-did HTTP/1.1 | Host: alice.pds.test.
+    HTTP/1.1 404 Not Found
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: text/plain; charset=utf-8
+    access-control-allow-origin: *
+    content-length: 14
+    connection: close
+    body: b'User not found'
+>>> GET /.well-known/atproto-did HTTP/1.1 | Host: alice.pds.test:443:443
+    HTTP/1.1 404 Not Found
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: text/plain; charset=utf-8
+    access-control-allow-origin: *
+    content-length: 14
+    connection: close
+    body: b'User not found'
+>>> GET /.well-known/atproto-did HTTP/1.1 | Host: pds.test
+    HTTP/1.1 404 Not Found
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: text/plain; charset=utf-8
+    access-control-allow-origin: *
+    content-length: 14
+    connection: close
+    body: b'User not found'
+>>> GET /.well-known/atproto-did HTTP/1.0 | 
+    HTTP/1.1 404 Not Found
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: text/plain; charset=utf-8
+    access-control-allow-origin: *
+    content-length: 14
+    connection: close
+    body: b'User not found'
+>>> HEAD /.well-known/atproto-did HTTP/1.1 | Host: alice.pds.test
+    HTTP/1.1 200 OK
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: text/plain; charset=utf-8
+    access-control-allow-origin: *
+    content-length: 32
+    connection: close
+    body: b''
+>>> GET http://alice.pds.test/.well-known/atproto-did HTTP/1.1 | Host: alice.pds.test
+    HTTP/1.1 400 Bad Request
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: application/json
+    access-control-allow-origin: *
+    content-length: 73
+    connection: close
+    body: b'{"error":"InvalidRequest","message":"the request\'s target is not a path"}'
+>>> GET /.well-known/atproto-did?x=1 HTTP/1.1 | Host: alice.pds.test
+    HTTP/1.1 200 OK
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: text/plain; charset=utf-8
+    access-control-allow-origin: *
+    content-length: 32
+    connection: close
+    body: b'did:plc:reviewreviewreviewreview'
+>>> GET /xrpc/com.atproto.repo.describeRepo?repo=ALICE.PDS.TEST HTTP/1.1 | Host: pds.test
+    HTTP/1.1 200 OK
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: application/json
+    access-control-allow-origin: *
+    content-length: 324
+    connection: close
+    body: b'{"handle":"alice.pds.test","did":"did:plc:reviewreviewreviewreview","didDoc":{"id":"did:plc:reviewreviewreviewreview","service":[],"alsoKnownAs":["at://Alice.PDS.test"],"verificationMethod":[]},"colle'
+>>> GET /xrpc/com.atproto.sync.getBlob?did=did:plc:reviewreviewreviewreview&cid=bafkreih7ig36ttbzp2o6cscltoul245upqn57pbwhvzyxxsac6e4zjppky HTTP/1.1 | Host: pds.test
+    HTTP/1.1 200 OK
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: image/jpeg
+    access-control-allow-origin: *
+    x-content-type-options: nosniff
+    content-disposition: attachment; filename="bafkreih7ig36ttbzp2o6cscltoul245upqn57pbwhvzyxxsac6e4zjppky"
+    content-security-policy: default-src 'none'; sandbox
+    content-length: 200000
+    connection: close
+    body: b"\x00\x07\x0e\x15\x1c#*18?FMT[bipw~\x85\x8c\x93\x9a\xa1\xa8\xaf\xb6\xbd\xc4\xcb\xd2\xd9\xe0\xe7\xee\xf5\x01\x08\x0f\x16\x1d$+29@GNU\\cjqx\x7f\x86\x8d\x94\x9b\xa2\xa9\xb0\xb7\xbe\xc5\xcc\xd3\xda\xe1\xe8\xef\xf6\x02\t\x10\x17\x1e%,3:AHOV]dkry\x80\x87\x8e\x95\x9c\xa3\xaa\xb1\xb8\xbf\xc6\xcd\xd4\xdb\xe2\xe9\xf0\xf7\x03\n\x11\x18\x1f&-4;BIPW^elsz\x81\x88\x8f\x96\x9d\xa4\xab\xb2\xb9\xc0\xc7\xce\xd5\xdc\xe3\xea\xf1\xf8\x04\x0b\x12\x19 '.5<CJQX_fmt{\x82\x89\x90\x97\x9e\xa5\xac\xb3\xba\xc1\xc8\xcf\xd6\xdd\xe4\xeb\xf2\xf9\x05\x0c\x13\x1a!(/6=DKRY`gnu|\x83\x8a"
+>>> HEAD /xrpc/com.atproto.sync.getBlob?did=did:plc:reviewreviewreviewreview&cid=bafkreih7ig36ttbzp2o6cscltoul245upqn57pbwhvzyxxsac6e4zjppky HTTP/1.1 | Host: pds.test
+    HTTP/1.1 200 OK
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: image/jpeg
+    access-control-allow-origin: *
+    x-content-type-options: nosniff
+    content-disposition: attachment; filename="bafkreih7ig36ttbzp2o6cscltoul245upqn57pbwhvzyxxsac6e4zjppky"
+    content-security-policy: default-src 'none'; sandbox
+    content-length: 200000
+    connection: close
+    body: b''
+>>> GET /xrpc/com.atproto.sync.getBlob?did=did:plc:reviewreviewreviewreview&cid=BAFKREIH7IG36TTBZP2O6CSCLTOUL245UPQN57PBWHVZYXXSAC6E4ZJPPKY HTTP/1.1 | Host: pds.test
+    HTTP/1.1 400 Bad Request
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: application/json
+    access-control-allow-origin: *
+    content-length: 62
+    connection: close
+    body: b'{"error":"InvalidRequest","message":"cid must be a valid CID"}'
+>>> GET /xrpc/com.atproto.sync.getBlob?did=did:plc:reviewreviewreviewreview&cid=bafkreiccldh766hwcnuxnf2wh6jgzepf2nlu2lvcllt63eww5p6chi4ity HTTP/1.1 | Host: pds.test
+    HTTP/1.1 400 Bad Request
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: application/json
+    access-control-allow-origin: *
+    content-length: 51
+    connection: close
+    body: b'{"error":"BlobNotFound","message":"Blob not found"}'
+>>> GET /xrpc/com.atproto.sync.getBlob?did=did:plc:nobody&cid=bafkreiccldh766hwcnuxnf2wh6jgzepf2nlu2lvcllt63eww5p6chi4ity HTTP/1.1 | Host: pds.test
+    HTTP/1.1 400 Bad Request
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: application/json
+    access-control-allow-origin: *
+    content-length: 80
+    connection: close
+    body: b'{"error":"RepoNotFound","message":"Could not find repo for DID: did:plc:nobody"}'
+>>> GET /xrpc/com.atproto.sync.getBlob?did=did:plc:reviewreviewreviewreview HTTP/1.1 | Host: pds.test
+    HTTP/1.1 400 Bad Request
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: application/json
+    access-control-allow-origin: *
+    content-length: 72
+    connection: close
+    body: b'{"error":"InvalidRequest","message":"the request needs a cid parameter"}'
+>>> GET /xrpc/com.atproto.sync.listBlobs?did=did:plc:reviewreviewreviewreview&limit=1 HTTP/1.1 | Host: pds.test
+    HTTP/1.1 200 OK
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: application/json
+    access-control-allow-origin: *
+    content-length: 143
+    connection: close
+    body: b'{"cursor":"bafkreibdiqhcq7zqnyrrb5ozprnyycmx3uplx6ymc6o3xeip32es5zg5l4","cids":["bafkreibdiqhcq7zqnyrrb5ozprnyycmx3uplx6ymc6o3xeip32es5zg5l4"]}'
+>>> GET /xrpc/com.atproto.sync.listBlobs?did=did:plc:reviewreviewreviewreview&limit=1&cursor=bafkreibdiqhcq7zqnyrrb5ozprnyycmx3uplx6ymc6o3xeip32es5zg5l4 HTTP/1.1 | Host: pds.test
+    HTTP/1.1 200 OK
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: application/json
+    access-control-allow-origin: *
+    content-length: 143
+    connection: close
+    body: b'{"cursor":"bafkreih7ig36ttbzp2o6cscltoul245upqn57pbwhvzyxxsac6e4zjppky","cids":["bafkreih7ig36ttbzp2o6cscltoul245upqn57pbwhvzyxxsac6e4zjppky"]}'
+>>> GET /xrpc/com.atproto.sync.listBlobs?did=did:plc:reviewreviewreviewreview&since=zzzzzzzzzzzzz HTTP/1.1 | Host: pds.test
+    HTTP/1.1 400 Bad Request
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: application/json
+    access-control-allow-origin: *
+    content-length: 64
+    connection: close
+    body: b'{"error":"InvalidRequest","message":"since must be a valid TID"}'
+>>> GET /xrpc/com.atproto.sync.listBlobs?did=did:plc:reviewreviewreviewreview&since=2222222222222 HTTP/1.1 | Host: pds.test
+    HTTP/1.1 200 OK
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: application/json
+    access-control-allow-origin: *
+    content-length: 134
+    connection: close
+    body: b'{"cids":["bafkreibdiqhcq7zqnyrrb5ozprnyycmx3uplx6ymc6o3xeip32es5zg5l4","bafkreih7ig36ttbzp2o6cscltoul245upqn57pbwhvzyxxsac6e4zjppky"]}'
+>>> GET /xrpc/com.atproto.sync.listBlobs?did=did:plc:reviewreviewreviewreview&limit=0 HTTP/1.1 | Host: pds.test
+    HTTP/1.1 400 Bad Request
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: application/json
+    access-control-allow-origin: *
+    content-length: 66
+    connection: close
+    body: b'{"error":"InvalidRequest","message":"limit cannot be less than 1"}'
+>>> GET /xrpc/com.atproto.sync.listBlobs?did=did:plc:reviewreviewreviewreview&cursor=x HTTP/1.1 | Host: pds.test
+    HTTP/1.1 400 Bad Request
+    date: Tue, 01 Dec 2026 03:02:55 GMT
+    content-type: application/json
+    access-control-allow-origin: *
+    content-length: 73
+    connection: close
+    body: b'{"error":"InvalidRequest","message":"cursor is not one this server gave"}'

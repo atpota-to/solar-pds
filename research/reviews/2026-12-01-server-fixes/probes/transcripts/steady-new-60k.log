@@ -1,0 +1,8 @@
+reading at 60000 B/s, 27x the floor of 65536 B per 30 s
+[   0.1s] taken 4096, server side ESTABLISHED, its send queue 3889370 bytes
+[  10.1s] taken 604173, server side ESTABLISHED, its send queue 3334362 bytes
+[  20.1s] taken 1204237, server side ESTABLISHED, its send queue 2762970 bytes
+[  30.1s] taken 1804301, server side ESTABLISHED, its send queue 3667674 bytes
+[  40.1s] taken 2405389, server side ESTABLISHED, its send queue 3001050 bytes
+[  50.1s] taken 3005453, server side ESTABLISHED, its send queue 3858138 bytes
+[  60.0s] still served: 3601421 bytes taken

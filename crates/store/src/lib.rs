@@ -127,14 +127,16 @@ impl Store {
         }
         let conn = Connection::open_with_flags(&path, flags)?;
         schema::prepare(&conn, create)?;
-        // Now that the file is known to be a store: an import that was cut
-        // short leaves its scratch file behind.
+        // Now that the file is known to be a store: an import or a blob that
+        // was cut short leaves its scratch file behind.
         import::clear_stale(&path);
-        Ok(Store {
+        let store = Store {
             conn,
             path,
             cache_kib: schema::CACHE_KIB,
-        })
+        };
+        blob::clear_stale(&store.blob_root());
+        Ok(store)
     }
 
     /// Sets how much memory SQLite may use to cache pages of the store, in

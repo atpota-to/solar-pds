@@ -361,7 +361,7 @@ fn import(
                             &scratch,
                             rev,
                         ))?;
-                        crate::blob::note_references(
+                        stored += crate::blob::note_references(
                             &mut put_reference,
                             account,
                             path.collection(),
