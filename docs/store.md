@@ -13,20 +13,35 @@
 | | |
 | --- | --- |
 | [`crates/store`](../crates/store) | The SQLite file: its tables, importing a repo, exporting one, and reading records and tree nodes from it |
-| [`crates/cli`](../crates/cli) | The `solarpds` command, which for now has `import`, `export`, `accounts` and `record`, which prints one record as JSON the way `getRecord` answers |
+| [`crates/cli`](../crates/cli) | The `solarpds` command, which for now has `import`, `export`, `accounts`, `record` (one record as JSON, the way `getRecord` answers), `identity`, `blobs` and `serve` |
 | `CarStream` in [`crates/repo`](../crates/repo) | A CAR reader that takes its input in pieces, so a file never has to be in memory whole |
 | [`tools/measure-store.py`](../tools/measure-store.py) | Imports and exports real repos and reports what each step cost |
 
-The tables follow the build plan, and so far there are three:
+The tables follow the build plan, and so far there are five:
 
 | table | holds | key |
 | --- | --- | --- |
-| `account` | the DID, the signed commit, the revision, the tree's root | a small number per account |
+| `account` | the DID, the signed commit, the revision, the tree's root, and once the owner gives them the handle and DID document | a small number per account |
 | `record` | each record whole, with its CID | account, collection, record key |
 | `node` | each tree node | account, CID |
+| `record_blob` | which records refer to which blobs, with the type and size each gives | account, blob CID, collection, record key |
+| `blob` | the blobs whose bytes are here | account, CID |
 
 Reading or listing records uses the `record` table alone and never touches
-the tree. An export is the commit and two table scans.
+the tree. An export is the commit and two table scans. Both tables of
+blocks are also indexed by revision, so that an export of what changed since
+a revision reads only that.
+
+A blob's bytes are a file, `<store>.blobs/<did>/<cid>`, beside the store,
+so a backup is still a copy of files. A blob is taken in only if some record
+refers to it, and the file is on disk before the store says the blob is
+there: a power cut can leave a stray file, never a row without one.
+
+The schema has a version, and a store made by older code is brought up to
+date when it is opened, a step at a time, each in a transaction of its own.
+Version 2 added the indexes on revision; version 3 the handle, the DID
+document and the two blob tables, and its upgrade reads every record once to
+find the blobs it refers to.
 
 ## how an import works
 
@@ -220,8 +235,12 @@ there. And a record without a `$type` is accepted, for the reason given above.
 - **No writes.** A stored repo cannot be changed. The commit transaction,
   where new nodes and records go in and replaced ones come out with one sync,
   is step 3, and it is where the plan's durability targets get tested.
-- **No blobs.** A CAR file does not carry them. The tables for them are not
-  there yet.
+- **Blobs come in by hand.** A CAR file does not carry them, so an import
+  knows which blobs its records need and holds none. `solarpds blobs` takes
+  them in from files. Nothing yet fetches them from the account's old
+  server, and nothing removes one that no record needs any more.
+- **A stray blob file stays.** If taking in a blob is cut short, its scratch
+  file, named `.incoming-*`, is left in the account's blob directory.
 - **No limit on how large a repo may be.** Each block is limited and each
   node is limited, but a file of a great many valid records is taken in full.
   A quota belongs with the server.
@@ -245,8 +264,8 @@ there. And a record without a `$type` is accepted, for the reason given above.
   scratch files left by imports that were cut short. If another process is
   importing at that moment, its scratch file loses its name too. On Linux
   that does no harm, since an open file stays usable. It would on Windows.
-- **The per-row revision is stored but not used.** It is there for exports
-  "since" a revision, which nothing asks for yet.
+- **The per-row revision is used by exports "since" a revision**, but until
+  there are writes every row of an account has the same one.
 - **Not read by a person.** Both reviews were by AI agents, and the counts
   in the second one's report are its own claims.
 
@@ -257,6 +276,8 @@ cargo build --release -p solarpds
 target/release/solarpds import store.db repo.car --did <did> --key <publicKeyMultibase>
 target/release/solarpds accounts store.db
 target/release/solarpds record store.db <did> app.bsky.actor.profile self
+target/release/solarpds identity store.db did-document.json
+target/release/solarpds blobs store.db <did> blobs/*
 target/release/solarpds export store.db <did> out.car
 ```
 

@@ -142,7 +142,8 @@ ours small is what we leave out and how the base is put together:
   resolves to 52 crates for 64-bit ARM before a WebSocket layer or a JSON
   parser, and this plan never said who writes the JSON parser. Both will have
   to be ours, or the target moves. The core alone is 27 and has its own
-  ceiling in `budgets.toml`.
+  ceiling in `budgets.toml`. *Since: the JSON parser is ours, in the
+  `drisl` crate, so the count did not move.*
 - **One thread for the network.** A single-threaded event loop serves requests
   and the firehose. One helper thread takes the slow jobs (a full export, an
   import, hashing a large upload) so they never stall the relay's socket.
@@ -419,7 +420,7 @@ done when its check passes, not when the code is written.
 | --- | --- | --- |
 | 0 | **Measure.** As the study says: a Pi Zero 2 W, a power board, a meter. Run Cocoon and zds on it as yardsticks, zds because it is the closest design and already builds for small ARM boards | a week of watt-hours logged; idle memory and wake-ups for both recorded; relays reconnect after the power is pulled |
 | 1 | **The core.** `syntax`, `drisl`, `mst`, `repo`. *Built, apart from firehose frames and the `auth` crate, which move to the steps that first use them* | the official vectors, the model tests and the differential tests pass; the 220,000-record repo loads, verifies and re-exports unchanged. *Met, with one caveat: the tree agrees with the reference TypeScript implementation, run side by side and on real repos, but has not been compared with a second implementation* |
-| 2 | **A read-only server.** Serve an imported repo: `describeServer`, `getRepo`, `getRecord`, `listRecords`, `getBlob`, the status calls, the handle check. Settles the HTTP layer. *Under way: [the store](store.md) imports, reads and exports repos, and [the server](server.md) answers `describeServer`, `getRepo`, `getRecord`, `listRecords`, proofs and the status calls. Still to come in this step: blobs, handles and the handle check* | standard tools read a repo from it; idle memory and wake-ups are under target on the Pi |
+| 2 | **A read-only server.** Serve an imported repo: `describeServer`, `getRepo`, `getRecord`, `listRecords`, `getBlob`, the status calls, the handle check. Settles the HTTP layer. *Built: [the store](store.md) imports, reads and exports repos, and [the server](server.md) answers all of these, `describeRepo` and `listBlobs` too. Handles and DID documents are given by the owner from the command line, since the server makes no requests of its own yet* | standard tools read a repo from it; idle memory and wake-ups are under target on the Pi. *Half met: the reference library reads and verifies the repo, its proofs, its records and its blobs from it. Nothing has run on a Pi* |
 | 3 | **Writes and the firehose.** The commit transaction, the event log, `subscribeRepos`, crawl requests, fault injection | a local strict relay and the checker accept 10,000 random commits; a throwaway account's posts arrive through a real relay |
 | 4 | **The Bluesky app.** Sessions, app passwords, the proxy, preferences, blob upload, service tokens | a post with an image, a video upload, a custom feed and a DM all work from the official app |
 | 5 | **Identity and moving in.** `plc`, `migrate`, the command line for accounts and keys | a test account moves from a reference PDS to ours and back |

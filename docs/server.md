@@ -3,8 +3,8 @@
 > **Status, 1 December 2026.** The second part of step 2 of the
 > [build plan](build-plan.md). `solarpds serve` answers the calls that need
 > no signing in: a repo as a CAR file, single records and listings as JSON,
-> proofs, and what relays and indexers ask to see what is hosted. It cannot
-> write, knows no handles and serves no blobs. It has run on x86-64 and, for
+> proofs, handles, blobs, and what relays and indexers ask to see what is
+> hosted. It cannot write. It has run on x86-64 and, for
 > its tests, on ARM under emulation. Nothing has asked it anything from
 > outside this machine, and no board has run it. The nine findings of the
 > [independent review](#what-an-independent-review-found) are fixed.
@@ -37,13 +37,23 @@ as the plan says.
 | `com.atproto.sync.getLatestCommit`, `getRepoStatus`, `listRepos` | what is hosted and at which revision. Every account is reported active; there is no way yet to make one anything else |
 | `com.atproto.repo.getRecord` | one record as JSON. With `cid`, only if that is the current version |
 | `com.atproto.repo.listRecords` | a page of a collection, newest first unless `reverse`, 50 at a time unless `limit` says otherwise, up to 100 |
+| `com.atproto.repo.describeRepo` | the account's handle, DID, DID document and collections, and whether the document gives the same handle. Until the owner has given the document with `solarpds identity`, a 400, as the reference answers when it cannot resolve the DID |
+| `com.atproto.sync.listBlobs` | the blobs the account's records refer to, in order of CID, 500 at a time unless `limit` says otherwise, up to 1,000. With `since`, those referred to by records written after that revision. Whether each blob is here is not asked |
+| `com.atproto.sync.getBlob` | a blob's bytes, sent from its file as they are read, if they are here and a record refers to them. With the reference's headers against a browser running it: `nosniff`, a download and not a page, and a policy that allows nothing |
+| `/.well-known/atproto-did` | the handle check: for the handle the request's `Host` names, its DID as plain text, or 404 |
 | `/xrpc/_health`, `/` | a version; a line of text |
 | `OPTIONS` anything | permission for a web page to ask |
 | any other `/xrpc/` name | 501 `MethodNotImplemented` |
 
 Errors are JSON in the shape XRPC uses, with the names the lexicons give:
-`RepoNotFound`, `RecordNotFound`, `InvalidRequest`. The wording of the
-messages is ours.
+`RepoNotFound`, `RecordNotFound`, `BlobNotFound`, `InvalidRequest`. The
+wording of the messages is ours.
+
+Where a call takes `repo`, a handle does as well as a DID. Handles, and the
+DID documents they come with, are given by the owner, because the server has
+no way yet to look either up. `solarpds identity` takes a document as the
+PLC directory serves it, takes the handle from it, and refuses it unless its
+`#atproto` key verifies the repo's current commit.
 
 A parameter given with an empty value, such as `cursor=`, is taken as not
 given, which is how the reference implementation reads it. A value that is
@@ -96,7 +106,7 @@ taken, which goes out before anything has been read.
 | | default | why |
 | --- | --- | --- |
 | connections at once | 64 | each has a thread. When all are taken, a new one takes the place of the connection that has waited longest for its next request; if none is waiting, the new one is told 503 and closed |
-| exports at once | 4 | an export to a slow reader can take hours, and this keeps a few of them from taking every place; a fifth is told 503 and its connection carries on |
+| exports and blobs over 64 KiB at once | 4 | either can take hours to a slow reader, and this keeps a few of them from taking every place; a fifth is told 503 and its connection carries on |
 | a request's head | 16 KiB, 30 s from its first byte | a request sent a byte at a time is given up on |
 | a new connection with no request on it | 10 s | a proxy opens a connection when it has something to send |
 | a connection with no request on it, after its first | 120 s | closed without a word |
@@ -118,7 +128,7 @@ however slowly it comes; that is the classic slow attack on a server, and a
 proxy that reads a whole head before passing it on, as nginx does, takes
 it instead. A response being taken at the slowest allowed rate holds one
 for as long as it lasts, which for a 32 MB export is about four hours; that
-is why exports have a smaller cap of their own. The server still listens on
+is why exports and large blobs have a smaller cap of their own. The server still listens on
 this machine only, and expects a proxy to be the only thing that connects.
 
 ## how it is checked
@@ -190,7 +200,7 @@ ceilings in [`budgets.toml`](../budgets.toml):
 | times any thread ran in 20 s idle, 16 connections open | 0 | none |
 | most ever resident, after 50 whole-repo exports | 4.6 MiB | 64 MiB peak |
 | growth in memory from the 5th round of exports to the 25th | 4 KiB | |
-| the static binary for 64-bit ARM | 1,837,440 bytes | 6 MB |
+| the static binary for 64-bit ARM | 1,891,328 bytes | 6 MB |
 
 With the largest real repo to hand (220,262 records, 84 MB), four exports at
 once peaked at 4.5 MiB and took 1.3 s on loopback.
@@ -242,10 +252,12 @@ been traced. The board runs the static build.
 
 ## not done
 
-- **Handles.** `repo=` takes a DID only. The store does not hold handles,
-  so `describeRepo` and the handle check at `/.well-known/atproto-did` are
+- **Looking things up.** The server makes no requests of its own yet, so
+  a DID document is only what the owner gave, and goes stale if the
+  account's key or handle changes elsewhere. `identity.resolveHandle` is
   not here.
-- **Blobs.** `getBlob` and `listBlobs`.
+- **Fetching blobs.** After an import, the blobs the records need are
+  listed and not held. They are taken in from files.
 - **Anything that changes with a write.** An export in progress stops if
   the repo's head changes under it, and the client sees a body with no
   final chunk. That is correct and crude. When writes exist, a long export

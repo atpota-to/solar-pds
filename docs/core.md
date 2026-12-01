@@ -14,7 +14,7 @@ linted so that indexing, `unwrap` and `panic!` have to be written on purpose.
 | crate | what it does | depends on |
 | --- | --- | --- |
 | [`crates/syntax`](../crates/syntax) | DIDs, handles, NSIDs, record keys, TIDs, repo paths. Checked views over strings the caller holds; nothing allocates | nothing |
-| [`crates/drisl`](../crates/drisl) | Content identifiers; a strict DRISL decoder that borrows from its input; an encoder; an owned value type; a writer for the JSON form the HTTP API uses | `sha2` |
+| [`crates/drisl`](../crates/drisl) | Content identifiers; a strict DRISL decoder that borrows from its input; an encoder; an owned value type; a writer for the JSON form the HTTP API uses, and a reader for it | `sha2` |
 | [`crates/mst`](../crates/mst) | The repo tree: a strict node decoder, lookup, a full structural walk, the nodes a commit must carry, and a tree that can be changed while reading only the nodes on the way to each key | `drisl` |
 | [`crates/repo`](../crates/repo) | Signed commits, keys and signatures on both curves, CAR files, and applying a batch of writes with the check a relay will run on it | the three above, `k256`, `p256` |
 
@@ -80,6 +80,12 @@ arranged by where the expected answer comes from.
 - *Every real record through JSON and back.* All 561,898 distinct records in
   the seven exports are written as JSON, read by a separate parser, turned
   back into bytes and compared with the original.
+- *Our own JSON reader* (`from_json`, added for step 2), against the
+  official data model vectors, against serde_json on 60,000 damaged inputs
+  (anything one accepts the other must read the same, except where the data
+  model's rules refuse what plain JSON allows), and on 20,000 random values
+  written by `to_json` and read back. It has not been run over the real
+  records; that is still serde_json's job in the check above.
 
 **Answers from a second, simpler implementation of ours.**
 
