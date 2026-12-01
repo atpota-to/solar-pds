@@ -131,15 +131,17 @@ There are at most 8 subscribers.
 
 | | default | why |
 | --- | --- | --- |
-| connections at once | 64 | each has a thread. When all are taken, a new one takes the place of the connection that has waited longest for its next request; if none is waiting, the new one is told 503 and closed |
-| exports and blobs over 64 KiB at once | 4 | either can take hours to a slow reader, and this keeps a few of them from taking every place; a fifth is told 503 and its connection carries on |
+| connections at once | 64 | each has a thread. When all are taken, a new one takes the place of the connection that has waited longest on its client, for a request or for the rest of one; if every one is in the middle of an answer, the new one is told 503 and closed |
+| exports and videos at once | 4 | either can take hours to a slow reader. When all four are taken, a new one takes the place of the one whose reader has stopped for longest, past a second; if all four are keeping up, it is told 503 and its connection carries on. A blob of up to 2 MiB, which covers the app's images, and an export that is the commit alone, need no such place |
 | a request's head | 16 KiB, 30 s from its first byte | a request sent a byte at a time is given up on |
 | a new connection with no request on it | 10 s | a proxy opens a connection when it has something to send |
 | a connection with no request on it, after its first | 120 s | closed without a word |
 | the rate a client must take a response at | each 64 KiB within 30 s | one that reads more slowly is let go |
+| the kernel's send buffer for a connection | 64 KiB, which Linux doubles | see below |
 | a listing's body | about 1 MiB | a page of a hundred large records would otherwise be a hundred megabytes; the page stops early and its cursor carries on |
 | a piece of an export | 64 KiB | the store is held for one piece, never while waiting on the client |
 | what a connection keeps between requests | 16 KiB of buffer | a large answer is written from where it is, and the room it needed goes back to the allocator |
+| firehose subscribers at once | 8 | each holds two threads for as long as it stays |
 
 There are no timers in the process. Each wait is a blocking call with a
 timeout the kernel keeps, and when nothing is asked of the server no thread
@@ -147,15 +149,20 @@ runs at all. Taking a waiting connection's place is done by the thread that
 accepts connections: it shuts the waiting connection's socket, which wakes
 that connection's thread.
 
-A connection waiting for its next request holds nothing anyone else needs,
-so a crowd of silent connections no longer keeps anyone out. Two things
-still hold a place. A request that is arriving holds one for up to 30 s,
-however slowly it comes; that is the classic slow attack on a server, and a
-proxy that reads a whole head before passing it on, as nginx does, takes
-it instead. A response being taken at the slowest allowed rate holds one
-for as long as it lasts, which for a 32 MB export is about four hours; that
-is why exports and large blobs have a smaller cap of their own. The server still listens on
-this machine only, and expects a proxy to be the only thing that connects.
+A connection waiting on its client holds nothing anyone else needs, so
+neither a crowd of silent connections nor one that keeps the start of its
+next request always in flight keeps anyone out. What does hold a place is an
+answer being taken. The rate limit decides how slow a taker may be, and it
+can only measure a rate if the kernel wakes the writer often: Linux wakes a
+writer waiting on a full buffer once a third of it has drained, and lets a
+buffer grow to 4 MiB, so with its default a write waited for 1.3 MB to
+drain whatever it was writing, and readers twenty times faster than the
+floor were cut off. Each connection's buffer is therefore set small. That
+also bounds what an abandoned connection holds in the kernel, and costs no
+speed, since the proxy in front is on the same machine. Setting it needs
+`socket2`, which brought the crate count to its ceiling. The server still
+listens on this machine only, and expects a proxy to be the only thing that
+connects.
 
 ## how it is checked
 
@@ -344,8 +351,8 @@ What did not, most serious first, and what was done:
 2. **All 64 places could be held for next to nothing.** A connection
    waiting for a request now gives its place to a newcomer, the longest
    waiting first; a new connection has 10 s to begin, not 120 s; exports
-   are capped at 4 at once. What still holds a place is said under
-   [limits](#limits).
+   are capped at 4 at once. The next review found what this left open,
+   and what the cap brought with it.
 3. **A connection kept its largest response buffer while it stayed open.**
    With the reviewer's probe on the static build, 60 connections left idle
    after one 1.1 MB listing each held 69 MB; now 3.2 MB.
@@ -358,7 +365,8 @@ What did not, most serious first, and what was done:
    test that swaps the account between two repos from another connection
    found a mixed proof within a dozen requests before, and none after.
 7. **The write limit allowed a stalled reader twice what it said.**
-   Responses go out in 64 KiB slices, each with the limit to itself.
+   Responses go out in 64 KiB slices, each with the limit to itself. This
+   fix cut off readers that were keeping up; see the next section.
 8. **A refusal made before routing answered `HEAD` with a body.** It no
    longer does.
 9. **Behind a Go reverse proxy, the answer to a refused POST with a large
@@ -378,3 +386,64 @@ defect and is fixed. The eighth stands: the second reader in the test of
 damaged requests reads a head the same way the parser does, so the reviewer's
 comparison with three other parsers remains the independent check, and it
 is not run in CI.
+
+## what a review of the fixes found
+
+A second reviewer checked the fixes above, from the code and the first
+report, and wrote
+[`research/reviews/2026-12-01-server-fixes`](../research/reviews/2026-12-01-server-fixes).
+It found seven of the nine fixed, finding 8 fixed with a harmless leftover
+(the 503 sent before a request is read cannot know it was `HEAD`), and
+finding 2 only in part. It also proved that one fix had made things worse.
+
+- **The fix for finding 7 cut off readers far above the floor.** A client
+  taking a steady 30 kB/s, fourteen times the documented minimum, lost its
+  export after 32 s, where the code before the fix served it to the end.
+  The cause, the kernel's send buffer, is under [limits](#limits); the
+  buffer is now 64 KiB, and the reviewer's test of a reader at 300 kB/s
+  against a one-second limit passes.
+- **Four requests nobody read shut everyone out of `getRepo`**, through
+  the new cap of four exports. A newcomer now takes the place of the export
+  whose reader has stopped for longest, and an answer that is the commit
+  alone needs no place.
+- **A connection that always had the start of its next request in flight
+  kept its place for ever**, at 1.5 bytes a second. A request still
+  arriving now counts as waiting, from when it began.
+- **A first-version store could not be opened while another process held
+  the write lock for more than 5 s.** This code cannot read a store before
+  bringing it up to date, so the upgrade now waits up to a minute. The
+  reviewer's test asked for the store to open within a second instead; it
+  is changed, and says why.
+- **An empty line after a request counted as the start of another**, and
+  drew a 408 for a request never made. Empty lines are now dropped first.
+- **The 426 named `upgrade` only in `Upgrade`**, and RFC 9110 asks for it in
+  `Connection` too. It is now in both, with the reason phrase.
+
+It also corrected the first review: the reader it saw holding an export
+for 7.3 hours had been dropped by the server at 63 s, and was reading what
+the kernel still held.
+
+## what a review of handles and blobs found
+
+A third reviewer took the code for handles, `describeRepo`, the handle
+check, blobs and the JSON reader, and wrote
+[`research/reviews/2026-12-01-step2`](../research/reviews/2026-12-01-step2).
+Eight findings, all fixed:
+
+- **Four slow export readers made every image a 503**, because blobs over
+  64 KiB shared the places for long answers with exports. A blob of up to
+  2 MiB no longer needs one.
+- **An import could grow the store 34 times past what it promises**, since
+  the rows recording which records refer to which blobs were not counted.
+  They are, and such an import is refused.
+- **The JSON reader took about 95 times its input in memory** for a body of
+  small objects: each was a tree. Maps are now sorted lists, and the worst
+  shape measured takes 18.5 times its input. This matters when records
+  arrive over the network, in step 4, and a body there will be limited in
+  size as well.
+- **A number of a megabyte or more could be misread** instead of refused.
+- **A 503 that said `close` did not close.**
+- **A damaged blob file was never repaired** by taking the blob in again,
+  **a blob cut short left its scratch file for ever**, and **an account with
+  a long `did:web` could not keep blobs at all**, its directory name being
+  longer than a file name may be.
