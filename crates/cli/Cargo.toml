@@ -24,6 +24,8 @@ solarpds-mst.workspace = true
 solarpds-testkit.workspace = true
 # To read what the `plc` commands print.
 serde_json.workspace = true
+# To set up a store as an earlier boot of the machine left it.
+rusqlite.workspace = true
 
 [lints]
 workspace = true

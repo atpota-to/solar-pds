@@ -45,6 +45,9 @@ pub enum Error {
     /// The write-ahead log could not be emptied: a reader or a writer held
     /// part of it.
     Busy,
+    /// Writes are closed: the server is winding down or waking (see
+    /// [`PowerState`](crate::PowerState)).
+    WritesClosed,
 }
 
 impl fmt::Display for Error {
@@ -77,6 +80,10 @@ impl fmt::Display for Error {
             Error::NameTaken(name) => write!(f, "the account already has one named {name:?}"),
             Error::Busy => f.write_str(
                 "the write-ahead log is in use by a reader or writer, and could not be emptied",
+            ),
+            Error::WritesClosed => f.write_str(
+                "writes are closed while the server winds down or wakes: \
+                 `solarpds wake` opens them",
             ),
         }
     }

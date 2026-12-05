@@ -35,6 +35,14 @@ go on as long as the server runs. The refusal is `ServiceUnavailable` with
 `Retry-After` set to what the supervisor gave, or an hour while winding
 down and a minute while waking when it gave nothing.
 
+The store refuses too, inside the transaction of every change to a repo or
+what goes with it: records, uploads, preferences, imports, activation,
+identities, new accounts and signing keys. So a write whose body was still
+arriving when winding down began is refused when it comes to be kept, and
+so is one from the command line (`write`, `import`, `move-in` and the
+rest): once `wind-down` has closed writes, nothing more goes into the
+store, and a change that began before is finished, and checkpointed, first.
+
 The battery's charge is kept beside the state, as the supervisor last read
 it. It is shown, and changes nothing by itself: the thresholds are the
 supervisor's to hold, since only it sees the charge and the panel.
@@ -49,39 +57,58 @@ solarpds serve <store> --hostname <name> --waking ...
 ```
 
 `serve --waking` starts the server with writes closed, in the waking
-state, until `wake` passes.
+state, until `wake` passes; unless writes were opened since the machine
+last booted, as when the server is started again after a crash or an
+upgrade, when it leaves them open. The boot is told by the name the kernel
+gives it (`/proc/sys/kernel/random/boot_id`), kept with the state; where
+there is none, every start closes writes.
 
 `power` shows the state, keeps a reading of the battery, and moves between
 awake and thrifty, where writes are open. It does not open writes that are
-closed: only `wake` does that.
+closed: only `wake` does that. It looks at the state and sets it under one
+lock, so a `wind-down` at the same moment stands.
 
-`wind-down` closes writes, then checkpoints the write-ahead log, waiting
-behind a write already under way, and asking again for up to ten seconds
-while a reader, such as an export, keeps part of the log in use. It says
-when the power can go. If the log cannot be emptied, writes stay closed and
-what is in the log is safe in it; the store only takes longer to open.
+`wind-down` closes writes, then checkpoints the write-ahead log. Each try
+waits a tenth of a second at most behind a write or a reader, such as an
+export, which keeps part of the log in use, so that it holds up nothing
+else for long; it tries for ten seconds. It says when the power can go. If
+the log cannot be emptied, writes stay closed and what is in the log is
+safe in it: every commit is synced, so the store is whole either way, and
+only takes longer to open.
 
 `wake` is the wake checklist, from the feasibility study, as far as the
 server's part goes:
 
-1. Writes are closed (the state is waking) if they were not already.
-2. The clock is no earlier than the newest commit in the store. Every
-   commit's revision is its time, and revisions must only go up; a board
-   with no battery-backed clock that has not yet been told the time is
-   behind them. This catches a clock that is behind, not one that is wrong
-   and ahead of the newest commit, so `wake` belongs after the system has
-   the time from a real-time clock or NTP, for instance after
-   `systemd-time-wait-sync`.
+1. Writes are closed (the state is waking) if they were open.
+2. The clock is no earlier than the newest commit or firehose event in the
+   store. Every commit's revision is its time, and revisions and event
+   times must only go up; a board with no battery-backed clock that has
+   not yet been told the time is behind them. This catches a clock that is
+   behind, not one that is wrong and ahead of the newest commit, so `wake`
+   belongs after the system has the time from a real-time clock or NTP,
+   for instance after `systemd-time-wait-sync`. On Raspberry Pi OS,
+   fake-hwclock restores at boot the time it saved at shutdown, which is
+   already past every commit, so the check is unlikely to fire there; it
+   matters on a board that boots at 1970. A store whose newest time ran
+   ahead of the true one, after a clock that was wrong, keeps writes closed
+   until the clock passes it, or until `wake --trust-clock`, which says so
+   and goes on: revisions then follow on from the newest one.
 3. SQLite's quick check of the whole file finds nothing wrong. Opening the
    store has already replayed the write-ahead log.
-4. Each relay given with `--crawl` is asked to read the server again,
+4. Writes open: the state is awake. This is done only from waking, or from
+   the winding down a halted box was left in, never over a `wind-down`
+   given while `wake` ran. Uploads waiting for the post they were made for
+   get a fresh hour, since theirs may have run out while the box slept, and
+   while writes are closed none are cleared.
+5. Each relay given with `--crawl` is asked to read the server again,
    under `--hostname`, so that relays that marked it gone while it slept
-   come back from their cursors. A relay that cannot be asked is said, and
-   does not keep writes closed.
-5. Writes open: the state is awake.
+   come back from their cursors. Asked after writes open, so that a relay
+   slow to answer, or not there, keeps nothing closed.
 
 If the clock or the quick check fails, `wake` says why, writes stay
-closed, and it can be run again.
+closed, and it can be run again. The study's checklist serves reads only
+after the store is checked; here reads are served from when the server
+starts, as the checks do not touch what is read.
 
 ## the status endpoint
 
@@ -119,8 +146,9 @@ the Pi that talks to it, runs:
 - What thrifty does outside the server: one CPU core at a low clock and
   Wi-Fi power saving are the operating system's to set. Backups, which it
   would defer, do not exist yet.
-- Requests already under way when winding down begins are not waited for
-  by the server; `wind-down`'s checkpoint waits for a write in progress.
+- A request already under way when winding down begins is not waited for
+  as a request: if it writes, the store refuses it, and its client is told
+  503.
 
 ## how it is checked
 
@@ -139,3 +167,9 @@ the Pi that talks to it, runs:
   commands, a clock an hour behind the newest commit keeping writes
   closed, and crawl requests to a relay on this machine and to one that is
   not there.
+- The `review17_*` tests in [`crates/cli/tests`](../crates/cli/tests), from
+  the review of this work: a restart in the same boot, a write whose body
+  arrives after winding down began, the command line's own writes, a
+  `wind-down` at the same moment as `power` or `wake`, a reader holding the
+  log, a slow relay, a clock between the newest commit and the newest
+  event, and an upload across a night.

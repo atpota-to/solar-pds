@@ -597,6 +597,7 @@ impl Store {
             &self.conn,
             rusqlite::TransactionBehavior::Immediate,
         )?;
+        crate::power::open_for_writes(&tx)?;
         fs::rename(&scratch.path, &info.path).map_err(Error::from)?;
         scratch.keep = true;
         sync_dir(&dir).map_err(Error::from)?;

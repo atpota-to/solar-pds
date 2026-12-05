@@ -46,17 +46,18 @@ pub fn power(args: &[String]) -> Result<(), String> {
             }
             None => return Err(format!("{wanted:?} is not a power state: awake or thrifty")),
         };
-        let now = store.power().map_err(|e| e.to_string())?;
-        // Writes closed open only through the wake checklist.
-        if !now.state.writes_open() {
+        // Writes closed open only through the wake checklist; looked at and
+        // set under the write lock, so that a `wind-down` meanwhile stands.
+        let set = store
+            .set_power_when(|p| p.state.writes_open(), state, None, now_micros()?)
+            .map_err(|e| e.to_string())?;
+        if !set {
+            let now = store.power().map_err(|e| e.to_string())?;
             return Err(format!(
                 "the server is {}, and writes are closed: run `solarpds wake` to open them",
                 now.state.name()
             ));
         }
-        store
-            .set_power(state, None, now_micros()?)
-            .map_err(|e| e.to_string())?;
     }
     show(&store)
 }
@@ -109,16 +110,16 @@ pub fn wind_down(args: &[String]) -> Result<(), String> {
         .set_power(PowerState::WindingDown, retry_after, now_micros()?)
         .map_err(|e| e.to_string())?;
     println!("writes are closed: a write is told to come back later");
-    // A write already under way finishes first: the checkpoint waits its
-    // turn. A reader, such as an export in progress, can keep part of the
-    // log in use; it is asked a few times more.
-    let mut tries = 0;
+    // A write already under way finishes first. A reader, such as an
+    // export in progress, can keep part of the log in use; each try waits a
+    // tenth of a second at most, so as not to hold up the server's own
+    // work, and the tries go on for ten seconds.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
         match store.checkpoint() {
             Ok(()) => break,
-            Err(solarpds_store::Error::Busy) if tries < 10 => {
-                tries += 1;
-                std::thread::sleep(std::time::Duration::from_secs(1));
+            Err(solarpds_store::Error::Busy) if std::time::Instant::now() < until => {
+                std::thread::sleep(std::time::Duration::from_millis(200));
             }
             Err(e) => {
                 return Err(format!(
@@ -133,16 +134,18 @@ pub fn wind_down(args: &[String]) -> Result<(), String> {
 }
 
 /// The `wake` command: the wake checklist. Writes stay closed until the
-/// clock is no earlier than the newest commit and the store's quick check
-/// finds nothing wrong; then relays are asked to read the server again, and
-/// writes open.
+/// clock is no earlier than the newest commit or event and the store's
+/// quick check finds nothing wrong; then writes open, and relays are asked
+/// to read the server again.
 pub fn wake(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
     let mut crawl = Vec::new();
     let mut hostname = None;
+    let mut trust_clock = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
+            "--trust-clock" => trust_clock = true,
             "--crawl" => crawl.push(rest.next().ok_or("--crawl needs a relay")?.as_str()),
             "--hostname" => hostname = Some(rest.next().ok_or("--hostname needs a value")?),
             _ => plain.push(arg.as_str()),
@@ -157,34 +160,68 @@ pub fn wake(args: &[String]) -> Result<(), String> {
     }
     let store = open(store, false)?;
     let now = now_micros()?;
-    if store.power().map_err(|e| e.to_string())?.state != PowerState::Waking {
-        store
-            .set_power(PowerState::Waking, None, now)
-            .map_err(|e| e.to_string())?;
-    }
+    // Closed first, if they were open. A state that closes them already,
+    // as the winding down a halted box was left in, stays.
+    store
+        .set_power_when(|p| p.state.writes_open(), PowerState::Waking, None, now)
+        .map_err(|e| e.to_string())?;
     // The clock: every commit's revision is its time, and they must only go
     // up. A board without a battery-backed clock that has not yet been told
     // the time is behind the newest of them.
-    if let Some(newest) = store.newest_revision_micros().map_err(|e| e.to_string())?
-        && now < newest
-    {
-        return Err(format!(
-            "the clock says {}, earlier than the newest commit here, {}: writes stay closed \
-             until the time is set; run wake again then",
+    match store.newest_revision_micros().map_err(|e| e.to_string())? {
+        Some(newest) if now < newest && trust_clock => println!(
+            "the clock says {}, earlier than the newest time here, {}; trusted as asked: \
+             revisions go on from the newest until the clock passes it",
             solarpds_repo::datetime(now),
             solarpds_repo::datetime(newest)
-        ));
+        ),
+        Some(newest) if now < newest => {
+            return Err(format!(
+                "the clock says {}, earlier than the newest commit or event here, {}: writes \
+                 stay closed until the time is set; run wake again then, or with \
+                 --trust-clock if the clock is right and the store's time ran ahead",
+                solarpds_repo::datetime(now),
+                solarpds_repo::datetime(newest)
+            ));
+        }
+        _ => println!("the clock is no earlier than the newest commit or event"),
     }
-    println!("the clock is no earlier than the newest commit");
     if let Some(found) = store.quick_check().map_err(|e| e.to_string())? {
         return Err(format!(
             "the store's quick check found something wrong, and writes stay closed: {found}"
         ));
     }
     println!("the store's quick check found nothing wrong");
+    // Open from waking, or from the winding down a halted box was left in;
+    // not from a `wind-down` given since this run began, which stands.
+    let opened = store
+        .set_power_when(
+            |p| match p.state {
+                PowerState::Waking => true,
+                PowerState::WindingDown => p.since_micros < now,
+                _ => false,
+            },
+            PowerState::Awake,
+            None,
+            now_micros()?,
+        )
+        .map_err(|e| e.to_string())?;
+    if !opened {
+        let state = store.power().map_err(|e| e.to_string())?.state;
+        return Err(format!(
+            "the state changed to {} while waking: writes stay closed",
+            state.name()
+        ));
+    }
+    // Uploads waiting for their post get a fresh hour: theirs may have run
+    // out while the box slept.
+    store
+        .renew_unused_uploads(now_micros()?)
+        .map_err(|e| e.to_string())?;
+    println!("writes are open");
     // Relays that marked the server gone while it slept read it again from
-    // their cursors. One that cannot be asked is said, and does not keep
-    // writes closed.
+    // their cursors. Asked once writes are open, so that a relay slow to
+    // answer, or not there, keeps nothing closed.
     if let Some(hostname) = hostname {
         for relay in &crawl {
             match request_crawl(relay, hostname) {
@@ -193,9 +230,5 @@ pub fn wake(args: &[String]) -> Result<(), String> {
             }
         }
     }
-    store
-        .set_power(PowerState::Awake, None, now_micros()?)
-        .map_err(|e| e.to_string())?;
-    println!("writes are open");
     Ok(())
 }

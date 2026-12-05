@@ -183,7 +183,7 @@ fn a_clock_behind_the_newest_commit_keeps_writes_closed() {
     let woken = solarpds(&dir, &["wake", "s.db"]);
     assert!(!woken.status.success(), "{}", text(&woken));
     assert!(
-        text(&woken).contains("earlier than the newest commit here"),
+        text(&woken).contains("earlier than the newest commit or event here"),
         "{}",
         text(&woken)
     );

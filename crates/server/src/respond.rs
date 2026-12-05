@@ -293,7 +293,17 @@ fn internal(what: impl std::fmt::Display) -> Failure {
 
 impl From<solarpds_store::Error> for Failure {
     fn from(e: solarpds_store::Error) -> Self {
-        internal(e)
+        match e {
+            // A write that met writes closed after it passed the gate at
+            // its head, as one whose body was still coming when the server
+            // began to wind down.
+            solarpds_store::Error::WritesClosed => Failure {
+                status: 503,
+                error: "ServiceUnavailable",
+                message: e.to_string().into(),
+            },
+            e => internal(e),
+        }
     }
 }
 

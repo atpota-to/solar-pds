@@ -29,6 +29,7 @@ impl Store {
     /// deactivated.
     pub fn deactivate(&self, did: &str, now_micros: u64) -> Result<(), Error> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        crate::power::open_for_writes(&tx)?;
         let Some((id, status)) = status_of(&tx, did)? else {
             return Err(Error::NoSuchAccount);
         };
@@ -60,6 +61,7 @@ impl Store {
     /// start from its current commit. Nothing happens to one already active.
     pub fn activate(&self, did: &str, now_micros: u64) -> Result<(), Error> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        crate::power::open_for_writes(&tx)?;
         let Some((id, status)) = status_of(&tx, did)? else {
             return Err(Error::NoSuchAccount);
         };

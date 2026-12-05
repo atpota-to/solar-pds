@@ -218,13 +218,15 @@ CREATE INDEX refresh_token_by_session ON refresh_token (session);
 -- One row, or none for a store that has never been told, which is awake.
 -- state is awake, thrifty, winding-down or waking; battery a percentage;
 -- retry_after the seconds a client refused a write should wait; since when
--- the state was set, in microseconds.
+-- the state was set, in microseconds; boot the kernel's name for the boot of
+-- the machine it was set in, where it has one.
 CREATE TABLE power (
     id          INTEGER PRIMARY KEY CHECK (id = 1),
     state       TEXT NOT NULL,
     battery     INTEGER,
     retry_after INTEGER,
-    since       INTEGER NOT NULL
+    since       INTEGER NOT NULL,
+    boot        TEXT
 ) STRICT;
 ",
         then: None,
@@ -315,7 +317,7 @@ fn upgrade(conn: &Connection) -> Result<(), Error> {
 }
 
 /// How long to wait for another process's lock: SQLite's busy timeout.
-const WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+pub(crate) const WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// How long to wait for the write lock to upgrade a store.
 const UPGRADE_WAIT: std::time::Duration = std::time::Duration::from_secs(60);

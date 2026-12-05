@@ -28,6 +28,7 @@ fn a_store_never_told_is_awake() {
             battery: None,
             retry_after: None,
             since_micros: 0,
+            set_this_boot: false,
         }
     );
     assert!(store.power().unwrap().state.writes_open());
@@ -54,6 +55,9 @@ fn the_state_and_the_battery_are_kept_apart() {
             battery: Some(14),
             retry_after: Some(7200),
             since_micros: NOW,
+            // Set by this process, so in this boot, where the kernel names
+            // its boots.
+            set_this_boot: std::path::Path::new("/proc/sys/kernel/random/boot_id").exists(),
         }
     );
     assert!(!power.state.writes_open());

@@ -24,7 +24,7 @@
 //! solarpds deactivate <store> <did>
 //! solarpds power <store> [awake|thrifty] [--battery <percent>]
 //! solarpds wind-down <store> [--retry-after <seconds>]
-//! solarpds wake <store> [--crawl <relay>]... [--hostname <name>]
+//! solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
 //! solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
 //!                  --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
 //!                  [--leave-missing-blobs]
@@ -192,7 +192,7 @@ const USAGE: &str = "usage:
   solarpds deactivate <store> <did>
   solarpds power <store> [awake|thrifty] [--battery <percent>]
   solarpds wind-down <store> [--retry-after <seconds>]
-  solarpds wake <store> [--crawl <relay>]... [--hostname <name>]
+  solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
   solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
                    --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
                    [--leave-missing-blobs]
@@ -1099,11 +1099,16 @@ fn serve(args: &[String]) -> Result<(), String> {
     let store = open(store, false)?;
     // On a box with a supervisor, writes stay closed until the wake
     // checklist passes, however the server last stopped: a battery that
-    // ran out leaves the store saying awake.
+    // ran out leaves the store saying awake. A server started again since
+    // the checklist passed, in the same boot of the machine, as after a
+    // crash or an upgrade, leaves writes as they are.
     if waking {
-        store
-            .set_power(solarpds_store::PowerState::Waking, None, now_micros()?)
-            .map_err(|e| e.to_string())?;
+        let power = store.power().map_err(|e| e.to_string())?;
+        if !(power.state.writes_open() && power.set_this_boot) {
+            store
+                .set_power(solarpds_store::PowerState::Waking, None, now_micros()?)
+                .map_err(|e| e.to_string())?;
+        }
     }
     let mut app = App::new(
         store,

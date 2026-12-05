@@ -9,7 +9,37 @@
 //! server with no supervisor behaves as it always has.
 
 use crate::{Error, Store, rev_column};
-use rusqlite::OptionalExtension;
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
+
+/// Refuses a change to the repo while writes are closed. Looked at inside
+/// the caller's own transaction, under the write lock, so that a change
+/// that begins after `wind-down` has closed writes is refused, and one
+/// that began before is finished, and checkpointed, first.
+pub(crate) fn open_for_writes(conn: &Connection) -> Result<(), Error> {
+    let closed: Option<String> = conn
+        .prepare_cached(
+            "SELECT state FROM power WHERE id = 1 AND state IN ('winding-down', 'waking')",
+        )?
+        .query_row([], |row| row.get(0))
+        .optional()?;
+    match closed {
+        Some(_) => Err(Error::WritesClosed),
+        None => Ok(()),
+    }
+}
+
+/// The power table's row as it is read: state, battery, retry_after,
+/// since and boot.
+type PowerRow = (String, Option<i64>, Option<i64>, i64, Option<String>);
+
+/// This boot of the machine, as the kernel names it, where it does: a state
+/// set since the machine last started is told from one left from before.
+fn boot_id() -> Option<String> {
+    std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
+        .ok()
+        .map(|id| id.trim().to_owned())
+        .filter(|id| !id.is_empty())
+}
 
 /// The state the server is in, as the supervisor sets it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,24 +97,36 @@ pub struct Power {
     /// When the state was last set, in microseconds since the Unix epoch;
     /// 0 for a store that has never been told.
     pub since_micros: u64,
+    /// Whether the state was set since the machine last started, as far as
+    /// can be told: false where the kernel does not name its boots.
+    pub set_this_boot: bool,
 }
 
 impl Store {
     /// The power state: awake, if the store has never been told.
     pub fn power(&self) -> Result<Power, Error> {
-        let row: Option<(String, Option<i64>, Option<i64>, i64)> = self
+        let row: Option<PowerRow> = self
             .conn
-            .prepare_cached("SELECT state, battery, retry_after, since FROM power WHERE id = 1")?
+            .prepare_cached(
+                "SELECT state, battery, retry_after, since, boot FROM power WHERE id = 1",
+            )?
             .query_row([], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
             })
             .optional()?;
-        let Some((state, battery, retry_after, since)) = row else {
+        let Some((state, battery, retry_after, since, boot)) = row else {
             return Ok(Power {
                 state: PowerState::Awake,
                 battery: None,
                 retry_after: None,
                 since_micros: 0,
+                set_this_boot: false,
             });
         };
         Ok(Power {
@@ -92,6 +134,7 @@ impl Store {
             battery: battery.and_then(|b| u8::try_from(b).ok()),
             retry_after: retry_after.and_then(|r| u32::try_from(r).ok()),
             since_micros: u64::try_from(since).unwrap_or(0),
+            set_this_boot: boot.is_some() && boot == boot_id(),
         })
     }
 
@@ -106,10 +149,45 @@ impl Store {
         let now = i64::try_from(now_micros).map_err(|_| Error::Corrupt("a time out of range"))?;
         self.conn
             .prepare_cached(
-                "INSERT INTO power (id, state, retry_after, since) VALUES (1, ?1, ?2, ?3)
-                 ON CONFLICT (id) DO UPDATE SET state = ?1, retry_after = ?2, since = ?3",
+                "INSERT INTO power (id, state, retry_after, since, boot) VALUES (1, ?1, ?2, ?3, ?4)
+                 ON CONFLICT (id) DO UPDATE SET state = ?1, retry_after = ?2, since = ?3, boot = ?4",
             )?
-            .execute((state.name(), retry_after, now))?;
+            .execute((state.name(), retry_after, now, boot_id()))?;
+        Ok(())
+    }
+
+    /// Sets the power state only if the power as it is now passes `when`,
+    /// looked at and set under the write lock, so that a `wind-down` cannot
+    /// be undone by a change decided before it. Returns whether it was set.
+    pub fn set_power_when(
+        &self,
+        when: impl Fn(&Power) -> bool,
+        state: PowerState,
+        retry_after: Option<u32>,
+        now_micros: u64,
+    ) -> Result<bool, Error> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        if !when(&self.power()?) {
+            return Ok(false);
+        }
+        self.set_power(state, retry_after, now_micros)?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Gives uploads that no record has taken up a fresh hour, from now, as
+    /// waking does: the hour they had may have run out while the box slept,
+    /// and a client posting again after it wakes should find its image.
+    pub fn renew_unused_uploads(&self, now_micros: u64) -> Result<(), Error> {
+        let now = i64::try_from(now_micros).map_err(|_| Error::Corrupt("a time out of range"))?;
+        self.conn
+            .prepare_cached(
+                "UPDATE blob SET added = ?1
+                 WHERE added IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM record_blob r
+                                   WHERE r.account = blob.account AND r.cid = blob.cid)",
+            )?
+            .execute([now])?;
         Ok(())
     }
 
@@ -126,17 +204,24 @@ impl Store {
         Ok(())
     }
 
-    /// When the newest commit of any account here was made, from its
-    /// revision, in microseconds since the Unix epoch. A clock earlier than
-    /// this would make revisions that go backwards.
+    /// The latest time the store has written down, in microseconds since
+    /// the Unix epoch: the newest commit's revision, or the newest event on
+    /// the firehose, as an account's activation or a new handle, whichever
+    /// is later. A clock earlier than this would make revisions, or event
+    /// times, that go backwards.
     pub fn newest_revision_micros(&self) -> Result<Option<u64>, Error> {
         let newest: Option<i64> = self
             .conn
             .prepare_cached("SELECT max(rev) FROM account")?
             .query_row([], |row| row.get(0))?;
-        newest
+        let rev = newest
             .map(|rev| rev_column(rev).map(|rev| rev.timestamp_micros()))
-            .transpose()
+            .transpose()?;
+        let event: Option<i64> = self
+            .conn
+            .prepare_cached("SELECT max(time) FROM event")?
+            .query_row([], |row| row.get(0))?;
+        Ok(rev.max(event.and_then(|t| u64::try_from(t).ok())))
     }
 
     /// SQLite's quick check of the whole file: `None` if it found nothing
@@ -154,13 +239,26 @@ impl Store {
 
     /// Moves everything in the write-ahead log into the database file and
     /// empties the log, so that the file alone holds the store when the
-    /// power goes. Waits its turn behind a write in progress.
+    /// power goes. [`Error::Busy`] if a write or a reader held it for more
+    /// than a tenth of a second.
     pub fn checkpoint(&self) -> Result<(), Error> {
-        let (busy, _, _): (i64, i64, i64) =
-            self.conn
-                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-                })?;
+        // A tenth of a second at most behind a writer or a reader, not the
+        // five seconds other work waits: while the checkpoint waits it holds
+        // the write lock, and every sign-in would wait with it. The caller
+        // tries again.
+        self.conn
+            .busy_timeout(std::time::Duration::from_millis(100))?;
+        let found = self
+            .conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            });
+        self.conn.busy_timeout(crate::schema::WAIT)?;
+        let (busy, _, _) = found?;
         if busy != 0 {
             return Err(Error::Busy);
         }

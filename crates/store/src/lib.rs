@@ -167,7 +167,12 @@ impl Store {
         blob::clear_stale(&store.blob_root());
         // Blobs no record took up. This is tidying: if another process holds
         // the write lock, it waits for the next time.
-        if let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        // Not while writes are closed: the uploads waiting for a post may
+        // have had their hour run out while the box slept, and waking gives
+        // them a fresh one (`renew_unused_uploads`).
+        let open = store.power().is_ok_and(|p| p.state.writes_open());
+        if open && let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        {
             let now = u64::try_from(now.as_micros()).unwrap_or(u64::MAX);
             let _ = store.clear_unused_blobs(now);
         }
@@ -308,6 +313,7 @@ impl Store {
             &self.conn,
             rusqlite::TransactionBehavior::Immediate,
         )?;
+        power::open_for_writes(&tx)?;
         if let Some(handle) = &handle {
             let holder: Option<String> = tx
                 .query_row(

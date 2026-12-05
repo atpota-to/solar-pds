@@ -512,6 +512,7 @@ dependencies = [
 name = "solarpds"
 version = "0.0.0"
 dependencies = [
+ "rusqlite",
  "serde_json",
  "solarpds-drisl",
  "solarpds-fetch",

@@ -303,6 +303,7 @@ fn import(
     // waits its turn, where a transaction that began by reading would fail
     // the moment it tried to write.
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    crate::power::open_for_writes(&tx)?;
     let existing: Option<(i64, Option<String>, Option<String>)> = tx
         .query_row(
             "SELECT id, status, handle FROM account WHERE did = ?1",

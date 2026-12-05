@@ -388,13 +388,16 @@ impl Store {
     /// Refused if the store's files can be read by other users.
     pub fn set_signing_key(&self, did: &str, key: &SigningKey) -> Result<(), Error> {
         self.check_private()?;
-        let changed = self.conn.execute(
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        crate::power::open_for_writes(&tx)?;
+        let changed = tx.execute(
             "UPDATE account SET signing_key = ?2 WHERE did = ?1",
             (did, key_bytes(key)),
         )?;
         if changed == 0 {
             return Err(Error::NoSuchAccount);
         }
+        tx.commit()?;
         Ok(())
     }
 
@@ -414,6 +417,7 @@ impl Store {
         }
         self.check_private()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        crate::power::open_for_writes(&tx).map_err(WriteError::Store)?;
         let exists: bool = tx.query_row(
             "SELECT EXISTS (SELECT 1 FROM account WHERE did = ?1)",
             [did],
@@ -529,6 +533,7 @@ impl Store {
     ) -> Result<Committed, WriteError> {
         self.check_private()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        crate::power::open_for_writes(&tx).map_err(WriteError::Store)?;
         let mut stmt = tx.prepare_cached(
             "SELECT id, did, commit_cid, rev, data_cid, handle, signing_key, did_doc, status
              FROM account WHERE did = ?1",

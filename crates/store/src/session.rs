@@ -407,9 +407,11 @@ impl Store {
 
     /// Saves the account's preferences for the app, as canonical DRISL.
     pub fn set_preferences(&self, account: &Account, bytes: &[u8]) -> Result<(), Error> {
-        self.conn
-            .prepare_cached("INSERT OR REPLACE INTO preference (account, bytes) VALUES (?1, ?2)")?
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        crate::power::open_for_writes(&tx)?;
+        tx.prepare_cached("INSERT OR REPLACE INTO preference (account, bytes) VALUES (?1, ?2)")?
             .execute((account.id, bytes))?;
+        tx.commit()?;
         Ok(())
     }
 }

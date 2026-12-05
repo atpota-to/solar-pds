@@ -1141,7 +1141,7 @@ fn answer_commit(
 
 fn write_failure(e: WriteError) -> Failure {
     match e {
-        WriteError::Store(e) => internal(e),
+        WriteError::Store(e) => Failure::from(e),
         WriteError::NoSuchAccount => named("RepoNotFound", e.to_string()),
         WriteError::NoSigningKey | WriteError::KeyNotInDocument | WriteError::Clock => internal(e),
         WriteError::Swap(_) => named("InvalidSwap", e.to_string()),
@@ -1229,6 +1229,11 @@ pub(crate) fn finish_upload(app: &App, call: &Call, auth: &Auth, intake: Intake)
         }
         Err(e @ BlobError::WrongSize { .. }) => {
             return super::refusal(400, "InvalidRequest", &e.to_string());
+        }
+        // Writes closed while the upload came in.
+        Err(BlobError::Store(solarpds_store::Error::WritesClosed)) => {
+            return super::writes_closed(app, &call.nsid)
+                .unwrap_or_else(|| super::refusal(503, "ServiceUnavailable", "Writes are closed"));
         }
         Err(e) => {
             super::log(format_args!("finishing an upload: {e}"));
