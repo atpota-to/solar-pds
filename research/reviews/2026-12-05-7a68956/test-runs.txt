@@ -1,0 +1,261 @@
+== 1. review17 tests at 7a68956
+   cargo test --no-fail-fast -p solarpds --test review17_<each>
+   each finding's test fails, each control passes
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.93s
+     Running tests/review17_blob_across_sleep.rs (target/debug/deps/review17_blob_across_sleep-32b5045f909070a9)
+
+running 2 tests
+test control_an_image_unused_while_awake_is_removed ... ok
+test an_image_taken_in_before_winding_down_outlasts_the_night ... FAILED
+
+failures:
+
+---- an_image_taken_in_before_winding_down_outlasts_the_night stdout ----
+
+thread 'an_image_taken_in_before_winding_down_outlasts_the_night' (7493) panicked at crates/cli/tests/review17_blob_across_sleep.rs:103:5:
+the image for a post refused while winding down was removed when the box woke
+
+
+failures:
+    an_image_taken_in_before_winding_down_outlasts_the_night
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+error: test failed, to rerun pass `-p solarpds --test review17_blob_across_sleep`
+     Running tests/review17_check_then_set.rs (target/debug/deps/review17_check_then_set-bf6f1444b72a9bf7)
+
+running 3 tests
+test wake_does_not_reopen_writes_wind_down_closed ... FAILED
+test power_thrifty_does_not_reopen_writes_wind_down_closed ... FAILED
+test control_with_no_wind_down_both_wait_and_set ... ok
+
+failures:
+
+---- wake_does_not_reopen_writes_wind_down_closed stdout ----
+
+thread 'wake_does_not_reopen_writes_wind_down_closed' (7500) panicked at crates/cli/tests/review17_check_then_set.rs:129:5:
+assertion `left == right` failed: wake opened writes over a wind-down: the clock is no earlier than the newest commit
+the store's quick check found nothing wrong
+writes are open
+
+  left: Awake
+ right: WindingDown
+
+---- power_thrifty_does_not_reopen_writes_wind_down_closed stdout ----
+
+thread 'power_thrifty_does_not_reopen_writes_wind_down_closed' (7499) panicked at crates/cli/tests/review17_check_then_set.rs:114:5:
+assertion `left == right` failed: power set thrifty over a wind-down: thrifty: writes open, battery 15%, since 2026-12-05T02:23:50.556Z
+
+  left: Thrifty
+ right: WindingDown
+
+
+failures:
+    power_thrifty_does_not_reopen_writes_wind_down_closed
+    wake_does_not_reopen_writes_wind_down_closed
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.25s
+
+error: test failed, to rerun pass `-p solarpds --test review17_check_then_set`
+     Running tests/review17_cli_writes_closed.rs (target/debug/deps/review17_cli_writes_closed-f13024efb9f263ad)
+
+running 3 tests
+test control_the_command_line_writes_while_awake ... ok
+test the_command_line_does_not_write_with_a_clock_wake_refused ... FAILED
+test the_command_line_does_not_write_while_winding_down ... FAILED
+
+failures:
+
+---- the_command_line_does_not_write_with_a_clock_wake_refused stdout ----
+
+thread 'the_command_line_does_not_write_with_a_clock_wake_refused' (7512) panicked at crates/cli/tests/review17_cli_writes_closed.rs:125:5:
+written with the clock wake refused: create at://did:plc:cccccccccccccccccccccccc/app.bsky.feed.post/3kaaaaaaaaaa2 bafyreib726uzeobaeohubyde2zgbcuf27m6icel4y7jdfpqlo5hgyoajou: revision 3n3ve4usubx22, event 4
+
+
+---- the_command_line_does_not_write_while_winding_down stdout ----
+
+thread 'the_command_line_does_not_write_while_winding_down' (7511) panicked at crates/cli/tests/review17_cli_writes_closed.rs:109:5:
+written after wind-down said the power can go: create at://did:plc:cccccccccccccccccccccccc/app.bsky.feed.post/3kaaaaaaaaaa2 bafyreib726uzeobaeohubyde2zgbcuf27m6icel4y7jdfpqlo5hgyoajou: revision 3n3varlmusp22, event 4
+
+
+
+failures:
+    the_command_line_does_not_write_while_winding_down
+    the_command_line_does_not_write_with_a_clock_wake_refused
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+error: test failed, to rerun pass `-p solarpds --test review17_cli_writes_closed`
+     Running tests/review17_clock_floor.rs (target/debug/deps/review17_clock_floor-349fd3afdd7c7478)
+
+running 2 tests
+test control_a_clock_behind_the_newest_commit_is_caught ... ok
+test a_clock_behind_the_newest_event_keeps_writes_closed ... FAILED
+
+failures:
+
+---- a_clock_behind_the_newest_event_keeps_writes_closed stdout ----
+
+thread 'a_clock_behind_the_newest_event_keeps_writes_closed' (7519) panicked at crates/cli/tests/review17_clock_floor.rs:93:5:
+assertion `left == right` failed: writes opened with the clock an hour behind the newest event: the clock is no earlier than the newest commit
+the store's quick check found nothing wrong
+writes are open
+
+  left: Awake
+ right: Waking
+
+
+failures:
+    a_clock_behind_the_newest_event_keeps_writes_closed
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+error: test failed, to rerun pass `-p solarpds --test review17_clock_floor`
+     Running tests/review17_restart_closes_writes.rs (target/debug/deps/review17_restart_closes_writes-c95d61c6e7e68392)
+
+running 2 tests
+test control_a_store_left_awake_before_this_boot_is_closed ... ok
+test a_server_restarted_after_wake_this_boot_keeps_writes_open ... FAILED
+
+failures:
+
+---- a_server_restarted_after_wake_this_boot_keeps_writes_open stdout ----
+
+thread 'a_server_restarted_after_wake_this_boot_keeps_writes_open' (7524) panicked at crates/cli/tests/review17_restart_closes_writes.rs:121:5:
+assertion `left == right` failed: a restart in the same boot closed writes, and nothing runs wake again until the next boot
+  left: Waking
+ right: Awake
+
+
+failures:
+    a_server_restarted_after_wake_this_boot_keeps_writes_open
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+error: test failed, to rerun pass `-p solarpds --test review17_restart_closes_writes`
+     Running tests/review17_slow_relay.rs (target/debug/deps/review17_slow_relay-19c3b60b867b75b5)
+
+running 2 tests
+test control_a_relay_that_answers_lets_writes_open ... ok
+test a_relay_that_answers_slowly_does_not_keep_writes_closed ... FAILED
+
+failures:
+
+---- a_relay_that_answers_slowly_does_not_keep_writes_closed stdout ----
+
+thread 'a_relay_that_answers_slowly_does_not_keep_writes_closed' (7530) panicked at crates/cli/tests/review17_slow_relay.rs:159:5:
+writes still closed after 15 seconds of a relay answering a byte at a time
+
+
+failures:
+    a_relay_that_answers_slowly_does_not_keep_writes_closed
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.19s
+
+error: test failed, to rerun pass `-p solarpds --test review17_slow_relay`
+     Running tests/review17_wind_down_gives_up.rs (target/debug/deps/review17_wind_down_gives_up-c00c2e0ef3d61c49)
+
+running 2 tests
+test control_with_no_reader_wind_down_is_quick ... ok
+test wind_down_gives_up_on_a_reader_in_about_ten_seconds has been running for over 60 seconds
+test wind_down_gives_up_on_a_reader_in_about_ten_seconds ... FAILED
+
+failures:
+
+---- wind_down_gives_up_on_a_reader_in_about_ten_seconds stdout ----
+
+thread 'wind_down_gives_up_on_a_reader_in_about_ten_seconds' (7543) panicked at crates/cli/tests/review17_wind_down_gives_up.rs:106:5:
+wind-down took 65.131917148s to give up, where the docs say about ten seconds: writes are closed: a write is told to come back later
+solarpds: the write-ahead log is in use by a reader or writer, and could not be emptied; writes stay closed, and what is in the log is safe in it, though the store takes longer to open
+
+
+
+failures:
+    wind_down_gives_up_on_a_reader_in_about_ten_seconds
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 65.26s
+
+error: test failed, to rerun pass `-p solarpds --test review17_wind_down_gives_up`
+     Running tests/review17_write_in_flight.rs (target/debug/deps/review17_write_in_flight-803bd510b0428893)
+
+running 2 tests
+test control_a_write_done_before_wind_down_is_checkpointed ... ok
+test a_write_whose_body_comes_after_wind_down_is_not_taken_after_the_checkpoint ... FAILED
+
+failures:
+
+---- a_write_whose_body_comes_after_wind_down_is_not_taken_after_the_checkpoint stdout ----
+
+thread 'a_write_whose_body_comes_after_wind_down_is_not_taken_after_the_checkpoint' (7557) panicked at crates/cli/tests/review17_write_in_flight.rs:214:5:
+wind-down said the power can go, and then a write was taken (200 {"cid":"bafyreifleigno7rsz57c7xm23yq35lw6kuhdgm3mehtzlwf5f5xxfjczse","commit":{"cid":"bafyreicadntzpyaugoa7muh7frnzbe4tt6hw2i7mh4f6qgd5xbrl2sx5pa","rev":"3n3vau35pge22"},"uri":"at://did:plc:rrrrrrrrrrrrrrrrrrrrrrrr/app.bsky.feed.post/3n3vau35p3vb7","validationStatus":"valid"}) and left 28872 bytes in the write-ahead log
+
+
+failures:
+    a_write_whose_body_comes_after_wind_down_is_not_taken_after_the_checkpoint
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.64s
+
+error: test failed, to rerun pass `-p solarpds --test review17_write_in_flight`
+error: 8 targets failed:
+    `-p solarpds --test review17_blob_across_sleep`
+    `-p solarpds --test review17_check_then_set`
+    `-p solarpds --test review17_cli_writes_closed`
+    `-p solarpds --test review17_clock_floor`
+    `-p solarpds --test review17_restart_closes_writes`
+    `-p solarpds --test review17_slow_relay`
+    `-p solarpds --test review17_wind_down_gives_up`
+    `-p solarpds --test review17_write_in_flight`
+
+== 2. with probes/prototype-fixes.diff applied (then reverted)
+
+     Running tests/power.rs (target/debug/deps/power-3242294a166905d8)
+test a_clock_behind_the_newest_commit_keeps_writes_closed ... ok
+test serve_waking_closes_writes_before_it_listens ... ok
+test relays_are_asked_to_read_the_server_again ... ok
+test the_state_shown_and_set ... ok
+test winding_down_and_waking ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+     Running tests/review17_blob_across_sleep.rs (target/debug/deps/review17_blob_across_sleep-32b5045f909070a9)
+test control_an_image_unused_while_awake_is_removed ... ok
+test an_image_taken_in_before_winding_down_outlasts_the_night ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+     Running tests/review17_check_then_set.rs (target/debug/deps/review17_check_then_set-bf6f1444b72a9bf7)
+test power_thrifty_does_not_reopen_writes_wind_down_closed ... ok
+test wake_does_not_reopen_writes_wind_down_closed ... ok
+test control_with_no_wind_down_both_wait_and_set ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.14s
+     Running tests/review17_cli_writes_closed.rs (target/debug/deps/review17_cli_writes_closed-f13024efb9f263ad)
+test control_the_command_line_writes_while_awake ... ok
+test the_command_line_does_not_write_while_winding_down ... ok
+test the_command_line_does_not_write_with_a_clock_wake_refused ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+     Running tests/review17_clock_floor.rs (target/debug/deps/review17_clock_floor-349fd3afdd7c7478)
+test control_a_clock_behind_the_newest_commit_is_caught ... ok
+test a_clock_behind_the_newest_event_keeps_writes_closed ... FAILED
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+     Running tests/review17_restart_closes_writes.rs (target/debug/deps/review17_restart_closes_writes-c95d61c6e7e68392)
+test control_a_store_left_awake_before_this_boot_is_closed ... ok
+test a_server_restarted_after_wake_this_boot_keeps_writes_open ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running tests/review17_slow_relay.rs (target/debug/deps/review17_slow_relay-19c3b60b867b75b5)
+test a_relay_that_answers_slowly_does_not_keep_writes_closed ... ok
+test control_a_relay_that_answers_lets_writes_open ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+     Running tests/review17_wind_down_gives_up.rs (target/debug/deps/review17_wind_down_gives_up-c00c2e0ef3d61c49)
+test control_with_no_reader_wind_down_is_quick ... ok
+test wind_down_gives_up_on_a_reader_in_about_ten_seconds ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.15s
+     Running tests/review17_write_in_flight.rs (target/debug/deps/review17_write_in_flight-803bd510b0428893)
+test control_a_write_done_before_wind_down_is_checkpointed ... ok
+test a_write_whose_body_comes_after_wind_down_is_not_taken_after_the_checkpoint ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.53s
+
+   review17_clock_floor first failed on the test's own precondition, which
+   used newest_revision_micros (the method the prototype changes); the
+   precondition now reads the account's revision, and with the prototype:
+test control_a_clock_behind_the_newest_commit_is_caught ... ok
+test a_clock_behind_the_newest_event_keeps_writes_closed ... ok
+
+   whole suites with the prototype: cargo test --no-fail-fast -p solarpds-store -p solarpds-server -p solarpds
+   112 test targets ok, 0 failed

@@ -1,0 +1,212 @@
+diff --git a/crates/cli/src/main.rs b/crates/cli/src/main.rs
+index fef9703..ff6e2d9 100644
+--- a/crates/cli/src/main.rs
++++ b/crates/cli/src/main.rs
+@@ -1101,9 +1101,21 @@ fn serve(args: &[String]) -> Result<(), String> {
+     // checklist passes, however the server last stopped: a battery that
+     // ran out leaves the store saying awake.
+     if waking {
+-        store
+-            .set_power(solarpds_store::PowerState::Waking, None, now_micros()?)
+-            .map_err(|e| e.to_string())?;
++        let boot = std::fs::read_to_string("/proc/stat")
++            .ok()
++            .and_then(|stat| {
++                stat.lines()
++                    .find_map(|l| l.strip_prefix("btime ").and_then(|v| v.trim().parse::<u64>().ok()))
++            })
++            .map(|secs| secs * 1_000_000);
++        let power = store.power().map_err(|e| e.to_string())?;
++        let woken_this_boot = power.state.writes_open()
++            && boot.is_some_and(|boot| power.since_micros >= boot);
++        if !woken_this_boot {
++            store
++                .set_power(solarpds_store::PowerState::Waking, None, now_micros()?)
++                .map_err(|e| e.to_string())?;
++        }
+     }
+     let mut app = App::new(
+         store,
+diff --git a/crates/cli/src/power.rs b/crates/cli/src/power.rs
+index a262386..f739aed 100644
+--- a/crates/cli/src/power.rs
++++ b/crates/cli/src/power.rs
+@@ -54,9 +54,12 @@ pub fn power(args: &[String]) -> Result<(), String> {
+                 now.state.name()
+             ));
+         }
+-        store
+-            .set_power(state, None, now_micros()?)
+-            .map_err(|e| e.to_string())?;
++        if !store
++            .set_power_if(state, None, now_micros()?, PowerState::writes_open)
++            .map_err(|e| e.to_string())?
++        {
++            return Err("writes were closed meanwhile: run `solarpds wake` to open them".into());
++        }
+     }
+     show(&store)
+ }
+@@ -182,9 +185,13 @@ pub fn wake(args: &[String]) -> Result<(), String> {
+         ));
+     }
+     println!("the store's quick check found nothing wrong");
+-    // Relays that marked the server gone while it slept read it again from
+-    // their cursors. One that cannot be asked is said, and does not keep
+-    // writes closed.
++    if !store
++        .set_power_if(PowerState::Awake, None, now_micros()?, |s| s == PowerState::Waking)
++        .map_err(|e| e.to_string())?
++    {
++        return Err("the state changed while waking: writes stay closed".into());
++    }
++    println!("writes are open");
+     if let Some(hostname) = hostname {
+         for relay in &crawl {
+             match request_crawl(relay, hostname) {
+@@ -193,9 +200,5 @@ pub fn wake(args: &[String]) -> Result<(), String> {
+             }
+         }
+     }
+-    store
+-        .set_power(PowerState::Awake, None, now_micros()?)
+-        .map_err(|e| e.to_string())?;
+-    println!("writes are open");
+     Ok(())
+ }
+diff --git a/crates/server/src/respond/procedure.rs b/crates/server/src/respond/procedure.rs
+index 710cdc6..54a9471 100644
+--- a/crates/server/src/respond/procedure.rs
++++ b/crates/server/src/respond/procedure.rs
+@@ -1146,6 +1146,11 @@ fn write_failure(e: WriteError) -> Failure {
+         WriteError::NoSigningKey | WriteError::KeyNotInDocument | WriteError::Clock => internal(e),
+         WriteError::Swap(_) => named("InvalidSwap", e.to_string()),
+         WriteError::Deactivated => deactivated(),
++        WriteError::Closed => Failure {
++            status: 503,
++            error: "ServiceUnavailable",
++            message: e.to_string().into(),
++        },
+         WriteError::BlobNotFound(..) | WriteError::BlobDiffers(..) => {
+             named("BlobNotFound", e.to_string())
+         }
+diff --git a/crates/store/src/lib.rs b/crates/store/src/lib.rs
+index 2abe996..2c3f132 100644
+--- a/crates/store/src/lib.rs
++++ b/crates/store/src/lib.rs
+@@ -167,7 +167,9 @@ impl Store {
+         blob::clear_stale(&store.blob_root());
+         // Blobs no record took up. This is tidying: if another process holds
+         // the write lock, it waits for the next time.
+-        if let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
++        let open = store.power().map(|p| p.state.writes_open()).unwrap_or(true);
++        if !open {
++        } else if let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+             let now = u64::try_from(now.as_micros()).unwrap_or(u64::MAX);
+             let _ = store.clear_unused_blobs(now);
+         }
+diff --git a/crates/store/src/power.rs b/crates/store/src/power.rs
+index bbd7976..5c6b984 100644
+--- a/crates/store/src/power.rs
++++ b/crates/store/src/power.rs
+@@ -113,6 +113,27 @@ impl Store {
+         Ok(())
+     }
+ 
++    /// Sets the power state only if the state now passes `allowed`, looked
++    /// at and set under the write lock. Returns whether it was set.
++    pub fn set_power_if(
++        &self,
++        state: PowerState,
++        retry_after: Option<u32>,
++        now_micros: u64,
++        allowed: impl Fn(PowerState) -> bool,
++    ) -> Result<bool, Error> {
++        let tx = rusqlite::Transaction::new_unchecked(
++            &self.conn,
++            rusqlite::TransactionBehavior::Immediate,
++        )?;
++        if !allowed(self.power()?.state) {
++            return Ok(false);
++        }
++        self.set_power(state, retry_after, now_micros)?;
++        tx.commit()?;
++        Ok(true)
++    }
++
+     /// Keeps the battery's charge, in percent, as the supervisor read it.
+     /// The state is kept as it was.
+     pub fn set_battery(&self, percent: u8) -> Result<(), Error> {
+@@ -134,9 +155,15 @@ impl Store {
+             .conn
+             .prepare_cached("SELECT max(rev) FROM account")?
+             .query_row([], |row| row.get(0))?;
+-        newest
++        let rev = newest
+             .map(|rev| rev_column(rev).map(|rev| rev.timestamp_micros()))
+-            .transpose()
++            .transpose()?;
++        let event: Option<i64> = self
++            .conn
++            .prepare_cached("SELECT max(time) FROM event")?
++            .query_row([], |row| row.get(0))?;
++        let event = event.and_then(|t| u64::try_from(t).ok());
++        Ok(rev.max(event))
+     }
+ 
+     /// SQLite's quick check of the whole file: `None` if it found nothing
+@@ -156,11 +183,14 @@ impl Store {
+     /// empties the log, so that the file alone holds the store when the
+     /// power goes. Waits its turn behind a write in progress.
+     pub fn checkpoint(&self) -> Result<(), Error> {
+-        let (busy, _, _): (i64, i64, i64) =
+-            self.conn
+-                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+-                })?;
++        self.conn.busy_timeout(std::time::Duration::from_millis(100))?;
++        let found = self
++            .conn
++            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
++                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
++            });
++        self.conn.busy_timeout(std::time::Duration::from_secs(5))?;
++        let (busy, _, _): (i64, i64, i64) = found?;
+         if busy != 0 {
+             return Err(Error::Busy);
+         }
+diff --git a/crates/store/src/write.rs b/crates/store/src/write.rs
+index e159597..c352243 100644
+--- a/crates/store/src/write.rs
++++ b/crates/store/src/write.rs
+@@ -164,6 +164,8 @@ pub enum WriteError {
+     Swap(String),
+     /// The account is not active here: being moved in, or moved away.
+     Deactivated,
++    /// Writes are closed: the server is winding down or waking.
++    Closed,
+ }
+ 
+ impl fmt::Display for WriteError {
+@@ -191,6 +193,7 @@ impl fmt::Display for WriteError {
+             WriteError::Clock => f.write_str("no later revision can be made"),
+             WriteError::Swap(what) => f.write_str(what),
+             WriteError::Deactivated => f.write_str("the account is deactivated"),
++            WriteError::Closed => f.write_str("writes are closed while the server winds down or wakes"),
+         }
+     }
+ }
+@@ -529,6 +532,13 @@ impl Store {
+     ) -> Result<Committed, WriteError> {
+         self.check_private()?;
+         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
++        let closed: Option<String> = tx
++            .prepare_cached("SELECT state FROM power WHERE id = 1 AND state IN ('winding-down', 'waking')")?
++            .query_row([], |row| row.get(0))
++            .optional()?;
++        if closed.is_some() {
++            return Err(WriteError::Closed);
++        }
+         let mut stmt = tx.prepare_cached(
+             "SELECT id, did, commit_cid, rev, data_cid, handle, signing_key, did_doc, status
+              FROM account WHERE did = ?1",

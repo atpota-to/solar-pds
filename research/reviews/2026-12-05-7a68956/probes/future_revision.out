@@ -1,0 +1,13 @@
+--- wake
+solarpds: the clock says 2026-12-05T02:15:38.636Z, earlier than the newest commit here, 2027-01-04T02:15:38.615Z: writes stay closed until the time is set; run wake again then
+exit 1
+--- power awake
+solarpds: the server is waking, and writes are closed: run `solarpds wake` to open them
+exit 1
+--- power thrifty
+solarpds: the server is waking, and writes are closed: run `solarpds wake` to open them
+exit 1
+waking: writes closed, since 2026-12-05T02:15:38.636Z
+--- the command line writes anyway, and the revision is the newest plus a microsecond
+create at://did:plc:ffffffffffffffffffffffff/app.bsky.feed.post/3n3vacthvxl22 bafyreihj3srzhcnyc6xcnbjwfgyl4uqsco3pmie6hc54krjgxfkmwiaore: revision 3n6aochbev222, event 4
+exit 0

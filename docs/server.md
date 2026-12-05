@@ -1313,3 +1313,37 @@ test, named `review16_*`.
 Its notes left as they are: a `deactivateAccount` at the old server that
 fails after the account is active here is not sent again, and finishing a
 move needs the old server to answer.
+
+## what a review of 7a68956 found
+
+An eighteenth reviewer took 7a68956, the server's part of the power states
+(see [power](power.md)), and wrote
+[`research/reviews/2026-12-05-7a68956`](../research/reviews/2026-12-05-7a68956).
+It found that no finding can leave the store broken: every commit is synced
+under write-ahead logging, so a power cut leaves a whole store, as far as
+the SD card keeps its word on flushes, which only a board can show. Eight
+findings, one medium and seven low, all dealt with; each has its test,
+named `review17_*`.
+
+1. **`serve --waking` closed writes on every start** (medium), so a
+   restart in the afternoon refused posts until the next boot. The state
+   now keeps the boot it was set in, and a start in the same boot after
+   `wake` leaves writes open.
+2. **A write whose body arrived after winding down began was kept after
+   the checkpoint**, and 3. **the command line's own writes ignored the
+   state**. The store now refuses every change to a repo inside its own
+   transaction while writes are closed.
+4. **`power` and `wake` looked and set apart**, so a `wind-down` between
+   was undone. Both look and set under one lock now.
+5. **`wind-down` could wait 65 seconds**, stalling sign-ins meanwhile; each
+   try now waits a tenth of a second at most, for ten seconds in all.
+6. **A slow relay kept writes closed**: relays are asked after writes open.
+7. **The clock was checked only against the newest commit**, and now
+   against the newest firehose event too.
+8. **An upload made before winding down was cleared on waking**: none are
+   cleared while writes are closed, and waking gives them a fresh hour.
+
+From its notes: a store whose newest time ran ahead of the true one kept
+writes closed with no way out, and `wake --trust-clock` is that way; and
+reads are served from when the server starts, before the quick check the
+study's checklist puts first, which [power](power.md) now says.

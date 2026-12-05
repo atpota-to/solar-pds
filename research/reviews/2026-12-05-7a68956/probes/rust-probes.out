@@ -1,0 +1,31 @@
+Output of the two Rust probes at 7a68956, each run once from crates/cli/tests/
+with `cargo test -p solarpds --test <name> -- --nocapture`.
+
+== probe17_status_and_idle
+after serve --waking: {"state":"waking","writes":false,"since":"2026-12-05T02:13:07.772Z"}
+battery 42: {"state":"waking","writes":false,"battery":42,"since":"2026-12-05T02:13:07.772Z"}
+awake: {"state":"awake","writes":true,"battery":42,"since":"2027-01-15T08:00:00.123Z"}
+thrifty: {"state":"thrifty","writes":true,"battery":42,"since":"2027-01-15T08:00:00.123Z"}
+winding-down: {"state":"winding-down","writes":false,"battery":42,"since":"2027-01-15T08:00:00.123Z"}
+waking: {"state":"waking","writes":false,"battery":42,"since":"2027-01-15T08:00:00.123Z"}
+HEAD: "HTTP/1.1 200 OK\r\ndate: Sat, 05 Dec 2026 02:13:07 GMT\r\ncontent-type: application/json\r\naccess-control-allow-origin: *\r\ncontent-length: 81\r\nconnection: close\r\n\r\n"
+POST: "HTTP/1.1 400 Bad Request\r\ndate: Sat, 05 Dec 2026 02:13:07 GMT\r\ncontent-type: application/json\r\naccess-control-allow-origin: *\r\ncontent-length: 80\r\nconnection: close\r\n\r\n{\"error\":\"InvalidRequest\",\"message\":\"Incorrect HTTP method (POST) expected GET\"}"
+whole GET reply: "HTTP/1.1 200 OK\r\ndate: Sat, 05 Dec 2026 02:13:07 GMT\r\ncontent-type: application/json\r\naccess-control-allow-origin: *\r\ncontent-length: 81\r\nconnection: close\r\n\r\n{\"state\":\"waking\",\"writes\":false,\"battery\":42,\"since\":\"2027-01-15T08:00:00.123Z\"}"
+context switches in 20 s idle, writes closed, a keep-alive connection open: 0
+
+== probe17_checkpoint_holds_lock
+(a reader holds a snapshot; wind-down runs; another connection writes every
+0.7 s for 30 s; then the reader lets go)
+at   4.7s a write took  4.74s: None
+at   5.4s a write took  0.00s: None
+at  10.8s a write took  4.64s: None
+at  11.5s a write took  0.00s: None
+at  16.8s a write took  4.64s: None
+at  17.5s a write took  0.00s: None
+at  22.8s a write took  4.54s: None
+at  23.5s a write took  0.00s: None
+at  28.8s a write took  4.64s: None
+at  29.5s a write took  0.00s: None
+wind-down: writes are closed: a write is told to come back later
+the store is checkpointed: the power can go
+(wind-down succeeded on the try after the reader let go, inside its 65 s)

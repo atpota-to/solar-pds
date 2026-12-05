@@ -1,0 +1,9 @@
+awake: writes open
+--- write lock held for 8 s by another connection
+solarpds: database: database is locked
+serve exited with 1 after about 5 s
+awake: writes open
+--- a store from a newer version (user_version 11)
+solarpds: the store was written by a newer version (schema 11; this one knows up to 10)
+serve exited with 1
+power row after: []
