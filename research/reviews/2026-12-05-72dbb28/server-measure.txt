@@ -1,0 +1,40 @@
+=== 7a68956 round 1
+METRIC settled_kib 5476
+METRIC settled_anon_kib 516
+METRIC held_16_kib 9820
+METRIC held_16_anon_kib 4796
+METRIC held_16_threads 18
+METRIC idle_switches 0
+METRIC peak_kib 9924
+METRIC export_growth_kib -12
+METRIC threads_after 2
+=== c56aafa round 1
+METRIC settled_kib 5560
+METRIC settled_anon_kib 508
+METRIC held_16_kib 9844
+METRIC held_16_anon_kib 4792
+METRIC held_16_threads 18
+METRIC idle_switches 0
+METRIC peak_kib 9980
+METRIC export_growth_kib 56
+METRIC threads_after 2
+=== 7a68956 round 2
+METRIC settled_kib 5364
+METRIC settled_anon_kib 516
+METRIC held_16_kib 9644
+METRIC held_16_anon_kib 4796
+METRIC held_16_threads 18
+METRIC idle_switches 0
+METRIC peak_kib 9924
+METRIC export_growth_kib 32
+METRIC threads_after 2
+=== c56aafa round 2
+METRIC settled_kib 5464
+METRIC settled_anon_kib 508
+METRIC held_16_kib 9748
+METRIC held_16_anon_kib 4792
+METRIC held_16_threads 18
+METRIC idle_switches 0
+METRIC peak_kib 9864
+METRIC export_growth_kib 40
+METRIC threads_after 2

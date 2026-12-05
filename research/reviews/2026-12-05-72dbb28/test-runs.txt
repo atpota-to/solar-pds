@@ -1,0 +1,478 @@
+Test runs for the review of 72dbb28. Commands from the worktree root,
+with the seven tests copied to crates/cli/tests/review18_*.rs.
+
+================================================================
+1. The review18 tests at 9ce6f7d (72dbb28 plus the filing of the last
+   review). Each finding fails; each control passes.
+
+RUST_BACKTRACE=0 cargo test -p solarpds --locked --no-fail-fast \
+  --test review18_late_refusal_retry_after --test review18_move_out_wind_down \
+  --test review18_power_loss_clears_upload --test review18_power_marks_boot \
+  --test review18_published_then_refused --test review18_trust_clock_winding_down \
+  --test review18_wake_during_wind_down
+================================================================
+     Running tests/review18_late_refusal_retry_after.rs (target/debug/deps/review18_late_refusal_retry_after-a2d2a4178a313e7d)
+
+running 2 tests
+test control_a_write_refused_at_the_gate_says_when ... ok
+test a_write_refused_by_the_store_says_when_to_come_back ... FAILED
+
+failures:
+
+---- a_write_refused_by_the_store_says_when_to_come_back stdout ----
+
+thread 'a_write_refused_by_the_store_says_when_to_come_back' (23643) panicked at crates/cli/tests/review18_late_refusal_retry_after.rs:203:5:
+the store's refusal of a write under way says nothing of when to come back, where the gate's says 5400:
+http/1.1 503 service unavailable
+date: sat, 05 dec 2026 03:02:39 gmt
+content-type: application/json
+access-control-allow-origin: *
+content-length: 125
+connection: close
+{"error":"ServiceUnavailable","message":"writes are closed while the server winds down or wakes: `solarpds wake` opens them"}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_write_refused_by_the_store_says_when_to_come_back
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.55s
+
+error: test failed, to rerun pass `-p solarpds --test review18_late_refusal_retry_after`
+     Running tests/review18_move_out_wind_down.rs (target/debug/deps/review18_move_out_wind_down-2cfa2709f2cf0cf7)
+
+running 2 tests
+test control_a_move_out_with_writes_open_activates_at_the_new_server ... ok
+test a_wind_down_during_a_move_out_does_not_leave_the_account_active_nowhere ... FAILED
+
+failures:
+
+---- a_wind_down_during_a_move_out_does_not_leave_the_account_active_nowhere stdout ----
+
+thread 'a_wind_down_during_a_move_out_does_not_leave_the_account_active_nowhere' (23658) panicked at crates/cli/tests/review18_move_out_wind_down.rs:334:5:
+the directory names http://127.0.0.1:33053, the account is deactivated here, and the new server was never asked to activate it; move-out said:
+did:plc:oxrn2fwksspxtqpwswcfd763 is deactivated here while it moves: writes are refused until it is done. Should this command be stopped before the end, and the PLC directory still name this server, run `solarpds activate s.db did:plc:oxrn2fwksspxtqpwswcfd763`
+0 blobs sent to http://127.0.0.1:33053
+solarpds: writes are closed while the server winds down or wakes: `solarpds wake` opens them
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_wind_down_during_a_move_out_does_not_leave_the_account_active_nowhere
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+error: test failed, to rerun pass `-p solarpds --test review18_move_out_wind_down`
+     Running tests/review18_power_loss_clears_upload.rs (target/debug/deps/review18_power_loss_clears_upload-0fb757874bb3e728)
+
+running 2 tests
+test an_image_taken_in_before_the_battery_ran_out_outlasts_the_boot ... FAILED
+test control_an_image_taken_in_before_a_wind_down_outlasts_the_boot ... ok
+
+failures:
+
+---- an_image_taken_in_before_the_battery_ran_out_outlasts_the_boot stdout ----
+
+thread 'an_image_taken_in_before_the_battery_ran_out_outlasts_the_boot' (23697) panicked at crates/cli/tests/review18_power_loss_clears_upload.rs:130:5:
+the image for a post cut off by a battery that ran out was removed when the box booted (gone at serve --waking: true), before the wake checklist trusted the clock
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    an_image_taken_in_before_the_battery_ran_out_outlasts_the_boot
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p solarpds --test review18_power_loss_clears_upload`
+     Running tests/review18_power_marks_boot.rs (target/debug/deps/review18_power_marks_boot-52e6370e3f4cdb4e)
+
+running 2 tests
+test a_battery_reading_before_the_server_starts_does_not_skip_the_wake_checklist ... FAILED
+test control_with_no_reading_serve_waking_closes_writes ... ok
+
+failures:
+
+---- a_battery_reading_before_the_server_starts_does_not_skip_the_wake_checklist stdout ----
+
+thread 'a_battery_reading_before_the_server_starts_does_not_skip_the_wake_checklist' (23704) panicked at crates/cli/tests/review18_power_marks_boot.rs:133:5:
+serve --waking left writes open (thrifty) on a store left awake by an earlier boot, because `power thrifty` had stamped this boot on it: no wake checklist ran
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_battery_reading_before_the_server_starts_does_not_skip_the_wake_checklist
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p solarpds --test review18_power_marks_boot`
+     Running tests/review18_published_then_refused.rs (target/debug/deps/review18_published_then_refused-089ef79e3c5af5ea)
+
+running 2 tests
+test control_awake_one_did_one_account ... ok
+test an_account_refused_for_writes_closed_publishes_no_did ... FAILED
+
+failures:
+
+---- an_account_refused_for_writes_closed_publishes_no_did stdout ----
+
+thread 'an_account_refused_for_writes_closed_publishes_no_did' (23711) panicked at crates/cli/tests/review18_published_then_refused.rs:173:9:
+while waking, create-account published 1 DID(s) naming this server and then failed: solarpds: writes are closed while the server winds down or wakes: `solarpds wake` opens them
+
+accounts here:
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    an_account_refused_for_writes_closed_publishes_no_did
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p solarpds --test review18_published_then_refused`
+     Running tests/review18_trust_clock_winding_down.rs (target/debug/deps/review18_trust_clock_winding_down-a09b2dd6623072ba)
+
+running 2 tests
+test wake_trust_clock_opens_from_the_winding_down_the_last_halt_left ... FAILED
+test control_from_waking_trust_clock_opens ... ok
+
+failures:
+
+---- wake_trust_clock_opens_from_the_winding_down_the_last_halt_left stdout ----
+
+thread 'wake_trust_clock_opens_from_the_winding_down_the_last_halt_left' (23720) panicked at crates/cli/tests/review18_trust_clock_winding_down.rs:106:5:
+wake --trust-clock left writes closed (winding-down) on a store a halted box left winding down: the clock says 2026-12-05T03:02:39.547Z, earlier than the newest time here, 2026-12-06T03:02:39.538Z; trusted as asked: revisions go on from the newest until the clock passes it
+the store's quick check found nothing wrong
+solarpds: the state changed to winding-down while waking: writes stay closed
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    wake_trust_clock_opens_from_the_winding_down_the_last_halt_left
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p solarpds --test review18_trust_clock_winding_down`
+     Running tests/review18_wake_during_wind_down.rs (target/debug/deps/review18_wake_during_wind_down-557c6f7be9926c22)
+
+running 2 tests
+test control_with_no_wake_wind_down_ends_closed ... ok
+test wind_down_does_not_say_the_power_can_go_after_wake_opened_writes ... FAILED
+
+failures:
+
+---- wind_down_does_not_say_the_power_can_go_after_wake_opened_writes stdout ----
+
+thread 'wind_down_does_not_say_the_power_can_go_after_wake_opened_writes' (23726) panicked at crates/cli/tests/review18_wake_during_wind_down.rs:130:5:
+wind-down said the power can go, and writes are open (awake):
+wake: the clock is no earlier than the newest commit or event
+the store's quick check found nothing wrong
+writes are open
+
+wind-down: writes are closed: a write is told to come back later
+the store is checkpointed: the power can go
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    wind_down_does_not_say_the_power_can_go_after_wake_opened_writes
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.56s
+
+error: test failed, to rerun pass `-p solarpds --test review18_wake_during_wind_down`
+error: 7 targets failed:
+    `-p solarpds --test review18_late_refusal_retry_after`
+    `-p solarpds --test review18_move_out_wind_down`
+    `-p solarpds --test review18_power_loss_clears_upload`
+    `-p solarpds --test review18_power_marks_boot`
+    `-p solarpds --test review18_published_then_refused`
+    `-p solarpds --test review18_trust_clock_winding_down`
+    `-p solarpds --test review18_wake_during_wind_down`
+
+================================================================
+2. The same at c56aafa (the power check moved into clear_unused_blobs's
+   query). The same results: finding 5 fails there too.
+================================================================
+     Running tests/review18_late_refusal_retry_after.rs (target/debug/deps/review18_late_refusal_retry_after-a2d2a4178a313e7d)
+
+running 2 tests
+test control_a_write_refused_at_the_gate_says_when ... ok
+test a_write_refused_by_the_store_says_when_to_come_back ... FAILED
+
+failures:
+
+---- a_write_refused_by_the_store_says_when_to_come_back stdout ----
+
+thread 'a_write_refused_by_the_store_says_when_to_come_back' (12251) panicked at crates/cli/tests/review18_late_refusal_retry_after.rs:203:5:
+the store's refusal of a write under way says nothing of when to come back, where the gate's says 5400:
+http/1.1 503 service unavailable
+date: sat, 05 dec 2026 03:08:39 gmt
+content-type: application/json
+access-control-allow-origin: *
+content-length: 125
+connection: close
+{"error":"ServiceUnavailable","message":"writes are closed while the server winds down or wakes: `solarpds wake` opens them"}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_write_refused_by_the_store_says_when_to_come_back
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.13s
+
+error: test failed, to rerun pass `-p solarpds --test review18_late_refusal_retry_after`
+     Running tests/review18_move_out_wind_down.rs (target/debug/deps/review18_move_out_wind_down-2cfa2709f2cf0cf7)
+
+running 2 tests
+test a_wind_down_during_a_move_out_does_not_leave_the_account_active_nowhere ... FAILED
+test control_a_move_out_with_writes_open_activates_at_the_new_server ... ok
+
+failures:
+
+---- a_wind_down_during_a_move_out_does_not_leave_the_account_active_nowhere stdout ----
+
+thread 'a_wind_down_during_a_move_out_does_not_leave_the_account_active_nowhere' (12266) panicked at crates/cli/tests/review18_move_out_wind_down.rs:334:5:
+the directory names http://127.0.0.1:37129, the account is deactivated here, and the new server was never asked to activate it; move-out said:
+did:plc:qvk3baomytqaky56tjawkxxt is deactivated here while it moves: writes are refused until it is done. Should this command be stopped before the end, and the PLC directory still name this server, run `solarpds activate s.db did:plc:qvk3baomytqaky56tjawkxxt`
+0 blobs sent to http://127.0.0.1:37129
+solarpds: writes are closed while the server winds down or wakes: `solarpds wake` opens them
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_wind_down_during_a_move_out_does_not_leave_the_account_active_nowhere
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+error: test failed, to rerun pass `-p solarpds --test review18_move_out_wind_down`
+     Running tests/review18_power_loss_clears_upload.rs (target/debug/deps/review18_power_loss_clears_upload-0fb757874bb3e728)
+
+running 2 tests
+test control_an_image_taken_in_before_a_wind_down_outlasts_the_boot ... ok
+test an_image_taken_in_before_the_battery_ran_out_outlasts_the_boot ... FAILED
+
+failures:
+
+---- an_image_taken_in_before_the_battery_ran_out_outlasts_the_boot stdout ----
+
+thread 'an_image_taken_in_before_the_battery_ran_out_outlasts_the_boot' (12305) panicked at crates/cli/tests/review18_power_loss_clears_upload.rs:130:5:
+the image for a post cut off by a battery that ran out was removed when the box booted (gone at serve --waking: true), before the wake checklist trusted the clock
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    an_image_taken_in_before_the_battery_ran_out_outlasts_the_boot
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p solarpds --test review18_power_loss_clears_upload`
+     Running tests/review18_power_marks_boot.rs (target/debug/deps/review18_power_marks_boot-52e6370e3f4cdb4e)
+
+running 2 tests
+test a_battery_reading_before_the_server_starts_does_not_skip_the_wake_checklist ... FAILED
+test control_with_no_reading_serve_waking_closes_writes ... ok
+
+failures:
+
+---- a_battery_reading_before_the_server_starts_does_not_skip_the_wake_checklist stdout ----
+
+thread 'a_battery_reading_before_the_server_starts_does_not_skip_the_wake_checklist' (12312) panicked at crates/cli/tests/review18_power_marks_boot.rs:133:5:
+serve --waking left writes open (thrifty) on a store left awake by an earlier boot, because `power thrifty` had stamped this boot on it: no wake checklist ran
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_battery_reading_before_the_server_starts_does_not_skip_the_wake_checklist
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p solarpds --test review18_power_marks_boot`
+     Running tests/review18_published_then_refused.rs (target/debug/deps/review18_published_then_refused-089ef79e3c5af5ea)
+
+running 2 tests
+test an_account_refused_for_writes_closed_publishes_no_did ... FAILED
+test control_awake_one_did_one_account ... ok
+
+failures:
+
+---- an_account_refused_for_writes_closed_publishes_no_did stdout ----
+
+thread 'an_account_refused_for_writes_closed_publishes_no_did' (12319) panicked at crates/cli/tests/review18_published_then_refused.rs:173:9:
+while waking, create-account published 1 DID(s) naming this server and then failed: solarpds: writes are closed while the server winds down or wakes: `solarpds wake` opens them
+
+accounts here:
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    an_account_refused_for_writes_closed_publishes_no_did
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p solarpds --test review18_published_then_refused`
+     Running tests/review18_trust_clock_winding_down.rs (target/debug/deps/review18_trust_clock_winding_down-a09b2dd6623072ba)
+
+running 2 tests
+test wake_trust_clock_opens_from_the_winding_down_the_last_halt_left ... FAILED
+test control_from_waking_trust_clock_opens ... ok
+
+failures:
+
+---- wake_trust_clock_opens_from_the_winding_down_the_last_halt_left stdout ----
+
+thread 'wake_trust_clock_opens_from_the_winding_down_the_last_halt_left' (12328) panicked at crates/cli/tests/review18_trust_clock_winding_down.rs:106:5:
+wake --trust-clock left writes closed (winding-down) on a store a halted box left winding down: the clock says 2026-12-05T03:08:39.392Z, earlier than the newest time here, 2026-12-06T03:08:39.384Z; trusted as asked: revisions go on from the newest until the clock passes it
+the store's quick check found nothing wrong
+solarpds: the state changed to winding-down while waking: writes stay closed
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    wake_trust_clock_opens_from_the_winding_down_the_last_halt_left
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p solarpds --test review18_trust_clock_winding_down`
+     Running tests/review18_wake_during_wind_down.rs (target/debug/deps/review18_wake_during_wind_down-557c6f7be9926c22)
+
+running 2 tests
+test wind_down_does_not_say_the_power_can_go_after_wake_opened_writes ... FAILED
+test control_with_no_wake_wind_down_ends_closed ... ok
+
+failures:
+
+---- wind_down_does_not_say_the_power_can_go_after_wake_opened_writes stdout ----
+
+thread 'wind_down_does_not_say_the_power_can_go_after_wake_opened_writes' (12334) panicked at crates/cli/tests/review18_wake_during_wind_down.rs:130:5:
+wind-down said the power can go, and writes are open (awake):
+wake: the clock is no earlier than the newest commit or event
+the store's quick check found nothing wrong
+writes are open
+
+wind-down: writes are closed: a write is told to come back later
+the store is checkpointed: the power can go
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    wind_down_does_not_say_the_power_can_go_after_wake_opened_writes
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.55s
+
+error: test failed, to rerun pass `-p solarpds --test review18_wake_during_wind_down`
+error: 7 targets failed:
+    `-p solarpds --test review18_late_refusal_retry_after`
+    `-p solarpds --test review18_move_out_wind_down`
+    `-p solarpds --test review18_power_loss_clears_upload`
+    `-p solarpds --test review18_power_marks_boot`
+    `-p solarpds --test review18_published_then_refused`
+    `-p solarpds --test review18_trust_clock_winding_down`
+    `-p solarpds --test review18_wake_during_wind_down`
+
+At c56aafa, for the change itself: cargo test -p solarpds-store -p
+solarpds-server, and the cli power and review17 tests:
+88 test targets: 248 passed, 0 failed, 1 ignored
+
+================================================================
+3. With probes/prototype-fixes.diff applied to 9ce6f7d: the review18
+   tests all pass.
+================================================================
+     Running tests/review18_late_refusal_retry_after.rs (target/debug/deps/review18_late_refusal_retry_after-a2d2a4178a313e7d)
+
+running 2 tests
+test control_a_write_refused_at_the_gate_says_when ... ok
+test a_write_refused_by_the_store_says_when_to_come_back ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
+
+     Running tests/review18_move_out_wind_down.rs (target/debug/deps/review18_move_out_wind_down-2cfa2709f2cf0cf7)
+
+running 2 tests
+test control_a_move_out_with_writes_open_activates_at_the_new_server ... ok
+test a_wind_down_during_a_move_out_does_not_leave_the_account_active_nowhere ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/review18_power_loss_clears_upload.rs (target/debug/deps/review18_power_loss_clears_upload-0fb757874bb3e728)
+
+running 2 tests
+test control_an_image_taken_in_before_a_wind_down_outlasts_the_boot ... ok
+test an_image_taken_in_before_the_battery_ran_out_outlasts_the_boot ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/review18_power_marks_boot.rs (target/debug/deps/review18_power_marks_boot-52e6370e3f4cdb4e)
+
+running 2 tests
+test control_with_no_reading_serve_waking_closes_writes ... ok
+test a_battery_reading_before_the_server_starts_does_not_skip_the_wake_checklist ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/review18_published_then_refused.rs (target/debug/deps/review18_published_then_refused-089ef79e3c5af5ea)
+
+running 2 tests
+test control_awake_one_did_one_account ... ok
+test an_account_refused_for_writes_closed_publishes_no_did ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/review18_trust_clock_winding_down.rs (target/debug/deps/review18_trust_clock_winding_down-a09b2dd6623072ba)
+
+running 2 tests
+test wake_trust_clock_opens_from_the_winding_down_the_last_halt_left ... ok
+test control_from_waking_trust_clock_opens ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/review18_wake_during_wind_down.rs (target/debug/deps/review18_wake_during_wind_down-557c6f7be9926c22)
+
+running 2 tests
+test control_with_no_wake_wind_down_ends_closed ... ok
+test wind_down_does_not_say_the_power_can_go_after_wake_opened_writes ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.54s
+
+
+And with the prototype, cargo test --locked --no-fail-fast -p solarpds
+-p solarpds-store -p solarpds-server (review18 included):
+119 test targets: 325 passed, 0 failed, 1 ignored
+
+================================================================
+4. The whole workspace suite at 9ce6f7d, without the review18 tests
+   (cargo test --workspace --locked --no-fail-fast; full-suite.log):
+================================================================
+159 test targets: 477 passed, 0 failed, 2 ignored
+(the two ignored are a_real_server_over_tls and
+measure_with_default_limits, ignored by design)
+
+================================================================
+5. probes/cli-probe18_move_out_again.rs at 9ce6f7d (finding 1): move-out
+   stopped by a wind-down, then wake, then move-out again.
+================================================================
+FIRST:
+did:plc:s4w4nriyzxfelzps3iphg6pt is deactivated here while it moves: writes are refused until it is done. Should this command be stopped before the end, and the PLC directory still name this server, run `solarpds activate s.db did:plc:s4w4nriyzxfelzps3iphg6pt`
+0 blobs sent to http://127.0.0.1:42107
+solarpds: writes are closed while the server winds down or wakes: `solarpds wake` opens them
+
+WAKE:
+the clock is no earlier than the newest commit or event
+the store's quick check found nothing wrong
+writes are open
+
+AGAIN (exit Some(1)):
+solarpds: did:plc:s4w4nriyzxfelzps3iphg6pt's rotation keys do not include this store's, did:key:zQ3shZdixRw33GeqCWAcRmfgmUyDghKmyhx8BMcrbhu6mJDr5: it cannot sign the move
+
+activated at new: false
+ACCOUNTS:
+did:plc:s4w4nriyzxfelzps3iphg6pt  mover.test  revision 3n3vcvujf4222  commit bafyreibpuxsvhq25lgggy27pyqtawn2paapk34rkh2nowqqtnxcwmsaezy
+
+test probe_run_again_after_wake ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s

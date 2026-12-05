@@ -1,0 +1,19 @@
+At 9ce6f7d: a store made, wound down, and then given the version-10 power
+table of 7a68956 (no boot column) with probes/old_schema.py.
+
+$ solarpds create-account s.db did:plc:oooooooooooooooooooooooo
+$ solarpds wind-down s.db
+writes are closed: a write is told to come back later
+the store is checkpointed: the power can go
+$ python3 -I old_schema.py s.db
+columns: ['id', 'state', 'battery', 'retry_after', 'since']
+user_version: 10
+$ solarpds power s.db
+solarpds: database: no such column: boot in SELECT state, battery, retry_after, since, boot FROM power WHERE id = 1 at offset 43
+exit 1
+$ solarpds wake s.db
+solarpds: database: no such column: boot in SELECT state, battery, retry_after, since, boot FROM power WHERE id = 1 at offset 43
+exit 1
+$ solarpds write s.db did:plc:oooooooooooooooooooooooo create app.bsky.feed.post p.json
+solarpds: writes are closed while the server winds down or wakes: `solarpds wake` opens them
+exit 1

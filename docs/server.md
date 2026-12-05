@@ -1347,3 +1347,30 @@ From its notes: a store whose newest time ran ahead of the true one kept
 writes closed with no way out, and `wake --trust-clock` is that way; and
 reads are served from when the server starts, before the quick check the
 study's checklist puts first, which [power](power.md) now says.
+
+## what a review of 72dbb28 found
+
+A nineteenth reviewer took 72dbb28, the fixes for the power review before,
+and wrote [`research/reviews/2026-12-05-72dbb28`](../research/reviews/2026-12-05-72dbb28).
+It found every change to a repo checked inside its own transaction, and
+nothing that must stay open gated. Six findings, two medium and four low,
+all dealt with; each has its test, named `review18_*`.
+
+1. **The store's refusals came after steps that cannot be undone**
+   (medium): `create-account`, `move-in` and `move-out` sent to the PLC
+   directory before the store refused what they kept. Each looks first now.
+2. **`power awake|thrifty` stamped the current boot on a state left from
+   an earlier one** (medium), so `serve --waking` opened writes without the
+   checklist. It keeps the boot writes were opened in.
+3. **`wake` could open over a wind-down still checkpointing**: `wind-down`
+   now ends in an asleep state, which is what `wake` opens from.
+4. **The store's own 503 had no `Retry-After`**: it has.
+5. **Opening the store cleared uploads with a state from an earlier boot**,
+   on a clock not yet trusted: no longer.
+6. **`wake --trust-clock` could not open from an earlier boot's winding
+   down** whose time was ahead of the clock: it can.
+
+After the review, the full budget run found the server's settled memory
+over its budget, 416 KiB against 400: 72dbb28 read the power state when
+the store was opened. The state is asked in the query that clears unused
+uploads instead, and the figure is 348 KiB, as before.

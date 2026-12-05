@@ -1,0 +1,20 @@
+FIRST:
+did:plc:s4w4nriyzxfelzps3iphg6pt is deactivated here while it moves: writes are refused until it is done. Should this command be stopped before the end, and the PLC directory still name this server, run `solarpds activate s.db did:plc:s4w4nriyzxfelzps3iphg6pt`
+0 blobs sent to http://127.0.0.1:42107
+solarpds: writes are closed while the server winds down or wakes: `solarpds wake` opens them
+
+WAKE:
+the clock is no earlier than the newest commit or event
+the store's quick check found nothing wrong
+writes are open
+
+AGAIN (exit Some(1)):
+solarpds: did:plc:s4w4nriyzxfelzps3iphg6pt's rotation keys do not include this store's, did:key:zQ3shZdixRw33GeqCWAcRmfgmUyDghKmyhx8BMcrbhu6mJDr5: it cannot sign the move
+
+activated at new: false
+ACCOUNTS:
+did:plc:s4w4nriyzxfelzps3iphg6pt  mover.test  revision 3n3vcvujf4222  commit bafyreibpuxsvhq25lgggy27pyqtawn2paapk34rkh2nowqqtnxcwmsaezy
+
+test probe_run_again_after_wake ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s

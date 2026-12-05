@@ -1,0 +1,119 @@
+diff --git a/crates/cli/src/main.rs b/crates/cli/src/main.rs
+index 5d24b36..e130520 100644
+--- a/crates/cli/src/main.rs
++++ b/crates/cli/src/main.rs
+@@ -603,6 +603,9 @@ fn create_plc_account(args: &[String]) -> Result<(), String> {
+     let store = open(store, true)?;
+     // No DID has an account here yet, so any holder is another account.
+     moving::handle_free(&store, Some(&handle), "")?;
++    if !store.power().map_err(|e| e.to_string())?.state.writes_open() {
++        return Err(solarpds_store::Error::WritesClosed.to_string());
++    }
+     let rotation = store.plc_rotation_key().map_err(|e| e.to_string())?;
+     let signing = new_signing_key()?;
+     // The owner's own recovery keys come first, the more powerful: with one
+diff --git a/crates/cli/src/moving.rs b/crates/cli/src/moving.rs
+index cd29359..50e4f39 100644
+--- a/crates/cli/src/moving.rs
++++ b/crates/cli/src/moving.rs
+@@ -1033,8 +1033,10 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
+             return Err(stop.why);
+         }
+     };
+-    keep_identity(&store, did, &now_state)?;
+     new.post_empty("com.atproto.server.activateAccount")?;
++    if let Err(e) = keep_identity(&store, did, &now_state) {
++        println!("the new document was not kept here: {e}");
++    }
+     println!(
+         "{did} has moved to {to}: the PLC directory names it, it is active there and \
+          deactivated here"
+diff --git a/crates/cli/src/power.rs b/crates/cli/src/power.rs
+index 7c7f9f4..6aed59e 100644
+--- a/crates/cli/src/power.rs
++++ b/crates/cli/src/power.rs
+@@ -106,8 +106,9 @@ pub fn wind_down(args: &[String]) -> Result<(), String> {
+         return Err(USAGE.into());
+     };
+     let store = open(store, false)?;
++    let since = now_micros()?;
+     store
+-        .set_power(PowerState::WindingDown, retry_after, now_micros()?)
++        .set_power(PowerState::WindingDown, retry_after, since)
+         .map_err(|e| e.to_string())?;
+     println!("writes are closed: a write is told to come back later");
+     // A write already under way finishes first. A reader, such as an
+@@ -129,6 +130,13 @@ pub fn wind_down(args: &[String]) -> Result<(), String> {
+             }
+         }
+     }
++    let after = store.power().map_err(|e| e.to_string())?;
++    if after.state != PowerState::WindingDown || after.since_micros != since {
++        return Err(format!(
++            "the state changed to {} while winding down: the power should not go",
++            after.state.name()
++        ));
++    }
+     println!("the store is checkpointed: the power can go");
+     Ok(())
+ }
+@@ -198,7 +206,7 @@ pub fn wake(args: &[String]) -> Result<(), String> {
+         .set_power_when(
+             |p| match p.state {
+                 PowerState::Waking => true,
+-                PowerState::WindingDown => p.since_micros < now,
++                PowerState::WindingDown => !p.set_this_boot || p.since_micros < now,
+                 _ => false,
+             },
+             PowerState::Awake,
+diff --git a/crates/server/src/respond/procedure.rs b/crates/server/src/respond/procedure.rs
+index 4bee74d..9084ede 100644
+--- a/crates/server/src/respond/procedure.rs
++++ b/crates/server/src/respond/procedure.rs
+@@ -426,8 +426,14 @@ pub(crate) fn answer_json(app: &App, call: &Call, auth: Option<&Auth>, body: &[u
+         (_, Some(auth)) => write(app, call, auth, body),
+         _ => Err(auth_failure(401, "AuthMissing", "Authentication Required")),
+     };
+-    answered
+-        .unwrap_or_else(|failure| super::refusal(failure.status, failure.error, &failure.message))
++    answered.unwrap_or_else(|failure| {
++        if failure.status == 503
++            && let Some(refused) = super::writes_closed(app, &call.nsid)
++        {
++            return refused;
++        }
++        super::refusal(failure.status, failure.error, &failure.message)
++    })
+ }
+ 
+ fn create_session(app: &App, body: &[u8]) -> Handled {
+diff --git a/crates/store/src/lib.rs b/crates/store/src/lib.rs
+index a913208..a677453 100644
+--- a/crates/store/src/lib.rs
++++ b/crates/store/src/lib.rs
+@@ -170,7 +170,9 @@ impl Store {
+         // Not while writes are closed: the uploads waiting for a post may
+         // have had their hour run out while the box slept, and waking gives
+         // them a fresh one (`renew_unused_uploads`).
+-        let open = store.power().is_ok_and(|p| p.state.writes_open());
++        let open = store
++            .power()
++            .is_ok_and(|p| p.state.writes_open() && (p.set_this_boot || p.since_micros == 0));
+         if open && let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+         {
+             let now = u64::try_from(now.as_micros()).unwrap_or(u64::MAX);
+diff --git a/crates/store/src/power.rs b/crates/store/src/power.rs
+index 6163573..efddb42 100644
+--- a/crates/store/src/power.rs
++++ b/crates/store/src/power.rs
+@@ -150,7 +150,9 @@ impl Store {
+         self.conn
+             .prepare_cached(
+                 "INSERT INTO power (id, state, retry_after, since, boot) VALUES (1, ?1, ?2, ?3, ?4)
+-                 ON CONFLICT (id) DO UPDATE SET state = ?1, retry_after = ?2, since = ?3, boot = ?4",
++                 ON CONFLICT (id) DO UPDATE SET state = ?1, retry_after = ?2, since = ?3,
++                   boot = CASE WHEN ?1 IN ('awake', 'thrifty') AND state IN ('awake', 'thrifty')
++                               THEN boot ELSE ?4 END",
+             )?
+             .execute((state.name(), retry_after, now, boot_id()))?;
+         Ok(())
