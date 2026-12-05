@@ -1,0 +1,404 @@
+# Test runs for the review of c56aafa and 57ac6fc
+
+Machine: Linux x86_64, 4 cores. Worktree at 4976d56, with only the four
+untracked review19 test files added:
+?? crates/cli/tests/review19_first_power_row.rs
+?? crates/cli/tests/review19_wake_during_last_checkpoint.rs
+?? crates/cli/tests/review19_wind_down_during_wake.rs
+?? crates/cli/tests/review19_wind_down_while_publishing.rs
+
+## 1. The four review19 tests at 4976d56
+
+$ cargo test -p solarpds --no-fail-fast --test review19_first_power_row --test review19_wake_during_last_checkpoint --test review19_wind_down_during_wake --test review19_wind_down_while_publishing
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running tests/review19_first_power_row.rs (target/debug/deps/review19_first_power_row-8e10e829236b9f3f)
+
+running 4 tests
+test control_with_a_reading_serve_waking_closes_writes ... ok
+test control_a_row_from_an_earlier_boot_keeps_the_waiting_uploads ... ok
+test a_state_set_on_a_store_never_told_does_not_skip_the_wake_checklist ... FAILED
+test a_row_with_no_boot_keeps_the_waiting_uploads_at_boot ... FAILED
+
+failures:
+
+---- a_state_set_on_a_store_never_told_does_not_skip_the_wake_checklist stdout ----
+
+thread 'a_state_set_on_a_store_never_told_does_not_skip_the_wake_checklist' (8827) panicked at crates/cli/tests/review19_first_power_row.rs:145:5:
+serve --waking left writes open (thrifty) on a store `wake` never opened, because `power thrifty` made its first row with this boot (Some("0274259f-fc84-4ed4-914d-448fc390c8fe")): no wake checklist ran
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/std/src/panicking.rs:689:5
+   1: core::panicking::panic_fmt
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/panicking.rs:80:14
+   2: review19_first_power_row::a_state_set_on_a_store_never_told_does_not_skip_the_wake_checklist
+             at ./tests/review19_first_power_row.rs:145:5
+   3: review19_first_power_row::a_state_set_on_a_store_never_told_does_not_skip_the_wake_checklist::{closure#0}
+             at ./tests/review19_first_power_row.rs:135:72
+   4: <review19_first_power_row::a_state_set_on_a_store_never_told_does_not_skip_the_wake_checklist::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /root/.rustup/toolchains/1.97.0-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5
+   5: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+---- a_row_with_no_boot_keeps_the_waiting_uploads_at_boot stdout ----
+
+thread 'a_row_with_no_boot_keeps_the_waiting_uploads_at_boot' (8826) panicked at crates/cli/tests/review19_first_power_row.rs:205:5:
+an image for a post was removed when the box booted, before the wake checklist trusted the clock; serve --waking took the same row as an earlier boot's and closed writes (waking)
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/std/src/panicking.rs:689:5
+   1: core::panicking::panic_fmt
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/panicking.rs:80:14
+   2: review19_first_power_row::a_row_with_no_boot_keeps_the_waiting_uploads_at_boot
+             at ./tests/review19_first_power_row.rs:205:5
+   3: review19_first_power_row::a_row_with_no_boot_keeps_the_waiting_uploads_at_boot::{closure#0}
+             at ./tests/review19_first_power_row.rs:200:58
+   4: <review19_first_power_row::a_row_with_no_boot_keeps_the_waiting_uploads_at_boot::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /root/.rustup/toolchains/1.97.0-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5
+   5: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    a_row_with_no_boot_keeps_the_waiting_uploads_at_boot
+    a_state_set_on_a_store_never_told_does_not_skip_the_wake_checklist
+
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+error: test failed, to rerun pass `-p solarpds --test review19_first_power_row`
+     Running tests/review19_wake_during_last_checkpoint.rs (target/debug/deps/review19_wake_during_last_checkpoint-baee9ac0b8078936)
+
+running 2 tests
+test control_with_no_wake_wind_down_ends_asleep ... ok
+test wind_down_does_not_say_the_power_can_go_after_wake_opened_writes_from_asleep ... FAILED
+
+failures:
+
+---- wind_down_does_not_say_the_power_can_go_after_wake_opened_writes_from_asleep stdout ----
+caught on run 1
+
+thread 'wind_down_does_not_say_the_power_can_go_after_wake_opened_writes_from_asleep' (8841) panicked at crates/cli/tests/review19_wake_during_last_checkpoint.rs:183:5:
+wind-down said the power can go, and writes are open (awake):
+wake: the clock is no earlier than the newest commit or event
+the store's quick check found nothing wrong
+writes are open
+
+wind-down: writes are closed: a write is told to come back later
+the store is checkpointed: the power can go
+
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/std/src/panicking.rs:689:5
+   1: core::panicking::panic_fmt
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/panicking.rs:80:14
+   2: review19_wake_during_last_checkpoint::wind_down_does_not_say_the_power_can_go_after_wake_opened_writes_from_asleep
+             at ./tests/review19_wake_during_last_checkpoint.rs:183:5
+   3: review19_wake_during_last_checkpoint::wind_down_does_not_say_the_power_can_go_after_wake_opened_writes_from_asleep::{closure#0}
+             at ./tests/review19_wake_during_last_checkpoint.rs:180:82
+   4: <review19_wake_during_last_checkpoint::wind_down_does_not_say_the_power_can_go_after_wake_opened_writes_from_asleep::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /root/.rustup/toolchains/1.97.0-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5
+   5: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    wind_down_does_not_say_the_power_can_go_after_wake_opened_writes_from_asleep
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.73s
+
+error: test failed, to rerun pass `-p solarpds --test review19_wake_during_last_checkpoint`
+     Running tests/review19_wind_down_during_wake.rs (target/debug/deps/review19_wind_down_during_wake-a1b8360239747243)
+
+running 2 tests
+test a_wind_down_given_while_wake_runs_stands ... FAILED
+test control_with_no_wind_down_wake_opens ... ok
+
+failures:
+
+---- a_wind_down_given_while_wake_runs_stands stdout ----
+
+thread 'a_wind_down_given_while_wake_runs_stands' (8848) panicked at crates/cli/tests/review19_wind_down_during_wake.rs:160:13:
+run 1: wind-down began while wake ran, said the power can go, and wake opened writes over it (awake); the quick check took 99.6097ms
+wake: the clock is no earlier than the newest commit or event
+the store's quick check found nothing wrong
+writes are open
+
+wind-down: writes are closed: a write is told to come back later
+the store is checkpointed: the power can go
+
+runs before: []
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/std/src/panicking.rs:689:5
+   1: core::panicking::panic_fmt
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/panicking.rs:80:14
+   2: review19_wind_down_during_wake::a_wind_down_given_while_wake_runs_stands
+             at ./tests/review19_wind_down_during_wake.rs:160:13
+   3: review19_wind_down_during_wake::a_wind_down_given_while_wake_runs_stands::{closure#0}
+             at ./tests/review19_wind_down_during_wake.rs:153:46
+   4: <review19_wind_down_during_wake::a_wind_down_given_while_wake_runs_stands::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /root/.rustup/toolchains/1.97.0-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5
+   5: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    a_wind_down_given_while_wake_runs_stands
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.15s
+
+error: test failed, to rerun pass `-p solarpds --test review19_wind_down_during_wake`
+     Running tests/review19_wind_down_while_publishing.rs (target/debug/deps/review19_wind_down_while_publishing-ed23358da14e20f7)
+
+running 2 tests
+test control_with_no_wind_down_one_did_and_its_account ... ok
+test a_wind_down_while_the_directory_answers_leaves_no_did_without_its_account ... FAILED
+
+failures:
+
+---- a_wind_down_while_the_directory_answers_leaves_no_did_without_its_account stdout ----
+
+thread 'a_wind_down_while_the_directory_answers_leaves_no_did_without_its_account' (8859) panicked at crates/cli/tests/review19_wind_down_while_publishing.rs:198:5:
+create-account published [("did:plc:xeauyatvr32ew4cgzxuzz2ym", false)] naming this server, the store is asleep, and the DID's signing key is nowhere: solarpds: writes are closed while the server winds down or wakes: `solarpds wake` opens them
+
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/std/src/panicking.rs:689:5
+   1: core::panicking::panic_fmt
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/panicking.rs:80:14
+   2: review19_wind_down_while_publishing::a_wind_down_while_the_directory_answers_leaves_no_did_without_its_account
+             at ./tests/review19_wind_down_while_publishing.rs:198:5
+   3: review19_wind_down_while_publishing::a_wind_down_while_the_directory_answers_leaves_no_did_without_its_account::{closure#0}
+             at ./tests/review19_wind_down_while_publishing.rs:186:79
+   4: <review19_wind_down_while_publishing::a_wind_down_while_the_directory_answers_leaves_no_did_without_its_account::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /root/.rustup/toolchains/1.97.0-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5
+   5: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    a_wind_down_while_the_directory_answers_leaves_no_did_without_its_account
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+error: test failed, to rerun pass `-p solarpds --test review19_wind_down_while_publishing`
+error: 4 targets failed:
+    `-p solarpds --test review19_first_power_row`
+    `-p solarpds --test review19_wake_during_last_checkpoint`
+    `-p solarpds --test review19_wind_down_during_wake`
+    `-p solarpds --test review19_wind_down_while_publishing`
+exit 101
+
+## 2. Test A (review19_wake_during_last_checkpoint) ten times at 4976d56
+
+run 1: caught on run 1; test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.70s
+run 2: caught on run 1; test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.73s
+run 3: caught on run 1; test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.75s
+run 4: caught on run 1; test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.71s
+run 5: caught on run 1; test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.74s
+run 6: caught on run 1; test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.73s
+run 7: caught on run 1; test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.72s
+run 8: caught on run 1; test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.72s
+run 9: caught on run 1; test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.71s
+run 10: caught on run 1; test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.71s
+
+## 3. Test E (review19_wind_down_during_wake) five times at 4976d56
+
+run 1: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 6.35s | run 1: wind-down began while wake ran, said the power can go, and wake opened writes over it (awake); the quick check took 103.011213ms
+run 2: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 6.30s | run 1: wind-down began while wake ran, said the power can go, and wake opened writes over it (awake); the quick check took 121.718415ms
+run 3: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 6.40s | run 1: wind-down began while wake ran, said the power can go, and wake opened writes over it (awake); the quick check took 100.772384ms
+run 4: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 6.50s | run 1: wind-down began while wake ran, said the power can go, and wake opened writes over it (awake); the quick check took 108.496535ms
+run 5: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 6.99s | run 2: wind-down began while wake ran, said the power can go, and wake opened writes over it (awake); the quick check took 104.170512ms
+
+## 4. Test E against other commits' programs (SOLARPDS_TEST_RUNNER)
+
+With 9ce6f7d's program (before 57ac6fc; wake compares since with its own start):
+$ SOLARPDS_TEST_RUNNER=/tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/as-9ce6f7d.sh target/debug/deps/review19_wind_down_during_wake-a1b8360239747243 --test-threads=1
+running 2 tests
+test a_wind_down_given_while_wake_runs_stands ... ok
+test control_with_no_wind_down_wake_opens ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.25s
+exit 0
+
+With 4976d56's static program through the same wrapper, to show the wrapper is not what passes:
+$ SOLARPDS_TEST_RUNNER=/tmp/claude-0/-home-user-solar-pds/15ee0470-8963-5849-bc53-d52847460651/scratchpad/as-4976d56.sh target/debug/deps/review19_wind_down_during_wake-a1b8360239747243 --test-threads=1
+running 2 tests
+test a_wind_down_given_while_wake_runs_stands ... FAILED
+test control_with_no_wind_down_wake_opens ... ok
+failures:
+---- a_wind_down_given_while_wake_runs_stands stdout ----
+thread 'a_wind_down_given_while_wake_runs_stands' (9121) panicked at crates/cli/tests/review19_wind_down_during_wake.rs:160:13:
+run 1: wind-down began while wake ran, said the power can go, and wake opened writes over it (awake); the quick check took 100.98804ms
+wake: the clock is no earlier than the newest commit or event
+the store's quick check found nothing wrong
+writes are open
+wind-down: writes are closed: a write is told to come back later
+the store is checkpointed: the power can go
+runs before: []
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/std/src/panicking.rs:689:5
+   1: core::panicking::panic_fmt
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/panicking.rs:80:14
+   2: review19_wind_down_during_wake::a_wind_down_given_while_wake_runs_stands
+             at ./crates/cli/tests/review19_wind_down_during_wake.rs:160:13
+   3: review19_wind_down_during_wake::a_wind_down_given_while_wake_runs_stands::{closure#0}
+             at ./crates/cli/tests/review19_wind_down_during_wake.rs:153:46
+   4: <review19_wind_down_during_wake::a_wind_down_given_while_wake_runs_stands::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /root/.rustup/toolchains/1.97.0-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5
+   5: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+failures:
+    a_wind_down_given_while_wake_runs_stands
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.32s
+exit 101
+
+## 5. The prototype fixes (probes/prototype-fixes.diff) applied on 4976d56
+
+$ git apply probes/prototype-fixes.diff
+$ cargo test -p solarpds-store -p solarpds-server -p solarpds --no-fail-fast
+(from prototype-suite.log; the diff was taken out again afterwards)
+
+unittests src/main.rs: test result: ok. 0 passed; 0 failed,  0.00s
+tests/cli.rs: test result: ok. 17 passed; 0 failed,  1.29s
+tests/crash.rs: test result: ok. 1 passed; 0 failed,  1.10s
+tests/moving_hostile.rs: test result: ok. 4 passed; 0 failed,  0.12s
+tests/moving_safely.rs: test result: ok. 2 passed; 0 failed,  0.13s
+tests/power.rs: test result: ok. 5 passed; 0 failed,  0.08s
+tests/review11_handle_taken_after_directory.rs: test result: ok. 2 passed; 0 failed,  0.04s
+tests/review11_move_back_in.rs: test result: ok. 2 passed; 0 failed,  0.09s
+tests/review11_move_in_missing_blobs.rs: test result: ok. 3 passed; 0 failed,  0.08s
+tests/review11_move_out_loses_writes.rs: test result: ok. 2 passed; 0 failed,  0.15s
+tests/review12_move_in_older_repo.rs: test result: ok. 3 passed; 0 failed,  0.05s
+tests/review12_move_out_directory_refuses.rs: test result: ok. 2 passed; 0 failed,  0.07s
+tests/review13_did_escapes.rs: test result: ok. 2 passed; 0 failed,  0.06s
+tests/review13_fresh_cursors.rs: test result: ok. 2 passed; 0 failed,  0.07s
+tests/review13_move_out_unsure.rs: test result: ok. 4 passed; 0 failed,  3.08s
+tests/review14_listed_memory.rs: test result: ok. 2 passed; 0 failed,  0.36s
+tests/review14_proxy_503.rs: test result: ok. 2 passed; 0 failed,  3.06s
+tests/review15_finish_advice.rs: test result: ok. 3 passed; 0 failed,  2.73s
+tests/review15_stale_listing.rs: test result: ok. 2 passed; 0 failed,  0.07s
+tests/review16_finish_after_write.rs: test result: ok. 2 passed; 0 failed,  2.75s
+tests/review16_lost_blob.rs: test result: ok. 2 passed; 0 failed,  0.11s
+tests/review17_blob_across_sleep.rs: test result: ok. 2 passed; 0 failed,  0.04s
+tests/review17_check_then_set.rs: test result: ok. 3 passed; 0 failed,  3.13s
+tests/review17_cli_writes_closed.rs: test result: ok. 3 passed; 0 failed,  0.04s
+tests/review17_clock_floor.rs: test result: ok. 2 passed; 0 failed,  0.03s
+tests/review17_restart_closes_writes.rs: test result: ok. 2 passed; 0 failed,  0.04s
+tests/review17_slow_relay.rs: test result: ok. 2 passed; 0 failed,  0.28s
+tests/review17_wind_down_gives_up.rs: test result: ok. 2 passed; 0 failed,  10.08s
+tests/review17_write_in_flight.rs: test result: ok. 2 passed; 0 failed,  2.54s
+tests/review18_late_refusal_retry_after.rs: test result: ok. 2 passed; 0 failed,  0.86s
+tests/review18_move_out_wind_down.rs: test result: ok. 2 passed; 0 failed,  0.07s
+tests/review18_power_loss_clears_upload.rs: test result: ok. 2 passed; 0 failed,  0.05s
+tests/review18_power_marks_boot.rs: test result: ok. 2 passed; 0 failed,  0.04s
+tests/review18_published_then_refused.rs: test result: ok. 2 passed; 0 failed,  0.06s
+tests/review18_trust_clock_winding_down.rs: test result: ok. 2 passed; 0 failed,  0.04s
+tests/review18_wake_during_wind_down.rs: test result: ok. 2 passed; 0 failed,  1.54s
+tests/review19_first_power_row.rs: test result: ok. 4 passed; 0 failed,  0.05s
+tests/review19_wake_during_last_checkpoint.rs: test result: ok. 2 passed; 0 failed,  0.64s
+tests/review19_wind_down_during_wake.rs: test result: ok. 2 passed; 0 failed,  28.56s
+tests/review19_wind_down_while_publishing.rs: test result: ok. 2 passed; 0 failed,  0.05s
+tests/review3_identity_event.rs: test result: ok. 1 passed; 0 failed,  0.03s
+tests/review3_key_file_mode.rs: test result: ok. 1 passed; 0 failed,  0.03s
+tests/review3_signing_key_mismatch.rs: test result: ok. 1 passed; 0 failed,  0.04s
+tests/review4_poke_blocks_write.rs: test result: ok. 1 passed; 0 failed,  0.33s
+unittests src/lib.rs: test result: ok. 2 passed; 0 failed,  0.00s
+tests/closing_floods.rs: test result: ok. 3 passed; 0 failed,  7.05s
+tests/deactivated.rs: test result: ok. 1 passed; 0 failed,  0.05s
+tests/firehose.rs: test result: ok. 7 passed; 0 failed,  2.29s
+tests/power.rs: test result: ok. 1 passed; 0 failed,  0.04s
+tests/proxy.rs: test result: ok. 8 passed; 0 failed,  3.11s
+tests/respond.rs: test result: ok. 17 passed; 0 failed,  3.08s
+tests/review.rs: test result: ok. 4 passed; 0 failed,  3.01s
+tests/review10_closing_place_taken.rs: test result: ok. 2 passed; 0 failed,  3.35s
+tests/review11_closing_outranks_newcomers.rs: test result: ok. 2 passed; 0 failed,  0.23s
+tests/review11_deactivated_answers.rs: test result: ok. 5 passed; 0 failed,  0.10s
+tests/review12_descriptions_unchecked.rs: test result: ok. 5 passed; 0 failed,  0.08s
+tests/review13_sync_status_token.rs: test result: ok. 3 passed; 0 failed,  0.05s
+tests/review14_tls_handshake.rs: test result: ok. 3 passed; 0 failed,  0.00s
+tests/review3_idle_subscribers.rs: test result: ok. 1 passed; 0 failed,  60.10s
+tests/review3_negative_cursor.rs: test result: ok. 1 passed; 0 failed,  0.03s
+tests/review4_pinging_subscribers.rs: test result: ok. 1 passed; 0 failed,  0.52s
+tests/review4_trimmed_under_reader.rs: test result: ok. 1 passed; 0 failed,  1.88s
+tests/review5_dead_places_beat_live_ones.rs: test result: ok. 2 passed; 0 failed,  1.53s
+tests/review5_local_hop_is_one_client.rs: test result: ok. 1 passed; 0 failed,  0.02s
+tests/review5_one_site_many_prefixes.rs: test result: ok. 1 passed; 0 failed,  0.52s
+tests/review6_group_neighbour_kicks_relay.rs: test result: ok. 2 passed; 0 failed,  0.03s
+tests/review6_shared_address_churns.rs: test result: ok. 1 passed; 0 failed,  3.43s
+tests/review6_zero_limit_ignores_max.rs: test result: ok. 2 passed; 0 failed,  0.03s
+tests/review7_apply_writes_without_rkeys.rs: test result: ok. 1 passed; 0 failed,  0.66s
+tests/review7_expect_continue_http10.rs: test result: ok. 1 passed; 0 failed,  0.02s
+tests/review7_preferences_scope.rs: test result: ok. 2 passed; 0 failed,  0.03s
+tests/review7_repo_handle_case.rs: test result: ok. 1 passed; 0 failed,  0.03s
+tests/review7_reused_app_password_name.rs: test result: ok. 1 passed; 0 failed,  0.03s
+tests/review7_sign_out_undone.rs: test result: ok. 2 passed; 0 failed,  0.03s
+tests/review7_slow_sign_in_body_holds_places.rs: test result: ok. 2 passed; 0 failed,  0.63s
+tests/review7_upload_too_large_up_front.rs: test result: ok. 1 passed; 0 failed,  0.03s
+tests/review8_answers_outlive_turns.rs: test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 5.35s
+tests/review8_get_feed_token.rs: test result: ok. 1 passed; 0 failed,  0.03s
+tests/review8_mixed_case_lxm.rs: test result: ok. 3 passed; 0 failed,  0.03s
+tests/review8_preflight.rs: test result: ok. 1 passed; 0 failed,  0.02s
+tests/review8_service_address.rs: test result: ok. 1 passed; 0 failed,  0.02s
+tests/review8_unknown_methods_default.rs: test result: ok. 1 passed; 0 failed,  0.03s
+tests/review9_chunked_upload_framing.rs: test result: ok. 3 passed; 0 failed,  1.70s
+tests/review9_closing_connections_hold_places.rs: test result: ok. 2 passed; 0 failed,  7.04s
+tests/review9_old_access_tokens.rs: test result: ok. 1 passed; 0 failed,  0.02s
+tests/review9_service_token_after_revoke.rs: test result: ok. 1 passed; 0 failed,  0.03s
+tests/review9_sign_out_two_back.rs: test result: ok. 2 passed; 0 failed,  0.03s
+tests/review_fixes.rs: test result: ok. 4 passed; 0 failed,  11.18s
+tests/review_fixtures.rs: test result: ok. 1 passed; 0 failed,  0.00s
+tests/review_image_starved.rs: test result: ok. 1 passed; 0 failed,  2.34s
+tests/review_refusal.rs: test result: ok. 3 passed; 0 failed,  1.62s
+tests/serve.rs: test result: ok. 17 passed; 0 failed,  7.53s
+tests/service_upload.rs: test result: ok. 3 passed; 0 failed,  0.07s
+tests/signed_in.rs: test result: ok. 6 passed; 0 failed,  1.05s
+tests/validation.rs: test result: ok. 2 passed; 0 failed,  0.11s
+unittests src/lib.rs: test result: ok. 3 passed; 0 failed,  0.01s
+tests/blobs.rs: test result: ok. 7 passed; 0 failed,  0.11s
+tests/hardening.rs: test result: ok. 12 passed; 0 failed,  2.46s
+tests/power.rs: test result: ok. 4 passed; 0 failed,  0.04s
+tests/review.rs: test result: ok. 2 passed; 0 failed,  3.58s
+tests/review10_sign_out_after_grace.rs: test result: ok. 2 passed; 0 failed,  0.03s
+tests/review11_refresh_rows_grow.rs: test result: ok. 2 passed; 0 failed,  0.47s
+tests/review3_clock_trim.rs: test result: ok. 1 passed; 0 failed,  0.12s
+tests/review3_new_blob.rs: test result: ok. 1 passed; 0 failed,  0.03s
+tests/review3_open_during_upload.rs: test result: ok. 1 passed; 0 failed,  0.04s
+tests/review3_same_value_update.rs: test result: ok. 1 passed; 0 failed,  0.02s
+tests/review4_clock_ahead_stops_trimming.rs: test result: ok. 1 passed; 0 failed,  1.57s
+tests/review5_cleanup_strands_files.rs: test result: ok. 1 passed; 0 failed,  7.62s
+tests/review5_two_events_ahead.rs: test result: ok. 1 passed; 0 failed,  1.68s
+tests/review6_cleanup_cut_short_loses_files.rs: test result: ok. 2 passed; 0 failed,  3.51s
+tests/review6_first_atproto_method_without_key.rs: test result: ok. 1 passed; 0 failed,  0.03s
+tests/review6_scratch_name_truncates_another.rs: test result: ok. 1 passed; 0 failed,  0.32s
+tests/review6_trim_scans_far_ahead_run.rs: test result: ok. 1 passed; 0 failed,  1.48s
+tests/review_amplification.rs: test result: ok. 2 passed; 0 failed,  1.31s
+tests/review_blob_repair.rs: test result: ok. 1 passed; 0 failed,  0.08s
+tests/review_long_did.rs: test result: ok. 1 passed; 0 failed,  0.04s
+tests/review_upgrade.rs: test result: ok. 1 passed; 0 failed,  6.10s
+tests/roundtrip.rs: test result: ok. 16 passed; 0 failed,  3.26s
+tests/sessions.rs: test result: ok. 5 passed; 0 failed,  0.12s
+tests/token_sessions.rs: test result: ok. 1 passed; 0 failed,  0.04s
+tests/writes.rs: test result: ok. 13 passed; 0 failed,  3.69s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s: test result: ok. 0 passed; 0 failed,  0.00s
+
+total: 335 passed, 0 failed
+
+## 6. The whole workspace at 4976d56 with the four review19 files added
+
+$ cargo test --workspace --no-fail-fast
+(from full-suite.log, copied next to this file)
+
+total: 496 passed, 5 failed
+the failures, all of them review19 tests:
+test a_state_set_on_a_store_never_told_does_not_skip_the_wake_checklist ... FAILED
+test a_row_with_no_boot_keeps_the_waiting_uploads_at_boot ... FAILED
+test wind_down_does_not_say_the_power_can_go_after_wake_opened_writes_from_asleep ... FAILED
+test a_wind_down_given_while_wake_runs_stands ... FAILED
+test a_wind_down_while_the_directory_answers_leaves_no_did_without_its_account ... FAILED
+so the existing tests (496 passed less the 5 review19 controls) are 491, all passing.

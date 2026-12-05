@@ -206,6 +206,21 @@ fn writes_close_while_winding_down_and_waking() {
     assert_eq!(refused.status, 503);
     assert_eq!(refused.header("retry-after"), Some("60"));
 
+    // Asleep, as a finished wind-down leaves it: closed, an hour when no
+    // wait was given.
+    server
+        .owner
+        .set_power(PowerState::Asleep, None, NOW + 1)
+        .unwrap();
+    let refused = server.create("asleep");
+    assert_eq!(
+        (refused.status, refused.json["message"].as_str()),
+        (503, Some("Writes are closed while the server sleeps"))
+    );
+    assert_eq!(refused.header("retry-after"), Some("3600"));
+    assert_eq!(server.get("_status").json["state"], json!("asleep"));
+    assert_eq!(server.get("_status").json["writes"], json!(false));
+
     // Awake, and thrifty: open.
     server
         .owner

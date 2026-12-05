@@ -81,10 +81,9 @@ impl fmt::Display for Error {
             Error::Busy => f.write_str(
                 "the write-ahead log is in use by a reader or writer, and could not be emptied",
             ),
-            Error::WritesClosed => f.write_str(
-                "writes are closed while the server winds down or wakes: \
-                 `solarpds wake` opens them",
-            ),
+            Error::WritesClosed => {
+                f.write_str("writes are closed for want of power: `solarpds wake` opens them")
+            }
         }
     }
 }

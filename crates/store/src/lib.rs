@@ -305,12 +305,26 @@ impl Store {
         did_doc: &[u8],
         now_micros: u64,
     ) -> Result<(), Error> {
+        self.set_identity_as(did, handle, did_doc, now_micros, true)
+    }
+
+    /// `gated`: refused while writes are closed.
+    pub(crate) fn set_identity_as(
+        &self,
+        did: &str,
+        handle: Option<&str>,
+        did_doc: &[u8],
+        now_micros: u64,
+        gated: bool,
+    ) -> Result<(), Error> {
         let handle = handle.map(str::to_ascii_lowercase);
         let tx = rusqlite::Transaction::new_unchecked(
             &self.conn,
             rusqlite::TransactionBehavior::Immediate,
         )?;
-        power::open_for_writes(&tx)?;
+        if gated {
+            power::open_for_writes(&tx)?;
+        }
         if let Some(handle) = &handle {
             let holder: Option<String> = tx
                 .query_row(

@@ -1374,3 +1374,39 @@ After the review, the full budget run found the server's settled memory
 over its budget, 416 KiB against 400: 72dbb28 read the power state when
 the store was opened. The state is asked in the query that clears unused
 uploads instead, and the figure is 348 KiB, as before.
+
+## what a review of 57ac6fc found
+
+A twentieth reviewer took c56aafa and 57ac6fc, the memory fix and the
+fixes for the review of 72dbb28, and wrote
+[`research/reviews/2026-12-05-57ac6fc`](../research/reviews/2026-12-05-57ac6fc).
+It confirmed the memory figure (416 KiB settled before c56aafa, 348
+after), found the asleep state handled wherever a state is matched, and
+the boot rules right on every path but the first row. Four findings, all
+low, all dealt with; each has its test, named `review19_*`.
+
+1. **A wind-down that finished while `wake` ran was opened over**, after
+   it had said the power could go. `wake` read its quick check of the
+   whole file while the wind-down waited, and the two often finished in
+   that order. `wake` now opens from asleep only if the store was asleep
+   when it began, and says to run it again otherwise.
+2. **A `wake` during the wind-down's last checkpoint** opened writes, and
+   the wind-down still said the power could go. It looks at the state
+   once more after that checkpoint, and fails if another command changed
+   it. A moment is left between that look and the power going, which only
+   the supervisor can close.
+3. **A wind-down while the PLC directory answered `create-account`** left
+   the DID published and its signing key nowhere. Once the directory has
+   the DID, the account and its identity are kept whatever the power
+   state: the one change the store takes while writes are closed.
+4. **The first row of the power table**, made by `power awake|thrifty` on
+   a store never told, was stamped with this boot, so `serve --waking`
+   left writes open without the checklist; and a row with no boot was
+   cleared at opening as if set in this boot. The first such row has no
+   boot now, and opening the store clears nothing while the state may be
+   left from an earlier boot: one with no boot counts.
+
+The notes without tests were mostly wording: the store's comments and its
+refusal still spoke of four states, the server told a client "about to
+sleep" while asleep, and `wind-down` said the store was checkpointed after
+saying it was not. Those are fixed, and the server's test covers asleep.

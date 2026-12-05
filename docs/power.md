@@ -34,24 +34,31 @@ read: no token checked, no body taken in. Writes are `createRecord`,
 `putPreferences`. Signing in, refreshing and signing out are not refused,
 so that the app stays signed in through a night; reading and the firehose
 go on as long as the server runs. The refusal is `ServiceUnavailable` with
-`Retry-After` set to what the supervisor gave, or an hour while winding
-down and a minute while waking when it gave nothing.
+`Retry-After` set to what the supervisor gave, or when it gave nothing an
+hour while winding down or asleep and a minute while waking.
 
 The store refuses too, inside the transaction of every change to a repo or
 what goes with it: records, uploads, preferences, imports, activation,
 identities, new accounts and signing keys. So a write whose body was still
 arriving when winding down began is refused when it comes to be kept, and
 so is one from the command line (`write`, `import`, `move-in` and the
-rest): once `wind-down` has closed writes, nothing more goes into the
-store, and a change that began before is finished, and checkpointed, first.
-A write the store refuses this way is told 503 with `Retry-After`, as one
-turned away at its head is. `create-account`, `move-in` and `move-out`
-look before they send anything to the PLC directory, and refuse while
-writes are closed: what they would keep afterwards could not be kept, and
-an operation in the directory cannot be taken back. `move-out` asks the
-new server to activate the account before it keeps the new DID document
-here, so that a store that closes meanwhile cannot leave the account
-active nowhere.
+rest): once `wind-down` has closed writes, no repo changes, and a change
+that began before is finished, and checkpointed, first. What goes with
+signing in, and the battery's readings, are still kept, and are synced
+like everything else. A write the store refuses this way is told 503 with
+`Retry-After`, as one turned away at its head is.
+
+`create-account`, `move-in` and `move-out` look before they send anything
+to the PLC directory, and refuse while writes are closed, as an operation
+in the directory cannot be taken back. A wind-down can still begin while
+the directory answers. `create-account` then keeps the account it has
+published whatever the state, the one change the store takes while writes
+are closed, as its signing key is held nowhere else. `move-in --token`
+leaves the directory naming this server with the account not yet active
+here; running it again once writes are open finishes the move. `move-out`
+asks the new server to activate the account before it keeps the new DID
+document here, so that a store that closes meanwhile cannot leave the
+account active nowhere.
 
 The battery's charge is kept beside the state, as the supervisor last read
 it. It is shown, and changes nothing by itself: the thresholds are the
@@ -78,17 +85,25 @@ awake and thrifty, where writes are open. It does not open writes that are
 closed: only `wake` does that. It looks at the state and sets it under one
 lock, so a `wind-down` at the same moment stands, and it keeps the boot
 writes were opened in, so that moving to thrifty does not make a state left
-from an earlier boot look new.
+from an earlier boot look new. On a store never told, it keeps no boot:
+`wake` has not opened writes in this one.
 
 `wind-down` closes writes, then checkpoints the write-ahead log. Each try
 waits a tenth of a second at most behind a write or a reader, such as an
 export, which keeps part of the log in use, so that it holds up nothing
 else for long; it tries for ten seconds. Then it sets the state to asleep,
-if nothing has changed it meanwhile, empties the log of that last write,
-and says the power can go. If the log cannot be emptied, it says so and
-fails, and the state stays winding down: what is in the log is safe in it,
-since every commit is synced, so the store is whole either way and only
-takes longer to open; running `wind-down` again finishes it.
+if nothing has changed it meanwhile, and empties the log again of that
+write and any sign-ins since. It looks at the state once more, and says
+the power can go only if it is still the asleep it set. If another command
+changed the state at either look (a `wake` that opened writes, a
+`serve --waking`, a second `wind-down`), it says so and fails, and does
+not say the power can go. If the log cannot be emptied the first time, it
+says so and fails, and the state stays winding down: what is in the log is
+safe in it, since every commit is synced, so the store is whole either way
+and only takes longer to open; running `wind-down` again finishes it. If
+it cannot be emptied the second time, it says so, and that the power can
+go, for the same reason. Between its last look and the power going, only
+the supervisor can keep `wake` from running.
 
 `wake` is the wake checklist, from the feasibility study, as far as the
 server's part goes:
@@ -109,16 +124,20 @@ server's part goes:
    and goes on: revisions then follow on from the newest one.
 3. SQLite's quick check of the whole file finds nothing wrong. Opening the
    store has already replayed the write-ahead log.
-4. Writes open: the state is awake. This is done from waking, from asleep,
-   as `wind-down` leaves a box it has finished with, and from a winding
+4. Writes open: the state is awake. This is done from waking; from asleep,
+   as `wind-down` leaves a box it has finished with, if it was asleep when
+   `wake` began (a wind-down that finishes while `wake` runs stands, and
+   `wake` says to run it again if the power is to stay); and from a winding
    down left by an earlier boot, as a box whose power went before it
    finished leaves it. Not from a winding down set in this boot: that one
    is under way, or was stopped part way, and `wake` says to run
    `wind-down` again first. Uploads waiting for the post they were made for
    get a fresh hour, since theirs may have run out while the box slept;
    none are cleared while writes are closed, nor when the store is opened
-   with a state left from an earlier boot, when the clock may not yet be
-   right.
+   with a state that may be left from an earlier boot, when the clock may
+   not yet be right: one from another boot, one with no boot, or any on a
+   machine whose kernel names none. The hourly clearing makes up for it
+   once writes are open.
 5. Each relay given with `--crawl` is asked to read the server again,
    under `--hostname`, so that relays that marked it gone while it slept
    come back from their cursors. Asked after writes open, so that a relay
@@ -187,8 +206,17 @@ the Pi that talks to it, runs:
   closed, and crawl requests to a relay on this machine and to one that is
   not there.
 - The `review17_*` tests in [`crates/cli/tests`](../crates/cli/tests), from
-  the review of this work: a restart in the same boot, a write whose body
-  arrives after winding down began, the command line's own writes, a
+  the first review of this work: a restart in the same boot, a write whose
+  body arrives after winding down began, the command line's own writes, a
   `wind-down` at the same moment as `power` or `wake`, a reader holding the
   log, a slow relay, a clock between the newest commit and the newest
   event, and an upload across a night.
+- The `review18_*` tests, from the second: a DID published and then
+  refused, a wind-down during `move-out`, `power` marking the boot, `wake`
+  during a wind-down, `Retry-After` on the store's own refusal, an upload
+  after a battery ran out, and `--trust-clock` on an earlier boot's
+  winding down.
+- The `review19_*` tests, from the third: a wind-down that finishes while
+  `wake` runs, a `wake` during the last checkpoint, a wind-down while the
+  PLC directory answers `create-account`, and the first row of the power
+  table.

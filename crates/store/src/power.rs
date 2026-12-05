@@ -2,11 +2,12 @@
 //! line, and what the wake checklist asks of the store.
 //!
 //! A box on a solar battery goes through five states (docs/power.md):
-//! awake, thrifty, winding down, asleep and waking. Asleep, nothing runs,
-//! so the store keeps the other four. Writes are open while awake or
-//! thrifty, and closed while winding down and while waking, until the wake
-//! checklist has passed. A store that has never been told is awake, so a
-//! server with no supervisor behaves as it always has.
+//! awake, thrifty, winding down, asleep and waking. Asleep is kept once
+//! `wind-down` has finished, and is what a store halted that way says when
+//! it starts again. Writes are open while awake or thrifty, and closed
+//! otherwise, until the wake checklist has passed. A store that has never
+//! been told is awake, so a server with no supervisor behaves as it always
+//! has.
 
 use crate::{Error, Store, rev_column};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
@@ -148,7 +149,10 @@ impl Store {
 
     /// Sets the power state, and how long a refused client should wait. The
     /// battery's charge is kept as it was, and so is the boot writes were
-    /// opened in when the state only moves between awake and thrifty.
+    /// opened in when the state only moves between awake and thrifty. The
+    /// first row, on a store never told, is given no boot for those: writes
+    /// were not opened by `wake` in this boot, and the store may have been
+    /// left awake by a battery that ran out.
     pub fn set_power(
         &self,
         state: PowerState,
@@ -158,7 +162,8 @@ impl Store {
         let now = i64::try_from(now_micros).map_err(|_| Error::Corrupt("a time out of range"))?;
         self.conn
             .prepare_cached(
-                "INSERT INTO power (id, state, retry_after, since, boot) VALUES (1, ?1, ?2, ?3, ?4)
+                "INSERT INTO power (id, state, retry_after, since, boot)
+                 VALUES (1, ?1, ?2, ?3, CASE WHEN ?1 IN ('awake', 'thrifty') THEN NULL ELSE ?4 END)
                  ON CONFLICT (id) DO UPDATE SET state = ?1, retry_after = ?2, since = ?3,
                    boot = CASE WHEN ?1 IN ('awake', 'thrifty') AND state IN ('awake', 'thrifty')
                                THEN boot ELSE ?4 END",

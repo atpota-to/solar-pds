@@ -603,8 +603,7 @@ fn create_plc_account(args: &[String]) -> Result<(), String> {
     let store = open(store, true)?;
     // No DID has an account here yet, so any holder is another account.
     moving::handle_free(&store, Some(&handle), "")?;
-    // And writes open: found closed after the DID is published, the account
-    // could not be kept.
+    // And writes open, so that nothing is published while they are closed.
     moving::writes_open(&store)?;
     let rotation = store.plc_rotation_key().map_err(|e| e.to_string())?;
     let signing = new_signing_key()?;
@@ -629,16 +628,14 @@ fn create_plc_account(args: &[String]) -> Result<(), String> {
             "the PLC directory took {did}'s first operation, and gives back something else"
         ));
     }
-    let now = now_micros()?;
-    store
-        .create_account(&did, &signing, now)
-        .map_err(|e| e.to_string())?;
     let mut doc = Vec::new();
     if !plc::document(&did, &state).encode(&mut doc) {
         return Err("the DID document could not be written".into());
     }
+    // Published: kept whatever the power state, as a wind-down while the
+    // directory answered would otherwise leave the DID's key nowhere.
     store
-        .set_identity(&did, Some(&handle), &doc, now)
+        .keep_published_account(&did, &signing, Some(&handle), &doc, now_micros()?)
         .map_err(|e| e.to_string())?;
     println!("created {did}, hosted at https://{hostname}, with the handle {handle}");
     println!("signing key did:key:{}", signing.public().to_multikey());

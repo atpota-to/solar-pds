@@ -216,10 +216,11 @@ CREATE INDEX refresh_token_by_session ON refresh_token (session);
     Migration {
         sql: "
 -- One row, or none for a store that has never been told, which is awake.
--- state is awake, thrifty, winding-down or waking; battery a percentage;
--- retry_after the seconds a client refused a write should wait; since when
--- the state was set, in microseconds; boot the kernel's name for the boot of
--- the machine it was set in, where it has one.
+-- state is awake, thrifty, winding-down, asleep or waking; battery a
+-- percentage; retry_after the seconds a client refused a write should wait;
+-- since when the state was set, in microseconds; boot the kernel's name for
+-- the boot of the machine it was set in, where it has one, or for awake and
+-- thrifty the boot `wake` opened writes in.
 CREATE TABLE power (
     id          INTEGER PRIMARY KEY CHECK (id = 1),
     state       TEXT NOT NULL,

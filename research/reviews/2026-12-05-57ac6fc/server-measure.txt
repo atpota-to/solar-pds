@@ -1,0 +1,172 @@
+=== round 1: 9ce6f7d (3585192 bytes)
+resident after 200 requests, KiB                        3,332
+of it the server's own memory, KiB                        416
+resident with 16 connections open, KiB                  5,864
+of it the server's own memory, KiB                      2,948
+threads with 16 connections open                           18
+context switches in 20 s idle, 16 connections and a subscriber        0
+most ever resident, after 50 exports, KiB               5,860
+anonymous memory, round 25 less round 5, KiB                0
+threads once every connection has closed                    2
+METRIC settled_kib 3332
+METRIC settled_anon_kib 416
+METRIC held_16_kib 5864
+METRIC held_16_anon_kib 2948
+METRIC held_16_threads 18
+METRIC idle_switches 0
+METRIC peak_kib 5860
+METRIC export_growth_kib 0
+METRIC threads_after 2
+=== round 1: c56aafa (3585064 bytes)
+resident after 200 requests, KiB                        3,264
+of it the server's own memory, KiB                        348
+resident with 16 connections open, KiB                  5,804
+of it the server's own memory, KiB                      2,888
+threads with 16 connections open                           18
+context switches in 20 s idle, 16 connections and a subscriber        0
+most ever resident, after 50 exports, KiB               5,860
+anonymous memory, round 25 less round 5, KiB                4
+threads once every connection has closed                    2
+METRIC settled_kib 3264
+METRIC settled_anon_kib 348
+METRIC held_16_kib 5804
+METRIC held_16_anon_kib 2888
+METRIC held_16_threads 18
+METRIC idle_switches 0
+METRIC peak_kib 5860
+METRIC export_growth_kib 4
+METRIC threads_after 2
+=== round 1: 4976d56 (3587496 bytes)
+resident after 200 requests, KiB                        3,212
+of it the server's own memory, KiB                        352
+resident with 16 connections open, KiB                  5,812
+of it the server's own memory, KiB                      2,892
+threads with 16 connections open                           18
+context switches in 20 s idle, 16 connections and a subscriber        0
+most ever resident, after 50 exports, KiB               5,804
+anonymous memory, round 25 less round 5, KiB                4
+threads once every connection has closed                    2
+METRIC settled_kib 3212
+METRIC settled_anon_kib 352
+METRIC held_16_kib 5812
+METRIC held_16_anon_kib 2892
+METRIC held_16_threads 18
+METRIC idle_switches 0
+METRIC peak_kib 5804
+METRIC export_growth_kib 4
+METRIC threads_after 2
+=== round 2: 9ce6f7d (3585192 bytes)
+resident after 200 requests, KiB                        3,328
+of it the server's own memory, KiB                        412
+resident with 16 connections open, KiB                  5,860
+of it the server's own memory, KiB                      2,944
+threads with 16 connections open                           18
+context switches in 20 s idle, 16 connections and a subscriber        0
+most ever resident, after 50 exports, KiB               5,988
+anonymous memory, round 25 less round 5, KiB                0
+threads once every connection has closed                    2
+METRIC settled_kib 3328
+METRIC settled_anon_kib 412
+METRIC held_16_kib 5860
+METRIC held_16_anon_kib 2944
+METRIC held_16_threads 18
+METRIC idle_switches 0
+METRIC peak_kib 5988
+METRIC export_growth_kib 0
+METRIC threads_after 2
+=== round 2: c56aafa (3585064 bytes)
+resident after 200 requests, KiB                        3,268
+of it the server's own memory, KiB                        352
+resident with 16 connections open, KiB                  5,808
+of it the server's own memory, KiB                      2,892
+threads with 16 connections open                           18
+context switches in 20 s idle, 16 connections and a subscriber        0
+most ever resident, after 50 exports, KiB               5,860
+anonymous memory, round 25 less round 5, KiB                4
+threads once every connection has closed                    2
+METRIC settled_kib 3268
+METRIC settled_anon_kib 352
+METRIC held_16_kib 5808
+METRIC held_16_anon_kib 2892
+METRIC held_16_threads 18
+METRIC idle_switches 0
+METRIC peak_kib 5860
+METRIC export_growth_kib 4
+METRIC threads_after 2
+=== round 2: 4976d56 (3587496 bytes)
+resident after 200 requests, KiB                        3,208
+of it the server's own memory, KiB                        348
+resident with 16 connections open, KiB                  5,808
+of it the server's own memory, KiB                      2,888
+threads with 16 connections open                           18
+context switches in 20 s idle, 16 connections and a subscriber        0
+most ever resident, after 50 exports, KiB               5,804
+anonymous memory, round 25 less round 5, KiB                4
+threads once every connection has closed                    2
+METRIC settled_kib 3208
+METRIC settled_anon_kib 348
+METRIC held_16_kib 5808
+METRIC held_16_anon_kib 2888
+METRIC held_16_threads 18
+METRIC idle_switches 0
+METRIC peak_kib 5804
+METRIC export_growth_kib 4
+METRIC threads_after 2
+=== round 3: 9ce6f7d (3585192 bytes)
+resident after 200 requests, KiB                        3,332
+of it the server's own memory, KiB                        416
+resident with 16 connections open, KiB                  5,864
+of it the server's own memory, KiB                      2,948
+threads with 16 connections open                           18
+context switches in 20 s idle, 16 connections and a subscriber        0
+most ever resident, after 50 exports, KiB               5,988
+anonymous memory, round 25 less round 5, KiB                0
+threads once every connection has closed                    2
+METRIC settled_kib 3332
+METRIC settled_anon_kib 416
+METRIC held_16_kib 5864
+METRIC held_16_anon_kib 2948
+METRIC held_16_threads 18
+METRIC idle_switches 0
+METRIC peak_kib 5988
+METRIC export_growth_kib 0
+METRIC threads_after 2
+=== round 3: c56aafa (3585064 bytes)
+resident after 200 requests, KiB                        3,268
+of it the server's own memory, KiB                        352
+resident with 16 connections open, KiB                  5,808
+of it the server's own memory, KiB                      2,892
+threads with 16 connections open                           18
+context switches in 20 s idle, 16 connections and a subscriber        0
+most ever resident, after 50 exports, KiB               5,860
+anonymous memory, round 25 less round 5, KiB                4
+threads once every connection has closed                    2
+METRIC settled_kib 3268
+METRIC settled_anon_kib 352
+METRIC held_16_kib 5808
+METRIC held_16_anon_kib 2892
+METRIC held_16_threads 18
+METRIC idle_switches 0
+METRIC peak_kib 5860
+METRIC export_growth_kib 4
+METRIC threads_after 2
+=== round 3: 4976d56 (3587496 bytes)
+resident after 200 requests, KiB                        3,208
+of it the server's own memory, KiB                        348
+resident with 16 connections open, KiB                  5,808
+of it the server's own memory, KiB                      2,888
+threads with 16 connections open                           18
+context switches in 20 s idle, 16 connections and a subscriber        0
+most ever resident, after 50 exports, KiB               5,804
+anonymous memory, round 25 less round 5, KiB                4
+threads once every connection has closed                    2
+METRIC settled_kib 3208
+METRIC settled_anon_kib 348
+METRIC held_16_kib 5808
+METRIC held_16_anon_kib 2888
+METRIC held_16_threads 18
+METRIC idle_switches 0
+METRIC peak_kib 5804
+METRIC export_growth_kib 4
+METRIC threads_after 2
+done

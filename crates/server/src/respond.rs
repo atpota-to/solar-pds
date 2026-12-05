@@ -973,7 +973,7 @@ pub(crate) fn writes_closed(app: &App, nsid: &str) -> Option<Response> {
             3600,
         ),
         PowerState::Waking => ("Writes are closed until the server has finished waking", 60),
-        PowerState::Asleep => ("Writes are closed: the server is about to sleep", 3600),
+        PowerState::Asleep => ("Writes are closed while the server sleeps", 3600),
     };
     let mut response = refusal(503, "ServiceUnavailable", message);
     response.headers.push((

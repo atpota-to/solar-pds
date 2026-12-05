@@ -40,7 +40,7 @@ pub fn power(args: &[String]) -> Result<(), String> {
             Some(state @ (PowerState::Awake | PowerState::Thrifty)) => state,
             Some(_) => {
                 return Err(format!(
-                    "{wanted} is set by `solarpds wind-down` and `solarpds wake`, \
+                    "{wanted} is set by `solarpds wind-down`, `wake` or `serve --waking`, \
                      which do what it takes"
                 ));
             }
@@ -111,65 +111,74 @@ pub fn wind_down(args: &[String]) -> Result<(), String> {
         .set_power(PowerState::WindingDown, retry_after, since)
         .map_err(|e| e.to_string())?;
     println!("writes are closed: a write is told to come back later");
-    // A write already under way finishes first. A reader, such as an
-    // export in progress, can keep part of the log in use; each try waits a
-    // tenth of a second at most, so as not to hold up the server's own
-    // work, and the tries go on for ten seconds.
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    loop {
-        match store.checkpoint() {
-            Ok(()) => break,
-            Err(solarpds_store::Error::Busy) if std::time::Instant::now() < until => {
-                std::thread::sleep(std::time::Duration::from_millis(200));
-            }
-            // Every commit in the log is synced: the store is whole without
-            // the checkpoint, and only takes longer to open. Writes stay
-            // closed, winding down, and `wake` leaves it so in this boot
-            // until a wind-down has finished.
-            Err(e) => {
-                return Err(format!(
-                    "{e}: writes stay closed, and what is in the log is safe in it, though \
-                     the store takes longer to open; run wind-down again to finish"
-                ));
-            }
-        }
-    }
+    // Every commit in the log is synced: the store is whole without the
+    // checkpoint, and only takes longer to open. Writes stay closed,
+    // winding down, and `wake` leaves it so in this boot until a wind-down
+    // has finished.
+    checkpoint(&store).map_err(|e| {
+        format!(
+            "{e}: writes stay closed, and what is in the log is safe in it, though the \
+             store takes longer to open; run wind-down again to finish"
+        )
+    })?;
     // Asleep, if no one has changed the state since this run set it: that
     // is what `wake` opens from, where a winding down set in this boot,
     // still under way, it leaves alone.
+    let slept = now_micros()?;
     let asleep = store
         .set_power_when(
             |p| p.state == PowerState::WindingDown && p.since_micros == since,
             PowerState::Asleep,
             retry_after,
-            now_micros()?,
+            slept,
         )
         .map_err(|e| e.to_string())?;
     if !asleep {
-        let state = store.power().map_err(|e| e.to_string())?.state;
-        return Err(format!(
-            "the state changed to {} while winding down: the power should not go",
-            state.name()
-        ));
+        return Err(changed(&store)?);
     }
-    // Setting asleep wrote to the log: emptied again, which takes a moment,
-    // as nothing can have been written since but that.
+    // Setting asleep wrote to the log, as may sign-ins meanwhile: emptied
+    // again. Whatever is left is as safe in the log as before.
+    let emptied = checkpoint(&store);
+    // And still the asleep this run set: a `wake` meanwhile opens writes,
+    // and then the power should not go.
+    let power = store.power().map_err(|e| e.to_string())?;
+    if !(power.state == PowerState::Asleep && power.since_micros == slept) {
+        return Err(changed(&store)?);
+    }
+    match emptied {
+        Ok(()) => println!("the store is checkpointed: the power can go"),
+        Err(e) => println!(
+            "the log was not emptied of the last writes ({e}), which are safe in it: the power can go"
+        ),
+    }
+    Ok(())
+}
+
+/// Moves the write-ahead log into the database file. A write already under
+/// way finishes first. A reader, such as an export in progress, can keep
+/// part of the log in use; each try waits a tenth of a second at most, so
+/// as not to hold up the server's own work, and the tries go on for ten
+/// seconds.
+fn checkpoint(store: &Store) -> Result<(), solarpds_store::Error> {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
         match store.checkpoint() {
-            Ok(()) => break,
             Err(solarpds_store::Error::Busy) if std::time::Instant::now() < until => {
                 std::thread::sleep(std::time::Duration::from_millis(200));
             }
-            // As above: whole, and asleep.
-            Err(e) => {
-                println!("the log was not emptied after the last write ({e}): it is safe in it");
-                break;
-            }
+            done => return done,
         }
     }
-    println!("the store is checkpointed: the power can go");
-    Ok(())
+}
+
+/// Why a wind-down stops short: another command changed the state.
+fn changed(store: &Store) -> Result<String, String> {
+    let state = store.power().map_err(|e| e.to_string())?.state;
+    Ok(format!(
+        "the state was changed to {} by another command while winding down: \
+         this run does not say the power can go",
+        state.name()
+    ))
 }
 
 /// The `wake` command: the wake checklist. Writes stay closed until the
@@ -199,6 +208,9 @@ pub fn wake(args: &[String]) -> Result<(), String> {
     }
     let store = open(store, false)?;
     let now = now_micros()?;
+    // The state as this run begins: an asleep set after it is a wind-down
+    // given while waking, which stands.
+    let before = store.power().map_err(|e| e.to_string())?;
     // Closed first, if they were open. A state that closes them already,
     // as the winding down a halted box was left in, stays.
     store
@@ -231,14 +243,18 @@ pub fn wake(args: &[String]) -> Result<(), String> {
         ));
     }
     println!("the store's quick check found nothing wrong");
-    // Open from waking, or asleep, as `wind-down` leaves a box it has
-    // finished with; or from a winding down an earlier boot left, as a box
-    // whose power went before it finished. Not from a winding down set in
-    // this boot: that one is under way, or was stopped part way.
+    // Open from waking; or asleep, as `wind-down` leaves a box it has
+    // finished with, if it was asleep when this run began; or from a
+    // winding down an earlier boot left, as a box whose power went before it
+    // finished. Not from a winding down set in this boot: that one is under
+    // way, or was stopped part way.
     let opened = store
         .set_power_when(
             |p| match p.state {
-                PowerState::Waking | PowerState::Asleep => true,
+                PowerState::Waking => true,
+                PowerState::Asleep => {
+                    before.state == PowerState::Asleep && p.since_micros == before.since_micros
+                }
                 PowerState::WindingDown => !p.set_this_boot,
                 _ => false,
             },
@@ -252,6 +268,9 @@ pub fn wake(args: &[String]) -> Result<(), String> {
         return Err(match power.state {
             PowerState::WindingDown => "a wind-down is under way in this boot, or was stopped \
                  before it finished: writes stay closed; run wind-down again, then wake"
+                .to_owned(),
+            PowerState::Asleep => "a wind-down finished while waking: writes stay closed; \
+                 run wake again if the power is to stay"
                 .to_owned(),
             state => format!(
                 "the state changed to {} while waking: writes stay closed",

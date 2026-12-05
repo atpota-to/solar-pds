@@ -1,0 +1,133 @@
+diff --git a/crates/cli/src/main.rs b/crates/cli/src/main.rs
+index a3d9475..f87c056 100644
+--- a/crates/cli/src/main.rs
++++ b/crates/cli/src/main.rs
+@@ -630,8 +630,10 @@ fn create_plc_account(args: &[String]) -> Result<(), String> {
+         ));
+     }
+     let now = now_micros()?;
++    // PROTOTYPE: published, so kept whatever the power state: the key exists
++    // nowhere else.
+     store
+-        .create_account(&did, &signing, now)
++        .keep_published_account(&did, &signing, now)
+         .map_err(|e| e.to_string())?;
+     let mut doc = Vec::new();
+     if !plc::document(&did, &state).encode(&mut doc) {
+diff --git a/crates/cli/src/power.rs b/crates/cli/src/power.rs
+index de0573a..94c2754 100644
+--- a/crates/cli/src/power.rs
++++ b/crates/cli/src/power.rs
+@@ -137,12 +137,13 @@ pub fn wind_down(args: &[String]) -> Result<(), String> {
+     // Asleep, if no one has changed the state since this run set it: that
+     // is what `wake` opens from, where a winding down set in this boot,
+     // still under way, it leaves alone.
++    let slept = now_micros()?;
+     let asleep = store
+         .set_power_when(
+             |p| p.state == PowerState::WindingDown && p.since_micros == since,
+             PowerState::Asleep,
+             retry_after,
+-            now_micros()?,
++            slept,
+         )
+         .map_err(|e| e.to_string())?;
+     if !asleep {
+@@ -168,6 +169,15 @@ pub fn wind_down(args: &[String]) -> Result<(), String> {
+             }
+         }
+     }
++    // PROTOTYPE: still the asleep this run set, or `wake` opened writes
++    // meanwhile.
++    let power = store.power().map_err(|e| e.to_string())?;
++    if !(power.state == PowerState::Asleep && power.since_micros == slept) {
++        return Err(format!(
++            "the state changed to {} while winding down: the power should not go",
++            power.state.name()
++        ));
++    }
+     println!("the store is checkpointed: the power can go");
+     Ok(())
+ }
+@@ -238,7 +248,10 @@ pub fn wake(args: &[String]) -> Result<(), String> {
+     let opened = store
+         .set_power_when(
+             |p| match p.state {
+-                PowerState::Waking | PowerState::Asleep => true,
++                PowerState::Waking => true,
++                // PROTOTYPE: not from a wind-down given since this run
++                // began, which stands.
++                PowerState::Asleep => !p.set_this_boot || p.since_micros < now,
+                 PowerState::WindingDown => !p.set_this_boot,
+                 _ => false,
+             },
+diff --git a/crates/store/src/blob.rs b/crates/store/src/blob.rs
+index ec007ce..3e1759a 100644
+--- a/crates/store/src/blob.rs
++++ b/crates/store/src/blob.rs
+@@ -720,7 +720,7 @@ impl Store {
+                                    WHERE r.account = b.account AND r.cid = b.cid)
+                    AND NOT EXISTS (SELECT 1 FROM power WHERE id = 1
+                                    AND (state IN ('winding-down', 'waking', 'asleep')
+-                                        OR (?2 AND boot IS NOT NULL AND boot IS NOT ?3)))",
++                                        OR (?2 AND boot IS NOT ?3)))",
+             )?;
+             let at_opening = boot.is_some();
+             let mut rows = stmt.query((cutoff, at_opening, boot.flatten()))?;
+diff --git a/crates/store/src/power.rs b/crates/store/src/power.rs
+index 5d614b8..d3bce6c 100644
+--- a/crates/store/src/power.rs
++++ b/crates/store/src/power.rs
+@@ -158,7 +158,8 @@ impl Store {
+         let now = i64::try_from(now_micros).map_err(|_| Error::Corrupt("a time out of range"))?;
+         self.conn
+             .prepare_cached(
+-                "INSERT INTO power (id, state, retry_after, since, boot) VALUES (1, ?1, ?2, ?3, ?4)
++                "INSERT INTO power (id, state, retry_after, since, boot)
++                 VALUES (1, ?1, ?2, ?3, CASE WHEN ?1 IN ('awake', 'thrifty') THEN NULL ELSE ?4 END)
+                  ON CONFLICT (id) DO UPDATE SET state = ?1, retry_after = ?2, since = ?3,
+                    boot = CASE WHEN ?1 IN ('awake', 'thrifty') AND state IN ('awake', 'thrifty')
+                                THEN boot ELSE ?4 END",
+diff --git a/crates/store/src/write.rs b/crates/store/src/write.rs
+index d83e3fc..96af351 100644
+--- a/crates/store/src/write.rs
++++ b/crates/store/src/write.rs
+@@ -411,13 +411,37 @@ impl Store {
+         did: &str,
+         key: &SigningKey,
+         now_micros: u64,
++    ) -> Result<Committed, WriteError> {
++        self.create_account_gated(did, key, now_micros, true)
++    }
++
++    /// PROTOTYPE: as [`Store::create_account`], whatever the power state, for
++    /// a DID already published that names this store's key: refused, the
++    /// key would be lost.
++    pub fn keep_published_account(
++        &self,
++        did: &str,
++        key: &SigningKey,
++        now_micros: u64,
++    ) -> Result<Committed, WriteError> {
++        self.create_account_gated(did, key, now_micros, false)
++    }
++
++    fn create_account_gated(
++        &self,
++        did: &str,
++        key: &SigningKey,
++        now_micros: u64,
++        gated: bool,
+     ) -> Result<Committed, WriteError> {
+         if Did::new(did).is_err() {
+             return Err(WriteError::InvalidDid);
+         }
+         self.check_private()?;
+         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+-        crate::power::open_for_writes(&tx).map_err(WriteError::Store)?;
++        if gated {
++            crate::power::open_for_writes(&tx).map_err(WriteError::Store)?;
++        }
+         let exists: bool = tx.query_row(
+             "SELECT EXISTS (SELECT 1 FROM account WHERE did = ?1)",
+             [did],

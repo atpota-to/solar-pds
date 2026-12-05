@@ -1,0 +1,30 @@
+awake        set earlier | serve-waking,wake               | serve --waking: waking/this blobs=1; wake exit 0: awake/this blobs=1
+awake        set earlier | wake                            | wake exit 0: awake/this blobs=1
+awake        set earlier | power-thrifty,serve-waking,wake | power thrifty exit 0: thrifty/earlier blobs=1; serve --waking: waking/this blobs=1; wake exit 0: awake/this blobs=1
+awake        set this    | serve-waking,wake               | serve --waking: awake/this blobs=0; wake exit 0: awake/this blobs=0
+awake        set this    | wake                            | wake exit 0: awake/this blobs=0
+awake        set this    | power-thrifty,serve-waking,wake | power thrifty exit 0: thrifty/this blobs=0; serve --waking: thrifty/this blobs=0; wake exit 0: awake/this blobs=0
+thrifty      set earlier | serve-waking,wake               | serve --waking: waking/this blobs=1; wake exit 0: awake/this blobs=1
+thrifty      set earlier | wake                            | wake exit 0: awake/this blobs=1
+thrifty      set earlier | power-thrifty,serve-waking,wake | power thrifty exit 0: thrifty/earlier blobs=1; serve --waking: waking/this blobs=1; wake exit 0: awake/this blobs=1
+thrifty      set this    | serve-waking,wake               | serve --waking: thrifty/this blobs=0; wake exit 0: awake/this blobs=0
+thrifty      set this    | wake                            | wake exit 0: awake/this blobs=0
+thrifty      set this    | power-thrifty,serve-waking,wake | power thrifty exit 0: thrifty/this blobs=0; serve --waking: thrifty/this blobs=0; wake exit 0: awake/this blobs=0
+winding-down set earlier | serve-waking,wake               | serve --waking: waking/this blobs=1; wake exit 0: awake/this blobs=1
+winding-down set earlier | wake                            | wake exit 0: awake/this blobs=1
+winding-down set earlier | power-thrifty,serve-waking,wake | power thrifty exit 1: winding-down/earlier blobs=1; serve --waking: waking/this blobs=1; wake exit 0: awake/this blobs=1
+winding-down set this    | serve-waking,wake               | serve --waking: waking/this blobs=1; wake exit 0: awake/this blobs=1
+winding-down set this    | wake                            | wake exit 1: winding-down/this blobs=1 [oot, or was stopped before it finished: writes stay closed; run wind-down again, then wake]
+winding-down set this    | power-thrifty,serve-waking,wake | power thrifty exit 1: winding-down/this blobs=1; serve --waking: waking/this blobs=1; wake exit 0: awake/this blobs=1
+asleep       set earlier | serve-waking,wake               | serve --waking: waking/this blobs=1; wake exit 0: awake/this blobs=1
+asleep       set earlier | wake                            | wake exit 0: awake/this blobs=1
+asleep       set earlier | power-thrifty,serve-waking,wake | power thrifty exit 1: asleep/earlier blobs=1; serve --waking: waking/this blobs=1; wake exit 0: awake/this blobs=1
+asleep       set this    | serve-waking,wake               | serve --waking: waking/this blobs=1; wake exit 0: awake/this blobs=1
+asleep       set this    | wake                            | wake exit 0: awake/this blobs=1
+asleep       set this    | power-thrifty,serve-waking,wake | power thrifty exit 1: asleep/this blobs=1; serve --waking: waking/this blobs=1; wake exit 0: awake/this blobs=1
+waking       set earlier | serve-waking,wake               | serve --waking: waking/this blobs=1; wake exit 0: awake/this blobs=1
+waking       set earlier | wake                            | wake exit 0: awake/this blobs=1
+waking       set earlier | power-thrifty,serve-waking,wake | power thrifty exit 1: waking/earlier blobs=1; serve --waking: waking/this blobs=1; wake exit 0: awake/this blobs=1
+waking       set this    | serve-waking,wake               | serve --waking: waking/this blobs=1; wake exit 0: awake/this blobs=1
+waking       set this    | wake                            | wake exit 0: awake/this blobs=1
+waking       set this    | power-thrifty,serve-waking,wake | power thrifty exit 1: waking/this blobs=1; serve --waking: waking/this blobs=1; wake exit 0: awake/this blobs=1

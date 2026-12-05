@@ -412,12 +412,44 @@ impl Store {
         key: &SigningKey,
         now_micros: u64,
     ) -> Result<Committed, WriteError> {
+        self.create_account_as(did, key, now_micros, true)
+    }
+
+    /// Makes the account for a DID just published that names this server
+    /// and `key`, and keeps its handle and DID document, whatever the power
+    /// state: the key is held nowhere else, and an operation in the PLC
+    /// directory cannot be taken back. The one change the store takes while
+    /// writes are closed; like every commit, it is synced, so the store is
+    /// whole if the power goes after it.
+    pub fn keep_published_account(
+        &self,
+        did: &str,
+        key: &SigningKey,
+        handle: Option<&str>,
+        did_doc: &[u8],
+        now_micros: u64,
+    ) -> Result<(), WriteError> {
+        self.create_account_as(did, key, now_micros, false)?;
+        self.set_identity_as(did, handle, did_doc, now_micros, false)
+            .map_err(WriteError::Store)
+    }
+
+    /// `gated`: refused while writes are closed.
+    fn create_account_as(
+        &self,
+        did: &str,
+        key: &SigningKey,
+        now_micros: u64,
+        gated: bool,
+    ) -> Result<Committed, WriteError> {
         if Did::new(did).is_err() {
             return Err(WriteError::InvalidDid);
         }
         self.check_private()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        crate::power::open_for_writes(&tx).map_err(WriteError::Store)?;
+        if gated {
+            crate::power::open_for_writes(&tx).map_err(WriteError::Store)?;
+        }
         let exists: bool = tx.query_row(
             "SELECT EXISTS (SELECT 1 FROM account WHERE did = ?1)",
             [did],

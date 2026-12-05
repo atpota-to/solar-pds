@@ -691,9 +691,13 @@ impl Store {
     }
 
     /// As [`Store::clear_unused_blobs`], when the store is opened: not if the
-    /// power state was left from an earlier boot of the machine, as a
-    /// battery that ran out leaves it, when the clock may not yet be right
-    /// and the uploads waiting for a post are owed the hour they lost.
+    /// power state may have been left from an earlier boot of the machine,
+    /// as a battery that ran out leaves it, when the clock may not yet be
+    /// right and the uploads waiting for a post are owed the hour they lost.
+    /// A state with no boot, or on a machine whose kernel names none, may
+    /// be: only a store never told, with no state, or one set in this boot
+    /// is cleared. The hourly clearing makes up for it once writes are
+    /// open.
     pub(crate) fn clear_unused_at_opening(&self, now_micros: u64) -> Result<usize, Error> {
         self.clear_unused(now_micros, Some(crate::power::boot_id()))
     }
@@ -720,7 +724,7 @@ impl Store {
                                    WHERE r.account = b.account AND r.cid = b.cid)
                    AND NOT EXISTS (SELECT 1 FROM power WHERE id = 1
                                    AND (state IN ('winding-down', 'waking', 'asleep')
-                                        OR (?2 AND boot IS NOT NULL AND boot IS NOT ?3)))",
+                                        OR (?2 AND (boot IS NULL OR boot IS NOT ?3))))",
             )?;
             let at_opening = boot.is_some();
             let mut rows = stmt.query((cutoff, at_opening, boot.flatten()))?;

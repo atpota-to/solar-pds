@@ -1,0 +1,7 @@
+two at once, first:  (1, 'writes are closed: a write is told to come back later | solarpds: the state changed to winding-down while winding down: the power should not go')
+two at once, second: (0, 'writes are closed: a write is told to come back later | the store is checkpointed: the power can go')
+two at once, state:  asleep
+killed part way, state: winding-down
+then wake: (1, "the clock is no earlier than the newest commit or event | the store's quick check found nothing wrong | solarpds: a wind-down is under way in this boot, or was stopped before it finished: writes stay closed; run wind-down again, then wake") -> winding-down
+then wind-down: (0, 'writes are closed: a write is told to come back later | the store is checkpointed: the power can go') -> asleep
+then wake: (0, "the clock is no earlier than the newest commit or event | the store's quick check found nothing wrong | writes are open") -> awake
