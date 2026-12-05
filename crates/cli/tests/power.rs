@@ -1,0 +1,268 @@
+//! `solarpds power`, `wind-down` and `wake`, as a box's supervisor runs
+//! them.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+#[path = "../../store/tests/common/mod.rs"]
+mod common;
+
+use common::TempDir;
+use solarpds_repo::{Curve, SigningKey};
+use solarpds_store::{PowerState, Store};
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::process::{Command, Output};
+use std::sync::{Arc, Mutex};
+
+const DID: &str = "did:plc:wwwwwwwwwwwwwwwwwwwwwwww";
+
+fn program() -> Command {
+    match std::env::var("SOLARPDS_TEST_RUNNER") {
+        Ok(runner) if !runner.trim().is_empty() => {
+            let mut words = runner.split_whitespace();
+            let mut command = Command::new(words.next().unwrap());
+            command.args(words).arg(env!("CARGO_BIN_EXE_solarpds"));
+            command
+        }
+        _ => Command::new(env!("CARGO_BIN_EXE_solarpds")),
+    }
+}
+
+fn solarpds(dir: &TempDir, args: &[&str]) -> Output {
+    program().current_dir(&dir.0).args(args).output().unwrap()
+}
+
+fn text(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+fn now_micros() -> u64 {
+    u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_micros(),
+    )
+    .unwrap()
+}
+
+/// A store with one account whose first commit was made at `at`.
+fn store_with_account(dir: &TempDir, at: u64) {
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    let key = SigningKey::from_bytes(Curve::K256, &[0x5a; 32]).unwrap();
+    store.create_account(DID, &key, at).unwrap();
+}
+
+fn state(dir: &TempDir) -> PowerState {
+    Store::open_existing(&dir.file("s.db"))
+        .unwrap()
+        .power()
+        .unwrap()
+        .state
+}
+
+/// A relay on this machine that answers every request 200 and keeps the
+/// bodies it was sent.
+fn relay() -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let kept = asked.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut got = Vec::new();
+            let mut piece = [0u8; 4096];
+            // The head, and as much body as it says.
+            loop {
+                let n = stream.read(&mut piece).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                got.extend_from_slice(&piece[..n]);
+                if let Some(end) = got.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let head = String::from_utf8_lossy(&got[..end]).to_ascii_lowercase();
+                    let length: usize = head
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length:"))
+                        .and_then(|v| v.trim().parse().ok())
+                        .unwrap_or(0);
+                    if got.len() >= end + 4 + length {
+                        let first = head.lines().next().unwrap_or_default().to_owned();
+                        let body = String::from_utf8_lossy(&got[end + 4..end + 4 + length]);
+                        kept.lock().unwrap().push(format!("{first} {body}"));
+                        break;
+                    }
+                }
+            }
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        }
+    });
+    (url, asked)
+}
+
+#[test]
+fn the_state_shown_and_set() {
+    let dir = TempDir::new("cli-power-shown");
+    store_with_account(&dir, now_micros());
+    let shown = solarpds(&dir, &["power", "s.db"]);
+    assert!(shown.status.success(), "{}", text(&shown));
+    assert_eq!(text(&shown).trim(), "awake: writes open");
+    let set = solarpds(&dir, &["power", "s.db", "thrifty", "--battery", "30"]);
+    assert!(set.status.success(), "{}", text(&set));
+    assert!(
+        text(&set).starts_with("thrifty: writes open, battery 30%, since "),
+        "{}",
+        text(&set)
+    );
+    // Neither a state the commands below set, nor a charge past full.
+    for args in [
+        &["power", "s.db", "waking"][..],
+        &["power", "s.db", "asleep"][..],
+        &["power", "s.db", "--battery", "101"][..],
+    ] {
+        let refused = solarpds(&dir, args);
+        assert!(!refused.status.success(), "{args:?}: {}", text(&refused));
+    }
+    assert_eq!(state(&dir), PowerState::Thrifty);
+}
+
+#[test]
+fn winding_down_and_waking() {
+    let dir = TempDir::new("cli-power-cycle");
+    store_with_account(&dir, now_micros());
+    let wound = solarpds(&dir, &["wind-down", "s.db", "--retry-after", "600"]);
+    assert!(wound.status.success(), "{}", text(&wound));
+    assert!(
+        text(&wound).contains("the store is checkpointed: the power can go"),
+        "{}",
+        text(&wound)
+    );
+    let power = Store::open_existing(&dir.file("s.db"))
+        .unwrap()
+        .power()
+        .unwrap();
+    assert_eq!(
+        (power.state, power.retry_after),
+        (PowerState::WindingDown, Some(600))
+    );
+    // Writes closed open only through the wake checklist.
+    let refused = solarpds(&dir, &["power", "s.db", "awake"]);
+    assert!(!refused.status.success());
+    assert!(
+        text(&refused).contains("run `solarpds wake`"),
+        "{}",
+        text(&refused)
+    );
+    let woken = solarpds(&dir, &["wake", "s.db"]);
+    assert!(woken.status.success(), "{}", text(&woken));
+    assert!(
+        text(&woken).ends_with("writes are open\n"),
+        "{}",
+        text(&woken)
+    );
+    assert_eq!(state(&dir), PowerState::Awake);
+}
+
+#[test]
+fn a_clock_behind_the_newest_commit_keeps_writes_closed() {
+    let dir = TempDir::new("cli-power-clock");
+    // A commit an hour from now, as a store holds after a clock that ran
+    // ahead, or a board that woke at 1970.
+    store_with_account(&dir, now_micros() + 3_600_000_000);
+    let woken = solarpds(&dir, &["wake", "s.db"]);
+    assert!(!woken.status.success(), "{}", text(&woken));
+    assert!(
+        text(&woken).contains("earlier than the newest commit here"),
+        "{}",
+        text(&woken)
+    );
+    assert_eq!(state(&dir), PowerState::Waking);
+}
+
+#[test]
+fn relays_are_asked_to_read_the_server_again() {
+    let dir = TempDir::new("cli-power-crawl");
+    store_with_account(&dir, now_micros());
+    let (relay, asked) = relay();
+    // One relay that answers, and one that is not there: that one is said,
+    // and does not keep writes closed.
+    let gone = {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", listener.local_addr().unwrap())
+    };
+    let woken = solarpds(
+        &dir,
+        &[
+            "wake",
+            "s.db",
+            "--crawl",
+            &relay,
+            "--crawl",
+            &gone,
+            "--hostname",
+            "pds.example.com",
+        ],
+    );
+    assert!(woken.status.success(), "{}", text(&woken));
+    let said = text(&woken);
+    assert!(
+        said.contains(&format!("{relay} was asked to read pds.example.com")),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!("{gone} could not be asked")),
+        "{said}"
+    );
+    assert_eq!(state(&dir), PowerState::Awake);
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 1);
+    assert!(
+        asked[0].starts_with("post /xrpc/com.atproto.sync.requestcrawl")
+            && asked[0].contains(r#"{"hostname":"pds.example.com"}"#),
+        "{asked:?}"
+    );
+    // A relay with no name to give it is a mistake.
+    let usage = solarpds(&dir, &["wake", "s.db", "--crawl", &relay]);
+    assert!(!usage.status.success(), "{}", text(&usage));
+}
+
+#[test]
+fn serve_waking_closes_writes_before_it_listens() {
+    let dir = TempDir::new("cli-power-serve-waking");
+    store_with_account(&dir, now_micros());
+    let mut server = program()
+        .current_dir(&dir.0)
+        .args([
+            "serve",
+            "s.db",
+            "--hostname",
+            "pds.test",
+            "--listen",
+            "127.0.0.1:0",
+            "--waking",
+        ])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    let mut out = std::io::BufReader::new(server.stdout.take().unwrap());
+    std::io::BufRead::read_line(&mut out, &mut line).unwrap();
+    assert!(line.starts_with("listening on "), "{line}");
+    assert_eq!(state(&dir), PowerState::Waking);
+    let woken = solarpds(&dir, &["wake", "s.db"]);
+    assert!(woken.status.success(), "{}", text(&woken));
+    assert_eq!(state(&dir), PowerState::Awake);
+    server.kill().unwrap();
+    let _ = server.wait();
+}

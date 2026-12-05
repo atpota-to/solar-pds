@@ -15,10 +15,11 @@ use crate::respond::{
     App, Body, Call, FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Needs, ProxyCall, Response,
     Takes, answer_procedure, authenticate_call, begin_upload, body_refused, feed_generator,
     finish_upload, log, not_passed_back, passed_back, prepare_proxy, procedure_call, proxy_call,
-    refusal, respond, sign_proxy, write_response_head, write_whole_response,
+    refusal, respond, sign_proxy, write_response_head, write_whole_response, writes_closed,
 };
 use solarpds_http::{Length, begin_chunk, end_chunk, parse, websocket, write_last_chunk};
 use solarpds_repo::{encode_error, encode_info};
+use solarpds_store::PowerState;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -891,6 +892,15 @@ fn busy(mut stream: TcpStream) {
     }
 }
 
+/// How many long answers, exports and videos, may run at once: one while
+/// thrifty, when what can wait, waits.
+fn long_places(shared: &Shared) -> usize {
+    match shared.app().store().power() {
+        Ok(power) if power.state == PowerState::Thrifty => 1,
+        _ => shared.limits.max_streams,
+    }
+}
+
 fn now() -> Option<u64> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1389,7 +1399,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     // bytes, and needs no place for long answers.
                     let long = !export.commit_only();
                     let held = if long {
-                        place.take_stream(limits.max_streams)
+                        place.take_stream(long_places(&place.shared))
                     } else {
                         None
                     };
@@ -1482,7 +1492,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                 let held = if head_only || *size <= SMALL_BLOB {
                     None
                 } else {
-                    match place.take_stream(limits.max_streams) {
+                    match place.take_stream(long_places(&place.shared)) {
                         Some(held) => Some(held),
                         None => {
                             send_refusal(
@@ -1740,6 +1750,11 @@ fn run_procedure(
 ) -> io::Result<(Response, bool)> {
     let shared = &place.shared;
     let limits = &shared.limits;
+    // While writes are closed for want of power, a write is turned away
+    // before anything else, unread.
+    if let Some(refused) = writes_closed(&shared.app(), &call.nsid) {
+        return Ok((refused, false));
+    }
     // The token first: a request that is refused is not read.
     let auth = authenticate_call(&shared.app(), call, needs);
     let auth = match auth {

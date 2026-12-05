@@ -15,13 +15,16 @@
 //! solarpds write <store> <did> update <collection> <record key> <record.json>
 //! solarpds write <store> <did> delete <collection> <record key>
 //! solarpds serve <store> --hostname <name> [--listen <address:port>] [--crawl <relay>]...
-//!                [--service <did#service>=<url>]...
+//!                [--service <did#service>=<url>]... [--waking]
 //! solarpds request-crawl <relay> --hostname <name>
 //! solarpds app-password <store> <did> create <name> [--privileged]
 //! solarpds app-password <store> <did> list
 //! solarpds app-password <store> <did> revoke <name>
 //! solarpds activate <store> <did>
 //! solarpds deactivate <store> <did>
+//! solarpds power <store> [awake|thrifty] [--battery <percent>]
+//! solarpds wind-down <store> [--retry-after <seconds>]
+//! solarpds wake <store> [--crawl <relay>]... [--hostname <name>]
 //! solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
 //!                  --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
 //!                  [--leave-missing-blobs]
@@ -151,6 +154,7 @@
 //! the store can run; it will move into the server's settings.
 
 mod moving;
+mod power;
 
 use solarpds_drisl::{Value, from_json};
 use solarpds_repo::{Commit, Curve, PublicKey, SigningKey, atproto_key, check_data, plc};
@@ -179,13 +183,16 @@ const USAGE: &str = "usage:
   solarpds write <store> <did> update <collection> <record key> <record.json>
   solarpds write <store> <did> delete <collection> <record key>
   solarpds serve <store> --hostname <name> [--listen <address:port>] [--crawl <relay>]...
-                 [--service <did#service>=<url>]...
+                 [--service <did#service>=<url>]... [--waking]
   solarpds request-crawl <relay> --hostname <name>
   solarpds app-password <store> <did> create <name> [--privileged]
   solarpds app-password <store> <did> list
   solarpds app-password <store> <did> revoke <name>
   solarpds activate <store> <did>
   solarpds deactivate <store> <did>
+  solarpds power <store> [awake|thrifty] [--battery <percent>]
+  solarpds wind-down <store> [--retry-after <seconds>]
+  solarpds wake <store> [--crawl <relay>]... [--hostname <name>]
   solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
                    --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
                    [--leave-missing-blobs]
@@ -1068,9 +1075,11 @@ fn serve(args: &[String]) -> Result<(), String> {
     let (mut hostname, mut listen) = (None, "127.0.0.1:2583");
     let mut crawl = Vec::new();
     let mut services = Vec::new();
+    let mut waking = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
+            "--waking" => waking = true,
             "--hostname" => hostname = Some(rest.next().ok_or("--hostname needs a value")?),
             "--listen" => listen = rest.next().ok_or("--listen needs a value")?,
             "--crawl" => crawl.push(rest.next().ok_or("--crawl needs a relay")?.clone()),
@@ -1088,6 +1097,14 @@ fn serve(args: &[String]) -> Result<(), String> {
         return Err(USAGE.into());
     };
     let store = open(store, false)?;
+    // On a box with a supervisor, writes stay closed until the wake
+    // checklist passes, however the server last stopped: a battery that
+    // ran out leaves the store saying awake.
+    if waking {
+        store
+            .set_power(solarpds_store::PowerState::Waking, None, now_micros()?)
+            .map_err(|e| e.to_string())?;
+    }
     let mut app = App::new(
         store,
         Config {
@@ -1193,6 +1210,9 @@ fn run() -> ExitCode {
             "move-out" => moving::move_out(rest),
             "activate" => set_active(rest, true),
             "deactivate" => set_active(rest, false),
+            "power" => power::power(rest),
+            "wind-down" => power::wind_down(rest),
+            "wake" => power::wake(rest),
             _ => Err(USAGE.into()),
         },
         Ok(None) => Err(USAGE.into()),

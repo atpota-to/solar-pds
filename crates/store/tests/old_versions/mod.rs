@@ -2,8 +2,9 @@
 //! testing upgrades. One step for each version, newest first; a new version
 //! of the schema adds its own step here.
 
-/// What each version added, undone: the first entry takes version 9 to 8.
-const STEPS: [(i64, &str); 8] = [
+/// What each version added, undone: the first entry takes version 10 to 9.
+const STEPS: [(i64, &str); 9] = [
+    (10, "DROP TABLE power;"),
     (
         9,
         "DROP INDEX refresh_token_by_session; ALTER TABLE refresh_token DROP COLUMN session;",

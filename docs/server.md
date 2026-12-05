@@ -48,6 +48,7 @@ as the plan says.
 | `/.well-known/atproto-did` | the handle check: for the handle the request's `Host` names, its DID as plain text, or 404 |
 | `com.atproto.sync.subscribeRepos` | the firehose, over a WebSocket: every event after `cursor`, then each as it happens; with no cursor, from now on. See below |
 | `/xrpc/_health`, `/` | a version; a line of text |
+| `/xrpc/_status` | the power state, whether writes are taken, the battery's charge if given; see [power](power.md) |
 | `OPTIONS` anything | permission for a web page to ask |
 | any other `/xrpc/` name | 501 `MethodNotImplemented` |
 

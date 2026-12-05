@@ -14,7 +14,7 @@ use solarpds_http::websocket;
 use solarpds_http::{Head, Length, QueryError, Request, single, write_head};
 use solarpds_mst::BlockStore;
 use solarpds_repo::{write_block, write_header};
-use solarpds_store::{Account, Export, Store};
+use solarpds_store::{Account, Export, PowerState, Store};
 use solarpds_syntax::{AtIdentifier, Did, Handle, Nsid, RecordKey, Tid};
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -909,6 +909,69 @@ fn preflight(request: &Request<'_>) -> Response {
     }
 }
 
+/// The power state, for the front door, a status screen, or anyone asking:
+/// the state, whether writes are taken, the battery's charge if the
+/// supervisor gave it, and since when.
+fn power_status(app: &App, _: &Params<'_>) -> Handled {
+    let power = app.store.power()?;
+    let mut body = b"{".to_vec();
+    field(&mut body, "state", power.state.name());
+    body.extend_from_slice(b",\"writes\":");
+    body.extend_from_slice(if power.state.writes_open() {
+        b"true"
+    } else {
+        b"false"
+    });
+    if let Some(battery) = power.battery {
+        body.extend_from_slice(format!(",\"battery\":{battery}").as_bytes());
+    }
+    if power.since_micros > 0 {
+        body.push(b',');
+        field(
+            &mut body,
+            "since",
+            &solarpds_repo::datetime(power.since_micros),
+        );
+    }
+    body.push(b'}');
+    Ok(with(200, JSON, body))
+}
+
+/// The refusal of a write while the power state closes writes, before
+/// anything of the request is read: 503, and when to come back. Signing
+/// in, refreshing and signing out are not writes to the repo, and are
+/// taken.
+pub(crate) fn writes_closed(app: &App, nsid: &str) -> Option<Response> {
+    if matches!(
+        nsid,
+        "com.atproto.server.createSession"
+            | "com.atproto.server.refreshSession"
+            | "com.atproto.server.deleteSession"
+    ) {
+        return None;
+    }
+    let power = match app.store.power() {
+        Ok(power) => power,
+        // A store that cannot say is not a reason to refuse: the write
+        // itself will meet the same store.
+        Err(_) => return None,
+    };
+    let (message, wait) = match power.state {
+        PowerState::Awake | PowerState::Thrifty => return None,
+        PowerState::WindingDown => (
+            "Writes are closed while the server winds down for want of power",
+            3600,
+        ),
+        PowerState::Waking => ("Writes are closed until the server has finished waking", 60),
+    };
+    let mut response = refusal(503, "ServiceUnavailable", message);
+    response.headers.push((
+        "retry-after",
+        power.retry_after.unwrap_or(wait).to_string().into(),
+    ));
+    Some(response)
+}
+
 fn health(_: &App, _: &Params<'_>) -> Handled {
     Ok(with(
         200,
@@ -923,6 +986,7 @@ type Handler = fn(&App, &Params<'_>) -> Handled;
 fn handler(nsid: &str) -> Option<Handler> {
     Some(match nsid {
         "_health" => health,
+        "_status" => power_status,
         "com.atproto.server.describeServer" => describe_server,
         "com.atproto.sync.getRepo" => get_repo,
         "com.atproto.sync.getRecord" => sync_get_record,

@@ -7,7 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 const APPLICATION_ID: i64 = 0x7350_4453;
 
 /// The newest schema this code understands.
-const VERSION: i64 = 9;
+const VERSION: i64 = 10;
 
 /// How much memory SQLite may use for its page cache unless told otherwise,
 /// in KiB. Everything beyond this lives on disk, which is what keeps a large
@@ -59,7 +59,7 @@ struct Migration {
 /// What takes a store from each version to the next: the first entry from 1
 /// to 2, and so on. A new store is made at version 1 and brought up through
 /// all of them, so there is one path to the newest schema, not two.
-const MIGRATIONS: [Migration; 8] = [
+const MIGRATIONS: [Migration; 9] = [
     // An export of what is new since a revision reads these, so its cost
     // follows the size of the difference and not of the repo. Each also
     // holds the table's own key, which is the order a piece resumes in.
@@ -209,6 +209,23 @@ WITH RECURSIVE chain(id, session) AS (
 UPDATE refresh_token SET session = (SELECT session FROM chain WHERE chain.id = refresh_token.id);
 UPDATE refresh_token SET session = id WHERE session IS NULL;
 CREATE INDEX refresh_token_by_session ON refresh_token (session);
+",
+        then: None,
+    },
+    // The power state, as the box's supervisor sets it.
+    Migration {
+        sql: "
+-- One row, or none for a store that has never been told, which is awake.
+-- state is awake, thrifty, winding-down or waking; battery a percentage;
+-- retry_after the seconds a client refused a write should wait; since when
+-- the state was set, in microseconds.
+CREATE TABLE power (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    state       TEXT NOT NULL,
+    battery     INTEGER,
+    retry_after INTEGER,
+    since       INTEGER NOT NULL
+) STRICT;
 ",
         then: None,
     },

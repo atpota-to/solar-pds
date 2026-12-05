@@ -1,0 +1,221 @@
+//! The server in each power state, set from another connection to the
+//! store as `solarpds wind-down`, `wake` and `power` set it: writes refused
+//! with 503 and when to come back while winding down or waking, before
+//! anything of them is read; signing in and reading as ever; and the state
+//! told at /xrpc/_status.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+#[path = "../../store/tests/common/mod.rs"]
+mod common;
+
+use common::TempDir;
+use serde_json::{Value, json};
+use solarpds_repo::{Curve, SigningKey};
+use solarpds_server::{App, Config, Limits, serve};
+use solarpds_store::{PowerState, Store};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::time::Duration;
+
+const DID: &str = "did:plc:ooooooooooooooooooooooooo";
+const HOST: &str = "pds.test";
+const NOW: u64 = 1_800_000_000_000_000;
+
+struct Reply {
+    status: u16,
+    head: String,
+    json: Value,
+}
+
+impl Reply {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.head.lines().find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            key.eq_ignore_ascii_case(name).then(|| value.trim())
+        })
+    }
+}
+
+fn call(address: SocketAddr, head: &str, body: &[u8]) -> Reply {
+    let mut stream = TcpStream::connect(address).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    write!(
+        stream,
+        "{head}Host: {HOST}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )
+    .unwrap();
+    // A refused write is answered before its body is read, and the body
+    // may then not be wanted: a failure to send it is not this test's.
+    let _ = stream.write_all(body);
+    let mut got = Vec::new();
+    let _ = stream.read_to_end(&mut got);
+    let end = got.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    Reply {
+        status: String::from_utf8_lossy(&got[9..12]).parse().unwrap(),
+        head: String::from_utf8_lossy(&got[..end]).into_owned(),
+        json: serde_json::from_slice(&got[end + 4..]).unwrap_or(Value::Null),
+    }
+}
+
+struct Server {
+    address: SocketAddr,
+    access: String,
+    password: String,
+    owner: Store,
+    _dir: TempDir,
+}
+
+fn start() -> Server {
+    let dir = TempDir::new("power");
+    let path = dir.file("s.db");
+    let store = Store::open(&path).unwrap();
+    let key = SigningKey::from_bytes(Curve::K256, &[0x6f; 32]).unwrap();
+    store.create_account(DID, &key, NOW).unwrap();
+    let account = store.account(DID).unwrap().unwrap();
+    let password = store
+        .create_app_password(&account, "phone", false, NOW)
+        .unwrap();
+    let app = App::new(
+        store,
+        Config {
+            hostname: HOST.into(),
+        },
+    )
+    .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        panic!(
+            "the listener stopped: {}",
+            serve(listener, app, Limits::default())
+        )
+    });
+    let mut server = Server {
+        address,
+        access: String::new(),
+        password,
+        owner: Store::open(&path).unwrap(),
+        _dir: dir,
+    };
+    let signed_in = server.sign_in();
+    assert_eq!(signed_in.status, 200, "{}", signed_in.json);
+    server.access = signed_in.json["accessJwt"].as_str().unwrap().to_owned();
+    server
+}
+
+impl Server {
+    fn sign_in(&self) -> Reply {
+        call(
+            self.address,
+            "POST /xrpc/com.atproto.server.createSession HTTP/1.1\r\nContent-Type: application/json\r\n",
+            json!({"identifier": DID, "password": self.password})
+                .to_string()
+                .as_bytes(),
+        )
+    }
+
+    fn post(&self, nsid: &str, kind: &str, body: &[u8]) -> Reply {
+        call(
+            self.address,
+            &format!(
+                "POST /xrpc/{nsid} HTTP/1.1\r\nAuthorization: Bearer {}\r\nContent-Type: {kind}\r\n",
+                self.access
+            ),
+            body,
+        )
+    }
+
+    fn create(&self, text: &str) -> Reply {
+        let record = json!({"repo": DID, "collection": "app.bsky.feed.post", "record": {
+            "$type": "app.bsky.feed.post", "text": text, "createdAt": "2026-12-01T00:00:00.000Z"}});
+        self.post(
+            "com.atproto.repo.createRecord",
+            "application/json",
+            record.to_string().as_bytes(),
+        )
+    }
+
+    fn get(&self, target: &str) -> Reply {
+        call(
+            self.address,
+            &format!("GET /xrpc/{target} HTTP/1.1\r\n"),
+            b"",
+        )
+    }
+}
+
+#[test]
+fn writes_close_while_winding_down_and_waking() {
+    let server = start();
+    assert_eq!(server.create("awake").status, 200);
+    assert_eq!(
+        server.get("_status").json,
+        json!({"state": "awake", "writes": true})
+    );
+
+    // Winding down, as `solarpds wind-down --retry-after 7200` sets it.
+    server
+        .owner
+        .set_power(PowerState::WindingDown, Some(7200), NOW)
+        .unwrap();
+    server.owner.set_battery(14).unwrap();
+    let refused = server.create("winding down");
+    assert_eq!(
+        (refused.status, refused.json["error"].as_str()),
+        (503, Some("ServiceUnavailable"))
+    );
+    assert_eq!(refused.header("retry-after"), Some("7200"));
+    // Uploads and preferences are writes too.
+    let image = vec![7u8; 4096];
+    let upload = server.post("com.atproto.repo.uploadBlob", "image/png", &image);
+    assert_eq!(upload.status, 503);
+    let preferences = server.post(
+        "app.bsky.actor.putPreferences",
+        "application/json",
+        br#"{"preferences":[]}"#,
+    );
+    assert_eq!(preferences.status, 503);
+    // Signing in is not, and nor is reading.
+    assert_eq!(server.sign_in().status, 200);
+    let listed = server.get(&format!(
+        "com.atproto.repo.listRecords?repo={DID}&collection=app.bsky.feed.post"
+    ));
+    assert_eq!(listed.status, 200);
+    assert_eq!(listed.json["records"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        server.get("_status").json,
+        json!({"state": "winding-down", "writes": false, "battery": 14,
+               "since": "2027-01-15T08:00:00.000Z"})
+    );
+
+    // Waking: still closed, with a shorter wait when none was given.
+    server
+        .owner
+        .set_power(PowerState::Waking, None, NOW + 1)
+        .unwrap();
+    let refused = server.create("waking");
+    assert_eq!(refused.status, 503);
+    assert_eq!(refused.header("retry-after"), Some("60"));
+
+    // Awake, and thrifty: open.
+    server
+        .owner
+        .set_power(PowerState::Awake, None, NOW + 2)
+        .unwrap();
+    assert_eq!(server.create("awake again").status, 200);
+    server
+        .owner
+        .set_power(PowerState::Thrifty, None, NOW + 3)
+        .unwrap();
+    assert_eq!(server.create("thrifty").status, 200);
+    assert_eq!(server.get("_status").json["writes"], json!(true));
+}

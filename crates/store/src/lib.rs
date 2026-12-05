@@ -12,6 +12,7 @@ mod blob;
 mod error;
 mod export;
 mod import;
+mod power;
 mod schema;
 mod session;
 mod status;
@@ -21,6 +22,7 @@ pub use blob::{BlobAdded, BlobError, BlobInfo, Intake, KEEP_UNUSED_MICROS, MAX_B
 pub use error::{Error, ImportError};
 pub use export::{Export, ExportReport};
 pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
+pub use power::{Power, PowerState};
 pub use session::{AppPassword, Refreshed};
 pub use status::DEACTIVATED;
 pub use write::{Committed, Expect, MAX_EVENTS_KEPT, RecordWrite, WriteError};

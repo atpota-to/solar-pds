@@ -670,6 +670,45 @@ fn a_connection_waiting_for_nothing_gives_up_its_place() {
     drop((crowd, newcomers));
 }
 
+/// While thrifty, what can wait, waits: one long answer at a time, however
+/// many places there are. Awake again, the places come back.
+#[test]
+fn one_export_at_a_time_while_thrifty() {
+    let limits = Limits {
+        stall: Duration::from_secs(60),
+        ..Limits::default()
+    };
+    assert!(limits.max_streams > 1);
+    let server = start_with("exports-thrifty", large_repo(), limits);
+    let owner = Store::open(&server.store).unwrap();
+    owner
+        .set_power(solarpds_store::PowerState::Thrifty, None, 1)
+        .unwrap();
+    let mut stalled = connect_reluctantly(&server);
+    write!(stalled, "GET {REPO} HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    let mut stream = connect(&server);
+    let mut pending = Vec::new();
+    let refused = ask(&mut stream, &mut pending, REPO);
+    assert_eq!(refused.status, 503);
+    assert_eq!(refused.json()["error"], "ServiceUnavailable");
+    // Small answers are not held back.
+    assert_eq!(ask(&mut stream, &mut pending, LATEST).status, 200);
+    owner
+        .set_power(solarpds_store::PowerState::Awake, None, 2)
+        .unwrap();
+    let mut other = connect_reluctantly(&server);
+    write!(other, "GET {REPO} HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
+    let mut piece = [0u8; 1024];
+    let n = other.read(&mut piece).unwrap();
+    assert!(
+        String::from_utf8_lossy(&piece[..n]).starts_with("HTTP/1.1 200"),
+        "{}",
+        String::from_utf8_lossy(&piece[..n])
+    );
+    drop((stalled, other));
+}
+
 /// Exports are capped below the number of connections, so that clients
 /// reading them slowly leave room for everything else.
 #[test]

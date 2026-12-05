@@ -42,6 +42,9 @@ pub enum Error {
     BadName,
     /// The account already has something by this name.
     NameTaken(String),
+    /// The write-ahead log could not be emptied: a reader or a writer held
+    /// part of it.
+    Busy,
 }
 
 impl fmt::Display for Error {
@@ -72,6 +75,9 @@ impl fmt::Display for Error {
                 f.write_str("a name must be 1 to 64 characters, none of them control characters")
             }
             Error::NameTaken(name) => write!(f, "the account already has one named {name:?}"),
+            Error::Busy => f.write_str(
+                "the write-ahead log is in use by a reader or writer, and could not be emptied",
+            ),
         }
     }
 }
