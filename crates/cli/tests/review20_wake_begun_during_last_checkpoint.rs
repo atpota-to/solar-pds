@@ -16,11 +16,15 @@
 //! The test holds a reader from the moment it sees asleep (as
 //! review19_wake_during_last_checkpoint does), starts `wake` while the
 //! second checkpoint is still trying, and lets the reader go once `wake`
-//! has said its clock check passed, so while its quick check runs. The
-//! store has 2 GiB of other pages so that the quick check outlasts the
-//! checkpoint's next try (a fifth of a second at most) here; on a Pi Zero
-//! reading from an SD card a much smaller store likely would, though only
-//! a board can tell how small. The control is the same with the
+//! has said its clock check passed, so while its quick check runs. For the
+//! test to fail at 18c0c55 the quick check must outlast the checkpoint's
+//! next try (a fifth of a second at most); on the reviewer's machine that
+//! took a store with 2 GiB of other pages (`SOLARPDS_TEST_BALLAST_MIB=2048`).
+//! On a Pi Zero reading from an SD card a much smaller store likely would,
+//! though only a board can tell how small. With the lock that fixed it,
+//! `wake` stands back whatever the size, so the store has 256 MiB by
+//! default: 2 GiB in each of the two tests, with the log as large again
+//! while it was written, filled CI's disk. The control is the same with the
 //! reader let go only after `wake` has finished, which is the case 18c0c55
 //! does catch.
 //!
@@ -89,23 +93,32 @@ fn now_micros() -> u64 {
     .unwrap()
 }
 
-/// A store with an account and 2 GiB of other pages, the log emptied.
-/// Returns how long a quick check of it takes here.
+/// A store with an account and 256 MiB of other pages, or as many as
+/// `SOLARPDS_TEST_BALLAST_MIB` says, the log emptied. Written 64 MiB at a
+/// time, so that the log never holds more than that. Returns how long a
+/// quick check of it takes here.
 fn big_store(dir: &TempDir) -> Duration {
     let path = dir.file("s.db");
     let store = Store::open(&path).unwrap();
     let key = SigningKey::from_bytes(Curve::K256, &[0x77; 32]).unwrap();
     store.create_account(DID, &key, now_micros()).unwrap();
     drop(store);
+    let mib: u64 = std::env::var("SOLARPDS_TEST_BALLAST_MIB")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(256);
     let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute_batch(
-        "CREATE TABLE ballast (b BLOB);
-         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 32768)
-         INSERT INTO ballast SELECT zeroblob(65536) FROM n;",
-    )
-    .unwrap();
-    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+    conn.execute_batch("CREATE TABLE ballast (b BLOB);")
         .unwrap();
+    for _ in 0..mib.div_ceil(64) {
+        conn.execute_batch(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1024)
+             INSERT INTO ballast SELECT zeroblob(65536) FROM n;",
+        )
+        .unwrap();
+        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .unwrap();
+    }
     let began = Instant::now();
     let found: String = conn
         .query_row("PRAGMA quick_check", [], |row| row.get(0))
