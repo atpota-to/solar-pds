@@ -106,6 +106,10 @@ pub fn wind_down(args: &[String]) -> Result<(), String> {
         return Err(USAGE.into());
     };
     let store = open(store, false)?;
+    // Held until this run ends: `wake` does not open from an asleep set by
+    // a wind-down that is still emptying the log. A second wind-down waits.
+    let held = wind_down_lock(&store)?;
+    held.lock().map_err(|e| e.to_string())?;
     let since = now_micros()?;
     store
         .set_power(PowerState::WindingDown, retry_after, since)
@@ -171,6 +175,21 @@ fn checkpoint(store: &Store) -> Result<(), solarpds_store::Error> {
     }
 }
 
+/// The file a running `wind-down` holds locked, beside the store and apart
+/// from its files, whose locks are SQLite's.
+fn wind_down_lock(store: &Store) -> Result<std::fs::File, String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut name = store.path().as_os_str().to_owned();
+    name.push(".wind-down");
+    std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .open(std::path::PathBuf::from(name))
+        .map_err(|e| format!("the wind-down lock beside the store: {e}"))
+}
+
 /// Why a wind-down stops short: another command changed the state.
 fn changed(store: &Store) -> Result<String, String> {
     let state = store.power().map_err(|e| e.to_string())?.state;
@@ -211,6 +230,12 @@ pub fn wake(args: &[String]) -> Result<(), String> {
     // The state as this run begins: an asleep set after it is a wind-down
     // given while waking, which stands.
     let before = store.power().map_err(|e| e.to_string())?;
+    // And whether a wind-down still runs: an asleep it has set is not one
+    // it has finished with until it lets go of its lock.
+    let winding = matches!(
+        wind_down_lock(&store)?.try_lock(),
+        Err(std::fs::TryLockError::WouldBlock)
+    );
     // Closed first, if they were open. A state that closes them already,
     // as the winding down a halted box was left in, stays.
     store
@@ -253,7 +278,9 @@ pub fn wake(args: &[String]) -> Result<(), String> {
             |p| match p.state {
                 PowerState::Waking => true,
                 PowerState::Asleep => {
-                    before.state == PowerState::Asleep && p.since_micros == before.since_micros
+                    before.state == PowerState::Asleep
+                        && p.since_micros == before.since_micros
+                        && !winding
                 }
                 PowerState::WindingDown => !p.set_this_boot,
                 _ => false,
@@ -269,8 +296,8 @@ pub fn wake(args: &[String]) -> Result<(), String> {
             PowerState::WindingDown => "a wind-down is under way in this boot, or was stopped \
                  before it finished: writes stay closed; run wind-down again, then wake"
                 .to_owned(),
-            PowerState::Asleep => "a wind-down finished while waking: writes stay closed; \
-                 run wake again if the power is to stay"
+            PowerState::Asleep => "a wind-down ran while waking: writes stay closed; once it \
+                 has finished, run wake again if the power is to stay"
                 .to_owned(),
             state => format!(
                 "the state changed to {} while waking: writes stay closed",

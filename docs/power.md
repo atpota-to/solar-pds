@@ -102,8 +102,11 @@ says so and fails, and the state stays winding down: what is in the log is
 safe in it, since every commit is synced, so the store is whole either way
 and only takes longer to open; running `wind-down` again finishes it. If
 it cannot be emptied the second time, it says so, and that the power can
-go, for the same reason. Between its last look and the power going, only
-the supervisor can keep `wake` from running.
+go, for the same reason. While it runs it holds a lock on a file beside the
+store (`<store>.wind-down`), and `wake` does not open from asleep while the
+lock is held; a second `wind-down` waits for the first. Once it has said the
+power can go and stopped, a `wake` opens writes: only the supervisor can
+keep `wake` from running between then and the power going.
 
 `wake` is the wake checklist, from the feasibility study, as far as the
 server's part goes:
@@ -126,8 +129,9 @@ server's part goes:
    store has already replayed the write-ahead log.
 4. Writes open: the state is awake. This is done from waking; from asleep,
    as `wind-down` leaves a box it has finished with, if it was asleep when
-   `wake` began (a wind-down that finishes while `wake` runs stands, and
-   `wake` says to run it again if the power is to stay); and from a winding
+   `wake` began and no `wind-down` was still running then (a wind-down that
+   runs while `wake` does stands, and `wake` says to run it again if the
+   power is to stay); and from a winding
    down left by an earlier boot, as a box whose power went before it
    finished leaves it. Not from a winding down set in this boot: that one
    is under way, or was stopped part way, and `wake` says to run
@@ -220,3 +224,5 @@ the Pi that talks to it, runs:
   `wake` runs, a `wake` during the last checkpoint, a wind-down while the
   PLC directory answers `create-account`, and the first row of the power
   table.
+- `review20_wake_begun_during_last_checkpoint`, from the fourth: a `wake`
+  that begins while the last checkpoint runs and opens after it.

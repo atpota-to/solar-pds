@@ -40,7 +40,8 @@ pub struct App {
     /// addresses.
     services: Vec<(String, String)>,
     /// When uploads no record took up were last cleared away. Opening the
-    /// store does it, and so does an upload, at most once an hour.
+    /// store does it, unless the power state may be left from an earlier
+    /// boot, and so does an upload, at most once an hour.
     cleared: std::cell::Cell<std::time::Instant>,
     /// The lexicons records are checked against as they are written, found
     /// in the program's text when the first record is.

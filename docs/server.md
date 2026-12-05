@@ -1393,8 +1393,8 @@ low, all dealt with; each has its test, named `review19_*`.
 2. **A `wake` during the wind-down's last checkpoint** opened writes, and
    the wind-down still said the power could go. It looks at the state
    once more after that checkpoint, and fails if another command changed
-   it. A moment is left between that look and the power going, which only
-   the supervisor can close.
+   it. (A `wake` that began during that checkpoint could still open after
+   it; the review of 18c0c55, below, found that, and a lock now closes it.)
 3. **A wind-down while the PLC directory answered `create-account`** left
    the DID published and its signing key nowhere. Once the directory has
    the DID, the account and its identity are kept whatever the power
@@ -1410,3 +1410,26 @@ The notes without tests were mostly wording: the store's comments and its
 refusal still spoke of four states, the server told a client "about to
 sleep" while asleep, and `wind-down` said the store was checkpointed after
 saying it was not. Those are fixed, and the server's test covers asleep.
+
+## what a review of 18c0c55 found
+
+A twenty-first reviewer took 18c0c55, the fixes for the review of 57ac6fc,
+and wrote [`research/reviews/2026-12-05-18c0c55`](../research/reviews/2026-12-05-18c0c55).
+It found `wake`'s first read right in each case asked about (a restart with
+`--waking`, a second `wake`, no boot id, a battery reading meanwhile), the
+account kept after publishing letting nothing else in, and the rule for a
+row with no boot clearing and keeping uploads as it should. One finding,
+low, dealt with; its test is `review20_wake_begun_during_last_checkpoint`.
+
+1. **A `wake` begun during the wind-down's last checkpoint** read asleep as
+   it started, and so opened from it, usually after the wind-down had
+   looked again and said the power could go: `wake`'s quick check of the
+   whole file is the slower of the two. `wind-down` now holds a lock on a
+   file beside the store while it runs, and `wake` does not open from an
+   asleep it read while that lock was held.
+
+Its notes: the comment on when the server clears unused uploads said
+opening the store always does, which is no longer so (fixed); and the
+account kept after publishing is still made in two transactions, so a
+handle taken between them leaves it without its handle or document until
+`solarpds identity` is run, as before.

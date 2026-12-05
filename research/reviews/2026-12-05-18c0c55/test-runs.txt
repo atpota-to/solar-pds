@@ -1,0 +1,138 @@
+Review of 18c0c55: test runs. Machine: 4 cores, Linux, debug build, the worktree's own target directory.
+
+== review20_wake_begun_during_last_checkpoint at 18c0c55, run 1 of 3 ==
+
+   Compiling solarpds v0.0.0 (/home/user/solar-pds/.claude/worktrees/agent-a8ffe387d164c8cfe/crates/cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.60s
+     Running tests/review20_wake_begun_during_last_checkpoint.rs (target/debug/deps/review20_wake_begun_during_last_checkpoint-f37873bf56dab2cb)
+
+running 2 tests
+test a_wake_begun_during_the_last_checkpoint_does_not_open_after_the_power_can_go ... FAILED
+test control_wake_finished_before_the_checkpoint ... ok
+
+failures:
+
+---- a_wake_begun_during_the_last_checkpoint_does_not_open_after_the_power_can_go stdout ----
+
+thread 'a_wake_begun_during_the_last_checkpoint_does_not_open_after_the_power_can_go' (12784) panicked at crates/cli/tests/review20_wake_begun_during_last_checkpoint.rs:231:9:
+run 1: wake began during wind-down's last checkpoint; wind-down said the power can go, and wake then opened writes (awake); the quick check takes 521.690179ms here
+wake: the clock is no earlier than the newest commit or event
+the store's quick check found nothing wrong
+writes are open
+
+wind-down: writes are closed: a write is told to come back later
+the store is checkpointed: the power can go
+
+runs before: []
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    a_wake_begun_during_the_last_checkpoint_does_not_open_after_the_power_can_go
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.05s
+
+error: test failed, to rerun pass `-p solarpds --test review20_wake_begun_during_last_checkpoint`
+
+== review20_wake_begun_during_last_checkpoint at 18c0c55, run 2 of 3 ==
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running tests/review20_wake_begun_during_last_checkpoint.rs (target/debug/deps/review20_wake_begun_during_last_checkpoint-f37873bf56dab2cb)
+
+running 2 tests
+test a_wake_begun_during_the_last_checkpoint_does_not_open_after_the_power_can_go ... FAILED
+test control_wake_finished_before_the_checkpoint ... ok
+
+failures:
+
+---- a_wake_begun_during_the_last_checkpoint_does_not_open_after_the_power_can_go stdout ----
+
+thread 'a_wake_begun_during_the_last_checkpoint_does_not_open_after_the_power_can_go' (13001) panicked at crates/cli/tests/review20_wake_begun_during_last_checkpoint.rs:231:9:
+run 1: wake began during wind-down's last checkpoint; wind-down said the power can go, and wake then opened writes (awake); the quick check takes 560.510751ms here
+wake: the clock is no earlier than the newest commit or event
+the store's quick check found nothing wrong
+writes are open
+
+wind-down: writes are closed: a write is told to come back later
+the store is checkpointed: the power can go
+
+runs before: []
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    a_wake_begun_during_the_last_checkpoint_does_not_open_after_the_power_can_go
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 28.95s
+
+error: test failed, to rerun pass `-p solarpds --test review20_wake_begun_during_last_checkpoint`
+
+== review20_wake_begun_during_last_checkpoint at 18c0c55, run 3 of 3 ==
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running tests/review20_wake_begun_during_last_checkpoint.rs (target/debug/deps/review20_wake_begun_during_last_checkpoint-f37873bf56dab2cb)
+
+running 2 tests
+test a_wake_begun_during_the_last_checkpoint_does_not_open_after_the_power_can_go ... FAILED
+test control_wake_finished_before_the_checkpoint ... ok
+
+failures:
+
+---- a_wake_begun_during_the_last_checkpoint_does_not_open_after_the_power_can_go stdout ----
+
+thread 'a_wake_begun_during_the_last_checkpoint_does_not_open_after_the_power_can_go' (13164) panicked at crates/cli/tests/review20_wake_begun_during_last_checkpoint.rs:231:9:
+run 1: wake began during wind-down's last checkpoint; wind-down said the power can go, and wake then opened writes (awake); the quick check takes 559.697347ms here
+wake: the clock is no earlier than the newest commit or event
+the store's quick check found nothing wrong
+writes are open
+
+wind-down: writes are closed: a write is told to come back later
+the store is checkpointed: the power can go
+
+runs before: []
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    a_wake_begun_during_the_last_checkpoint_does_not_open_after_the_power_can_go
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 28.90s
+
+error: test failed, to rerun pass `-p solarpds --test review20_wake_begun_during_last_checkpoint`
+
+== with prototype-fix.diff applied to 18c0c55 (reverted afterwards): review20 and the related power tests ==
+
+     Running tests/power.rs (target/debug/deps/power-b763de81be604f0c)
+test a_clock_behind_the_newest_commit_keeps_writes_closed ... ok
+test relays_are_asked_to_read_the_server_again ... ok
+test serve_waking_closes_writes_before_it_listens ... ok
+test the_state_shown_and_set ... ok
+test winding_down_and_waking ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+     Running tests/review17_check_then_set.rs (target/debug/deps/review17_check_then_set-feb9021a6525ab1f)
+test control_with_no_wind_down_both_wait_and_set ... ok
+test power_thrifty_does_not_reopen_writes_wind_down_closed ... ok
+test wake_does_not_reopen_writes_wind_down_closed ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.24s
+     Running tests/review18_wake_during_wind_down.rs (target/debug/deps/review18_wake_during_wind_down-557c6f7be9926c22)
+test control_with_no_wake_wind_down_ends_closed ... ok
+test wind_down_does_not_say_the_power_can_go_after_wake_opened_writes ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.07s
+     Running tests/review19_wake_during_last_checkpoint.rs (target/debug/deps/review19_wake_during_last_checkpoint-baee9ac0b8078936)
+test control_with_no_wake_wind_down_ends_asleep ... ok
+test wind_down_does_not_say_the_power_can_go_after_wake_opened_writes_from_asleep ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.06s
+     Running tests/review19_wind_down_during_wake.rs (target/debug/deps/review19_wind_down_during_wake-a1b8360239747243)
+test a_wind_down_given_while_wake_runs_stands ... ok
+test control_with_no_wind_down_wake_opens ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.82s
+     Running tests/review20_wake_begun_during_last_checkpoint.rs (target/debug/deps/review20_wake_begun_during_last_checkpoint-f37873bf56dab2cb)
+test a_wake_begun_during_the_last_checkpoint_does_not_open_after_the_power_can_go ... ok
+test control_wake_finished_before_the_checkpoint ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.08s
+
+== store, server and cli suites at 18c0c55, before the review20 test was added (full output in full-suite.txt) ==
+335 passed, 0 failed, 1 ignored
