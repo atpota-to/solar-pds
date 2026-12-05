@@ -690,7 +690,12 @@ impl Store {
         let cutoff =
             i64::try_from(now_micros.saturating_sub(KEEP_UNUSED_MICROS)).unwrap_or(i64::MAX);
         // Looked for first, so that opening the store needs no write lock
-        // unless there is something to remove.
+        // unless there is something to remove. None while writes are
+        // closed: uploads waiting for their post may have had their hour run
+        // out while the box slept, and waking gives them a fresh one
+        // (`renew_unused_uploads`). Asked in the same query: reading the
+        // state on its own when the store is opened took the server's
+        // settled memory from 348 KiB to 416 (tools/measure-server.py).
         let mut found: Vec<(Account, Cid)> = Vec::new();
         {
             let mut stmt = self.conn.prepare(
@@ -698,7 +703,9 @@ impl Store {
                  FROM blob b JOIN account a ON a.id = b.account
                  WHERE (b.added IS NULL OR b.added < ?1)
                    AND NOT EXISTS (SELECT 1 FROM record_blob r
-                                   WHERE r.account = b.account AND r.cid = b.cid)",
+                                   WHERE r.account = b.account AND r.cid = b.cid)
+                   AND NOT EXISTS (SELECT 1 FROM power
+                                   WHERE id = 1 AND state IN ('winding-down', 'waking'))",
             )?;
             let mut rows = stmt.query([cutoff])?;
             while let Some(row) = rows.next()? {
