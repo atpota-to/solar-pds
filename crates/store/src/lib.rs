@@ -171,7 +171,7 @@ impl Store {
         // itself.
         if let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
             let now = u64::try_from(now.as_micros()).unwrap_or(u64::MAX);
-            let _ = store.clear_unused_blobs(now);
+            let _ = store.clear_unused_at_opening(now);
         }
         Ok(store)
     }

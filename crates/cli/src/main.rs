@@ -603,6 +603,9 @@ fn create_plc_account(args: &[String]) -> Result<(), String> {
     let store = open(store, true)?;
     // No DID has an account here yet, so any holder is another account.
     moving::handle_free(&store, Some(&handle), "")?;
+    // And writes open: found closed after the DID is published, the account
+    // could not be kept.
+    moving::writes_open(&store)?;
     let rotation = store.plc_rotation_key().map_err(|e| e.to_string())?;
     let signing = new_signing_key()?;
     // The owner's own recovery keys come first, the more powerful: with one

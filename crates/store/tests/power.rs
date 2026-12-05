@@ -81,10 +81,12 @@ fn names_go_both_ways() {
         PowerState::Thrifty,
         PowerState::WindingDown,
         PowerState::Waking,
+        PowerState::Asleep,
     ] {
         assert_eq!(PowerState::parse(state.name()), Some(state));
     }
-    assert_eq!(PowerState::parse("asleep"), None);
+    assert_eq!(PowerState::parse("napping"), None);
+    assert!(!PowerState::Asleep.writes_open());
 }
 
 #[test]

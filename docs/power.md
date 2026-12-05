@@ -17,14 +17,16 @@ server, and what the server does about it.
 | awake | open | everything as it always was |
 | thrifty | open | exports and videos, the answers that can hold a connection for a long time, one at a time instead of four |
 | winding down | closed: 503 with `Retry-After` | the write-ahead log is moved into the database file, so that the file alone holds the store when the power goes |
-| asleep | | nothing runs; the store keeps the state it was left in |
+| asleep | closed: 503 with `Retry-After` | wound down: the store is checkpointed and the power can go; nothing runs once it has, and the store says asleep when it starts again |
 | waking | closed: 503 with `Retry-After` | until the wake checklist passes |
 
 A store that has never been told is awake, so a server with no supervisor
 behaves as it did before. The state is kept in the store (schema version
 10), so the server and the command line, two processes, agree on it; the
 server reads it as each write or long answer comes in, and nothing in it
-wakes on a timer.
+wakes on a timer. With it goes the kernel's name for the boot of the
+machine it was set in (`/proc/sys/kernel/random/boot_id`), so that a state
+left from before the machine last started is told from one set since.
 
 A write refused for want of power is turned away before anything of it is
 read: no token checked, no body taken in. Writes are `createRecord`,
@@ -42,6 +44,14 @@ arriving when winding down began is refused when it comes to be kept, and
 so is one from the command line (`write`, `import`, `move-in` and the
 rest): once `wind-down` has closed writes, nothing more goes into the
 store, and a change that began before is finished, and checkpointed, first.
+A write the store refuses this way is told 503 with `Retry-After`, as one
+turned away at its head is. `create-account`, `move-in` and `move-out`
+look before they send anything to the PLC directory, and refuse while
+writes are closed: what they would keep afterwards could not be kept, and
+an operation in the directory cannot be taken back. `move-out` asks the
+new server to activate the account before it keeps the new DID document
+here, so that a store that closes meanwhile cannot leave the account
+active nowhere.
 
 The battery's charge is kept beside the state, as the supervisor last read
 it. It is shown, and changes nothing by itself: the thresholds are the
@@ -66,15 +76,19 @@ there is none, every start closes writes.
 `power` shows the state, keeps a reading of the battery, and moves between
 awake and thrifty, where writes are open. It does not open writes that are
 closed: only `wake` does that. It looks at the state and sets it under one
-lock, so a `wind-down` at the same moment stands.
+lock, so a `wind-down` at the same moment stands, and it keeps the boot
+writes were opened in, so that moving to thrifty does not make a state left
+from an earlier boot look new.
 
 `wind-down` closes writes, then checkpoints the write-ahead log. Each try
 waits a tenth of a second at most behind a write or a reader, such as an
 export, which keeps part of the log in use, so that it holds up nothing
-else for long; it tries for ten seconds. It says when the power can go. If
-the log cannot be emptied, writes stay closed and what is in the log is
-safe in it: every commit is synced, so the store is whole either way, and
-only takes longer to open.
+else for long; it tries for ten seconds. Then it sets the state to asleep,
+if nothing has changed it meanwhile, empties the log of that last write,
+and says the power can go. If the log cannot be emptied, it says so and
+fails, and the state stays winding down: what is in the log is safe in it,
+since every commit is synced, so the store is whole either way and only
+takes longer to open; running `wind-down` again finishes it.
 
 `wake` is the wake checklist, from the feasibility study, as far as the
 server's part goes:
@@ -95,11 +109,16 @@ server's part goes:
    and goes on: revisions then follow on from the newest one.
 3. SQLite's quick check of the whole file finds nothing wrong. Opening the
    store has already replayed the write-ahead log.
-4. Writes open: the state is awake. This is done only from waking, or from
-   the winding down a halted box was left in, never over a `wind-down`
-   given while `wake` ran. Uploads waiting for the post they were made for
-   get a fresh hour, since theirs may have run out while the box slept, and
-   while writes are closed none are cleared.
+4. Writes open: the state is awake. This is done from waking, from asleep,
+   as `wind-down` leaves a box it has finished with, and from a winding
+   down left by an earlier boot, as a box whose power went before it
+   finished leaves it. Not from a winding down set in this boot: that one
+   is under way, or was stopped part way, and `wake` says to run
+   `wind-down` again first. Uploads waiting for the post they were made for
+   get a fresh hour, since theirs may have run out while the box slept;
+   none are cleared while writes are closed, nor when the store is opened
+   with a state left from an earlier boot, when the clock may not yet be
+   right.
 5. Each relay given with `--crawl` is asked to read the server again,
    under `--hostname`, so that relays that marked it gone while it slept
    come back from their cursors. Asked after writes open, so that a relay

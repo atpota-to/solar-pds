@@ -18,7 +18,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 pub(crate) fn open_for_writes(conn: &Connection) -> Result<(), Error> {
     let closed: Option<String> = conn
         .prepare_cached(
-            "SELECT state FROM power WHERE id = 1 AND state IN ('winding-down', 'waking')",
+            "SELECT state FROM power WHERE id = 1 AND state IN ('winding-down', 'waking', 'asleep')",
         )?
         .query_row([], |row| row.get(0))
         .optional()?;
@@ -34,7 +34,7 @@ type PowerRow = (String, Option<i64>, Option<i64>, i64, Option<String>);
 
 /// This boot of the machine, as the kernel names it, where it does: a state
 /// set since the machine last started is told from one left from before.
-fn boot_id() -> Option<String> {
+pub(crate) fn boot_id() -> Option<String> {
     std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
         .ok()
         .map(|id| id.trim().to_owned())
@@ -54,6 +54,10 @@ pub enum PowerState {
     /// Back up, and not yet through the wake checklist: no writes until the
     /// clock is trusted and the store checked.
     Waking,
+    /// Wound down: writes closed and the store checkpointed, so that the
+    /// power can go. What a store halted that way is in when it starts
+    /// again.
+    Asleep,
 }
 
 impl PowerState {
@@ -64,6 +68,7 @@ impl PowerState {
             PowerState::Thrifty => "thrifty",
             PowerState::WindingDown => "winding-down",
             PowerState::Waking => "waking",
+            PowerState::Asleep => "asleep",
         }
     }
 
@@ -74,6 +79,7 @@ impl PowerState {
             "thrifty" => PowerState::Thrifty,
             "winding-down" => PowerState::WindingDown,
             "waking" => PowerState::Waking,
+            "asleep" => PowerState::Asleep,
             _ => return None,
         })
     }
@@ -98,7 +104,9 @@ pub struct Power {
     /// 0 for a store that has never been told.
     pub since_micros: u64,
     /// Whether the state was set since the machine last started, as far as
-    /// can be told: false where the kernel does not name its boots.
+    /// can be told: false where the kernel does not name its boots. Moving
+    /// between awake and thrifty does not count: for those, it says whether
+    /// `wake` opened writes in this boot.
     pub set_this_boot: bool,
 }
 
@@ -139,7 +147,8 @@ impl Store {
     }
 
     /// Sets the power state, and how long a refused client should wait. The
-    /// battery's charge is kept as it was.
+    /// battery's charge is kept as it was, and so is the boot writes were
+    /// opened in when the state only moves between awake and thrifty.
     pub fn set_power(
         &self,
         state: PowerState,
@@ -150,7 +159,9 @@ impl Store {
         self.conn
             .prepare_cached(
                 "INSERT INTO power (id, state, retry_after, since, boot) VALUES (1, ?1, ?2, ?3, ?4)
-                 ON CONFLICT (id) DO UPDATE SET state = ?1, retry_after = ?2, since = ?3, boot = ?4",
+                 ON CONFLICT (id) DO UPDATE SET state = ?1, retry_after = ?2, since = ?3,
+                   boot = CASE WHEN ?1 IN ('awake', 'thrifty') AND state IN ('awake', 'thrifty')
+                               THEN boot ELSE ?4 END",
             )?
             .execute((state.name(), retry_after, now, boot_id()))?;
         Ok(())

@@ -377,6 +377,21 @@ fn password_from_stdin() -> Result<String, String> {
     Ok(password.to_owned())
 }
 
+/// Refuses to go on while writes are closed, as the store would refuse what
+/// a move or a new account keeps once its operation is in the PLC
+/// directory, too late to take it back.
+pub(crate) fn writes_open(store: &Store) -> Result<(), String> {
+    let power = store.power().map_err(|e| e.to_string())?;
+    if power.state.writes_open() {
+        Ok(())
+    } else {
+        Err(format!(
+            "the server is {}, and writes are closed: run `solarpds wake` first",
+            power.state.name()
+        ))
+    }
+}
+
 /// Refuses a handle another account here has, before anything is sent to
 /// the PLC directory: found out after, it would leave a new account or a
 /// move half done, with the operation published for good.
@@ -640,6 +655,7 @@ impl MoveIn<'_> {
         {
             return Err(format!("{did} is already here, and active"));
         }
+        writes_open(&store)?;
         let signing = store
             .signing_key_public(&account)
             .map_err(|e| e.to_string())?
@@ -932,6 +948,7 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
         .account(did)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("no account {did} in that store"))?;
+    writes_open(&store)?;
     let (state, log) = current(directory, did)?;
     let rotation = store.plc_rotation_key().map_err(|e| e.to_string())?;
     let ours = rotation.public().to_did_key();
@@ -1033,8 +1050,14 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
             return Err(stop.why);
         }
     };
-    keep_identity(&store, did, &now_state)?;
+    // The new server first: once the directory names it, the account is to
+    // be active there whatever else happens. The document kept here is for
+    // the record, and a store that will not take it (writes closed
+    // meanwhile) is said, not a reason to stop.
     new.post_empty("com.atproto.server.activateAccount")?;
+    if let Err(e) = keep_identity(&store, did, &now_state) {
+        println!("the new DID document was not kept here: {e}");
+    }
     println!(
         "{did} has moved to {to}: the PLC directory names it, it is active there and \
          deactivated here"

@@ -112,7 +112,9 @@ fn the_command_line_does_not_write_while_winding_down() {
     let wound = solarpds(&dir, &["wind-down", "s.db"]);
     assert!(wound.status.success(), "{}", text(&wound));
     let written = write(&dir, "3kaaaaaaaaaa2");
-    assert_eq!(state(&dir), PowerState::WindingDown);
+    // Asleep once wind-down has finished (since the review of 72dbb28);
+    // writes closed either way.
+    assert_eq!(state(&dir), PowerState::Asleep);
     assert!(
         !written.status.success() && records(&dir) == 0,
         "written after wind-down said the power can go: {}",

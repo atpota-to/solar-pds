@@ -82,8 +82,14 @@ fn store_with_upload(dir: &TempDir, ago: u64, then: Option<PowerState>) -> PathB
         .unwrap();
     let (BlobAdded::Added(info) | BlobAdded::AlreadyHere(info)) = added;
     if let Some(state) = then {
-        // Wind-down half a minute after the upload, before the post.
+        // Wind-down half a minute after the upload, before the post; then
+        // the box slept, and this is another boot of it, as the kernel
+        // names them.
         store.set_power(state, Some(3600), at + 30_000_000).unwrap();
+        rusqlite::Connection::open(dir.file("s.db"))
+            .unwrap()
+            .execute("UPDATE power SET boot = 'last night'", [])
+            .unwrap();
     }
     let file = dir.file("s.db.blobs").join(DID).join(info.cid.to_string());
     assert!(file.exists(), "{}", file.display());

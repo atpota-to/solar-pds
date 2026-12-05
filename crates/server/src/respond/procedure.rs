@@ -426,8 +426,16 @@ pub(crate) fn answer_json(app: &App, call: &Call, auth: Option<&Auth>, body: &[u
         (_, Some(auth)) => write(app, call, auth, body),
         _ => Err(auth_failure(401, "AuthMissing", "Authentication Required")),
     };
-    answered
-        .unwrap_or_else(|failure| super::refusal(failure.status, failure.error, &failure.message))
+    answered.unwrap_or_else(|failure| {
+        // A write the store refused because writes closed while it came
+        // in: told when to come back, as one turned away at its head is.
+        if failure.status == 503
+            && let Some(refused) = super::writes_closed(app, &call.nsid)
+        {
+            return refused;
+        }
+        super::refusal(failure.status, failure.error, &failure.message)
+    })
 }
 
 fn create_session(app: &App, body: &[u8]) -> Handled {

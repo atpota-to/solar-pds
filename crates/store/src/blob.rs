@@ -687,6 +687,20 @@ impl Store {
     /// and all, and returns how many. Blobs taken in before the time was
     /// kept count as old.
     pub fn clear_unused_blobs(&self, now_micros: u64) -> Result<usize, Error> {
+        self.clear_unused(now_micros, None)
+    }
+
+    /// As [`Store::clear_unused_blobs`], when the store is opened: not if the
+    /// power state was left from an earlier boot of the machine, as a
+    /// battery that ran out leaves it, when the clock may not yet be right
+    /// and the uploads waiting for a post are owed the hour they lost.
+    pub(crate) fn clear_unused_at_opening(&self, now_micros: u64) -> Result<usize, Error> {
+        self.clear_unused(now_micros, Some(crate::power::boot_id()))
+    }
+
+    /// `boot`: when given, the boot of the machine this is, or none where
+    /// the kernel names none.
+    fn clear_unused(&self, now_micros: u64, boot: Option<Option<String>>) -> Result<usize, Error> {
         let cutoff =
             i64::try_from(now_micros.saturating_sub(KEEP_UNUSED_MICROS)).unwrap_or(i64::MAX);
         // Looked for first, so that opening the store needs no write lock
@@ -704,10 +718,12 @@ impl Store {
                  WHERE (b.added IS NULL OR b.added < ?1)
                    AND NOT EXISTS (SELECT 1 FROM record_blob r
                                    WHERE r.account = b.account AND r.cid = b.cid)
-                   AND NOT EXISTS (SELECT 1 FROM power
-                                   WHERE id = 1 AND state IN ('winding-down', 'waking'))",
+                   AND NOT EXISTS (SELECT 1 FROM power WHERE id = 1
+                                   AND (state IN ('winding-down', 'waking', 'asleep')
+                                        OR (?2 AND boot IS NOT NULL AND boot IS NOT ?3)))",
             )?;
-            let mut rows = stmt.query([cutoff])?;
+            let at_opening = boot.is_some();
+            let mut rows = stmt.query((cutoff, at_opening, boot.flatten()))?;
             while let Some(row) = rows.next()? {
                 let bytes = row.get_ref(6)?.as_blob().map_err(rusqlite::Error::from)?;
                 let cid = Cid::from_bytes(bytes)

@@ -152,9 +152,10 @@ fn winding_down_and_waking() {
         .unwrap()
         .power()
         .unwrap();
+    // Asleep: wound down, and the power can go.
     assert_eq!(
         (power.state, power.retry_after),
-        (PowerState::WindingDown, Some(600))
+        (PowerState::Asleep, Some(600))
     );
     // Writes closed open only through the wake checklist.
     let refused = solarpds(&dir, &["power", "s.db", "awake"]);
