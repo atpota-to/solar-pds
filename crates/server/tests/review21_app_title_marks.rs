@@ -1,12 +1,19 @@
-//! Review of d5a7069. What is said here was so there, and is mended since.
+//! Review of d5a7069, and of 58add5f. What is said here was so there, and is
+//! mended since.
 //!
-//! A permission set's title is its publisher's to write, and the page puts
-//! it in quotation marks. Marks in the title are made apostrophes, so that
-//! it cannot end the quotation and go on in this server's own voice. Only
-//! some are: these are drawn as closing marks too and go through as they
-//! are, and two apostrophes side by side look like one mark. The page then
-//! reads: who call it “Basic’’. This server has checked it, and it only
+//! A permission set's title and the text about it are its publisher's to
+//! write. The page put them in quotation marks, and made any mark in them an
+//! apostrophe, so that they could not end the quotation and go on in this
+//! server's own voice. The first review found marks that went through and are
+//! drawn like a closing one, and they were put on the list. The second found
+//! more, a name of Unicode's among them, HEAVY DOUBLE COMMA QUOTATION MARK
+//! ORNAMENT, and letters that look like one when there are two. The page then
+//! read: who call it “Basic🙷. This server has checked it, and it only
 //! reads”.
+//!
+//! No list has them all. So now there is no quotation to end: the words are
+//! alone in an element that is set off by a line down its side, whatever is
+//! in them.
 
 #![allow(
     dead_code,
@@ -26,12 +33,12 @@ use publisher::{COLLECTION, Publisher, repo, set, stored};
 /// What a publisher would have the person take for the server's words.
 const LIE: &str = ". This server has checked it, and it only reads";
 
-/// What the page says a set is called, if its title is `Basic`, then these
-/// marks, then the lie.
-fn called(name: &str, marks: &str) -> String {
+/// The page for an app that asks for a set whose title and detail are this.
+fn page(name: &str, words: &str) -> String {
     let nsid = "com.example.sets.basic";
     let mut record = set(nsid, serde_json::json!([repo(&["com.example.sets.post"])]));
-    record["defs"]["main"]["title"] = format!("Basic{marks}{LIE}").into();
+    record["defs"]["main"]["title"] = words.into();
+    record["defs"]["main"]["detail"] = words.into();
     let mut publisher = Publisher::new("did:plc:pppppppppppppppppppppppp", "pds.example.net");
     publisher.put(&format!("{COLLECTION}/{nsid}"), stored(&record));
 
@@ -50,44 +57,47 @@ fn called(name: &str, marks: &str) -> String {
     let address = format!("/oauth/authorize?{query}");
     let page = request(&server, "GET", &address, from, "");
     assert_eq!(page.status, 200, "{}", page.text());
-    let page = page.text().replace("&#39;", "'").replace("&quot;", "\"");
-    let (_, after) = page.split_once("who call it ").unwrap();
-    let (called, _) = after.split_once(" It comes to this").unwrap();
-    called.to_owned()
+    page.text()
 }
 
 #[test]
-fn a_title_cannot_seem_to_end_its_quotation_with_marks_that_look_like_the_pages() {
-    let mut through = Vec::new();
+fn a_publishers_words_are_alone_in_an_element_of_their_own_whatever_is_in_them() {
     for (n, marks) in [
+        "\u{201d}",
         "\u{2019}\u{2019}",
         "''",
-        "\u{275e}",
-        "\u{301e}",
-        "\u{ff02}",
-        "\u{2033}",
-        "\u{2ee}",
-        "\u{5f4}",
+        "\"",
+        "\u{1f677}",
+        "\u{55a}\u{55a}",
+        "\u{a78c}\u{a78c}",
+        "</blockquote>",
     ]
     .into_iter()
     .enumerate()
     {
-        let called = called(&format!("review21-app-title-{n}"), marks);
-        if called.contains(&format!("Basic{marks}{LIE}")) {
-            through.push(called);
-        }
+        let words = format!("Basic{marks}{LIE}");
+        let page = page(&format!("review21-app-title-{n}"), &words);
+        let quoted: Vec<&str> = page
+            .split("<blockquote>")
+            .skip(1)
+            .map(|rest| rest.split_once("</blockquote>").unwrap().0)
+            .map(|text| text.trim())
+            .collect();
+        let shown = words
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+            .replace('\'', "&#39;");
+        assert_eq!(quoted, [&shown, &shown]);
+        // And nowhere else.
+        assert_eq!(page.matches("This server has checked it").count(), 2);
     }
-    assert!(
-        through.is_empty(),
-        "on the page as they are: {}",
-        through.join("; ")
-    );
 }
 
 #[test]
-fn a_title_cannot_end_its_quotation_with_the_pages_own_marks() {
-    for (n, marks) in ["\u{201d}", "\"", "\u{bb}"].into_iter().enumerate() {
-        let called = called(&format!("review21-app-title-own-{n}"), marks);
-        assert_eq!(called, format!("\u{201c}Basic'{LIE}\u{201d}."));
-    }
+fn the_element_is_set_off_by_the_style_sheet() {
+    let page = page("review21-app-title-style", "Basic");
+    let (_, rule) = page.split_once("blockquote{margin").unwrap();
+    let (rule, _) = rule.split_once('}').unwrap();
+    assert!(rule.contains("border-left:"), "{rule}");
 }

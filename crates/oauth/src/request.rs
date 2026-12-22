@@ -35,10 +35,10 @@ const PREFIX: &str = "urn:ietf:params:oauth:request_uri:";
 /// How many things a sealed request holds.
 const FIELDS: usize = 12;
 
-/// How many bytes of its hash stand for a client's list of scopes. Nobody
-/// gains by making another list that has the same: the page says what the
-/// list it was made from says, and that is what is given.
-const LIST_HASH: usize = 16;
+/// How many bytes of its hash stand for what a client asked for. Nobody
+/// gains by putting other scopes with the same hash in those places: the page
+/// says what is there when it is made, and that is what is given.
+const ASKED_HASH: usize = 16;
 
 /// The scopes a request asks for, by their places in the list its client has
 /// of all it may ask for. They have to be in it, word for word. The server
@@ -46,8 +46,9 @@ const LIST_HASH: usize = 16;
 /// it reads for the page in any case, or from the client's own id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Asked {
-    /// The hash of the list, cut short, to know it by.
-    list: [u8; LIST_HASH],
+    /// The hash of what was asked for, cut short. The rest of the list may
+    /// change meanwhile.
+    hash: [u8; ASKED_HASH],
     /// The place of each scope in it, in the order the client asked.
     places: Vec<u8>,
 }
@@ -61,30 +62,28 @@ impl Asked {
         let place = |scope| listed.iter().position(|there| *there == scope);
         let places = asked.split(' ').map(|scope| place(scope)?.try_into().ok());
         Some(Asked {
-            list: list_hash(list),
+            hash: text_hash(asked),
             places: places.collect::<Option<_>>()?,
         })
     }
 
-    /// The scopes, as the client asked for them. `None` if this is not the
-    /// list they were asked from.
+    /// The scopes, as the client asked for them. `None` if they are not where
+    /// they were in the list it has by now.
     pub fn text(&self, list: &str) -> Option<String> {
-        if self.list != list_hash(list) {
-            return None;
-        }
         let listed: Vec<&str> = list.split(' ').collect();
         let scopes = self
             .places
             .iter()
             .map(|place| listed.get(usize::from(*place)).copied());
-        Some(scopes.collect::<Option<Vec<_>>>()?.join(" "))
+        let text = scopes.collect::<Option<Vec<_>>>()?.join(" ");
+        (text_hash(&text) == self.hash).then_some(text)
     }
 }
 
-/// What a list of scopes is known by.
-fn list_hash(list: &str) -> [u8; LIST_HASH] {
-    let mut short = [0; LIST_HASH];
-    for (to, from) in short.iter_mut().zip(sha256(list.as_bytes())) {
+/// What some scopes are known by.
+fn text_hash(scopes: &str) -> [u8; ASKED_HASH] {
+    let mut short = [0; ASKED_HASH];
+    for (to, from) in short.iter_mut().zip(sha256(scopes.as_bytes())) {
         *to = from;
     }
     short
@@ -177,7 +176,7 @@ impl Request {
         out.array(FIELDS)
             .int(i64::try_from(self.expires).unwrap_or(i64::MAX))
             .text(&self.redirect_uri)
-            .bytes(&self.scope.list)
+            .bytes(&self.scope.hash)
             .bytes(&self.scope.places);
         text_or_null(&mut out, self.state.as_deref());
         out.bool(self.fragment).text(&self.challenge);
@@ -200,7 +199,7 @@ impl Request {
             expires: from.int().ok()?.try_into().ok()?,
             redirect_uri: from.text().ok()?.into(),
             scope: Asked {
-                list: from.bytes().ok()?.try_into().ok()?,
+                hash: from.bytes().ok()?.try_into().ok()?,
                 places: from.bytes().ok()?.into(),
             },
             state: read_text_or_null(&mut from)?,
@@ -335,7 +334,7 @@ mod tests {
         let changes: [fn(&mut Request); FIELDS] = [
             |r| r.expires += 1,
             |r| r.redirect_uri.push('x'),
-            |r| r.scope.list[15] += 1,
+            |r| r.scope.hash[15] += 1,
             |r| r.scope.places.push(0),
             |r| r.state = None,
             |r| r.fragment = false,
@@ -482,7 +481,7 @@ mod tests {
     }
 
     #[test]
-    fn what_is_asked_for_is_known_by_its_places_in_the_list_and_no_other_list() {
+    fn what_is_asked_for_is_known_by_its_places_and_nothing_else_there() {
         let list = "atproto repo:a.b.c rpc:a.b.d?aud=* repo:a.b.c?action=create";
         for asked in [
             list,
@@ -492,12 +491,9 @@ mod tests {
         ] {
             let places = Asked::of(asked, list).unwrap();
             assert_eq!(places.text(list).as_deref(), Some(asked));
-            for other in [
-                "",
-                "atproto",
-                &format!("{list} "),
-                &list.replace("d?", "e?"),
-            ] {
+            let longer = format!("{list} repo:a.b.e");
+            assert_eq!(places.text(&longer).as_deref(), Some(asked));
+            for other in ["", "repo:*", &format!("repo:a.b.e {list}")] {
                 assert_eq!(places.text(other), None, "{other}");
             }
         }

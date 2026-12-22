@@ -148,8 +148,10 @@ fn value(page: &str, name: &str) -> String {
 /// go with it.
 fn press(server: &Server, page: &Reply, more: &[(&str, &str)]) -> Reply {
     let text = page.text();
-    let hidden: Vec<(&str, String)> = ["client_id", "request_uri", "shown"]
-        .into_iter()
+    let hidden: Vec<(&str, String)> = text
+        .split("<input type=\"hidden\" name=\"")
+        .skip(1)
+        .map(|rest| rest.split('"').next().unwrap())
         .map(|name| (name, value(&text, name)))
         .collect();
     let mut fields: Vec<(&str, &str)> = hidden.iter().map(|(n, v)| (*n, v.as_str())).collect();
@@ -443,11 +445,14 @@ fn what_strangers_wrote_is_text_and_nothing_else() {
             assert!(!text.contains(tag), "{tag}: {text}");
         }
         assert!(text.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
-        // The publisher cannot end the quotation its words are in.
-        assert!(text.contains(
-            "who call it \u{201c}&lt;/p&gt;&lt;script&gt;alert(&#39;title&#39;)\
-             &lt;/script&gt; &#39;Safe\u{201d}. It comes to this"
-        ));
+        // The publisher cannot end the element its words are in.
+        assert!(
+            text.contains(
+                "They call it:</p><blockquote>&lt;/p&gt;&lt;script&gt;alert(&#39;title&#39;)\
+             &lt;/script&gt; \u{201d}Safe</blockquote><p> It comes to this"
+            ),
+            "{text}"
+        );
     }
     // What was typed is in its field again, all of it that a handle can be.
     assert_eq!(
@@ -477,7 +482,8 @@ fn a_permission_set_is_said_by_its_name_its_publisher_and_what_it_comes_to() {
     let text = page.text();
     assert!(text.contains("<h3><code>com.example.app.basic</code></h3>"));
     assert!(text.contains(
-        "A list of permissions kept by app.example.com, who call it \u{201c}Basic\u{201d}."
+        "A list of permissions kept by app.example.com. They call it:</p>\
+         <blockquote>Basic</blockquote>"
     ));
     assert!(text.contains("Create, change and delete com.example.app.thing records"));
     assert!(text.contains(

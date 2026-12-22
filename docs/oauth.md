@@ -80,14 +80,19 @@ picture. Whatever comes from an app or from a publisher is escaped, has
 control and direction characters taken out, and is cut to a length. A
 permission is written out in words, with the scope as the app wrote it one
 press away. A permission set is headed by its name, with its publisher's
-title in quotation marks, then what it comes to. What this server does not
-know is said to be so.
+title set off by a line beside it, then what it comes to. What this server
+does not know is said to be so.
 
 The app writes the address the browser opens, and could end it so that the
 page opens at the password field, below who is asking. Chromium is told not
 to by a header (`Document-Policy: force-load-at-top`), and does not. Other
 browsers may not know that header, and have not been tried, so the page
-names the app beside the buttons too.
+names the app beside the buttons too, and says there not to copy the address
+that comes next if that is one on the person's own machine.
+
+If the account is switched off, an app that signs in to it can read what
+nobody else can any more. The page says so, and is shown once more if it was
+not known whose account it would be until the password was typed.
 
 Every approval takes the password. Nothing in the browser says who was here
 before, so there is nothing to steal from it. An app that asks to be let in
@@ -215,8 +220,8 @@ On purpose, each for the reason given:
 1. A request is sealed rather than stored, so `request_uri` is 300 to 800
    bytes for most apps where the reference's is 70, and the page's address
    with it. What the app asks for is in it by its places in the list its
-   document has, so an app that changes that list while someone is at the
-   page has to send them again. If the address would pass 8,000 bytes, the
+   document has, so an app that moves any of that in its list, or takes it
+   out, while someone is at the page has to send them again. If the address would pass 8,000 bytes, the
    answer is `invalid_request`; only an app under development, with a very
    long id, has been seen to come to that in a test.
 2. ES256 is the only algorithm, the one the specification asks of everyone.

@@ -97,7 +97,8 @@ a{color:var(--link)}\
 .bad a{color:inherit}\
 .set{background:var(--wash)}\
 .set h3{margin-top:0}\
-.set p{overflow:hidden}\
+.set p,.set blockquote{overflow:hidden}\
+blockquote{margin:.5rem 0;padding-left:.75rem;border-left:.25rem solid var(--line)}\
 summary{cursor:pointer;padding:.5rem 0;color:var(--soft)}\
 details ul{list-style:none;padding:0;margin-bottom:1rem}\
 details li{margin:.5rem 0}\
@@ -138,7 +139,7 @@ footer{margin-top:2.5rem;border-top:1px solid var(--line);padding-top:.75rem}";
 const HEADERS: [(&str, &str); 10] = [
     (
         "content-security-policy",
-        "default-src 'none'; style-src 'sha256-GFGB/LJJcUXbDzVV0Xvovm13k1seapFjP7BSZDrTvis='; \
+        "default-src 'none'; style-src 'sha256-R6HR0dzVpyij6QdqbmzMK/6amB3QsBE3M2t129JK8r0='; \
          frame-ancestors 'none'; base-uri 'none'",
     ),
     ("x-frame-options", "DENY"),
@@ -250,7 +251,7 @@ mod tests {
     fn accents_piled_on_what_others_say_are_cut_off_where_it_ends() {
         // Browsers draw them above one another for as far as they go, over
         // whatever is there: with a hundred, over who is asking.
-        assert!(STYLE.contains(".set p{overflow:hidden}"));
+        assert!(STYLE.contains(".set p,.set blockquote{overflow:hidden}"));
     }
 
     #[test]

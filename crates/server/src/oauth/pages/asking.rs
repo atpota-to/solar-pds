@@ -107,12 +107,27 @@ fn allow(
         let app = office.app();
         let store = app.store();
         match asking.hinted(store)? {
-            Some(hinted) if named(store, &typed)?.as_ref() != Some(&hinted) => Err(Wrong::new(
-                Field::Handle,
-                "The app asked for this account and no other. To use another, go back to the app.",
-            )),
+            Some(hinted) if named(store, &typed)?.as_ref() != Some(&hinted) => {
+                Err(Problem::Typed(Wrong::new(
+                    Field::Handle,
+                    "The app asked for this account and no other. To use another, go back to the \
+                     app.",
+                )))
+            }
             _ => match check(store, &typed, &field(form, "password")?)? {
-                Err(wrong) => Err(wrong),
+                Err(wrong) => Err(Problem::Typed(wrong)),
+                // The page can only say so once it is known whose account it
+                // is to be, and that may be by now.
+                Ok((account, _))
+                    if store.account_status(&account)?.is_some()
+                        && *field(form, "off")? != *account.did =>
+                {
+                    Err(Problem::Page(
+                        "This account is switched off, which changes what an app can do. No app \
+                         was let in. Read what it says above the buttons, and type the password \
+                         again if you still want to.",
+                    ))
+                }
                 Ok((account, hash)) => {
                     let now = office.memory.time(store)?;
                     let key = asking.request.client_key.as_ref().map(|key| ClientKey {
@@ -151,7 +166,7 @@ fn allow(
             );
             asking.page(office, &granted, Some(&typed), Some(Problem::Typed(wrong)))
         }
-        Err(wrong) => asking.page(office, &granted, Some(&typed), Some(Problem::Typed(wrong))),
+        Err(problem) => asking.page(office, &granted, Some(&typed), Some(problem)),
     }
 }
 
@@ -291,7 +306,7 @@ impl Asking {
                 Fault::new(
                     400,
                     "invalid_scope",
-                    "the scopes in the client's document are not those it had when it asked",
+                    "what it asked for is not where it was in the list in the client's document",
                 )
             })?;
             let asked = asked(scope);
@@ -332,8 +347,8 @@ impl Asking {
         let mut stop = Stop::new(
             400,
             "The app has changed",
-            "What the app says of itself on its own site no longer fits what it asked for when it \
-             sent you here. No app was let in. Go back to the app and start again.",
+            "What the app says of itself on its own site is not what it was when it sent you \
+             here. No app was let in. Go back to the app and start again.",
         );
         stop.says.push(for_the_app(&why).into());
         stop
@@ -499,7 +514,7 @@ impl Asking {
         self.wants(&mut html, granted);
 
         html.put("<h2>Let ")
-            .say(self.host().unwrap_or("it"))
+            .say(self.called())
             .put(" use your account?</h2>");
         // Pressing Enter in a field presses the first button there is, so
         // that is Allow. Deny asks nothing of the fields.
@@ -521,15 +536,22 @@ impl Asking {
                 .put(", which this server does not know.</p>");
         }
         who_fields(&mut html, name, hinted, wrong);
-        if off {
-            html.put("<p class=\"care\">This account is switched off on this server. An app that signs in to it can read all that is in it, whatever it asks for, but cannot write to it.</p>");
+        if let Some(account) = account.as_ref().filter(|_| off) {
+            html.put("<p class=\"care\">This account is switched off on this server. An app that signs in to it can read every record and file in it, whatever it asks for. It cannot change the records until the account is switched on again.</p><input type=\"hidden\" name=\"off\" value=\"")
+                .say(&account.did)
+                .put("\">");
         }
         // The app chose the address, and how large the window is if it is
         // one of its own. This is beside the buttons, wherever the page was
-        // opened.
-        html.put("<p>Allow lets <b>")
-            .say(self.host().unwrap_or("it"))
-            .put("</b> do everything under \u{201c}What it could do\u{201d} above.</p>");
+        // opened, so who asks is here again, and the one warning that is of
+        // use only after them.
+        html.put("<p>Allow lets in <b>")
+            .say(self.called())
+            .put("</b>. What it could do then is said above.");
+        if let Goes::Device(_) = Goes::of(&self.request.redirect_uri) {
+            html.put(" <strong>Never copy the address you are sent to into another page.</strong>");
+        }
+        html.put("</p>");
         html.put("<div class=\"two\"><button class=\"go\" name=\"action\" value=\"allow\">Allow</button><button name=\"action\" value=\"deny\" formnovalidate>Deny</button></div></form><p class=\"soft\">If nothing happens after Allow, go back to the app.</p><footer><a href=\"/account\">See the apps you have let in, and sign out of them</a></footer>");
         let title = if problem.is_some() {
             format!("Problem: {who} asks to use your account")
@@ -547,6 +569,12 @@ impl Asking {
             Ok(ClientId::Discoverable(document)) => Some(document.host()),
             _ => None,
         }
+    }
+
+    /// What the app is called in the middle of a sentence.
+    fn called(&self) -> &str {
+        self.host()
+            .unwrap_or("something that says it runs on this device")
     }
 
     /// Writes who asks, and where the answer goes if that is anywhere else.
@@ -615,23 +643,27 @@ impl Asking {
             if let Some(publisher) = publisher {
                 html.put(" kept by ").say(publisher);
             }
+            html.put(".");
+            // In an element of its own, set off by a line beside it. Between
+            // quotation marks it could seem to end them, and go on in the
+            // voice of this server.
             if let Some(title) = &set.set.title {
-                html.put(", who call it \u{201c}")
+                html.put(" They call it:</p><blockquote>")
                     .say(title)
-                    .put("\u{201d}");
+                    .put("</blockquote><p>");
             }
             if set.scopes.is_empty() {
-                html.put(". On this server it comes to nothing.</p></section>");
+                html.put(" On this server it comes to nothing.</p></section>");
                 continue;
             }
-            html.put(". It comes to this, even if they change the list later:</p>");
+            html.put(" It comes to this, even if they change the list later:</p>");
             let scopes: Vec<Scope<'_>> = set.scopes.split(' ').map(Scope::parse).collect();
             say_groups(html, &scopes, "<h4>", "</h4>");
             html.put("<details><summary>More about this list</summary>");
             if let Some(detail) = &set.set.detail {
-                html.put("<p>They say of it: \u{201c}")
+                html.put("<p>They say of it:</p><blockquote>")
                     .say(detail)
-                    .put("\u{201d}</p>");
+                    .put("</blockquote>");
             }
             say_scopes(html, &set.scopes);
             html.put("</details></section>");

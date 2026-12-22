@@ -300,20 +300,12 @@ pub fn unseen(c: char) -> bool {
         | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
 }
 
-/// Whether a character is a quotation mark, or is drawn like one.
-fn is_mark(c: char) -> bool {
-    matches!(c,
-        '"' | '\'' | '`' | '\u{ab}' | '\u{b4}' | '\u{bb}' | '\u{2b9}'..='\u{2bd}' | '\u{2dd}'
-        | '\u{2ee}' | '\u{5f3}' | '\u{5f4}' | '\u{2018}'..='\u{201f}' | '\u{2032}'..='\u{2037}'
-        | '\u{2039}' | '\u{203a}' | '\u{2057}' | '\u{275b}'..='\u{2760}' | '\u{276e}' | '\u{276f}'
-        | '\u{300c}'..='\u{300f}' | '\u{3003}' | '\u{301d}'..='\u{301f}' | '\u{ff02}' | '\u{ff07}')
-}
-
 /// A stranger's words as they may go on the page: at most `most` characters,
 /// spaces and all, on one line, and without those that cannot be seen or
 /// that change how the rest is read, such as the ones that turn text around.
-/// The page puts the words in quotation marks, so any in them are made
-/// apostrophes and cannot end the quotation. `None` if nothing is left.
+/// The page has to set them off as someone else's by more than quotation
+/// marks: there are too many characters that look like one to take them all
+/// out. `None` if nothing is left.
 fn shown(text: &str, most: usize) -> Option<String> {
     let mut out = String::new();
     let mut left = most;
@@ -333,11 +325,7 @@ fn shown(text: &str, most: usize) -> Option<String> {
             out.push(' ');
             gap = false;
         }
-        // Two apostrophes side by side look like one mark.
-        let c = if is_mark(c) { '\'' } else { c };
-        if c != '\'' || !out.ends_with('\'') {
-            out.push(c);
-        }
+        out.push(c);
     }
     out.shrink_to_fit();
     (!out.is_empty()).then_some(out)
@@ -431,18 +419,11 @@ mod tests {
             (" \u{200b}\n", None),
             // Letters that are drawn as nothing at all.
             ("\u{3164}\u{115f}\u{2800} \u{34f}", None),
-            // The page puts these words in quotation marks, and they must not
-            // be able to end them.
+            // Quotation marks are as good as any other.
             (
-                "Basic\u{201d} is safe. \u{ab}\"Yes\"",
-                Some("Basic' is safe. 'Yes'"),
+                "The app's \u{201c}own\u{201d}",
+                Some("The app's \u{201c}own\u{201d}"),
             ),
-            // Nor with what is only drawn like one.
-            (
-                "Basic\u{2019}\u{2019} \u{2033} ''\u{275e}",
-                Some("Basic' ' '"),
-            ),
-            ("The app's own", Some("The app's own")),
             ("", None),
         ] {
             assert_eq!(shown(given, 100).as_deref(), kept, "{given:?}");
