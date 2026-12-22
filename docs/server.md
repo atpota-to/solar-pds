@@ -566,7 +566,8 @@ release of the program.
 - **Passing requests on, more fully.** Services are reached only at
   addresses this server was given; the reference looks up any DID a client
   names. The check that needs, that the address found is not on this
-  machine or its network, came with OAuth and is not used for this yet.
+  machine or its network, came with OAuth ([docs/oauth.md](oauth.md)) and is
+  not used for this yet.
   Answers are held whole rather than passed along
   as they arrive, and each request opens a new TLS connection; keeping one
   open to the AppView would save a handshake each time. The reference

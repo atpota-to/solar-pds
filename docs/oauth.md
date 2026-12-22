@@ -82,6 +82,12 @@ press away. A permission set is headed by its name, with its publisher's
 title in quotation marks, then what it comes to. What this server does not
 know is said to be so.
 
+The app writes the address the browser opens, and could end it so that the
+page opens at the password field, below who is asking. Chromium is told not
+to by a header (`Document-Policy: force-load-at-top`), and does not. Other
+browsers may not know that header, and have not been tried, so the page
+names the app beside the buttons too.
+
 Every approval takes the password. Nothing in the browser says who was here
 before, so there is nothing to steal from it, and an app that asks to be
 let in without a page is told `login_required`.
@@ -150,12 +156,18 @@ SD card and a battery. So a request leaves nothing behind:
   until its time is up.
 - **Asking elsewhere takes a turn.** A stranger can make the server fetch an
   address of their choosing, once: over HTTPS, port 443, at a public
-  address checked before it is connected to, with no redirects, a size
-  limit and twenty seconds for everything. Three such at once and one more
-  for apps already signed in here; one at a time from one network and
-  thirty in five minutes. Past that, 429 or 503 with `Retry-After`. If the
-  proxy in front does not write `X-Forwarded-For`, everyone looks like one
-  network and shares its one turn.
+  address checked before it is connected to and not on this server's own
+  IPv6 network, with no redirects, a size limit and twenty seconds for
+  everything. Eight such at once, and one more for apps that come with a
+  session; one at a time from one network with two waiting, and in five
+  minutes no more than thirty, nor more than a hundred seconds of them.
+  Past that, 429 or 503 with `Retry-After`. If the proxy in front does not
+  write `X-Forwarded-For`, everyone looks like one network and shares its
+  one turn. [What that leaves](#what-is-not-done) is said below.
+- **What an app signed with its key** is remembered for a minute or two, so
+  that nobody can use it again: 64 for one app and 512 in all. When that is
+  full, whoever has the most there loses their oldest, so one stranger with
+  many apps cannot keep others from signing in.
 
 A restart ends requests on their way and changes the nonces, which clients
 take in their stride. Sessions are in the store and stay.
@@ -173,7 +185,8 @@ the nonce in them, which goes by the time since the start. While the store
 is [waking](power.md), a token refused only for its age is told 503 and not
 that its session is over, because an app told that throws the session away.
 A clock far *ahead* is not noticed: an app that refreshes under it is
-signed out.
+signed out. Once it is put right, ages are counted from the time it had
+reached, so that sessions and codes made since still run out.
 
 Signing in, refreshing and signing out work in every power state, as they
 do with app passwords.
@@ -199,7 +212,9 @@ On purpose, each for the reason given:
 8. No `form_post`, which needs a script on the page.
 9. A request that is over is a page that says so, not a trip back to the
    app.
-10. `transition:generic` does not reach `com.atproto.server.createAccount`.
+10. `transition:generic` does not reach `com.atproto.server.createAccount`,
+    nor give a token for every method at once of the service that has
+    Bluesky's private messages. `transition:chat.bsky` gives that one.
 11. JSON with a fraction or a repeated name anywhere in it is refused, in
     clients' documents too, as this project's reader refuses it everywhere.
 12. Hosts of clients and publishers have to speak TLS 1.3.
@@ -263,6 +278,14 @@ for TLS and takes a fifth of the time `p256` does.
 
 - **A real sign-in.** See the status above. What is most likely to turn up
   is in how real hosts serve their documents, and in real name servers.
+- **A crowd of strangers.** It takes some twenty networks, each with servers
+  slow to answer, to hold the eight turns, and while they do nobody can
+  sign in to an app this server has not read of in the last ten minutes.
+  Apps already signed in go on.
+- **A name can point at the home it is asked from.** The server does not know
+  its router's public IPv4 address, so a stranger can have it connect there
+  on port 443. It gets as far as the TLS handshake, which fails unless the
+  router has a certificate for that name.
 - **`space:` permissions.** Spaces are not in this server. An app that asks
   for one is let through the page, which says that it asked for something
   this server does not know, and gets the rest.
