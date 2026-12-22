@@ -179,6 +179,8 @@ fn signed(
         proof,
     };
     let now = i64::try_from(unix_secs()).unwrap_or(i64::MAX);
+    // One at a time if it is long, as a proof is.
+    let _parsing = (sender.assertion.len() > 1024).then(|| hold(&memory.parsing));
     assertion::check(&sender, keys, &memory.origin, now, gate::verify)
 }
 

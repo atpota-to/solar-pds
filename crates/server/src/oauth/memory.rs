@@ -61,9 +61,10 @@ pub(crate) struct Memory {
     pub(super) turns: Turns,
     /// What the log has been told of servers that could not be reached.
     pub(super) said: Mutex<Said>,
-    /// Held while a JSON body is parsed. Thirty-two kilobytes of it can come
-    /// to a megabyte of small pieces, and a DID document, which may be twice
-    /// as long, to two. There is room for that once.
+    /// Held while a JSON body is parsed, or a long proof or assertion.
+    /// Thirty-two kilobytes of it can come to a megabyte of small pieces, and
+    /// a DID document, which may be twice as long, to two. There is room for
+    /// that once.
     pub(super) parsing: Mutex<()>,
     /// The way to other servers.
     pub(crate) outside: Box<dyn Outside>,

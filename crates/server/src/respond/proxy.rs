@@ -147,9 +147,14 @@ pub(super) fn preferences_elsewhere(
 ) -> bool {
     matches!(nsid, GET_PREFERENCES | PUT_PREFERENCES)
         && matches!(credentials, Credentials::Proved(_))
-        && request
-            .header("atproto-proxy")
-            .is_some_and(|named| named.trim() != APPVIEW)
+        && proxy_named(request).is_some_and(|named| named != APPVIEW)
+}
+
+/// The service a request names in its `atproto-proxy` header. One with
+/// nothing in it names none, as in the reference.
+fn proxy_named<'r>(request: &Request<'r>) -> Option<&'r str> {
+    let named = request.header("atproto-proxy")?.trim();
+    (!named.is_empty()).then_some(named)
 }
 
 /// Whether a request is for another service: an XRPC method this server
@@ -201,7 +206,7 @@ pub(crate) fn proxy_call(
         nsid: nsid.to_owned(),
         method: request.method.to_owned(),
         query: request.query.map(str::to_owned),
-        proxy_to: request.header("atproto-proxy").map(str::to_owned),
+        proxy_to: proxy_named(request).map(str::to_owned),
         credentials: credentials.clone(),
         headers,
     })

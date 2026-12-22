@@ -91,6 +91,12 @@ impl Memory {
         token: Option<&str>,
     ) -> Result<dpop::Proof, dpop::ProofError> {
         let url = format!("{}{path}", self.origin);
+        // An app's own is some six hundred bytes. A longer one can come to two
+        // hundred kilobytes of small pieces, and strangers can send them from
+        // many connections at once. Then the threads wait for each other at
+        // the allocator, and each proof takes several times as long. So those
+        // are read one at a time, as other JSON is.
+        let _parsing = (proof.len() > 1024).then(|| super::hold(&self.parsing));
         dpop::check(
             proof,
             method,

@@ -165,10 +165,11 @@ Most of what the Bluesky app shows comes from the AppView, and it asks for
 it through the account's own server, which passes the request on as the
 account. Solar PDS does this as the reference does: every request for a
 method this server does not answer itself is passed on, to the service an
-`atproto-proxy` header names, as `did#service`, or else to the AppView;
-`com.atproto.moderation.createReport` goes to Bluesky's moderation service
-and `tools.ozone.*` nowhere, since no moderation service of one's own is
-configured. A method this server does answer, such as
+`atproto-proxy` header names, as `did#service`, or to the AppView if there is
+no such header or nothing in it. `com.atproto.moderation.createReport` then
+goes to Bluesky's moderation service, and `tools.ozone.*` nowhere, since no
+moderation service of one's own is configured. A method this server does
+answer, such as
 `com.atproto.repo.createRecord`, is answered here whatever service the
 request names. Preferences are the one exception: an app someone signed in
 to with OAuth that names another service for them has them from there.

@@ -371,6 +371,13 @@ pub(crate) fn prepare(conn: &Connection, create: bool) -> Result<(), Error> {
     // Scratch space for sorting goes to disk next to the store, not to a
     // temporary directory that on a small board is often memory.
     conn.pragma_update(None, "temp_store", "FILE")?;
+    // A statement is worked out once and kept. Without this SQLite works some
+    // out again each time they are given a new value, in case another way of
+    // looking suits it better, which with these tables none ever does.
+    conn.set_db_config(
+        rusqlite::config::DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG,
+        true,
+    )?;
     Ok(())
 }
 

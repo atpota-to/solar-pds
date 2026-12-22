@@ -413,8 +413,8 @@ pub fn judge_refresh<'a>(
         return Verdict::Later;
     }
     // A proof used before is by someone who sends again what was sent, and
-    // that need not be whoever has the key. They are told what they were
-    // told then, and nothing moves for them.
+    // that need not be whoever has the key. They are given what was given
+    // last, and nothing moves for them.
     if crossed || (lost && brought.replayed_proof) {
         let grant = row.grant(row.generation, row.expires, now);
         // It came for tokens, and that is what the ninety days run from. Once

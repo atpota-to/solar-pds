@@ -34,7 +34,14 @@ pub fn from_base64url(text: &str) -> Option<Vec<u8>> {
     let mut acc: u32 = 0;
     let mut have = 0;
     for byte in text.bytes() {
-        let value = BASE64URL.iter().position(|&c| c == byte)? as u32;
+        let value = u32::from(match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'-' => 62,
+            b'_' => 63,
+            _ => return None,
+        });
         acc = (acc << 6) | value;
         have += 6;
         if have >= 8 {
