@@ -5,25 +5,52 @@
 //! rustls with ring, and the roots it trusts are Mozilla's, compiled in, so
 //! that nothing on the box has to be kept up to date for it to work: they
 //! change when the program is rebuilt. Everything has a limit: the time to
-//! connect, the time any read or write may wait, and the size of the answer.
+//! connect, the time any read or write may wait, the size of the answer
+//! and, for who sets one, the moment the whole of it must be over.
+//!
+//! [`request`] and [`open`] go wherever they are told, for addresses the
+//! owner gave. [`request_public`] is for one a stranger gave, and goes only
+//! where anyone could. No redirect is ever followed: one comes back as the
+//! answer. [`txt`] reads TXT records, which the standard library cannot.
 
+mod deadline;
+mod dns;
+mod public;
+
+pub use dns::txt;
+pub use public::request_public;
+
+use deadline::{Lookup, Timed, left, lookup_by};
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use std::fmt;
 use std::io::{self, Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The bounds a request is held to.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     /// How long to wait for a connection, to each address the name gives.
+    /// With a deadline they share the time left, and at most two IPv4 and
+    /// two IPv6 addresses are tried.
     pub connect: Duration,
     /// How long any one read or write may wait.
     pub io: Duration,
     /// The largest answer taken, in bytes, head and body together.
     pub max_answer: usize,
+    /// When all of it must be over: the lookup of the name, connecting, the
+    /// handshake, sending, and the reading of the answer to its last byte.
+    /// The waits above still hold within it. With none, a server that sends
+    /// a byte just before each wait runs out is read for as long as it
+    /// likes.
+    ///
+    /// Linux rounds a long wait on a socket up, by as much as an eighth, so
+    /// a request can end that much of its last wait late. A body given as a
+    /// reader is not hurried: the time its own reads take is the caller's.
+    pub deadline: Option<Instant>,
 }
 
 impl Default for Limits {
@@ -32,6 +59,7 @@ impl Default for Limits {
             connect: Duration::from_secs(10),
             io: Duration::from_secs(30),
             max_answer: 1024 * 1024,
+            deadline: None,
         }
     }
 }
@@ -63,6 +91,10 @@ pub enum Error {
     /// The URL is not one this can ask: `https://` or `http://`, a host,
     /// an optional port and a path.
     Url,
+    /// The URL is not one a stranger may have this ask, or its name gave an
+    /// address that is not public, and why. Nothing was connected to. Only
+    /// [`request_public`] says this.
+    NotPublic(&'static str),
     /// The name did not resolve, or no address it gave would connect.
     Connect(io::Error),
     /// Reading or writing failed, TLS included, or took too long.
@@ -77,6 +109,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Url => f.write_str("not a URL that can be asked"),
+            Error::NotPublic(why) => write!(f, "not a public address: {why}"),
             Error::Connect(e) => write!(f, "connecting: {e}"),
             Error::Io(e) => write!(f, "{e}"),
             Error::Answer(why) => write!(f, "the answer could not be read: {why}"),
@@ -154,18 +187,91 @@ fn tls_config() -> Result<Arc<ClientConfig>, Error> {
         .ok_or(Error::Answer("no TLS settings could be made"))
 }
 
-fn connect(target: &Target<'_>, limits: &Limits) -> Result<TcpStream, Error> {
-    let addresses = (target.host, target.port)
-        .to_socket_addrs()
-        .map_err(Error::Connect)?;
+/// Where a request may go, and how it finds its way there. There are two
+/// in the program, [`ANYWHERE`] and the one [`request_public`] uses. The
+/// parts are named here so that this crate's own tests can stand in for
+/// them, and nothing outside the crate can.
+struct Reach {
+    /// Finds a name's addresses.
+    lookup: Lookup,
+    /// How many lookups are running for requests that have a deadline,
+    /// those given up on included. Each has its own count, so that names
+    /// strangers give, made to hang, cannot hold up the server's own
+    /// requests.
+    running: &'static AtomicUsize,
+    /// Which addresses may be connected to, or `None` for any.
+    allowed: Option<fn(IpAddr) -> bool>,
+    /// The TLS settings, with the roots that are trusted.
+    tls: fn() -> Result<Arc<ClientConfig>, Error>,
+}
+
+/// Wherever the caller says.
+static ANYWHERE: Reach = Reach {
+    lookup: system_lookup,
+    running: {
+        static RUNNING: AtomicUsize = AtomicUsize::new(0);
+        &RUNNING
+    },
+    allowed: None,
+    tls: tls_config,
+};
+
+/// The addresses the system gives for a name.
+fn system_lookup(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+    (host, port).to_socket_addrs().map(Iterator::collect)
+}
+
+/// Finds the name's addresses, once, checks all of them if they are to be
+/// checked, and connects to the first of them that answers.
+fn connect(target: &Target<'_>, limits: &Limits, reach: &Reach) -> Result<Timed, Error> {
+    let mut addresses = match limits.deadline {
+        Some(deadline) => lookup_by(
+            deadline,
+            reach.lookup,
+            reach.running,
+            target.host,
+            target.port,
+        ),
+        None => (reach.lookup)(target.host, target.port),
+    }
+    .map_err(Error::Connect)?;
+    if let Some(allowed) = reach.allowed
+        && !addresses.iter().all(|address| allowed(address.ip()))
+    {
+        return Err(Error::NotPublic("the name gives an address that is not"));
+    }
+    if limits.deadline.is_some() {
+        // A few of each kind are enough, and leave each a fair share of the
+        // time. Of each kind, because where IPv6 is there but leads
+        // nowhere, all of a name's IPv6 addresses may come first.
+        let (mut v4, mut v6) = (0, 0);
+        addresses.retain(|address| {
+            let tried = if address.is_ipv4() { &mut v4 } else { &mut v6 };
+            *tried += 1;
+            *tried <= 2
+        });
+    }
     let mut last = io::Error::new(io::ErrorKind::NotFound, "the name gave no address");
+    let mut untried = addresses.len() as u32;
     for address in addresses {
-        match TcpStream::connect_timeout(&address, limits.connect) {
+        let wait = match limits.deadline {
+            Some(deadline) => {
+                let share = left(deadline).map_err(Error::Connect)? / untried.max(1);
+                share.max(Duration::from_millis(1)).min(limits.connect)
+            }
+            None => limits.connect,
+        };
+        untried = untried.saturating_sub(1);
+        match TcpStream::connect_timeout(&address, wait) {
             Ok(stream) => {
                 stream.set_read_timeout(Some(limits.io))?;
                 stream.set_write_timeout(Some(limits.io))?;
                 stream.set_nodelay(true)?;
-                return Ok(stream);
+                return Ok(Timed {
+                    stream,
+                    io: limits.io,
+                    deadline: limits.deadline,
+                });
             }
             Err(e) => last = e,
         }
@@ -198,15 +304,29 @@ pub fn request(
     body: &[u8],
     limits: &Limits,
 ) -> Result<Answer, Error> {
+    let target = target(url).ok_or(Error::Url)?;
+    request_to(method, &target, headers, body, limits, &ANYWHERE)
+}
+
+/// [`request`], of a URL already taken apart, within `reach`.
+fn request_to(
+    method: &str,
+    target: &Target<'_>,
+    headers: &[(&str, &str)],
+    body: &[u8],
+    limits: &Limits,
+    reach: &Reach,
+) -> Result<Answer, Error> {
     let mut sent = body;
     let length = body.len() as u64;
     let with_body = !body.is_empty() || method != "GET";
-    let opened = open(
+    let opened = open_to(
         method,
-        url,
+        target,
         headers,
         with_body.then_some((&mut sent as &mut dyn Read, length)),
         limits,
+        reach,
     )?;
     let Opened {
         status,
@@ -264,6 +384,18 @@ pub fn open(
     limits: &Limits,
 ) -> Result<Opened, Error> {
     let target = target(url).ok_or(Error::Url)?;
+    open_to(method, &target, headers, body, limits, &ANYWHERE)
+}
+
+/// [`open`], of a URL already taken apart, within `reach`.
+fn open_to(
+    method: &str,
+    target: &Target<'_>,
+    headers: &[(&str, &str)],
+    body: Option<(&mut dyn Read, u64)>,
+    limits: &Limits,
+    reach: &Reach,
+) -> Result<Opened, Error> {
     let token = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic() && b != b':');
     let value = |s: &str| s.bytes().all(|b| b == b'\t' || (b' '..=b'~').contains(&b));
     if !token(method) || !headers.iter().all(|(n, v)| token(n) && value(v)) {
@@ -290,11 +422,11 @@ pub fn open(
     }
     head.extend_from_slice(b"\r\n");
 
-    let mut stream = connect(&target, limits)?;
+    let mut stream = connect(target, limits, reach)?;
     let head_only = method == "HEAD";
     let mut input: Box<dyn ReadWrite> = if target.tls {
         let name = ServerName::try_from(target.host.to_owned()).map_err(|_| Error::Url)?;
-        let mut connection = ClientConnection::new(tls_config()?, name)
+        let mut connection = ClientConnection::new((reach.tls)()?, name)
             .map_err(|e| Error::Io(io::Error::other(e)))?;
         // The handshake is finished before any of the request is written,
         // so that a failure in it is a failure to connect: nothing of the

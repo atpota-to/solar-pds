@@ -10,7 +10,11 @@ publish.workspace = true
 [dependencies]
 httparse.workspace = true
 rustls.workspace = true
+solarpds-syntax.workspace = true
 webpki-roots.workspace = true
+
+[dev-dependencies]
+socket2.workspace = true
 
 [lints]
 workspace = true

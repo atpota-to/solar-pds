@@ -539,6 +539,8 @@ version = "0.0.0"
 dependencies = [
  "httparse",
  "rustls",
+ "socket2",
+ "solarpds-syntax",
  "webpki-roots",
 ]
 
