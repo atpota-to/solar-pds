@@ -866,7 +866,7 @@ fn a_network_that_has_asked_too_much_is_told_to_wait_and_not_that_the_app_is_at_
     let headers = format!("X-Forwarded-For: {from}\r\n");
     let reply = request(&server, "GET", &address, &headers, "");
     assert_eq!(reply.status, 429);
-    assert_eq!(reply.header("retry-after"), Some("60"));
+    assert_eq!(reply.header("retry-after"), Some("300"));
     let text = reply.text();
     assert!(text.contains("Too many apps have been asked about from your network"));
     assert!(!text.contains("For whoever makes the app"), "{text}");

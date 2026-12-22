@@ -385,6 +385,17 @@ fn not_that_way(route: Route) -> Response {
     }
 }
 
+/// How many seconds to wait before trying again, when an answer of `status`
+/// asks for that. After too much from one network it is until the count
+/// begins again, and after too much at once it is not long.
+fn wait(status: u16) -> Option<&'static str> {
+    match status {
+        429 => Some("300"),
+        503 => Some("60"),
+        _ => None,
+    }
+}
+
 /// The header that tells a client what is wrong with its token or its
 /// proof. Clients look in it for the error's name to the letter, and make a
 /// new proof or refresh by what they find. A quotation mark in the

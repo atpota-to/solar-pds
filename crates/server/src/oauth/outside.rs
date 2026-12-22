@@ -514,8 +514,10 @@ impl<V, E: Clone> Cache<V, E> {
         let (good, failed, size) = match value {
             Ok(value) => (Some((value, now_ms)), None, size),
             Err(why) => {
-                let (good, had) = there.map_or((None, 0), |there| (there.good, there.size));
-                (good, Some((why, now_ms)), size.max(had))
+                // Beside a copy the reason is not counted. It is a sentence, and
+                // the copy must not be lost for want of room for it.
+                let (good, size) = there.map_or((None, size), |there| (there.good, there.size));
+                (good, Some((why, now_ms)), size)
             }
         };
         if size > self.most_bytes {

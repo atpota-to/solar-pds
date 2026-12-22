@@ -37,8 +37,8 @@ const MOST_BYTES: usize = 256 * 1024;
 /// changes, and each takes three requests to read.
 const LASTS_MS: u64 = 60 * 60 * 1000;
 /// The longest record a set is read from, in bytes. The longest seen is
-/// seven kilobytes. A record can take thirty-two times its length once it is
-/// read, and a proof has room for a quarter of a megabyte.
+/// seven kilobytes. A record can take forty-eight times its length while it
+/// is read, and a proof has room for a quarter of a megabyte.
 const MOST_RECORD: usize = 32 * 1024;
 
 /// Where a set is in its publisher's repo, before its name.

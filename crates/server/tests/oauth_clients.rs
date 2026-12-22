@@ -352,7 +352,7 @@ fn use_up(server: &Server, headers: &str) {
     }
     let reply = ask_with(server, &fresh(), headers, &[]);
     assert_eq!(reply.error(), (429, "temporarily_unavailable".into()));
-    assert_eq!(reply.header("retry-after"), Some("60"));
+    assert_eq!(reply.header("retry-after"), Some("300"));
 }
 
 #[test]

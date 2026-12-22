@@ -90,8 +90,8 @@ fn finish(office: Office<'_>, status: u16, answer: Result<Vec<u8>, Fault>) -> Re
                 let challenge = super::challenge(fault.code, &fault.description);
                 headers.push(("www-authenticate", challenge.into()));
             }
-            if matches!(fault.status, 429 | 503) {
-                headers.push(("retry-after", "60".into()));
+            if let Some(seconds) = super::wait(fault.status) {
+                headers.push(("retry-after", seconds.into()));
             }
             let mut body = b"{\"error\":".to_vec();
             json_string(fault.code, &mut body);

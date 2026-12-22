@@ -166,8 +166,8 @@ pub(super) fn page(status: u16, host: &str, title: &str, main: Html) -> Response
     response
         .headers
         .push(("content-type", "text/html; charset=utf-8".into()));
-    if matches!(status, 429 | 503) {
-        response.headers.push(("retry-after", "60".into()));
+    if let Some(seconds) = crate::oauth::wait(status) {
+        response.headers.push(("retry-after", seconds.into()));
     }
     response
 }

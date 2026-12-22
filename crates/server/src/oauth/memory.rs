@@ -60,7 +60,8 @@ pub(crate) struct Memory {
     /// Who is asking other servers at this moment.
     pub(super) turns: Turns,
     /// Held while a JSON body is parsed. Thirty-two kilobytes of it can come
-    /// to a megabyte of small pieces, which there is room for once.
+    /// to a megabyte of small pieces, and a DID document, which may be twice
+    /// as long, to two. There is room for that once.
     pub(super) parsing: Mutex<()>,
     /// The way to other servers.
     pub(crate) outside: Box<dyn Outside>,

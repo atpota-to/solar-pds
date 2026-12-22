@@ -24,7 +24,7 @@ pub(super) type Documents = Cache<App, Fault>;
 const MOST: usize = 32;
 /// How many bytes they may come to, as they are kept: a document itself is
 /// not. What an ordinary one leaves is a kilobyte or two, and what one of the
-/// largest size leaves is up to 120 KiB.
+/// largest size leaves is up to 160 KiB.
 const MOST_BYTES: usize = 256 * 1024;
 /// How long one is kept, in milliseconds: ten minutes, as the reference
 /// keeps them.
@@ -47,7 +47,7 @@ pub(super) struct App {
 
 impl App {
     /// About how many bytes it takes. A text costs more than its length, and
-    /// a document can have two thousand short ones.
+    /// a document can have four thousand short ones.
     fn size(&self) -> usize {
         /// What a text takes besides its bytes, with what is lost where each
         /// piece of memory is rounded up.
@@ -55,7 +55,11 @@ impl App {
         let uris = self.client.redirect_uris.iter().map(|uri| uri.len() + TEXT);
         let keys = self.keys.iter().flatten();
         let keys = keys.map(|(id, key)| id.len() + TEXT + size_of_val(key));
-        size_of::<App>() + self.client.scope.len() + uris.chain(keys).sum::<usize>()
+        let keys_at = match &self.client.auth {
+            ClientAuth::KeysAt(url) => url.len(),
+            _ => 0,
+        };
+        size_of::<App>() + self.client.scope.len() + keys_at + uris.chain(keys).sum::<usize>()
     }
 }
 

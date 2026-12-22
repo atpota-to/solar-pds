@@ -463,6 +463,11 @@ fn a_failure_does_not_put_out_a_copy_that_is_still_good() {
     cache.keep("a", Ok(Arc::new(2)), (0, false), 600_001);
     assert_eq!(newer(&mut cache, 600_002), Some(Ok(2)));
     assert_eq!(cache.entries.len(), 1);
+    // Nor for what the reason takes, where what is in use has all the rest.
+    cache.keep("mine", Ok(Arc::new(0)), (1024 - 129 - 132, true), 600_003);
+    cache.keep("a", Err("down"), (1, false), 600_004);
+    assert_eq!(has(&mut cache, "a", 600_005), Some(Ok((2, 4))));
+    assert_eq!(cache.entries.len(), 2);
 }
 
 #[test]
@@ -638,6 +643,19 @@ fn what_is_kept_of_a_document_is_what_is_used_of_it() {
     world.put(APP, many.clone());
     clients::find(&mut errand(&memory, 1, 700_000), APP, u64::MAX).unwrap();
     assert!(size(&memory) > 2 * many.len());
+
+    // So is the address its keys are at, which is kept with the rest and can
+    // be longer than all of it.
+    let at = format!("https://app.example.com/{}", "k".repeat(2_000));
+    world.put(&at, json!({"keys": [key]}).to_string());
+    let elsewhere = json!({
+        "token_endpoint_auth_method": "private_key_jwt",
+        "token_endpoint_auth_signing_alg": "ES256",
+        "jwks_uri": at,
+    });
+    world.put(APP, document(elsewhere));
+    clients::find(&mut errand(&memory, 1, 1_400_000), APP, u64::MAX).unwrap();
+    assert!(size(&memory) > at.len());
 }
 
 #[test]

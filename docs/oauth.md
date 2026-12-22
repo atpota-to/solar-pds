@@ -126,6 +126,8 @@ document. So the publisher's server, or anyone between, cannot make a set
 say more than its publisher signed. A set may only name collections and
 methods under its own name.
 
+A set may be 32 KB long; the longest seen in use is seven.
+
 The set is read when the app asks and again when the person allows it. If
 it changed between, the page is shown again. Afterwards the session keeps
 what was shown, whatever becomes of the set; the reference lets a session
@@ -144,13 +146,16 @@ SD card and a battery. So a request leaves nothing behind:
   key.
 - **What is read from elsewhere** (clients' documents, keys, permission
   sets) is kept in memory for ten minutes to an hour, up to a fixed number
-  and size.
+  and size. If reading one again fails, the copy that was good stays in use
+  until its time is up.
 - **Asking elsewhere takes a turn.** A stranger can make the server fetch an
   address of their choosing, once: over HTTPS, port 443, at a public
   address checked before it is connected to, with no redirects, a size
   limit and twenty seconds for everything. Three such at once and one more
   for apps already signed in here; one at a time from one network and
-  thirty in five minutes. Past that, 429 or 503 with `Retry-After`.
+  thirty in five minutes. Past that, 429 or 503 with `Retry-After`. If the
+  proxy in front does not write `X-Forwarded-For`, everyone looks like one
+  network and shares its one turn.
 
 A restart ends requests on their way and changes the nonces, which clients
 take in their stride. Sessions are in the store and stay.
