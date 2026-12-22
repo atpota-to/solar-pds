@@ -206,6 +206,9 @@ const ANSWERED_OTHERWISE: &[(&str, &str, bool)] = &[
         "com.atproto.server.createAccount",
         false,
     ),
+    // Every method of the service that has the private messages is those: it
+    // takes this scope, where the reference has the other do for it.
+    ("atproto transition:chat.bsky", "*", true),
     // The front of a method's name is a domain name, the same in capitals.
     // In capitals, private messages are still private messages.
     (

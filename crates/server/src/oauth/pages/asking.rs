@@ -511,8 +511,14 @@ impl Asking {
         }
         who_fields(&mut html, name, hinted, wrong);
         if off {
-            html.put("<p class=\"care\">This account is switched off on this server. An app can sign in to it, but cannot write to it.</p>");
+            html.put("<p class=\"care\">This account is switched off on this server. An app that signs in to it can read all that is in it, whatever it asks for, but cannot write to it.</p>");
         }
+        // The app chose the address, and how large the window is if it is
+        // one of its own. This is beside the buttons, wherever the page was
+        // opened.
+        html.put("<p>Allow lets <b>")
+            .say(self.host().unwrap_or("it"))
+            .put("</b> do everything under \u{201c}What it could do\u{201d} above.</p>");
         html.put("<div class=\"two\"><button class=\"go\" name=\"action\" value=\"allow\">Allow</button><button name=\"action\" value=\"deny\" formnovalidate>Deny</button></div></form><p class=\"soft\">If nothing happens after Allow, go back to the app.</p><footer><a href=\"/account\">See the apps you have let in, and sign out of them</a></footer>");
         let title = if problem.is_some() {
             format!("Problem: {who} asks to use your account")

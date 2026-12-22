@@ -131,13 +131,18 @@ footer{margin-top:2.5rem;border-top:1px solid var(--line);padding-top:.75rem}";
 /// from; and told to send the address to this server alone, it would send up
 /// to four kilobytes of it back in a header, which with the request the page
 /// was for is more than some proxies pass.
-const HEADERS: [(&str, &str); 9] = [
+///
+/// The app writes the address, and could end it in `#password`. The document
+/// policy has a browser that knows it open the page at its top all the same,
+/// where it says who is asking and what for.
+const HEADERS: [(&str, &str); 10] = [
     (
         "content-security-policy",
         "default-src 'none'; style-src 'sha256-GFGB/LJJcUXbDzVV0Xvovm13k1seapFjP7BSZDrTvis='; \
          frame-ancestors 'none'; base-uri 'none'",
     ),
     ("x-frame-options", "DENY"),
+    ("document-policy", "force-load-at-top"),
     ("referrer-policy", "strict-origin"),
     ("x-content-type-options", "nosniff"),
     ("cross-origin-opener-policy", "same-origin"),

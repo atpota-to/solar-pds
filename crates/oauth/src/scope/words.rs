@@ -61,6 +61,7 @@ pub fn describe(scopes: &[Scope<'_>]) -> Vec<Group> {
     let mut records: Vec<(Cow<'_, str>, Actions)> = Vec::new();
     let mut calls: Vec<(Cow<'_, str>, Cow<'_, str>)> = Vec::new();
     let mut chat = false;
+    let mut preferences = false;
     for scope in scopes {
         match scope {
             Scope::Atproto => add(
@@ -91,6 +92,18 @@ pub fn describe(scopes: &[Scope<'_>]) -> Vec<Group> {
                     let did = aud.split('#').next().unwrap_or_default();
                     chat |= is_chat(&method)
                         || (method == "*" && did.eq_ignore_ascii_case("did:web:api.bsky.chat"));
+                    // The preferences are kept here, and private. Said only by
+                    // the name of the method, they could be among those cut.
+                    if [
+                        "*",
+                        "app.bsky.actor.getPreferences",
+                        "app.bsky.actor.putPreferences",
+                    ]
+                    .contains(&&*method)
+                        && ["*", "did:web:api.bsky.app#bsky_appview"].contains(&&**aud)
+                    {
+                        preferences = true;
+                    }
                     calls.push((Cow::Borrowed(aud), method));
                 }
             }
@@ -132,6 +145,13 @@ pub fn describe(scopes: &[Scope<'_>]) -> Vec<Group> {
     if chat {
         add(&mut messages, "Your private messages on Bluesky");
     }
+    let mut private = Vec::new();
+    if preferences && nearly_all.is_empty() {
+        add(
+            &mut private,
+            "Those of the Bluesky app, such as the words you mute, which are kept on this server",
+        );
+    }
     // Said already, and more, and a list of a few kinds of record after it
     // would read as if it were only those.
     if !nearly_all.is_empty() {
@@ -153,6 +173,7 @@ pub fn describe(scopes: &[Scope<'_>]) -> Vec<Group> {
             Some("This server keeps no email address."),
         ),
         ("Read and send private messages", messages, None),
+        ("Reach your private preferences", private, None),
         ("Write to your account", describe_records(records), None),
         ("Upload files", files, None),
         (
@@ -374,6 +395,8 @@ mod tests {
                  rpc:a.b.c?aud=* rpc:*?aud=did:web:api.bsky.app%23bsky_appview"
             ),
             [
+                "Reach your private preferences: Those of the Bluesky app, such as the words you \
+                 mute, which are kept on this server",
                 "Act as you at other services, and see what only you can see there: \
                  At any service at all: a.b.c; \
                  At Bluesky (api.bsky.app): everything it offers; \
@@ -384,6 +407,29 @@ mod tests {
         let line = lines(&alloc::format!("rpc?{}&aud=*", many.join("&"))).remove(0);
         assert!(line.contains("a.b.c10, a.b.c11"), "{line}");
         assert!(line.ends_with("a.b.c17 and 12 more"), "{line}");
+    }
+
+    #[test]
+    fn preferences_are_named_however_they_are_asked_for_and_only_then() {
+        let said = |list: &str| {
+            let is = |line: &String| line.starts_with("Reach your private preferences");
+            lines(list).iter().filter(|line| is(line)).count()
+        };
+        for list in [
+            "rpc:app.bsky.actor.getPreferences?aud=*",
+            "rpc:app.bsky.actor.putPreferences?aud=did:web:api.bsky.app%23bsky_appview",
+            "rpc:*?aud=did:web:api.bsky.app%23bsky_appview",
+        ] {
+            assert_eq!(said(list), 1, "{list}");
+        }
+        for list in [
+            "transition:generic rpc:app.bsky.actor.getPreferences?aud=*",
+            "rpc:*?aud=did:web:example.com%23x",
+            "rpc:app.bsky.actor.getPreferences?aud=did:web:example.com%23x",
+            "rpc:app.bsky.actor.getProfile?aud=*",
+        ] {
+            assert_eq!(said(list), 0, "{list}");
+        }
     }
 
     #[test]

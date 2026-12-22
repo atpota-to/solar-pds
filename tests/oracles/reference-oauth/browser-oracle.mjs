@@ -282,6 +282,31 @@ for (const mode of ['fragment', 'query']) {
   assert.equal(await tab.evaluate(() => document.scripts.length), 0)
   check('no cookies and no scripts')
   await context.close()
+
+  // The app chose the address and could choose the size of a pop-up too. A
+  // page that opens at its password field does not say who asks for one.
+  const small = await open({ viewport: { width: 420, height: 330 }, ignoreHTTPSErrors: true })
+  const from = async (end, policy) => {
+    const tab = await small.newPage()
+    if (!policy) {
+      await tab.route('https://pds.test/oauth/authorize**', async (route) => {
+        const answer = await route.fetch()
+        const headers = answer.headers()
+        delete headers['document-policy']
+        await route.fulfill({ response: answer, headers })
+      })
+    }
+    await tab.goto(url + end)
+    await tab.waitForTimeout(300)
+    const down = await tab.evaluate(() => window.scrollY)
+    await tab.close()
+    return down
+  }
+  assert.ok((await from('#password', false)) > 100, 'without the policy it opens lower down')
+  assert.equal(await from('#password', true), 0)
+  assert.equal(await from('#:~:text=Account%20password', true), 0)
+  check('the page opens at its top, whatever the address ends with')
+  await small.close()
 }
 const posts = seen.filter((one) => one.method === 'POST' && one.path === '/oauth/authorize')
 assert.ok(posts.length > 5)

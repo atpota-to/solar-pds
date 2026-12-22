@@ -300,6 +300,15 @@ pub fn unseen(c: char) -> bool {
         | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
 }
 
+/// Whether a character is a quotation mark, or is drawn like one.
+fn is_mark(c: char) -> bool {
+    matches!(c,
+        '"' | '\'' | '`' | '\u{ab}' | '\u{b4}' | '\u{bb}' | '\u{2b9}'..='\u{2bd}' | '\u{2dd}'
+        | '\u{2ee}' | '\u{5f3}' | '\u{5f4}' | '\u{2018}'..='\u{201f}' | '\u{2032}'..='\u{2037}'
+        | '\u{2039}' | '\u{203a}' | '\u{2057}' | '\u{275b}'..='\u{2760}' | '\u{276e}' | '\u{276f}'
+        | '\u{300c}'..='\u{300f}' | '\u{3003}' | '\u{301d}'..='\u{301f}' | '\u{ff02}' | '\u{ff07}')
+}
+
 /// A stranger's words as they may go on the page: at most `most` characters,
 /// spaces and all, on one line, and without those that cannot be seen or
 /// that change how the rest is read, such as the ones that turn text around.
@@ -324,10 +333,11 @@ fn shown(text: &str, most: usize) -> Option<String> {
             out.push(' ');
             gap = false;
         }
-        out.push(match c {
-            '"' | '\u{ab}' | '\u{bb}' | '\u{201c}'..='\u{201f}' => '\'',
-            c => c,
-        });
+        // Two apostrophes side by side look like one mark.
+        let c = if is_mark(c) { '\'' } else { c };
+        if c != '\'' || !out.ends_with('\'') {
+            out.push(c);
+        }
     }
     out.shrink_to_fit();
     (!out.is_empty()).then_some(out)
@@ -425,8 +435,14 @@ mod tests {
             // be able to end them.
             (
                 "Basic\u{201d} is safe. \u{ab}\"Yes\"",
-                Some("Basic' is safe. ''Yes'"),
+                Some("Basic' is safe. 'Yes'"),
             ),
+            // Nor with what is only drawn like one.
+            (
+                "Basic\u{2019}\u{2019} \u{2033} ''\u{275e}",
+                Some("Basic' ' '"),
+            ),
+            ("The app's own", Some("The app's own")),
             ("", None),
         ] {
             assert_eq!(shown(given, 100).as_deref(), kept, "{given:?}");

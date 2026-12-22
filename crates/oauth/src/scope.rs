@@ -816,11 +816,15 @@ impl Permissions {
     /// keeps moving out of what this scope allows, and an app password
     /// needs to be a privileged one to do it. The reference allows it.
     pub fn rpc(&self, aud: &str, lxm: &str) -> bool {
+        // Any method of the service that has the messages is the messages.
+        let did = aud.split('#').next().unwrap_or_default();
+        let messages =
+            is_chat(lxm) || (lxm == "*" && did.eq_ignore_ascii_case("did:web:api.bsky.chat"));
         self.any("rpc", |scope| match scope {
             Scope::Generic => {
-                !is_chat(lxm) && !lxm.eq_ignore_ascii_case("com.atproto.server.createAccount")
+                !messages && !lxm.eq_ignore_ascii_case("com.atproto.server.createAccount")
             }
-            Scope::Chat => is_chat(lxm),
+            Scope::Chat => messages,
             Scope::Rpc {
                 methods,
                 aud: service,
