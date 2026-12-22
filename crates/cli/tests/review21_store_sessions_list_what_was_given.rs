@@ -74,6 +74,7 @@ fn listed(name: &str) -> String {
     store
         .turn(&id, |code| Change::Move {
             generation: 1,
+            brought: 0,
             jkt: "t".into(),
             refreshed: now,
             expires: code.expires,

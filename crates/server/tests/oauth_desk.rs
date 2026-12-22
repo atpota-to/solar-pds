@@ -1273,7 +1273,7 @@ fn two_servers_over_one_store_do_not_take_each_other_for_thieves() {
 }
 
 #[test]
-fn answers_that_are_lost_cost_nothing_however_many() {
+fn answers_that_are_lost_within_the_minute_are_given_again_however_many() {
     let server = start("desk-lost");
     let app = Client::public(1);
     let tokens = app.sign_in(&server, SCOPE);
@@ -1353,7 +1353,7 @@ fn a_store_put_back_from_a_copy_catches_up_with_its_clients() {
 }
 
 #[test]
-fn a_server_that_stopped_before_it_answered_gives_the_same_answer_after() {
+fn a_server_that_stopped_before_it_answered_answers_after() {
     let mut server = start("desk-died");
     let app = Client::public(1);
     let tokens = app.sign_in(&server, SCOPE);
@@ -1361,6 +1361,7 @@ fn a_server_that_stopped_before_it_answered_gives_the_same_answer_after() {
     // What the server writes, with nobody there to send the answer.
     let moved = server.store().turn(id.as_bytes(), |row| Change::Move {
         generation: row.generation + 1,
+        brought: row.generation,
         jkt: row.dpop_jkt.clone().unwrap(),
         refreshed: row.refreshed,
         expires: row.expires,

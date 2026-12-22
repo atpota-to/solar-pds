@@ -126,6 +126,9 @@ pub struct OauthSession {
     /// 0 for a code not brought yet; then the generation of the refresh
     /// token that is current.
     pub generation: u32,
+    /// The generation of the refresh token that was last brought, or 0. Those
+    /// after it, up to `generation`, were given out and have not come back.
+    pub brought: u32,
     /// When the owner approved it, in microseconds since 1970, as all times
     /// here are.
     pub created: u64,
@@ -188,6 +191,9 @@ pub enum Change {
         /// same if only its times are to change. Never 0, which is a code
         /// that nobody has brought.
         generation: u32,
+        /// The generation of the refresh token that was brought, or 0 if it
+        /// was the code.
+        brought: u32,
         /// The thumbprint of the key its proofs are signed with, which stays
         /// as it is once there is one.
         jkt: String,
@@ -239,7 +245,7 @@ fn read_session(conn: &Connection, id: &SessionId) -> Result<Option<OauthSession
         "SELECT a.id, a.did, a.commit_cid, a.rev, a.data_cid, a.handle,
                 s.generation, s.refreshes, s.created, s.refreshed, s.expires, s.key_checked,
                 s.dpop_jkt, s.key_id, s.key_x, s.key_y, s.client_id, s.redirect_uri,
-                s.challenge, s.asked, s.scope
+                s.challenge, s.asked, s.scope, s.brought
          FROM oauth_session s JOIN account a ON a.id = s.account WHERE s.id = ?1",
     )?;
     let mut rows = stmt.query([id.as_slice()])?;
@@ -265,6 +271,7 @@ fn read_session(conn: &Connection, id: &SessionId) -> Result<Option<OauthSession
         challenge: row.get(18)?,
         refreshes: row.get(7)?,
         generation: row.get(6)?,
+        brought: row.get(21)?,
         created: time_column(row.get(8)?),
         refreshed: time_column(row.get(9)?),
         expires: time_column(row.get(10)?),
@@ -503,10 +510,10 @@ impl Store {
         ))?;
         let id: SessionId = random()?;
         tx.prepare_cached(
-            "INSERT INTO oauth_session (id, account, generation, refreshes, created, refreshed,
-                expires, key_checked, dpop_jkt, key_id, key_x, key_y, client_id, redirect_uri,
-                challenge, asked, scope)
-             VALUES (?1, ?2, 0, ?3, ?4, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+            "INSERT INTO oauth_session (id, account, generation, brought, refreshes, created,
+                refreshed, expires, key_checked, dpop_jkt, key_id, key_x, key_y, client_id,
+                redirect_uri, challenge, asked, scope)
+             VALUES (?1, ?2, 0, 0, ?3, ?4, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         )?
         .execute((
             id.as_slice(),
@@ -566,6 +573,7 @@ impl Store {
             }
             Change::Move {
                 generation,
+                brought,
                 jkt,
                 refreshed,
                 expires,
@@ -578,6 +586,7 @@ impl Store {
                     return Err(Error::Corrupt("an OAuth session changed its key"));
                 }
                 session.generation = generation;
+                session.brought = brought;
                 session.dpop_jkt = Some(jkt);
                 session.redirect_uri = None;
                 session.challenge = None;
@@ -590,7 +599,7 @@ impl Store {
         }
         tx.prepare_cached(
             "UPDATE oauth_session SET generation = ?2, dpop_jkt = ?3, redirect_uri = ?4,
-                challenge = ?5, refreshed = ?6, expires = ?7, key_checked = ?8
+                challenge = ?5, refreshed = ?6, expires = ?7, key_checked = ?8, brought = ?9
              WHERE id = ?1",
         )?
         .execute((
@@ -602,6 +611,7 @@ impl Store {
             micros(session.refreshed)?,
             micros(session.expires)?,
             session.key_checked.map(micros).transpose()?,
+            session.brought,
         ))?;
         tx.commit()?;
         Ok(Some(session))

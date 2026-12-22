@@ -90,6 +90,7 @@ fn made(approved: Approved) -> SessionId {
 fn on(session: &OauthSession, at: u64) -> Change {
     Change::Move {
         generation: session.generation + 1,
+        brought: 0,
         jkt: "thumbprint".into(),
         refreshed: at,
         expires: session.expires,
@@ -284,6 +285,7 @@ fn an_approval_makes_a_code_with_all_that_was_asked() {
             challenge: Some("challenge".into()),
             refreshes: true,
             generation: 0,
+            brought: 0,
             created: NOW + 5,
             refreshed: NOW + 5,
             expires: NOW + 14 * DAY,
@@ -553,6 +555,7 @@ fn a_turn_does_what_was_decided_and_no_more() {
     // access token is, which is not known before this.
     let (shown, bound) = turn(Change::Move {
         generation: 1,
+        brought: 0,
         jkt: "jkt".into(),
         refreshed: NOW + 2,
         expires: NOW + 2 + 25 * MINUTE,
@@ -577,6 +580,7 @@ fn a_turn_does_what_was_decided_and_no_more() {
     // be a copy from before the app's later refreshes.
     let moved = OauthSession {
         generation: 9,
+        brought: 8,
         refreshed: NOW + 4,
         expires: NOW + 90 * DAY,
         key_checked: Some(NOW + 3),
@@ -584,6 +588,7 @@ fn a_turn_does_what_was_decided_and_no_more() {
     };
     let step = |generation: u32, refreshed: u64| Change::Move {
         generation,
+        brought: generation - 1,
         jkt: "jkt".into(),
         refreshed,
         expires: moved.expires,
@@ -618,6 +623,7 @@ fn a_generation_does_not_go_back_and_a_key_does_not_change() {
     );
     let step = |generation: u32, jkt: &str| Change::Move {
         generation,
+        brought: 0,
         jkt: jkt.into(),
         refreshed: NOW + 9,
         expires: NOW + DAY,
@@ -637,8 +643,8 @@ fn a_generation_does_not_go_back_and_a_key_does_not_change() {
     refused(step(0, own));
     refused(step(1, "another"));
     refused(step(2, "another"));
-    // The same again is no step back: an app that lost an answer has come
-    // for it, and that it came is written down.
+    // The same again is no step back: an app that asked twice at once is
+    // given the same twice, and that it came is written down.
     store.turn(&id, |_| step(1, own)).unwrap();
     store.turn(&id, |_| step(u32::MAX, own)).unwrap();
     refused(step(u32::MAX - 1, own));
@@ -864,12 +870,14 @@ fn an_account_has_two_hundred_sessions_at_the_most() {
     let over = |session: &OauthSession| match on(session, NOW + 2 * MINUTE) {
         Change::Move {
             generation,
+            brought: 0,
             jkt,
             refreshed,
             key_checked,
             ..
         } => Change::Move {
             generation,
+            brought: 0,
             jkt,
             refreshed,
             expires: NOW + 3 * MINUTE,
@@ -1109,6 +1117,7 @@ fn a_code_brought_twice_at_once_is_taken_once_and_every_refresh_counts() {
                             if took {
                                 Change::Move {
                                     generation: 1,
+                                    brought: 0,
                                     jkt: format!("key {n}"),
                                     refreshed: NOW,
                                     expires: session.expires,
@@ -1131,6 +1140,7 @@ fn a_code_brought_twice_at_once_is_taken_once_and_every_refresh_counts() {
                                 at = session.generation;
                                 Change::Move {
                                     generation: at + 1,
+                                    brought: 0,
                                     jkt: session.dpop_jkt.clone().unwrap(),
                                     refreshed: NOW,
                                     expires: session.expires,
@@ -1272,6 +1282,7 @@ fn an_older_copy_put_back_has_the_password_and_the_sessions_from_then() {
         store
             .turn(&phone, |session| Change::Move {
                 generation: to,
+                brought: 0,
                 jkt: "thumbprint".into(),
                 refreshed: NOW + DAY,
                 expires: session.expires,

@@ -291,17 +291,38 @@ fn a_token_from_before_is_taken_for_a_minute_or_while_the_next_is_unused() {
     let first = desk.memory.kept.refresh(&session, 1);
     assert_eq!(desk.refresh(&first).0, 200);
     // An hour goes by and the app has not used what it was given: the
-    // answer never came.
+    // answer never came. It gets another, and not that one again.
     desk.memory.pass(Duration::from_secs(3600));
     assert_eq!(desk.refresh(&first).0, 200);
+    assert_eq!(desk.generation(&session), Some(3));
     // It uses it, and another page of the app was a moment behind.
-    desk.memory.seen(&session, 2);
+    desk.memory.seen(&session, 3);
     desk.memory.pass(Duration::from_secs(50));
     assert_eq!(desk.refresh(&first).0, 200);
-    assert_eq!(desk.generation(&session), Some(2));
+    assert_eq!(desk.generation(&session), Some(3));
     // Later than that it can only be someone else who has it.
     desk.memory.pass(Duration::from_secs(61));
     let answer = desk.refresh(&first);
+    assert!(says(&answer, 400, "invalid_grant"), "{answer:?}");
+    assert_eq!(desk.generation(&session), None);
+}
+
+#[test]
+fn an_answer_that_went_astray_ends_the_session_for_whoever_brings_it_later() {
+    let mut desk = Desk::new("desk-astray");
+    let session = desk.session();
+    // Someone with a copy of the token and of its key comes before the app,
+    // and leaves what he gets alone. The app comes, and is let in: for all
+    // the server can tell, it is the app both times.
+    let first = desk.memory.kept.refresh(&session, 1);
+    assert_eq!(desk.refresh(&first).0, 200);
+    desk.memory.pass(Duration::from_secs(12 * 60));
+    assert_eq!(desk.refresh(&first).0, 200);
+    desk.memory.seen(&session, 3);
+    // It was given another than he was, so when he comes again, it shows.
+    desk.memory.pass(Duration::from_secs(12 * 60));
+    let his = desk.memory.kept.refresh(&session, 2);
+    let answer = desk.refresh(&his);
     assert!(says(&answer, 400, "invalid_grant"), "{answer:?}");
     assert_eq!(desk.generation(&session), None);
 }

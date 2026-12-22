@@ -338,6 +338,7 @@ fn row(session: &OauthSession) -> Row<'_> {
         challenge: session.challenge.as_deref(),
         refreshes: session.refreshes,
         generation: session.generation,
+        brought: session.brought,
         created: session.created,
         refreshed: session.refreshed,
         expires: session.expires,
@@ -512,6 +513,7 @@ fn exchanged(office: Office<'_>, call: &Call, body: &[u8]) -> Result<Vec<u8>, Fa
 fn moved(change: session::Change<'_>) -> Change {
     Change::Move {
         generation: change.generation,
+        brought: change.brought,
         jkt: change.jkt.to_owned(),
         refreshed: change.refreshed,
         expires: change.expires,

@@ -115,6 +115,10 @@ enum Rules {
     /// A server that has just started takes a session it knows nothing of
     /// for one that has not moved lately.
     StartNotCounted,
+    /// The row does not say which token was last brought. A client whose
+    /// answer was lost is given the same generation again, and with it the
+    /// one that someone else may have come for in its name.
+    SameAgain,
 }
 
 /// How a run differs from others.
@@ -152,10 +156,14 @@ struct World {
 
     /// The server: the row, unless it was deleted, and what is remembered.
     generation: Option<u32>,
+    brought: u32,
     seen: Seen,
     moved: Option<u64>,
     started: u64,
     starts: u64,
+    /// What the row said after each write, the last one last: its generation
+    /// and the one brought. A copy put back is one of the last few.
+    written: Vec<(u32, u32)>,
 
     /// What each party keeps: the client, then the thief.
     kept: [Option<Tokens>; 2],
@@ -177,7 +185,8 @@ struct World {
 /// did.
 #[derive(Clone, Copy, Debug, Default)]
 struct Told {
-    /// A token was taken again because the answer to it was never used.
+    /// A token was taken again because the answer to it was never used, and
+    /// another answer given.
     lost: u64,
     /// And because the answer was given out less than a minute before.
     crossed: u64,
@@ -196,10 +205,12 @@ impl World {
             ahead: BTreeMap::new(),
             count: 0,
             generation: Some(1),
+            brought: 0,
             seen: Seen::new(),
             moved: None,
             started: 0,
             starts: 0,
+            written: vec![(1, 0)],
             kept: [
                 Some(Tokens {
                     generation: 1,
@@ -312,11 +323,13 @@ impl World {
                 self.moved = None;
                 self.started = self.now;
                 self.starts += 1;
-                if self.rng.percent(self.ways.put_back)
-                    && let Some(generation) = &mut self.generation
-                {
-                    let back = self.rng.below(5) as u32;
-                    *generation = generation.saturating_sub(back).max(1);
+                if self.rng.percent(self.ways.put_back) && self.generation.is_some() {
+                    let back = self.rng.below(5) as usize;
+                    let left = self.written.len().saturating_sub(back).max(1);
+                    self.written.truncate(left);
+                    let (generation, brought) = self.written[left - 1];
+                    self.generation = Some(generation);
+                    self.brought = brought;
                 }
                 self.plan_restart();
             }
@@ -416,6 +429,7 @@ impl World {
             challenge: None,
             refreshes: true,
             generation: self.generation?,
+            brought: self.brought,
             created: BEGAN,
             refreshed: BEGAN,
             expires: session_end(BEGAN, false),
@@ -438,19 +452,24 @@ impl World {
         };
         let now = BEGAN + self.now * 1000;
         let grant = match judge_refresh(&row, &brought, recall, true, now) {
-            Verdict::Move(change, grant) => {
+            Verdict::Move(mut change, mut grant) => {
                 assert!(change.generation > row.generation);
+                assert!(!replayed_proof);
                 self.told.caught_up += u64::from(generation > row.generation);
+                let again = generation < row.generation;
+                self.told.lost += u64::from(again);
+                if again && self.ways.rules == Rules::SameAgain {
+                    change.generation = row.generation;
+                    grant.generation = row.generation;
+                }
                 self.generation = Some(change.generation);
+                self.brought = change.brought;
+                self.written.push((change.generation, change.brought));
                 self.moved = Some(now_ms);
                 grant
             }
             Verdict::Again(grant) => {
-                if recall.seen < row.generation {
-                    self.told.lost += 1;
-                } else {
-                    self.told.crossed += 1;
-                }
+                self.told.crossed += 1;
                 grant
             }
             Verdict::End(why) => {
@@ -587,11 +606,18 @@ fn refreshing_twice_within_the_minute_can_still_sign_someone_out() {
 /// kept, and gives each five days. Returns how many minutes each session
 /// went on after the thief first came, shortest first, and the most times a
 /// thief was given tokens.
-fn thefts(thief: Thief, busy: bool, later: u64) -> (Vec<u64>, u64) {
+fn thefts(rules: Rules, thief: Thief, busy: bool, later: u64) -> (Vec<u64>, u64) {
     let mut minutes = vec![];
     let mut most = 0;
     for seed in 0..500 {
-        let mut world = World::new(seed, Ways { busy, ..QUIET });
+        let mut world = World::new(
+            seed,
+            Ways {
+                busy,
+                rules,
+                ..QUIET
+            },
+        );
         // Just after the client has been given new tokens.
         let mut at = HOUR;
         world.run(at);
@@ -623,7 +649,7 @@ fn a_thief_with_an_old_refresh_token_and_the_key_ends_the_session_and_gets_nothi
     // client has refreshed once, and is using what it got.
     for later in [26 * MINUTE, 52 * MINUTE, DAY] {
         for thief in [Thief::SameProgram, Thief::OwnTime] {
-            let (minutes, most) = thefts(thief, true, later);
+            let (minutes, most) = thefts(Rules::Built, thief, true, later);
             assert_eq!(minutes.last(), Some(&0), "{later}");
             assert_eq!(most, 0);
         }
@@ -633,25 +659,35 @@ fn a_thief_with_an_old_refresh_token_and_the_key_ends_the_session_and_gets_nothi
 #[test]
 fn a_thief_with_the_tokens_of_the_moment_is_caught_within_a_few_refreshes() {
     for busy in [true, false] {
-        let (minutes, most) = thefts(Thief::OwnTime, busy, 0);
+        let (minutes, most) = thefts(Rules::Built, Thief::OwnTime, busy, 0);
         assert!(minutes[250] < 30, "{}", minutes[250]);
         assert!(minutes[499] < 2 * 60, "{}", minutes[499]);
         assert!(most < 10, "{most}");
     }
 }
 
-/// What the rules give up. Both of these need the key as well as the token,
-/// which a browser does not let out.
+/// One who fetches tokens halfway between two refreshes of the client, and
+/// waits to use them. To the server the client's own refresh then looks like
+/// one whose first answer was lost, so it is taken. But the client is given
+/// a generation past the thief's, and his is known for old when he next
+/// comes.
+#[test]
+fn a_thief_who_waits_for_the_client_each_time_is_caught_when_he_comes_again() {
+    let (minutes, most) = thefts(Rules::Built, Thief::Patient, true, 0);
+    assert!(minutes[499] < 30, "{}", minutes[499]);
+    assert_eq!(most, 1);
+    // What it would be if the client were given his.
+    let (minutes, _) = thefts(Rules::SameAgain, Thief::Patient, true, 0);
+    assert!(minutes[250] > 12 * 60, "{}", minutes[250]);
+}
+
+/// What the rules give up. It needs the key as well as the token, which a
+/// browser does not let out.
 #[test]
 fn a_thief_in_step_with_the_client_goes_unnoticed_for_long() {
     // The same program on the same tokens refreshes at the same moments, so
     // it stays within the minute without trying to, for as long as neither
     // is ever idle.
-    let (minutes, _) = thefts(Thief::SameProgram, true, 0);
+    let (minutes, _) = thefts(Rules::Built, Thief::SameProgram, true, 0);
     assert!(minutes[250] > 3 * 60, "{}", minutes[250]);
-    // And one who fetches tokens and waits to use them need not keep to a
-    // minute: ten are enough. To the server the client's own refresh looks
-    // like one whose first answer was lost.
-    let (minutes, _) = thefts(Thief::Patient, true, 0);
-    assert!(minutes[250] > 12 * 60, "{}", minutes[250]);
 }

@@ -2,9 +2,17 @@
 //! rules, apart from any store.
 //!
 //! A session is one row. It begins as a code, at generation 0; exchanging
-//! the code takes it to generation 1, and each refresh to the next. Only the
-//! generation is kept, never a token, so the rules here are about numbers:
-//! the generation the token brought is of, and the one the row is at.
+//! the code takes it to generation 1, and each refresh to the next. Only
+//! numbers are kept, never a token, so the rules here are about those: the
+//! generation the token brought is of, the one the row is at, and the one
+//! that was last brought.
+//!
+//! A client whose answer was lost comes back with the token it brought
+//! before. To the server that looks the same as a thief having come first
+//! with a copy of it and the client now. So past the minute in which two
+//! requests can cross, it is given a generation of its own and not the one
+//! that went astray. If someone has that one, it is known for old when they
+//! bring it.
 //!
 //! [`judge_code`] and [`judge_refresh`] say what to write and what to
 //! answer. They have to be asked inside the transaction that writes, about
@@ -117,6 +125,10 @@ pub struct Row<'a> {
     pub refreshes: bool,
     /// The generation it is at. 0 is a code not yet exchanged.
     pub generation: u32,
+    /// The generation of the refresh token that last moved it on. 0 if none
+    /// has. Those between this and `generation` were given out and have not
+    /// been brought.
+    pub brought: u32,
     /// When the person approved it.
     pub created: u64,
     /// When the client last came for tokens.
@@ -176,6 +188,8 @@ impl Row<'_> {
 pub struct Change<'a> {
     /// The generation it goes to.
     pub generation: u32,
+    /// The generation of the refresh token that was brought.
+    pub brought: u32,
     /// The key it is tied to from now on.
     pub jkt: &'a str,
     /// When the client last came for tokens.
@@ -309,6 +323,7 @@ pub fn judge_code<'a>(
     };
     let change = Change {
         generation: 1,
+        brought: 0,
         jkt: brought.jkt,
         refreshed: now.max(row.refreshed),
         expires,
@@ -377,11 +392,13 @@ pub fn judge_refresh<'a>(
             "the client's key is no longer in its document",
         );
     }
-    // The generation before the row's is taken again if the answer that gave
-    // out the row's was lost, or crossed this request on its way.
-    let before = brought.generation.checked_add(1) == Some(row.generation);
-    let again = before && (recall.seen < row.generation || recall.given_ago < OVERLAP_MS);
-    if brought.generation < row.generation && !again {
+    // The token that was brought last is taken again if this request crossed
+    // the answer to it on its way, or if that answer was lost, which is what
+    // it is if nobody has used what was in it.
+    let last = brought.generation == row.brought && brought.generation < row.generation;
+    let crossed = last && recall.given_ago < OVERLAP_MS;
+    let lost = last && recall.seen <= row.brought;
+    if brought.generation < row.generation && !crossed && !lost {
         return end(brought.replayed_proof, "the refresh token was used before");
     }
     if row.is_over(now) {
@@ -395,7 +412,10 @@ pub fn judge_refresh<'a>(
     if brought.look != Look::There && row.key_checked.is_some_and(blind) {
         return Verdict::Later;
     }
-    if again {
+    // A proof used before is by someone who sends again what was sent, and
+    // that need not be whoever has the key. They are told what they were
+    // told then, and nothing moves for them.
+    if crossed || (lost && brought.replayed_proof) {
         let grant = row.grant(row.generation, row.expires, now);
         // It came for tokens, and that is what the ninety days run from. Once
         // a day is enough to say so: this is asked by several tabs at once.
@@ -404,6 +424,7 @@ pub fn judge_refresh<'a>(
         }
         let change = Change {
             generation: row.generation,
+            brought: row.brought,
             jkt: brought.jkt,
             refreshed: now,
             expires: row.expires,
@@ -414,12 +435,17 @@ pub fn judge_refresh<'a>(
         };
         return Verdict::Move(change, grant);
     }
+    if brought.replayed_proof {
+        return Verdict::Replayed;
+    }
     // Usually the token is of the row's own generation. One of a later
     // generation means that the store lost what it had written, or is a copy
-    // put back: the row catches up.
-    let generation = brought.generation.saturating_add(1);
+    // put back: the row catches up. One that was brought before goes past
+    // what went astray.
+    let generation = brought.generation.max(row.generation).saturating_add(1);
     let change = Change {
         generation,
+        brought: brought.generation,
         jkt: brought.jkt,
         // Never earlier than it was. A clock that is behind today would
         // otherwise leave a session that looks long unused tomorrow.
@@ -564,6 +590,7 @@ mod tests {
             challenge: Some(CHALLENGE),
             refreshes: true,
             generation: 0,
+            brought: 0,
             created: NOW,
             refreshed: NOW,
             expires: session_end(NOW, false),
@@ -588,6 +615,7 @@ mod tests {
             redirect_uri: None,
             challenge: None,
             generation,
+            brought: generation.saturating_sub(1),
             ..code_row()
         }
     }
@@ -628,6 +656,7 @@ mod tests {
             Verdict::Move(
                 Change {
                     generation: 1,
+                    brought: 0,
                     jkt: "key",
                     refreshed: NOW + MINUTE,
                     expires: NOW + 14 * DAY,
@@ -791,6 +820,7 @@ mod tests {
             Verdict::Move(
                 Change {
                     generation: 8,
+                    brought: 7,
                     jkt: "key",
                     refreshed: now,
                     expires: NOW + 14 * DAY,
@@ -807,20 +837,51 @@ mod tests {
     }
 
     #[test]
-    fn a_refresh_whose_answer_was_never_used_gets_the_same_answer_however_late() {
+    fn a_refresh_whose_answer_was_never_used_gets_another_however_late() {
         let now = NOW + DAY;
         for seen in [0, 5, 7] {
             let recall = Recall { seen, ..QUIET };
-            let verdict = judge_refresh(&row(8), &token(7), recall, true, now);
-            assert_eq!(
-                verdict,
-                Verdict::Again(Grant {
-                    generation: 8,
-                    issued: now / SECOND,
-                    expires: now / SECOND + 1500,
-                    refreshes: true,
-                })
-            );
+            let Verdict::Move(change, grant) = judge_refresh(&row(8), &token(7), recall, true, now)
+            else {
+                panic!()
+            };
+            assert_eq!((change.generation, change.brought), (9, 7));
+            assert_eq!((grant.generation, change.refreshed), (9, now));
+            // As often as it is lost.
+            let row = Row {
+                generation: 9,
+                ..row(8)
+            };
+            let verdict = judge_refresh(&row, &token(7), recall, true, now);
+            assert_eq!(granted(verdict), Some(10));
+            // Whoever has the one that went astray shows it by bringing it.
+            let verdict = judge_refresh(&row, &token(8), recall, true, now);
+            assert!(matches!(verdict, Verdict::End(_)));
+            // And by using what came with it, once the client comes again.
+            let used = Recall { seen: 8, ..QUIET };
+            let verdict = judge_refresh(&row, &token(7), used, true, now);
+            assert!(matches!(verdict, Verdict::End(_)));
+        }
+    }
+
+    #[test]
+    fn a_proof_used_before_moves_nothing() {
+        let judge = |generation, given_ago| {
+            let recall = Recall { seen: 0, given_ago };
+            let brought = RefreshBrought {
+                replayed_proof: true,
+                ..token(generation)
+            };
+            judge_refresh(&row(8), &brought, recall, true, NOW)
+        };
+        for given_ago in [0, 120_000] {
+            // What was sent before is answered as it was before.
+            let verdict = judge(7, given_ago);
+            assert!(matches!(verdict, Verdict::Again(_)));
+            assert_eq!(granted(verdict), Some(8));
+            // What was in that answer is not taken with the same proof.
+            assert_eq!(judge(8, given_ago), Verdict::Replayed);
+            assert_eq!(judge(9, given_ago), Verdict::Replayed);
         }
     }
 
@@ -919,7 +980,7 @@ mod tests {
                 let recall = Recall { seen, ..QUIET };
                 judge_refresh(&row(8), &token(generation), recall, awake, now)
             };
-            assert_eq!(granted(judge(true, end - SECOND)), Some(8 + generation - 7));
+            assert_eq!(granted(judge(true, end - SECOND)), Some(9));
             assert!(matches!(judge(true, end), Verdict::Refuse(_)));
             assert_eq!(judge(false, end), Verdict::Later);
         }
@@ -1022,12 +1083,12 @@ mod tests {
             };
             judge_refresh(&keyed_row(8), &brought, QUIET, true, now)
         };
-        for (generation, next) in [(7, 8), (8, 9)] {
+        for generation in [7, 8] {
             let on_time = judge(generation, Look::Nothing, NOW + 72 * HOUR);
-            assert_eq!(granted(on_time), Some(next));
+            assert_eq!(granted(on_time), Some(9));
             let late = NOW + 72 * HOUR + 1;
             assert_eq!(judge(generation, Look::Nothing, late), Verdict::Later);
-            assert_eq!(granted(judge(generation, Look::There, late)), Some(next));
+            assert_eq!(granted(judge(generation, Look::There, late)), Some(9));
         }
         // A client with no key has no document to look at.
         let verdict = judge_refresh(&row(8), &token(8), QUIET, true, NOW + 9 * DAY);
@@ -1193,7 +1254,7 @@ mod tests {
         // A client that never got its answer is known by nothing at all.
         let recall = seen.recall(&id(9999), u64::MAX);
         let verdict = judge_refresh(&row(8), &token(7), recall, true, NOW);
-        assert_eq!(granted(verdict), Some(8));
+        assert_eq!(granted(verdict), Some(9));
     }
 
     #[test]

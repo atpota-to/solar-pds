@@ -81,6 +81,7 @@ fn day_it_ends(name: &str, ahead: u64) -> Option<u64> {
             let there = store
                 .turn(&id, |there| Change::Move {
                     generation: there.generation + 1,
+                    brought: 0,
                     jkt: "thumbprint".into(),
                     refreshed: time,
                     expires: there.expires,

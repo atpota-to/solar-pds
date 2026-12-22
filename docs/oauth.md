@@ -103,9 +103,13 @@ to three minutes. A token on its own is of no use to whoever finds it.
 
 A refresh token gets new ones. It is used once, but not strictly: if the
 answer was lost on its way, which happens to a server on Wi-Fi on a
-windowsill, asking again with the same one gives the same answer again. One
-that comes after its successor has been used is taken as stolen, and the
-session ends. [What that misses](#what-is-not-done) is said below.
+windowsill, asking again with the same one gets another answer. Within a
+minute it is the same one again, since an app with two pages open may ask
+twice at once. After that it is a new one, and the tokens in the answer that
+was lost are of no more use: if someone brings them, someone else had them.
+Then, and when a refresh token comes after its successor has been used, it
+is taken as stolen and the session ends.
+[What that misses](#what-is-not-done) is said below.
 
 | | lasts |
 | --- | --- |
@@ -212,9 +216,9 @@ On purpose, each for the reason given:
    long id, has been seen to come to that in a test.
 2. ES256 is the only algorithm, the one the specification asks of everyone.
 3. The times in a proof are not looked at, only its nonce.
-4. A refresh whose answer was lost, or that comes twice within a minute,
-   gets its answer again. One from another key is refused and the session
-   stays.
+4. A refresh that comes twice within a minute gets its answer again, and
+   one whose answer was lost gets another. One from another key is refused
+   and the session stays.
 5. A session keeps the permissions it was approved with, whatever becomes
    of its permission sets.
 6. The password is asked for each time.
@@ -318,10 +322,14 @@ for TLS and takes a fifth of the time `p256` does.
 - **`space:` permissions.** Spaces are not in this server. An app that asks
   for one is let through the page, which says that it asked for something
   this server does not know, and gets the rest.
-- **A thief with both the refresh token and its key** who keeps in step with
-  the app is not noticed at once. Browsers do not let the key out; an app
-  that keeps both in a file can lose both. In a model of it, a copied store
-  went unnoticed for hours. Ending the session at `/account` stops it.
+- **A thief with both the refresh token and its key** who refreshes in the
+  same minute as the app, every time, is not noticed at once. Browsers do not
+  let the key out; an app that keeps both in a file can lose both. In a model
+  of it, the same program run on a copy of that file went unnoticed for
+  hours, and one that kept other times for two at the most. Ending the
+  session at `/account` stops either here at once. A token for another
+  service, had from `getServiceAuth` before that, is good there until it runs
+  out, an hour at most.
 - **Second factors, passkeys, a password of one's own choosing.** The
   password is the one the program made.
 - **Email.** `transition:email` is granted and there is no address to give.

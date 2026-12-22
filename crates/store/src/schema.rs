@@ -253,8 +253,9 @@ CREATE TABLE account_password (
 -- in `secret`. What is long comes last, so that looking over the times does
 -- not read it.
 -- generation is 0 for a code, and then which refresh token is the current
--- one, so that an older one is known for what it is; refreshes, whether the
--- app may refresh at all; created, when it was approved, which a code's few
+-- one, so that an older one is known for what it is; brought, which one was
+-- last used, so that an app whose answer was lost is told from someone with a
+-- copy of its token; refreshes, whether the app may refresh at all; created, when it was approved, which a code's few
 -- minutes run from; refreshed, when a code or a refresh token last moved it
 -- on, by which the longest unused goes when there are too many, and that of
 -- an app with a key ends when it is long unused; expires, when it is over
@@ -273,6 +274,7 @@ CREATE TABLE oauth_session (
     id           BLOB PRIMARY KEY,
     account      INTEGER NOT NULL,
     generation   INTEGER NOT NULL,
+    brought      INTEGER NOT NULL,
     refreshes    INTEGER NOT NULL,
     created      INTEGER NOT NULL,
     refreshed    INTEGER NOT NULL,
