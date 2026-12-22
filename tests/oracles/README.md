@@ -7,8 +7,9 @@ ship.
 | folder | what it runs | licence |
 | --- | --- | --- |
 | `reference-ts` | The tree from Bluesky's reference implementation, `@atproto/repo` from npm, pinned in `package.json`; its firehose consumer, `@atproto/sync`; its client library, `@atproto/api`, which the Bluesky app is built on; and the `did:plc` library, `@did-plc/lib` | MIT or Apache-2.0 |
-| `reference-pds` | Bluesky's reference PDS, `@atproto/pds`, and its PLC directory, `@did-plc/server`, pinned in `package.json`, run on this machine for accounts to move to and from | MIT or Apache-2.0 |
-| `indigo-go` | Bluesky's relay code, `github.com/bluesky-social/indigo`, pinned in `go.mod`: the check a relay makes of each firehose commit, inverting it against the tree it says it follows | MIT or Apache-2.0 |
+| `reference-pds` | Bluesky's reference PDS, `@atproto/pds`, and its PLC directory, `@did-plc/server`, pinned in `package.json`, run on this machine for accounts to move to and from, and for the same OAuth questions to be put to both; and scripts that write down what its OAuth packages answer, for `tests/vectors/oauth` | MIT or Apache-2.0 |
+| `reference-oauth` | Bluesky's OAuth clients for Node and for browsers, `@atproto/oauth-client-node` and `@atproto/oauth-client-browser`, pinned in `package.json`, the second in Chromium through `playwright-core` | MIT or Apache-2.0 |
+| `indigo-go` | Bluesky's relay code, `github.com/bluesky-social/indigo`, pinned in `go.mod`: the check a relay makes of each firehose commit, inverting it against the tree it says it follows; and its OAuth client for Go, in `oauthcheck` | MIT or Apache-2.0 |
 
 `tools/compare-reference.sh` generates a script of random tree operations with
 ours, runs it through the oracle, and compares the root hash at every
@@ -45,3 +46,19 @@ directory, both servers' view of the account, and what each holds.
 `tools/compare-validation.sh` runs the same reference PDS and writes the
 same records to it and to Solar PDS, valid and invalid, and compares the
 status, the error and what each says its lexicon check found.
+
+`tools/compare-oauth.sh` has three OAuth clients sign in to a running Solar
+PDS, use what they are given and sign out: the reference's for Node
+(`reference-oauth/oauth-oracle.mjs`), indigo's for Go
+(`indigo-go/oauthcheck`), and the reference's for browsers in Chromium
+(`reference-oauth/browser-oracle.mjs`), which also looks at the pages
+themselves. The rest of the internet, the apps' documents and a permission
+set among it, is a stand-in on the same machine
+(`reference-oauth/world.mjs`). `--no-browser` leaves the last out. Then the
+reference PDS and Solar PDS are asked the same OAuth questions
+(`reference-pds/oauth-oracle.mjs`), and every answer has to be the same or
+be listed there with the reason it is not.
+
+`reference-pds/client-vectors.mjs` and `scope-vectors.mjs` are run by hand,
+when the reference changes: they write what it answers into
+`tests/vectors/oauth`, which our own tests then read without it.

@@ -138,3 +138,16 @@ jobs:
       # the reference PLC directory between them, all on the runner.
       - name: Move an account from the reference and back
         run: tools/compare-moving.sh
+
+      # Bluesky's OAuth clients for Node, for Go and for browsers (in
+      # Chromium) sign in to this server, write, refresh and sign out; then
+      # the reference PDS and this one are asked the same questions, and
+      # every answer that differs has to be one that is meant to. The rest
+      # of the internet is played on the runner.
+      - name: Chromium, for the browser client
+        run: |
+          npm ci --prefix tests/oracles/reference-oauth
+          cd tests/oracles/reference-oauth && npx playwright-core install --with-deps chromium
+
+      - name: Have the reference's OAuth clients sign in
+        run: tools/compare-oauth.sh

@@ -7,6 +7,9 @@
 //
 //   node run.mjs <data directory>
 //
+// With ORACLE_HOSTNAME set, the PDS believes that it is https://<that name>,
+// as OAuth needs it to: it still listens on this machine, without TLS.
+//
 // Prints `plc <url> pds <url>` once both are listening. Test use only.
 import crypto from 'node:crypto'
 import net from 'node:net'
@@ -26,10 +29,11 @@ const plc = PlcServer.create({ db: Database.mock(), port: await freePort() })
 const plcServer = await plc.start()
 const plcUrl = `http://127.0.0.1:${plcServer.address().port}`
 const port = await freePort()
+const hostname = process.env.ORACLE_HOSTNAME
 Object.assign(process.env, {
-  PDS_HOSTNAME: 'localhost',
+  PDS_HOSTNAME: hostname ?? 'localhost',
   PDS_PORT: String(port),
-  PDS_DEV_MODE: 'true',
+  PDS_DEV_MODE: String(!hostname),
   PDS_DATA_DIRECTORY: dir,
   PDS_BLOBSTORE_DISK_LOCATION: `${dir}/blobs`,
   PDS_DID_PLC_URL: plcUrl,
