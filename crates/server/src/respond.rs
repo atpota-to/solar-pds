@@ -1,14 +1,17 @@
 //! One request in, one response out.
 
+mod auth;
 mod procedure;
 mod proxy;
 
-pub(crate) use procedure::{Auth, Call, Needs, Takes, begin_upload, body_refused, finish_upload};
+pub(crate) use auth::{Auth, Credentials, Needs, Proved};
+pub(crate) use procedure::{Call, Takes, begin_upload, body_refused, finish_upload};
 pub(crate) use proxy::{
     FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Prepared, ProxyCall, feed_generator,
     not_passed_back, passed_back, proxy_call,
 };
 
+use crate::oauth::{self, Memory, Outside};
 use solarpds_drisl::{Cid, Value, json_string, to_json};
 use solarpds_http::websocket;
 use solarpds_http::{Head, Length, QueryError, Request, single, write_head};
@@ -18,7 +21,7 @@ use solarpds_store::{Account, Export, PowerState, Store};
 use solarpds_syntax::{AtIdentifier, Did, Handle, Nsid, RecordKey, Tid};
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 /// What the server has to be told.
 #[derive(Debug, Clone)]
@@ -46,6 +49,9 @@ pub struct App {
     /// The lexicons records are checked against as they are written, found
     /// in the program's text when the first record is.
     catalog: std::cell::OnceCell<solarpds_lexicon::Catalog>,
+    /// What signing in with OAuth keeps in memory, which connections use
+    /// with the store free.
+    oauth: Arc<Memory>,
 }
 
 /// Where firehose subscribers wait for news.
@@ -103,6 +109,10 @@ impl App {
         let secret = store
             .secret("session")
             .map_err(|e| format!("the store's secret: {e}"))?;
+        let kept = store
+            .secret("oauth")
+            .map_err(|e| format!("the store's secret: {e}"))?;
+        let oauth = Memory::new(&config.hostname, &kept, &oauth::random::<32>()?);
         Ok(App {
             store,
             did,
@@ -114,6 +124,7 @@ impl App {
                 .collect(),
             cleared: std::cell::Cell::new(std::time::Instant::now()),
             catalog: std::cell::OnceCell::new(),
+            oauth: Arc::new(oauth),
         })
     }
 
@@ -129,6 +140,25 @@ impl App {
             None => self.services.push((target.to_owned(), url)),
         }
         Ok(())
+    }
+
+    /// Puts something else in the place of the network that clients'
+    /// documents and permission sets are fetched from, as a test does. To be
+    /// called before the server starts: `false`, and nothing is changed,
+    /// once it has.
+    pub fn set_outside(&mut self, outside: Box<dyn Outside>) -> bool {
+        match Arc::get_mut(&mut self.oauth) {
+            Some(memory) => {
+                memory.outside = outside;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// What signing in with OAuth keeps in memory.
+    pub(crate) fn oauth(&self) -> &Arc<Memory> {
+        &self.oauth
     }
 
     /// The address of a service requests are passed on to.
@@ -247,10 +277,26 @@ const TEXT: &str = "text/plain; charset=utf-8";
 const MAX_LIST_BYTES: usize = 1024 * 1024;
 
 /// A request that cannot be answered, in the shape XRPC reports errors.
-struct Failure {
+#[derive(Debug, Clone)]
+pub(crate) struct Failure {
     status: u16,
     error: &'static str,
     message: Cow<'static, str>,
+}
+
+impl Failure {
+    /// A failure with this status, name and message.
+    pub(crate) fn new(
+        status: u16,
+        error: &'static str,
+        message: impl Into<Cow<'static, str>>,
+    ) -> Failure {
+        Failure {
+            status,
+            error,
+            message: message.into(),
+        }
+    }
 }
 
 type Handled = Result<Response, Failure>;
@@ -279,6 +325,29 @@ fn named(error: &'static str, message: String) -> Failure {
 pub(crate) fn log(what: std::fmt::Arguments<'_>) {
     use std::io::Write;
     let _ = writeln!(std::io::stderr(), "solarpds: {what}");
+}
+
+/// A failure as the response it is sent as. The three an app is told when
+/// its proof or its token is no good come with the header it reads them
+/// from: a client library makes a new proof, or refreshes, only if that
+/// header names the fault.
+fn failed(failure: &Failure) -> Response {
+    let mut response = refusal(failure.status, failure.error, &failure.message);
+    if failure.status == 401
+        && matches!(
+            failure.error,
+            "use_dpop_nonce" | "invalid_dpop_proof" | "invalid_token"
+        )
+    {
+        response.headers.push((
+            "www-authenticate",
+            oauth::challenge(failure.error, &failure.message).into(),
+        ));
+    }
+    if failure.status == 429 {
+        response.headers.push(("retry-after", "60".into()));
+    }
+    response
 }
 
 /// Something went wrong on this side. The details go to the log and not to
@@ -1024,7 +1093,7 @@ fn answered_here(nsid: &str) -> bool {
         || procedure::signed_in_query(nsid).is_some()
 }
 
-fn route(app: &App, request: &Request<'_>) -> Handled {
+fn route(app: &App, request: &Request<'_>, credentials: &Credentials) -> Handled {
     if request.method == "OPTIONS" {
         return Ok(preflight(request));
     }
@@ -1046,9 +1115,9 @@ fn route(app: &App, request: &Request<'_>) -> Handled {
                     request.method
                 )));
             }
-            let auth =
-                procedure::authenticate(app, request.header("authorization"), Needs::Access)?
-                    .ok_or_else(|| internal("a token was checked and gave no one"))?;
+            let auth = auth::authenticate(app, credentials, Needs::Access)?
+                .ok_or_else(|| internal("a token was checked and gave no one"))?;
+            auth.may_ask(nsid, None)?;
             let params = Params(request.query.unwrap_or_default(), None);
             return app.store.snapshot(|_| query(app, &auth, &params));
         }
@@ -1074,13 +1143,13 @@ fn route(app: &App, request: &Request<'_>) -> Handled {
             "com.atproto.sync.getBlob",
             "com.atproto.sync.listBlobs",
         ];
-        let reader = match request.header("authorization") {
-            Some(header) => match procedure::authenticate(app, Some(header), Needs::Access) {
+        let reader = match credentials {
+            Credentials::None => None,
+            _ => match auth::authenticate(app, credentials, Needs::Access) {
                 Ok(auth) => auth.map(|auth| auth.account.did),
                 Err(refused) if CHECKS_TOKEN.contains(&nsid) => return Err(refused),
                 Err(_) => None,
             },
-            None => None,
         };
         // Some answers take several reads (a proof is the commit, the tree
         // and the record), and all of them must be of the same repo.
@@ -1172,16 +1241,20 @@ fn subscribe(_: &App, request: &Request<'_>) -> Handled {
         ],
         body: Body::Subscribe {
             cursor,
-            forwarded_for: {
-                let all: Vec<&str> = request
-                    .headers()
-                    .filter(|(name, _)| name.eq_ignore_ascii_case("x-forwarded-for"))
-                    .map(|(_, value)| value)
-                    .collect();
-                (!all.is_empty()).then(|| all.join(","))
-            },
+            forwarded_for: forwarded_for(request),
         },
     })
+}
+
+/// Every `X-Forwarded-For` header of a request, joined into one, in which
+/// each proxy on the way has put where the request came to it from.
+pub(crate) fn forwarded_for(request: &Request<'_>) -> Option<String> {
+    let all: Vec<&str> = request
+        .headers()
+        .filter(|(name, _)| name.eq_ignore_ascii_case("x-forwarded-for"))
+        .map(|(_, value)| value)
+        .collect();
+    (!all.is_empty()).then(|| all.join(","))
 }
 
 fn not_implemented() -> Failure {
@@ -1194,7 +1267,10 @@ fn not_implemented() -> Failure {
 
 /// What a procedure needs, if `request` asks for one: what its body is,
 /// which token it must carry, and what of its head is needed later.
-pub(crate) fn procedure_call(request: &Request<'_>) -> Option<(Call, Takes, Needs)> {
+pub(crate) fn procedure_call(
+    request: &Request<'_>,
+    credentials: &Credentials,
+) -> Option<(Call, Takes, Needs)> {
     let nsid = request.path.strip_prefix("/xrpc/")?;
     if request.method != "POST" {
         return None;
@@ -1203,7 +1279,7 @@ pub(crate) fn procedure_call(request: &Request<'_>) -> Option<(Call, Takes, Need
     Some((
         Call {
             nsid: nsid.to_owned(),
-            authorization: request.header("authorization").map(str::to_owned),
+            credentials: credentials.clone(),
             content_type: request.header("content-type").map(str::to_owned),
         },
         takes,
@@ -1211,26 +1287,25 @@ pub(crate) fn procedure_call(request: &Request<'_>) -> Option<(Call, Takes, Need
     ))
 }
 
-/// Checks a procedure's token, before its body is read.
-pub(crate) fn authenticate_call(
-    app: &App,
+/// Checks a procedure's token, before its body is read. `app` takes the
+/// store, and is called more than once: a service token's signature is
+/// checked in between, with the store free.
+pub(crate) fn authenticate_call<'a>(
+    app: &dyn Fn() -> MutexGuard<'a, App>,
     call: &Call,
     needs: Needs,
 ) -> Result<Option<Auth>, Box<Response>> {
-    procedure::authenticate_for(app, call.authorization.as_deref(), needs, &call.nsid)
-        .map_err(|failure| Box::new(refusal(failure.status, failure.error, &failure.message)))
+    auth::authenticate_for(app, call, needs).map_err(|failure| Box::new(failed(&failure)))
 }
 
 /// Checks a request for another service, and makes what it is sent with.
 pub(crate) fn prepare_proxy(app: &App, call: &ProxyCall) -> Result<Prepared, Box<Response>> {
-    proxy::prepare(app, call)
-        .map_err(|failure| Box::new(refusal(failure.status, failure.error, &failure.message)))
+    proxy::prepare(app, call).map_err(|failure| Box::new(failed(&failure)))
 }
 
 /// Adds the service token to a request for another service.
 pub(crate) fn sign_proxy(app: &App, prepared: &mut Prepared) -> Result<(), Box<Response>> {
-    proxy::sign(app, prepared)
-        .map_err(|failure| Box::new(refusal(failure.status, failure.error, &failure.message)))
+    proxy::sign(app, prepared).map_err(|failure| Box::new(failed(&failure)))
 }
 
 /// Answers a procedure whose body is JSON, read whole.
@@ -1249,6 +1324,20 @@ pub(crate) fn answer_procedure(
 /// another service are the listener's to pass on; here they are answered
 /// as not implemented.
 pub fn respond(app: &App, request: &Request<'_>) -> Response {
-    route(app, request)
-        .unwrap_or_else(|failure| refusal(failure.status, failure.error, &failure.message))
+    let credentials = app.oauth.credentials(request);
+    let mut response = respond_with(app, request, &credentials);
+    if oauth::brings_proof(request) {
+        app.oauth.mark(&mut response);
+    }
+    response
+}
+
+/// As [`respond`], for a caller that has looked at what the request says
+/// about who sent it already, before it took the store.
+pub(crate) fn respond_with(
+    app: &App,
+    request: &Request<'_>,
+    credentials: &Credentials,
+) -> Response {
+    route(app, request, credentials).unwrap_or_else(|failure| failed(&failure))
 }

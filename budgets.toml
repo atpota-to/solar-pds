@@ -73,7 +73,13 @@ riscv32_with_http_flash_bytes = 183000
 # 20,600 of it the lexicon crate's code by symbol, 21,279 the lexicons'
 # text, and the rest, not told apart by symbol, unicode-segmentation's
 # grapheme tables and the server's use of it all. Measured: 3,091,072.
-aarch64_static_bytes = 3140000
+# Power states and the fixes from their reviews brought it to 3,135,104 at
+# b851f1c. OAuth added 288,640: the rules (crates/oauth), the desk and the
+# pages, what is asked of other servers and the TXT lookups, and the tables
+# in the store. It is spread over all of them, with nothing in it twice and
+# no crate added; about 228 KB is code, 32 KB text and tables, and 23 KB what
+# unwinding would need. Measured: 3,423,744.
+aarch64_static_bytes = 3470000
 
 [walk]
 # A full strict check of a 20,001-record repo. The peak must stay a matter of

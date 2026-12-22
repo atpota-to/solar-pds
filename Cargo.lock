@@ -614,6 +614,8 @@ dependencies = [
 name = "solarpds-server"
 version = "0.0.0"
 dependencies = [
+ "p256",
+ "ring",
  "rusqlite",
  "serde_json",
  "socket2",
@@ -622,6 +624,7 @@ dependencies = [
  "solarpds-http",
  "solarpds-lexicon",
  "solarpds-mst",
+ "solarpds-oauth",
  "solarpds-repo",
  "solarpds-store",
  "solarpds-syntax",

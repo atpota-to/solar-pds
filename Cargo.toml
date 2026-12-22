@@ -56,6 +56,11 @@ socket2 = { version = "0.6", features = ["all"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 webpki-roots = "1"
 
+# Checks the signature that comes with each request of an app signed in with
+# OAuth. TLS has it in the program already, and it takes a fifth of the time
+# p256 does.
+ring = { version = "0.17", default-features = false }
+
 # Test-only. Never part of a shipped build.
 serde_json = "1"
 

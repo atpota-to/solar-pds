@@ -278,7 +278,7 @@ needs no timer.
 | sweep unreferenced uploads (zds: every 60 s) | sweep by age when the next upload arrives |
 | trim the event log (Cocoon: hourly) | trim when appending |
 | refresh cached DID documents | refresh when next used |
-| rotate OAuth nonces | derive them from the clock and a stored secret, as the reference does, so there is no state to rotate |
+| rotate OAuth nonces | derive them from the clock and a stored secret, as the reference does, so there is no state to rotate. *Since:* from the time since the server started and a secret made then, so that a wrong clock does no harm |
 | re-announce to relays | announce after a write or on waking |
 | flush telemetry (zds: every 20 s) | no telemetry in the base; a module can add it |
 | ping firehose subscribers (Cocoon, rsky: every 30 s) | answer the relay's own 30 s ping and send none, unless testing shows the tunnel drops quiet sockets |
@@ -425,7 +425,7 @@ done when its check passes, not when the code is written.
 | 4 | **The Bluesky app.** Sessions, app passwords, the proxy, preferences, blob upload, service tokens | a post with an image, a video upload, a custom feed and a DM all work from the official app. *Built, not yet checked: sessions with app passwords, writes, blob upload, preferences, service tokens, uploads from the video service, and requests passed on to the AppView, the chat service and feed generators. The reference's client library signs in, posts with an image, edits the profile, keeps preferences, uploads a video as the video service does, reads its timeline and direct messages through stand-ins that check every service token with the reference's verifier, and refreshes. The check itself needs the official app on a phone and an account in the PLC directory, neither of which this work has had. Records written over the network are checked against their lexicons, in agreement with the reference PDS on 46 of 48 writes, the other two explained (`tools/compare-validation.sh`). App passwords are the only passwords: 80 random bits each, so no password hash was added; a password a person chooses comes with OAuth* |
 | 5 | **Identity and moving in.** `plc`, `migrate`, the command line for accounts and keys | a test account moves from a reference PDS to ours and back. *Met on this machine: `tools/compare-moving.sh` moves an account from the reference PDS to Solar PDS and back, with the reference PLC directory between them. The core makes, signs and checks `did:plc` operations, in agreement with the reference library and with five real chains; the store keeps a rotation key; accounts are made with a new `did:plc`, deactivated and activated; `move-in` and `move-out` move them. Not yet tried against a real PDS or the real directory; see [identity](identity.md)* |
 | 6 | **Power.** The study's phase 2: power states, refusing writes, the wake checklist, the front door's napping reply | a week on a windowsill. *The server's part is built, not checked on a board: the store keeps the state; writes are refused with 503 and `Retry-After` while winding down and waking; thrifty takes one long answer at a time; `wind-down` checkpoints the store, `wake` runs the checklist (the clock against the newest commit, SQLite's quick check, crawl requests), `serve --waking` keeps writes closed until it has, and `/xrpc/_status` says the state. The supervisor, the e-ink screen, halting the Pi and the front door's reply are not built; see [power](power.md)* |
-| 7 | **OAuth.** The study's phase 3 | signing in to atpota.to and other OAuth-only apps; the client library's conformance run passes |
+| 7 | **OAuth.** The study's phase 3 | signing in to atpota.to and other OAuth-only apps; the client library's conformance run passes. *Built, not yet checked with a real app: Bluesky's OAuth clients for Node, for browsers and for Go sign in, write, refresh and sign out against it on one machine, with the rest of the internet played by a stand-in. Permission sets are read and proved. `space:` permissions are not there; see [oauth](oauth.md)* |
 | later | read-after-write, Spaces, our own tunnel, a smarter front door, the ESP32 | |
 
 Milestone 2 is worth having on its own: a server that only serves signed data
@@ -455,7 +455,9 @@ first makes the box usable with more apps sooner.
 - **SD cards and sync.** A durable sync per commit may be slow or wearing on
   cheap cards. Measure it before fixing the durability setting.
 - **Password hashing on small memory.** Server-grade settings use 19 to 64 MiB
-  per attempt. Tune for the board and allow one attempt at a time.
+  per attempt. Tune for the board and allow one attempt at a time. *Since:*
+  there is none. The program makes every password, too random to guess, so a
+  plain hash is enough.
 - **A small team writing with AI help.** ezpds, MetalBear and Alteran are built
   this way and say so. ezpds's write-up is the clearest warning: tests written
   against its own reading of the protocol let five OAuth bugs ship. Independent
@@ -468,8 +470,9 @@ first makes the box usable with more apps sooner.
 
 - **The name**, for good. Solar PDS is a placeholder.
 - **`did:plc` or `did:web`** for an account born on the box.
-- **Whether OAuth belongs in the default build**, and whether it comes before
-  or after the power work.
+- **Whether OAuth belongs in every build.** It came after the power work, and
+  there is one build so far, with it in. A build for small boards may leave it
+  out.
 - **What to do about Spaces and the extra key** in the next few months.
 - **What the server answers for a method it does not implement:** forward it to
   the AppView as Cirrus does, or say "not implemented" as pds.js does unless the

@@ -7,7 +7,8 @@
 > relays and indexers ask to see what is hosted, and it serves the
 > firehose. An account signs in with an app password and writes, uploads
 > and keeps its preferences over the network; the reference's own client
-> library has done all of that against it. What the app asks the AppView
+> library has done all of that against it. Apps that sign people in with
+> [OAuth](oauth.md) can do the same, within what the owner allowed them. What the app asks the AppView
 > through its server is passed on to it as the account, as are direct
 > messages; this has been tested against stand-in services, not the real
 > AppView. It has run on x86-64 and, for its tests, on ARM under
@@ -48,6 +49,7 @@ as the plan says.
 | `/.well-known/atproto-did` | the handle check: for the handle the request's `Host` names, its DID as plain text, or 404 |
 | `com.atproto.sync.subscribeRepos` | the firehose, over a WebSocket: every event after `cursor`, then each as it happens; with no cursor, from now on. See below |
 | `/xrpc/_health`, `/` | a version; a line of text |
+| `/oauth/…`, `/account`, two documents under `/.well-known/` | signing in to apps, on a page of its own; see [OAuth](oauth.md) |
 | `/xrpc/_status` | the power state, whether writes are taken, the battery's charge if given; see [power](power.md) |
 | `OPTIONS` anything | permission for a web page to ask |
 | any other `/xrpc/` name | 501 `MethodNotImplemented` |
@@ -77,9 +79,12 @@ mixes two states of the repo.
 An account signs in with an app password: sixteen random letters, made
 with `solarpds app-password <store> <did> create <name>`, shown once and
 kept as a hash. A privileged one, `--privileged`, will let an app read
-direct messages once those are passed on. There is no other password: the
-account is the owner's, managed from the command line, and a password a
-person chooses comes with OAuth, in step 7.
+direct messages. The account's other password, made with `solarpds
+password`, is for this server's own page, where an app that uses OAuth is
+allowed in ([oauth.md](oauth.md)); given here it is refused, with a word
+about which is meant. Everything below is for a session opened with an app
+password. A session opened with OAuth uses the same calls with a different
+kind of token, each held to what the owner allowed.
 
 | call | answer |
 | --- | --- |
@@ -255,7 +260,7 @@ The head is split into method, target and headers by `httparse`, a small
 and widely used crate that does only that. Which requests are acceptable is
 decided here, on top of it.
 
-Nothing served yet takes a body. A request that has one is answered and the
+A request that has a body where none is taken is answered and the
 connection closed, since what follows it could not be told from the body.
 Before closing, the server reads and discards what the client goes on
 sending for up to 2 s. Closing with input unread resets the connection, and
@@ -537,7 +542,10 @@ Outbound requests are [`crates/fetch`](../crates/fetch): one HTTP/1.1
 request a connection, over TLS 1.3 only with `rustls` and `ring`, trusting
 Mozilla's roots, compiled in. Every part has a limit: ten seconds to
 connect, thirty for any read or write, a megabyte for the answer. The
-AppView and the PLC directory will be asked through the same crate. It
+AppView and the PLC directory are asked through the same crate. An address
+that came from a stranger, as OAuth's do, is asked for in a stricter way:
+only over HTTPS, only at public addresses, looked up once and connected to
+as found, with one deadline for the whole of it. When it was first put in it
 added 8 crates, taking the program from 39 to 47, and 747,520 bytes to the
 static program for 64-bit ARM, where the plan had estimated about 1.0 MB.
 Reading the system's roots instead of compiling Mozilla's in was measured
@@ -552,12 +560,12 @@ release of the program.
   refuse a certificate authority that is not Mozilla's, which is all this
   session's network allowed; a request that a real relay answers is still
   to be seen.
-- **The rest of step 4.** Checking records and preferences against their
-  lexicons.
+- **Preferences and their lexicons.** They are kept as given.
 - **Passing requests on, more fully.** Services are reached only at
   addresses this server was given; the reference looks up any DID a client
-  names, which needs a check that the address found is not on this
-  machine or its network. Answers are held whole rather than passed along
+  names. The check that needs, that the address found is not on this
+  machine or its network, came with OAuth and is not used for this yet.
+  Answers are held whole rather than passed along
   as they arrive, and each request opens a new TLS connection; keeping one
   open to the AppView would save a handshake each time. The reference
   also patches a few AppView answers with the account's own writes that
@@ -565,7 +573,6 @@ release of the program.
   in one's own timeline.
 - **Looking things up.** A DID document is only what the owner gave, and
   goes stale if the account's key or handle changes elsewhere.
-  `identity.resolveHandle` is not here.
 - **Fetching blobs.** After an import, the blobs the records need are
   listed and not held. They are taken in from files.
 - **Stores on a disk without Unix permissions**, such as a USB stick

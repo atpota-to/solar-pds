@@ -12,9 +12,10 @@ cuts out.
 > firehose. The owner makes accounts from the command line, and an account
 > signs in with an app password to post, upload and keep its preferences,
 > and what the Bluesky app asks of the AppView, the chat service and feed
-> generators is passed on as the account. That has been tested with the
-> reference's client library against stand-in services, not yet with the
-> app itself. Accounts can be made with a new `did:plc`, and moved in from
+> generators is passed on as the account. Apps that use OAuth sign in on a
+> page of the server's own. That has been tested with the
+> reference's client libraries against stand-in services, not yet with a
+> real app. Accounts can be made with a new `did:plc`, and moved in from
 > another PDS and back out; that has been done with the reference PDS and
 > PLC directory on one machine, not over the internet. It builds for 64-bit and
 > 32-bit ARM and passes its tests there under emulation. Nothing has run on
@@ -40,8 +41,9 @@ the only thing that changes between them is how it learns about its power.
 | [`docs/store.md`](docs/store.md) | Storage: how a repo is imported into one SQLite file and exported again with flat memory, what that costs on seven real repos, and what is not done |
 | [`docs/server.md`](docs/server.md) | The server: what it answers, the firehose, what it refuses and why, its limits, how it is tested, what it costs at rest and under load, and what building it turned up |
 | [`docs/power.md`](docs/power.md) | The solar part, as far as the server goes: the power states, writes closed from winding down until the wake checklist has passed, the status endpoint, and what is not built |
+| [`docs/oauth.md`](docs/oauth.md) | Signing in to apps with OAuth: how to use it, what the page shows, how a session works, where it differs from the reference and why, and what is not done |
 | [`docs/targets.md`](docs/targets.md) | Where it builds and what was checked there: ARM under emulation, the static binaries and their size, the heap and stack the store needs at small cache sizes, and what the measurements say about an ESP32-S3 |
-| [`crates/`](crates) | The core, in four crates that need no operating system: `syntax`, `drisl`, `mst` and `repo`. `http`, which reads requests and writes responses and needs none either. Then `store`, which puts repos in a SQLite file, `server`, which answers requests from it, and `cli`, the `solarpds` command |
+| [`crates/`](crates) | The core, in four crates that need no operating system: `syntax`, `drisl`, `mst` and `repo`. `http`, which reads requests and writes responses, `lexicon`, which checks records, and `oauth`, the rules of signing in to apps, need none either. Then `store`, which puts repos in a SQLite file, `fetch`, which asks other servers, `server`, which answers requests, and `cli`, the `solarpds` command |
 | [`tools/`](tools), [`probes/`](probes), [`budgets.toml`](budgets.toml) | `repocheck` verifies and measures real repo exports; the footprint probe and the budget script keep size, memory and idle wake-ups from creeping up, and CI fails a change that pushes one over |
 | [`tests/vectors`](tests/vectors) | A pinned copy of the official atproto interop test files |
 | [`docs/anatomy.html`](docs/anatomy.html) | The report and the plan as a page. Click through every part of a PDS to see what it does and where it lands in our build, and filter the comparison of 18 implementations. Download it and open it in a browser |
@@ -140,6 +142,8 @@ started.
    reply. Solar first, then wall power and a UPS. Account migration in and out
    lands here too.
 3. **OAuth.** A full authorization server, so OAuth-only apps can sign in.
+   Built, and not yet tried with an app on the internet: see
+   [`docs/oauth.md`](docs/oauth.md).
 4. **The box.** Enclosure, power board, Wi-Fi setup from a phone, a recovery
    card, over-the-air updates.
 

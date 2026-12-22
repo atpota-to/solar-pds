@@ -20,6 +20,11 @@
 //! solarpds app-password <store> <did> create <name> [--privileged]
 //! solarpds app-password <store> <did> list
 //! solarpds app-password <store> <did> revoke <name>
+//! solarpds password <store> <did> [--keep-sessions]
+//! solarpds password <store> <did> remove
+//! solarpds sessions <store> <did> list
+//! solarpds sessions <store> <did> revoke <id>
+//! solarpds sessions <store> <did> revoke-all
 //! solarpds activate <store> <did>
 //! solarpds deactivate <store> <did>
 //! solarpds power <store> [awake|thrifty] [--battery <percent>]
@@ -126,6 +131,19 @@
 //! should, such as reading direct messages. Revoking one signs out every
 //! session opened with it.
 //!
+//! `password` makes the account's password, in place of the one before, and
+//! prints it once and never again. It is for this server's own pages, and
+//! nothing else takes it: the one that approves an app which signs in
+//! without asking for a password, and the one that shows the apps approved.
+//! Whoever has it can approve any app, so making a new one, or taking it
+//! away with `remove`, signs out every app approved before;
+//! `--keep-sessions` leaves them signed in. `sessions` lists the apps signed
+//! in that way, each with its id, the address that names it, when it signed
+//! in and was last refreshed, and the permissions it asked for, and signs
+//! out one of them or all. App passwords and what they sign in are apart
+//! from both. After putting back an older copy of a store, make a new
+//! password: the copy has the one from then, and the apps signed in then.
+//!
 //! `request-crawl` asks a relay, by its host name, to read this server's
 //! firehose: one HTTPS request, after which the relay keeps coming back of
 //! its own accord. `--hostname` is this server's name, as with `serve`.
@@ -157,9 +175,10 @@ mod moving;
 mod power;
 
 use solarpds_drisl::{Value, from_json};
+use solarpds_repo::token::{base64url, from_base64url};
 use solarpds_repo::{Commit, Curve, PublicKey, SigningKey, atproto_key, check_data, plc};
 use solarpds_server::{App, Config, Limits, plc_directory};
-use solarpds_store::{BlobAdded, ImportOptions, RecordWrite, Store};
+use solarpds_store::{Account, BlobAdded, ImportOptions, RecordWrite, SessionId, Store};
 use solarpds_syntax::{Handle, Tid};
 use std::fs::File;
 use std::io::{BufWriter, Read, Write};
@@ -188,6 +207,11 @@ const USAGE: &str = "usage:
   solarpds app-password <store> <did> create <name> [--privileged]
   solarpds app-password <store> <did> list
   solarpds app-password <store> <did> revoke <name>
+  solarpds password <store> <did> [--keep-sessions]
+  solarpds password <store> <did> remove
+  solarpds sessions <store> <did> list
+  solarpds sessions <store> <did> revoke <id>
+  solarpds sessions <store> <did> revoke-all
   solarpds activate <store> <did>
   solarpds deactivate <store> <did>
   solarpds power <store> [awake|thrifty] [--battery <percent>]
@@ -1042,6 +1066,111 @@ fn app_password(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// The account with this DID, or what to say if the store has none.
+fn account_of(store: &Store, did: &str) -> Result<Account, String> {
+    store
+        .account(did)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("no account {did} in that store"))
+}
+
+/// The `password` command.
+fn password(args: &[String]) -> Result<(), String> {
+    let keep_sessions = args.iter().any(|a| a == "--keep-sessions");
+    let plain: Vec<&str> = args
+        .iter()
+        .map(String::as_str)
+        .filter(|a| *a != "--keep-sessions")
+        .collect();
+    match plain.as_slice() {
+        [store, did] => {
+            let store = open(store, false)?;
+            let account = account_of(&store, did)?;
+            let password = store
+                .set_account_password(&account, keep_sessions, now_micros()?)
+                .map_err(|e| e.to_string())?;
+            println!("account password for {did}: {password}");
+            println!(
+                "it is shown this once, and approves apps on this server's own page; \
+                 an app that asks for a password itself is given an app password"
+            );
+            if keep_sessions {
+                println!("apps approved before stay signed in");
+            } else {
+                println!("apps approved before are signed out");
+            }
+        }
+        [store, did, "remove"] if !keep_sessions => {
+            let store = open(store, false)?;
+            let account = account_of(&store, did)?;
+            if !store
+                .remove_account_password(&account)
+                .map_err(|e| e.to_string())?
+            {
+                return Err(format!("{did} has no account password"));
+            }
+            println!("removed; no app can be approved, and those approved before are signed out");
+        }
+        _ => return Err(USAGE.into()),
+    }
+    Ok(())
+}
+
+/// The `sessions` command.
+fn sessions(args: &[String]) -> Result<(), String> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let [store, did, rest @ ..] = args.as_slice() else {
+        return Err(USAGE.into());
+    };
+    match rest {
+        ["list"] => {
+            let store = open(store, false)?;
+            let account = account_of(&store, did)?;
+            let now = store.oauth_now(now_micros()?).map_err(|e| e.to_string())?;
+            store
+                .list_oauth_sessions(&account, now, |session| {
+                    // The app chose what it is called and what it asked for,
+                    // and neither may drive the terminal. They are shown
+                    // whole: the store holds them to a size, and a cut would
+                    // hide what else was asked.
+                    let shown = |text: &str| solarpds_fetch::printable(text.as_bytes(), text.len());
+                    println!("{}  {}", base64url(&session.id), shown(&session.client_id));
+                    println!(
+                        "  signed in {}, last refreshed {}",
+                        solarpds_repo::datetime(session.created),
+                        solarpds_repo::datetime(session.refreshed)
+                    );
+                    println!("  asked for {}", shown(&session.asked));
+                })
+                .map_err(|e| e.to_string())?;
+        }
+        ["revoke", id] => {
+            let named = from_base64url(id)
+                .and_then(|bytes| SessionId::try_from(bytes).ok())
+                .ok_or_else(|| format!("{id:?} is not a session's id: `list` gives them"))?;
+            let store = open(store, false)?;
+            let account = account_of(&store, did)?;
+            if !store
+                .end_oauth_session(&account, &named)
+                .map_err(|e| e.to_string())?
+            {
+                return Err(format!("{did} has no session {id}"));
+            }
+            println!("signed out {id}");
+        }
+        ["revoke-all"] => {
+            let store = open(store, false)?;
+            let account = account_of(&store, did)?;
+            store
+                .end_oauth_sessions(&account)
+                .map_err(|e| e.to_string())?;
+            println!("every app approved for {did} is signed out");
+        }
+        _ => return Err(USAGE.into()),
+    }
+    Ok(())
+}
+
 /// The `request-crawl` command.
 fn request_crawl_command(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
@@ -1210,6 +1339,8 @@ fn run() -> ExitCode {
             "serve" => serve(rest),
             "request-crawl" => request_crawl_command(rest),
             "app-password" => app_password(rest),
+            "password" => password(rest),
+            "sessions" => sessions(rest),
             "plc" => plc(rest),
             "move-in" => moving::move_in(rest),
             "move-out" => moving::move_out(rest),

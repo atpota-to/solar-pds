@@ -6,10 +6,15 @@
 //! and a refresh token for ninety days, both JSON Web Tokens signed with a
 //! secret only this server knows. Revoking the app password ends at once
 //! every session opened with it, the access tokens' as well.
+//! How a token is checked, and what it lets its bearer do, is in
+//! [`super::auth`].
 
+use super::auth::{Auth, Credentials, Grant, Needs, OAUTH_SESSION, auth_failure, blob_type};
 use super::{App, Failure, Handled, JSON, Params, Response, field, internal, invalid, named, with};
+use crate::oauth::{random, unix_secs};
 use solarpds_drisl::{Cid, Key, Value, from_json, json_string, to_json};
 use solarpds_lexicon::Checked;
+use solarpds_oauth::scope::Action;
 use solarpds_repo::token;
 use solarpds_store::{Account, BlobAdded, BlobError, Expect, Intake, RecordWrite, WriteError};
 use solarpds_syntax::{AtIdentifier, Nsid, RecordKey, Tid};
@@ -37,47 +42,82 @@ pub(crate) enum Takes {
     Blob,
 }
 
-/// Which token a request must carry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Needs {
-    /// None.
-    Nothing,
-    /// An access token.
-    Access,
-    /// An access token, or a service token the account signed for this
-    /// method and this server, as the video service brings with an upload.
-    AccessOrService,
-    /// A refresh token.
-    Refresh,
-    /// A refresh token, even one past its time: signing out is always
-    /// allowed, as the reference allows it.
-    RefreshAnyAge,
-}
+/// The procedures this server answers, with what each takes and needs. One
+/// that needs an access token has a line in [`Auth::may_ask`] too, to say
+/// what an app signed in with OAuth needs for it.
+pub(super) const PROCEDURES: [(&str, Takes, Needs); 9] = [
+    (
+        "com.atproto.server.createSession",
+        Takes::Json(MAX_SMALL_BODY),
+        Needs::Nothing,
+    ),
+    (
+        "com.atproto.server.refreshSession",
+        Takes::Json(MAX_SMALL_BODY),
+        Needs::Refresh,
+    ),
+    (
+        "com.atproto.server.deleteSession",
+        Takes::Json(MAX_SMALL_BODY),
+        Needs::RefreshAnyAge,
+    ),
+    (
+        "com.atproto.repo.createRecord",
+        Takes::Json(MAX_WRITE_BODY),
+        Needs::Access,
+    ),
+    (
+        "com.atproto.repo.putRecord",
+        Takes::Json(MAX_WRITE_BODY),
+        Needs::Access,
+    ),
+    (
+        "com.atproto.repo.deleteRecord",
+        Takes::Json(MAX_WRITE_BODY),
+        Needs::Access,
+    ),
+    (
+        "com.atproto.repo.applyWrites",
+        Takes::Json(MAX_WRITE_BODY),
+        Needs::Access,
+    ),
+    (
+        "com.atproto.repo.uploadBlob",
+        Takes::Blob,
+        Needs::AccessOrService,
+    ),
+    (
+        "app.bsky.actor.putPreferences",
+        Takes::Json(MAX_WRITE_BODY),
+        Needs::Access,
+    ),
+];
 
-/// The procedures this server answers, with what each takes and needs.
+/// What a procedure takes and needs, if this server answers it.
 pub(crate) fn procedure(nsid: &str) -> Option<(Takes, Needs)> {
-    Some(match nsid {
-        "com.atproto.server.createSession" => (Takes::Json(MAX_SMALL_BODY), Needs::Nothing),
-        "com.atproto.server.refreshSession" => (Takes::Json(MAX_SMALL_BODY), Needs::Refresh),
-        "com.atproto.server.deleteSession" => (Takes::Json(MAX_SMALL_BODY), Needs::RefreshAnyAge),
-        "com.atproto.repo.createRecord"
-        | "com.atproto.repo.putRecord"
-        | "com.atproto.repo.deleteRecord"
-        | "com.atproto.repo.applyWrites" => (Takes::Json(MAX_WRITE_BODY), Needs::Access),
-        "com.atproto.repo.uploadBlob" => (Takes::Blob, Needs::AccessOrService),
-        "app.bsky.actor.putPreferences" => (Takes::Json(MAX_WRITE_BODY), Needs::Access),
-        _ => return None,
-    })
+    PROCEDURES
+        .iter()
+        .find(|(name, ..)| *name == nsid)
+        .map(|(_, takes, needs)| (*takes, *needs))
 }
 
-/// The queries that need an access token.
-pub(crate) fn signed_in_query(nsid: &str) -> Option<fn(&App, &Auth, &Params<'_>) -> Handled> {
-    Some(match nsid {
-        "com.atproto.server.getSession" => get_session,
-        "app.bsky.actor.getPreferences" => get_preferences,
-        "com.atproto.server.getServiceAuth" => get_service_auth,
-        _ => return None,
-    })
+/// What answers a query that needs an access token.
+type SignedIn = fn(&App, &Auth, &Params<'_>) -> Handled;
+
+/// The queries that need an access token. Each has a line in
+/// [`Auth::may_ask`], as above.
+pub(super) const SIGNED_IN: [(&str, SignedIn); 3] = [
+    ("com.atproto.server.getSession", get_session),
+    ("app.bsky.actor.getPreferences", get_preferences),
+    ("com.atproto.server.getServiceAuth", get_service_auth),
+];
+
+/// What answers a query that needs an access token, if this server does.
+pub(crate) fn signed_in_query(nsid: &str) -> Option<SignedIn> {
+    SIGNED_IN
+        .iter()
+        .find(|(name, _)| *name == nsid)
+        .map(|(_, query)| *query)
 }
 
 /// What a request's head says that a procedure needs, copied out of it so
@@ -86,223 +126,24 @@ pub(crate) fn signed_in_query(nsid: &str) -> Option<fn(&App, &Auth, &Params<'_>)
 pub(crate) struct Call {
     /// The method's name.
     pub nsid: String,
-    /// The `Authorization` header.
-    pub authorization: Option<String>,
+    /// Who it says it is from.
+    pub credentials: Credentials,
     /// The `Content-Type` header.
     pub content_type: Option<String>,
 }
 
-/// Who a request is from, once its token has been checked.
-#[derive(Debug, Clone)]
-pub(crate) struct Auth {
-    /// The account.
-    pub account: Account,
-    /// Whether the session was opened with a privileged app password.
-    pub privileged: bool,
-    /// What a refresh token is called, for a refresh token.
-    pub token_id: Option<String>,
-    /// The key of the app password the session was opened with, for an
-    /// access token or a service token this server made for itself.
-    pub app_key: Option<String>,
-}
-
-pub(crate) fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
-fn auth_failure(status: u16, error: &'static str, message: &'static str) -> Failure {
-    Failure {
-        status,
-        error,
-        message: message.into(),
-    }
-}
-
-fn text<'v>(value: &'v Value, name: &str) -> Option<&'v str> {
+pub(super) fn text<'v>(value: &'v Value, name: &str) -> Option<&'v str> {
     match value.get(name) {
         Some(Value::Text(text)) => Some(text),
         _ => None,
     }
 }
 
-fn number(value: &Value, name: &str) -> Option<u64> {
+pub(super) fn number(value: &Value, name: &str) -> Option<u64> {
     match value.get(name) {
         Some(Value::Int(n)) => u64::try_from(*n).ok(),
         _ => None,
     }
-}
-
-/// Checks the token a request carries, as `needs` says.
-pub(crate) fn authenticate(
-    app: &App,
-    authorization: Option<&str>,
-    needs: Needs,
-) -> Result<Option<Auth>, Failure> {
-    if needs == Needs::Nothing {
-        return Ok(None);
-    }
-    let Some(authorization) = authorization else {
-        return Err(auth_failure(401, "AuthMissing", "Authentication Required"));
-    };
-    let Some(bearer) = authorization
-        .split_once(' ')
-        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
-        .map(|(_, token)| token.trim())
-    else {
-        return Err(auth_failure(
-            400,
-            "InvalidToken",
-            "Unexpected authorization type",
-        ));
-    };
-    let bad = || auth_failure(400, "InvalidToken", "Token could not be verified");
-    let (typ, claims) = token::verify(bearer, &app.secret).map_err(|_| bad())?;
-    let claims = from_json(&claims).map_err(|_| bad())?;
-    let (want_typ, scopes): (&str, &[&str]) = match needs {
-        Needs::Access | Needs::AccessOrService => (
-            "at+jwt",
-            &["com.atproto.appPass", "com.atproto.appPassPrivileged"],
-        ),
-        _ => ("refresh+jwt", &["com.atproto.refresh"]),
-    };
-    if typ != want_typ || text(&claims, "aud") != Some(app.did.as_str()) {
-        return Err(bad());
-    }
-    let exp = number(&claims, "exp").ok_or_else(bad)?;
-    if exp <= now_secs() && needs != Needs::RefreshAnyAge {
-        return Err(auth_failure(400, "ExpiredToken", "Token has expired"));
-    }
-    if !text(&claims, "scope").is_some_and(|s| scopes.contains(&s)) {
-        return Err(auth_failure(400, "InvalidToken", "Bad token scope"));
-    }
-    let did = text(&claims, "sub").ok_or_else(bad)?;
-    let account = app.store.account(did)?.ok_or_else(bad)?;
-    let token_id = match needs {
-        Needs::Access | Needs::AccessOrService => {
-            let name = text(&claims, "app").ok_or_else(bad)?;
-            // A token from before app passwords had keys, schema 7, has none.
-            // Called expired, which every client answers by refreshing, it is
-            // replaced within one request; called invalid, the reference's
-            // client would fail with it until it ran out.
-            let Some(key) = text(&claims, "appKey") else {
-                return Err(auth_failure(400, "ExpiredToken", "Token has expired"));
-            };
-            // Revoking an app password ends its sessions at once, and one
-            // made later with the same name has another key.
-            if !app.store.has_app_password(&account, name, key)? {
-                return Err(bad());
-            }
-            (None, Some(key.to_owned()))
-        }
-        _ => (Some(text(&claims, "jti").ok_or_else(bad)?.to_owned()), None),
-    };
-    let (token_id, app_key) = token_id;
-    let privileged = text(&claims, "scope") == Some("com.atproto.appPassPrivileged");
-    Ok(Some(Auth {
-        account,
-        privileged,
-        token_id,
-        app_key,
-    }))
-}
-
-/// Checks the token a request for `nsid` carries, as `needs` says, taking
-/// for [`Needs::AccessOrService`] a service token too, told apart as the
-/// reference tells them apart: by its naming a method.
-pub(crate) fn authenticate_for(
-    app: &App,
-    authorization: Option<&str>,
-    needs: Needs,
-    nsid: &str,
-) -> Result<Option<Auth>, Failure> {
-    if needs == Needs::AccessOrService
-        && let Some(bearer) = bearer(authorization)
-        && token::claims_unchecked(bearer)
-            .and_then(|claims| from_json(&claims).ok())
-            .is_some_and(|claims| claims.get("lxm").is_some())
-    {
-        return service_auth(app, bearer, nsid).map(Some);
-    }
-    authenticate(app, authorization, needs)
-}
-
-/// The token of an `Authorization: Bearer` header.
-fn bearer(authorization: Option<&str>) -> Option<&str> {
-    authorization?
-        .split_once(' ')
-        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
-        .map(|(_, token)| token.trim())
-}
-
-/// Checks a service token as the reference does for an upload from another
-/// service: signed with the key of an account hosted here, for this server,
-/// for this method, and not expired. The account it names is the one the
-/// request is from. Errors are the reference's: 401 with a reason.
-fn service_auth(app: &App, bearer: &str, nsid: &str) -> Result<Auth, Failure> {
-    let refused = |error: &'static str, message: &'static str| auth_failure(401, error, message);
-    let claims = token::claims_unchecked(bearer)
-        .and_then(|claims| from_json(&claims).ok())
-        .ok_or_else(|| refused("BadJwt", "poorly formatted jwt"))?;
-    let iss = text(&claims, "iss").ok_or_else(|| refused("BadJwtIss", "jwt has no issuer"))?;
-    let account = app
-        .store
-        .account(iss)?
-        .ok_or_else(|| refused("BadJwtIss", "the issuer has no account here"))?;
-    let key = app
-        .store
-        .service_token_key(&account)?
-        .ok_or_else(|| refused("BadJwtIss", "missing or bad key in did doc"))?;
-    let claims = token::verify_service(bearer, &key).map_err(|e| match e {
-        token::TokenError::Malformed => refused("BadJwt", "poorly formatted jwt"),
-        token::TokenError::BadSignature => {
-            refused("BadJwtSignature", "jwt signature does not match jwt issuer")
-        }
-    })?;
-    let claims = from_json(&claims).map_err(|_| refused("BadJwt", "poorly formatted jwt"))?;
-    // The claims checked are those signed, which are the ones read above.
-    if text(&claims, "iss") != Some(iss) {
-        return Err(refused("BadJwt", "poorly formatted jwt"));
-    }
-    let exp = number(&claims, "exp").ok_or_else(|| refused("BadJwt", "jwt has no expiry"))?;
-    if exp <= now_secs() {
-        return Err(refused("JwtExpired", "jwt expired"));
-    }
-    if text(&claims, "aud") != Some(app.did.as_str()) {
-        return Err(refused(
-            "BadJwtAudience",
-            "jwt audience does not match service did",
-        ));
-    }
-    if text(&claims, "lxm") != Some(nsid) {
-        return Err(refused(
-            "BadJwtLexiconMethod",
-            "bad jwt lexicon method (\"lxm\")",
-        ));
-    }
-    // Made by `getServiceAuth` for a session, it names that session's app
-    // password, and is good only while the app password is: revoking one
-    // ends at once what it opened, an upload's token included.
-    let app_key = text(&claims, "appKey").ok_or_else(|| {
-        refused(
-            "BadJwt",
-            "the token was not made here for a signed-in session",
-        )
-    })?;
-    if !app.store.has_app_password_key(&account, app_key)? {
-        return Err(refused(
-            "BadJwt",
-            "the app password the token was made for has been revoked",
-        ));
-    }
-    Ok(Auth {
-        account,
-        privileged: false,
-        token_id: None,
-        app_key: Some(app_key.to_owned()),
-    })
 }
 
 /// A token pair for a session, and the refresh token kept.
@@ -313,7 +154,7 @@ fn tokens(
     privileged: bool,
     refresh_id: &str,
 ) -> Result<(String, String, u64), Failure> {
-    let now = now_secs();
+    let now = unix_secs();
     let scope = if privileged {
         "com.atproto.appPassPrivileged"
     } else {
@@ -351,12 +192,7 @@ fn tokens(
 
 /// A new refresh token's id: 32 random bytes.
 pub(crate) fn new_token_id() -> Result<String, Failure> {
-    let mut bytes = [0u8; 32];
-    use std::io::Read;
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut bytes))
-        .map_err(internal)?;
-    Ok(token::base64url(&bytes))
+    Ok(token::base64url(&random::<32>().map_err(internal)?))
 }
 
 /// The answer to signing in or refreshing: the tokens and who it is.
@@ -418,14 +254,16 @@ fn json_body(body: &[u8]) -> Result<Value, Failure> {
 
 /// Answers a procedure whose body is JSON.
 pub(crate) fn answer_json(app: &App, call: &Call, auth: Option<&Auth>, body: &[u8]) -> Response {
-    let answered = match (call.nsid.as_str(), auth) {
+    // The store was let go of while the body came in.
+    let there = auth.map_or(Ok(()), |auth| auth.still_there(app));
+    let answered = there.and_then(|()| match (call.nsid.as_str(), auth) {
         ("com.atproto.server.createSession", _) => create_session(app, body),
         ("com.atproto.server.refreshSession", Some(auth)) => refresh_session(app, auth),
         ("com.atproto.server.deleteSession", Some(auth)) => delete_session(app, auth),
         ("app.bsky.actor.putPreferences", Some(auth)) => put_preferences(app, auth, body),
         (_, Some(auth)) => write(app, call, auth, body),
         _ => Err(auth_failure(401, "AuthMissing", "Authentication Required")),
-    };
+    });
     answered.unwrap_or_else(|failure| {
         // A write the store refused because writes closed while it came
         // in: told when to come back, as one turned away at its head is.
@@ -434,7 +272,7 @@ pub(crate) fn answer_json(app: &App, call: &Call, auth: Option<&Auth>, body: &[u
         {
             return refused;
         }
-        super::refusal(failure.status, failure.error, &failure.message)
+        super::failed(&failure)
     })
 }
 
@@ -467,19 +305,18 @@ fn create_session(app: &App, body: &[u8]) -> Handled {
         found.privileged,
         &id,
     )?;
-    let now = now_secs();
+    let now = unix_secs();
     app.store
         .keep_refresh_token(&id, &account, &found.name, micros(expires), micros(now))?;
     session_answer(app, &account, Some((&access, &refresh)))
 }
 
 fn refresh_session(app: &App, auth: &Auth) -> Handled {
-    let id = auth
-        .token_id
-        .as_deref()
-        .ok_or_else(|| internal("a refresh without its token"))?;
+    let Grant::Refresh { id } = &auth.grant else {
+        return Err(internal("a refresh without its token"));
+    };
     let candidate = new_token_id()?;
-    let now = now_secs();
+    let now = unix_secs();
     let refreshed = app
         .store
         .use_refresh_token(
@@ -506,7 +343,7 @@ fn refresh_session(app: &App, auth: &Auth) -> Handled {
 }
 
 fn delete_session(app: &App, auth: &Auth) -> Handled {
-    if let Some(id) = &auth.token_id {
+    if let Grant::Refresh { id } = &auth.grant {
         app.store.revoke_refresh_token(id)?;
     }
     Ok(nothing())
@@ -620,13 +457,14 @@ fn get_service_auth(app: &App, auth: &Auth, params: &Params<'_>) -> Handled {
                 "cannot request a service auth token for the following protected method: {lxm}"
             )));
         }
-        if privileged_method(lxm) && !auth.privileged {
+        if auth.lacks_privilege(lxm) {
             return Err(invalid(format!(
                 "insufficient access to request a service auth token for the following method: {lxm}"
             )));
         }
     }
-    let now = now_secs();
+    auth.may_call(&aud, lxm.as_deref().unwrap_or("*"))?;
+    let now = unix_secs();
     let exp = match params.optional("exp")? {
         None => now + 60,
         Some(text) => {
@@ -665,13 +503,21 @@ fn get_service_auth(app: &App, auth: &Auth, params: &Params<'_>) -> Handled {
     claims.push(b',');
     field(&mut claims, "jti", &jti);
     // A token for this server itself, such as an upload's from the video
-    // service, names the app password whose session asked for it, so that
-    // revoking that app password ends it too. Other services are not told.
-    if aud.as_ref() == app.did.as_str()
-        && let Some(key) = &auth.app_key
-    {
-        claims.push(b',');
-        field(&mut claims, "appKey", key);
+    // service, names the app password whose session asked for it, or the
+    // OAuth session, so that ending that ends it too. Other services are
+    // not told.
+    if aud.as_ref() == app.did.as_str() {
+        match &auth.grant {
+            Grant::AppPassword { key, .. } => {
+                claims.push(b',');
+                field(&mut claims, "appKey", key);
+            }
+            Grant::Oauth { session, .. } => {
+                claims.push(b',');
+                field(&mut claims, OAUTH_SESSION, &session.to_string());
+            }
+            Grant::Refresh { .. } => {}
+        }
     }
     claims.push(b'}');
     let token = app
@@ -848,6 +694,19 @@ fn record_field(
     Ok((bytes, status))
 }
 
+/// What one write of a batch does, by its `$type`: in this file's word for
+/// it, and in the word of the scopes.
+fn action_of(write: &Value) -> Result<(&'static str, Action), Failure> {
+    match text(write, "$type") {
+        Some("com.atproto.repo.applyWrites#create") => Ok(("create", Action::Create)),
+        Some("com.atproto.repo.applyWrites#update") => Ok(("update", Action::Update)),
+        Some("com.atproto.repo.applyWrites#delete") => Ok(("delete", Action::Delete)),
+        _ => Err(invalid(
+            "each write must be a create, an update or a delete",
+        )),
+    }
+}
+
 /// One write as asked for, with what it owns.
 struct Asked {
     action: &'static str,
@@ -918,6 +777,7 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
     match call.nsid.as_str() {
         "com.atproto.repo.createRecord" => {
             let collection = collection_field(&body)?;
+            auth.may_write(Action::Create, &collection)?;
             let rkey = rkey_field(&body, false)?.unwrap_or_else(next_rkey);
             let (record, status) =
                 record_field(app, &body, "record", (&collection, &rkey), validate)?;
@@ -931,6 +791,9 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
         }
         "com.atproto.repo.putRecord" => {
             let collection = collection_field(&body)?;
+            // Both, whichever it turns out to be, as the reference has it.
+            auth.may_write(Action::Create, &collection)?;
+            auth.may_write(Action::Update, &collection)?;
             let rkey = rkey_field(&body, true)?.unwrap_or_default();
             // Whether it creates or replaces depends on what is there now.
             let exists = app
@@ -952,6 +815,7 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
         }
         "com.atproto.repo.deleteRecord" => {
             let collection = collection_field(&body)?;
+            auth.may_write(Action::Delete, &collection)?;
             let rkey = rkey_field(&body, true)?.unwrap_or_default();
             if let Some(cid) = cid_field(&body, "swapRecord")? {
                 expect.records.push((0, Some(cid)));
@@ -981,17 +845,18 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
             if writes.len() > 200 {
                 return Err(invalid("Too many writes. Max: 200"));
             }
+            // Every write is checked against what the app was let do before
+            // a record is looked at. One that cannot be read is refused
+            // below, in its turn.
             for write in writes {
-                let action = match text(write, "$type") {
-                    Some("com.atproto.repo.applyWrites#create") => "create",
-                    Some("com.atproto.repo.applyWrites#update") => "update",
-                    Some("com.atproto.repo.applyWrites#delete") => "delete",
-                    _ => {
-                        return Err(invalid(
-                            "each write must be a create, an update or a delete",
-                        ));
-                    }
-                };
+                if let (Ok((_, action)), Ok(collection)) =
+                    (action_of(write), collection_field(write))
+                {
+                    auth.may_write(action, &collection)?;
+                }
+            }
+            for write in writes {
+                let (action, _) = action_of(write)?;
                 let collection = collection_field(write)?;
                 let rkey = match rkey_field(write, action != "create")? {
                     Some(rkey) => rkey,
@@ -1210,18 +1075,11 @@ const MAX_UNUSED_BYTES: u64 = 1024 * 1024 * 1024;
 /// Ends an upload: the blob is kept for an hour for the record about to
 /// refer to it.
 pub(crate) fn finish_upload(app: &App, call: &Call, auth: &Auth, intake: Intake) -> Response {
-    let mime = call
-        .content_type
-        .as_deref()
-        .map(|m| {
-            m.split(';')
-                .next()
-                .unwrap_or_default()
-                .trim()
-                .to_ascii_lowercase()
-        })
-        .filter(|m| !m.is_empty() && m.contains('/') && m.bytes().all(|b| b.is_ascii_graphic()))
-        .unwrap_or_else(|| "application/octet-stream".into());
+    // The store was let go of while the bytes came in.
+    if let Err(ended) = auth.still_there(app) {
+        return super::failed(&ended);
+    }
+    let mime = blob_type(call.content_type.as_deref());
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX))

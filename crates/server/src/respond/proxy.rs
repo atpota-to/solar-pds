@@ -14,8 +14,10 @@
 //! reference also resolves any other DID to find its service; that is not
 //! done here yet, and such a request is refused with a reason.
 
-use super::procedure::{self, Auth, Needs};
+use super::auth::{self, Auth, Credentials, Needs};
+use super::procedure;
 use super::{App, Failure, Response, field, internal, invalid};
+use crate::oauth::unix_secs;
 use solarpds_http::{Request, single};
 use solarpds_syntax::{AtIdentifier, Did, Nsid, RecordKey};
 use std::borrow::Cow;
@@ -48,7 +50,7 @@ pub(crate) const KNOWN_SERVICES: [(&str, &str); 4] = [
 ];
 
 /// Where a request goes when it names no service, as the reference has it.
-const APPVIEW: &str = "did:web:api.bsky.app#bsky_appview";
+pub(super) const APPVIEW: &str = "did:web:api.bsky.app#bsky_appview";
 /// Where a report goes when it names no service.
 const REPORTS: &str = "did:plc:ar7c4by46qjdydhdevvrndac#atproto_labeler";
 
@@ -84,8 +86,8 @@ pub(crate) struct ProxyCall {
     pub query: Option<String>,
     /// The `atproto-proxy` header.
     pub proxy_to: Option<String>,
-    /// The `Authorization` header.
-    pub authorization: Option<String>,
+    /// Who it says it is from.
+    pub credentials: Credentials,
     /// The headers to pass on, the body's type and encoding among them.
     pub headers: Vec<(String, String)>,
 }
@@ -111,6 +113,8 @@ pub(crate) struct Prepared {
     /// For a custom feed, where to read the feed generator's record, whose
     /// `did` is whom the token is for.
     pub feed: Option<String>,
+    /// Whether it goes with no service token, as anyone could ask it.
+    pub unsigned: bool,
 }
 
 /// Whether a header's value can be sent on as it is.
@@ -137,6 +141,7 @@ const GET_FEED: &str = "app.bsky.feed.getFeed";
 /// client with no token.
 pub(crate) fn proxy_call(
     request: &Request<'_>,
+    credentials: &Credentials,
     hosted: &dyn Fn(&str) -> bool,
 ) -> Option<ProxyCall> {
     let nsid = request.path.strip_prefix("/xrpc/")?;
@@ -154,7 +159,7 @@ pub(crate) fn proxy_call(
             .ok()
             .flatten();
         let ours = named.as_deref().is_none_or(hosted);
-        if ours || request.header("authorization").is_none() {
+        if ours || matches!(credentials, Credentials::None) {
             return None;
         }
     } else if super::answered_here(nsid) {
@@ -177,14 +182,14 @@ pub(crate) fn proxy_call(
         method: request.method.to_owned(),
         query: request.query.map(str::to_owned),
         proxy_to: request.header("atproto-proxy").map(str::to_owned),
-        authorization: request.header("authorization").map(str::to_owned),
+        credentials: credentials.clone(),
         headers,
     })
 }
 
 /// The service a request names, as `did#service`, checked as the reference
 /// checks it.
-fn named_service(proxy_to: &str) -> Result<(&str, &str), Failure> {
+pub(super) fn named_service(proxy_to: &str) -> Result<(&str, &str), Failure> {
     let Some((did, service)) = proxy_to.split_once('#') else {
         return Err(invalid("no service id specified in proxy header"));
     };
@@ -224,7 +229,12 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
     };
     let lxm = call.nsid.as_str();
     if procedure::protected_method(lxm) {
-        return Err(bad_token_method());
+        // The reference has most of these, and refuses them to OAuth.
+        return Err(match &call.credentials {
+            Credentials::Proved(_) => auth::not_for_oauth(),
+            Credentials::Refused(why) => why.clone(),
+            _ => bad_token_method(),
+        });
     }
     let target: Cow<'_, str> = match &call.proxy_to {
         Some(named) => named.trim().into(),
@@ -235,10 +245,16 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
         None => APPVIEW.into(),
     };
     let (did, _) = named_service(&target)?;
-    let auth = procedure::authenticate(app, call.authorization.as_deref(), Needs::Access)?
+    let auth = auth::authenticate(app, &call.credentials, Needs::Access)?
         .ok_or_else(|| internal("a token was checked and gave no one"))?;
-    if procedure::privileged_method(lxm) && !auth.privileged {
+    if auth.lacks_privilege(lxm) {
         return Err(bad_token_method());
+    }
+    // Another account's record or handle is anyone's to read. An OAuth app
+    // may ask without a scope for it, and then goes as nobody.
+    let unsigned = auth.is_oauth() && (lxm == GET_RECORD || lxm == RESOLVE_HANDLE);
+    if !unsigned {
+        may_pass_on(&auth, &target, did, lxm)?;
     }
     // All but the last part of a method's name is a domain name, which is
     // the same in capitals. Only its normal form, lowercase, is passed on:
@@ -285,7 +301,28 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
         aud: did.to_owned(),
         lxm: lxm.to_owned(),
         feed,
+        unsigned,
     })
+}
+
+/// Checks that whoever `auth` is may have `lxm` passed on to `target`, the
+/// service of `did` the request goes to.
+fn may_pass_on(auth: &Auth, target: &str, did: &str, lxm: &str) -> Result<(), Failure> {
+    // Bluesky's notifications are a service of their own at the same DID,
+    // and apps ask for one or the other.
+    if matches!(
+        lxm,
+        "app.bsky.notification.registerPush" | "app.bsky.notification.unregisterPush"
+    ) && auth.may_call(&format!("{did}#bsky_notif"), lxm).is_ok()
+    {
+        return Ok(());
+    }
+    auth.may_call(target, lxm)?;
+    // The app reads the feed, and the token goes to who makes it.
+    if lxm == GET_FEED {
+        auth.may_call(target, FEED_SKELETON)?;
+    }
+    Ok(())
 }
 
 /// Where the AppView serves a feed generator's record, from the `feed`
@@ -341,6 +378,11 @@ pub(crate) fn feed_generator(answer: solarpds_fetch::Answer) -> Result<String, B
 /// Adds the service token to a prepared request, now that whom it is for
 /// is known. A custom feed's is for its generator and the skeleton.
 pub(crate) fn sign(app: &App, prepared: &mut Prepared) -> Result<(), Failure> {
+    // The store was let go of while a body came in.
+    prepared.auth.still_there(app)?;
+    if prepared.unsigned {
+        return Ok(());
+    }
     let token = service_token(app, &prepared.auth, &prepared.aud, &prepared.lxm)?;
     prepared
         .headers
@@ -354,7 +396,7 @@ pub(crate) const FEED_SKELETON: &str = "app.bsky.feed.getFeedSkeleton";
 /// A service token for one method of one service, signed with the account's
 /// key: the audience is the service's DID alone, as the reference makes it.
 fn service_token(app: &App, auth: &Auth, aud: &str, lxm: &str) -> Result<String, Failure> {
-    let now = procedure::now_secs();
+    let now = unix_secs();
     let jti: String = procedure::new_token_id()?.chars().take(32).collect();
     let mut claims = format!("{{\"iat\":{now},").into_bytes();
     field(&mut claims, "iss", &auth.account.did);

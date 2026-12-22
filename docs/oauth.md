@@ -1,0 +1,274 @@
+# signing in to apps with OAuth
+
+Step 7 of the [build plan](build-plan.md). An app that signs people in with
+OAuth never sees a password: it sends the browser to the person's own
+server, which says who is asking and for what, and hands the app a session
+that can do that and no more. Solar PDS is that server for its own
+accounts: the authorization server, which has the page and gives out
+tokens, and the resource server, which checks them on every request, are
+one program with one address.
+
+> **Status, 22 December 2026.** Built, and checked on one machine: Bluesky's own
+> OAuth clients for Node, for browsers (in Chromium) and for Go sign in to
+> it, write, refresh and sign out. No app on the internet has signed in to
+> it, no client's document or permission set has been fetched from a real
+> host, and no board has run it. `space:` permissions are not here, so an
+> app that needs them, simcluster.net among them, cannot use what it asks
+> for; see [what is not done](#what-is-not-done).
+
+## using it
+
+An account needs a password of its own for this, apart from its app
+passwords:
+
+```sh
+solarpds password store.db "$did"
+```
+
+It is made by the program, four groups of five letters and digits, and
+shown once. It is typed in one place only: the page at
+`https://<hostname>/oauth/authorize`, where an app sends you. An app that
+asks for a password itself is given an [app password](server.md#signing-in-and-writing),
+as before; the server refuses the account password there, and says which
+of the two is meant when it is given the wrong one.
+
+| | |
+| --- | --- |
+| `https://<hostname>/account` | the apps signed in, with that password: what each asked for and was given, when it signed in and last refreshed, and a button to end it |
+| `solarpds sessions <store> <did> list`, `revoke <id>`, `revoke-all` | the same from the command line |
+| `solarpds password <store> <did>` again | a new password, and every app signed out; `--keep-sessions` leaves them |
+| `solarpds password <store> <did> remove` | no app can be approved, and those that were are signed out |
+
+After putting back an older copy of a store, make a new password: the copy
+holds the password and the apps of its own time, one you had signed out
+among them.
+
+The proxy in front has to pass on request lines of 12 KB, since a request
+travels in the page's address (see [below](#nothing-is-kept-for-a-stranger)).
+Caddy does as it comes. nginx stops at 8 KB unless
+`large_client_header_buffers` is raised, which most apps stay under.
+
+## what it answers
+
+| path | what |
+| --- | --- |
+| `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server` | what this server is and can do, for clients to read before anything else |
+| `POST /oauth/par` | an app's request, before the browser is sent anywhere: who it is, what it asks, where to come back to |
+| `GET /oauth/authorize`, and its form | the page: who asks, for which account, what for; the account password; Allow and Deny |
+| `POST /oauth/token` | tokens for a code, and new tokens for a refresh token |
+| `POST /oauth/revoke` | an app signing out |
+| `/oauth/jwks` | an empty set of keys. This server signs nothing that anyone else checks |
+| `/account` | the apps signed in |
+
+What clients see is the reference's (`@atproto/oauth-provider`) unless
+[the list below](#where-it-differs-from-the-reference) says otherwise.
+
+An app is what its address says it is. `client_id` is the address of a
+JSON document that names the places it may send people back to and the most
+it may ask for; the server reads it and shows the host it came from. There
+is no list of apps to trust, and the page shows no name or picture an app
+chose for itself, because neither proves anything. An app under development
+on the same machine has no document: its id begins with
+`http://localhost`, and the page says that the server cannot tell who is
+asking.
+
+## the page
+
+It is made by the server: one style sheet, no script, no cookie, no
+picture. Whatever comes from an app or from a publisher is escaped, has
+control and direction characters taken out, and is cut to a length. A
+permission is written out in words, with the scope as the app wrote it one
+press away. A permission set is headed by its name, with its publisher's
+title in quotation marks, then what it comes to. What this server does not
+know is said to be so.
+
+Every approval takes the password. Nothing in the browser says who was here
+before, so there is nothing to steal from it, and an app that asks to be
+let in without a page is told `login_required`.
+
+## how a session works
+
+An access token is good for 25 minutes and is bound to a key the app holds:
+each request carries a proof signed with it (DPoP), for this method, this
+address and this token, with a nonce from this server that is a minute or
+two old. A token on its own is of no use to whoever finds it.
+
+A refresh token gets new ones. It is used once, but not strictly: if the
+answer was lost on its way, which happens to a server on Wi-Fi on a
+windowsill, asking again with the same one gives the same answer again. One
+that comes after its successor has been used is taken as stolen, and the
+session ends. [What that misses](#what-is-not-done) is said below.
+
+| | lasts |
+| --- | --- |
+| a request, from being pushed to Allow | 5 minutes |
+| a code | 5 minutes, once |
+| an access token | 25 minutes, and never past its session |
+| a session of an app with no key of its own, as in a browser | 14 days from signing in |
+| a session of an app that proves who it is with a key | 2 years from signing in, and 90 days from its last refresh |
+
+What a session may do is fixed when it is approved. Each method the server
+answers or passes on has a line in one table that says which permission it
+needs; a method with no line is refused. A write is judged before any of
+it is written, each record of an `applyWrites` by itself. What is refused
+is a 403 `ScopeMissingError` that names the scope, as the reference has it.
+An OAuth session can never make an app password, change the account, or get
+a service token for a method it was not given.
+
+### permission sets
+
+`include:com.example.app.authBasic` stands for a list of permissions its
+publisher keeps in their own repo. The server finds the publisher through
+DNS and the DID, asks their server for the record with its proof, and
+checks the proof itself: every block against its hash, the path through the
+tree, and the commit's signature against the key in the publisher's DID
+document. So the publisher's server, or anyone between, cannot make a set
+say more than its publisher signed. A set may only name collections and
+methods under its own name.
+
+The set is read when the app asks and again when the person allows it. If
+it changed between, the page is shown again. Afterwards the session keeps
+what was shown, whatever becomes of the set; the reference lets a session
+follow its sets.
+
+## nothing is kept for a stranger
+
+Anyone on the internet may push a request, and a box on a windowsill has an
+SD card and a battery. So a request leaves nothing behind:
+
+- **A request is sealed, not stored.** What the reference keeps in a table
+  is here handed back to the app inside the `request_uri`, under a MAC with
+  a key made when the server started and never written down. A row is
+  written only once the right password is given.
+- **Nonces** are worked out from the time since the start and another such
+  key.
+- **What is read from elsewhere** (clients' documents, keys, permission
+  sets) is kept in memory for ten minutes to an hour, up to a fixed number
+  and size.
+- **Asking elsewhere takes a turn.** A stranger can make the server fetch an
+  address of their choosing, once: over HTTPS, port 443, at a public
+  address checked before it is connected to, with no redirects, a size
+  limit and twenty seconds for everything. Three such at once and one more
+  for apps already signed in here; one at a time from one network and
+  thirty in five minutes. Past that, 429 or 503 with `Retry-After`.
+
+A restart ends requests on their way and changes the nonces, which clients
+take in their stride. Sessions are in the store and stay.
+
+The account password is 100 random bits, so it is kept as a plain hash and
+there is no limit on tries: guessing it is out of reach, and a lockout
+would be a way for a stranger to shut the owner out.
+
+## the clock
+
+Ages are judged by the later of the machine's clock and the newest time in
+the store, so a board that starts with its clock behind does not take an
+old token for a new one. Proofs are not judged by the clock at all, but by
+the nonce in them, which goes by the time since the start. While the store
+is [waking](power.md), a token refused only for its age is told 503 and not
+that its session is over, because an app told that throws the session away.
+A clock far *ahead* is not noticed: an app that refreshes under it is
+signed out.
+
+Signing in, refreshing and signing out work in every power state, as they
+do with app passwords.
+
+## where it differs from the reference
+
+On purpose, each for the reason given:
+
+1. A request is sealed rather than stored, so `request_uri` is about 2 KB
+   where the reference's is 70 bytes, and the page's address with it. An
+   app that asks for so much that the address would pass 12,000 bytes is
+   told `invalid_request`.
+2. ES256 is the only algorithm, the one the specification asks of everyone.
+3. The times in a proof are not looked at, only its nonce.
+4. A refresh whose answer was lost, or that comes twice within a minute,
+   gets its answer again. One from another key is refused and the session
+   stays.
+5. A session keeps the permissions it was approved with, whatever becomes
+   of its permission sets.
+6. The password is asked for each time.
+7. An access token lasts 25 minutes, not an hour. The specification says
+   under 30.
+8. No `form_post`, which needs a script on the page.
+9. A request that is over is a page that says so, not a trip back to the
+   app.
+10. `transition:generic` does not reach `com.atproto.server.createAccount`.
+11. JSON with a fraction or a repeated name anywhere in it is refused, in
+    clients' documents too, as this project's reader refuses it everywhere.
+12. Hosts of clients and publishers have to speak TLS 1.3.
+13. What is only missing from a request to `/oauth/token` is
+    `invalid_request`. The reference says `invalid_grant` to some of it, and
+    a client throws its session away at that.
+14. A client may sign out with its refresh token and no proof. The reference
+    answers yes to that and leaves the session.
+15. An access token from before a refresh is good until its own end.
+16. An app that has changed its key since someone signed in is told to have
+    them sign in again.
+17. Preferences are the ones kept here whatever service `atproto-proxy`
+    names, so it is always Bluesky's AppView that an app needs leave to ask
+    for them. The reference passes them on to the one named.
+
+And like the reference, looser than the specification: `state` may be left
+out, and a request may be pushed without a proof, which then binds its key
+at the exchange.
+
+## how it is checked
+
+- **The rules**, [`crates/oauth`](../crates/oauth), have no I/O and no clock.
+  They are held to what the reference's own code said to about 1,200
+  made-up cases: scopes, permission sets, clients' documents, requests,
+  proofs and assertions. They are kept in
+  [`tests/vectors/oauth`](../tests/vectors/oauth), and each case where the
+  two differ is listed with the reason.
+- **The server**, over real connections, in `crates/server/tests/oauth*.rs`,
+  with a client written for the tests and a stand-in for the rest of the
+  internet.
+- **Other people's clients.** [`tools/compare-oauth.sh`](../tools/compare-oauth.sh)
+  has Bluesky's client libraries sign in: `@atproto/oauth-client-node` as
+  an app under development and as apps with a key, `@atproto/oauth-client-browser`
+  in Chromium by redirect and by pop-up, and indigo's for Go. The rest of
+  the internet is played on the same machine.
+- **The reference PDS itself.** The same script puts 84 requests to it and to
+  this server, right ones and wrong ones, and compares the answers. Those
+  that differ are in a list with the reason for each
+  ([`oauth-oracle.mjs`](../tests/oracles/reference-pds/oauth-oracle.mjs)),
+  and one that differs and is not listed fails it.
+
+## what it costs
+
+Measured on 22 December 2026 with [`tools/budget.py`](../tools/budget.py), on
+x86-64 but for the size. No board has run it.
+
+| | before | with OAuth |
+| --- | --- | --- |
+| the program for 64-bit ARM, one static file | 3,135,104 bytes | 3,423,744 |
+| the server's own memory at rest | 344 KiB | 360 |
+| the same with 16 connections held | 2,896 KiB | 2,964 |
+| times a thread wakes in 20 quiet seconds | 0 | 0 |
+| crates in the program | 48 | 48 |
+
+The 290 KB are spread over all of it: the pages, the reading of scopes and
+clients' documents, permission sets and name servers, and the desk each
+have a part, and no crate was added. What is kept in memory is
+fetched when somebody signs in, up to 256 KB of clients' documents and as
+much of permission sets, and goes with a restart. Every request with a
+token costs one more signature check, by `ring`, which was in the program
+for TLS and takes a fifth of the time `p256` does.
+
+## what is not done
+
+- **A real sign-in.** See the status above. What is most likely to turn up
+  is in how real hosts serve their documents, and in real name servers.
+- **`space:` permissions.** Spaces are not in this server. An app that asks
+  for one is let through the page, which says that it asked for something
+  this server does not know, and gets the rest.
+- **A thief with both the refresh token and its key** who keeps in step with
+  the app is not noticed at once. Browsers do not let the key out; an app
+  that keeps both in a file can lose both. In a model of it, a copied store
+  went unnoticed for hours. Ending the session at `/account` stops it.
+- **Second factors, passkeys, a password of one's own choosing.** The
+  password is the one the program made.
+- **Email.** `transition:email` is granted and there is no address to give.
+- **TLS 1.2 for other hosts**, measured at about 40 KB more.
