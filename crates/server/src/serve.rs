@@ -175,6 +175,10 @@ struct Entry {
     /// the start of its next request always in flight holds nothing anyone
     /// else needs either.
     arriving_since: Option<Instant>,
+    /// Whether what is arriving is the body of a request from an app someone
+    /// signed in to with OAuth. It gives up its place only if no connection
+    /// that anyone may open can.
+    yields_last: bool,
     /// Whether it holds one of the places for long answers, and since when
     /// its writer has been waiting for the client to take more, if it is.
     stream: Option<Option<Instant>>,
@@ -340,7 +344,9 @@ impl Shared {
 
     /// Finds a place for a new connection: a free one, or the place of the
     /// connection that has waited longest for its next request, or whose
-    /// request has been longest arriving. `None` if every place is in use.
+    /// request has been longest arriving. A body from an app someone signed
+    /// in to goes only when there is no other to go. `None` if every place
+    /// is in use.
     fn admit(self: &Arc<Self>, stream: &TcpStream) -> Option<Place> {
         let socket = stream.try_clone().ok()?;
         let mut places = self.places();
@@ -349,7 +355,7 @@ impl Shared {
                 .entries
                 .iter_mut()
                 .filter_map(|e| e.displaceable_since().map(|since| (since, e)))
-                .min_by_key(|(since, _)| *since)
+                .min_by_key(|(since, e)| (e.yields_last, *since))
                 .map(|(_, e)| e)?;
             Places::displace(longest);
         }
@@ -360,6 +366,7 @@ impl Shared {
             socket,
             waiting_since: Some(Instant::now()),
             arriving_since: None,
+            yields_last: false,
             stream: None,
             displaced: false,
         });
@@ -383,6 +390,7 @@ impl Place {
     fn waiting(&self) -> bool {
         self.mark(|entry| {
             entry.arriving_since = None;
+            entry.yields_last = false;
             entry.waiting_since.get_or_insert_with(Instant::now);
         })
     }
@@ -411,6 +419,7 @@ impl Place {
         match places.entry(self.id) {
             Some(entry) if !entry.displaced => {
                 entry.arriving_since = None;
+                entry.yields_last = false;
                 // Marked again once the client is found still sending: if
                 // no place may be kept for it, it keeps its turn.
                 entry.waiting_since = Some(match (until, entry.waiting_since) {
@@ -430,6 +439,18 @@ impl Place {
         self.mark(|entry| {
             entry.waiting_since = None;
             entry.arriving_since = Some(since);
+            entry.yields_last = false;
+        })
+    }
+
+    /// Marks the connection as reading the body of a request from an app
+    /// someone signed in to with OAuth. Returns `false` if its place has
+    /// been taken.
+    fn app_body(&self) -> bool {
+        self.mark(|entry| {
+            entry.waiting_since = None;
+            entry.arriving_since = Some(Instant::now());
+            entry.yields_last = true;
         })
     }
 
@@ -440,6 +461,7 @@ impl Place {
         self.mark(|entry| {
             entry.waiting_since = None;
             entry.arriving_since = None;
+            entry.yields_last = false;
         })
     }
 
@@ -1863,7 +1885,12 @@ fn run_procedure(
             // and gives its place up too, though it may take its time.
             let open_to_anyone = auth.is_none();
             let gives_way = open_to_anyone || auth.as_ref().is_some_and(Auth::is_oauth);
-            if gives_way && !place.arriving(Instant::now()) {
+            let kept = match (open_to_anyone, gives_way) {
+                (true, _) => place.arriving(Instant::now()),
+                (false, true) => place.app_body(),
+                (false, false) => true,
+            };
+            if !kept {
                 return Err(body_error("the place was taken"));
             }
             let deadline = open_to_anyone.then(|| Instant::now() + limits.head);
@@ -1899,7 +1926,7 @@ fn run_procedure(
             // uploads could otherwise hold every place, and the person who
             // let the app in would find their own server busy.
             let gives_way = auth.is_oauth();
-            if gives_way && !place.arriving(Instant::now()) {
+            if gives_way && !place.app_body() {
                 return Err(body_error("the place was taken"));
             }
             // Begun, or refused, as when too much waits unused, before the
@@ -2069,7 +2096,7 @@ fn run_proxy<'a>(
     // left unread, and the connection ends with the answer.
     let (body, whole_body) = if prepared.method == "POST" {
         let gives_way = prepared.auth.is_oauth();
-        if gives_way && !place.arriving(Instant::now()) {
+        if gives_way && !place.app_body() {
             return Err(body_error("the place was taken"));
         }
         let read = read_small_body(

@@ -231,18 +231,27 @@ impl Auth {
             )
     }
 
-    /// Checks once more that an OAuth session is there, for a caller that
-    /// let go of the store since it was last looked for, to read a body or
-    /// ask another server. Someone may have ended it meanwhile, and what
-    /// they ended must not write after that. The command line can end one
-    /// even while the store is held here, so this is asked again just before
-    /// a write.
+    /// Checks once more that what the token was made with is there, an OAuth
+    /// session or an app password, for a caller that let go of the store
+    /// since it was last looked for, to read a body or ask another server.
+    /// Someone may have ended it meanwhile, and what they ended must not
+    /// write after that. The command line can end one even while the store
+    /// is held here, so this is asked again just before a write.
     pub(super) fn still_there(&self, app: &App) -> Result<(), Failure> {
         match &self.grant {
             Grant::Oauth { session, .. }
                 if app.store.oauth_session(session.as_bytes())?.is_none() =>
             {
                 Err(session_over())
+            }
+            Grant::AppPassword { key, .. }
+                if !app.store.has_app_password_key(&self.account, key)? =>
+            {
+                Err(auth_failure(
+                    400,
+                    "InvalidToken",
+                    "Token could not be verified",
+                ))
             }
             _ => Ok(()),
         }
