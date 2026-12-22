@@ -507,3 +507,37 @@ fn an_app_under_development_has_its_scopes_by_their_places_in_its_id() {
     }
     assert_eq!(push(SCOPE).client_key, None);
 }
+
+/// Review of 58add5f: neither lock was held by a test. What it saves is time,
+/// which shows only in a build that shares one allocator among its threads.
+#[test]
+fn what_is_long_is_read_one_at_a_time_and_what_apps_send_does_not_wait_for_it() {
+    let desk = Desk::new("desk-parsing");
+    let memory = &desk.memory;
+    let proof = |length: usize| {
+        let text = "a".repeat(length);
+        memory
+            .check_proof(&text, "POST", "/oauth/par", None)
+            .is_ok()
+    };
+    let assertion = |length: usize| {
+        let kind = assertion::ASSERTION_TYPE;
+        let text = "a".repeat(length);
+        let body = format!("client_assertion_type={kind}&client_assertion={text}");
+        let params = Params::read(BodyKind::Form, body.as_bytes()).unwrap();
+        signed(memory, &params, CLIENT, None, &[]).is_ok()
+    };
+    // Someone else's is being read.
+    let held = hold(&memory.parsing);
+    std::thread::scope(|scope| {
+        let long = [scope.spawn(|| proof(2000)), scope.spawn(|| assertion(2000))];
+        // These would never end if they waited for it.
+        assert!(!proof(600) && !assertion(600));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!long.iter().any(|one| one.is_finished()));
+        drop(held);
+        for one in long {
+            assert!(!one.join().unwrap());
+        }
+    });
+}
