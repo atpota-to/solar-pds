@@ -184,7 +184,9 @@ pub enum Change {
     /// Its code was brought, or it was refreshed. Either way the code's
     /// redirect URI and challenge are of no more use, and are cleared.
     Move {
-        /// The generation it goes to, later than the one it is at.
+        /// The generation it goes to: a later one than it is at, or the
+        /// same if only its times are to change. Never 0, which is a code
+        /// that nobody has brought.
         generation: u32,
         /// The thumbprint of the key its proofs are signed with, which stays
         /// as it is once there is one.
@@ -332,7 +334,25 @@ impl Store {
     /// no clock of its own can wake in 1970, and time must not run
     /// backwards for a session because of it.
     pub fn oauth_now(&self, wall_micros: u64) -> Result<u64, Error> {
-        Ok(newest_written(&self.conn)?.max(wall_micros))
+        Ok(self.oauth_newest(wall_micros)?.max(wall_micros))
+    }
+
+    /// The newest time the store has written down. If the clock is behind
+    /// that, as it is for as long as it takes to catch up with a clock that
+    /// was once ahead, the sessions' own times count too: they are all that
+    /// says how long the server has been up since, over its restarts. If it
+    /// is not they are left out, so that an app which refreshed while the
+    /// clock was ahead, with nothing else written, takes no other with it.
+    pub fn oauth_newest(&self, wall_micros: u64) -> Result<u64, Error> {
+        let newest = newest_written(&self.conn)?;
+        if newest <= wall_micros {
+            return Ok(newest);
+        }
+        let last: Option<i64> = self
+            .conn
+            .prepare_cached("SELECT max(refreshed) FROM oauth_session")?
+            .query_row([], |row| row.get(0))?;
+        Ok(newest.max(last.map_or(0, time_column)))
     }
 
     /// Makes the account's password, in place of the one it had if it had
@@ -551,7 +571,7 @@ impl Store {
                 expires,
                 key_checked,
             } => {
-                if generation <= session.generation {
+                if generation < session.generation.max(1) {
                     return Err(Error::Corrupt("an OAuth session went back a generation"));
                 }
                 if session.dpop_jkt.as_ref().is_some_and(|there| *there != jkt) {
@@ -633,27 +653,5 @@ impl Store {
     /// and returns the ids they had, for whoever keeps something by them.
     pub fn end_oauth_sessions(&self, account: &Account) -> Result<Vec<SessionId>, Error> {
         end_all(&self.conn, account)
-    }
-
-    /// Whether an app has a session here, with any account, that is not over
-    /// by `now_micros`.
-    ///
-    /// There is no index for it: it is asked only when the app's document
-    /// has to be fetched, which takes far longer than looking through a few
-    /// hundred rows at most for each account, and the ids are long.
-    pub fn has_oauth_client(&self, client_id: &str, now_micros: u64) -> Result<bool, Error> {
-        Ok(self
-            .conn
-            .prepare_cached(
-                "SELECT 1 FROM oauth_session
-                 WHERE generation > 0 AND expires > ?2
-                   AND (key_checked IS NULL OR refreshed > ?3) AND client_id = ?1 LIMIT 1",
-            )?
-            .query_row(
-                (client_id, micros(now_micros)?, idle_since(now_micros)?),
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_some())
     }
 }

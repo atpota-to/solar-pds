@@ -105,12 +105,7 @@ pub(super) fn find(errand: &mut Errand<'_>, id: &str, at_most_ms: u64) -> Result
     let size = app
         .as_ref()
         .map_or_else(|why| why.description.len(), |app| app.size());
-    hold(&errand.memory().documents).keep(
-        id,
-        app.clone(),
-        (size, errand.known()),
-        errand.began_ms(),
-    );
+    hold(&errand.memory().documents).keep(id, app.clone(), size, errand.began_ms());
     app.map(|app| Found { app, age_ms: 0 })
 }
 

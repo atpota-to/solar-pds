@@ -908,10 +908,10 @@ fn a_page_that_finds_every_turn_taken_says_so_and_can_be_tried_again() {
     server.world.delay_ms.store(3000, Ordering::SeqCst);
     let server = &server;
     std::thread::scope(|scope| {
-        // Three have a turn and eight wait for one, all from networks of
-        // their own. Once a twelfth is turned away, there is no room.
+        // Eight have a turn and eight wait for one, all from networks of
+        // their own. Once another is turned away, there is no room.
         let (tell, told) = std::sync::mpsc::channel();
-        for n in 0..12 {
+        for n in 0..17 {
             let tell = tell.clone();
             scope.spawn(move || {
                 let host = format!("busy{n}.example.org");

@@ -26,6 +26,7 @@ use solarpds_oauth::assertion::{self, Assertion, AssertionError, Sender};
 use solarpds_oauth::client::ClientId;
 use solarpds_oauth::dpop::{self, Proof, Replays, UseError};
 use solarpds_oauth::jwk::Key;
+use solarpds_oauth::jwt::JwtError;
 use solarpds_oauth::params::{AuthorizationRequest, BodyKind, Params, Prompt, ResponseMode};
 use solarpds_oauth::request::{
     Asked, ClientKey, MAX_AUTHORIZE, REQUEST_SECS, Request, authorize_len,
@@ -44,7 +45,7 @@ use std::sync::Mutex;
 /// are two such lists: see [`use_once`].
 const ASSERTIONS: (usize, usize) = (512, 64);
 
-/// No assertions used yet.
+/// No assertions used yet, in either list.
 pub(super) const fn assertions() -> Replays {
     Replays::new(ASSERTIONS.0, ASSERTIONS.1)
 }
@@ -190,12 +191,12 @@ fn signed(
 /// then is not taken. A client that waited only for the server to come back
 /// makes another.
 ///
-/// Anyone can publish documents with keys in them, a few of them are enough
-/// to fill the list of what came with new requests, and a full list refuses
-/// rather than forgets. So what comes with a session is refused only by a
-/// list that nobody without a session can add to. It goes on the first list
-/// too while there is room, and what is there already is no good here
-/// either.
+/// Anyone can publish documents with keys in them, and a few of them are
+/// enough to fill the list of what came with new requests. So that list
+/// makes room at the cost of whoever has most in it, and what comes with a
+/// session goes on another as well, which nobody without a session can add
+/// to and which forgets nothing before its time. What is on the first
+/// already is no good with a session either.
 fn use_once(
     memory: &Memory,
     client_id: &str,
@@ -252,8 +253,7 @@ fn pushed(office: Office<'_>, call: &Call, body: &[u8]) -> Result<Vec<u8>, Fault
         (None, named) => named.clone(),
     };
 
-    let known = || office.knows(client_id);
-    let mut errand = Errand::new(memory, call.from, &known);
+    let mut errand = Errand::new(memory, call.from);
     let (app, signed) = clients::judged(&mut errand, client_id, |app| {
         let signed = match &app.keys {
             Some(keys) => Some(signed(memory, &params, client_id, proof.as_ref(), keys)?),
@@ -425,6 +425,14 @@ fn exchanged(office: Office<'_>, call: &Call, body: &[u8]) -> Result<Vec<u8>, Fa
             Err(AssertionError::UnknownKey) => {
                 return Err(over("the session is tied to another of the client's keys"));
             }
+            // The same, if the client gave its new key the old one's name,
+            // as many do. Its document says whether it is that.
+            Err(AssertionError::Token(JwtError::Signature))
+                if matches!(brought, Brought::Refresh(_))
+                    && by_a_new_key(memory, call, &params, client_id, &proof) =>
+            {
+                return Err(over("the session is tied to another of the client's keys"));
+            }
             other => other?,
         };
         use_once(memory, client_id, &signed, true)?;
@@ -514,10 +522,28 @@ fn moved(change: session::Change<'_>) -> Change {
     }
 }
 
+/// Whether an assertion that is not signed with the key a session is tied to
+/// is signed with one that is in the client's document now. The document is
+/// asked for at most once a minute, and only for whoever has the session's
+/// own key.
+fn by_a_new_key(
+    memory: &Memory,
+    call: &Call,
+    params: &Params,
+    client_id: &str,
+    proof: &Proof,
+) -> bool {
+    let mut errand = Errand::signed_in(memory, call.from);
+    clients::find(&mut errand, client_id, clients::SURE_MS).is_ok_and(|found| {
+        let keys = found.app.keys.as_deref().unwrap_or_default();
+        signed(memory, params, client_id, Some(proof), keys).is_ok()
+    })
+}
+
 /// Reads a client's document again, to see whether the key a session is tied
 /// to is still in it: a client that has lost a key takes it out.
 fn look_again(memory: &Memory, call: &Call, client_id: &str, keys: &[(String, Key)]) -> Look {
-    let mut errand = Errand::new(memory, call.from, &|| true);
+    let mut errand = Errand::signed_in(memory, call.from);
     match clients::find(&mut errand, client_id, clients::SURE_MS) {
         Ok(found) => {
             let listed = found.app.keys.as_deref().unwrap_or_default();

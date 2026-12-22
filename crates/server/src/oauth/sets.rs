@@ -174,9 +174,7 @@ fn find(errand: &mut Errand<'_>, nsid: &str) -> Result<Arc<PermissionSet>, Missi
         Err(why) => return Err(why),
     };
     let size = set.as_ref().map_or(0, |set| set.size());
-    // An app can ask only for what its own document lists, so a stranger
-    // cannot have a set of theirs kept by giving the id of an app in use.
-    hold(&memory.sets).keep(nsid, set.clone(), (size, errand.known()), now_ms);
+    hold(&memory.sets).keep(nsid, set.clone(), size, now_ms);
     set.map_err(Missing::Theirs)
 }
 

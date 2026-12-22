@@ -309,16 +309,6 @@ impl<'a> Office<'a> {
         Office { app, memory }
     }
 
-    /// Whether anyone here is signed in to the app called `client_id`.
-    fn knows(&self, client_id: &str) -> bool {
-        let app = self.app();
-        let store = app.store();
-        self.memory
-            .time(store)
-            .and_then(|now| store.has_oauth_client(client_id, now))
-            .unwrap_or(false)
-    }
-
     /// Takes the store. Nobody else is answered until it is let go, so
     /// nothing that waits on another machine is done with it in hand.
     fn app(&self) -> MutexGuard<'a, App> {

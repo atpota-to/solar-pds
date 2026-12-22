@@ -79,25 +79,25 @@ fn network(n: u8) -> Option<IpAddr> {
     Some(Ipv4Addr::new(198, 18, n, 0).into())
 }
 
-/// Someone from network `n` who asks about an app nobody here uses.
+/// Someone from network `n` who has nothing to show.
 fn stranger(n: u8) -> Asker {
     Asker {
         from: network(n),
-        known: false,
+        signed_in: false,
     }
 }
 
-/// Someone from network `n` who asks about an app in use here.
-fn known(n: u8) -> Asker {
+/// Someone from network `n` with a session here.
+fn guest(n: u8) -> Asker {
     Asker {
-        known: true,
+        signed_in: true,
         ..stranger(n)
     }
 }
 
 /// An errand of a stranger's, begun at this time by the memory's clock.
 fn errand(memory: &Memory, n: u8, began_ms: u64) -> Errand<'_> {
-    let mut errand = Errand::new(memory, network(n), &|| false);
+    let mut errand = Errand::new(memory, network(n));
     errand.began_ms = began_ms;
     errand
 }
@@ -105,7 +105,7 @@ fn errand(memory: &Memory, n: u8, began_ms: u64) -> Errand<'_> {
 /// How many turns are taken, and how many wait for one.
 fn state(turns: &Turns) -> (usize, usize) {
     let state = hold(&turns.state);
-    (state.running.len(), state.waiting)
+    (state.running.len(), state.waiting.len())
 }
 
 /// Holds a test up until this many wait for a turn.
@@ -123,41 +123,41 @@ fn room(turns: &Turns, asker: Asker) -> bool {
 }
 
 #[test]
-fn three_strangers_have_turns_at_once_and_one_more_is_kept_for_apps_in_use() {
+fn eight_strangers_have_turns_at_once_and_one_more_is_kept_for_who_has_a_session() {
     let turns = Turns::new();
-    let first = turns.take(stranger(1), 0).ok().unwrap();
-    let _second = turns.take(stranger(2), 0).ok().unwrap();
-    let third = turns.take(stranger(3), 0).ok().unwrap();
-    assert!(!room(&turns, stranger(4)));
-    assert!(room(&turns, known(4)));
-    let fourth = turns.take(known(4), 0).ok().unwrap();
-    assert!(!room(&turns, known(5)));
-    // An app in use may have one of anybody's turns too. A stranger then has
-    // two there are left, and never the fourth.
-    drop(first);
-    assert!(room(&turns, stranger(4)) && room(&turns, known(5)));
-    let _fifth = turns.take(known(5), 0).ok().unwrap();
-    assert!(!room(&turns, stranger(4)));
-    drop(fourth);
-    drop(third);
-    assert!(room(&turns, stranger(4)));
-    assert_eq!(state(&turns), (2, 0));
+    let mut held: Vec<_> = (1..=8)
+        .map(|n| turns.take(stranger(n), 0).ok().unwrap())
+        .collect();
+    assert!(!room(&turns, stranger(9)));
+    assert!(room(&turns, guest(9)));
+    let ninth = turns.take(guest(9), 0).ok().unwrap();
+    assert!(!room(&turns, guest(10)));
+    // Who has a session may have one of anybody's turns too. Strangers then
+    // have those that are left, and never the ninth.
+    held.pop();
+    assert!(room(&turns, stranger(9)) && room(&turns, guest(10)));
+    let _tenth = turns.take(guest(10), 0).ok().unwrap();
+    assert!(!room(&turns, stranger(9)));
+    drop(ninth);
+    held.pop();
+    assert!(room(&turns, stranger(9)));
+    assert_eq!(state(&turns), (7, 0));
 }
 
 #[test]
-fn a_network_has_one_turn_at_a_time_and_one_more_for_an_app_in_use() {
+fn a_network_has_one_turn_at_a_time_and_one_more_for_who_has_a_session() {
     let turns = Turns::new();
     let _one = turns.take(stranger(1), 0).ok().unwrap();
     assert!(!room(&turns, stranger(1)));
     assert!(room(&turns, stranger(2)));
-    // Who gives the id of an app in use gets that one, and not every turn.
-    let _two = turns.take(known(1), 0).ok().unwrap();
-    assert!(!room(&turns, known(1)));
-    assert!(room(&turns, known(2)));
+    // Who has a session gets that one more, and not every turn.
+    let _two = turns.take(guest(1), 0).ok().unwrap();
+    assert!(!room(&turns, guest(1)));
+    assert!(room(&turns, guest(2)));
     // Those whose network cannot be told are one network.
     let nobody = Asker {
         from: None,
-        known: false,
+        signed_in: false,
     };
     let _three = turns.take(nobody, 0).ok().unwrap();
     assert!(!room(&turns, nobody));
@@ -200,7 +200,7 @@ fn a_turn_is_given_back_however_it_ends() {
 #[test]
 fn eight_wait_for_a_turn_and_none_for_longer_than_five_seconds() {
     let turns = Turns::new();
-    let held = [1, 2, 3].map(|n| turns.take(stranger(n), 0).ok().unwrap());
+    let held = [1, 2, 3, 4, 5, 6, 7, 8].map(|n| turns.take(stranger(n), 0).ok().unwrap());
     let began = Instant::now();
     std::thread::scope(|scope| {
         let waiting: Vec<_> = (0..8)
@@ -213,9 +213,9 @@ fn eight_wait_for_a_turn_and_none_for_longer_than_five_seconds() {
             })
             .collect();
         until_waiting(&turns, WAITING);
-        // One more is told at once, and an app in use has no need to wait.
+        // One more is told at once, and who has a session need not wait.
         assert_eq!(turns.take(stranger(9), 0).err(), Some(NoTurn::Busy));
-        assert!(turns.take(known(9), 0).is_ok());
+        assert!(turns.take(guest(9), 0).is_ok());
         assert!(began.elapsed() < PATIENCE);
         for waited in waiting {
             let (refused, after) = waited.join().unwrap();
@@ -223,8 +223,26 @@ fn eight_wait_for_a_turn_and_none_for_longer_than_five_seconds() {
             assert!(after >= PATIENCE, "{after:?}");
         }
     });
-    assert_eq!(state(&turns), (3, 0));
+    assert_eq!(state(&turns), (8, 0));
     drop(held);
+    assert_eq!(state(&turns), (0, 0));
+}
+
+#[test]
+fn two_of_one_network_wait_and_leave_room_for_others() {
+    let turns = Turns::new();
+    let held = turns.take(stranger(1), 0).ok().unwrap();
+    std::thread::scope(|scope| {
+        let waiting = [0, 1].map(|_| scope.spawn(|| turns.take(stranger(1), 0).is_ok()));
+        until_waiting(&turns, WAITING_EACH);
+        assert_eq!(turns.take(stranger(1), 0).err(), Some(NoTurn::Busy));
+        assert!(hold(&turns.state).may_wait(stranger(2)));
+        // It is one after the other for them.
+        drop(held);
+        for waits in waiting {
+            assert!(waits.join().unwrap());
+        }
+    });
     assert_eq!(state(&turns), (0, 0));
 }
 
@@ -262,10 +280,10 @@ fn a_network_has_thirty_turns_in_five_minutes() {
     }
     let refused = Some(NoTurn::TooOften);
     assert_eq!(ask(stranger(1), began + 100), refused);
-    // Others are not held to it, nor is an app in use.
+    // Others are not held to it, nor is who has a session.
     assert_eq!(ask(stranger(2), began + 100), None);
     for n in 0..100 {
-        assert_eq!(ask(known(1), began + n), None);
+        assert_eq!(ask(guest(1), began + n), None);
     }
     // It lasts for five minutes from the first, though more was asked for.
     assert_eq!(ask(stranger(1), began + WINDOW_MS - 1), refused);
@@ -277,6 +295,35 @@ fn a_network_has_thirty_turns_in_five_minutes() {
 }
 
 #[test]
+fn a_networks_turns_take_a_hundred_seconds_at_most_in_five_minutes() {
+    let turns = Turns::new();
+    // One turn that took this long.
+    let took = |asker: Asker, time: Duration| {
+        let mut turn = turns.take(asker, 7_000)?;
+        turn.began -= time;
+        Ok(())
+    };
+    for _ in 0..4 {
+        assert_eq!(took(stranger(1), WHOLE_TURN), Ok(()));
+    }
+    assert_eq!(took(stranger(1), Duration::from_secs(19)), Ok(()));
+    // There is a second left, which is enough to begin.
+    assert_eq!(took(stranger(1), WHOLE_TURN), Ok(()));
+    let refused = Err(NoTurn::TooOften);
+    assert_eq!(took(stranger(1), Duration::ZERO), refused);
+    assert_eq!(took(stranger(2), Duration::ZERO), Ok(()));
+    // Who has a session is not counted, and what they take is not held
+    // against others on their network.
+    for _ in 0..10 {
+        assert_eq!(took(guest(1), WHOLE_TURN), Ok(()));
+        assert_eq!(took(guest(2), WHOLE_TURN), Ok(()));
+    }
+    assert_eq!(took(stranger(2), Duration::ZERO), Ok(()));
+    // It begins again when the count of turns does.
+    assert_eq!(turns.take(stranger(1), 7_000 + WINDOW_MS).err(), None);
+}
+
+#[test]
 fn a_crowd_of_networks_is_counted_in_a_list_that_does_not_grow() {
     let mut asking = Asking::default();
     let network = |n: u32| Some(IpAddr::from(Ipv4Addr::from_bits(n << 8)));
@@ -285,7 +332,7 @@ fn a_crowd_of_networks_is_counted_in_a_list_that_does_not_grow() {
         assert!(asking.counts.len() <= NETWORKS);
     }
     // The newest are the ones still counted.
-    let last = asking.counts.iter().map(|(_, began, _)| *began).min();
+    let last = asking.counts.iter().map(|count| count.began).min();
     assert_eq!(last, Some(5_000 - NETWORKS as u64));
 }
 
@@ -293,20 +340,11 @@ fn a_crowd_of_networks_is_counted_in_a_list_that_does_not_grow() {
 fn an_errand_has_one_turn_and_everything_in_it_the_same_end() {
     let world = World::default();
     let memory = world.memory();
-    let times = std::cell::Cell::new(0);
-    let known = || {
-        times.set(times.get() + 1);
-        true
-    };
-    let mut errand = Errand::new(&memory, None, &known);
-    assert!(!errand.known());
-    assert_eq!(times.get(), 0);
+    let mut errand = Errand::new(&memory, None);
     let began = Instant::now();
     let _ = errand.get("https://a.example.com/", Wanted::Document);
     let _ = errand.texts("_lexicon.example.com");
     let _ = errand.get("https://b.example.com/", Wanted::Record);
-    assert!(errand.known());
-    assert_eq!(times.get(), 1);
     assert_eq!(state(&memory.turns), (1, 0));
     let asked = std::mem::take(&mut *hold(&world.asked));
     assert_eq!(asked.len(), 3);
@@ -425,8 +463,8 @@ fn has(
 #[test]
 fn a_copy_is_good_for_its_time_and_a_failure_for_a_minute() {
     let mut cache = cache(4);
-    cache.keep("a", Ok(Arc::new(1)), (0, false), 5_000);
-    cache.keep("b", Err("no"), (0, false), 5_000);
+    cache.keep("a", Ok(Arc::new(1)), 0, 5_000);
+    cache.keep("b", Err("no"), 0, 5_000);
     assert_eq!(has(&mut cache, "a", 5_000), Some(Ok((1, 0))));
     assert_eq!(has(&mut cache, "b", 64_999), Some(Err("no")));
     assert_eq!(has(&mut cache, "b", 65_000), None);
@@ -434,7 +472,7 @@ fn a_copy_is_good_for_its_time_and_a_failure_for_a_minute() {
     assert_eq!(has(&mut cache, "a", 605_000), None);
     assert!(cache.entries.is_empty());
     // One that has to be newer than it is is as good as none.
-    cache.keep("a", Ok(Arc::new(1)), (0, false), 0);
+    cache.keep("a", Ok(Arc::new(1)), 0, 0);
     assert!(cache.find("a", 60_000, 60_000).is_some());
     assert!(cache.find("a", 60_000, 60_001).is_none());
     // Names are what they are, letter for letter.
@@ -444,8 +482,8 @@ fn a_copy_is_good_for_its_time_and_a_failure_for_a_minute() {
 #[test]
 fn a_failure_does_not_put_out_a_copy_that_is_still_good() {
     let mut cache = cache(4);
-    cache.keep("a", Ok(Arc::new(1)), (0, false), 0);
-    cache.keep("a", Err("down"), (0, false), 100_000);
+    cache.keep("a", Ok(Arc::new(1)), 0, 0);
+    cache.keep("a", Err("down"), 0, 100_000);
     // Whoever can do with the old one still has it.
     assert_eq!(has(&mut cache, "a", 100_001), Some(Ok((1, 100_001))));
     // Whoever cannot is told, for a minute, without its being asked for.
@@ -458,14 +496,14 @@ fn a_failure_does_not_put_out_a_copy_that_is_still_good() {
     assert_eq!(has(&mut cache, "a", 160_000), Some(Ok((1, 160_000))));
     // The copy does not outlast its time for that, and a new one is good at
     // once.
-    cache.keep("a", Err("down"), (0, false), 590_000);
+    cache.keep("a", Err("down"), 0, 590_000);
     assert_eq!(has(&mut cache, "a", 600_000), Some(Err("down")));
-    cache.keep("a", Ok(Arc::new(2)), (0, false), 600_001);
+    cache.keep("a", Ok(Arc::new(2)), 0, 600_001);
     assert_eq!(newer(&mut cache, 600_002), Some(Ok(2)));
     assert_eq!(cache.entries.len(), 1);
-    // Nor for what the reason takes, where what is in use has all the rest.
-    cache.keep("mine", Ok(Arc::new(0)), (1024 - 129 - 132, true), 600_003);
-    cache.keep("a", Err("down"), (1, false), 600_004);
+    // Nor does what the reason takes put out anything.
+    cache.keep("mine", Ok(Arc::new(0)), 1024 - 129 - 132, 600_003);
+    cache.keep("a", Err("down"), 1, 600_004);
     assert_eq!(has(&mut cache, "a", 600_005), Some(Ok((2, 4))));
     assert_eq!(cache.entries.len(), 2);
 }
@@ -474,52 +512,28 @@ fn a_failure_does_not_put_out_a_copy_that_is_still_good() {
 fn what_is_unused_for_longest_makes_room_for_what_is_new() {
     let mut cache = cache(3);
     for (n, name) in ["a", "b", "c"].into_iter().enumerate() {
-        cache.keep(name, Ok(Arc::new(0)), (0, false), n as u64);
+        cache.keep(name, Ok(Arc::new(0)), 0, n as u64);
     }
     assert!(has(&mut cache, "a", 10).is_some());
-    cache.keep("d", Ok(Arc::new(0)), (0, false), 11);
+    cache.keep("d", Ok(Arc::new(0)), 0, 11);
     let mut names = ["a", "b", "c", "d"].map(|name| has(&mut cache, name, 12).is_some());
     assert_eq!(names, [true, false, true, true]);
     // The bytes are counted as the number is, a failure's with the others.
     let half = 1024 - 3 * 129;
-    cache.keep("e", Err("no"), (half, false), 13);
+    cache.keep("e", Err("no"), half, 13);
     names = ["a", "c", "d", "e"].map(|name| has(&mut cache, name, 14).is_some());
     assert_eq!(names, [false, true, true, true]);
-    cache.keep("f", Ok(Arc::new(0)), (1024 - 129, false), 15);
+    cache.keep("f", Ok(Arc::new(0)), 1024 - 129, 15);
     assert_eq!(cache.entries.len(), 1);
     // One that would not fit in all of it is not kept, and drives out none.
-    cache.keep("g", Ok(Arc::new(0)), (1024 - 128, false), 16);
+    cache.keep("g", Ok(Arc::new(0)), 1024 - 128, 16);
     assert!(has(&mut cache, "f", 17).is_some());
     // The same one again takes its own place.
     for n in 18..30 {
-        cache.keep("f", Ok(Arc::new(0)), (800, false), n);
-        cache.keep("f", Err("no"), (800, false), n);
+        cache.keep("f", Ok(Arc::new(0)), 800, n);
+        cache.keep("f", Err("no"), 800, n);
     }
     assert_eq!(cache.entries.len(), 1);
-}
-
-#[test]
-fn a_stranger_cannot_push_out_the_document_of_an_app_in_use() {
-    let mut cache = cache(3);
-    cache.keep("mine", Ok(Arc::new(0)), (200, true), 0);
-    for n in 1..50 {
-        cache.keep(&n.to_string(), Ok(Arc::new(0)), (0, false), n);
-        // And as large as there is room for.
-        cache.keep("large", Ok(Arc::new(0)), (1024 - 133, false), n);
-    }
-    assert!(has(&mut cache, "mine", 50).is_some());
-    // Nor when the apps in use are all there is room for.
-    cache.keep("mine too", Ok(Arc::new(0)), (0, true), 51);
-    cache.keep("and mine", Ok(Arc::new(0)), (0, true), 52);
-    cache.keep("not mine", Ok(Arc::new(0)), (0, false), 53);
-    assert!(has(&mut cache, "not mine", 54).is_none());
-    assert_eq!(cache.entries.len(), 3);
-    // Among themselves it is the one unused for longest.
-    assert!(has(&mut cache, "mine", 55).is_some());
-    cache.keep("one more", Ok(Arc::new(0)), (0, true), 56);
-    let names = ["mine", "mine too", "and mine", "one more"];
-    let there = names.map(|name| has(&mut cache, name, 57).is_some());
-    assert_eq!(there, [true, false, true, true]);
 }
 
 /// The id of the app in these tests.
@@ -658,27 +672,6 @@ fn what_is_kept_of_a_document_is_what_is_used_of_it() {
     assert!(size(&memory) > at.len());
 }
 
-#[test]
-fn apps_in_use_are_told_from_others_by_who_is_signed_in() {
-    let world = World::default();
-    let memory = world.memory();
-    let id = |n: u32| format!("https://app{n}.example.com/client.json");
-    world.put(APP, document(json!({})));
-    let mut mine = Errand::new(&memory, network(0), &|| true);
-    mine.began_ms = 0;
-    clients::find(&mut mine, APP, u64::MAX).unwrap();
-    drop(mine);
-    for n in 0..100 {
-        world.put(&id(n), document(json!({"client_id": id(n)})));
-        let network = u8::try_from(n).unwrap();
-        clients::find(&mut errand(&memory, network, 1), &id(n), u64::MAX).unwrap();
-    }
-    assert_eq!(world.asked(), 101);
-    assert_eq!(hold(&memory.documents).entries.len(), 32);
-    clients::find(&mut errand(&memory, 1, 2), APP, u64::MAX).unwrap();
-    assert_eq!(world.asked(), 0);
-}
-
 /// Puts all of a publisher's set where it is looked for.
 fn put(world: &World, publisher: &Publisher, nsid: &str) {
     for (at, what) in publisher.answers(nsid) {
@@ -772,33 +765,6 @@ fn a_set_asked_for_twice_is_read_once_and_given_for_each_service() {
         ]
     );
     assert_eq!(world.asked(), 3);
-}
-
-#[test]
-fn a_stranger_cannot_push_out_the_set_of_an_app_in_use() {
-    let world = World::default();
-    let memory = world.memory();
-    let nsid = "net.example.authBasic";
-    let asked = "include:net.example.authBasic";
-    put(&world, &publisher(nsid), nsid);
-    let mut mine = Errand::new(&memory, network(0), &|| true);
-    mine.began_ms = 0;
-    sets::grant(&mut mine, asked).unwrap();
-    drop(mine);
-    for n in 0..5 {
-        let theirs: Vec<String> = (0..8)
-            .map(|at| format!("net.example.n{n}{at}.authBasic"))
-            .collect();
-        for nsid in &theirs {
-            put(&world, &publisher(nsid), nsid);
-        }
-        let asked = format!("include:{}", theirs.join(" include:"));
-        sets::grant(&mut errand(&memory, n, 1), &asked).unwrap();
-    }
-    assert_eq!(world.asked(), 3 * 41);
-    assert_eq!(hold(&memory.sets).entries.len(), 16);
-    sets::grant(&mut errand(&memory, 9, 2), asked).unwrap();
-    assert_eq!(world.asked(), 0);
 }
 
 /// What is said of a set that could not be had.

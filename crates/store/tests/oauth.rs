@@ -635,10 +635,13 @@ fn a_generation_does_not_go_back_and_a_key_does_not_change() {
     refused(step(1, "another"));
     store.turn(&id, |_| step(1, own)).unwrap();
     refused(step(0, own));
-    refused(step(1, own));
+    refused(step(1, "another"));
     refused(step(2, "another"));
+    // The same again is no step back: an app that lost an answer has come
+    // for it, and that it came is written down.
+    store.turn(&id, |_| step(1, own)).unwrap();
     store.turn(&id, |_| step(u32::MAX, own)).unwrap();
-    refused(step(u32::MAX, own));
+    refused(step(u32::MAX - 1, own));
     assert_eq!(
         store.oauth_session(&id).unwrap().unwrap().generation,
         u32::MAX
@@ -927,26 +930,6 @@ fn an_accounts_sessions_are_listed_and_ended_by_it_alone() {
     assert_eq!(listed(&store, &other, NOW), [others]);
 }
 
-#[test]
-fn an_app_is_known_while_it_has_a_session_here() {
-    let dir = TempDir::new("oauth-known-app");
-    let (store, account) = store(&dir);
-    let hash = hash(&store, &account);
-    assert!(!store.has_oauth_client(APP, NOW).unwrap());
-    let id = made(
-        store
-            .approve(&account, &hash, &asks("challenge"), NOW)
-            .unwrap(),
-    );
-    assert!(!store.has_oauth_client(APP, NOW).unwrap(), "only a code");
-    store.turn(&id, |code| on(code, NOW)).unwrap();
-    assert!(store.has_oauth_client(APP, NOW).unwrap());
-    assert!(!store.has_oauth_client(&APP[1..], NOW).unwrap());
-    assert!(!store.has_oauth_client(APP, NOW + 14 * DAY).unwrap());
-    store.end_oauth_session(&account, &id).unwrap();
-    assert!(!store.has_oauth_client(APP, NOW).unwrap());
-}
-
 /// An app with a key may have two years, but not if it goes ninety days
 /// without coming for tokens: its session is refused from then, so it is over
 /// here too, though `expires` is far off.
@@ -984,10 +967,7 @@ fn a_session_of_an_app_with_a_key_is_over_once_it_is_long_unused() {
     let mut both = [id, public];
     both.sort_unstable();
     assert_eq!(listed(&store, &account, over - 1), both);
-    assert!(store.has_oauth_client(app, over - 1).unwrap());
     assert_eq!(listed(&store, &account, over), [public]);
-    assert!(!store.has_oauth_client(app, over).unwrap());
-    assert!(store.has_oauth_client(APP, over).unwrap());
 
     // Like any that is over it is kept thirty days more, and then goes. The
     // store is written to, so that the clock is believed.

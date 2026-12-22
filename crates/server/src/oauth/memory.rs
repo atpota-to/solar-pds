@@ -85,7 +85,7 @@ impl Memory {
             start,
             replays: Mutex::new(Replays::new(MOST_PROOFS, SESSION_PROOFS)),
             seen: Mutex::new(Seen::new()),
-            assertions: Mutex::new(desk::assertions()),
+            assertions: Mutex::new(desk::assertions().giving_way()),
             session_assertions: Mutex::new(desk::assertions()),
             documents: Mutex::new(clients::documents()),
             sets: Mutex::new(sets::none()),
@@ -113,7 +113,7 @@ impl Memory {
     /// way time does not run backwards for a session. It does not stand still
     /// either, waiting for the clock to catch up: nothing would grow old.
     pub(crate) fn time(&self, store: &Store) -> Result<u64, solarpds_store::Error> {
-        let written = store.oauth_now(0)?;
+        let written = store.oauth_newest(unix_micros())?;
         let up = self.now_ms().saturating_mul(1000);
         let mut newest = hold(&self.newest);
         let running = newest.0.saturating_add(up.saturating_sub(newest.1));

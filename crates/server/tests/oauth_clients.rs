@@ -438,14 +438,19 @@ fn behind_a_proxy_that_does_not_say_who_asks_everyone_is_one_network() {
 
 #[test]
 fn strangers_wait_for_slow_servers_and_the_owner_and_their_apps_do_not() {
-    let server = start("clients-slow");
-    let world = &server.world;
-    // An app the owner is signed in to, whose document was read long ago:
-    // its keys are what is asked for, by a second server over the store.
-    let mine = Client::public(1);
-    mine.publish(world, "atproto");
-    mine.sign_in(&server, "atproto");
-    let mut server = server;
+    let mut server = start("clients-slow");
+    // An app with a key that the owner is signed in to, whose document was
+    // last looked at a day ago: it is due to be read again.
+    let mine = Client::keyed(1);
+    mine.publish(&server.world, "atproto");
+    let tokens = mine.sign_in(&server, "atproto");
+    rusqlite::Connection::open(&server.path)
+        .unwrap()
+        .execute(
+            "UPDATE oauth_session SET key_checked = key_checked - 86400000000",
+            [],
+        )
+        .unwrap();
     server.restart();
     let server = server;
     let world = &server.world;
@@ -454,9 +459,9 @@ fn strangers_wait_for_slow_servers_and_the_owner_and_their_apps_do_not() {
     world.delay_ms.store(3_000, Ordering::SeqCst);
     let began = Instant::now();
     std::thread::scope(|scope| {
-        // Three have a turn each and eight wait for one. Four more are told
+        // Eight have a turn each and eight wait for one. Four more are told
         // at once.
-        let crowd: Vec<_> = (0..15)
+        let crowd: Vec<_> = (0..20)
             .map(|_| {
                 scope.spawn(|| {
                     let reply = ask(&server, &fresh());
@@ -464,7 +469,9 @@ fn strangers_wait_for_slow_servers_and_the_owner_and_their_apps_do_not() {
                 })
             })
             .collect();
-        while world.asked().is_empty() {
+        let mut asked = 0;
+        while asked < 8 {
+            asked += world.asked().len();
             assert!(began.elapsed() < Duration::from_secs(2), "nobody asks");
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -473,15 +480,15 @@ fn strangers_wait_for_slow_servers_and_the_owner_and_their_apps_do_not() {
         let other = Instant::now();
         assert_ne!(request(&server, "GET", &target, "", "").status, 503);
         assert!(other.elapsed() < Duration::from_secs(1));
-        // And the owner's app gets the turn that is kept for it.
+        // And the owner's app gets the turn that is kept for who has a
+        // session, though its document is as slow to come as theirs.
         let asked = Instant::now();
-        let reply = ask(&server, CLIENT);
-        assert_eq!(reply.status, 201, "{}", reply.text());
+        let reply = mine.refresh(&server, &tokens.refresh);
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        assert!(world.asked().contains(&mine.id));
         assert!(asked.elapsed() < Duration::from_secs(5));
 
-        let mut at_once = 0;
-        let mut read = 0;
-        let mut waited = 0;
+        let (mut at_once, mut read) = (0, 0);
         for one in crowd {
             let (reply, after) = one.join().unwrap();
             if reply.status == 400 {
@@ -490,17 +497,11 @@ fn strangers_wait_for_slow_servers_and_the_owner_and_their_apps_do_not() {
             }
             assert_eq!(reply.error(), (503, "temporarily_unavailable".into()));
             assert_eq!(reply.header("retry-after"), Some("60"));
-            if after < Duration::from_secs(3) {
-                at_once += 1;
-            } else {
-                assert!(after >= Duration::from_secs(5), "{after:?}");
-                assert!(after < Duration::from_secs(8), "{after:?}");
-                waited += 1;
-            }
+            assert!(after < Duration::from_secs(3), "{after:?}");
+            at_once += 1;
         }
-        // Three at first, three when they were done at three seconds, and
-        // the last had waited five before those were.
-        assert_eq!((at_once, read, waited), (4, 6, 5));
+        // Eight at first, and eight when they were done at three seconds.
+        assert_eq!((at_once, read), (4, 16));
     });
     // Every turn has been given back.
     world.delay_ms.store(0, Ordering::SeqCst);

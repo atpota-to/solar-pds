@@ -140,13 +140,18 @@ impl Outside for Network {
     }
 }
 
-/// The turns anyone may have at once.
-const TURNS: usize = 3;
-/// The turns there are, one of them only for an app someone here is signed
-/// in to: strangers must not be able to keep it from refreshing.
+/// The turns anyone may have at once. A turn is mostly waiting and takes
+/// little, and what is read in one is taken apart one at a time. With
+/// fewer, a few networks that name servers which never answer could keep the
+/// person who lives here from signing in to an app that is new to them.
+const TURNS: usize = 8;
+/// The turns there are, one of them only for who has a session here:
+/// strangers must not be able to keep an app from refreshing.
 const ALL_TURNS: usize = TURNS + 1;
 /// How many may wait for a turn at once, each holding a connection.
 const WAITING: usize = 8;
+/// How many of those may be from one network.
+const WAITING_EACH: usize = 2;
 /// How long one waits for a turn.
 const PATIENCE: Duration = Duration::from_secs(5);
 /// How long everything asked in one turn may take, together. Reading one
@@ -157,6 +162,10 @@ const WHOLE_TURN: Duration = Duration::from_secs(20);
 const FAIR: Duration = Duration::from_secs(10);
 /// How many turns one network may have in [`WINDOW_MS`].
 const SHARE: u32 = 30;
+/// How long its turns may take in that time, together, in milliseconds.
+/// Most take a second or two. This is for five that nobody answers in, and
+/// it takes some twenty networks to hold every turn all the time.
+const SHARE_MS: u64 = 100 * 1000;
 /// The time a network's turns are counted over, in milliseconds.
 const WINDOW_MS: u64 = 5 * 60 * 1000;
 /// The most networks counted at once.
@@ -168,8 +177,10 @@ pub(super) struct Asker {
     /// The network it came from, or `None` where that cannot be told, which
     /// counts as one network.
     pub from: Option<IpAddr>,
-    /// Whether it is about an app someone here is signed in to.
-    pub known: bool,
+    /// Whether it came with what only an app someone here is signed in to
+    /// has. To name such an app is not enough: anyone can, and would learn
+    /// from being treated otherwise which apps the people here use.
+    pub signed_in: bool,
 }
 
 /// Who is asking other servers, and who asked lately.
@@ -185,46 +196,71 @@ pub(super) struct Turns {
 struct Asking {
     /// Who has a turn.
     running: Vec<Asker>,
-    /// How many wait for one.
-    waiting: usize,
-    /// For each network, when its count began and how far it has got.
-    counts: Vec<(Option<IpAddr>, u64, u32)>,
+    /// Who waits for one.
+    waiting: Vec<Asker>,
+    /// What each network has had lately.
+    counts: Vec<Count>,
+}
+
+/// What one network has had.
+struct Count {
+    /// The network.
+    from: Option<IpAddr>,
+    /// When the count began, by the memory's clock.
+    began: u64,
+    /// How many turns it asked for since.
+    turns: u32,
+    /// How long those it had took, in milliseconds.
+    took: u64,
 }
 
 impl Asking {
     /// Whether `asker` could have a turn now. A network has one at a time,
-    /// and one more for the apps someone here is signed in to: which those
-    /// are is not hard to guess, and giving the id of one must not be a way
-    /// to every turn there is.
+    /// and one more for who has a session.
     fn has_room(&self, asker: Asker) -> bool {
-        let strangers = self.running.iter().filter(|other| !other.known).count();
+        let strangers = self.running.iter().filter(|other| !other.signed_in);
         self.running.len() < ALL_TURNS
-            && (asker.known || strangers < TURNS)
+            && (asker.signed_in || strangers.count() < TURNS)
             && !self.running.contains(&asker)
+    }
+
+    /// Whether `asker` may wait for a turn.
+    fn may_wait(&self, asker: Asker) -> bool {
+        let own = self.waiting.iter().filter(|other| **other == asker);
+        self.waiting.len() < WAITING && own.count() < WAITING_EACH
     }
 
     /// Counts a turn for a network, unless it has had its share.
     fn count(&mut self, from: Option<IpAddr>, now_ms: u64) -> bool {
         self.counts
-            .retain(|(_, began, _)| now_ms.saturating_sub(*began) < WINDOW_MS);
-        if let Some((_, _, had)) = self.counts.iter_mut().find(|(other, _, _)| *other == from) {
-            *had += 1;
-            return *had <= SHARE;
+            .retain(|count| now_ms.saturating_sub(count.began) < WINDOW_MS);
+        if let Some(count) = self.counts.iter_mut().find(|count| count.from == from) {
+            count.turns += 1;
+            return count.turns <= SHARE && count.took < SHARE_MS;
         }
         // With this many networks asking, the one counted for longest makes
         // room. It is the turns that hold off a crowd.
         if self.counts.len() >= NETWORKS {
-            let oldest = (0..self.counts.len()).min_by_key(|at| {
-                self.counts
-                    .get(*at)
-                    .map_or(u64::MAX, |(_, began, _)| *began)
-            });
+            let oldest = (0..self.counts.len())
+                .min_by_key(|at| self.counts.get(*at).map_or(u64::MAX, |count| count.began));
             if let Some(oldest) = oldest {
                 self.counts.swap_remove(oldest);
             }
         }
-        self.counts.push((from, now_ms, 1));
+        self.counts.push(Count {
+            from,
+            began: now_ms,
+            turns: 1,
+            took: 0,
+        });
         true
+    }
+
+    /// Takes `who` out of a list, once.
+    fn leave(list: &mut Vec<Asker>, who: Asker) {
+        if let Some(at) = list.iter().position(|other| *other == who) {
+            list.swap_remove(at);
+        }
     }
 }
 
@@ -243,15 +279,22 @@ pub(super) struct Turn<'a> {
     turns: &'a Turns,
     /// Who has it.
     asker: Asker,
+    /// When it began.
+    began: Instant,
     /// When everything asked in it must be over.
     until: Instant,
 }
 
 impl Drop for Turn<'_> {
     fn drop(&mut self) {
+        let took = u64::try_from(self.began.elapsed().as_millis()).unwrap_or(u64::MAX);
         let mut state = hold(&self.turns.state);
-        if let Some(at) = state.running.iter().position(|other| *other == self.asker) {
-            state.running.swap_remove(at);
+        Asking::leave(&mut state.running, self.asker);
+        let from = self.asker.from;
+        if !self.asker.signed_in
+            && let Some(count) = state.counts.iter_mut().find(|count| count.from == from)
+        {
+            count.took = count.took.saturating_add(took);
         }
         drop(state);
         self.turns.freed.notify_all();
@@ -270,29 +313,31 @@ impl Turns {
     /// Waits for a turn, for a moment.
     fn take(&self, asker: Asker, now_ms: u64) -> Result<Turn<'_>, NoTurn> {
         let mut state = hold(&self.state);
-        if !asker.known && !state.count(asker.from, now_ms) {
+        if !asker.signed_in && !state.count(asker.from, now_ms) {
             return Err(NoTurn::TooOften);
         }
         if !state.has_room(asker) {
-            if state.waiting >= WAITING {
+            if !state.may_wait(asker) {
                 return Err(NoTurn::Busy);
             }
-            state.waiting += 1;
+            state.waiting.push(asker);
             let (woken, _) = self
                 .freed
                 .wait_timeout_while(state, PATIENCE, |state| !state.has_room(asker))
                 .unwrap_or_else(PoisonError::into_inner);
             state = woken;
-            state.waiting -= 1;
+            Asking::leave(&mut state.waiting, asker);
             if !state.has_room(asker) {
                 return Err(NoTurn::Busy);
             }
         }
         state.running.push(asker);
+        let began = Instant::now();
         Ok(Turn {
             turns: self,
             asker,
-            until: Instant::now() + WHOLE_TURN,
+            began,
+            until: began + WHOLE_TURN,
         })
     }
 }
@@ -319,12 +364,8 @@ impl From<NoTurn> for Missing {
 pub(super) struct Errand<'a> {
     /// The memory, which has the way out and the turns.
     memory: &'a Memory,
-    /// The network the request came from.
-    from: Option<IpAddr>,
-    /// Whether it is about an app someone here is signed in to. Finding out
-    /// means looking through every session, so it is asked only when a turn
-    /// is wanted, which is seldom.
-    known: &'a dyn Fn() -> bool,
+    /// Who asks.
+    asker: Asker,
     /// When it began, by the memory's clock. What it reads is dated by this
     /// and not by when it came, so that nothing is ever thought newer than
     /// it is.
@@ -334,21 +375,26 @@ pub(super) struct Errand<'a> {
 }
 
 impl<'a> Errand<'a> {
-    /// An errand for a request from the network `from`, with nothing asked
-    /// yet. `known` says whether it is about an app someone here is signed
-    /// in to.
-    pub(super) fn new(
-        memory: &'a Memory,
-        from: Option<IpAddr>,
-        known: &'a dyn Fn() -> bool,
-    ) -> Errand<'a> {
+    /// An errand for a request from the network `from` that anyone could
+    /// have made, with nothing asked yet.
+    pub(super) fn new(memory: &'a Memory, from: Option<IpAddr>) -> Errand<'a> {
         Errand {
             memory,
-            from,
-            known,
+            asker: Asker {
+                from,
+                signed_in: false,
+            },
             began_ms: memory.now_ms(),
             turn: None,
         }
+    }
+
+    /// The same for a request that came with what only an app someone here
+    /// is signed in to has.
+    pub(super) fn signed_in(memory: &'a Memory, from: Option<IpAddr>) -> Errand<'a> {
+        let mut errand = Errand::new(memory, from);
+        errand.asker.signed_in = true;
+        errand
     }
 
     /// The memory it is run from.
@@ -359,12 +405,6 @@ impl<'a> Errand<'a> {
     /// When it began, by the memory's clock.
     pub(super) fn began_ms(&self) -> u64 {
         self.began_ms
-    }
-
-    /// Whether it is about an app someone here is signed in to, as far as
-    /// that has been asked.
-    pub(super) fn known(&self) -> bool {
-        self.turn.as_ref().is_some_and(|turn| turn.asker.known)
     }
 
     /// Whether what is asked for from here on has a fair part of the turn.
@@ -385,11 +425,7 @@ impl<'a> Errand<'a> {
         if let Some(turn) = &self.turn {
             return Ok(turn.until);
         }
-        let asker = Asker {
-            from: self.from,
-            known: (self.known)(),
-        };
-        let turn = self.memory.turns.take(asker, self.began_ms)?;
+        let turn = self.memory.turns.take(self.asker, self.began_ms)?;
         let until = turn.until;
         self.turn = Some(turn);
         Ok(until)
@@ -446,9 +482,6 @@ struct Entry<V, E> {
     used_ms: u64,
     /// About how many bytes it takes.
     size: usize,
-    /// Whether it is of use to someone who is signed in here, and stays
-    /// whatever others ask for.
-    known: bool,
 }
 
 /// What a [`Cache`] had.
@@ -499,15 +532,8 @@ impl<V, E: Clone> Cache<V, E> {
     }
 
     /// Keeps `value`, which takes about `size` bytes, or why it could not be
-    /// had. What there is no room for is not kept, and for what is of use to
-    /// nobody signed in here, what is of use to someone makes none.
-    pub(super) fn keep(
-        &mut self,
-        key: &str,
-        value: Result<Arc<V>, E>,
-        (size, known): (usize, bool),
-        now_ms: u64,
-    ) {
+    /// had. What there is no room for at all is not kept.
+    pub(super) fn keep(&mut self, key: &str, value: Result<Arc<V>, E>, size: usize, now_ms: u64) {
         let there = self.entries.iter().position(|entry| entry.key == key);
         let there = there.map(|at| self.entries.swap_remove(at));
         let size = size.saturating_add(key.len()).saturating_add(128);
@@ -533,8 +559,7 @@ impl<V, E: Clone> Cache<V, E> {
                 .entries
                 .iter()
                 .enumerate()
-                .min_by_key(|(_, entry)| (entry.known, entry.used_ms))
-                .filter(|(_, entry)| known || !entry.known)
+                .min_by_key(|(_, entry)| entry.used_ms)
                 .map(|(at, _)| at);
             let Some(first) = first else {
                 return;
@@ -547,7 +572,6 @@ impl<V, E: Clone> Cache<V, E> {
             failed,
             used_ms: now_ms,
             size,
-            known,
         });
     }
 }

@@ -364,15 +364,15 @@ fn strangers_with_keys_cannot_use_up_the_room_for_the_assertions_of_sessions() {
         jti: unique(),
         iat: i64::try_from(unix_secs()).unwrap(),
     };
-    // Eight clients of nobody here push as many requests as one may.
-    for crowd in 0..8 {
-        let client = format!("https://app.example.com/{crowd}.json");
-        for _ in 0..64 {
-            use_once(&desk.memory, &client, &made(), false).unwrap();
-        }
-    }
-    let answer = desk.push(CLIENT);
-    assert!(says(&answer, 503, "temporarily_unavailable"), "{answer:?}");
+    // Nine clients of nobody here push as many requests as one may, which is
+    // more than there is room for: the last of them are refused.
+    let refused = (0..9 * 64).filter(|n| {
+        let client = format!("https://app.example.com/{}.json", n / 64);
+        use_once(&desk.memory, &client, &made(), false).is_err()
+    });
+    assert_eq!(refused.count(), 7);
+    // Another is not kept out by that. They lose some of their own.
+    assert_eq!(desk.push(CLIENT).0, 201);
     // A client that comes with a session is answered, and once only.
     let used = made();
     let twice = |memory: &Memory, session| {
@@ -384,8 +384,6 @@ fn strangers_with_keys_cannot_use_up_the_room_for_the_assertions_of_sessions() {
     // As long as an assertion is good for, it is remembered.
     desk.memory.pass(Duration::from_secs(90));
     assert_eq!(twice(&desk.memory, true), (400, "invalid_client"));
-    desk.memory.pass(Duration::from_secs(90));
-    assert_eq!(desk.push(CLIENT).0, 201);
 }
 
 #[test]

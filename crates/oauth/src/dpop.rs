@@ -327,7 +327,8 @@ struct Seen {
 /// of date.
 ///
 /// Only a request with a good access token should get as far as this, or a
-/// stranger could fill it.
+/// stranger could fill it. One that strangers do add to has to be
+/// [`Replays::giving_way`].
 ///
 /// It serves for client assertions as well, with the client's id for the
 /// session. They have no nonce, so the minute to give for each is the one
@@ -336,6 +337,8 @@ struct Seen {
 pub struct Replays {
     most: usize,
     share: usize,
+    /// Whether whoever has the most in it makes room when it is full.
+    gives_way: bool,
     /// The latest minute heard of.
     now: u64,
     seen: Vec<Seen>,
@@ -348,9 +351,44 @@ impl Replays {
         Replays {
             most,
             share,
+            gives_way: false,
             now: 0,
             seen: Vec::new(),
         }
+    }
+
+    /// The same, but that when all the room is taken the oldest use of
+    /// whoever has the most there is forgotten, and could then be used
+    /// again. It is for a list anyone may add to. A few who fill it have
+    /// more in it than one who comes now and then, so they lose their own
+    /// and keep nobody out.
+    #[must_use]
+    pub const fn giving_way(self) -> Replays {
+        // Written out, since what is in a list cannot be dropped here.
+        let mut replays = self;
+        replays.gives_way = true;
+        replays
+    }
+
+    /// Forgets the oldest use of whoever has the most, if that is more than
+    /// `own`. Returns whether there was one.
+    fn make_room(&mut self, own: usize) -> bool {
+        let uses = self.seen.iter().flat_map(|seen| &seen.uses);
+        let mut ids: Vec<u64> = uses.map(|(id, _)| *id).collect();
+        ids.sort_unstable();
+        let runs = ids.chunk_by(|one, next| one == next);
+        let Some(largest) = runs.max_by_key(|run| run.len()) else {
+            return false;
+        };
+        let Some(&id) = largest.first().filter(|_| largest.len() > own) else {
+            return false;
+        };
+        let theirs = |seen: &&mut Seen| seen.uses.iter().any(|(other, _)| *other == id);
+        let oldest = self.seen.iter_mut().filter(theirs);
+        if let Some(Seen { uses, .. }) = oldest.min_by_key(|seen| seen.counter) {
+            uses.remove(uses.partition_point(|(other, _)| *other < id));
+        }
+        true
     }
 
     /// Remembers the first use of the proof called `jti` by the session
@@ -384,7 +422,7 @@ impl Replays {
             own += uses.partition_point(|one| one.0 <= this.0)
                 - uses.partition_point(|one| one.0 < this.0);
         }
-        if all >= self.most || own >= self.share {
+        if own >= self.share || all >= self.most && !(self.gives_way && self.make_room(own)) {
             return Err(UseError::Full);
         }
         match self.seen.iter_mut().find(|seen| seen.counter == counter) {
@@ -518,6 +556,48 @@ mod tests {
         }
         assert_eq!(replays.first_use(3, 3, b"s", "d"), Ok(()));
         assert_eq!(replays.first_use(3, 3, b"s", "e"), Err(UseError::Full));
+    }
+
+    #[test]
+    fn whoever_fills_a_list_that_gives_way_keeps_nobody_else_out() {
+        let mut replays = Replays::new(6, 4).giving_way();
+        for (counter, id, jti) in [
+            (1, b"x", "a"),
+            (2, b"x", "b"),
+            (2, b"x", "c"),
+            (1, b"y", "a"),
+            (2, b"y", "b"),
+            (1, b"z", "a"),
+        ] {
+            assert_eq!(replays.first_use(counter, 1, id, jti), Ok(()));
+        }
+        // It is full, and of `x` there is most. The oldest of that goes, and
+        // all the rest is remembered.
+        assert_eq!(replays.first_use(2, 1, b"w", "a"), Ok(()));
+        for (id, jti) in [(b"x", "b"), (b"x", "c"), (b"y", "a"), (b"y", "b")] {
+            assert_eq!(replays.first_use(2, 1, id, jti), Err(UseError::Again));
+        }
+        assert_eq!(replays.first_use(2, 1, b"z", "a"), Err(UseError::Again));
+        assert_eq!(replays.first_use(2, 1, b"w", "a"), Err(UseError::Again));
+        // Whoever has as much as anybody has to wait, and takes no other's.
+        assert_eq!(replays.first_use(2, 1, b"x", "d"), Err(UseError::Full));
+        assert_eq!(replays.first_use(2, 1, b"y", "d"), Err(UseError::Full));
+        assert_eq!(replays.first_use(2, 1, b"y", "a"), Err(UseError::Again));
+        assert_eq!(
+            replays
+                .seen
+                .iter()
+                .map(|seen| seen.uses.len())
+                .sum::<usize>(),
+            6
+        );
+        // A share is a share here too.
+        let mut own = Replays::new(6, 2).giving_way();
+        assert_eq!(own.first_use(1, 1, b"x", "a"), Ok(()));
+        assert_eq!(own.first_use(1, 1, b"x", "b"), Ok(()));
+        assert_eq!(own.first_use(1, 1, b"x", "c"), Err(UseError::Full));
+        let mut none = Replays::new(0, 1).giving_way();
+        assert_eq!(none.first_use(0, 0, b"s", "a"), Err(UseError::Full));
     }
 
     #[test]

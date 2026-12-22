@@ -251,8 +251,7 @@ impl Asking {
     /// Looks again at whether the app may have this request answered where
     /// it says, and what it comes to.
     fn judge(&self, office: Office<'_>, call: &Call) -> Result<Judged, Stop> {
-        let known = || office.knows(&self.client_id);
-        let mut errand = Errand::new(office.memory, call.from, &known);
+        let mut errand = Errand::new(office.memory, call.from);
         self.judge_with(office, &mut errand)?;
         if self.request.prompt_none {
             // Nothing is remembered of anyone here, so they always have to
@@ -268,8 +267,7 @@ impl Asking {
     /// Looks again at whether the app may have this request answered where
     /// it says.
     fn judge_client(&self, office: Office<'_>, call: &Call) -> Result<(), Stop> {
-        let known = || office.knows(&self.client_id);
-        self.judge_with(office, &mut Errand::new(office.memory, call.from, &known))
+        self.judge_with(office, &mut Errand::new(office.memory, call.from))
     }
 
     /// The same, on an errand that may have more to do.

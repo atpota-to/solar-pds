@@ -374,7 +374,23 @@ pub fn judge_refresh<'a>(
         return Verdict::Later;
     }
     if again {
-        return Verdict::Again(row.grant(row.generation, row.expires, now));
+        let grant = row.grant(row.generation, row.expires, now);
+        // It came for tokens, and that is what the ninety days run from. Once
+        // a day is enough to say so: this is asked by several tabs at once.
+        if row.key_checked.is_none() || age(now, row.refreshed) < DAY {
+            return Verdict::Again(grant);
+        }
+        let change = Change {
+            generation: row.generation,
+            jkt: brought.jkt,
+            refreshed: now,
+            expires: row.expires,
+            key_checked: match brought.look {
+                Look::There => Some(now),
+                _ => row.key_checked,
+            },
+        };
+        return Verdict::Move(change, grant);
     }
     // Usually the token is of the row's own generation. One of a later
     // generation means that the store lost what it had written, or is a copy
