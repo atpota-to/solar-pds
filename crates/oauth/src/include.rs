@@ -28,7 +28,7 @@ pub const MAX_SETS: usize = 8;
 /// The most permissions in one set. The most seen in a real one is 9.
 const MAX_PERMISSIONS: usize = 64;
 /// The longest list of scopes one set may stand for, in bytes. The longest
-/// seen is 4,923.
+/// seen is 6,421, with a service written into each.
 const MAX_SET_LEN: usize = 16 * 1024;
 /// How much of a set's title goes on the page, in characters and spaces.
 const MAX_TITLE: usize = 100;

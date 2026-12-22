@@ -10,8 +10,9 @@
 //! - [`tokens`] makes and reads codes and tokens, and [`session`] says what
 //!   becomes of a session when one is brought.
 //! - [`metadata`] writes what this server says of itself.
-//! - [`scope`] reads scopes and says what they allow, and [`include`] turns
-//!   a permission set into the scopes it stands for.
+//! - [`scope`] reads scopes and says what they allow, and
+//!   [`include`](mod@include) turns a permission set into the scopes it
+//!   stands for.
 //!
 //! Nothing here does I/O or reads a clock: the time is always given. Like
 //! the crates below it, it needs no operating system.

@@ -14,7 +14,7 @@
 //!   app describes itself in, and the lists of permissions others publish.
 //!   They reach it through [`outside`].
 //! - [`gate`] checks the token and the proof of a request to `/xrpc/`. What
-//!   the token then allows is in [`crate::respond`].
+//!   the token then allows is in [`crate::respond`](mod@crate::respond).
 //! - [`memory`] is what is remembered between requests, none of which
 //!   matters after a restart.
 //!

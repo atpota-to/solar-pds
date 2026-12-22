@@ -132,7 +132,8 @@ fn a_document_that_is_no_good_is_refused_and_not_read_again_at_once() {
         // What is behind a name is for the owner's log.
         (
             Trouble::Unreachable("192.168.1.7:443: connection refused".into()),
-            "the client's metadata document could not be reached",
+            "the client's metadata document could not be reached: this server asks over TLS 1.3 \
+         only, on port 443, at public addresses, and does not wait long",
         ),
     ] {
         let id = fresh();
@@ -308,7 +309,8 @@ fn keys_that_cannot_be_had_are_told_of_as_the_document_is() {
     world.fail(KEYS, Trouble::Status(301));
     refused(&app_with(KEYS).push(&server, "atproto", &[]), could_not);
     world.fail(KEYS, Trouble::Unreachable("10.1.2.3: no route".into()));
-    let unreachable = "the client's keys could not be reached";
+    let unreachable = "the client's keys could not be reached: this server asks over TLS 1.3 \
+         only, on port 443, at public addresses, and does not wait long";
     refused(&app_with(KEYS).push(&server, "atproto", &[]), unreachable);
     for (body, why) in [
         (

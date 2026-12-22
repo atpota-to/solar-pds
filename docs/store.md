@@ -98,8 +98,8 @@ the store has to do with it:
   nothing here runs on a timer. Codes nobody brought go after ten minutes,
   challenges after a day, and sessions thirty days after they are over.
   Nothing is cleared while writes are closed, or by a clock more than thirty
-  days past the newest thing written down. A clock ahead by less can only
-  clear what is over by the right time too.
+  days past the newest thing written down. A clock ahead by less can clear
+  no session that is not over by the right time too.
 - **An account has 200 at the most**, codes included. Past that the ones
   that are over go first, then the longest unused.
 - **They are not refused while writes are closed**, like the rest of signing

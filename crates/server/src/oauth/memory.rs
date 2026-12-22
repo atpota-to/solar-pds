@@ -23,7 +23,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 /// The most proofs remembered, each until its nonce is too old to be used
-/// again, two to four minutes. That many come at 34 requests a second.
+/// again, three minutes at the most. That many come at 45 requests a second.
 const MOST_PROOFS: usize = 8192;
 /// The most of one session.
 const SESSION_PROOFS: usize = 2048;

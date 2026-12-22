@@ -53,6 +53,12 @@ pub enum Trouble {
     Unfit(&'static str),
 }
 
+/// How other servers are asked, for whoever makes an app whose own could not
+/// be reached. It is the same for every address, so it tells a stranger
+/// nothing of the network this server is on.
+pub(super) const HOW_ASKED: &str =
+    "this server asks over TLS 1.3 only, on port 443, at public addresses, and does not wait long";
+
 /// The way to other servers. The network, but for a test, which has its own.
 pub trait Outside: Send + Sync {
     /// What is at `url`, an address a stranger may have chosen: the body of

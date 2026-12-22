@@ -433,7 +433,10 @@ fn a_stranger_is_not_told_what_a_name_stands_for_on_this_network() {
     told.dedup();
     assert_eq!(
         told,
-        ["the client's metadata document could not be reached"]
+        [
+            "the client's metadata document could not be reached: this server asks over TLS 1.3 \
+          only, on port 443, at public addresses, and does not wait long"
+        ]
     );
 
     // The log is told, in one line, whatever the other server put in it.

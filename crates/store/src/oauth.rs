@@ -53,8 +53,8 @@ const KEEP_OVER: u64 = 30 * DAY;
 
 /// A clock further past the newest thing written than this is not trusted to
 /// say what is old enough to clear. No longer than sessions that are over are
-/// kept: a clock that is wrong by less then only clears what is over by the
-/// right one too.
+/// kept: a clock that is wrong by less then clears no session that is not
+/// over by the right one too.
 const CLOCK_TRUSTED: u64 = KEEP_OVER;
 
 /// Which of the passwords made here a text has the shape of.

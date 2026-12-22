@@ -655,7 +655,8 @@ fn what_is_wrong_with_a_set_is_remembered_and_what_cannot_be_reached_is_not_told
     server
         .world
         .fail(&at, Trouble::Unreachable("10.0.0.7: refused".into()));
-    let unreachable = "a server it is kept on could not be reached";
+    let unreachable = "a server it is kept on could not be reached: this server asks over TLS 1.3 \
+         only, on port 443, at public addresses, and does not wait long";
     refused(&ask(&server, &[&nsid]), &nsid, unreachable);
     assert_eq!(server.world.asked().len(), 3);
     // Put right, but not looked at again within the minute.

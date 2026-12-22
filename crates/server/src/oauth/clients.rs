@@ -5,7 +5,7 @@
 //! it signs with, and whoever controls that address is the app. One under
 //! development says as much in the id itself.
 
-use super::outside::{Cache, Errand, Missing, Trouble, Wanted};
+use super::outside::{Cache, Errand, HOW_ASKED, Missing, Trouble, Wanted};
 use super::{Fault, hold};
 use solarpds_drisl::{Value, from_json};
 use solarpds_oauth::assertion::read_keys;
@@ -202,7 +202,7 @@ fn unread(errand: &Errand<'_>, what: &str, url: &str, why: Missing) -> Fault {
         Missing::Theirs(Trouble::Unfit(why)) => wrong(format!("{what} could not be read: {why}")),
         Missing::Theirs(Trouble::Unreachable(why)) => {
             errand.unreachable(url, &why);
-            wrong(format!("{what} could not be reached"))
+            wrong(format!("{what} could not be reached: {HOW_ASKED}"))
         }
     }
 }

@@ -15,7 +15,7 @@
 //! Nothing that is asked depends on who wants the set, so what was read for
 //! one app is as good for the next.
 
-use super::outside::{Cache, Errand, Missing, NoTurn, Trouble, Wanted};
+use super::outside::{Cache, Errand, HOW_ASKED, Missing, NoTurn, Trouble, Wanted};
 use super::{Fault, hold};
 use solarpds_drisl::{Value, from_json};
 use solarpds_mst::MemoryStore;
@@ -97,7 +97,9 @@ impl From<NotGranted> for Fault {
             NotGranted::Set(nsid, Missing::Theirs(why)) => {
                 let why: Cow<'_, str> = match why {
                     // The reason is in the log.
-                    Trouble::Unreachable(_) => "a server it is kept on could not be reached".into(),
+                    Trouble::Unreachable(_) => {
+                        format!("a server it is kept on could not be reached: {HOW_ASKED}").into()
+                    }
                     Trouble::Status(status) => {
                         format!("a server it is kept on answered {status}").into()
                     }

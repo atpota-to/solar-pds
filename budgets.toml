@@ -26,7 +26,7 @@ store_crates = 38
 # rustls, ring, rustls-webpki, rustls-pki-types, webpki-roots, untrusted,
 # getrandom and once_cell. Reading the system's roots instead of compiling
 # Mozilla's in would have been 48. The plan's target for the base is under
-# 60. Measured: 47.
+# 60. Measured: 48.
 server_crates = 48
 
 [footprint]
@@ -47,9 +47,9 @@ riscv32_with_http_flash_bytes = 183000
 
 # The `solarpds` program as it is copied onto a board: one static file for
 # 64-bit ARM Linux, with SQLite, musl, TLS and the server inside. The plan's
-# ceiling for the finished server is 6 MB. OAuth is still to come, so the
-# ceiling sits just above what was measured, and each thing added has to
-# raise it on purpose. The 32-bit ARM build is a little smaller.
+# ceiling for the finished server is 6 MB. This one sits just above what was
+# measured, so that each thing added has to raise it on purpose. The 32-bit
+# ARM build is a little smaller.
 # Handles, blobs and the JSON reader added 53,888 bytes. Writes, the
 # firehose, WebSocket and the commands that write added 119,040, which is
 # what this ceiling was set low to make visible. The fixes from the reviews

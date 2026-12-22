@@ -90,15 +90,16 @@ browsers may not know that header, and have not been tried, so the page
 names the app beside the buttons too.
 
 Every approval takes the password. Nothing in the browser says who was here
-before, so there is nothing to steal from it, and an app that asks to be
-let in without a page is told `login_required`.
+before, so there is nothing to steal from it. An app that asks to be let in
+without a page is told no: `login_required` if it has a key of its own, and
+otherwise `invalid_request` as soon as it asks, as the reference tells it.
 
 ## how a session works
 
 An access token is good for 25 minutes and is bound to a key the app holds:
 each request carries a proof signed with it (DPoP), for this method, this
-address and this token, with a nonce from this server that is a minute or
-two old. A token on its own is of no use to whoever finds it.
+address and this token, with a nonce from this server that is good for two
+to three minutes. A token on its own is of no use to whoever finds it.
 
 A refresh token gets new ones. It is used once, but not strictly: if the
 answer was lost on its way, which happens to a server on Wi-Fi on a
@@ -115,8 +116,9 @@ session ends. [What that misses](#what-is-not-done) is said below.
 | a session of an app that proves who it is with a key | 2 years from signing in, and 90 days from its last refresh |
 
 What a session may do is fixed when it is approved. Each method the server
-answers or passes on has a line in one table that says which permission it
-needs; a method with no line is refused. A write is judged before any of
+answers itself has a line in one table that says which permission it needs;
+one with no line is refused. A method it passes on needs leave to call that
+method at that service, whatever it is. A write is judged before any of
 it is written, each record of an `applyWrites` by itself. What is refused
 is a 403 `ScopeMissingError` that names the scope, as the reference has it.
 An OAuth session can never make an app password, change the account, or get
@@ -239,6 +241,10 @@ On purpose, each for the reason given:
     32 KB for a client's document.
 18. Whoever has a session's token may end the session: what a client with a
     key signs to say who it is, is not looked at when it signs out.
+19. A `client_id` and a `jwks_uri` may have no port, and the host is written
+    in lower case, as DNS has it.
+20. `redirect_uri` has to be sent, even by an app that has only one. The port
+    of one on the app's own machine is never compared.
 
 And like the reference, looser than the specification:
 

@@ -99,8 +99,8 @@ fn allow(
     }
 
     // Everything that could go wrong with the answer goes wrong here, before
-    // anything is written. An app let in and never told so would be there
-    // for two weeks, and nobody would know why it had not worked.
+    // anything is written, so that a request is not used up by an approval
+    // the app was never told of.
     asking.answer(office, &[("code", "")])?;
 
     let settled = {

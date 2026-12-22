@@ -38,7 +38,7 @@ pub const MAX_LIST_LEN: usize = 8 * 1024;
 /// The most scopes in such a list. The most seen from a real app is 35.
 pub const MAX_LIST_SCOPES: usize = 100;
 /// The longest list an app is given, in bytes, with its permission sets
-/// written out. The longest set seen, Bluesky's own, comes to 4,923.
+/// written out. The longest set seen comes to 6,421.
 pub const MAX_GRANTED_LEN: usize = 32 * 1024;
 
 /// Why a list of scopes was refused.
