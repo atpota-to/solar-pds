@@ -1516,9 +1516,9 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                                     .with_retries(4),
                             );
                             head(&mut out, &response, Length::Absent, true)?;
-                            send(&mut stream, &out, limits)?;
                             let result = subscription(
                                 stream,
+                                &out,
                                 std::mem::take(&mut buf),
                                 *cursor,
                                 place,
@@ -1658,7 +1658,8 @@ fn lock(writer: &Mutex<TcpStream>) -> MutexGuard<'_, TcpStream> {
     writer.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Serves a firehose subscription on a connection that has been upgraded.
+/// Serves a firehose subscription on a connection that is to be upgraded,
+/// which `upgraded` is the answer to.
 ///
 /// This thread reads what the client sends: it answers pings, honours the
 /// close, and takes any frame as a prompt to look for events another
@@ -1667,6 +1668,7 @@ fn lock(writer: &Mutex<TcpStream>) -> MutexGuard<'_, TcpStream> {
 /// and between them waits without a timeout. Either ending ends both.
 fn subscription(
     mut stream: TcpStream,
+    upgraded: &[u8],
     mut buf: Vec<u8>,
     cursor: Option<i64>,
     place: &Place,
@@ -1681,6 +1683,9 @@ fn subscription(
     };
     let range = range.map_err(io::Error::other)?;
     let newest = range.map_or(0, |(_, high)| high);
+    // Only once it is settled where now is. A subscriber that has been told
+    // it is one hears of everything written from then on.
+    send(&mut stream, upgraded, &limits)?;
     let mut out = Vec::new();
     // Where to start: from now on with no cursor; after the cursor with one,
     // or from the oldest event kept if the cursor is older than that.
