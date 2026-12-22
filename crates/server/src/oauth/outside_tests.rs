@@ -295,7 +295,7 @@ fn a_network_has_thirty_turns_in_five_minutes() {
 }
 
 #[test]
-fn a_networks_turns_take_a_hundred_seconds_at_most_in_five_minutes() {
+fn a_network_has_no_more_turns_once_they_have_taken_a_hundred_seconds() {
     let turns = Turns::new();
     // One turn that took this long.
     let took = |asker: Asker, time: Duration| {
@@ -321,6 +321,28 @@ fn a_networks_turns_take_a_hundred_seconds_at_most_in_five_minutes() {
     assert_eq!(took(stranger(2), Duration::ZERO), Ok(()));
     // It begins again when the count of turns does.
     assert_eq!(turns.take(stranger(1), 7_000 + WINDOW_MS).err(), None);
+}
+
+/// Review of 58add5f: a request that came while its network's last turn was
+/// under way was judged as if that had taken nothing, waited for the end of
+/// it, and had twenty seconds more.
+#[test]
+fn who_waited_for_the_end_of_a_networks_last_turn_is_given_none() {
+    let turns = Turns::new();
+    for _ in 0..4 {
+        turns.take(stranger(1), 0).ok().unwrap().began -= WHOLE_TURN;
+    }
+    let mut last = turns.take(stranger(1), 0).ok().unwrap();
+    std::thread::scope(|scope| {
+        let waits = scope.spawn(|| turns.take(stranger(1), 0).err());
+        until_waiting(&turns, 1);
+        last.began -= WHOLE_TURN;
+        drop(last);
+        assert_eq!(waits.join().unwrap(), Some(NoTurn::TooOften));
+    });
+    assert_eq!(state(&turns), (0, 0));
+    // Who has a session there is still given theirs.
+    assert_eq!(turns.take(guest(1), 0).err(), None);
 }
 
 #[test]

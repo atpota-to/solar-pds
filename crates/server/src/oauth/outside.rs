@@ -155,6 +155,9 @@ const TURNS: usize = 8;
 /// The turns there are, one of them only for who has a session here:
 /// strangers must not be able to keep an app from refreshing.
 const ALL_TURNS: usize = TURNS + 1;
+// Nor must names that never answer leave that one turn without a lookup. One
+// can hang for longer than the turn it was asked in, and into the next.
+const _: () = assert!(solarpds_fetch::MAX_LOOKUPS >= 2 * ALL_TURNS);
 /// How many may wait for a turn at once, each holding a connection.
 const WAITING: usize = 8;
 /// How many of those may be from one network.
@@ -170,8 +173,9 @@ const FAIR: Duration = Duration::from_secs(10);
 /// How many turns one network may have in [`WINDOW_MS`].
 const SHARE: u32 = 30;
 /// How long its turns may take in that time, together, in milliseconds.
-/// Most take a second or two. This is for five that nobody answers in, and
-/// it takes some twenty networks to hold every turn all the time.
+/// Most take a second or two. This is for five that nobody answers in. One
+/// begun just before that is still let finish, so it is two minutes at the
+/// most, and it takes twenty networks to hold every turn all the time.
 const SHARE_MS: u64 = 100 * 1000;
 /// The time a network's turns are counted over, in milliseconds.
 const WINDOW_MS: u64 = 5 * 60 * 1000;
@@ -263,6 +267,13 @@ impl Asking {
         true
     }
 
+    /// Whether a network's turns have taken as long as they may.
+    fn has_had_its_time(&self, from: Option<IpAddr>) -> bool {
+        self.counts
+            .iter()
+            .any(|count| count.from == from && count.took >= SHARE_MS)
+    }
+
     /// Takes `who` out of a list, once.
     fn leave(list: &mut Vec<Asker>, who: Asker) {
         if let Some(at) = list.iter().position(|other| *other == who) {
@@ -336,6 +347,11 @@ impl Turns {
             Asking::leave(&mut state.waiting, asker);
             if !state.has_room(asker) {
                 return Err(NoTurn::Busy);
+            }
+            // The turn it waited for the end of can have been the last of its
+            // network's share.
+            if !asker.signed_in && state.has_had_its_time(asker.from) {
+                return Err(NoTurn::TooOften);
             }
         }
         state.running.push(asker);

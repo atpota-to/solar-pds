@@ -94,8 +94,10 @@ impl Write for Timed {
 }
 
 /// The most lookups that may be running at once, those given up on
-/// included.
-const MAX_LOOKUPS: usize = 8;
+/// included. A lookup can outlive the wait for it, so there have to be more
+/// than there are ever waits at once: twice as many, for one still hanging
+/// from the wait before.
+pub const MAX_LOOKUPS: usize = 18;
 
 /// One of the [`MAX_LOOKUPS`] places, given back when dropped.
 struct Place(&'static AtomicUsize);
@@ -178,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lookup_that_hangs_is_given_up_on_and_no_more_than_eight_hang() {
+    fn a_lookup_that_hangs_is_given_up_on_and_only_so_many_hang() {
         static RUNNING: AtomicUsize = AtomicUsize::new(0);
         let began = Instant::now();
         for _ in 0..MAX_LOOKUPS {

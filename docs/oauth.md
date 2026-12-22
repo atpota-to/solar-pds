@@ -170,7 +170,8 @@ SD card and a battery. So a request leaves nothing behind:
   IPv6 network, with no redirects, a size limit and twenty seconds for
   everything. Eight such at once, and one more for apps that come with a
   session; one at a time from one network with two waiting, and in five
-  minutes no more than thirty, nor more than a hundred seconds of them.
+  minutes no more than thirty, nor any more once they have taken a hundred
+  seconds, which comes to two minutes at the most.
   Past that, 429 or 503 with `Retry-After`. If the proxy in front does not
   write `X-Forwarded-For`, everyone looks like one network and shares its
   one turn. [What that leaves](#what-is-not-done) is said below.

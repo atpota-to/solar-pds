@@ -176,8 +176,8 @@ struct Entry {
     /// else needs either.
     arriving_since: Option<Instant>,
     /// Whether what is arriving is the body of a request from an app someone
-    /// signed in to with OAuth. It gives up its place only if no connection
-    /// that anyone may open can.
+    /// signed in to with OAuth. While there are few of those they give up
+    /// their places only if no connection that anyone may open can.
     yields_last: bool,
     /// Whether it holds one of the places for long answers, and since when
     /// its writer has been waiting for the client to take more, if it is.
@@ -351,11 +351,18 @@ impl Shared {
         let socket = stream.try_clone().ok()?;
         let mut places = self.places();
         if places.held() >= self.limits.max_connections {
+            // The bodies apps are sending go last only while they have no
+            // more than a quarter of the places. With one in every place,
+            // everyone else would have a single place between them, each
+            // newcomer putting out the one before.
+            let bodies = |e: &&Entry| e.yields_last && !e.displaced;
+            let bodies = places.entries.iter().filter(bodies).count();
+            let few = bodies <= self.limits.max_connections / 4;
             let longest = places
                 .entries
                 .iter_mut()
                 .filter_map(|e| e.displaceable_since().map(|since| (since, e)))
-                .min_by_key(|(since, e)| (e.yields_last, *since))
+                .min_by_key(|(since, e)| (few && e.yields_last, *since))
                 .map(|(_, e)| e)?;
             Places::displace(longest);
         }

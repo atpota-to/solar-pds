@@ -17,6 +17,7 @@ mod deadline;
 mod dns;
 mod public;
 
+pub use deadline::MAX_LOOKUPS;
 pub use dns::txt;
 pub use public::request_public;
 
