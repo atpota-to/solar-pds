@@ -16,10 +16,10 @@
 use super::procedure::{GET_PREFERENCES, PUT_PREFERENCES, number, privileged_method, text};
 use super::proxy::APPVIEW;
 use super::{App, Call, Failure};
-use crate::oauth::unix_secs;
+use crate::oauth::{self, unix_secs};
 use solarpds_drisl::{Value, from_json};
 use solarpds_oauth::scope::{Action, Permissions, needed_blob, needed_repo, needed_rpc};
-use solarpds_oauth::session::no_earlier;
+use solarpds_oauth::session::access_is_over;
 use solarpds_oauth::tokens::SessionId;
 use solarpds_repo::{PublicKey, token};
 use solarpds_store::Account;
@@ -356,8 +356,10 @@ fn oauth_auth(app: &App, proved: &Proved) -> Result<Auth, Failure> {
     // The wall clock was asked already, with the store free. It may stand
     // at an hour long gone, where the newest thing in the store says that
     // it is later, or the session's own row does.
-    let now = no_earlier(app.oauth.time(&app.store)?, row.refreshed);
-    if proved.expires.saturating_mul(1_000_000) <= now || row.expires <= now {
+    let hour = app.oauth.hour(&app.store)?;
+    let recall = app.oauth.recall(&proved.session);
+    let rules = oauth::row(&row);
+    if access_is_over(&rules, proved.generation, proved.expires, &recall, hour) {
         return Err(auth_failure(401, "invalid_token", "Token expired"));
     }
     app.oauth.use_proof(proved)?;

@@ -100,13 +100,81 @@ const AHEAD: u64 = 30 * DAY;
 ///
 /// A refresh more than a month ahead is thought to be from a clock that was
 /// once wrong. Nothing would grow older in that session until the right one
-/// had caught up.
+/// had caught up. Within the month that is so of all but its access tokens,
+/// which [`access_is_over`] sees to.
 pub const fn no_earlier(now: u64, refreshed: u64) -> u64 {
     if refreshed > now && refreshed - now <= AHEAD {
         refreshed
     } else {
         now
     }
+}
+
+/// The time it is by what is the same for all sessions. What a session's own
+/// row says of it is for that session alone: one that was signed in to while
+/// the clock was ahead would else take every other with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hour {
+    /// The latest of the wall clock, and the newest commit or event with what
+    /// has gone by since that was found.
+    pub now: u64,
+    /// Whether the wall clock is behind that commit or event.
+    pub behind: bool,
+}
+
+impl Hour {
+    /// The time it is for a session that was last refreshed at `refreshed`.
+    ///
+    /// Where the wall clock is behind, that refresh and what has gone by since
+    /// count too: they are all that says how long the server has been up, over
+    /// its restarts. Where it is not, a refresh that has yet to happen is from
+    /// a clock that was once ahead, and the session would end early by as much
+    /// if anything were added.
+    pub fn for_session(self, refreshed: u64, recall: &Recall) -> u64 {
+        if self.behind {
+            let since = recall.given_ago.saturating_mul(1000);
+            self.now.max(refreshed.saturating_add(since))
+        } else {
+            no_earlier(self.now, refreshed)
+        }
+    }
+
+    /// The same for a code that was made at `created`. Nothing was given for
+    /// it yet, so what has gone by since is not known.
+    pub fn for_code(self, created: u64) -> u64 {
+        if self.behind {
+            self.now.max(created)
+        } else {
+            no_earlier(self.now, created)
+        }
+    }
+}
+
+/// Whether an access token of `generation` that was made to be good until
+/// `expires`, in seconds, has run out. `row` is its session's, and `recall`
+/// what [`Seen::recall`] says of that.
+///
+/// If the session was last given tokens longer ago than any of them is good
+/// for, by a clock that nobody sets, then this one has run out whatever the
+/// dates say. They say too little where the clock was once ahead: a token
+/// from then is dated ahead, and so is the row, which goes on saying how late
+/// it is until the clock has caught up. In an app that comes for tokens all
+/// the time it is never that long ago. So of tokens dated like that, none is
+/// taken that is older than the one before the last.
+pub fn access_is_over(
+    row: &Row<'_>,
+    generation: u32,
+    expires: u64,
+    recall: &Recall,
+    hour: Hour,
+) -> bool {
+    let now = hour.for_session(row.refreshed, recall);
+    let ends = expires.saturating_mul(SECOND);
+    let dated_ahead = now > hour.now || ends > now.saturating_add(ACCESS_LIFE);
+    recall.given_ago >= ACCESS_LIFE / 1000
+        || (dated_ahead && generation < row.brought)
+        || ends <= now
+        || row.expires <= now
 }
 
 /// What the rules look at in a session's row.
@@ -272,7 +340,7 @@ pub struct CodeBrought<'a> {
 }
 
 /// Judges a code by the row it names. If there is no row the answer is
-/// `invalid_grant`.
+/// `invalid_grant`. `now` is [`Hour::for_code`]'s.
 ///
 /// `awake` is whether the server is awake or thrifty. While it is not, its
 /// clock may be wrong, and nothing is refused for its age alone.
@@ -364,7 +432,7 @@ pub struct RefreshBrought<'a> {
 }
 
 /// Judges a refresh token by the row it names. If there is no row the answer
-/// is `invalid_grant`.
+/// is `invalid_grant`. `now` is [`Hour::for_session`]'s.
 ///
 /// `recall` is what [`Seen::recall`] says of the session, asked for inside
 /// the transaction too. `awake` is as for [`judge_code`].
@@ -1255,6 +1323,97 @@ mod tests {
         let recall = seen.recall(&id(9999), u64::MAX);
         let verdict = judge_refresh(&row(8), &token(7), recall, true, NOW);
         assert_eq!(granted(verdict), Some(9));
+    }
+
+    #[test]
+    fn how_late_it_is_for_a_session_is_said_by_the_clock_or_by_its_own_row() {
+        let ago = |ms| Recall {
+            seen: 0,
+            given_ago: ms,
+        };
+        let right = Hour {
+            now: NOW,
+            behind: false,
+        };
+        let behind = Hour {
+            behind: true,
+            ..right
+        };
+        // With the clock right the row counts only where it is later, and
+        // then stands still.
+        for (refreshed, now) in [(NOW - DAY, NOW), (NOW + DAY, NOW + DAY)] {
+            assert_eq!(right.for_session(refreshed, &ago(5000)), now);
+            assert_eq!(right.for_code(refreshed), now);
+        }
+        // With it behind, what has gone by since is added, unless what is
+        // written down says that it is later still.
+        for (refreshed, now) in [
+            (NOW - DAY, NOW),
+            (NOW - SECOND, NOW + 4 * SECOND),
+            (NOW + 90 * DAY, NOW + 90 * DAY + 5 * SECOND),
+        ] {
+            assert_eq!(behind.for_session(refreshed, &ago(5000)), now);
+        }
+        // Not for a code: of that it is not known.
+        assert_eq!(behind.for_code(NOW - DAY), NOW);
+        assert_eq!(behind.for_code(NOW + 90 * DAY), NOW + 90 * DAY);
+    }
+
+    #[test]
+    fn an_access_token_is_over_by_its_date_or_by_what_is_remembered() {
+        let over = |generation, ends: u64, ago: u64, refreshed| {
+            let recall = Recall {
+                seen: 0,
+                given_ago: ago / 1000,
+            };
+            let hour = Hour {
+                now: NOW,
+                behind: false,
+            };
+            let row = Row {
+                refreshed,
+                expires: NOW + 100 * DAY,
+                ..row(4)
+            };
+            access_is_over(&row, generation, ends / SECOND, &recall, hour)
+        };
+        let life = ACCESS_LIFE;
+        // By its date.
+        assert!(!over(4, NOW + SECOND, 0, NOW - DAY));
+        assert!(over(4, NOW, 0, NOW - DAY));
+        // By how long ago the session was last given any, whatever its date.
+        assert!(!over(4, NOW + life, life - SECOND, NOW));
+        assert!(over(4, NOW + life, life, NOW));
+        assert!(over(4, NOW + 300 * DAY, life, NOW));
+        // One from before a refresh is good until its own end, as one from
+        // two before is.
+        assert!(!over(3, NOW + SECOND, 0, NOW));
+        assert!(!over(2, NOW + SECOND, 0, NOW));
+        // But of tokens dated ahead, or in a session that is, only the last
+        // two are taken.
+        for (ends, refreshed) in [
+            (NOW + life + SECOND, NOW),
+            (NOW + 20 * DAY + life, NOW + 20 * DAY),
+        ] {
+            assert!(!over(4, ends, 0, refreshed));
+            assert!(!over(3, ends, 0, refreshed));
+            assert!(over(2, ends, 0, refreshed));
+        }
+        // Nor is any taken past the end of its session.
+        let hour = Hour {
+            now: NOW + 100 * DAY,
+            behind: false,
+        };
+        let row = Row {
+            expires: NOW + 100 * DAY,
+            ..row(4)
+        };
+        let ends = (NOW + 100 * DAY) / SECOND + 1;
+        let recall = Recall {
+            seen: 0,
+            given_ago: 0,
+        };
+        assert!(access_is_over(&row, 4, ends, &recall, hour));
     }
 
     #[test]

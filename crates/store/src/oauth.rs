@@ -341,25 +341,17 @@ impl Store {
     /// no clock of its own can wake in 1970, and time must not run
     /// backwards for a session because of it.
     pub fn oauth_now(&self, wall_micros: u64) -> Result<u64, Error> {
-        Ok(self.oauth_newest(wall_micros)?.max(wall_micros))
+        Ok(self.oauth_newest()?.max(wall_micros))
     }
 
-    /// The newest time the store has written down. If the clock is behind
-    /// that, as it is for as long as it takes to catch up with a clock that
-    /// was once ahead, the sessions' own times count too: they are all that
-    /// says how long the server has been up since, over its restarts. If it
-    /// is not they are left out, so that an app which refreshed while the
-    /// clock was ahead, with nothing else written, takes no other with it.
-    pub fn oauth_newest(&self, wall_micros: u64) -> Result<u64, Error> {
-        let newest = newest_written(&self.conn)?;
-        if newest <= wall_micros {
-            return Ok(newest);
-        }
-        let last: Option<i64> = self
-            .conn
-            .prepare_cached("SELECT max(refreshed) FROM oauth_session")?
-            .query_row([], |row| row.get(0))?;
-        Ok(newest.max(last.map_or(0, time_column)))
+    /// The newest time the store has written down of a commit or an event.
+    ///
+    /// The sessions' own times are not among them. One app that was signed in
+    /// to while the clock was ahead would else take every other with it as
+    /// soon as the clock is a second behind. How late it is for a session by
+    /// what its own row says is for that session alone.
+    pub fn oauth_newest(&self) -> Result<u64, Error> {
+        newest_written(&self.conn)
     }
 
     /// Makes the account's password, in place of the one it had if it had

@@ -29,6 +29,7 @@ mod outside;
 mod pages;
 mod sets;
 
+pub(crate) use desk::row;
 pub(crate) use memory::Memory;
 pub use outside::{Outside, Trouble, Wanted};
 

@@ -332,7 +332,7 @@ fn over(why: &'static str) -> Fault {
 }
 
 /// What the rules look at in a session.
-fn row(session: &OauthSession) -> Row<'_> {
+pub(crate) fn row(session: &OauthSession) -> Row<'_> {
     Row {
         client_id: &session.client_id,
         jkt: session.dpop_jkt.as_deref(),
@@ -444,7 +444,7 @@ fn exchanged(office: Office<'_>, call: &Call, body: &[u8]) -> Result<Vec<u8>, Fa
 
     let app = office.app();
     let store = app.store();
-    let now = memory.time(store)?;
+    let hour = memory.hour(store)?;
     let awake = store.power()?.state.writes_open();
     let mut verdict = Verdict::Later;
     let there = store.turn(session.as_bytes(), |there| {
@@ -463,21 +463,24 @@ fn exchanged(office: Office<'_>, call: &Call, body: &[u8]) -> Result<Vec<u8>, Fa
                     replayed_proof,
                 },
                 awake,
-                now,
+                hour.for_code(row.created),
             ),
-            Brought::Refresh(generation) => judge_refresh(
-                &row,
-                &RefreshBrought {
-                    client_id,
-                    jkt: &proof.jkt,
-                    generation,
-                    replayed_proof,
-                    look,
-                },
-                hold(&memory.seen).recall(&session, memory.now_ms()),
-                awake,
-                now,
-            ),
+            Brought::Refresh(generation) => {
+                let recall = memory.recall(&session);
+                judge_refresh(
+                    &row,
+                    &RefreshBrought {
+                        client_id,
+                        jkt: &proof.jkt,
+                        generation,
+                        replayed_proof,
+                        look,
+                    },
+                    recall,
+                    awake,
+                    hour.for_session(row.refreshed, &recall),
+                )
+            }
         };
         match verdict {
             Verdict::Move(change, _) => moved(change),

@@ -105,11 +105,12 @@ A refresh token gets new ones. It is used once, but not strictly: if the
 answer was lost on its way, which happens to a server on Wi-Fi on a
 windowsill, asking again with the same one gets another answer. Within a
 minute it is the same one again, since an app with two pages open may ask
-twice at once. After that it is a new one, and the tokens in the answer that
-was lost are of no more use: if someone brings them, someone else had them.
-Then, and when a refresh token comes after its successor has been used, it
-is taken as stolen and the session ends.
-[What that misses](#what-is-not-done) is said below.
+twice at once. After that it is a new one, and the refresh token in the
+answer that was lost is of no more use: if it comes all the same, someone
+else may have had that answer. Then, and when a refresh token comes after
+its successor has been used, it is taken as stolen and the session ends. The
+access token in that answer is good until its own end, as any is.
+[What this misses, and whom it can hit](#what-is-not-done), is said below.
 
 | | lasts |
 | --- | --- |
@@ -188,17 +189,20 @@ would be a way for a stranger to shut the owner out.
 ## the clock
 
 Ages are judged by the latest of the machine's clock, the newest post or
-event in the store and the session's own last refresh, so a board that
-starts with its clock behind does not take an old token for a new one.
-Proofs are not judged by the clock at all, but by the nonce in them, which
-goes by the time since the start. While the store is [waking](power.md), a
-token refused only for its age is told 503 and not that its session is over,
-because an app told that throws the session away.
+event in the store and, for each session by itself, its own last refresh, so
+a board that starts with its clock behind does not take an old token for a
+new one. An access token is over as well once its session was last given any
+25 minutes ago, which is counted by the time since the start and not by the
+clock. Proofs are judged by that time alone, through the nonce in them. While
+the store is [waking](power.md), a token refused only for its age is told 503
+and not that its session is over, because an app told that throws the session
+away.
+
 A clock far *ahead* is not noticed: an app that refreshes under it is
 signed out. If something was posted meanwhile, the time goes on from there
-once the clock is put right, and over a restart it goes on from the last
-refresh. An app that never came again could then use an old token until the
-clock catches up.
+once the clock is put right, and over a restart each session goes on from
+its own last refresh. The last access token of an app that never came again
+is then good for 25 minutes after each start, until the clock has caught up.
 
 Signing in, refreshing and signing out work in every power state, as they
 do with app passwords.
@@ -330,6 +334,14 @@ for TLS and takes a fifth of the time `p256` does.
   session at `/account` stops either here at once. A token for another
   service, had from `getServiceAuth` before that, is good there until it runs
   out, an hour at most.
+- **An answer that is more than a minute late.** An app that is several
+  programs with one place for its tokens, as a website can be, may ask again
+  while the first answer is still on its way. If that arrives after all and
+  is kept in the place of the newer one, the refresh token in it is taken as
+  stolen, and people have to sign in to that app again. Giving the same
+  tokens for longer than a minute would mend that and hide a thief for
+  longer. Two servers over one store, which this program warns of, do the
+  same to such an app without any lateness.
 - **Second factors, passkeys, a password of one's own choosing.** The
   password is the one the program made.
 - **Email.** `transition:email` is granted and there is no address to give.

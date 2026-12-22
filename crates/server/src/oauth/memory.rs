@@ -15,7 +15,7 @@ use super::sets::{self, Sets};
 use super::{hold, unix_micros};
 use crate::respond::{Failure, Proved, Response};
 use solarpds_oauth::dpop::{self, Nonces, Replays, UseError};
-use solarpds_oauth::session::Seen;
+use solarpds_oauth::session::{Hour, Recall, Seen};
 use solarpds_oauth::tokens::{Kept, SessionId, Start};
 use solarpds_store::Store;
 use std::borrow::Cow;
@@ -117,7 +117,12 @@ impl Memory {
     /// way time does not run backwards for a session. It does not stand still
     /// either, waiting for the clock to catch up: nothing would grow old.
     pub(crate) fn time(&self, store: &Store) -> Result<u64, solarpds_store::Error> {
-        let written = store.oauth_newest(unix_micros())?;
+        Ok(self.hour(store)?.now)
+    }
+
+    /// The same, and whether the wall clock is behind what is written down.
+    pub(crate) fn hour(&self, store: &Store) -> Result<Hour, solarpds_store::Error> {
+        let written = store.oauth_newest()?;
         let up = self.now_ms().saturating_mul(1000);
         let mut newest = hold(&self.newest);
         let running = newest.0.saturating_add(up.saturating_sub(newest.1));
@@ -127,12 +132,21 @@ impl Memory {
         } else {
             running
         };
-        Ok(latest.max(unix_micros()))
+        let wall = unix_micros();
+        Ok(Hour {
+            now: latest.max(wall),
+            behind: wall < written,
+        })
+    }
+
+    /// What is remembered of a session.
+    pub(crate) fn recall(&self, session: &SessionId) -> Recall {
+        hold(&self.seen).recall(session, self.now_ms())
     }
 
     /// Lets some time go by, for a test that cannot wait for it.
     #[cfg(test)]
-    pub(super) fn pass(&mut self, time: std::time::Duration) {
+    pub(crate) fn pass(&mut self, time: std::time::Duration) {
         self.began = self.began.checked_sub(time).unwrap_or(self.began);
     }
 
