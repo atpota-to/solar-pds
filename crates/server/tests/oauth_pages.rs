@@ -802,10 +802,13 @@ fn an_app_that_has_changed_since_it_asked_gets_no_answer_at_the_old_address() {
     let mut elsewhere = app.document(scope);
     elsewhere["redirect_uris"] = json!(["https://app.example.com/other"]);
     let less = app.document("atproto");
+    // What it asked for is known by where it was in the list there was.
+    let more = app.document("atproto blob:*/* repo:app.bsky.feed.post");
     let mut another_key = app.document(scope);
     another_key["jwks"]["keys"][0]["kid"] = json!("k2");
     let no_key = Client::public(1).document(scope);
-    for (round, document) in [elsewhere, less, another_key, no_key].iter().enumerate() {
+    let changed = [elsewhere, less, more, another_key, no_key];
+    for (round, document) in changed.iter().enumerate() {
         server.world.put(&app.id, document.to_string());
         forget_apps(&server, round as u8);
         let deny = [("action", "deny")];
@@ -1231,25 +1234,21 @@ fn an_account_that_is_switched_off_here_is_said_to_be() {
 fn a_request_as_long_as_any_goes_through_the_page() {
     let server = start("pages-long");
     let scopes: Vec<String> = (0..99)
-        .map(|n| {
-            format!(
-                "repo:com.example.a-rather-long-name-for-an-app-to-have.thing{n:02}?action=create"
-            )
-        })
+        .map(|n| format!("repo:com.example.a-rather-long-name-for-one-to-have.x{n:02}"))
         .collect();
     let scope = format!("atproto {}", scopes.join(" "));
-    let app = Client::public(1);
-    app.publish(&server.world, &scope);
+    let app = Client {
+        id: format!(
+            "http://localhost?redirect_uri=http://127.0.0.1/cb&scope={}",
+            scope.replace(' ', "+")
+        ),
+        redirect_uri: "http://127.0.0.1/cb".into(),
+        ..Client::public(1)
+    };
     let state = "s".repeat(1000);
     let address = pushed(&server, &app, &scope, &[("state", &state)]);
-    assert!(
-        (11_000..12_000).contains(&address.len()),
-        "{}",
-        address.len()
-    );
+    assert!((7500..8000).contains(&address.len()), "{}", address.len());
     let page = open(&server, &address);
-    // Longer than a parameter may be anywhere else.
-    assert!(value(&page.text(), "request_uri").len() > 8192);
     let allowed = allow(&server, &page);
     assert_eq!(sent(&allowed, '?')[1].1, state);
     let tokens = app.exchange(&server, &code(&allowed));

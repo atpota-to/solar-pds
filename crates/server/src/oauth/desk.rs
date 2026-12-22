@@ -23,7 +23,6 @@ use super::{
 use crate::respond::{Body, Response};
 use solarpds_drisl::json_string;
 use solarpds_oauth::assertion::{self, Assertion, AssertionError, Sender};
-use solarpds_oauth::client::ClientId;
 use solarpds_oauth::dpop::{self, Proof, Replays, UseError};
 use solarpds_oauth::jwk::Key;
 use solarpds_oauth::jwt::JwtError;
@@ -270,19 +269,17 @@ fn pushed(office: Office<'_>, call: &Call, body: &[u8]) -> Result<Vec<u8>, Fault
     sets::grant(&mut errand, &request.scope)?;
     drop(errand);
 
-    let whole = matches!(ClientId::parse(client_id)?, ClientId::Loopback(_))
-        && app.client.scope == request.scope;
+    // Each has been found in the list above, and a list has no more than can
+    // be counted so.
+    let scope = Asked::of(&request.scope, &app.client.scope)
+        .ok_or_else(|| Fault::ours("a scope an app may ask for is not in its list"))?;
     let request_uri = Request {
         // By how long the server has been up, as the page judges it. The
         // seal is no good after a restart, and the clock may be set between
         // the two.
         expires: (memory.now_ms() / 1000).saturating_add(REQUEST_SECS),
         redirect_uri: request.redirect_uri,
-        scope: if whole {
-            Asked::WholeOfClientId
-        } else {
-            Asked::Text(request.scope)
-        },
+        scope,
         state: request.state,
         fragment: request.response_mode == ResponseMode::Fragment,
         challenge: request.code_challenge,

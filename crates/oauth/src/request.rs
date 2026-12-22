@@ -8,13 +8,15 @@
 //!
 //! What this costs is length. The whole of it has to fit in the address the
 //! person's browser opens, so [`authorize_len`] says how long that will be
-//! before the client is given it.
+//! before the client is given it. The answer to a push has it too, and there
+//! is a client that takes none over 1,024 bytes. So what an app asks for,
+//! which can be long, is not written out: see [`Asked`].
 
 use crate::tokens::{MAC_LEN, Start, mac_over};
 use alloc::string::String;
 use alloc::vec::Vec;
 use hmac::Mac;
-use solarpds_drisl::{Decoder, Encoder, Item};
+use solarpds_drisl::{Decoder, Encoder, Item, sha256};
 use solarpds_repo::token::{base64url, from_base64url};
 
 /// How long a pushed request is good for, in seconds: what `expires_in`
@@ -23,24 +25,69 @@ pub const REQUEST_SECS: u64 = 5 * 60;
 
 /// The longest path and query the server hands out for the authorization
 /// page. The server's own limit on a request's first lines is above it, and
-/// so must be that of any proxy in front.
-pub const MAX_AUTHORIZE: usize = 12_000;
+/// so must be that of any proxy in front. nginx has 8 KB for the first line
+/// unless it is told otherwise.
+pub const MAX_AUTHORIZE: usize = 8000;
 
 /// How every sealed request begins, by RFC 9126's example.
 const PREFIX: &str = "urn:ietf:params:oauth:request_uri:";
 
 /// How many things a sealed request holds.
-const FIELDS: usize = 11;
+const FIELDS: usize = 12;
 
-/// The scopes a request asks for.
+/// How many bytes of its hash stand for a client's list of scopes. Nobody
+/// gains by making another list that has the same: the page says what the
+/// list it was made from says, and that is what is given.
+const LIST_HASH: usize = 16;
+
+/// The scopes a request asks for, by their places in the list its client has
+/// of all it may ask for. They have to be in it, word for word. The server
+/// has the list again when it needs them: from the client's document, which
+/// it reads for the page in any case, or from the client's own id.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Asked {
-    /// These, as the client wrote them.
-    Text(String),
-    /// All that a loopback client's own id lists. The id travels beside the
-    /// request and is mostly this list, so writing it twice would nearly
-    /// double the address.
-    WholeOfClientId,
+pub struct Asked {
+    /// The hash of the list, cut short, to know it by.
+    list: [u8; LIST_HASH],
+    /// The place of each scope in it, in the order the client asked.
+    places: Vec<u8>,
+}
+
+impl Asked {
+    /// `asked` by its places in `list`, both with a space between one scope
+    /// and the next. `None` if one is not there, or is further on than a
+    /// list may be long.
+    pub fn of(asked: &str, list: &str) -> Option<Asked> {
+        let listed: Vec<&str> = list.split(' ').collect();
+        let place = |scope| listed.iter().position(|there| *there == scope);
+        let places = asked.split(' ').map(|scope| place(scope)?.try_into().ok());
+        Some(Asked {
+            list: list_hash(list),
+            places: places.collect::<Option<_>>()?,
+        })
+    }
+
+    /// The scopes, as the client asked for them. `None` if this is not the
+    /// list they were asked from.
+    pub fn text(&self, list: &str) -> Option<String> {
+        if self.list != list_hash(list) {
+            return None;
+        }
+        let listed: Vec<&str> = list.split(' ').collect();
+        let scopes = self
+            .places
+            .iter()
+            .map(|place| listed.get(usize::from(*place)).copied());
+        Some(scopes.collect::<Option<Vec<_>>>()?.join(" "))
+    }
+}
+
+/// What a list of scopes is known by.
+fn list_hash(list: &str) -> [u8; LIST_HASH] {
+    let mut short = [0; LIST_HASH];
+    for (to, from) in short.iter_mut().zip(sha256(list.as_bytes())) {
+        *to = from;
+    }
+    short
 }
 
 /// The key a client signed in with, for a client that has one. The session
@@ -129,11 +176,9 @@ impl Request {
         let mut out = Encoder::new(body);
         out.array(FIELDS)
             .int(i64::try_from(self.expires).unwrap_or(i64::MAX))
-            .text(&self.redirect_uri);
-        match &self.scope {
-            Asked::Text(scope) => out.text(scope),
-            Asked::WholeOfClientId => out.null(),
-        };
+            .text(&self.redirect_uri)
+            .bytes(&self.scope.list)
+            .bytes(&self.scope.places);
         text_or_null(&mut out, self.state.as_deref());
         out.bool(self.fragment).text(&self.challenge);
         text_or_null(&mut out, self.jkt.as_deref());
@@ -154,9 +199,9 @@ impl Request {
         let request = Request {
             expires: from.int().ok()?.try_into().ok()?,
             redirect_uri: from.text().ok()?.into(),
-            scope: match read_text_or_null(&mut from)? {
-                Some(scope) => Asked::Text(scope),
-                None => Asked::WholeOfClientId,
+            scope: Asked {
+                list: from.bytes().ok()?.try_into().ok()?,
+                places: from.bytes().ok()?.into(),
             },
             state: read_text_or_null(&mut from)?,
             fragment: from.bool().ok()?,
@@ -239,7 +284,7 @@ mod tests {
         Request {
             expires: NOW + REQUEST_SECS,
             redirect_uri: "https://app.example/callback".into(),
-            scope: Asked::Text("atproto".into()),
+            scope: Asked::of("atproto", "atproto").unwrap(),
             state: None,
             fragment: false,
             challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM".into(),
@@ -272,17 +317,12 @@ mod tests {
     #[test]
     fn a_request_opens_to_what_was_sealed() {
         let start = start();
-        let whole = Request {
-            scope: Asked::WholeOfClientId,
-            ..full()
-        };
         let empty = Request {
-            scope: Asked::Text(String::new()),
             state: Some(String::new()),
             login_hint: Some(String::new()),
             ..bare()
         };
-        for request in [bare(), full(), whole, empty] {
+        for request in [bare(), full(), empty] {
             let uri = request.seal(&start, CLIENT);
             assert!(uri.starts_with("urn:ietf:params:oauth:request_uri:"));
             assert_eq!(Request::open(&start, CLIENT, &uri), Some(request));
@@ -292,10 +332,11 @@ mod tests {
     #[test]
     fn each_part_of_a_request_is_sealed_apart_from_the_others() {
         // Nothing left out of the body, and no two parts changed about.
-        let changes: [fn(&mut Request); 11] = [
+        let changes: [fn(&mut Request); FIELDS] = [
             |r| r.expires += 1,
             |r| r.redirect_uri.push('x'),
-            |r| r.scope = Asked::WholeOfClientId,
+            |r| r.scope.list[15] += 1,
+            |r| r.scope.places.push(0),
             |r| r.state = None,
             |r| r.fragment = false,
             |r| r.challenge.push('x'),
@@ -441,18 +482,58 @@ mod tests {
     }
 
     #[test]
-    fn a_real_app_with_a_long_scope_fits_with_room_to_spare() {
-        // simcluster.net, which asks for 12 scopes in 1,429 characters: the
-        // longest known.
+    fn what_is_asked_for_is_known_by_its_places_in_the_list_and_no_other_list() {
+        let list = "atproto repo:a.b.c rpc:a.b.d?aud=* repo:a.b.c?action=create";
+        for asked in [
+            list,
+            "atproto",
+            "rpc:a.b.d?aud=* atproto",
+            "repo:a.b.c atproto repo:a.b.c",
+        ] {
+            let places = Asked::of(asked, list).unwrap();
+            assert_eq!(places.text(list).as_deref(), Some(asked));
+            for other in [
+                "",
+                "atproto",
+                &format!("{list} "),
+                &list.replace("d?", "e?"),
+            ] {
+                assert_eq!(places.text(other), None, "{other}");
+            }
+        }
+        for asked in ["", "repo:a.b", "atproto  repo:a.b.c", "atproto repo:a.b.C"] {
+            assert_eq!(Asked::of(asked, list), None, "{asked}");
+        }
+        // As many as a document may list, and one more.
+        let list: Vec<String> = (0..257).map(|n| format!("s{n}")).collect();
+        let list = list.join(" ");
+        assert!(Asked::of("s0 s255", &list).is_some());
+        assert_eq!(Asked::of("s0 s256", &list), None);
+        // A place that is not in the list, which only this server could have
+        // written.
+        let mut wrong = Asked::of("s0", "s0").unwrap();
+        wrong.places.push(1);
+        assert_eq!(wrong.text("s0"), None);
+    }
+
+    #[test]
+    fn an_app_that_asks_for_a_great_deal_has_an_answer_every_client_reads() {
+        // @atcute/oauth-node-client 3.2.0 takes no answer to a push that is
+        // over 1,024 bytes. This one asks for as many scopes as one may, and
+        // is let be long in the other ways that apps are.
+        let list: Vec<String> = (0..100)
+            .map(|n| format!("repo:com.example.app.thing{n:02}?action=create"))
+            .collect();
+        let list = list.join(" ");
         let request = Request {
-            scope: Asked::Text("x".repeat(1429)),
+            redirect_uri: format!("https://app.example/{}", "x".repeat(80)),
+            scope: Asked::of(&list, &list).unwrap(),
             state: Some("x".repeat(43)),
-            jkt: full().jkt,
-            may_refresh: true,
-            ..bare()
+            login_hint: Some("did:plc:ewvi7nxzyoun6zhxrhs64oiz".into()),
+            ..full()
         };
         let uri = request.seal(&start(), CLIENT);
-        assert!((2200..2300).contains(&uri.len()), "{}", uri.len());
-        assert!(authorize_len(CLIENT, &uri) < 2400);
+        let answer = format!("{{\"request_uri\":\"{uri}\",\"expires_in\":300}}");
+        assert!((700..800).contains(&answer.len()), "{}", answer.len());
     }
 }

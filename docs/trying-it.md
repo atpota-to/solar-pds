@@ -115,9 +115,7 @@ it asks for; the password and Allow bring the browser back to the app.
 
 - **OAuth.** No app on the internet has signed in here. The server has to
   fetch what the app says about itself, over TLS 1.3 only, and an app whose
-  host speaks nothing newer than 1.2 cannot be let in. A proxy other than
-  Caddy may refuse the page's long address: it needs room for a request line
-  of 12 KB.
+  host speaks nothing newer than 1.2 cannot be let in.
 - **The relay.** Nothing here has been read by a running relay, only by
   Bluesky's relay code run as a program. If posts do not reach the AppView,
   the relay may say why: try

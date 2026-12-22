@@ -43,10 +43,11 @@ After putting back an older copy of a store, make a new password: the copy
 holds the password and the apps of its own time, one you had signed out
 among them.
 
-The proxy in front has to pass on request lines of 12 KB, since a request
-travels in the page's address (see [below](#nothing-is-kept-for-a-stranger)).
-Caddy does as it comes. nginx stops at 8 KB unless
-`large_client_header_buffers` is raised, which most apps stay under.
+The proxy in front has to pass on request lines of up to 8,020 bytes, since
+a request travels in the page's address (see
+[below](#nothing-is-kept-for-a-stranger)). Most are under 1,500. Caddy
+2.11 and nginx 1.24 both do as they come, tried with an address of 7,926;
+nginx refuses one of 8,180.
 
 ## what it answers
 
@@ -199,10 +200,13 @@ do with app passwords.
 
 On purpose, each for the reason given:
 
-1. A request is sealed rather than stored, so `request_uri` is about 2 KB
-   where the reference's is 70 bytes, and the page's address with it. An
-   app that asks for so much that the address would pass 12,000 bytes is
-   told `invalid_request`.
+1. A request is sealed rather than stored, so `request_uri` is 300 to 800
+   bytes for most apps where the reference's is 70, and the page's address
+   with it. What the app asks for is in it by its places in the list its
+   document has, so an app that changes that list while someone is at the
+   page has to send them again. If the address would pass 8,000 bytes, the
+   answer is `invalid_request`; only an app under development, with a very
+   long id, has been seen to come to that in a test.
 2. ES256 is the only algorithm, the one the specification asks of everyone.
 3. The times in a proof are not looked at, only its nonce.
 4. A refresh whose answer was lost, or that comes twice within a minute,
@@ -230,10 +234,24 @@ On purpose, each for the reason given:
 15. An access token from before a refresh is good until its own end.
 16. An app that has changed its key since someone signed in is told to have
     them sign in again.
+17. There are limits the reference does not have, or has higher: 1,024 bytes
+    of `state`, 100 scopes and eight permission sets in one request, and
+    32 KB for a client's document.
+18. Whoever has a session's token may end the session: what a client with a
+    key signs to say who it is, is not looked at when it signs out.
 
-And like the reference, looser than the specification: `state` may be left
-out, and a request may be pushed without a proof, which then binds its key
-at the exchange.
+And like the reference, looser than the specification:
+
+- `state` may be left out, and one used before is not refused;
+- a request may be pushed without a proof, which then binds its key at the
+  exchange;
+- a native app may be answered at an `https:` address of another site than
+  its `client_id`;
+- a client's document may leave out `grant_types` and `response_types`, and
+  what it signs to say who it is may leave out `exp`;
+- `transition:chat.bsky` works without `transition:generic` beside it;
+- a request to a method with no token at all is a 401 with no
+  `WWW-Authenticate`.
 
 ## how it is checked
 

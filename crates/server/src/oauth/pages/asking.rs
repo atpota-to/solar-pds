@@ -26,7 +26,7 @@ use solarpds_oauth::client::{ClientId, answer_url};
 use solarpds_oauth::include::dns_name;
 use solarpds_oauth::jwk::Key;
 use solarpds_oauth::params::{AuthorizationRequest, Prompt, ResponseMode};
-use solarpds_oauth::request::{Asked, Request};
+use solarpds_oauth::request::Request;
 use solarpds_oauth::scope::Scope;
 use solarpds_oauth::scope::words::describe;
 use solarpds_oauth::session::session_end;
@@ -41,7 +41,8 @@ const SHORT_ID: usize = 200;
 /// Shows the page.
 pub(in crate::oauth) fn ask(office: Office<'_>, call: &Call) -> Response {
     let asked = || {
-        let asking = Asking::open(office.memory, call.query.as_deref().unwrap_or_default())?;
+        let query = call.query.as_deref().unwrap_or_default();
+        let mut asking = Asking::open(office.memory, query)?;
         asking.check_unused(office)?;
         let granted = match asking.judge(office, call)? {
             Judged::Fine(granted) => granted,
@@ -56,9 +57,9 @@ pub(in crate::oauth) fn ask(office: Office<'_>, call: &Call) -> Response {
 pub(in crate::oauth) fn decide(office: Office<'_>, call: &Call, body: &[u8]) -> Response {
     let decided = || {
         let form = form(office, call, body)?;
-        let asking = Asking::open(office.memory, form)?;
+        let mut asking = Asking::open(office.memory, form)?;
         match &*field(form, "action")? {
-            "allow" => allow(office, call, form, &asking),
+            "allow" => allow(office, call, form, &mut asking),
             // It takes no password, and so writes nothing: a stranger could
             // press it. The request can still be allowed until its time is
             // up, by whoever has the password.
@@ -75,7 +76,12 @@ pub(in crate::oauth) fn decide(office: Office<'_>, call: &Call, body: &[u8]) -> 
 
 /// Lets the app in, if the password is right and what it is given is what
 /// was on the page.
-fn allow(office: Office<'_>, call: &Call, form: &str, asking: &Asking) -> Result<Response, Stop> {
+fn allow(
+    office: Office<'_>,
+    call: &Call,
+    form: &str,
+    asking: &mut Asking,
+) -> Result<Response, Stop> {
     let granted = match asking.judge(office, call)? {
         Judged::Fine(granted) => granted,
         Judged::Answered(response) => return Ok(response),
@@ -187,7 +193,8 @@ struct Asking {
     request_uri: String,
     /// What it holds.
     request: Request,
-    /// The scopes the app asks for, as it wrote them.
+    /// The scopes the app asks for, as it wrote them. They are in its own
+    /// list, so this is empty until [`Asking::judge`] has read that.
     scope: String,
 }
 
@@ -221,16 +228,11 @@ impl Asking {
                  back to it and start again.",
             ));
         }
-        let scope = match (&request.scope, ClientId::parse(&client_id)) {
-            (Asked::Text(scope), _) => scope.clone(),
-            (Asked::WholeOfClientId, Ok(ClientId::Loopback(client))) => client.scope,
-            _ => return Err(super::garbled()),
-        };
         Ok(Asking {
             client_id,
             request_uri,
             request,
-            scope,
+            scope: String::new(),
         })
     }
 
@@ -250,7 +252,7 @@ impl Asking {
 
     /// Looks again at whether the app may have this request answered where
     /// it says, and what it comes to.
-    fn judge(&self, office: Office<'_>, call: &Call) -> Result<Judged, Stop> {
+    fn judge(&mut self, office: Office<'_>, call: &Call) -> Result<Judged, Stop> {
         let mut errand = Errand::new(office.memory, call.from);
         self.judge_with(office, &mut errand)?;
         if self.request.prompt_none {
@@ -266,15 +268,15 @@ impl Asking {
 
     /// Looks again at whether the app may have this request answered where
     /// it says.
-    fn judge_client(&self, office: Office<'_>, call: &Call) -> Result<(), Stop> {
+    fn judge_client(&mut self, office: Office<'_>, call: &Call) -> Result<(), Stop> {
         self.judge_with(office, &mut Errand::new(office.memory, call.from))
     }
 
     /// The same, on an errand that may have more to do.
-    fn judge_with(&self, office: Office<'_>, errand: &mut Errand<'_>) -> Result<(), Stop> {
-        let asked = AuthorizationRequest {
+    fn judge_with(&mut self, office: Office<'_>, errand: &mut Errand<'_>) -> Result<(), Stop> {
+        let asked = |scope| AuthorizationRequest {
             redirect_uri: self.request.redirect_uri.clone(),
-            scope: self.scope.clone(),
+            scope,
             state: None,
             response_mode: ResponseMode::Query,
             code_challenge: String::new(),
@@ -284,7 +286,15 @@ impl Asking {
         };
         let key = self.request.client_key.as_ref();
         let key = key.map(|key| (key.kid.clone(), Key::from_coordinates(&key.x, &key.y)));
-        clients::judged(errand, &self.client_id, |app| {
+        let judged = clients::judged(errand, &self.client_id, |app| {
+            let scope = self.request.scope.text(&app.client.scope).ok_or_else(|| {
+                Fault::new(
+                    400,
+                    "invalid_scope",
+                    "the scopes in the client's document are not those it had when it asked",
+                )
+            })?;
+            let asked = asked(scope);
             app.client.check(&asked)?;
             let same = match (&key, &app.keys) {
                 (None, None) => true,
@@ -293,7 +303,7 @@ impl Asking {
                 }
                 _ => false,
             };
-            same.then_some(()).ok_or_else(|| {
+            same.then_some(asked.scope).ok_or_else(|| {
                 Fault::new(
                     400,
                     "invalid_client",
@@ -301,8 +311,9 @@ impl Asking {
                 )
             })
         })
-        .map(|_| ())
-        .map_err(|why| self.no_app(office, why))
+        .map_err(|why| self.no_app(office, why))?;
+        self.scope = judged.1;
+        Ok(())
     }
 
     /// What is said when the app cannot be judged, or is found wanting.
@@ -698,6 +709,7 @@ impl Goes<'_> {
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
+    use solarpds_oauth::request::Asked;
 
     #[test]
     fn a_page_is_good_until_its_time_is_up_and_not_a_second_more() {
@@ -707,7 +719,7 @@ mod tests {
             let request = Request {
                 expires,
                 redirect_uri: "https://app.example.com/cb".into(),
-                scope: Asked::Text("atproto".into()),
+                scope: Asked::of("atproto", "atproto").unwrap(),
                 state: None,
                 fragment: false,
                 challenge: "x".repeat(43),

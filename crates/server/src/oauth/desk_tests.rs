@@ -428,7 +428,7 @@ fn a_pushed_request_says_what_it_came_to_and_when_it_is_over() {
     let kid = "k1".to_owned();
     assert_eq!(request.client_key, Some(ClientKey { kid, x, y }));
     assert!(request.jkt.is_some() && request.may_refresh && !request.prompt_none);
-    assert_eq!(request.scope, Asked::Text(SCOPE.into()));
+    assert_eq!(request.scope.text(SCOPE).as_deref(), Some(SCOPE));
     assert_eq!(request.state.as_deref(), Some("s"));
 }
 
@@ -459,7 +459,7 @@ fn time_goes_on_from_the_newest_thing_written_down_and_never_back() {
 }
 
 #[test]
-fn an_app_under_development_does_not_have_its_scopes_written_twice() {
+fn an_app_under_development_has_its_scopes_by_their_places_in_its_id() {
     let desk = Desk::new("desk-loopback");
     let push = |scope: &str| {
         let client = format!(
@@ -481,7 +481,8 @@ fn an_app_under_development_does_not_have_its_scopes_written_twice() {
         assert_eq!(status, 201, "{body}");
         desk.opened(&client, &body)
     };
-    assert_eq!(push(SCOPE).scope, Asked::WholeOfClientId);
-    assert_eq!(push("atproto").scope, Asked::Text("atproto".into()));
+    for asked in [SCOPE, "atproto"] {
+        assert_eq!(push(asked).scope.text(SCOPE).as_deref(), Some(asked));
+    }
     assert_eq!(push(SCOPE).client_key, None);
 }

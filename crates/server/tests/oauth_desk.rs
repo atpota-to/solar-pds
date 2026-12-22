@@ -614,12 +614,20 @@ fn a_request_with_a_permission_set_that_cannot_be_read_is_refused_before_anyone_
 #[test]
 fn a_request_too_long_for_a_browsers_address_is_refused_before_anyone_is_sent_here() {
     let server = start("desk-push-long");
-    let app = Client::public(1);
     let most: Vec<String> = (0..99)
-        .map(|n| format!("repo:com.example.{}.x{n:02}", "a".repeat(60)))
+        .map(|n| format!("repo:com.example.{}.x{n:02}", "a".repeat(43)))
         .collect();
     let most = format!("atproto {}", most.join(" "));
-    app.publish(&server.world, &most);
+    // Only an app under development can come to so much, with all it may ask
+    // for in its id.
+    let app = Client {
+        id: format!(
+            "http://localhost?redirect_uri=http://127.0.0.1/&scope={}",
+            most.replace(' ', "+")
+        ),
+        redirect_uri: "http://127.0.0.1/".into(),
+        ..Client::public(1)
+    };
     // Each is as long as it may be by itself. Together they are too much.
     let state = "s".repeat(1024);
     let reply = sound(app.push(&server, &most, &[("state", &state)]));
@@ -630,7 +638,7 @@ fn a_request_too_long_for_a_browsers_address_is_refused_before_anyone_is_sent_he
     assert_eq!(reply.status, 201, "{}", reply.text());
     let uri = reply.json()["request_uri"].as_str().unwrap().to_owned();
     let query = form(&[("client_id", &app.id), ("request_uri", &uri)]);
-    assert!("/oauth/authorize?".len() + query.len() <= 12_000);
+    assert!("/oauth/authorize?".len() + query.len() <= 8000);
 }
 
 #[test]
