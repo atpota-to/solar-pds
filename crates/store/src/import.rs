@@ -185,9 +185,10 @@ impl Store {
     /// Takes in a repo, as [`Store::import_repo`] does, in place of the repo
     /// of an account that is here and deactivated, as one moved away leaves
     /// it, so that it can be moved back. Its tree and records are replaced;
-    /// its keys, app passwords, preferences and blobs stay, and it stays
-    /// deactivated. An account not here is made, as by `import_repo`; one
-    /// here and active is refused with [`ImportError::AccountExists`].
+    /// its keys, passwords, the apps signed in to it, preferences and blobs
+    /// stay, and it stays deactivated. An account not here is made, as by
+    /// `import_repo`; one here and active is refused with
+    /// [`ImportError::AccountExists`].
     pub fn replace_repo(
         &mut self,
         input: &mut dyn Read,

@@ -4,7 +4,8 @@
 //! An account signs in with an app password, made from the command line.
 //! Each is 80 random bits, which nobody can guess even with the store in
 //! hand, so it is kept as a SHA-256 and needs no slow hash: a password a
-//! person chose would, and comes with OAuth.
+//! person chose would, and there are none. The password that approves an app
+//! on this server's own page is the account password, in `oauth.rs`.
 
 use crate::{Account, Error, Store, account_row};
 use rusqlite::{OptionalExtension, TransactionBehavior};
@@ -22,6 +23,28 @@ pub(crate) fn random<const N: usize>() -> Result<[u8; N], Error> {
         .and_then(|mut f| f.read_exact(&mut out))
         .map_err(Error::from)?;
     Ok(out)
+}
+
+/// Random bits as base32 letters with a dash after every `group` of them:
+/// how every password made here is written. Bits short of a whole letter at
+/// the end are left out.
+pub(crate) fn base32_groups(bits: &[u8], group: usize) -> String {
+    let mut letters = String::new();
+    let mut acc: u32 = 0;
+    let mut have = 0;
+    for byte in bits {
+        acc = (acc << 8) | u32::from(*byte);
+        have += 8;
+        while have >= 5 {
+            have -= 5;
+            let index = ((acc >> have) & 31) as usize;
+            if letters.len() % (group + 1) == group {
+                letters.push('-');
+            }
+            letters.push(char::from(BASE32.get(index).copied().unwrap_or(b'a')));
+        }
+    }
+    letters
 }
 
 /// An app password, as listed: never the password itself.
@@ -53,7 +76,9 @@ pub struct Refreshed {
     pub next_id: String,
 }
 
-fn app_password_hash(did: &str, password: &str) -> [u8; 32] {
+/// What is kept of a password: the DID goes in with it, so that the same
+/// password on two accounts would not show.
+pub(crate) fn password_hash(did: &str, password: &str) -> [u8; 32] {
     let mut input = Vec::with_capacity(did.len() + 1 + password.len());
     input.extend_from_slice(did.as_bytes());
     input.push(b':');
@@ -70,7 +95,8 @@ fn app_password_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AppPassword> {
     })
 }
 
-fn micros(value: u64) -> Result<i64, Error> {
+/// A time as the tables keep it.
+pub(crate) fn micros(value: u64) -> Result<i64, Error> {
     i64::try_from(value).map_err(|_| Error::Corrupt("a time out of range"))
 }
 
@@ -139,22 +165,7 @@ impl Store {
         }
         self.check_private()?;
         // 80 random bits, sixteen base32 letters in four groups.
-        let bits = random::<10>()?;
-        let mut letters = String::with_capacity(19);
-        let mut acc: u32 = 0;
-        let mut have = 0;
-        for byte in bits {
-            acc = (acc << 8) | u32::from(byte);
-            have += 8;
-            while have >= 5 {
-                have -= 5;
-                let index = ((acc >> have) & 31) as usize;
-                if letters.len() % 5 == 4 {
-                    letters.push('-');
-                }
-                letters.push(char::from(BASE32.get(index).copied().unwrap_or(b'a')));
-            }
-        }
+        let letters = base32_groups(&random::<10>()?, 4);
         let token_key: String = random::<16>()?.iter().map(|b| format!("{b:02x}")).collect();
         let added = self
             .conn
@@ -166,7 +177,7 @@ impl Store {
             .execute((
                 account.id,
                 name,
-                app_password_hash(&account.did, &letters).as_slice(),
+                password_hash(&account.did, &letters).as_slice(),
                 privileged,
                 micros(now_micros)?,
                 token_key,
@@ -193,7 +204,7 @@ impl Store {
         account: &Account,
         password: &str,
     ) -> Result<Option<AppPassword>, Error> {
-        let hash = app_password_hash(&account.did, &password.to_ascii_lowercase());
+        let hash = password_hash(&account.did, &password.to_ascii_lowercase());
         Ok(self
             .conn
             .prepare_cached(

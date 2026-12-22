@@ -12,6 +12,7 @@ mod blob;
 mod error;
 mod export;
 mod import;
+mod oauth;
 mod power;
 mod schema;
 mod session;
@@ -22,6 +23,10 @@ pub use blob::{BlobAdded, BlobError, BlobInfo, Intake, KEEP_UNUSED_MICROS, MAX_B
 pub use error::{Error, ImportError};
 pub use export::{Export, ExportReport};
 pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
+pub use oauth::{
+    Approved, CODE_MICROS, Change, ClientKey, KEYED_IDLE, MAX_OAUTH_SESSIONS, NewSession,
+    OauthSession, PasswordShape, SessionId, password_shape,
+};
 pub use power::{Power, PowerState};
 pub use session::{AppPassword, Refreshed};
 pub use status::DEACTIVATED;

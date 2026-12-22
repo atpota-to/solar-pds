@@ -12,11 +12,11 @@
 | | |
 | --- | --- |
 | [`crates/store`](../crates/store) | The SQLite file: its tables, importing a repo, exporting one, and reading records and tree nodes from it |
-| [`crates/cli`](../crates/cli) | The `solarpds` command: `import`, `export`, `accounts`, `record` (one record as JSON, the way `getRecord` answers), `identity`, `blobs`, `create-account`, `signing-key`, `write` and `serve` |
+| [`crates/cli`](../crates/cli) | The `solarpds` command: `import`, `export`, `accounts`, `record` (one record as JSON, the way `getRecord` answers), `identity`, `blobs`, `create-account`, `signing-key`, `write`, `app-password`, `password`, `sessions`, `serve` and more; run it with nothing after it to see them all |
 | `CarStream` in [`crates/repo`](../crates/repo) | A CAR reader that takes its input in pieces, so a file never has to be in memory whole |
 | [`tools/measure-store.py`](../tools/measure-store.py) | Imports and exports real repos and reports what each step cost |
 
-The tables follow the build plan, and so far there are ten:
+The tables follow the build plan, and so far there are fourteen:
 
 | table | holds | key |
 | --- | --- | --- |
@@ -30,6 +30,10 @@ The tables follow the build plan, and so far there are ten:
 | `refresh_token` | the refresh tokens given out and not used up, and the token each used one was replaced by | the token's id |
 | `secret` | secrets only this server knows, such as what session tokens are signed with | name |
 | `preference` | each account's preferences for the app | account |
+| `power` | the [power state](power.md) the supervisor last set, in one row | none |
+| `account_password` | the one password an account approves apps with on this server's own page, as a SHA-256 of the DID and the password, and when it was made | account |
+| `oauth_session` | each app the owner has approved: whose it is, what it asked for and was given, the key its proofs are signed with, and its times | sixteen random bytes |
+| `oauth_challenge` | what each approval of the last day was asked with, so that a request is approved once | the challenge |
 
 Reading or listing records uses the `record` table alone and never touches
 the tree. An export is the commit and two table scans. Both tables of
@@ -68,7 +72,41 @@ Version 2 added the indexes on revision; version 3 the handle, the DID
 document and the two blob tables, and its upgrade reads every record once to
 find the blobs it refers to; version 4 the signing key and the event log;
 version 5 when each blob came; version 6 what signing in needs; version 7
-the key each app password's access tokens carry.
+the key each app password's access tokens carry; version 8 whether an
+account is active; version 9 which session a refresh token belongs to;
+version 10 the power state; version 11 what [OAuth](oauth.md) needs, which
+is its last three tables and nothing in the others.
+
+## apps signed in with OAuth
+
+What an app may do and how its tokens work is in [oauth.md](oauth.md). What
+the store has to do with it:
+
+- **One row for each app approved, and no tokens.** The row begins as the
+  code the app is sent back with and becomes the session once the app has
+  brought it. A token is made from the row's id and a count, with a key in
+  `secret`, so there is none to keep. A refresh is one small update, in the
+  same transaction as the decision to allow it.
+- **The account password is 100 random bits**, made by the program and shown
+  once, so a plain SHA-256 is kept, as for app passwords. It and app
+  passwords have different shapes, and neither is taken for the other.
+  Making a new one, or removing it, ends the account's sessions in the same
+  transaction, unless `--keep-sessions` is given. Killed at 150 random
+  moments, `solarpds password` left either the old password and all of its
+  sessions or the new one and none.
+- **Clearing happens when an app is approved**, and at no other time, since
+  nothing here runs on a timer. Codes nobody brought go after ten minutes,
+  challenges after a day, and sessions thirty days after they are over.
+  Nothing is cleared while writes are closed, or by a clock more than thirty
+  days past the newest thing written down. A clock ahead by less can only
+  clear what is over by the right time too.
+- **An account has 200 at the most**, codes included. Past that the ones
+  that are over go first, then the longest unused.
+- **They are not refused while writes are closed**, like the rest of signing
+  in, and an account that is deactivated keeps its password and its apps.
+
+Putting back an older copy of a store brings back the password and the apps
+of its time, one signed out since among them. A new password ends them all.
 
 ## one write
 
@@ -367,6 +405,10 @@ there. And a record without a `$type` is accepted, for the reason given above.
 - **The sequence floor.** The plan asks that event numbers never go back,
   even after a restore from backup. They never go back in one store; a
   restored copy carries on from wherever the copy was taken.
+- **A clock once far ahead makes OAuth's time jump.** Ages are judged by the
+  later of the clock and the newest time written down. A commit made with
+  the clock a year ahead ends every session approved before it, and those
+  apps have to sign in again.
 - **Not read by a person.** Every review was by an AI agent, and the counts
   in their reports are their own claims. The review of writes and the
   firehose is in [server.md](server.md#what-a-review-of-writes-and-the-firehose-found).

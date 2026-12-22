@@ -7,7 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 const APPLICATION_ID: i64 = 0x7350_4453;
 
 /// The newest schema this code understands.
-const VERSION: i64 = 10;
+const VERSION: i64 = 11;
 
 /// How much memory SQLite may use for its page cache unless told otherwise,
 /// in KiB. Everything beyond this lives on disk, which is what keeps a large
@@ -59,7 +59,7 @@ struct Migration {
 /// What takes a store from each version to the next: the first entry from 1
 /// to 2, and so on. A new store is made at version 1 and brought up through
 /// all of them, so there is one path to the newest schema, not two.
-const MIGRATIONS: [Migration; 9] = [
+const MIGRATIONS: [Migration; 10] = [
     // An export of what is new since a revision reads these, so its cost
     // follows the size of the difference and not of the repo. Each also
     // holds the table's own key, which is the order a piece resumes in.
@@ -229,6 +229,77 @@ CREATE TABLE power (
     since       INTEGER NOT NULL,
     boot        TEXT
 ) STRICT;
+",
+        then: None,
+    },
+    // OAuth: the password that approves an app, the apps approved, and the
+    // challenges they were approved with.
+    Migration {
+        sql: "
+-- The one password an account's owner approves an app with, on this server's
+-- own page. It is 100 random bits, so a SHA-256 of the account's DID and the
+-- password is kept, as for an app password. Not a row of app_password: it
+-- opens no session by itself, and an app password must not open this page.
+CREATE TABLE account_password (
+    account INTEGER PRIMARY KEY,
+    hash    BLOB NOT NULL,
+    made    INTEGER NOT NULL
+) STRICT;
+
+-- One row for each app an account's owner has approved. It begins as the
+-- code the app is sent back with and becomes the session once the app has
+-- brought the code, so there is no table of codes. Tokens are not kept: each
+-- is made from the id, sixteen random bytes, and the generation, with a key
+-- in `secret`. What is long comes last, so that looking over the times does
+-- not read it.
+-- generation is 0 for a code, and then which refresh token is the current
+-- one, so that an older one is known for what it is; refreshes, whether the
+-- app may refresh at all; created, when it was approved, which a code's few
+-- minutes run from; refreshed, when a code or a refresh token last moved it
+-- on, by which the longest unused goes when there are too many, and that of
+-- an app with a key ends when it is long unused; expires, when it is over
+-- however it is used.
+-- dpop_jkt is the thumbprint of the key its proofs are signed with, null
+-- until the app has shown one, which may be when it brings the code. key_id,
+-- key_x and key_y are the app's own key, null for an app without one, so
+-- that what it signs is checked with nothing fetched; key_checked, when its
+-- document was last seen to list that key, so that taking the key out of the
+-- document ends the session.
+-- client_id is the address of the app's document. redirect_uri and challenge
+-- are what the app must bring with the code, and null once it has. asked is
+-- the scopes as the app wrote them, and scope what they came to when the
+-- owner approved, which is what the session may do until it ends.
+CREATE TABLE oauth_session (
+    id           BLOB PRIMARY KEY,
+    account      INTEGER NOT NULL,
+    generation   INTEGER NOT NULL,
+    refreshes    INTEGER NOT NULL,
+    created      INTEGER NOT NULL,
+    refreshed    INTEGER NOT NULL,
+    expires      INTEGER NOT NULL,
+    key_checked  INTEGER,
+    dpop_jkt     TEXT,
+    key_id       TEXT,
+    key_x        TEXT,
+    key_y        TEXT,
+    client_id    TEXT NOT NULL,
+    redirect_uri TEXT,
+    challenge    TEXT,
+    asked        TEXT NOT NULL,
+    scope        TEXT NOT NULL
+) STRICT;
+-- For an account's list, for ending all of them, and for counting them.
+CREATE INDEX oauth_session_account ON oauth_session (account);
+
+-- The PKCE challenges apps were approved with in the last day, and when, so
+-- that a request is approved once. Kept apart from the sessions, because one
+-- stays used after its session has ended. session is the one it made, so
+-- that pressing Allow twice gets the same code and not an error.
+CREATE TABLE oauth_challenge (
+    challenge TEXT PRIMARY KEY,
+    session   BLOB NOT NULL,
+    used      INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
 ",
         then: None,
     },

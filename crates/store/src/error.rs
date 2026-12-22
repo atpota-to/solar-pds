@@ -40,6 +40,8 @@ pub enum Error {
     /// A name that is empty, longer than 64 characters, or holds a control
     /// character.
     BadName,
+    /// What was to be kept is longer than the store keeps.
+    TooLong,
     /// The account already has something by this name.
     NameTaken(String),
     /// The write-ahead log could not be emptied: a reader or a writer held
@@ -48,6 +50,22 @@ pub enum Error {
     /// Writes are closed: the server is winding down or waking (see
     /// [`PowerState`](crate::PowerState)).
     WritesClosed,
+}
+
+impl Error {
+    /// Whether it is only that another connection, of this program or of
+    /// another, had the store for longer than is waited for: the same again
+    /// a little later may well do.
+    pub fn is_busy(&self) -> bool {
+        match self {
+            Error::Busy => true,
+            Error::Sqlite(e) => matches!(
+                e.sqlite_error_code(),
+                Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+            ),
+            _ => false,
+        }
+    }
 }
 
 impl fmt::Display for Error {
@@ -77,6 +95,7 @@ impl fmt::Display for Error {
             Error::BadName => {
                 f.write_str("a name must be 1 to 64 characters, none of them control characters")
             }
+            Error::TooLong => f.write_str("that is too long to keep"),
             Error::NameTaken(name) => write!(f, "the account already has one named {name:?}"),
             Error::Busy => f.write_str(
                 "the write-ahead log is in use by a reader or writer, and could not be emptied",
