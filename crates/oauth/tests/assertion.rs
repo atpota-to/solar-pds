@@ -30,7 +30,10 @@ const OTHERWISE: [(&str, &str); 8] = [
 
 /// Assertions both refuse, where ours says it in other words.
 const REWORDED: [(&str, &str); 7] = [
-    ("another type", "Unsupported client_assertion_type"),
+    (
+        "another type",
+        "client_assertion_type is missing, or is not one this server takes",
+    ),
     ("no kid", "\"kid\" required in client_assertion"),
     ("kid empty", "\"kid\" required in client_assertion"),
     ("alg none", "the algorithm must be ES256"),

@@ -1065,10 +1065,10 @@ fn an_address_that_was_changed_on_the_way_is_a_page_and_never_a_redirect() {
         (request_uri.to_owned(), "Nothing is being asked"),
         (
             format!("{query}&{request_uri}"),
-            "This address is not whole",
+            "Part of this request is missing",
         ),
-        (format!("{evil}&{query}"), "This address is not whole"),
-        (format!("{query}&x=%zz"), "This address is not whole"),
+        (format!("{evil}&{query}"), "Part of this request is missing"),
+        (format!("{query}&x=%zz"), "Part of this request is missing"),
         // The seal is for one app alone.
         (format!("{evil}&{request_uri}"), "not one of this server"),
         (

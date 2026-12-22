@@ -154,7 +154,7 @@ impl fmt::Display for AssertionError {
             AssertionError::Token(why) => {
                 return write!(f, "Validation of \"client_assertion\" failed: {why}");
             }
-            AssertionError::Kind => "Unsupported client_assertion_type",
+            AssertionError::Kind => "client_assertion_type is missing, or is not one this server takes",
             AssertionError::NoKid => "\"kid\" required in client_assertion",
             AssertionError::UnknownKey => {
                 "Validation of \"client_assertion\" failed: no applicable key found in the JSON Web Key Set"

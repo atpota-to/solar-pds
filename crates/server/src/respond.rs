@@ -1318,7 +1318,7 @@ pub(crate) fn answer_procedure(
 
 /// Answers one request that has no body to read: a query, a refusal, or
 /// a procedure asked for the wrong way. Procedures with a body are answered
-/// through [`answer_procedure`] once the body has been read. Requests for
+/// through `answer_procedure` once the body has been read. Requests for
 /// another service are the listener's to pass on; here they are answered
 /// as not implemented.
 pub fn respond(app: &App, request: &Request<'_>) -> Response {

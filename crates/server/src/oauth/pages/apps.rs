@@ -300,6 +300,53 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The list's own form carries a ticket in place of the password, so that
+    /// ending a second app does not take it again. Ten minutes on it does.
+    #[test]
+    fn the_password_is_asked_for_again_after_ten_minutes() {
+        let dir = std::env::temp_dir().join(format!("solarpds-{}-pages-ten", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir.join("s.db")).unwrap();
+        let (did, now) = ("did:web:owner.test", unix_micros());
+        let key = SigningKey::from_bytes(Curve::K256, &[1; 32]).unwrap();
+        store.create_account(did, &key, now).unwrap();
+        let account = store.account(did).unwrap().unwrap();
+        let password = store.set_account_password(&account, false, now).unwrap();
+        let hostname = "pds.test".to_owned();
+        let app = Mutex::new(App::new(store, Config { hostname }).unwrap());
+        let mut memory = Memory::new("pds.test", &[1; 32], &[2; 32]);
+        let call = Call {
+            route: crate::oauth::Route::Account,
+            method: crate::oauth::Method::Post,
+            query: None,
+            content_type: Some("application/x-www-form-urlencoded".into()),
+            proofs: crate::oauth::Proofs::None,
+            origin: None,
+            fetch_site: None,
+            from: None,
+        };
+        let send = |memory: &Memory, with: &str| {
+            let body = format!("handle={did}&{with}");
+            let answer = sessions(Office::new(&app, memory), &call, body.as_bytes());
+            let crate::respond::Body::Bytes(page) = answer.body else {
+                panic!("a page that is not bytes");
+            };
+            (answer.status, String::from_utf8(page).unwrap())
+        };
+        let (status, page) = send(&memory, &format!("password={password}"));
+        assert_eq!(status, 200, "{page}");
+        let ticket = page.split_once("name=\"ticket\" value=\"").unwrap().1;
+        let ticket = format!("ticket={}", ticket.split_once('"').unwrap().0);
+        memory.pass(std::time::Duration::from_secs(9 * 60));
+        assert_eq!(send(&memory, &ticket).0, 200);
+        memory.pass(std::time::Duration::from_secs(2 * 60));
+        let (status, page) = send(&memory, &ticket);
+        assert_eq!(status, 400, "{page}");
+        assert!(page.contains("It is over ten minutes"), "{page}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_day_is_written_as_people_write_one() {
         assert_eq!(day(1_798_000_000_000_000), "23\u{a0}Dec\u{a0}2026");

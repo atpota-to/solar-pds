@@ -18,6 +18,9 @@
 //!
 //! What each scope means follows `@atproto/oauth-scopes` 0.6.0, the library
 //! of the reference implementation, and its answers are the test vectors.
+//! The server has nothing yet that `account:` and `identity:` would allow,
+//! nor a use for a scope's normal form. Those are here so that every answer
+//! of the reference's can be held against this one's.
 //! Where this differs, `tests/scopes.rs` lists the case with its reason.
 //! `space:` scopes are for a part of atproto this server does not have, and
 //! are unknown here.

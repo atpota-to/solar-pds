@@ -95,7 +95,8 @@ fn an_apps_document_is_read_once_for_everyone() {
 #[test]
 fn a_document_that_is_no_good_is_refused_and_not_read_again_at_once() {
     let server = start("clients-bad");
-    let not_json = "the client's metadata document is not JSON this server can read";
+    let not_json = "the client's metadata document is not JSON this server can read: it \
+                    takes no fractions, and no name twice";
     let id = fresh();
     let twice = document(&id).to_string().replacen(
         '{',
@@ -315,7 +316,8 @@ fn keys_that_cannot_be_had_are_told_of_as_the_document_is() {
     for (body, why) in [
         (
             "<html>",
-            "the client's key set is not JSON this server can read",
+            "the client's key set is not JSON this server can read: it takes no fractions, and no \
+             name twice",
         ),
         ("{}", "the client's key set has no list of keys"),
         ("[]", "the client's key set has no list of keys"),

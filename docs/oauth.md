@@ -185,10 +185,11 @@ would be a way for a stranger to shut the owner out.
 
 Ages are judged by the latest of the machine's clock, the newest post or
 event in the store and the session's own last refresh, so a board that
-starts with its clock behind does not take an old token for a new one. Proofs are not judged by the clock at all, but by
-the nonce in them, which goes by the time since the start. While the store
-is [waking](power.md), a token refused only for its age is told 503 and not
-that its session is over, because an app told that throws the session away.
+starts with its clock behind does not take an old token for a new one.
+Proofs are not judged by the clock at all, but by the nonce in them, which
+goes by the time since the start. While the store is [waking](power.md), a
+token refused only for its age is told 503 and not that its session is over,
+because an app told that throws the session away.
 A clock far *ahead* is not noticed: an app that refreshes under it is
 signed out. If something was posted meanwhile, the time goes on from there
 once the clock is put right, and over a restart it goes on from the last

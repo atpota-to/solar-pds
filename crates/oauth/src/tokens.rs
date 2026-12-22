@@ -37,7 +37,7 @@ const TICKET_SECS: u64 = 10 * 60;
 const ACCESS_TYPE: &str = "at+jwt";
 
 /// HMAC-SHA256 with `key`, over nothing yet.
-fn keyed(key: &[u8; 32]) -> Hmac<Sha256> {
+pub(crate) fn keyed(key: &[u8; 32]) -> Hmac<Sha256> {
     // HMAC fills a key this short up with zeros. Doing it here gives a key
     // of the one length that cannot be refused.
     let mut block = [0; 64];

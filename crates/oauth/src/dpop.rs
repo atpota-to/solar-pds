@@ -19,6 +19,7 @@
 
 use crate::jwk::{JwkError, Key, Verify};
 use crate::jwt::{Jwt, JwtError};
+use crate::tokens::keyed;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
@@ -55,13 +56,7 @@ pub struct Nonces(Hmac<Sha256>);
 impl Nonces {
     /// Nonces made from `secret`.
     pub fn new(secret: &[u8; 32]) -> Nonces {
-        // HMAC fills a key this short up with zeros. Doing it here gives a
-        // key of the one length that cannot be refused.
-        let mut key = [0; 64];
-        for (to, from) in key.iter_mut().zip(secret) {
-            *to = *from;
-        }
-        Nonces(Mac::new(&key.into()))
+        Nonces(keyed(secret))
     }
 
     /// The code whose base64url is the nonce of one minute.

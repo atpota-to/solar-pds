@@ -1,8 +1,8 @@
 //! The server.
 //!
-//! Two halves. [`respond`] turns one request into one response by asking the
+//! Two halves. `respond` turns one request into one response by asking the
 //! store; it touches no socket, so it can be tested with plain values and
-//! driven by anything. [`serve`] is the listener that drives it on an
+//! driven by anything. `serve` is the listener that drives it on an
 //! operating system: one thread for each connection, blocking reads and
 //! writes, and no timers of its own.
 //!

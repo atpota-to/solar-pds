@@ -158,7 +158,7 @@ fn field<'a>(form: &'a str, name: &str) -> Result<Cow<'a, str>, Stop> {
 fn garbled() -> Stop {
     Stop::new(
         400,
-        "This address is not whole",
+        "Part of this request is missing",
         "Something in it was lost or changed on the way here. Go back to the app and start again.",
     )
 }
@@ -300,7 +300,7 @@ fn who_fields(html: &mut Html, name: &str, fixed: bool, wrong: Option<&Wrong>) {
         } else {
             wrong_password
         })
-        .put("><p class=\"soft\" id=\"which\">The one made with <code>solarpds password</code>. Not an app password.</p>");
+        .put("><p class=\"soft\" id=\"which\">The one from whoever runs this server, who makes it with <code>solarpds password</code>. Not an app password.</p>");
 }
 
 /// Writes what is wrong with a field, before the field itself, and returns

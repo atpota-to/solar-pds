@@ -7,6 +7,7 @@
 //! the rest. [`OAuthError`] is how all of this crate's callers are told what
 //! to answer when a client got something wrong.
 
+use crate::scope::MAX_LIST_SCOPES;
 use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -28,8 +29,6 @@ pub(crate) const MAX_VALUE: usize = 8192;
 /// The longest `state` taken, in bytes. It goes back in a header, where each
 /// byte may take three.
 const MAX_STATE: usize = 1024;
-/// The most scopes one request may name. The most seen is 35.
-const MAX_SCOPES: usize = 100;
 
 /// What a client got wrong, in the two parts OAuth answers with: `error` and
 /// `error_description`. Everything in this module and in [`crate::client`]
@@ -201,7 +200,9 @@ fn json(body: &[u8]) -> Result<Vec<(String, Option<String>)>, OAuthError> {
         JsonErrorKind::DuplicateKey => {
             OAuthError::request("the body's JSON has the same name twice")
         }
-        _ => OAuthError::request("the body is not JSON this server can read"),
+        _ => {
+            OAuthError::request("the body is not JSON this server can read: it takes no fractions")
+        }
     })?;
     let Value::Map(object) = object else {
         return Err(OAuthError::request("the body is not a JSON object"));
@@ -409,7 +410,7 @@ fn scope(asked: Option<&str>) -> Result<String, OAuthError> {
     const NEEDED: OAuthError =
         OAuthError::new("invalid_scope", "The \"atproto\" scope is required");
     let asked = asked.ok_or(NEEDED)?;
-    let scopes = split_scope(asked, MAX_SCOPES).map_err(OAuthError::request)?;
+    let scopes = split_scope(asked, MAX_LIST_SCOPES).map_err(OAuthError::request)?;
     if !scopes.contains(&"atproto") {
         return Err(NEEDED);
     }
@@ -730,8 +731,8 @@ mod tests {
             }
             all
         };
-        assert!(asked(&[("scope", &scopes(MAX_SCOPES))]).is_ok());
-        assert!(asked(&[("scope", &scopes(MAX_SCOPES + 1))]).is_err());
+        assert!(asked(&[("scope", &scopes(MAX_LIST_SCOPES))]).is_ok());
+        assert!(asked(&[("scope", &scopes(MAX_LIST_SCOPES + 1))]).is_err());
     }
 
     #[test]

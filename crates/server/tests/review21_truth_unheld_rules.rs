@@ -2,7 +2,8 @@
 //!
 //! Rules that hold, and that no test held: each of these passes, and each
 //! fails with a change to the source that every other test lets by. The
-//! change is named above the test.
+//! change is named above the test. With all ten changes made at once,
+//! `cargo test --workspace` had nothing to say but for this file.
 
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -143,6 +144,7 @@ fn a_code_from_the_page_is_of_no_use_with_another_key_than_asked_for_it() {
     };
     let reply = thief.exchange(&server, &code);
     assert_eq!(reply.status, 400, "{}", reply.text());
+    assert!(reply.text().contains("by another key than the request's"));
 
     // The control: with its key, the app is let in.
     let app = Client::public(1);
@@ -155,10 +157,13 @@ fn a_code_from_the_page_is_of_no_use_with_another_key_than_asked_for_it() {
 /// With `(None, _) => None` there every other test passes.
 #[test]
 fn a_key_that_was_only_named_is_the_only_one_that_can_bring_the_code() {
-    let server = start("review21-truth-named-key");
     let app = Client::public(1);
-    app.publish(&server.world, "atproto");
-    let push = || {
+    let brought_by = |app_with: Client| {
+        let server = start(&format!(
+            "review21-truth-named-{}",
+            thumbprint(&app_with.key)
+        ));
+        app.publish(&server.world, "atproto");
         let fields = form(&[
             ("client_id", CLIENT),
             ("response_type", "code"),
@@ -170,15 +175,22 @@ fn a_key_that_was_only_named_is_the_only_one_that_can_bring_the_code() {
         ]);
         let pushed = request(&server, "POST", "/oauth/par", FORM, &fields);
         let fields = allow(&server, &pushed);
-        code(&request(&server, "POST", "/oauth/authorize", FORM, &fields))
+        let code = code(&request(&server, "POST", "/oauth/authorize", FORM, &fields));
+        let reply = app_with.exchange(&server, &code);
+        (reply.status, reply.text())
     };
-    let other = Client {
-        key: Client::public(2).key,
+    // Both have the code and the secret that goes with it.
+    let with = |seed: u8| Client {
+        key: Client::public(seed).key,
         verifier: app.verifier.clone(),
         ..Client::public(1)
     };
-    let reply = other.exchange(&server, &push());
-    assert_eq!(reply.status, 400, "{}", reply.text());
+    let (status, says) = brought_by(with(2));
+    assert_eq!(status, 400, "{says}");
+    assert!(says.contains("by another key than the request's"), "{says}");
+    // The control: the one that was named can.
+    let (status, says) = brought_by(with(1));
+    assert_eq!(status, 200, "{says}");
 }
 
 /// The page takes a form and nothing else, by the `filter` on its kind in

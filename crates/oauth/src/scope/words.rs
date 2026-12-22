@@ -162,7 +162,7 @@ pub fn describe(scopes: &[Scope<'_>]) -> Vec<Group> {
         ("Know which account is yours", who, None),
         ("Change who you are on the network", identity, Some(NOT_YET)),
         (
-            "Do nearly everything in your account that an app password can",
+            "Read and change nearly everything in your account",
             nearly_all,
             None,
         ),
@@ -359,9 +359,7 @@ mod tests {
         let all = lines("atproto transition:generic repo:a.b.c blob:image/* transition:chat.bsky");
         // The two that it takes in are not said again as if they were all.
         assert_eq!(all.len(), 3, "{all:?}");
-        assert!(
-            all[1].starts_with("Do nearly everything in your account that an app password can")
-        );
+        assert!(all[1].starts_with("Read and change nearly everything in your account"));
         assert!(all[1].contains("delete anything in it"));
         assert!(all[2].contains("private messages"));
     }

@@ -179,7 +179,11 @@ fn wrong(description: impl Into<std::borrow::Cow<'static, str>>) -> Fault {
 /// Reads JSON. Fractions and names given twice are refused with the rest of
 /// what is not well formed.
 fn json(body: &[u8], what: &str) -> Result<Value, Fault> {
-    from_json(body).map_err(|_| wrong(format!("{what} is not JSON this server can read")))
+    from_json(body).map_err(|_| {
+        wrong(format!(
+            "{what} is not JSON this server can read: it takes no fractions, and no name twice"
+        ))
+    })
 }
 
 /// What a client is told when `what`, at an address it gave, could not be
