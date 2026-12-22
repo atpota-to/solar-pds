@@ -720,8 +720,6 @@ fn list_records(app: &App, params: &Params<'_>) -> Handled {
     Ok(with(200, JSON, body))
 }
 
-/// The handle a DID document gives: the first `at://` name it is also known
-/// as.
 /// A handle hosted here, resolved to its account's DID. Anyone else's is
 /// passed on to the AppView for a signed-in client, as the reference asks
 /// it, and is not found for anyone else.
@@ -738,6 +736,8 @@ fn resolve_handle(app: &App, params: &Params<'_>) -> Handled {
     Ok(with(200, JSON, body))
 }
 
+/// The handle a DID document gives: the first `at://` name it is also known
+/// as.
 fn handle_in_document(doc: &[u8]) -> Option<String> {
     let doc = Value::decode(doc).ok()?;
     let Some(Value::Array(names)) = doc.get("alsoKnownAs") else {
@@ -908,8 +908,6 @@ fn get_latest_commit(app: &App, params: &Params<'_>) -> Handled {
     Ok(with(200, JSON, body))
 }
 
-/// One account as the sync calls describe it. Every account here is
-/// active: there is no way yet to make one anything else.
 /// An account's place in `listRepos` (with its head) or its answer to
 /// `getRepoStatus` (without, and with its revision only while it is
 /// active), as the reference gives them.
@@ -1272,7 +1270,7 @@ pub(crate) fn procedure_call(
     credentials: &Credentials,
 ) -> Option<(Call, Takes, Needs)> {
     let nsid = request.path.strip_prefix("/xrpc/")?;
-    if request.method != "POST" {
+    if request.method != "POST" || proxy::preferences_elsewhere(request, credentials, nsid) {
         return None;
     }
     let (takes, needs) = procedure::procedure(nsid)?;

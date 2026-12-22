@@ -206,9 +206,6 @@ On purpose, each for the reason given:
 15. An access token from before a refresh is good until its own end.
 16. An app that has changed its key since someone signed in is told to have
     them sign in again.
-17. Preferences are the ones kept here whatever service `atproto-proxy`
-    names, so it is always Bluesky's AppView that an app needs leave to ask
-    for them. The reference passes them on to the one named.
 
 And like the reference, looser than the specification: `state` may be left
 out, and a request may be pushed without a proof, which then binds its key

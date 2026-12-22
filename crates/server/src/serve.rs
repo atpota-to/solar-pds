@@ -316,7 +316,8 @@ impl Shared {
     ///
     /// A commit made through the server's own connection does not change
     /// `data_version`, so whatever writes through it must wake the
-    /// subscribers itself with [`crate::Events::poke`]. Nothing does yet.
+    /// subscribers itself with [`crate::Events::poke`], as a write asked
+    /// for over the network does.
     fn news(&self) {
         let (version, events) = {
             let app = self.app();

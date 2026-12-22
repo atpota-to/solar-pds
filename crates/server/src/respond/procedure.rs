@@ -16,7 +16,10 @@ use solarpds_drisl::{Cid, Key, Value, from_json, json_string, to_json};
 use solarpds_lexicon::Checked;
 use solarpds_oauth::scope::Action;
 use solarpds_repo::token;
-use solarpds_store::{Account, BlobAdded, BlobError, Expect, Intake, RecordWrite, WriteError};
+use solarpds_store::{
+    Account, BlobAdded, BlobError, Expect, Intake, PasswordShape, RecordWrite, WriteError,
+    password_shape,
+};
 use solarpds_syntax::{AtIdentifier, Nsid, RecordKey, Tid};
 
 /// How long an access token lasts: two hours.
@@ -32,6 +35,11 @@ const GRACE_SECS: u64 = 2 * 60 * 60;
 pub(crate) const MAX_WRITE_BODY: usize = 2 * 1024 * 1024;
 /// The largest JSON body of anything else.
 pub(crate) const MAX_SMALL_BODY: usize = 64 * 1024;
+
+/// Reading the preferences kept for the Bluesky app.
+pub(super) const GET_PREFERENCES: &str = "app.bsky.actor.getPreferences";
+/// Replacing them.
+pub(super) const PUT_PREFERENCES: &str = "app.bsky.actor.putPreferences";
 
 /// What a procedure's body is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,11 +94,7 @@ pub(super) const PROCEDURES: [(&str, Takes, Needs); 9] = [
         Takes::Blob,
         Needs::AccessOrService,
     ),
-    (
-        "app.bsky.actor.putPreferences",
-        Takes::Json(MAX_WRITE_BODY),
-        Needs::Access,
-    ),
+    (PUT_PREFERENCES, Takes::Json(MAX_WRITE_BODY), Needs::Access),
 ];
 
 /// What a procedure takes and needs, if this server answers it.
@@ -108,7 +112,7 @@ type SignedIn = fn(&App, &Auth, &Params<'_>) -> Handled;
 /// [`Auth::may_ask`], as above.
 pub(super) const SIGNED_IN: [(&str, SignedIn); 3] = [
     ("com.atproto.server.getSession", get_session),
-    ("app.bsky.actor.getPreferences", get_preferences),
+    (GET_PREFERENCES, get_preferences),
     ("com.atproto.server.getServiceAuth", get_service_auth),
 ];
 
@@ -260,7 +264,7 @@ pub(crate) fn answer_json(app: &App, call: &Call, auth: Option<&Auth>, body: &[u
         ("com.atproto.server.createSession", _) => create_session(app, body),
         ("com.atproto.server.refreshSession", Some(auth)) => refresh_session(app, auth),
         ("com.atproto.server.deleteSession", Some(auth)) => delete_session(app, auth),
-        ("app.bsky.actor.putPreferences", Some(auth)) => put_preferences(app, auth, body),
+        (PUT_PREFERENCES, Some(auth)) => put_preferences(app, auth, body),
         (_, Some(auth)) => write(app, call, auth, body),
         _ => Err(auth_failure(401, "AuthMissing", "Authentication Required")),
     });
@@ -280,12 +284,17 @@ fn create_session(app: &App, body: &[u8]) -> Handled {
     let body = json_body(body)?;
     let identifier = text(&body, "identifier").ok_or_else(|| invalid("identifier is required"))?;
     let password = text(&body, "password").ok_or_else(|| invalid("password is required"))?;
+    // The account password is for this server's own page. Someone who gives
+    // it to an app is told so by its shape, before it is looked at: the
+    // answer is the same whether it is right or not, and whoever it is for.
     let refused = || {
-        auth_failure(
-            401,
-            "AuthenticationRequired",
-            "Invalid identifier or password",
-        )
+        let message = match password_shape(password) {
+            Some(PasswordShape::Account) => {
+                "Sign in here with an app password, not the account password"
+            }
+            _ => "Invalid identifier or password",
+        };
+        auth_failure(401, "AuthenticationRequired", message)
     };
     let account = match AtIdentifier::new(identifier) {
         Ok(AtIdentifier::Did(did)) => app.store.account(did.as_str())?,
@@ -354,8 +363,8 @@ fn get_session(app: &App, auth: &Auth, _: &Params<'_>) -> Handled {
 }
 
 /// The kind of preference that holds the birth date. The reference shows it
-/// only to a full session, never to one opened with an app password, and
-/// every session here is one of those.
+/// only to a session opened with the account's password, never to an app
+/// password's or an OAuth one, and every session here is one of those two.
 const PERSONAL_DETAILS: &str = "app.bsky.actor.defs#personalDetailsPref";
 /// A kind the reference works out from the birth date when it is read, and
 /// never keeps.
@@ -379,7 +388,7 @@ fn stored_preferences(app: &App, auth: &Auth) -> Result<Vec<Value>, Failure> {
 }
 
 fn get_preferences(app: &App, auth: &Auth, _: &Params<'_>) -> Handled {
-    // What an app password may see: the app's own, short of the birth date.
+    // The app's own, short of the birth date.
     let shown: Vec<Value> = stored_preferences(app, auth)?
         .into_iter()
         .filter(|p| text(p, "$type").is_some_and(|t| app_preference(t) && t != PERSONAL_DETAILS))
@@ -555,7 +564,7 @@ fn put_preferences(app: &App, auth: &Auth, body: &[u8]) -> Handled {
             "Do not have authorization to set preferences: {PERSONAL_DETAILS}"
         )));
     }
-    // The new list replaces what an app password may set. What it may not,
+    // The new list replaces what a session here may set. What it may not,
     // the birth date and anything kept from before that is not the app's,
     // stays as it was. The declared age is worked out, never kept.
     let mut kept: Vec<Value> = stored_preferences(app, auth)?
@@ -572,6 +581,8 @@ fn put_preferences(app: &App, auth: &Auth, body: &[u8]) -> Handled {
     if !Value::Array(kept).encode(&mut bytes) {
         return Err(invalid("a preference holds a link that is not a CID"));
     }
+    // The command line may have ended the session since, as in [`write`].
+    auth.still_there(app)?;
     app.store.set_preferences(&auth.account, &bytes)?;
     Ok(nothing())
 }
@@ -847,12 +858,18 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
             }
             // Every write is checked against what the app was let do before
             // a record is looked at. One that cannot be read is refused
-            // below, in its turn.
+            // below, in its turn. A batch is mostly many of a kind, and each
+            // kind is looked for once in what may be a long list of scopes.
+            let mut allowed: Vec<(Action, String)> = Vec::new();
             for write in writes {
                 if let (Ok((_, action)), Ok(collection)) =
                     (action_of(write), collection_field(write))
                 {
-                    auth.may_write(action, &collection)?;
+                    let kind = (action, collection);
+                    if !allowed.contains(&kind) {
+                        auth.may_write(action, &kind.1)?;
+                        allowed.push(kind);
+                    }
                 }
             }
             for write in writes {
@@ -898,6 +915,10 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
             },
         })
         .collect();
+    // A large body takes a small board a second or more to parse and check,
+    // and the command line, which does not wait for this server's hold on
+    // the store, may have ended the session meanwhile.
+    auth.still_there(app)?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX))

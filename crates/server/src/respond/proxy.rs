@@ -15,7 +15,7 @@
 //! done here yet, and such a request is refused with a reason.
 
 use super::auth::{self, Auth, Credentials, Needs};
-use super::procedure;
+use super::procedure::{self, GET_PREFERENCES, PUT_PREFERENCES};
 use super::{App, Failure, Response, field, internal, invalid};
 use crate::oauth::unix_secs;
 use solarpds_http::{Request, single};
@@ -133,9 +133,29 @@ const GET_RECORD: &str = "com.atproto.repo.getRecord";
 /// A custom feed: the token goes to its feed generator, through the AppView.
 const GET_FEED: &str = "app.bsky.feed.getFeed";
 
+/// Whether an app someone signed in to with OAuth asks for preferences and
+/// names a service to ask. It has them from there, as in the reference, and
+/// never those kept here unless the service is the default AppView, whose
+/// they are in name. An app is often let ask its own service anything there
+/// is, and the person was not told that this would show it what they mute.
+///
+/// An app password's session has those kept here, whatever it names.
+pub(super) fn preferences_elsewhere(
+    request: &Request<'_>,
+    credentials: &Credentials,
+    nsid: &str,
+) -> bool {
+    matches!(nsid, GET_PREFERENCES | PUT_PREFERENCES)
+        && matches!(credentials, Credentials::Proved(_))
+        && request
+            .header("atproto-proxy")
+            .is_some_and(|named| named.trim() != APPVIEW)
+}
+
 /// Whether a request is for another service: an XRPC method this server
-/// does not answer itself. As in the reference, every such method goes to
-/// a service, the one an `atproto-proxy` header names or else the AppView.
+/// does not answer itself, or [`preferences_elsewhere`]. As in the
+/// reference, every such method goes to a service, the one an
+/// `atproto-proxy` header names or else the AppView.
 /// `hosted` says whether an account, by DID or handle, is hosted here:
 /// `resolveHandle` and `getRecord` are answered here for those, and for a
 /// client with no token.
@@ -162,7 +182,7 @@ pub(crate) fn proxy_call(
         if ours || matches!(credentials, Credentials::None) {
             return None;
         }
-    } else if super::answered_here(nsid) {
+    } else if super::answered_here(nsid) && !preferences_elsewhere(request, credentials, nsid) {
         return None;
     }
     let mut headers = Vec::new();
@@ -189,7 +209,7 @@ pub(crate) fn proxy_call(
 
 /// The service a request names, as `did#service`, checked as the reference
 /// checks it.
-pub(super) fn named_service(proxy_to: &str) -> Result<(&str, &str), Failure> {
+fn named_service(proxy_to: &str) -> Result<(&str, &str), Failure> {
     let Some((did, service)) = proxy_to.split_once('#') else {
         return Err(invalid("no service id specified in proxy header"));
     };

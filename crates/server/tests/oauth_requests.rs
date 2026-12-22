@@ -827,33 +827,22 @@ fn naming_a_service_does_not_change_who_answers_a_method_kept_here() {
     missing(&reply, "blob:image/png", "an upload");
     let reply = reads.ask("GET", "com.atproto.server.getSession", &to, "");
     assert_eq!(reply.json()["did"], DID);
-    // Preferences are the AppView's in name, and it is the ones kept here
-    // that are read and changed whatever other service is named. So what an
-    // app may ask of a service of its own does not open them.
+    // Preferences are the AppView's in name.
     let elsewhere = "did:web:api.example.com#bsky_appview";
-    let theirs = App::new(
-        &server,
-        &format!(
-            "atproto {} {}",
-            rpc("app.bsky.actor.getPreferences", elsewhere),
-            rpc("app.bsky.actor.putPreferences", elsewhere)
-        ),
-    )
-    .ready();
     let to = format!("atproto-proxy: {elsewhere}\r\n");
-    for (method, nsid, body) in [
-        ("GET", "app.bsky.actor.getPreferences", ""),
-        (
-            "POST",
-            "app.bsky.actor.putPreferences",
-            r#"{"preferences":[]}"#,
-        ),
-    ] {
-        let to = format!("{to}{JSON}");
-        let reply = theirs.ask(method, nsid, &to, body);
-        missing(&reply, &rpc(nsid, APPVIEW), "preferences");
-        assert_eq!(reads.ask(method, nsid, &to, body).status, 200, "{nsid}");
-    }
+    let reply = reads.ask("GET", "app.bsky.actor.getPreferences", &to, "");
+    missing(
+        &reply,
+        &rpc("app.bsky.actor.getPreferences", elsewhere),
+        "preferences",
+    );
+    let reply = reads.ask(
+        "GET",
+        "app.bsky.actor.getPreferences",
+        "atproto-proxy: did:web:api.bsky.app\r\n",
+        "",
+    );
+    assert_eq!(reply.error(), (400, "InvalidRequest".into()));
     assert_eq!(stand.seen().len(), 0);
 }
 
@@ -1078,6 +1067,90 @@ fn preferences_are_short_of_the_birth_date() {
     assert_eq!(put(json!([])).status, 200);
     let left = store.preferences(&account).unwrap().unwrap();
     assert!(String::from_utf8_lossy(&left).contains("1990-01-01"));
+}
+
+#[test]
+fn leave_to_ask_its_own_service_anything_does_not_reach_the_preferences_kept_here() {
+    let stand = Stand::start();
+    let own = "did:web:service.example.com#any";
+    let server = start_with(
+        "oauth-own-service",
+        Limits::default(),
+        &[(own, stand.url.clone())],
+    );
+    let store = server.store();
+    let account = store.account(DID).unwrap().unwrap();
+    let muted = json!([{"$type": "app.bsky.actor.defs#mutedWordsPref", "items": []}]);
+    let mut kept = Vec::new();
+    let value = solarpds_drisl::from_json(muted.to_string().as_bytes()).unwrap();
+    assert!(value.encode(&mut kept));
+    store.set_preferences(&account, &kept).unwrap();
+    // What the person was told is that it may ask that service.
+    let unknown = "did:web:other.example.com#any";
+    let app = App::new(
+        &server,
+        &format!("atproto {} {}", rpc("*", own), rpc("*", unknown)),
+    );
+    for (method, name, body) in [
+        ("GET", "getPreferences", ""),
+        ("POST", "putPreferences", r#"{"preferences":[]}"#),
+    ] {
+        let nsid = format!("app.bsky.actor.{name}");
+        let ask = |service: &str| {
+            let to = format!("atproto-proxy: {service}\r\n{JSON}");
+            app.ask(method, &nsid, &to, body)
+        };
+        // As in the reference, the request goes where it says.
+        let reply = ask(own);
+        assert_eq!(reply.text(), "{}", "{name}");
+        let sent = stand.only();
+        assert_eq!(sent.target(), format!("/xrpc/{nsid}"));
+        assert_eq!(sent.body, body.as_bytes());
+        assert_eq!(sent.service_token()["aud"], "did:web:service.example.com");
+        assert_eq!(sent.service_token()["lxm"], *nsid);
+        let reply = ask(unknown);
+        assert_eq!(reply.error(), (400, "InvalidRequest".into()), "{name}");
+        // Those kept here are the default AppView's in name.
+        missing(&ask(APPVIEW), &rpc(&nsid, APPVIEW), name);
+        missing(
+            &app.ask(method, &nsid, JSON, body),
+            &rpc(&nsid, APPVIEW),
+            name,
+        );
+    }
+    assert_eq!(stand.seen().len(), 0);
+    assert_eq!(store.preferences(&account).unwrap(), Some(kept));
+    // An app password's session has them whatever it names, as before.
+    let bearer = format!("Authorization: Bearer {}\r\n", session(&server));
+    let reply = request(
+        &server,
+        "GET",
+        "/xrpc/app.bsky.actor.getPreferences",
+        &format!("{bearer}atproto-proxy: {own}\r\n"),
+        "",
+    );
+    assert_eq!(reply.json(), json!({"preferences": muted}));
+}
+
+#[test]
+fn signing_in_with_the_account_password_is_answered_with_what_to_use() {
+    let server = start("oauth-account-password");
+    let sign_in = |who: &str, password: &str| {
+        let body = json!({"identifier": who, "password": password}).to_string();
+        let path = "/xrpc/com.atproto.server.createSession";
+        let reply = request(&server, "POST", path, JSON, &body);
+        assert_eq!(reply.error(), (401, "AuthenticationRequired".into()));
+        reply.json()["message"].as_str().unwrap().to_owned()
+    };
+    let told = sign_in(HANDLE, &server.password);
+    assert!(told.contains("app password"), "{told}");
+    // It is told by its shape alone, so that the answer says nothing of
+    // whether it is right, or of who has an account here.
+    assert_eq!(sign_in(HANDLE, "abcde-abcde-abcde-abcde"), told);
+    assert_eq!(sign_in("nobody.test", &server.password), told);
+    for wrong in ["wrong", "abcd-abcd-abcd-abcd", ""] {
+        assert_eq!(sign_in(HANDLE, wrong), "Invalid identifier or password");
+    }
 }
 
 /// Asks for a service token.
@@ -1543,6 +1616,7 @@ fn every_answer_tells_a_client_that_uses_dpop_its_next_nonce() {
         (format!("GET {get_blob} HTTP/1.1"), "", 200),
         (format!("HEAD {get_blob} HTTP/1.1"), "", 200),
         (format!("GET {subscribe} HTTP/1.1"), "", 426),
+        (format!("HEAD {subscribe} HTTP/1.1"), "", 426),
         ("OPTIONS /xrpc/a.b.c HTTP/1.1".to_owned(), "", 204),
         (
             "POST /xrpc/com.atproto.server.createSession HTTP/1.1".to_owned(),
@@ -1834,6 +1908,42 @@ fn an_app_slow_with_its_body_gives_its_place_up_and_an_app_password_does_not() {
 }
 
 #[test]
+fn an_app_whose_place_was_taken_writes_nothing_with_the_rest_of_its_body() {
+    const PLACES: usize = 4;
+    let limits = Limits {
+        max_connections: PLACES,
+        ..Limits::default()
+    };
+    let server = start_with("oauth-place-taken", limits, &[]);
+    let app = App::new(&server, "atproto repo:*").ready();
+    let path = "/xrpc/com.atproto.repo.createRecord";
+    let body = write_of(POST).to_string();
+    let (start, rest) = body.as_bytes().split_at(10);
+    let mut held: Vec<TcpStream> = (0..PLACES)
+        .map(|_| {
+            let mut stream = connect(&server);
+            let head = format!(
+                "POST {path} HTTP/1.1\r\nHost: {HOST}\r\n{}{JSON}Content-Length: {}\r\n",
+                app.proof("POST", path, json!({})),
+                body.len()
+            );
+            head_taken(&mut stream, &head);
+            stream.write_all(start).unwrap();
+            stream
+        })
+        .collect();
+    assert_eq!(request(&server, "GET", "/", "", "").status, 200);
+    // It may already be told so as it writes.
+    let _ = held[0].write_all(rest);
+    assert!(matches!(held[0].read(&mut [0u8; 1]), Ok(0) | Err(_)));
+    assert_eq!(records(&server, POST), 0);
+    // One that kept its place goes on as if nothing had been.
+    let last = held.last_mut().unwrap();
+    last.write_all(rest).unwrap();
+    assert_eq!(read_reply(last, false).status, 200);
+}
+
+#[test]
 fn a_session_ended_while_a_body_is_on_its_way_writes_nothing() {
     let server = start("oauth-ended-writes");
     for (nsid, content_type, body) in [
@@ -1876,6 +1986,49 @@ fn a_session_ended_while_a_body_is_on_its_way_writes_nothing() {
     assert_eq!(records(&server, POST), 0);
     assert_eq!(store.preferences(&account).unwrap(), None);
     assert_eq!(store.unused_blob_bytes(&account).unwrap(), 0);
+}
+
+#[test]
+fn a_session_ended_by_another_process_while_its_body_is_parsed_writes_nothing() {
+    let server = start("oauth-ended-parsing");
+    // Large enough to take a good part of a second to parse, as it would in
+    // any build on a small board.
+    let many = vec![1; 300_000];
+    let mut write = write_of(POST);
+    write["record"]["many"] = json!(many);
+    let kinds = json!([{"$type": "app.bsky.actor.defs#adultContentPref", "many": many}]);
+    for (nsid, body) in [
+        ("com.atproto.repo.createRecord", write),
+        (
+            "app.bsky.actor.putPreferences",
+            json!({"preferences": kinds}),
+        ),
+    ] {
+        let app = App::new(&server, "atproto transition:generic").ready();
+        let path = format!("/xrpc/{nsid}");
+        let body = body.to_string();
+        let mut stream = connect(&server);
+        head_taken(
+            &mut stream,
+            &format!(
+                "POST {path} HTTP/1.1\r\nHost: {HOST}\r\n{}{JSON}Content-Length: {}\r\n",
+                app.proof("POST", &path, json!({})),
+                body.len()
+            ),
+        );
+        let store = server.store();
+        let kept = || {
+            let account = store.account(DID).unwrap().unwrap();
+            (account.rev, store.preferences(&account).unwrap())
+        };
+        stream.write_all(body.as_bytes()).unwrap();
+        std::thread::sleep(Duration::from_millis(40));
+        app.sign_out();
+        // Whatever is there now is all that it may have written.
+        let when_ended = kept();
+        let reply = read_reply(&mut stream, false);
+        assert!(kept() == when_ended, "{nsid}: {}", reply.status);
+    }
 }
 
 #[test]

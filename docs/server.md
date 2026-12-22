@@ -169,12 +169,14 @@ method this server does not answer itself is passed on, to the service an
 `com.atproto.moderation.createReport` goes to Bluesky's moderation service
 and `tools.ozone.*` nowhere, since no moderation service of one's own is
 configured. A method this server does answer, such as
-`app.bsky.actor.getPreferences`, is answered here whatever service the
-request names. `com.atproto.identity.resolveHandle` and
-`com.atproto.repo.getRecord` are answered here for an account hosted here,
-and for anyone else's are passed on for a signed-in client and not found
-for anyone else; the reference passes on the second without a token too. A browser's preflight is
-answered here, whatever it is for.
+`com.atproto.repo.createRecord`, is answered here whatever service the
+request names. Preferences are the one exception: an app someone signed in
+to with OAuth that names another service for them has them from there.
+`com.atproto.identity.resolveHandle` and `com.atproto.repo.getRecord` are
+answered here for an account hosted here, and for anyone else's are passed
+on for a signed-in client and not found for anyone else; the reference
+passes on the second without a token too. A browser's preflight is answered
+here, whatever it is for.
 
 Before anything is sent, the access token is checked as for any signed-in
 request, the account-management methods no service token may be made for

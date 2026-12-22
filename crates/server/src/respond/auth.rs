@@ -13,7 +13,7 @@
 //! [`Auth::may_ask`] saying how that is checked, and one without a line is
 //! closed to OAuth.
 
-use super::procedure::{number, privileged_method, text};
+use super::procedure::{GET_PREFERENCES, PUT_PREFERENCES, number, privileged_method, text};
 use super::proxy::APPVIEW;
 use super::{App, Call, Failure};
 use crate::oauth::unix_secs;
@@ -152,9 +152,10 @@ impl Auth {
     }
 
     /// Checks that `nsid`, a method this server answers itself, is one the
-    /// bearer may ask, as far as can be told from the request's head, whose
-    /// `Content-Type` is `content_type`. What the body says, or the query, is checked where it is
-    /// read: [`Auth::may_write`] and [`Auth::may_call`].
+    /// bearer may ask, as far as can be told from the request's head, of
+    /// which `content_type` is that header. What the body says, or the
+    /// query, is checked where it is read: [`Auth::may_write`] and
+    /// [`Auth::may_call`].
     pub(super) fn may_ask(&self, nsid: &str, content_type: Option<&str>) -> Result<(), Failure> {
         let Grant::Oauth { scopes, .. } = &self.grant else {
             return Ok(());
@@ -186,13 +187,9 @@ impl Auth {
                 }
             }
             // The reference asks for these as calls to the AppView, whose
-            // they were before servers kept them. If the request names
-            // another service it passes them on to that one. Here it is the
-            // ones kept here that are read and changed whatever it names, so
-            // leave to ask some other service is not enough.
-            "app.bsky.actor.getPreferences" | "app.bsky.actor.putPreferences" => {
-                self.may_call(APPVIEW, nsid)
-            }
+            // they were before servers kept them. An app that names another
+            // service is sent there instead: `proxy::preferences_elsewhere`.
+            GET_PREFERENCES | PUT_PREFERENCES => self.may_call(APPVIEW, nsid),
             _ => Err(not_for_oauth()),
         }
     }
@@ -237,7 +234,9 @@ impl Auth {
     /// Checks once more that an OAuth session is there, for a caller that
     /// let go of the store since it was last looked for, to read a body or
     /// ask another server. Someone may have ended it meanwhile, and what
-    /// they ended must not write after that.
+    /// they ended must not write after that. The command line can end one
+    /// even while the store is held here, so this is asked again just before
+    /// a write.
     pub(super) fn still_there(&self, app: &App) -> Result<(), Failure> {
         match &self.grant {
             Grant::Oauth { session, .. }
