@@ -1,0 +1,62 @@
+{
+  "uri": "at://did:plc:kta7dqcqoamo5ixlajxbtjps/com.atproto.lexicon.schema/community.blacksky.authSpaces",
+  "cid": "bafyreiba45uqggmrsij5rdtetfqk4ohm3nc4v55ai66xarhl5khyjj6koq",
+  "value": {
+    "$type": "com.atproto.lexicon.schema",
+    "defs": {
+      "main": {
+        "detail": "Control the audience your post reaches",
+        "permissions": [
+          {
+            "authority": "*",
+            "collection": [
+              "app.bsky.feed.post",
+              "app.bsky.feed.like",
+              "app.bsky.feed.repost",
+              "app.bsky.feed.threadgate",
+              "app.bsky.feed.postgate",
+              "com.atproto.label.record"
+            ],
+            "resource": "space",
+            "spaceType": "community.blacksky.feed",
+            "type": "permission"
+          },
+          {
+            "collection": [
+              "app.bsky.feed.post",
+              "app.bsky.feed.like",
+              "app.bsky.feed.repost",
+              "app.bsky.feed.threadgate",
+              "app.bsky.feed.postgate",
+              "com.atproto.label.record",
+              "community.blacksky.audience.apps"
+            ],
+            "manage": [
+              "create",
+              "update",
+              "delete"
+            ],
+            "resource": "space",
+            "spaceType": "community.blacksky.audience",
+            "type": "permission"
+          },
+          {
+            "authority": "*",
+            "collection": [
+              "app.bsky.feed.post",
+              "app.bsky.feed.like",
+              "app.bsky.feed.repost"
+            ],
+            "resource": "space",
+            "spaceType": "community.blacksky.audience",
+            "type": "permission"
+          }
+        ],
+        "title": "Blacksky Spaces",
+        "type": "permission-set"
+      }
+    },
+    "id": "community.blacksky.authSpaces",
+    "lexicon": 1
+  }
+}

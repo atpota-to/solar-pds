@@ -9,7 +9,6 @@
 
 "lexicon/lexicon-valid.json" = "lexicon documents themselves are not checked, and only records are validated: the lexicons used are the reference's own"
 "lexicon/lexicon-invalid.json" = "lexicon documents themselves are not checked, and only records are validated: the lexicons used are the reference's own"
-"lexicon/catalog/permission-set.json" = "lexicon documents themselves are not checked, and only records are validated: the lexicons used are the reference's own"
 "lexicon/catalog/procedure.json" = "lexicon documents themselves are not checked, and only records are validated: the lexicons used are the reference's own"
 "lexicon/catalog/query.json" = "lexicon documents themselves are not checked, and only records are validated: the lexicons used are the reference's own"
 "lexicon/catalog/subscription.json" = "lexicon documents themselves are not checked, and only records are validated: the lexicons used are the reference's own"

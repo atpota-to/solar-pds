@@ -1,0 +1,23 @@
+[package]
+name = "solarpds-oauth"
+description = "The rules of atproto's OAuth: proofs, clients, scopes and tokens"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+solarpds-syntax.workspace = true
+solarpds-drisl.workspace = true
+solarpds-repo.workspace = true
+solarpds-http.workspace = true
+p256.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

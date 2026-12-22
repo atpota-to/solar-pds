@@ -23,6 +23,7 @@ solarpds-store = { path = "crates/store" }
 solarpds-http = { path = "crates/http" }
 solarpds-server = { path = "crates/server" }
 solarpds-fetch = { path = "crates/fetch" }
+solarpds-oauth = { path = "crates/oauth" }
 solarpds-testkit = { path = "tools/testkit" }
 
 sha2 = { version = "0.10", default-features = false }

@@ -570,6 +570,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "solarpds-oauth"
+version = "0.0.0"
+dependencies = [
+ "hmac",
+ "p256",
+ "serde_json",
+ "sha2",
+ "solarpds-drisl",
+ "solarpds-http",
+ "solarpds-repo",
+ "solarpds-syntax",
+]
+
+[[package]]
 name = "solarpds-repo"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,34 @@
+{
+  "uri": "at://did:plc:4v4y5r3lwsbtmsxhile2ljac/com.atproto.lexicon.schema/app.bsky.authDeleteContent",
+  "cid": "bafyreicjusvl5bcn7czq5wonsafs34swjjoxw5q2llvn3mpnxb7u5y3hhy",
+  "value": {
+    "id": "app.bsky.authDeleteContent",
+    "defs": {
+      "main": {
+        "type": "permission-set",
+        "title": "Delete Bluesky Content",
+        "detail": "Clean up public account history: posts, reposts, and likes.",
+        "title:lang": {},
+        "detail:lang": {},
+        "permissions": [
+          {
+            "type": "permission",
+            "action": [
+              "delete"
+            ],
+            "resource": "repo",
+            "collection": [
+              "app.bsky.feed.like",
+              "app.bsky.feed.post",
+              "app.bsky.feed.postgate",
+              "app.bsky.feed.repost",
+              "app.bsky.feed.threadgate"
+            ]
+          }
+        ]
+      }
+    },
+    "$type": "com.atproto.lexicon.schema",
+    "lexicon": 1
+  }
+}

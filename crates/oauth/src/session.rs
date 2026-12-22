@@ -1,0 +1,1160 @@
+//! What becomes of a session when a code or a refresh token is brought: the
+//! rules, apart from any store.
+//!
+//! A session is one row. It begins as a code, at generation 0; exchanging
+//! the code takes it to generation 1, and each refresh to the next. Only the
+//! generation is kept, never a token, so the rules here are about numbers:
+//! the generation the token brought is of, and the one the row is at.
+//!
+//! [`judge_code`] and [`judge_refresh`] say what to write and what to
+//! answer. They have to be asked inside the transaction that writes, about
+//! the row as it is there: two requests with one token are common, and the
+//! second must be judged by what the first left.
+//!
+//! [`Seen`] is what is remembered between requests and not written down. It
+//! tells a client that never got its answer from a second holder of its
+//! token. When it has forgotten, or the server has just started, the first
+//! is assumed: signing someone out for nothing cannot be undone, and a
+//! thief is noticed one refresh later.
+//!
+//! Times of rows are in microseconds since 1970, as the store keeps them,
+//! and `now` is the later of the clock and the newest time the store holds.
+//! The times [`Seen`] goes by are in milliseconds since the server started,
+//! by a clock that never jumps.
+
+use crate::params::pkce_matches;
+use crate::tokens::SessionId;
+use alloc::collections::BTreeMap;
+
+const SECOND: u64 = 1_000_000;
+const MINUTE: u64 = 60 * SECOND;
+const HOUR: u64 = 60 * MINUTE;
+const DAY: u64 = 24 * HOUR;
+
+/// How long a code can be exchanged for tokens.
+pub const CODE_LIFE: u64 = 5 * MINUTE;
+
+/// How long after it was made a code brought a second time ends the session.
+/// Codes stay in browsers' histories and in clients' logs, so without an end
+/// to this, whoever read one there could sign the person out months later.
+const CODE_REPLAY: u64 = 10 * MINUTE;
+
+/// How long an access token is good for. The specification says under 30
+/// minutes.
+const ACCESS_LIFE: u64 = 25 * MINUTE;
+
+/// How long a session lasts from sign-in, for a client that has no key.
+const PUBLIC_LIFE: u64 = 14 * DAY;
+
+/// How long a session lasts from sign-in, for a client that has a key.
+const KEYED_LIFE: u64 = 730 * DAY;
+
+/// How long the session of a client that has a key lasts unused.
+pub const KEYED_IDLE: u64 = 90 * DAY;
+
+/// How long after a client's document was read it is read again, to see
+/// whether the key the session is tied to is still in it.
+const LOOK_AGAIN: u64 = 6 * HOUR;
+
+/// How long a session goes on when the document cannot be read. A client's
+/// site may be down for a weekend.
+const LOOK_BLIND: u64 = 72 * HOUR;
+
+/// How long after a generation was last given out the token before it is
+/// taken without question, in milliseconds: longer than two requests sent
+/// at the same moment can be apart.
+const OVERLAP_MS: u64 = 60_000;
+
+/// The most sessions [`Seen`] remembers.
+const MAX_SEEN: usize = 1024;
+
+/// When a session that begins at `created` ends, however often it is
+/// refreshed. `keyed` says whether the client has a key.
+pub fn session_end(created: u64, keyed: bool) -> u64 {
+    created.saturating_add(if keyed { KEYED_LIFE } else { PUBLIC_LIFE })
+}
+
+/// How long ago `then` was. A time still to come, left by a clock that ran
+/// ahead, is no time ago.
+fn age(now: u64, then: u64) -> u64 {
+    now.saturating_sub(then)
+}
+
+/// What the rules look at in a session's row.
+#[derive(Debug, Clone, Copy)]
+pub struct Row<'a> {
+    /// The client it was given to.
+    pub client_id: &'a str,
+    /// The thumbprint of the DPoP key it is tied to. A row that is still a
+    /// code has one only if the client showed it when it asked.
+    pub jkt: Option<&'a str>,
+    /// Where the code was sent.
+    pub redirect_uri: Option<&'a str>,
+    /// The PKCE challenge the code goes with.
+    pub challenge: Option<&'a str>,
+    /// Whether the client may refresh.
+    pub refreshes: bool,
+    /// The generation it is at. 0 is a code not yet exchanged.
+    pub generation: u32,
+    /// When the person approved it.
+    pub created: u64,
+    /// When the client last came for tokens.
+    pub refreshed: u64,
+    /// When it ends, whatever happens.
+    pub expires: u64,
+    /// When the client's key was last seen in its document. `None` for a
+    /// client that has no key.
+    pub key_checked: Option<u64>,
+}
+
+impl Row<'_> {
+    /// Whether its code can still be exchanged. While it can, a second
+    /// press of Allow is answered with the same code.
+    pub fn code_is_open(&self, now: u64) -> bool {
+        self.generation == 0 && age(now, self.created) <= CODE_LIFE
+    }
+
+    /// Whether the session is over: past its end or, for a client that has a
+    /// key, too long unused. Whole seconds, which is what tokens count in.
+    pub fn is_over(&self, now: u64) -> bool {
+        self.expires / SECOND <= now / SECOND
+            || (self.key_checked.is_some() && age(now, self.refreshed) >= KEYED_IDLE)
+    }
+
+    /// Whether the client's document has to be read again before a refresh.
+    /// So too if it was read by a clock that has been put back since: a key
+    /// its owner took away would else go unnoticed until that time came.
+    pub fn look_is_due(&self, now: u64) -> bool {
+        self.key_checked
+            .is_some_and(|at| now.abs_diff(at) > LOOK_AGAIN)
+    }
+
+    /// Whether someone who brings one of its tokens to be revoked may end
+    /// it. The token is enough; but a client id or a proof that comes along
+    /// and is not the session's own says it is in the wrong hands.
+    pub fn may_be_ended_by(&self, client_id: Option<&str>, jkt: Option<&str>) -> bool {
+        client_id.is_none_or(|id| id == self.client_id)
+            && jkt.is_none_or(|jkt| Some(jkt) == self.jkt)
+    }
+
+    /// The tokens to answer with at `generation`, for a session that ends at
+    /// `expires`.
+    fn grant(&self, generation: u32, expires: u64, now: u64) -> Grant {
+        Grant {
+            generation,
+            issued: now / SECOND,
+            expires: now.saturating_add(ACCESS_LIFE).min(expires) / SECOND,
+            refreshes: self.refreshes,
+        }
+    }
+}
+
+/// What to put in the row. Whichever grant it was, the redirect URI and the
+/// challenge are of no more use, and can be cleared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Change<'a> {
+    /// The generation it goes to.
+    pub generation: u32,
+    /// The key it is tied to from now on.
+    pub jkt: &'a str,
+    /// When the client last came for tokens.
+    pub refreshed: u64,
+    /// When it ends.
+    pub expires: u64,
+    /// When the client's key was last seen in its document.
+    pub key_checked: Option<u64>,
+}
+
+/// The tokens to answer with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Grant {
+    /// The generation both are of.
+    pub generation: u32,
+    /// When the access token is made, in seconds since 1970.
+    pub issued: u64,
+    /// When it stops being good, in seconds since 1970. Never past the end
+    /// of the session, and always after `issued`.
+    pub expires: u64,
+    /// Whether a refresh token goes with it.
+    pub refreshes: bool,
+}
+
+impl Grant {
+    /// The answer's `expires_in`.
+    pub fn expires_in(&self) -> u64 {
+        self.expires.saturating_sub(self.issued)
+    }
+}
+
+/// What to write and what to answer. The texts are for the answer's
+/// `error_description`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict<'a> {
+    /// Write the change, then answer 200 with the tokens.
+    Move(Change<'a>, Grant),
+    /// Write nothing, and answer 200 with the tokens: the ones the row is
+    /// already at.
+    Again(Grant),
+    /// Delete the row, and answer 400 `invalid_grant`.
+    End(&'static str),
+    /// Write nothing, and answer 400 `invalid_grant`.
+    Refuse(&'static str),
+    /// Write nothing, and answer 401 `invalid_dpop_proof`: the proof has
+    /// been used before.
+    Replayed,
+    /// Write nothing, and answer 503 `temporarily_unavailable`: this may
+    /// well be good, and cannot be told now.
+    Later,
+}
+
+/// The end of the session, unless the proof was used before. Whoever saw a
+/// request go by can send it again without having the key, and that must not
+/// be enough to sign anyone out.
+fn end<'a>(replayed_proof: bool, why: &'static str) -> Verdict<'a> {
+    if replayed_proof {
+        Verdict::Replayed
+    } else {
+        Verdict::End(why)
+    }
+}
+
+/// What came with a code. All of it is as the client sent it, but for the
+/// key, which signed the request's proof.
+#[derive(Debug, Clone, Copy)]
+pub struct CodeBrought<'a> {
+    /// The client that says it is asking.
+    pub client_id: &'a str,
+    /// The thumbprint of the key that signed the proof.
+    pub jkt: &'a str,
+    /// Where the client says the code was sent.
+    pub redirect_uri: &'a str,
+    /// The secret the challenge was made from. One that is too short or too
+    /// long to be a verifier matches nothing here, and the code is spent. A
+    /// caller that refuses it before, as malformed, spares the code.
+    pub verifier: &'a str,
+    /// Whether the proof has been used before.
+    pub replayed_proof: bool,
+}
+
+/// Judges a code by the row it names. If there is no row the answer is
+/// `invalid_grant`.
+///
+/// `awake` is whether the server is awake or thrifty. While it is not, its
+/// clock may be wrong, and nothing is refused for its age alone.
+pub fn judge_code<'a>(
+    row: &Row<'_>,
+    brought: &CodeBrought<'a>,
+    awake: bool,
+    now: u64,
+) -> Verdict<'a> {
+    if row.generation > 0 {
+        // Two parties have the code, and either may be the thief.
+        return if age(now, row.created) <= CODE_REPLAY {
+            end(brought.replayed_proof, "the code was used before")
+        } else {
+            Verdict::Refuse("the code was used before")
+        };
+    }
+    let wrong = if row.client_id != brought.client_id {
+        Some("the code was given to another client")
+    } else if row.redirect_uri != Some(brought.redirect_uri) {
+        Some("redirect_uri is not the one the code was sent to")
+    } else if !row
+        .challenge
+        .is_some_and(|challenge| pkce_matches(brought.verifier, challenge))
+    {
+        Some("code_verifier does not match the code_challenge")
+    } else if row.jkt.is_some_and(|jkt| jkt != brought.jkt) {
+        Some("the DPoP proof is by another key than the request's")
+    } else {
+        None
+    };
+    if let Some(why) = wrong {
+        return end(brought.replayed_proof, why);
+    }
+    if !row.code_is_open(now) {
+        return if awake {
+            end(brought.replayed_proof, "the code has expired")
+        } else {
+            Verdict::Later
+        };
+    }
+    // A client that may not refresh has nothing to come back with once its
+    // first token has run out.
+    let expires = if row.refreshes {
+        row.expires
+    } else {
+        row.expires.min(now.saturating_add(ACCESS_LIFE))
+    };
+    let change = Change {
+        generation: 1,
+        jkt: brought.jkt,
+        refreshed: now.max(row.refreshed),
+        expires,
+        key_checked: row.key_checked,
+    };
+    Verdict::Move(change, row.grant(1, expires, now))
+}
+
+/// What reading a client's document again said of the key a session is tied
+/// to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    /// Nothing: it was not due ([`Row::look_is_due`]), or the document could
+    /// not be had.
+    Nothing,
+    /// The key is in it, in a copy fetched just now.
+    There,
+    /// The key is not in it, in a copy fetched just now.
+    Gone,
+}
+
+/// What came with a refresh token. All of it is as the client sent it, but
+/// for the key, which signed the request's proof, and the generation, which
+/// this server's MAC vouches for.
+#[derive(Debug, Clone, Copy)]
+pub struct RefreshBrought<'a> {
+    /// The client that says it is asking. If it has a key, the caller has
+    /// checked that it showed it.
+    pub client_id: &'a str,
+    /// The thumbprint of the key that signed the proof.
+    pub jkt: &'a str,
+    /// The generation the refresh token is of.
+    pub generation: u32,
+    /// Whether the proof has been used before.
+    pub replayed_proof: bool,
+    /// What the client's document said of its key.
+    pub look: Look,
+}
+
+/// Judges a refresh token by the row it names. If there is no row the answer
+/// is `invalid_grant`.
+///
+/// `recall` is what [`Seen::recall`] says of the session, asked for inside
+/// the transaction too. `awake` is as for [`judge_code`].
+pub fn judge_refresh<'a>(
+    row: &Row<'_>,
+    brought: &RefreshBrought<'a>,
+    recall: Recall,
+    awake: bool,
+    now: u64,
+) -> Verdict<'a> {
+    // Not the session's own client, so not its business to end it.
+    if row.client_id != brought.client_id {
+        return Verdict::Refuse("the refresh token was given to another client");
+    }
+    if row.jkt != Some(brought.jkt) {
+        return Verdict::Refuse("the DPoP proof is by another key than the session's");
+    }
+    if !row.refreshes {
+        return Verdict::Refuse("the client may not refresh");
+    }
+    if brought.look == Look::Gone {
+        return end(
+            brought.replayed_proof,
+            "the client's key is no longer in its document",
+        );
+    }
+    // The generation before the row's is taken again if the answer that gave
+    // out the row's was lost, or crossed this request on its way.
+    let before = brought.generation.checked_add(1) == Some(row.generation);
+    let again = before && (recall.seen < row.generation || recall.given_ago < OVERLAP_MS);
+    if brought.generation < row.generation && !again {
+        return end(brought.replayed_proof, "the refresh token was used before");
+    }
+    if row.is_over(now) {
+        return if awake {
+            Verdict::Refuse("the session is over")
+        } else {
+            Verdict::Later
+        };
+    }
+    let blind = |at: u64| age(now, at) > LOOK_BLIND;
+    if brought.look != Look::There && row.key_checked.is_some_and(blind) {
+        return Verdict::Later;
+    }
+    if again {
+        return Verdict::Again(row.grant(row.generation, row.expires, now));
+    }
+    // Usually the token is of the row's own generation. One of a later
+    // generation means that the store lost what it had written, or is a copy
+    // put back: the row catches up.
+    let generation = brought.generation.saturating_add(1);
+    let change = Change {
+        generation,
+        jkt: brought.jkt,
+        // Never earlier than it was. A clock that is behind today would
+        // otherwise leave a session that looks long unused tomorrow.
+        refreshed: now.max(row.refreshed),
+        expires: row.expires,
+        key_checked: match brought.look {
+            Look::There => Some(now),
+            _ => row.key_checked,
+        },
+    };
+    Verdict::Move(change, row.grant(generation, row.expires, now))
+}
+
+/// What [`Seen`] remembers of one session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Recall {
+    /// The highest generation an access token was accepted of. 0 for none:
+    /// no token is of generation 0.
+    pub seen: u32,
+    /// How many milliseconds ago the generation the session is at was last
+    /// given out, at the least.
+    pub given_ago: u64,
+}
+
+/// What is remembered of the sessions in use: which generation each has been
+/// seen to use, and when it was last given one.
+///
+/// Only a session's own client can put it here, with a token and a proof
+/// that were both good, so a stranger adds nothing. Whoever holds an account
+/// here could, by signing in over and over, so there is a most: 1,024
+/// sessions, some 80 KB. Past that the one longest without a request is
+/// forgotten, and it cannot be signed out for that: what is not remembered
+/// is taken for whatever is best for the client. All it costs is that a
+/// second holder of its token may be noticed one refresh later.
+#[derive(Debug, Default)]
+pub struct Seen {
+    sessions: BTreeMap<SessionId, Known>,
+    /// The latest time a generation may have been given out that is not
+    /// remembered: when the server started, until something is forgotten.
+    unknown_until: u64,
+    /// Counts the times anything was noted, to tell which was longest ago.
+    count: u64,
+}
+
+/// What is remembered of a session, and when that was last added to.
+#[derive(Debug, Clone, Copy)]
+struct Known {
+    seen: u32,
+    given: u64,
+    touched: u64,
+}
+
+impl Seen {
+    /// Nothing remembered, as when the server starts.
+    pub fn new() -> Seen {
+        Seen::default()
+    }
+
+    /// An access token of this session and generation was accepted, its
+    /// proof too. An older one still on its way lowers nothing. There is no
+    /// need to note a refresh token: the row has always gone past the
+    /// generation of one that was accepted.
+    pub fn note(&mut self, session: SessionId, generation: u32) {
+        let known = self.known(session);
+        known.seen = known.seen.max(generation);
+    }
+
+    /// The session was given the generation it is at, for the first time or
+    /// again: after [`Verdict::Move`] and [`Verdict::Again`] alike, once
+    /// what was to be written is written, and before the answer is sent.
+    ///
+    /// Two requests can get here in the other order than they looked at the
+    /// clock, so the time never goes back.
+    pub fn gave(&mut self, session: SessionId, now_ms: u64) {
+        let known = self.known(session);
+        known.given = known.given.max(now_ms);
+    }
+
+    /// The session has been ended.
+    pub fn forget(&mut self, session: &SessionId) {
+        self.sessions.remove(session);
+    }
+
+    /// What is remembered of the session.
+    pub fn recall(&self, session: &SessionId, now_ms: u64) -> Recall {
+        let (seen, given) = match self.sessions.get(session) {
+            Some(known) => (known.seen, known.given),
+            None => (0, self.unknown_until),
+        };
+        Recall {
+            seen,
+            given_ago: now_ms.saturating_sub(given),
+        }
+    }
+
+    /// The place of a session, made if it has none, and marked as just used.
+    fn known(&mut self, session: SessionId) -> &mut Known {
+        if self.sessions.len() >= MAX_SEEN && !self.sessions.contains_key(&session) {
+            let oldest = self
+                .sessions
+                .iter()
+                .min_by_key(|(_, known)| known.touched)
+                .map(|(session, known)| (*session, known.given));
+            if let Some((oldest, given)) = oldest {
+                self.sessions.remove(&oldest);
+                self.unknown_until = self.unknown_until.max(given);
+            }
+        }
+        self.count += 1;
+        let known = self.sessions.entry(session).or_insert(Known {
+            seen: 0,
+            given: self.unknown_until,
+            touched: 0,
+        });
+        known.touched = self.count;
+        known
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use solarpds_drisl::sha256;
+    use solarpds_repo::token::base64url;
+
+    const NOW: u64 = 1_798_000_000 * SECOND + 123_456;
+    const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+    const CLIENT: &str = "https://app.example/client-metadata.json";
+    /// Nothing seen of the session, and nothing given for an hour.
+    const QUIET: Recall = Recall {
+        seen: 0,
+        given_ago: 3_600_000,
+    };
+
+    /// A code just made, for a client that has no key.
+    fn code_row() -> Row<'static> {
+        Row {
+            client_id: CLIENT,
+            jkt: None,
+            redirect_uri: Some("https://app.example/callback"),
+            challenge: Some(CHALLENGE),
+            refreshes: true,
+            generation: 0,
+            created: NOW,
+            refreshed: NOW,
+            expires: session_end(NOW, false),
+            key_checked: None,
+        }
+    }
+
+    fn code() -> CodeBrought<'static> {
+        CodeBrought {
+            client_id: CLIENT,
+            jkt: "key",
+            redirect_uri: "https://app.example/callback",
+            verifier: VERIFIER,
+            replayed_proof: false,
+        }
+    }
+
+    /// A session at `generation`, for a client that has no key.
+    fn row(generation: u32) -> Row<'static> {
+        Row {
+            jkt: Some("key"),
+            redirect_uri: None,
+            challenge: None,
+            generation,
+            ..code_row()
+        }
+    }
+
+    /// The same for a client that has one.
+    fn keyed_row(generation: u32) -> Row<'static> {
+        Row {
+            expires: session_end(NOW, true),
+            key_checked: Some(NOW),
+            ..row(generation)
+        }
+    }
+
+    fn token(generation: u32) -> RefreshBrought<'static> {
+        RefreshBrought {
+            client_id: CLIENT,
+            jkt: "key",
+            generation,
+            replayed_proof: false,
+            look: Look::Nothing,
+        }
+    }
+
+    /// The generation the tokens of a verdict are of.
+    fn granted(verdict: Verdict<'_>) -> Option<u32> {
+        match verdict {
+            Verdict::Move(_, grant) | Verdict::Again(grant) => Some(grant.generation),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_good_code_binds_the_key_and_goes_to_generation_1() {
+        let verdict = judge_code(&code_row(), &code(), true, NOW + MINUTE);
+        let now = (NOW + MINUTE) / SECOND;
+        assert_eq!(
+            verdict,
+            Verdict::Move(
+                Change {
+                    generation: 1,
+                    jkt: "key",
+                    refreshed: NOW + MINUTE,
+                    expires: NOW + 14 * DAY,
+                    key_checked: None,
+                },
+                Grant {
+                    generation: 1,
+                    issued: now,
+                    expires: now + 1500,
+                    refreshes: true,
+                }
+            )
+        );
+    }
+
+    #[test]
+    fn a_code_with_anything_wrong_is_spent() {
+        let bound = Row {
+            jkt: Some("key"),
+            ..code_row()
+        };
+        assert_eq!(granted(judge_code(&bound, &code(), true, NOW)), Some(1));
+        let wrong: [fn(&mut CodeBrought<'static>); 6] = [
+            |b| b.client_id = "https://app.example/client-metadata.jso",
+            |b| b.jkt = "another",
+            |b| b.redirect_uri = "https://app.example/callback/",
+            |b| b.verifier = CHALLENGE,
+            |b| b.verifier = "",
+            |b| b.redirect_uri = "",
+        ];
+        for change in wrong {
+            let mut brought = code();
+            change(&mut brought);
+            for awake in [true, false] {
+                let verdict = judge_code(&bound, &brought, awake, NOW);
+                assert!(matches!(verdict, Verdict::End(_)), "{brought:?}");
+            }
+            brought.replayed_proof = true;
+            let verdict = judge_code(&bound, &brought, true, NOW);
+            assert_eq!(verdict, Verdict::Replayed);
+        }
+        // A row that lost either of these can be nobody's code.
+        for row in [
+            Row {
+                redirect_uri: None,
+                ..code_row()
+            },
+            Row {
+                challenge: None,
+                ..code_row()
+            },
+        ] {
+            let verdict = judge_code(&row, &code(), true, NOW);
+            assert!(matches!(verdict, Verdict::End(_)));
+        }
+    }
+
+    #[test]
+    fn a_verifier_short_enough_to_guess_is_refused_though_it_matches() {
+        for (len, good) in [
+            (0, false),
+            (42, false),
+            (43, true),
+            (128, true),
+            (129, false),
+        ] {
+            let verifier = "v".repeat(len);
+            let challenge = base64url(&sha256(verifier.as_bytes()));
+            let row = Row {
+                challenge: Some(&challenge),
+                ..code_row()
+            };
+            let brought = CodeBrought {
+                verifier: &verifier,
+                ..code()
+            };
+            let verdict = judge_code(&row, &brought, true, NOW);
+            assert_eq!(granted(verdict), good.then_some(1), "{len}");
+        }
+    }
+
+    #[test]
+    fn a_code_is_good_for_five_minutes_and_age_alone_is_not_held_against_it_asleep() {
+        let judge = |awake, now| judge_code(&code_row(), &code(), awake, now);
+        assert_eq!(granted(judge(true, NOW + 5 * MINUTE)), Some(1));
+        let late = NOW + 5 * MINUTE + 1;
+        assert!(matches!(judge(true, late), Verdict::End(_)));
+        assert_eq!(judge(false, late), Verdict::Later);
+        // Made by a clock that ran ahead: no age at all.
+        assert_eq!(granted(judge(true, NOW - DAY)), Some(1));
+        let replayed = CodeBrought {
+            replayed_proof: true,
+            ..code()
+        };
+        let verdict = judge_code(&code_row(), &replayed, true, late);
+        assert_eq!(verdict, Verdict::Replayed);
+    }
+
+    #[test]
+    fn allow_pressed_again_gets_the_same_code_only_until_it_is_brought() {
+        assert!(code_row().code_is_open(NOW + 5 * MINUTE));
+        assert!(!code_row().code_is_open(NOW + 5 * MINUTE + 1));
+        // A code already exchanged would end the session if it were given
+        // out again.
+        assert!(!row(1).code_is_open(NOW));
+    }
+
+    #[test]
+    fn a_code_used_twice_ends_the_session_for_ten_minutes_and_not_later() {
+        for generation in [1, 2, 900] {
+            let row = row(generation);
+            let replayed = CodeBrought {
+                replayed_proof: true,
+                ..code()
+            };
+            for now in [NOW, NOW + 10 * MINUTE] {
+                let verdict = judge_code(&row, &code(), true, now);
+                assert!(matches!(verdict, Verdict::End(_)));
+                let verdict = judge_code(&row, &replayed, true, now);
+                assert_eq!(verdict, Verdict::Replayed);
+            }
+            for now in [NOW + 10 * MINUTE + 1, NOW + 300 * DAY] {
+                for brought in [code(), replayed] {
+                    let verdict = judge_code(&row, &brought, true, now);
+                    assert!(matches!(verdict, Verdict::Refuse(_)));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_client_that_may_not_refresh_has_a_session_as_long_as_its_token() {
+        let once = Row {
+            refreshes: false,
+            ..code_row()
+        };
+        let now = NOW + MINUTE;
+        let Verdict::Move(change, grant) = judge_code(&once, &code(), true, now) else {
+            panic!()
+        };
+        assert_eq!(change.expires, now + 25 * MINUTE);
+        assert_eq!(grant.expires, change.expires / SECOND);
+        assert!(!grant.refreshes);
+        let row = Row {
+            refreshes: false,
+            expires: change.expires,
+            ..row(1)
+        };
+        assert!(!row.is_over(now + 25 * MINUTE - SECOND));
+        assert!(row.is_over(now + 25 * MINUTE));
+        let verdict = judge_refresh(&row, &token(1), QUIET, true, now);
+        assert!(matches!(verdict, Verdict::Refuse(_)));
+    }
+
+    #[test]
+    fn a_refresh_goes_to_the_next_generation_and_does_not_put_the_end_off() {
+        let now = NOW + DAY;
+        let verdict = judge_refresh(&row(7), &token(7), QUIET, true, now);
+        assert_eq!(
+            verdict,
+            Verdict::Move(
+                Change {
+                    generation: 8,
+                    jkt: "key",
+                    refreshed: now,
+                    expires: NOW + 14 * DAY,
+                    key_checked: None,
+                },
+                Grant {
+                    generation: 8,
+                    issued: now / SECOND,
+                    expires: now / SECOND + 1500,
+                    refreshes: true,
+                }
+            )
+        );
+    }
+
+    #[test]
+    fn a_refresh_whose_answer_was_never_used_gets_the_same_answer_however_late() {
+        let now = NOW + DAY;
+        for seen in [0, 5, 7] {
+            let recall = Recall { seen, ..QUIET };
+            let verdict = judge_refresh(&row(8), &token(7), recall, true, now);
+            assert_eq!(
+                verdict,
+                Verdict::Again(Grant {
+                    generation: 8,
+                    issued: now / SECOND,
+                    expires: now / SECOND + 1500,
+                    refreshes: true,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn once_the_answer_was_used_the_token_before_is_taken_for_a_minute() {
+        let judge = |given_ago, replayed_proof| {
+            let recall = Recall { seen: 8, given_ago };
+            let brought = RefreshBrought {
+                replayed_proof,
+                ..token(7)
+            };
+            judge_refresh(&row(8), &brought, recall, true, NOW)
+        };
+        for replayed in [false, true] {
+            assert_eq!(granted(judge(0, replayed)), Some(8));
+            assert_eq!(granted(judge(59_999, replayed)), Some(8));
+        }
+        assert!(matches!(judge(60_000, false), Verdict::End(_)));
+        assert_eq!(judge(60_000, true), Verdict::Replayed);
+    }
+
+    #[test]
+    fn a_token_two_generations_old_ends_the_session_at_once() {
+        for generation in [1, 5, 6] {
+            for recall in [
+                QUIET,
+                Recall {
+                    seen: 0,
+                    given_ago: 0,
+                },
+            ] {
+                let verdict = judge_refresh(&row(8), &token(generation), recall, true, NOW);
+                assert!(matches!(verdict, Verdict::End(_)));
+                let replayed = RefreshBrought {
+                    replayed_proof: true,
+                    ..token(generation)
+                };
+                let verdict = judge_refresh(&row(8), &replayed, recall, true, NOW);
+                assert_eq!(verdict, Verdict::Replayed);
+            }
+        }
+    }
+
+    #[test]
+    fn a_token_from_the_future_of_a_store_put_back_is_caught_up_with() {
+        let verdict = judge_refresh(&row(3), &token(9), QUIET, true, NOW);
+        assert_eq!(granted(verdict), Some(10));
+        assert!(matches!(verdict, Verdict::Move(..)));
+        // Put back to when it was a code whose key was known, and to when
+        // it was not. Nothing but the key ties a refresh token to its
+        // client, so the second is nobody's.
+        let mut code = Row {
+            jkt: Some("key"),
+            ..code_row()
+        };
+        let verdict = judge_refresh(&code, &token(1), QUIET, true, NOW);
+        assert_eq!(granted(verdict), Some(2));
+        code.jkt = None;
+        let verdict = judge_refresh(&code, &token(1), QUIET, true, NOW);
+        assert!(matches!(verdict, Verdict::Refuse(_)));
+    }
+
+    #[test]
+    fn the_last_generation_there_can_be_does_not_wrap_round() {
+        let last = u32::MAX;
+        let verdict = judge_refresh(&row(last), &token(last), QUIET, true, NOW);
+        assert_eq!(granted(verdict), Some(last));
+        let verdict = judge_refresh(&row(0), &token(last), QUIET, true, NOW);
+        assert_eq!(granted(verdict), Some(last));
+    }
+
+    #[test]
+    fn another_client_or_another_key_is_refused_and_ends_nothing() {
+        // Even with a token so old that its own client would end it.
+        for generation in [1, 7, 8, 9] {
+            for look in [Look::Nothing, Look::Gone] {
+                for (client_id, jkt) in [(CLIENT, "another"), ("https://evil.example/", "key")] {
+                    let brought = RefreshBrought {
+                        client_id,
+                        jkt,
+                        look,
+                        ..token(generation)
+                    };
+                    let verdict = judge_refresh(&row(8), &brought, QUIET, true, NOW);
+                    assert!(matches!(verdict, Verdict::Refuse(_)));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_session_past_its_end_is_over_and_nothing_is_written() {
+        let end = NOW + 14 * DAY;
+        for (generation, seen) in [(8, 0), (7, 0)] {
+            let judge = |awake, now| {
+                let recall = Recall { seen, ..QUIET };
+                judge_refresh(&row(8), &token(generation), recall, awake, now)
+            };
+            assert_eq!(granted(judge(true, end - SECOND)), Some(8 + generation - 7));
+            assert!(matches!(judge(true, end), Verdict::Refuse(_)));
+            assert_eq!(judge(false, end), Verdict::Later);
+        }
+        // Used twice is used twice, whatever the time.
+        let verdict = judge_refresh(&row(8), &token(6), QUIET, false, end);
+        assert!(matches!(verdict, Verdict::End(_)));
+    }
+
+    #[test]
+    fn an_access_token_never_outlives_its_session() {
+        let end = NOW + 14 * DAY;
+        for left in [1, 2, 60, 1499, 1500, 1501] {
+            let now = end - left * SECOND;
+            for generation in [7, 8] {
+                let verdict = judge_refresh(&row(8), &token(generation), QUIET, true, now);
+                let (Verdict::Move(_, grant) | Verdict::Again(grant)) = verdict else {
+                    panic!("{verdict:?}")
+                };
+                assert_eq!(grant.expires_in(), left.min(1500));
+                assert!(grant.expires <= end / SECOND);
+            }
+        }
+        // The part of a second at the end is too short for a token, so the
+        // session is over with it.
+        assert!(row(8).is_over(end - 123_456));
+        assert!(!row(8).is_over(end - 123_457));
+    }
+
+    #[test]
+    fn a_session_with_a_key_ends_after_two_years_or_ninety_days_unused() {
+        let judge = |row: &Row<'static>, awake, now| {
+            let brought = RefreshBrought {
+                look: Look::There,
+                ..token(8)
+            };
+            judge_refresh(row, &brought, QUIET, awake, now)
+        };
+        let row = keyed_row(8);
+        assert_eq!(granted(judge(&row, true, NOW + 90 * DAY - 1)), Some(9));
+        assert!(matches!(
+            judge(&row, true, NOW + 90 * DAY),
+            Verdict::Refuse(_)
+        ));
+        assert_eq!(judge(&row, false, NOW + 90 * DAY), Verdict::Later);
+        let end = NOW + 730 * DAY;
+        let used = Row {
+            refreshed: end - DAY,
+            ..row
+        };
+        assert_eq!(granted(judge(&used, true, end - SECOND)), Some(9));
+        assert!(matches!(judge(&used, true, end), Verdict::Refuse(_)));
+        // One without a key has fourteen days in all, used or not.
+        assert!(!self::row(8).is_over(NOW + 14 * DAY - SECOND));
+    }
+
+    #[test]
+    fn a_clock_that_is_behind_does_not_leave_the_session_looking_unused() {
+        let row = keyed_row(8);
+        let behind = NOW - 200 * DAY;
+        let Verdict::Move(change, _) = judge_refresh(&row, &token(8), QUIET, false, behind) else {
+            panic!()
+        };
+        assert_eq!(change.refreshed, NOW);
+        let later = Row {
+            generation: 9,
+            refreshed: change.refreshed,
+            ..row
+        };
+        assert!(!later.is_over(NOW + DAY));
+    }
+
+    #[test]
+    fn the_clients_key_is_looked_at_again_after_six_hours() {
+        assert!(!keyed_row(8).look_is_due(NOW + 6 * HOUR));
+        assert!(keyed_row(8).look_is_due(NOW + 6 * HOUR + 1));
+        assert!(!row(8).look_is_due(NOW + 600 * DAY));
+        // Read by a clock that was far ahead, and has been put right.
+        assert!(keyed_row(8).look_is_due(NOW - 6 * HOUR - 1));
+        assert!(!keyed_row(8).look_is_due(NOW - 6 * HOUR));
+        let now = NOW + 7 * HOUR;
+        let judge = |look| {
+            let brought = RefreshBrought { look, ..token(8) };
+            judge_refresh(&keyed_row(8), &brought, QUIET, true, now)
+        };
+        let checked = |verdict| match verdict {
+            Verdict::Move(change, _) => change.key_checked,
+            _ => panic!("{verdict:?}"),
+        };
+        assert_eq!(checked(judge(Look::There)), Some(now));
+        assert_eq!(checked(judge(Look::Nothing)), Some(NOW));
+        assert!(matches!(judge(Look::Gone), Verdict::End(_)));
+    }
+
+    #[test]
+    fn a_document_that_cannot_be_had_is_done_without_for_72_hours() {
+        let judge = |generation, look, now| {
+            let brought = RefreshBrought {
+                look,
+                ..token(generation)
+            };
+            judge_refresh(&keyed_row(8), &brought, QUIET, true, now)
+        };
+        for (generation, next) in [(7, 8), (8, 9)] {
+            let on_time = judge(generation, Look::Nothing, NOW + 72 * HOUR);
+            assert_eq!(granted(on_time), Some(next));
+            let late = NOW + 72 * HOUR + 1;
+            assert_eq!(judge(generation, Look::Nothing, late), Verdict::Later);
+            assert_eq!(granted(judge(generation, Look::There, late)), Some(next));
+        }
+        // A client with no key has no document to look at.
+        let verdict = judge_refresh(&row(8), &token(8), QUIET, true, NOW + 9 * DAY);
+        assert_eq!(granted(verdict), Some(9));
+    }
+
+    #[test]
+    fn a_proof_used_before_never_ends_a_session_whatever_else_is_wrong() {
+        // Every mix of what can be wrong at once.
+        for row in [row(0), row(8), keyed_row(8), code_row()] {
+            for generation in 0..12 {
+                for look in [Look::Nothing, Look::There, Look::Gone] {
+                    for seen in [0, 7, 8, 9] {
+                        for given_ago in [0, 60_000] {
+                            for now in [0, NOW, NOW + 4 * DAY, NOW + 800 * DAY] {
+                                for awake in [true, false] {
+                                    let brought = RefreshBrought {
+                                        generation,
+                                        look,
+                                        replayed_proof: true,
+                                        ..token(0)
+                                    };
+                                    let recall = Recall { seen, given_ago };
+                                    let verdict = judge_refresh(&row, &brought, recall, awake, now);
+                                    assert!(!matches!(verdict, Verdict::End(_)));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_token_is_revoked_by_its_own_client_or_by_one_that_says_nothing() {
+        let row = row(3);
+        assert!(row.may_be_ended_by(None, None));
+        assert!(row.may_be_ended_by(Some(CLIENT), None));
+        assert!(row.may_be_ended_by(None, Some("key")));
+        assert!(row.may_be_ended_by(Some(CLIENT), Some("key")));
+        assert!(!row.may_be_ended_by(Some("https://evil.example/"), Some("key")));
+        assert!(!row.may_be_ended_by(Some(CLIENT), Some("another")));
+        assert!(!row.may_be_ended_by(None, Some("another")));
+        assert!(!code_row().may_be_ended_by(None, Some("key")));
+    }
+
+    fn id(number: u32) -> SessionId {
+        let mut bytes = [0; 16];
+        bytes[..4].copy_from_slice(&number.to_be_bytes());
+        SessionId::from_bytes(bytes)
+    }
+
+    #[test]
+    fn the_highest_generation_is_remembered_whatever_order_requests_come_in() {
+        let mut seen = Seen::new();
+        for generation in [2, 5, 3, 4] {
+            seen.note(id(1), generation);
+        }
+        assert_eq!(seen.recall(&id(1), 100_000).seen, 5);
+        assert_eq!(seen.recall(&id(2), 100_000).seen, 0);
+        seen.gave(id(1), 70_000);
+        let recall = Recall {
+            seen: 5,
+            given_ago: 30_000,
+        };
+        assert_eq!(seen.recall(&id(1), 100_000), recall);
+        seen.forget(&id(1));
+        assert_eq!(seen.recall(&id(1), 100_000).seen, 0);
+    }
+
+    #[test]
+    fn a_request_that_looked_at_the_clock_first_and_came_last_does_not_shorten_the_minute() {
+        // One was given 8 at 100 s. Another had looked at the clock at 45 s,
+        // and waited its turn since. A third is still on its way.
+        let mut seen = Seen::new();
+        seen.gave(id(1), 100_000);
+        seen.gave(id(1), 45_000);
+        seen.note(id(1), 8);
+        let recall = seen.recall(&id(1), 110_000);
+        assert_eq!(recall.given_ago, 10_000);
+        let verdict = judge_refresh(&row(8), &token(7), recall, true, NOW);
+        assert_eq!(granted(verdict), Some(8));
+    }
+
+    #[test]
+    fn a_session_not_remembered_may_have_moved_until_the_server_started() {
+        // One request took the row on, the server started again, and the
+        // new token was used. The other request of the pair is still on its
+        // way, and must be answered as it would have been.
+        let mut seen = Seen::new();
+        seen.note(id(1), 8);
+        let judge = |now_ms| {
+            let recall = seen.recall(&id(1), now_ms);
+            judge_refresh(&row(8), &token(7), recall, true, NOW)
+        };
+        assert_eq!(granted(judge(20_000)), Some(8));
+        assert!(matches!(judge(60_000), Verdict::End(_)));
+    }
+
+    #[test]
+    fn at_the_most_the_session_longest_without_a_request_is_forgotten() {
+        let mut seen = Seen::new();
+        for number in 0..1024 {
+            seen.gave(id(number), 1000 + u64::from(number));
+            seen.note(id(number), 9);
+        }
+        seen.note(id(0), 9);
+        for number in 5000..5010 {
+            seen.gave(id(number), 500_000);
+        }
+        assert_eq!(seen.sessions.len(), 1024);
+        assert_eq!(seen.recall(&id(0), 0).seen, 9, "used since");
+        for number in 1..=10 {
+            // Forgotten, but not that something was.
+            let recall = seen.recall(&id(number), 30_000);
+            assert_eq!(recall.seen, 0);
+            assert_eq!(recall.given_ago, 30_000 - 1010);
+        }
+        assert_eq!(seen.recall(&id(11), 0).seen, 9);
+    }
+
+    #[test]
+    fn at_the_most_a_session_that_is_remembered_pushes_nobody_out() {
+        let mut seen = Seen::new();
+        for number in 0..1024 {
+            seen.note(id(number), 9);
+        }
+        for number in (0..1024).rev() {
+            seen.note(id(number), 9);
+            seen.gave(id(number), 1000);
+        }
+        for number in 0..1024 {
+            assert_eq!(seen.recall(&id(number), 0).seen, 9, "{number}");
+        }
+    }
+
+    #[test]
+    fn what_may_have_been_given_out_is_not_put_back_by_forgetting_an_earlier_one() {
+        // The first to go was given its tokens at 90 s. The next has only
+        // used what it had, and what is known of it is from before that.
+        let mut seen = Seen::new();
+        seen.gave(id(0), 90_000);
+        for number in 1..=1025 {
+            seen.note(id(number), 9);
+        }
+        assert_eq!(seen.recall(&id(0), 100_000).given_ago, 10_000);
+        assert_eq!(seen.recall(&id(1), 100_000).given_ago, 10_000);
+    }
+
+    #[test]
+    fn what_is_forgotten_signs_nobody_out() {
+        let mut seen = Seen::new();
+        seen.gave(id(0), 100_000);
+        for number in 1..=1024 {
+            seen.gave(id(number), 100_001);
+        }
+        // Its new token is used, and then the slow half of the pair comes.
+        seen.note(id(0), 8);
+        let recall = seen.recall(&id(0), 159_000);
+        let verdict = judge_refresh(&row(8), &token(7), recall, true, NOW);
+        assert_eq!(granted(verdict), Some(8));
+        // A client that never got its answer is known by nothing at all.
+        let recall = seen.recall(&id(9999), u64::MAX);
+        let verdict = judge_refresh(&row(8), &token(7), recall, true, NOW);
+        assert_eq!(granted(verdict), Some(8));
+    }
+}

@@ -1,0 +1,1645 @@
+{
+  "about": "DPoP vectors. Signed with node:crypto/jose 5.10.0; every \"expect\" is what DpopManager.checkProof of @atproto/oauth-provider 0.28.1 answered with the clock fixed at now_ms. Keys and tokens are throwaway test values. The replay check is not part of checkProof: each jti is used once here. access_token is an opaque string for ath only; its signature is not real.",
+  "now_ms": 1798000000500,
+  "now": 1798000000,
+  "dpop_secret_hex": "ff4c88457bcd428d04fd3c0db9e184c3ea1009202c64474fabb03663eadadeb6",
+  "rotation_interval_ms": 60000,
+  "nonce_served": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+  "private_jwks_test_only": {
+    "p256": {
+      "kty": "EC",
+      "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+      "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+      "crv": "P-256",
+      "d": "--6aWtjHSc1ZH8KHw_OEipW_vHjYLMR14ebhFy-6sDw"
+    },
+    "p256b": {
+      "kty": "EC",
+      "x": "AOwnbn22anUi_F81E8NaVu_XumGLnBXbpxu4ES0cZCc",
+      "y": "XSATlNTXwtlBjBjlVsRQ_s71NZRyKht0xgGcHNapIKA",
+      "crv": "P-256",
+      "d": "-3pMnhxYUQySVbwyr_3SDhcwdRjN3OJQ_yKOzm7-aPY"
+    },
+    "k256": {
+      "kty": "EC",
+      "x": "f9I__wTmcW2kXAvNtmEfQvqMaVUFbSFblZoeRKeoKkg",
+      "y": "YTy0NoPngi_kqRbi3pABd1MRPXX2JTOSpon_6YRJlXs",
+      "crv": "secp256k1",
+      "d": "Q_xUPp51FiOVsiMwMYLuuy40YBp1Bu60cLmEwM9G-tg"
+    },
+    "p384": {
+      "kty": "EC",
+      "x": "sCeeZVxuonJrSYf1lG5D0YvAJfMLsxcZ__9vMEYAIjKSMt8Tapfl6ZI5wZLSNd4u",
+      "y": "0oyoJvuM2K_cYg9293rINInfuF-pyXCQhx4JS0SG7oVopI62YeoeKEUx1HJvon3P",
+      "crv": "P-384",
+      "d": "Pr_YApNFnciWw_g_RgmFEZFZPY-XDVXJtdQ8W5m69eqD-nNSN68eCt3HGmC1Sskf"
+    },
+    "rsa": {
+      "kty": "RSA",
+      "n": "sXlIm7QGBRPYD3iJG45VVJ3WSaile_BaY2J5nVPtY-MJejm9rmIITDzSsc4q01FhM_uif56cpxqgKlUSO1TR3W2RnwPxuMMY3RDsdcwiAHFIpMmaO7UNYr6Odzc550H4x1KbnDqPrMF6gRrcaV6tQ8B77r9_hrOKLF4hccHJBwdkcgrQ_GExj1bSqctFqDTtnNW2bxhriJpiYU6IJE-Kp0HIbuwWkWcLdW6LNB60F4Xjd4EkfWwKscROgoAg2lU3TYAwKnQPjclchbqGXmGPe2nzYOGPjPtcoCE_ercB0I3l0l1tRyfkcrMclux_pXFMxKKzrReoweJcIH9ISTBsOQ",
+      "e": "AQAB",
+      "d": "BdnYZpa5rJTuBnuMNKH9hvHBsPG8C_Edf8GNPh44WTbQ1wxciClf-eh270j7YTZhgKHbBn9TjZBLh73AgT9_gD_2oTITd-qJsS8Xxp3tYIubkCA74xxJ1c-vuXczA-BpS-P5sJ2_IxxJVkSND_XAu1c3FsTONuIILASJ8HrJrn82M7ajuiRwMk93GtuvgXVrDW31TbqnWEy-hv7C17EUp_76JLDqpgSBkRvad-uT7ZOgDdwI0zbGZbeJ00TuHfJmD5DLmccpPLG4TBKNi55_NVwCzxUzysIQenVtS8OmnAia8QRXrEwSXzxp0hVvxZ6-VsryVAOWkxFS-5YvDbNgwQ",
+      "p": "3mTqLo7k_kACsXb7babms-qOjciBaQjYtl0ulLNV6hClRcykYfzJ9KUNG-xMod4kxQ4is9NXi_zDvAUpENRtU6-qqb8n8wlypJXiU3FXq29-TutPIjyN5TJmux5q9O5U4jg9jrFxpUksYv53UGMul19XEY8yR-Zr2u0TYqag5kE",
+      "q": "zEqrUADYWxdTXpvq3AgCSlyJ3g66Ty29dOR_8UFDwdf76wNuGTYHszqroFSJj9-ISr3HRtq8UI7yYPTUryWsLBLp3q5jOpWsEpZNkr6Welxf-VeUTta7T_Dm37-bpGsAi2Kj5cu5_RIfFsiisxw5rdK9tFahV9WBm0rzUpwYt_k",
+      "dp": "MtY0pgHqHKh7NR_yp4UgdX4nqgdsdZsdFsrELB-2gvPdI9B8vx1u-OqFzZ09gz7pftYVXq_v8kMMZz1yvrMgbqHYTEczFZ5SQ4cznklpdfndkKK_ix72fK8BxsJURrr4UmHyyFyNku_gIpzyn0Cc1ONpXs0x_DeS7g-Ff-aBH0E",
+      "dq": "lnLHBvwYWb0r4JjitXgQd8L-pVIjUvxUcil1L67ov3DYTZMRGe_4a73hdwnK5PGx5ZktkLi1xn3_cffcScBss2iaYyv6V8KyHl4ictd46lPtOiuNRSJOf-jhnhX2AXfrxrq2CR2nswANdTH83_sBX0m7-3txBsZt1He2Cjh628E",
+      "qi": "A_zXX4LIbWGZCKvGcNtQMryoVYHV0sPGLSBlGNCa3pEVt32tAhOiKhOnpePFlcy8H9xzqv55ybrqYjrXV1uyQmyLuEtKMomGhyLQMPZB5wmhwTqYR6gas9s0C2tzgZOG7T0eZlDFEuJeNNAmur8Tn0a_nPX9FU2u_BqxADh-luE"
+    },
+    "ed": {
+      "crv": "Ed25519",
+      "d": "fpKYpkFTyGAcOIUHWGIu4Khq-y4Stq-u38dH8e0IIhw",
+      "x": "tXIY427ewaEw6lk9nrq2QFCfapPhTFnAJAl3EEaBBfk",
+      "kty": "OKP"
+    }
+  },
+  "thumbprints": [
+    {
+      "name": "p256",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "canonical_json": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y\",\"y\":\"_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4\"}",
+      "sha256_base64url": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I"
+    },
+    {
+      "name": "p256b",
+      "jwk": {
+        "kty": "EC",
+        "x": "AOwnbn22anUi_F81E8NaVu_XumGLnBXbpxu4ES0cZCc",
+        "y": "XSATlNTXwtlBjBjlVsRQ_s71NZRyKht0xgGcHNapIKA",
+        "crv": "P-256"
+      },
+      "canonical_json": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"AOwnbn22anUi_F81E8NaVu_XumGLnBXbpxu4ES0cZCc\",\"y\":\"XSATlNTXwtlBjBjlVsRQ_s71NZRyKht0xgGcHNapIKA\"}",
+      "sha256_base64url": "IHbohzxI3MiuilM5LtOL5WGubfJbCCzW7illAMe7O8I"
+    },
+    {
+      "name": "k256",
+      "jwk": {
+        "kty": "EC",
+        "x": "f9I__wTmcW2kXAvNtmEfQvqMaVUFbSFblZoeRKeoKkg",
+        "y": "YTy0NoPngi_kqRbi3pABd1MRPXX2JTOSpon_6YRJlXs",
+        "crv": "secp256k1"
+      },
+      "canonical_json": "{\"crv\":\"secp256k1\",\"kty\":\"EC\",\"x\":\"f9I__wTmcW2kXAvNtmEfQvqMaVUFbSFblZoeRKeoKkg\",\"y\":\"YTy0NoPngi_kqRbi3pABd1MRPXX2JTOSpon_6YRJlXs\"}",
+      "sha256_base64url": "W0dF1mQ-ECVtEBK5UxTq0HlRUakYe4ty6Tj94WwcoMo"
+    },
+    {
+      "name": "p384",
+      "jwk": {
+        "kty": "EC",
+        "x": "sCeeZVxuonJrSYf1lG5D0YvAJfMLsxcZ__9vMEYAIjKSMt8Tapfl6ZI5wZLSNd4u",
+        "y": "0oyoJvuM2K_cYg9293rINInfuF-pyXCQhx4JS0SG7oVopI62YeoeKEUx1HJvon3P",
+        "crv": "P-384"
+      },
+      "canonical_json": "{\"crv\":\"P-384\",\"kty\":\"EC\",\"x\":\"sCeeZVxuonJrSYf1lG5D0YvAJfMLsxcZ__9vMEYAIjKSMt8Tapfl6ZI5wZLSNd4u\",\"y\":\"0oyoJvuM2K_cYg9293rINInfuF-pyXCQhx4JS0SG7oVopI62YeoeKEUx1HJvon3P\"}",
+      "sha256_base64url": "MY3HcBfzPNP3xXGQLw4ySe0fxZ-75fjkKX5r2h_HDO0"
+    },
+    {
+      "name": "rsa",
+      "jwk": {
+        "kty": "RSA",
+        "n": "sXlIm7QGBRPYD3iJG45VVJ3WSaile_BaY2J5nVPtY-MJejm9rmIITDzSsc4q01FhM_uif56cpxqgKlUSO1TR3W2RnwPxuMMY3RDsdcwiAHFIpMmaO7UNYr6Odzc550H4x1KbnDqPrMF6gRrcaV6tQ8B77r9_hrOKLF4hccHJBwdkcgrQ_GExj1bSqctFqDTtnNW2bxhriJpiYU6IJE-Kp0HIbuwWkWcLdW6LNB60F4Xjd4EkfWwKscROgoAg2lU3TYAwKnQPjclchbqGXmGPe2nzYOGPjPtcoCE_ercB0I3l0l1tRyfkcrMclux_pXFMxKKzrReoweJcIH9ISTBsOQ",
+        "e": "AQAB"
+      },
+      "canonical_json": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"sXlIm7QGBRPYD3iJG45VVJ3WSaile_BaY2J5nVPtY-MJejm9rmIITDzSsc4q01FhM_uif56cpxqgKlUSO1TR3W2RnwPxuMMY3RDsdcwiAHFIpMmaO7UNYr6Odzc550H4x1KbnDqPrMF6gRrcaV6tQ8B77r9_hrOKLF4hccHJBwdkcgrQ_GExj1bSqctFqDTtnNW2bxhriJpiYU6IJE-Kp0HIbuwWkWcLdW6LNB60F4Xjd4EkfWwKscROgoAg2lU3TYAwKnQPjclchbqGXmGPe2nzYOGPjPtcoCE_ercB0I3l0l1tRyfkcrMclux_pXFMxKKzrReoweJcIH9ISTBsOQ\"}",
+      "sha256_base64url": "s1DqqV6ePWOuEgM-D2KyEFt-tFl_yuKijo12Tz8zrjY"
+    },
+    {
+      "name": "ed",
+      "jwk": {
+        "crv": "Ed25519",
+        "x": "tXIY427ewaEw6lk9nrq2QFCfapPhTFnAJAl3EEaBBfk",
+        "kty": "OKP"
+      },
+      "canonical_json": "{\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":\"tXIY427ewaEw6lk9nrq2QFCfapPhTFnAJAl3EEaBBfk\"}",
+      "sha256_base64url": "QDOesiXZJTClCw6099i5cDdHlnFX6F2-rMP0D3Py6KQ"
+    }
+  ],
+  "rfc9449": {
+    "source": "RFC 9449 sections 4.2/5 and 7.1, checked here with jose and sha256",
+    "jwk": {
+      "kty": "EC",
+      "x": "l8tFrhx-34tV3hRICRDY9zCkDlpBhF42UQUfWVAWBFs",
+      "y": "9VE4jf_Ok_o64zbTTlcuNJajHmt6v9TDVrU0CdvGRDA",
+      "crv": "P-256"
+    },
+    "jwk_thumbprint": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I",
+    "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Imw4dEZyaHgtMzR0VjNoUklDUkRZOXpDa0RscEJoRjQyVVFVZldWQVdCRnMiLCJ5IjoiOVZFNGpmX09rX282NHpiVFRsY3VOSmFqSG10NnY5VERWclUwQ2R2R1JEQSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiItQndDM0VTYzZhY2MybFRjIiwiaHRtIjoiUE9TVCIsImh0dSI6Imh0dHBzOi8vc2VydmVyLmV4YW1wbGUuY29tL3Rva2VuIiwiaWF0IjoxNTYyMjYyNjE2fQ.2-GxA6T8lP4vfrg8v-FdWP0A0zdrj8igiMLvqRMUvwnQg4PtFLbdLXiOSsX0x7NVY-FNyJK70nfbV37xRZT3Lg",
+    "jws_signature_valid": true,
+    "high_s": true,
+    "ath_example": {
+      "access_token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
+      "ath": "fUHyO2r2Z3DZ53EsNrWBb0xWXoaNy59IiKCAqksmQEo"
+    }
+  },
+  "nonce_derivation": [
+    {
+      "now_ms": 1798000000500,
+      "rotation_interval_ms": 60000,
+      "counter": 29966666,
+      "served_in_header": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+      "accepted": [
+        "IXRMNiN3L9on5TJERiaYbSTZLLoEXGD4V008tTcY144",
+        "BVL6WtFqLEA0XyZmwL7KiHUmA80QaomxVdOx3k_4Me8",
+        "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g"
+      ]
+    },
+    {
+      "now_ms": 1798000000000,
+      "rotation_interval_ms": 60000,
+      "counter": 29966666,
+      "served_in_header": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+      "accepted": [
+        "IXRMNiN3L9on5TJERiaYbSTZLLoEXGD4V008tTcY144",
+        "BVL6WtFqLEA0XyZmwL7KiHUmA80QaomxVdOx3k_4Me8",
+        "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g"
+      ]
+    },
+    {
+      "now_ms": 1798000019999,
+      "rotation_interval_ms": 60000,
+      "counter": 29966666,
+      "served_in_header": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+      "accepted": [
+        "IXRMNiN3L9on5TJERiaYbSTZLLoEXGD4V008tTcY144",
+        "BVL6WtFqLEA0XyZmwL7KiHUmA80QaomxVdOx3k_4Me8",
+        "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g"
+      ]
+    },
+    {
+      "now_ms": 1798000020000,
+      "rotation_interval_ms": 60000,
+      "counter": 29966667,
+      "served_in_header": "SoaOXWxjFqdSJF_De_fS3WcklEYDZlYsiY2FA-vJZ6s",
+      "accepted": [
+        "BVL6WtFqLEA0XyZmwL7KiHUmA80QaomxVdOx3k_4Me8",
+        "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "SoaOXWxjFqdSJF_De_fS3WcklEYDZlYsiY2FA-vJZ6s"
+      ]
+    },
+    {
+      "now_ms": 0,
+      "rotation_interval_ms": 60000,
+      "counter": 0,
+      "served_in_header": "uZ8SyMCAPiSGokN3kGLzx7BLqQKMtlGmqnt9BjkKJlI",
+      "accepted": [
+        "wY0hKq_j3AodTBGCIBhDUWsO8DhHg1fgyBv4xOg0piQ",
+        "y6Ae53zV8l7o0iQKZSBMLNXLNuUjuO50iFU2s6ZufQM",
+        "uZ8SyMCAPiSGokN3kGLzx7BLqQKMtlGmqnt9BjkKJlI"
+      ]
+    },
+    {
+      "now_ms": 1006632960000,
+      "rotation_interval_ms": 60000,
+      "counter": 16777216,
+      "served_in_header": "PH9BbVEdXchAFyyiRFCWwKca_wioapYMTSVwR_yc6Xs",
+      "accepted": [
+        "7TnpWu-RpdwcmhebIzueRVjysHUNgZougAOY42jCd98",
+        "USYGIl0DRSRrYakbhm5JTnmwhB_u9_OVPwB8fhT6kQM",
+        "PH9BbVEdXchAFyyiRFCWwKca_wioapYMTSVwR_yc6Xs"
+      ]
+    }
+  ],
+  "nonce_lifetime": [
+    {
+      "seconds_after_issue": 0,
+      "accepted": true
+    },
+    {
+      "seconds_after_issue": 59,
+      "accepted": true
+    },
+    {
+      "seconds_after_issue": 60,
+      "accepted": true
+    },
+    {
+      "seconds_after_issue": 119,
+      "accepted": true
+    },
+    {
+      "seconds_after_issue": 120,
+      "accepted": true
+    },
+    {
+      "seconds_after_issue": 139.499,
+      "accepted": true
+    },
+    {
+      "seconds_after_issue": 139.5,
+      "accepted": false
+    },
+    {
+      "seconds_after_issue": 179,
+      "accepted": false
+    },
+    {
+      "seconds_after_issue": 199.5,
+      "accepted": false
+    },
+    {
+      "seconds_after_issue": 200,
+      "accepted": false
+    }
+  ],
+  "proofs": [
+    {
+      "name": "es256-low-s-resource",
+      "note": "plain case at a resource endpoint",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-es256-low-s-resource",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktZXMyNTYtbG93LXMtcmVzb3VyY2UiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnJlcG8uY3JlYXRlUmVjb3JkIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6Ikt4bm5BYlBqLWlTOHJfeWtIX2VxYVJraUtjWHRLbjMxU2hoQi1MRVVWMWciLCJhdGgiOiJ0SEJQN2w5NDB1RVlWdEpEbWtiSEdaY3VIVGRwZFhiMUl4SFpNN0RScFpzIn0.6S6d-B08MFxoS9Iln2noqk2_5AQzwWTMBdHu3KkMZi1IWbVMtwUmC1yBM4lSxZnpr2gLW2RAQO7ePzA2HyxheQ",
+      "signing_input_sha256_hex": "0a949059a2e51ca15608fc06ebf83174eac2f318d013c5350fdee79c8a20e7ce",
+      "signature_hex": "e92e9df81d3c305c684bd2259f69e8aa4dbfe40433c164cc05d1eedca90c662d4859b54cb705260b5c81338952c599e9af680b5b644040eede3f30361f2c6179",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": true,
+        "jkt": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+        "jti": "jti-es256-low-s-resource"
+      },
+      "high_s": false
+    },
+    {
+      "name": "es256-high-s-resource",
+      "note": "S > n/2: MUST be accepted; browsers and Node produce this about half the time",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-es256-high-s-resource",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktZXMyNTYtaGlnaC1zLXJlc291cmNlIiwiaHRtIjoiUE9TVCIsImh0dSI6Imh0dHBzOi8vcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5yZXBvLmNyZWF0ZVJlY29yZCIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJLeG5uQWJQai1pUzhyX3lrSF9lcWFSa2lLY1h0S24zMVNoaEItTEVVVjFnIiwiYXRoIjoidEhCUDdsOTQwdUVZVnRKRG1rYkhHWmN1SFRkcGRYYjFJeEhaTTdEUnBacyJ9.iFCIwFeSNl2Mf8dHC_jNd8YzAZqWBUyIII2zs284kUDScp4n6LzsZrEXf6Cc23wvJ0cvxfnqcGJpRs1aFGiBTg",
+      "signing_input_sha256_hex": "f253c71a4db7d583cb1b14acb170911ed78cbe359d9728aa3d215e8ed4369517",
+      "signature_hex": "885088c05792365d8c7fc7470bf8cd77c633019a96054c88208db3b36f389140d2729e27e8bcec66b1177fa09cdb7c2f27472fc5f9ea70626946cd5a1468814e",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": true,
+        "jkt": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+        "jti": "jti-es256-high-s-resource"
+      },
+      "high_s": true
+    },
+    {
+      "name": "es256k-low-s-resource",
+      "alg": "ES256K",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "f9I__wTmcW2kXAvNtmEfQvqMaVUFbSFblZoeRKeoKkg",
+        "y": "YTy0NoPngi_kqRbi3pABd1MRPXX2JTOSpon_6YRJlXs",
+        "crv": "secp256k1"
+      },
+      "jwk_thumbprint": "W0dF1mQ-ECVtEBK5UxTq0HlRUakYe4ty6Tj94WwcoMo",
+      "claims": {
+        "jti": "jti-es256k-low-s-resource",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2SyIsImp3ayI6eyJrdHkiOiJFQyIsIngiOiJmOUlfX3dUbWNXMmtYQXZOdG1FZlF2cU1hVlVGYlNGYmxab2VSS2VvS2tnIiwieSI6IllUeTBOb1BuZ2lfa3FSYmkzcEFCZDFNUlBYWDJKVE9TcG9uXzZZUkpsWHMiLCJjcnYiOiJzZWNwMjU2azEifX0.eyJqdGkiOiJqdGktZXMyNTZrLWxvdy1zLXJlc291cmNlIiwiaHRtIjoiUE9TVCIsImh0dSI6Imh0dHBzOi8vcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5yZXBvLmNyZWF0ZVJlY29yZCIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJLeG5uQWJQai1pUzhyX3lrSF9lcWFSa2lLY1h0S24zMVNoaEItTEVVVjFnIiwiYXRoIjoidEhCUDdsOTQwdUVZVnRKRG1rYkhHWmN1SFRkcGRYYjFJeEhaTTdEUnBacyJ9.16oiSsRoUvP14_SJUQkXUXbaRdLOO0Fw0oK56hFYX1MeNuGYe8WV8IA5GXQALY9shuilUyIxX_jyNp6vrOXyDQ",
+      "signing_input_sha256_hex": "bf6c99232ffa794d99368b9b8645e06b5df1fcc4a2004e79dc8f400e7e39f915",
+      "signature_hex": "d7aa224ac46852f3f5e3f4895109175176da45d2ce3b4170d282b9ea11585f531e36e1987bc595f080391974002d8f6c86e8a55322315ff8f2369eaface5f20d",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": true,
+        "jkt": "W0dF1mQ-ECVtEBK5UxTq0HlRUakYe4ty6Tj94WwcoMo",
+        "jti": "jti-es256k-low-s-resource"
+      },
+      "high_s": false
+    },
+    {
+      "name": "es256k-high-s-resource",
+      "alg": "ES256K",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "f9I__wTmcW2kXAvNtmEfQvqMaVUFbSFblZoeRKeoKkg",
+        "y": "YTy0NoPngi_kqRbi3pABd1MRPXX2JTOSpon_6YRJlXs",
+        "crv": "secp256k1"
+      },
+      "jwk_thumbprint": "W0dF1mQ-ECVtEBK5UxTq0HlRUakYe4ty6Tj94WwcoMo",
+      "claims": {
+        "jti": "jti-es256k-high-s-resource",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2SyIsImp3ayI6eyJrdHkiOiJFQyIsIngiOiJmOUlfX3dUbWNXMmtYQXZOdG1FZlF2cU1hVlVGYlNGYmxab2VSS2VvS2tnIiwieSI6IllUeTBOb1BuZ2lfa3FSYmkzcEFCZDFNUlBYWDJKVE9TcG9uXzZZUkpsWHMiLCJjcnYiOiJzZWNwMjU2azEifX0.eyJqdGkiOiJqdGktZXMyNTZrLWhpZ2gtcy1yZXNvdXJjZSIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL3Bkcy5leGFtcGxlL3hycGMvY29tLmF0cHJvdG8ucmVwby5jcmVhdGVSZWNvcmQiLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoiS3hubkFiUGotaVM4cl95a0hfZXFhUmtpS2NYdEtuMzFTaGhCLUxFVVYxZyIsImF0aCI6InRIQlA3bDk0MHVFWVZ0SkRta2JIR1pjdUhUZHBkWGIxSXhIWk03RFJwWnMifQ.IGGQFPoVg4yzqUnf1fFvYk3kvpbqE-bO-6liZOuPq9v72mUjX9rOUE1o2BIya38Zo5pUUHbqdw1ByrEN_7_Mfw",
+      "signing_input_sha256_hex": "4044db2ff967380d36dacd3e6f1496f8a8562b3855777130093e0c84770ccb9f",
+      "signature_hex": "20619014fa15838cb3a949dfd5f16f624de4be96ea13e6cefba96264eb8fabdbfbda65235fdace504d68d812326b7f19a39a545076ea770d41cab10dffbfcc7f",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": true,
+        "jkt": "W0dF1mQ-ECVtEBK5UxTq0HlRUakYe4ty6Tj94WwcoMo",
+        "jti": "jti-es256k-high-s-resource"
+      },
+      "high_s": true
+    },
+    {
+      "name": "es256-token-endpoint-no-ath",
+      "note": "authorization server endpoint: no access token, so no ath",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/oauth/token",
+      "access_token": null,
+      "ath": null,
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-es256-token-endpoint-no-ath",
+        "htm": "POST",
+        "htu": "https://pds.example/oauth/token",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktZXMyNTYtdG9rZW4tZW5kcG9pbnQtbm8tYXRoIiwiaHRtIjoiUE9TVCIsImh0dSI6Imh0dHBzOi8vcGRzLmV4YW1wbGUvb2F1dGgvdG9rZW4iLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoiS3hubkFiUGotaVM4cl95a0hfZXFhUmtpS2NYdEtuMzFTaGhCLUxFVVYxZyJ9.uSTboDbQRDQNkWoVdBtlwv8MeqxdcLjf32Pl7TRI9eVu7_q8IX6Qn_plz9ONg6MY0RFAjwgL5SnUOGoFtVwA2g",
+      "signing_input_sha256_hex": "4c824e2d469320f1c47c7b2320fc9febf53aa7d44ddf6b623a79e88c6d750db7",
+      "signature_hex": "b924dba036d044340d916a15741b65c2ff0c7aac5d70b8dfdf63e5ed3448f5e56eeffabc217e909ffa65cfd38d83a318d111408f080be529d4386a05b55c00da",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": true,
+        "jkt": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+        "jti": "jti-es256-token-endpoint-no-ath"
+      },
+      "high_s": false
+    },
+    {
+      "name": "es256-get-query-in-request-only",
+      "note": "the query of the request is left out of htu",
+      "alg": "ES256",
+      "http_method": "GET",
+      "http_url": "https://pds.example/xrpc/com.atproto.sync.getRepo?did=did:plc:x",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-es256-get-query-in-request-only",
+        "htm": "GET",
+        "htu": "https://pds.example/xrpc/com.atproto.sync.getRepo",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktZXMyNTYtZ2V0LXF1ZXJ5LWluLXJlcXVlc3Qtb25seSIsImh0bSI6IkdFVCIsImh0dSI6Imh0dHBzOi8vcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5zeW5jLmdldFJlcG8iLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoiS3hubkFiUGotaVM4cl95a0hfZXFhUmtpS2NYdEtuMzFTaGhCLUxFVVYxZyIsImF0aCI6InRIQlA3bDk0MHVFWVZ0SkRta2JIR1pjdUhUZHBkWGIxSXhIWk03RFJwWnMifQ.18VUl6ONV79SEovVB6EQA-1xvnrkupbGUuUf6Xb6IG1UNOfgUA1k7NSelXj7ypCZjdGn-doFYbJYNlKM6u3QeA",
+      "signing_input_sha256_hex": "11fa6d9160dcc38bf1a6a6bb28239f5f7a0302acaa13c22e5b840397d9c5a6c2",
+      "signature_hex": "d7c55497a38d57bf52128bd507a11003ed71be7ae4ba96c652e51fe976fa206d5434e7e0500d64ecd49e9578fbca90998dd1a7f9da0561b25836528ceaedd078",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": true,
+        "jkt": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+        "jti": "jti-es256-get-query-in-request-only"
+      },
+      "high_s": false
+    },
+    {
+      "name": "es256-htu-query-and-fragment-tolerated",
+      "note": "reference tolerates and ignores them",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-es256-htu-query-and-fragment-tolerated",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord?x=1#frag",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktZXMyNTYtaHR1LXF1ZXJ5LWFuZC1mcmFnbWVudC10b2xlcmF0ZWQiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnJlcG8uY3JlYXRlUmVjb3JkP3g9MSNmcmFnIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6Ikt4bm5BYlBqLWlTOHJfeWtIX2VxYVJraUtjWHRLbjMxU2hoQi1MRVVWMWciLCJhdGgiOiJ0SEJQN2w5NDB1RVlWdEpEbWtiSEdaY3VIVGRwZFhiMUl4SFpNN0RScFpzIn0.iTk-B7lzcETaszKsc6nhD1epEcgZ9gzaUUQZHJCKxiV2VfU27cTmXEJWltZl1itGfNN3SLiFhbKhXNNqt_qUgA",
+      "signing_input_sha256_hex": "4f173ee51cea2f75907f6212a3780403c34a9b608aed2b05b4454541b169fab6",
+      "signature_hex": "89393e07b9737044dab332ac73a9e10f57a911c819f60cda5144191c908ac6257655f536edc4e65c425696d665d62b467cd37748b88585b2a15cd36ab7fa9480",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": true,
+        "jkt": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+        "jti": "jti-es256-htu-query-and-fragment-tolerated"
+      },
+      "high_s": false
+    },
+    {
+      "name": "es256-htu-case-and-default-port",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-es256-htu-case-and-default-port",
+        "htm": "POST",
+        "htu": "HTTPS://PDS.Example:443/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktZXMyNTYtaHR1LWNhc2UtYW5kLWRlZmF1bHQtcG9ydCIsImh0bSI6IlBPU1QiLCJodHUiOiJIVFRQUzovL1BEUy5FeGFtcGxlOjQ0My94cnBjL2NvbS5hdHByb3RvLnJlcG8uY3JlYXRlUmVjb3JkIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6Ikt4bm5BYlBqLWlTOHJfeWtIX2VxYVJraUtjWHRLbjMxU2hoQi1MRVVWMWciLCJhdGgiOiJ0SEJQN2w5NDB1RVlWdEpEbWtiSEdaY3VIVGRwZFhiMUl4SFpNN0RScFpzIn0.N2yR6bu0BvyJm9HSTmA62Zt9Q3fVpssyGV_WQ7XwOzpOjfMhdg_k3t4kkm6t91KpeXpwum3JjkSWh0idKvcS4g",
+      "signing_input_sha256_hex": "908714f593812e30611e9768e0cc66b5476086af47bdfe14158ead651f29ed1e",
+      "signature_hex": "376c91e9bbb406fc899bd1d24e603ad99b7d4377d5a6cb32195fd643b5f03b3a4e8df321760fe4dede24926eadf752a9797a70ba6dc98e449687489d2af712e2",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": true,
+        "jkt": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+        "jti": "jti-es256-htu-case-and-default-port"
+      },
+      "high_s": false
+    },
+    {
+      "name": "es256-jwk-extra-members",
+      "note": "thumbprint is the same as without them",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256",
+        "use": "sig",
+        "alg": "ES256",
+        "kid": "k1"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-es256-jwk-extra-members",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2IiwidXNlIjoic2lnIiwiYWxnIjoiRVMyNTYiLCJraWQiOiJrMSJ9fQ.eyJqdGkiOiJqdGktZXMyNTYtandrLWV4dHJhLW1lbWJlcnMiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnJlcG8uY3JlYXRlUmVjb3JkIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6Ikt4bm5BYlBqLWlTOHJfeWtIX2VxYVJraUtjWHRLbjMxU2hoQi1MRVVWMWciLCJhdGgiOiJ0SEJQN2w5NDB1RVlWdEpEbWtiSEdaY3VIVGRwZFhiMUl4SFpNN0RScFpzIn0.rh4vLBt-fsyym6jZz1lfaigam7edJ3ieCxZOkbWli58X2VAlLHSSzkW9Y55CNcfBG3OfWOBlRgQzfcUJVutc2Q",
+      "signing_input_sha256_hex": "01e1347995acb04e0241a3e89bb8d9223a645d5f021b138537f942a53b93aaa8",
+      "signature_hex": "ae1e2f2c1b7e7eccb29ba8d9cf595f6a281a9bb79d27789e0b164e91b5a58b9f17d950252c7492ce45bd639e4235c7c11b739f58e0654604337dc50956eb5cd9",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": true,
+        "jkt": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+        "jti": "jti-es256-jwk-extra-members"
+      },
+      "high_s": false
+    },
+    {
+      "name": "es256-iat-190-old",
+      "note": "last accepted second",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-es256-iat-190-old",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1797999810,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktZXMyNTYtaWF0LTE5MC1vbGQiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnJlcG8uY3JlYXRlUmVjb3JkIiwiaWF0IjoxNzk3OTk5ODEwLCJub25jZSI6Ikt4bm5BYlBqLWlTOHJfeWtIX2VxYVJraUtjWHRLbjMxU2hoQi1MRVVWMWciLCJhdGgiOiJ0SEJQN2w5NDB1RVlWdEpEbWtiSEdaY3VIVGRwZFhiMUl4SFpNN0RScFpzIn0.foltrhOLq0nl0j2G3sb3U0HByGJT5lIrXDHAUlCHNoIqsEyJB8Pz3m_WW070-yDryCe14kgjfAxGdG9Fgvur6w",
+      "signing_input_sha256_hex": "e17b148b947a790d8ab3042790de849f44b22cdd8fa5dff80a09776cbd6bc7b7",
+      "signature_hex": "7e896dae138bab49e5d23d86dec6f75341c1c86253e6522b5c31c052508736822ab04c8907c3f3de6fd65b4ef4fb20ebc827b5e248237c0c46746f4582fbabeb",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": true,
+        "jkt": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+        "jti": "jti-es256-iat-190-old"
+      },
+      "high_s": false
+    },
+    {
+      "name": "es256-iat-180-ahead",
+      "note": "last accepted second",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-es256-iat-180-ahead",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000180,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktZXMyNTYtaWF0LTE4MC1haGVhZCIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL3Bkcy5leGFtcGxlL3hycGMvY29tLmF0cHJvdG8ucmVwby5jcmVhdGVSZWNvcmQiLCJpYXQiOjE3OTgwMDAxODAsIm5vbmNlIjoiS3hubkFiUGotaVM4cl95a0hfZXFhUmtpS2NYdEtuMzFTaGhCLUxFVVYxZyIsImF0aCI6InRIQlA3bDk0MHVFWVZ0SkRta2JIR1pjdUhUZHBkWGIxSXhIWk03RFJwWnMifQ.TqBB57DWVt4Iek9kybtUkWeHHv438EX31RMXpW27KoAR7VwiYFU48EZtwOkYFJO-0L5lA4mBa6uQEhBiujPxIA",
+      "signing_input_sha256_hex": "b28a4029ceec96f5689046d7217a6045a55387fbf52efab43855809698c23b17",
+      "signature_hex": "4ea041e7b0d656de087a4f64c9bb549167871efe37f045f7d51317a56dbb2a8011ed5c22605538f0466dc0e9181493bed0be650389816bab90121062ba33f120",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": true,
+        "jkt": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+        "jti": "jti-es256-iat-180-ahead"
+      },
+      "high_s": false
+    },
+    {
+      "name": "rs256-resource",
+      "alg": "RS256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "RSA",
+        "n": "sXlIm7QGBRPYD3iJG45VVJ3WSaile_BaY2J5nVPtY-MJejm9rmIITDzSsc4q01FhM_uif56cpxqgKlUSO1TR3W2RnwPxuMMY3RDsdcwiAHFIpMmaO7UNYr6Odzc550H4x1KbnDqPrMF6gRrcaV6tQ8B77r9_hrOKLF4hccHJBwdkcgrQ_GExj1bSqctFqDTtnNW2bxhriJpiYU6IJE-Kp0HIbuwWkWcLdW6LNB60F4Xjd4EkfWwKscROgoAg2lU3TYAwKnQPjclchbqGXmGPe2nzYOGPjPtcoCE_ercB0I3l0l1tRyfkcrMclux_pXFMxKKzrReoweJcIH9ISTBsOQ",
+        "e": "AQAB"
+      },
+      "jwk_thumbprint": "s1DqqV6ePWOuEgM-D2KyEFt-tFl_yuKijo12Tz8zrjY",
+      "claims": {
+        "jti": "jti-rs256-resource",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IlJTMjU2IiwiandrIjp7Imt0eSI6IlJTQSIsIm4iOiJzWGxJbTdRR0JSUFlEM2lKRzQ1VlZKM1dTYWlsZV9CYVkySjVuVlB0WS1NSmVqbTlybUlJVER6U3NjNHEwMUZoTV91aWY1NmNweHFnS2xVU08xVFIzVzJSbndQeHVNTVkzUkRzZGN3aUFIRklwTW1hTzdVTllyNk9kemM1NTBINHgxS2JuRHFQck1GNmdScmNhVjZ0UThCNzdyOV9ock9LTEY0aGNjSEpCd2RrY2dyUV9HRXhqMWJTcWN0RnFEVHRuTlcyYnhocmlKcGlZVTZJSkUtS3AwSElidXdXa1djTGRXNkxOQjYwRjRYamQ0RWtmV3dLc2NST2dvQWcybFUzVFlBd0tuUVBqY2xjaGJxR1htR1BlMm56WU9HUGpQdGNvQ0VfZXJjQjBJM2wwbDF0Unlma2NyTWNsdXhfcFhGTXhLS3pyUmVvd2VKY0lIOUlTVEJzT1EiLCJlIjoiQVFBQiJ9fQ.eyJqdGkiOiJqdGktcnMyNTYtcmVzb3VyY2UiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnJlcG8uY3JlYXRlUmVjb3JkIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6Ikt4bm5BYlBqLWlTOHJfeWtIX2VxYVJraUtjWHRLbjMxU2hoQi1MRVVWMWciLCJhdGgiOiJ0SEJQN2w5NDB1RVlWdEpEbWtiSEdaY3VIVGRwZFhiMUl4SFpNN0RScFpzIn0.C93HCAZs5w5j6RWBz5Zggl0YJ9KMnrKClsjUtvPRO8nPywIEUEYHG6SnEPIcirljJpa79TLGzdXfJfKspGVd1CFBIK9fJ2ikDgSGldNdidVu5xn00W3YXH4JzsuG6Al_HhdXL1AnL08JfhtKM2odstMtXSW63ej0knIHs8HYqlmiOEtNweLthdi9S35liNRoBdfXB_HSQWWrhGyNIm0lKp31mzbiom6dLQ5x9QQGizd0jdEJ6zkIH3ghI2m2qmQ6qgKj9exWQP7pSOiAMXHWarSH5HqWTu--GxZmaYrvKauqeS1ylX0BoTxAOY60D7fxvMsTSNhWX-Nj0L_EkhVxMw",
+      "signing_input_sha256_hex": "8e423b62ae7c8c41cd8d3f703e4b315ba39c349e470ae4ae597d19669235e500",
+      "signature_hex": "0bddc708066ce70e63e91581cf9660825d1827d28c9eb28296c8d4b6f3d13bc9cfcb02045046071ba4a710f21c8ab9632696bbf532c6cdd5df25f2aca4655dd4214120af5f2768a40e048695d35d89d56ee719f4d16dd85c7e09cecb86e8097f1e17572f50272f4f097e1b4a336a1db2d32d5d25badde8f4927207b3c1d8aa59a2384b4dc1e2ed85d8bd4b7e6588d46805d7d707f1d24165ab846c8d226d252a9df59b36e2a26e9d2d0e71f504068b37748dd109eb39081f78212369b6aa643aaa02a3f5ec5640fee948e8803171d66ab487e47a964eefbe1b1666698aef29abaa792d72957d01a13c40398eb40fb7f1bccb1348d8565fe363d0bfc492157133",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": true,
+        "jkt": "s1DqqV6ePWOuEgM-D2KyEFt-tFl_yuKijo12Tz8zrjY",
+        "jti": "jti-rs256-resource"
+      }
+    },
+    {
+      "name": "es384-resource",
+      "alg": "ES384",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "sCeeZVxuonJrSYf1lG5D0YvAJfMLsxcZ__9vMEYAIjKSMt8Tapfl6ZI5wZLSNd4u",
+        "y": "0oyoJvuM2K_cYg9293rINInfuF-pyXCQhx4JS0SG7oVopI62YeoeKEUx1HJvon3P",
+        "crv": "P-384"
+      },
+      "jwk_thumbprint": "MY3HcBfzPNP3xXGQLw4ySe0fxZ-75fjkKX5r2h_HDO0",
+      "claims": {
+        "jti": "jti-es384-resource",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMzg0IiwiandrIjp7Imt0eSI6IkVDIiwieCI6InNDZWVaVnh1b25KclNZZjFsRzVEMFl2QUpmTUxzeGNaX185dk1FWUFJaktTTXQ4VGFwZmw2Wkk1d1pMU05kNHUiLCJ5IjoiMG95b0p2dU0yS19jWWc5MjkzcklOSW5mdUYtcHlYQ1FoeDRKUzBTRzdvVm9wSTYyWWVvZUtFVXgxSEp2b24zUCIsImNydiI6IlAtMzg0In19.eyJqdGkiOiJqdGktZXMzODQtcmVzb3VyY2UiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnJlcG8uY3JlYXRlUmVjb3JkIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6Ikt4bm5BYlBqLWlTOHJfeWtIX2VxYVJraUtjWHRLbjMxU2hoQi1MRVVWMWciLCJhdGgiOiJ0SEJQN2w5NDB1RVlWdEpEbWtiSEdaY3VIVGRwZFhiMUl4SFpNN0RScFpzIn0.JPOCyLdz3NgAtz0ecg5P_PX3LSGEow0Dmu0UH5TV2lgpoCTHeMZ83luNkPFv6jwRER2zTqf2zrcSBlEDj7SxMJQptcXWS0L9XL0Ji6Kc-MRZJCdrRjBxBGpXCmbW-LDU",
+      "signing_input_sha256_hex": "900abe8567dbd77b76c1a9d389597b853893f8703e0c51d9ae1652d3a50b8029",
+      "signature_hex": "24f382c8b773dcd800b73d1e720e4ffcf5f72d2184a30d039aed141f94d5da5829a024c778c67cde5b8d90f16fea3c11111db34ea7f6ceb7120651038fb4b1309429b5c5d64b42fd5cbd098ba29cf8c45924276b463071046a570a66d6f8b0d4",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": true,
+        "jkt": "MY3HcBfzPNP3xXGQLw4ySe0fxZ-75fjkKX5r2h_HDO0",
+        "jti": "jti-es384-resource"
+      }
+    },
+    {
+      "name": "eddsa-resource",
+      "note": "accepted by the reference though EdDSA is in no advertised list",
+      "alg": "EdDSA",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "crv": "Ed25519",
+        "x": "tXIY427ewaEw6lk9nrq2QFCfapPhTFnAJAl3EEaBBfk",
+        "kty": "OKP"
+      },
+      "jwk_thumbprint": "QDOesiXZJTClCw6099i5cDdHlnFX6F2-rMP0D3Py6KQ",
+      "claims": {
+        "jti": "jti-eddsa-resource",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVkRFNBIiwiandrIjp7ImNydiI6IkVkMjU1MTkiLCJ4IjoidFhJWTQyN2V3YUV3NmxrOW5ycTJRRkNmYXBQaFRGbkFKQWwzRUVhQkJmayIsImt0eSI6Ik9LUCJ9fQ.eyJqdGkiOiJqdGktZWRkc2EtcmVzb3VyY2UiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnJlcG8uY3JlYXRlUmVjb3JkIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6Ikt4bm5BYlBqLWlTOHJfeWtIX2VxYVJraUtjWHRLbjMxU2hoQi1MRVVWMWciLCJhdGgiOiJ0SEJQN2w5NDB1RVlWdEpEbWtiSEdaY3VIVGRwZFhiMUl4SFpNN0RScFpzIn0.3zbUu7HD3DbZxT5iUADF7poAL9SClsAQhJi7JWyWmNqk4zicKp1z8sUMhoQOzlKY5uMtGGIE6r1Jkdos12_GDw",
+      "signing_input_sha256_hex": "4cb8dbfe333ba78fb8e95bb3634f06f323e1bbbe8b2cdb158a37c3c15f89e44a",
+      "signature_hex": "df36d4bbb1c3dc36d9c53e625000c5ee9a002fd48296c0108498bb256c9698daa4e3389c2a9d73f2c50c86840ece5298e6e32d186204eabd4991da2cd76fc60f",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": true,
+        "jkt": "QDOesiXZJTClCw6099i5cDdHlnFX6F2-rMP0D3Py6KQ",
+        "jti": "jti-eddsa-resource"
+      }
+    },
+    {
+      "name": "bad-iat-191-old",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-iat-191-old",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1797999809,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktYmFkLWlhdC0xOTEtb2xkIiwiaHRtIjoiUE9TVCIsImh0dSI6Imh0dHBzOi8vcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5yZXBvLmNyZWF0ZVJlY29yZCIsImlhdCI6MTc5Nzk5OTgwOSwibm9uY2UiOiJLeG5uQWJQai1pUzhyX3lrSF9lcWFSa2lLY1h0S24zMVNoaEItTEVVVjFnIiwiYXRoIjoidEhCUDdsOTQwdUVZVnRKRG1rYkhHWmN1SFRkcGRYYjFJeEhaTTdEUnBacyJ9.pqJUVELD-p2mtVf1zRA2KyAOuTxUL4ZLPWAQ1KwUhRF_nowYtE9qv-DC8dcyGtnN4sy_RfqYGtzWXE2ThNmCnw",
+      "signing_input_sha256_hex": "4d606d122a90192fa23f4a9b78cf23f119cea595045bf6a05951099605c9fb48",
+      "signature_hex": "a6a2545442c3fa9da6b557f5cd10362b200eb93c542f864b3d6010d4ac1485117f9e8c18b44f6abfe0c2f1d7321ad9cde2ccbf45fa981adcd65c4d9384d9829f",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "Failed to verify DPoP proof: \"iat\" claim timestamp check failed (too far in the past)",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-iat-181-ahead",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-iat-181-ahead",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000181,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktYmFkLWlhdC0xODEtYWhlYWQiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnJlcG8uY3JlYXRlUmVjb3JkIiwiaWF0IjoxNzk4MDAwMTgxLCJub25jZSI6Ikt4bm5BYlBqLWlTOHJfeWtIX2VxYVJraUtjWHRLbjMxU2hoQi1MRVVWMWciLCJhdGgiOiJ0SEJQN2w5NDB1RVlWdEpEbWtiSEdaY3VIVGRwZFhiMUl4SFpNN0RScFpzIn0.xx2KT5Za_WKB4EmR960g_YniG2yTYJTC7WMBFlECw4gONafB1vquwQDC_dk3bCvS0MlVU49ApticFt927MkC9w",
+      "signing_input_sha256_hex": "9b4de8e1756d35d02cbe236c26ce9e307a6672d685fedeb5a5e14a9cef29a4c6",
+      "signature_hex": "c71d8a4f965afd6281e04991f7ad20fd89e21b6c936094c2ed6301165102c3880e35a7c1d6faaec100c2fdd9376c2bd2d0c955538f40a6d89c16df76ecc902f7",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "Failed to verify DPoP proof: \"iat\" claim timestamp check failed (it should be in the past)",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-iat-missing",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-iat-missing",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktYmFkLWlhdC1taXNzaW5nIiwiaHRtIjoiUE9TVCIsImh0dSI6Imh0dHBzOi8vcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5yZXBvLmNyZWF0ZVJlY29yZCIsIm5vbmNlIjoiS3hubkFiUGotaVM4cl95a0hfZXFhUmtpS2NYdEtuMzFTaGhCLUxFVVYxZyIsImF0aCI6InRIQlA3bDk0MHVFWVZ0SkRta2JIR1pjdUhUZHBkWGIxSXhIWk03RFJwWnMifQ.9n79lB_-Q0-BdmzIAc8VMQxrgoU7sY3oCNHkKOcGa5MPdJl24ju0anw5-dP97PN84SqgcY7OddvfYFGhRDEbkg",
+      "signing_input_sha256_hex": "db38372c84ff7bc4e90a3888857282b8d8ece848680df6e663783595bc81a2a8",
+      "signature_hex": "f67efd941ffe434f81766cc801cf15310c6b82853bb18de808d1e428e7066b930f749976e23bb46a7c39f9d3fdecf37ce12aa0718ece75dbdf6051a144311b92",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "Failed to verify DPoP proof: missing required \"iat\" claim",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-no-nonce",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-no-nonce",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktYmFkLW5vLW5vbmNlIiwiaHRtIjoiUE9TVCIsImh0dSI6Imh0dHBzOi8vcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5yZXBvLmNyZWF0ZVJlY29yZCIsImlhdCI6MTc5ODAwMDAwMCwiYXRoIjoidEhCUDdsOTQwdUVZVnRKRG1rYkhHWmN1SFRkcGRYYjFJeEhaTTdEUnBacyJ9.i_cvUK8xqnYuEOpAUjbQe1D2Ak2N7hH3hUCUMl3Bx_gh3F4arClVD691lgjvq2xQiZsnuEuntXbZM0nFq0VGXw",
+      "signing_input_sha256_hex": "070c06f5c017e886b9de5e79194bab51a9abe90f9501285a882e9c9d6b22c8bf",
+      "signature_hex": "8bf72f50af31aa762e10ea405236d07b50f6024d8dee11f7854094325dc1c7f821dc5e1aac29550faf759608efab6c50899b27b84ba7b576d93349c5ab45465f",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": false,
+        "error": "use_dpop_nonce",
+        "error_description": "Authorization server requires nonce in DPoP proof",
+        "status_on_token_endpoint": 400,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"use_dpop_nonce\", error_description=\"Authorization server requires nonce in DPoP proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-wrong-nonce",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-wrong-nonce",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "nope",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktYmFkLXdyb25nLW5vbmNlIiwiaHRtIjoiUE9TVCIsImh0dSI6Imh0dHBzOi8vcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5yZXBvLmNyZWF0ZVJlY29yZCIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJub3BlIiwiYXRoIjoidEhCUDdsOTQwdUVZVnRKRG1rYkhHWmN1SFRkcGRYYjFJeEhaTTdEUnBacyJ9.VsSnc50_NCDP6IxyBSsAiO-1lU9piUUirjY5hWRjCtUyQIJFRfnbLlvISgtD69XnkWH06n5IoUmFa8Uo-C6IPQ",
+      "signing_input_sha256_hex": "0dd1b797db0530d636a346e6d7bdbf3ba02634690217a280df6c5bc254d4c6df",
+      "signature_hex": "56c4a7739d3f3420cfe88c72052b0088efb5954f69894522ae36398564630ad53240824545f9db2e5bc84a0b43ebd5e79161f4ea7e48a149856bc528f82e883d",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": false,
+        "error": "use_dpop_nonce",
+        "error_description": "DPoP \"nonce\" mismatch",
+        "status_on_token_endpoint": 400,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"use_dpop_nonce\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-ath",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-ath",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "2SmKENGwc1g33EvYXaxkGw887yekfl1TpU8vP1svz_o"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktYmFkLWF0aCIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL3Bkcy5leGFtcGxlL3hycGMvY29tLmF0cHJvdG8ucmVwby5jcmVhdGVSZWNvcmQiLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoiS3hubkFiUGotaVM4cl95a0hfZXFhUmtpS2NYdEtuMzFTaGhCLUxFVVYxZyIsImF0aCI6IjJTbUtFTkd3YzFnMzNFdllYYXhrR3c4ODd5ZWtmbDFUcFU4dlAxc3Z6X28ifQ.PxVv3LqUYrofl1d6J3LAcMfQXcn5Dz0p_DX6OlY-MQ8kdFwTtKH70mPNybHliuf5mrcXcWfHln-L2AWKwrzZ1w",
+      "signing_input_sha256_hex": "7ef5ce2896063f5243a94cbcd2d8c9e68de335a571cc18e31c41f0858eb6eef3",
+      "signature_hex": "3f156fdcba9462ba1f97577a2772c070c7d05dc9f90f3d29fc35fa3a563e310f24745c13b4a1fbd263cdc9b1e58ae7f99ab7177167c7967f8bd8058ac2bcd9d7",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "DPoP \"ath\" mismatch",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-ath-missing",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-ath-missing",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktYmFkLWF0aC1taXNzaW5nIiwiaHRtIjoiUE9TVCIsImh0dSI6Imh0dHBzOi8vcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5yZXBvLmNyZWF0ZVJlY29yZCIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJLeG5uQWJQai1pUzhyX3lrSF9lcWFSa2lLY1h0S24zMVNoaEItTEVVVjFnIn0.Dou6ct7vpyTpY6dq_4rlFQYma89CSZYI3xYS9eBPCvJxgaoRb8ZdHWmRDZ7PuRSXlTlJgKDgwI1o4RSpdrPyQA",
+      "signing_input_sha256_hex": "1bfda94d895d75be8ba6e24c663b64d23ba0e608de71e9d4fecdd3cec4d40cbd",
+      "signature_hex": "0e8bba72deefa724e963a76aff8ae51506266bcf42499608df1612f5e04f0af27181aa116fc65d1d69910d9ecfb9149795394980a0e0c08d68e114a976b3f240",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "DPoP \"ath\" mismatch",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-ath-at-token-endpoint",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/oauth/token",
+      "access_token": null,
+      "ath": null,
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-ath-at-token-endpoint",
+        "htm": "POST",
+        "htu": "https://pds.example/oauth/token",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "LXEWQrcmsEQBYnyp-6wy9chTD7GQPMTbAiWHF5IaSIE"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktYmFkLWF0aC1hdC10b2tlbi1lbmRwb2ludCIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL3Bkcy5leGFtcGxlL29hdXRoL3Rva2VuIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6Ikt4bm5BYlBqLWlTOHJfeWtIX2VxYVJraUtjWHRLbjMxU2hoQi1MRVVWMWciLCJhdGgiOiJMWEVXUXJjbXNFUUJZbnlwLTZ3eTljaFREN0dRUE1UYkFpV0hGNUlhU0lFIn0.0Wfz_zAIP97ZsU04PWuf3pyIvt38fnuK8grVNb--xaslGRY8Qxho9IhrDK3UH5hIZHe5eZ7QVdiPaofoOZuyew",
+      "signing_input_sha256_hex": "06aa4ba06f740e37f0da6510939aada935666222059091a5aeb764a3e370e0d5",
+      "signature_hex": "d167f3ff30083fded9b14d383d6b9fde9c88beddfc7e7b8af20ad535bfbec5ab2519163c431868f4886b0cadd41f98486477b9799ed055d88f6a87e8399bb27b",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "DPoP \"ath\" claim not allowed",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-htm",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-htm",
+        "htm": "GET",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktYmFkLWh0bSIsImh0bSI6IkdFVCIsImh0dSI6Imh0dHBzOi8vcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5yZXBvLmNyZWF0ZVJlY29yZCIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJLeG5uQWJQai1pUzhyX3lrSF9lcWFSa2lLY1h0S24zMVNoaEItTEVVVjFnIiwiYXRoIjoidEhCUDdsOTQwdUVZVnRKRG1rYkhHWmN1SFRkcGRYYjFJeEhaTTdEUnBacyJ9.YA2PB8Uuo4E62Z8afLWStwlShRg53zRilKTVUo9gH3NyX7-c4lsoAB3DIF3Vwu2vALZ_NTvSK2101OU94KcXjg",
+      "signing_input_sha256_hex": "47aacf0c89048870acd00273ed964da7468ce6a3e6e2c3a731ca13096e15595f",
+      "signature_hex": "600d8f07c52ea3813ad99f1a7cb592b70952851839df346294a4d5528f601f73725fbf9ce25b28001dc3205dd5c2edaf00b67f353bd22b6d74d4e53de0a7178e",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "DPoP \"htm\" mismatch",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-htm-lower-case",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-htm-lower-case",
+        "htm": "post",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktYmFkLWh0bS1sb3dlci1jYXNlIiwiaHRtIjoicG9zdCIsImh0dSI6Imh0dHBzOi8vcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5yZXBvLmNyZWF0ZVJlY29yZCIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJLeG5uQWJQai1pUzhyX3lrSF9lcWFSa2lLY1h0S24zMVNoaEItTEVVVjFnIiwiYXRoIjoidEhCUDdsOTQwdUVZVnRKRG1rYkhHWmN1SFRkcGRYYjFJeEhaTTdEUnBacyJ9.mR4Jr2akfDRaOFGaZzEVP5Fv6Rlh5eEoo06gn5rN-0ZekvV1gxx-_xfMQJT6FLYQyy0wwU2sY3K8taLyemfN1w",
+      "signing_input_sha256_hex": "8d81b3ffa3f4e4b893b37fb3b0d7a00b5ca612d7faa0f72bfc885574a194a1b6",
+      "signature_hex": "991e09af66a47c345a38519a6731153f916fe91961e5e128a34ea09f9acdfb465e92f575831c7eff17cc4094fa14b610cb2d30c14dac6372bcb5a2f27a67cdd7",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "DPoP \"htm\" mismatch",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-htu-host",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-htu-host",
+        "htm": "POST",
+        "htu": "https://evil.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktYmFkLWh0dS1ob3N0IiwiaHRtIjoiUE9TVCIsImh0dSI6Imh0dHBzOi8vZXZpbC5leGFtcGxlL3hycGMvY29tLmF0cHJvdG8ucmVwby5jcmVhdGVSZWNvcmQiLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoiS3hubkFiUGotaVM4cl95a0hfZXFhUmtpS2NYdEtuMzFTaGhCLUxFVVYxZyIsImF0aCI6InRIQlA3bDk0MHVFWVZ0SkRta2JIR1pjdUhUZHBkWGIxSXhIWk03RFJwWnMifQ.FImOqmK2HFrdH4S16toNxKkNy0VhLXqTeRAo7iXBuwcTmeyoTLCQnPOV8iYCqeAqd2yQAgoQaXPgwvJNa1JmTw",
+      "signing_input_sha256_hex": "f2a60ffce348e018697680701de457caaa9e81c9a6bf98b4485478fa2f74908f",
+      "signature_hex": "14898eaa62b61c5add1f84b5eada0dc4a90dcb45612d7a93791028ee25c1bb071399eca84cb0909cf395f22602a9e02a776c90020a106973e0c2f24d6b52664f",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "DPoP \"htu\" mismatch",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-htu-trailing-slash",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-htu-trailing-slash",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord/",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktYmFkLWh0dS10cmFpbGluZy1zbGFzaCIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL3Bkcy5leGFtcGxlL3hycGMvY29tLmF0cHJvdG8ucmVwby5jcmVhdGVSZWNvcmQvIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6Ikt4bm5BYlBqLWlTOHJfeWtIX2VxYVJraUtjWHRLbjMxU2hoQi1MRVVWMWciLCJhdGgiOiJ0SEJQN2w5NDB1RVlWdEpEbWtiSEdaY3VIVGRwZFhiMUl4SFpNN0RScFpzIn0.U_TTbFatu7pwxxaLCZ2Ulm36xzTNWhrPl0sswWdyGvg2OnzoNr9-rFpRw0UuaX3Y57cqrFcUZj_EQEtg6pL0AA",
+      "signing_input_sha256_hex": "b618850367352f2630289daec706f01a21c364747e51f522c7ca2e32350213ad",
+      "signature_hex": "53f4d36c56adbbba70c7168b099d94966dfac734cd5a1acf974b2cc167721af8363a7ce836bf7eac5a51c3452e697dd8e7b72aac5714663fc4404b60ea92f400",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "DPoP \"htu\" mismatch",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-htu-relative",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-htu-relative",
+        "htm": "POST",
+        "htu": "/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktYmFkLWh0dS1yZWxhdGl2ZSIsImh0bSI6IlBPU1QiLCJodHUiOiIveHJwYy9jb20uYXRwcm90by5yZXBvLmNyZWF0ZVJlY29yZCIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJLeG5uQWJQai1pUzhyX3lrSF9lcWFSa2lLY1h0S24zMVNoaEItTEVVVjFnIiwiYXRoIjoidEhCUDdsOTQwdUVZVnRKRG1rYkhHWmN1SFRkcGRYYjFJeEhaTTdEUnBacyJ9.__eWoFLDngilXqybq82TfSzHKpdOV4zwbAhKsLtH21Y8TTv1OyEa6Fj8B4XZmPsndH3p4XAcVNk3wSbqmeVe-g",
+      "signing_input_sha256_hex": "ec29f5ef46ba7df6d11486ea669e95f5cd03d0ef1f56dbc5e52cc7d6eb3a6cc6",
+      "signature_hex": "fff796a052c39e08a55eac9babcd937d2cc72a974e578cf06c084ab0bb47db563c4d3bf53b211ae858fc0785d998fb27747de9e1701c54d937c126ea99e55efa",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "DPoP \"htu\" is not a valid URL",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-jti-missing",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnJlcG8uY3JlYXRlUmVjb3JkIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6Ikt4bm5BYlBqLWlTOHJfeWtIX2VxYVJraUtjWHRLbjMxU2hoQi1MRVVWMWciLCJhdGgiOiJ0SEJQN2w5NDB1RVlWdEpEbWtiSEdaY3VIVGRwZFhiMUl4SFpNN0RScFpzIn0.X_YqAtu1aeX6yPaKCpVy0hyS0NwLtcimhJjFSIGKg-EGyCMTB4gT-vqQCdXW34arNUyBIlYzQZ6GPm9WbvUuMw",
+      "signing_input_sha256_hex": "d550d1026cb14fb09bf2ac52832f20f25ec00d5944fc3f6c08f7f58e0024ae35",
+      "signature_hex": "5ff62a02dbb569e5fac8f68a0a9572d21c92d0dc0bb5c8a68498c548818a83e106c82313078813fafa9009d5d6df86ab354c81225633419e863e6f566ef52e33",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "DPoP \"jti\" missing",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-jti-empty",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiIiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnJlcG8uY3JlYXRlUmVjb3JkIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6Ikt4bm5BYlBqLWlTOHJfeWtIX2VxYVJraUtjWHRLbjMxU2hoQi1MRVVWMWciLCJhdGgiOiJ0SEJQN2w5NDB1RVlWdEpEbWtiSEdaY3VIVGRwZFhiMUl4SFpNN0RScFpzIn0.gtSDAE57FUULJH2g5bNUGc6ii-RgJOmTPVtF1wrlQH1gTl9dny0zwvEv8AbB4jePZUCOLeA3e6WfMsisntsRLQ",
+      "signing_input_sha256_hex": "c5125f64279062948cdf001cfcd528270cf7f9c82b31d0214320691e7dd2dab7",
+      "signature_hex": "82d483004e7b15450b247da0e5b35419cea28be46024e9933d5b45d70ae5407d604e5f5d9f2d33c2f12ff006c1e2378f65408e2de0377ba59f32c8ac9edb112d",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "DPoP \"jti\" missing",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-typ",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-typ",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiIsImp3ayI6eyJrdHkiOiJFQyIsIngiOiI3OEdUTENqWjNxNlRSZmQwQi1lU2t0NWlqRkxNME9tSVd3WXhzVjJCRzlZIiwieSI6Il9iMWlMdEhBTW5PTlZ4dzJ2UzFiQUhqNVJQNXZIZlFjcS1iV3hVRnczWjQiLCJjcnYiOiJQLTI1NiJ9fQ.eyJqdGkiOiJqdGktYmFkLXR5cCIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL3Bkcy5leGFtcGxlL3hycGMvY29tLmF0cHJvdG8ucmVwby5jcmVhdGVSZWNvcmQiLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoiS3hubkFiUGotaVM4cl95a0hfZXFhUmtpS2NYdEtuMzFTaGhCLUxFVVYxZyIsImF0aCI6InRIQlA3bDk0MHVFWVZ0SkRta2JIR1pjdUhUZHBkWGIxSXhIWk03RFJwWnMifQ.wrgUOk5ZXmCYOVkAoqOlyt0DBpM3fzIy8Sw-_HSHe7w4v3cMloadNtOK1jTbuPewHj7tsjWv4nF4A56rMXGjXg",
+      "signing_input_sha256_hex": "29dd12047716797e320feca58105053b0af8b407ddb66f756cec76c728019695",
+      "signature_hex": "c2b8143a4e595e6098395900a2a3a5cadd030693377f3232f12c3efc74877bbc38bf770c96869d36d38ad634dbb8f7b01e3eedb235afe27178039eab3171a35e",
+      "jws_signature_valid": true,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "Failed to verify DPoP proof: unexpected \"typ\" JWT header value",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-no-jwk",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": null,
+      "jwk_thumbprint": null,
+      "claims": {
+        "jti": "jti-bad-no-jwk",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2In0.eyJqdGkiOiJqdGktYmFkLW5vLWp3ayIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL3Bkcy5leGFtcGxlL3hycGMvY29tLmF0cHJvdG8ucmVwby5jcmVhdGVSZWNvcmQiLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoiS3hubkFiUGotaVM4cl95a0hfZXFhUmtpS2NYdEtuMzFTaGhCLUxFVVYxZyIsImF0aCI6InRIQlA3bDk0MHVFWVZ0SkRta2JIR1pjdUhUZHBkWGIxSXhIWk03RFJwWnMifQ.4higCbmydkzL3OXe99YTFkBlLpU8YFhT3ihPDHp-rMUs0IoOsjh_a3Vx4fAjEq3CObCuXt3L1OiOg9fTfFzoRw",
+      "signing_input_sha256_hex": "46be7aff5be732fb108e28d44ec2d4a26ba937b142d4a04f5b17b21e6caf258e",
+      "signature_hex": "e218a009b9b2764ccbdce5def7d6131640652e953c605853de284f0c7a7eacc52cd08a0eb2387f6b7571e1f02312adc239b0ae5eddcbd4e88e83d7d37c5ce847",
+      "jws_signature_valid": false,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "Failed to verify DPoP proof: \"jwk\" (JSON Web Key) Header Parameter must be a JSON object",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-jwk-private",
+      "note": "the header carries d: refuse",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256",
+        "d": "--6aWtjHSc1ZH8KHw_OEipW_vHjYLMR14ebhFy-6sDw"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-jwk-private",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2IiwiZCI6Ii0tNmFXdGpIU2MxWkg4S0h3X09FaXBXX3ZIallMTVIxNGViaEZ5LTZzRHcifX0.eyJqdGkiOiJqdGktYmFkLWp3ay1wcml2YXRlIiwiaHRtIjoiUE9TVCIsImh0dSI6Imh0dHBzOi8vcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5yZXBvLmNyZWF0ZVJlY29yZCIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJLeG5uQWJQai1pUzhyX3lrSF9lcWFSa2lLY1h0S24zMVNoaEItTEVVVjFnIiwiYXRoIjoidEhCUDdsOTQwdUVZVnRKRG1rYkhHWmN1SFRkcGRYYjFJeEhaTTdEUnBacyJ9.6_5gJV-1hgj5TScbi4LCJtm_3lVU-rkBPSaCi3lH27cdAZy3iUsBQuKveeSHRIF6HMmMW0wozbnjQmHhQSIGVg",
+      "signing_input_sha256_hex": "5ac68eb1845ddab0b9532745501ef7095d88da07f83ae06a5b5f91d96f31c956",
+      "signature_hex": "ebfe60255fb58608f94d271b8b82c226d9bfde5554fab9013d26828b7947dbb71d019cb7894b0142e2af79e48744817a1cc98c5b4c28cdb9e34261e141220656",
+      "jws_signature_valid": false,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "Failed to verify DPoP proof: \"jwk\" (JSON Web Key) Header Parameter must be a public key",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-jwk-of-another-key",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "AOwnbn22anUi_F81E8NaVu_XumGLnBXbpxu4ES0cZCc",
+        "y": "XSATlNTXwtlBjBjlVsRQ_s71NZRyKht0xgGcHNapIKA",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "IHbohzxI3MiuilM5LtOL5WGubfJbCCzW7illAMe7O8I",
+      "claims": {
+        "jti": "jti-bad-jwk-of-another-key",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6IkFPd25ibjIyYW5VaV9GODFFOE5hVnVfWHVtR0xuQlhicHh1NEVTMGNaQ2MiLCJ5IjoiWFNBVGxOVFh3dGxCakJqbFZzUlFfczcxTlpSeUtodDB4Z0djSE5hcElLQSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktYmFkLWp3ay1vZi1hbm90aGVyLWtleSIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL3Bkcy5leGFtcGxlL3hycGMvY29tLmF0cHJvdG8ucmVwby5jcmVhdGVSZWNvcmQiLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoiS3hubkFiUGotaVM4cl95a0hfZXFhUmtpS2NYdEtuMzFTaGhCLUxFVVYxZyIsImF0aCI6InRIQlA3bDk0MHVFWVZ0SkRta2JIR1pjdUhUZHBkWGIxSXhIWk03RFJwWnMifQ.GuedzliQ10Jjp9Ym3RAWz09UabvbVAQ_MN2qjilF5pETk0WdRet1XLdibtnItq0HW5SEhn3O2HcWLm-qPGW06g",
+      "signing_input_sha256_hex": "d38b09e3449586d10b0d6b9f69a814f20c1909cde259a0b01afd1094038c8a9e",
+      "signature_hex": "1ae79dce5890d74263a7d626dd1016cf4f5469bbdb54043f30ddaa8e2945e6911393459d45eb755cb7626ed9c8b6ad075b9484867dced877162e6faa3c65b4ea",
+      "jws_signature_valid": false,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "Failed to verify DPoP proof: signature verification failed",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\", error_description=\"Failed to verify DPoP proof: signature verification failed\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-signature-bit",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-signature-bit",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktYmFkLXNpZ25hdHVyZS1iaXQiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnJlcG8uY3JlYXRlUmVjb3JkIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6Ikt4bm5BYlBqLWlTOHJfeWtIX2VxYVJraUtjWHRLbjMxU2hoQi1MRVVWMWciLCJhdGgiOiJ0SEJQN2w5NDB1RVlWdEpEbWtiSEdaY3VIVGRwZFhiMUl4SFpNN0RScFpzIn0.GZMd6f3BK9oQf-bA4RY-xLVPuvKPn8f1Y1vjWpIe4EVVCZFcqQhU5ivVr__7paot_R0_qhPJpzXeHUwDz2lEGQ",
+      "signing_input_sha256_hex": "cf54b9239c0244df89bb14ca156d159c0059fe82d13b8a5ec2108c26fed15166",
+      "signature_hex": "19931de9fdc12bda107fe6c0e1163ec4b54fbaf28f9fc7f5635be35a921ee0455509915ca90854e62bd5affffba5aa2dfd1d3faa13c9a735de1d4c03cf694419",
+      "jws_signature_valid": false,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "Failed to verify DPoP proof: signature verification failed",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\", error_description=\"Failed to verify DPoP proof: signature verification failed\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-signature-zero",
+      "note": "r = s = 0",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-signature-zero",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktYmFkLXNpZ25hdHVyZS16ZXJvIiwiaHRtIjoiUE9TVCIsImh0dSI6Imh0dHBzOi8vcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5yZXBvLmNyZWF0ZVJlY29yZCIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJLeG5uQWJQai1pUzhyX3lrSF9lcWFSa2lLY1h0S24zMVNoaEItTEVVVjFnIiwiYXRoIjoidEhCUDdsOTQwdUVZVnRKRG1rYkhHWmN1SFRkcGRYYjFJeEhaTTdEUnBacyJ9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "signing_input_sha256_hex": "3dbbeac08f075480e56c03da1f35ec38828509242cae25e0518a885d76151d2b",
+      "signature_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "jws_signature_valid": false,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "Failed to verify DPoP proof: signature verification failed",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\", error_description=\"Failed to verify DPoP proof: signature verification failed\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-alg-none",
+      "alg": "none",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-alg-none",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6Im5vbmUiLCJqd2siOnsia3R5IjoiRUMiLCJ4IjoiNzhHVExDalozcTZUUmZkMEItZVNrdDVpakZMTTBPbUlXd1l4c1YyQkc5WSIsInkiOiJfYjFpTHRIQU1uT05WeHcydlMxYkFIajVSUDV2SGZRY3EtYld4VUZ3M1o0IiwiY3J2IjoiUC0yNTYifX0.eyJqdGkiOiJqdGktYmFkLWFsZy1ub25lIiwiaHRtIjoiUE9TVCIsImh0dSI6Imh0dHBzOi8vcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5yZXBvLmNyZWF0ZVJlY29yZCIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJLeG5uQWJQai1pUzhyX3lrSF9lcWFSa2lLY1h0S24zMVNoaEItTEVVVjFnIiwiYXRoIjoidEhCUDdsOTQwdUVZVnRKRG1rYkhHWmN1SFRkcGRYYjFJeEhaTTdEUnBacyJ9.",
+      "signing_input_sha256_hex": "68672d19ee6b01b2b8dbfce5a27f7d832d5525863f0c7da997470359ee9850b3",
+      "signature_hex": "",
+      "jws_signature_valid": false,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "Failed to verify DPoP proof: alg none is not supported either by JOSE or your javascript runtime",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\", error_description=\"Failed to verify DPoP proof: alg none is not supported either by JOSE or your javascript runtime\""
+      }
+    },
+    {
+      "name": "bad-alg-k256-with-p256-jwk",
+      "alg": "ES256K",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-alg-k256-with-p256-jwk",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2SyIsImp3ayI6eyJrdHkiOiJFQyIsIngiOiI3OEdUTENqWjNxNlRSZmQwQi1lU2t0NWlqRkxNME9tSVd3WXhzVjJCRzlZIiwieSI6Il9iMWlMdEhBTW5PTlZ4dzJ2UzFiQUhqNVJQNXZIZlFjcS1iV3hVRnczWjQiLCJjcnYiOiJQLTI1NiJ9fQ.eyJqdGkiOiJqdGktYmFkLWFsZy1rMjU2LXdpdGgtcDI1Ni1qd2siLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnJlcG8uY3JlYXRlUmVjb3JkIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6Ikt4bm5BYlBqLWlTOHJfeWtIX2VxYVJraUtjWHRLbjMxU2hoQi1MRVVWMWciLCJhdGgiOiJ0SEJQN2w5NDB1RVlWdEpEbWtiSEdaY3VIVGRwZFhiMUl4SFpNN0RScFpzIn0.FmmiShRpu4F_pyvocnvV99ZSPhR5SKP-fjVkRjVR80gCEdh1dFZkr9EbMYe0B-2ggMWdW39l2GvMGc-PmjWo-g",
+      "signing_input_sha256_hex": "2fcc5a3e9ee1d9bee6e2470970f6d57ea1d6f9e7b560c2aa9b7be9020174b70a",
+      "signature_hex": "1669a24a1469bb817fa72be8727bd5f7d6523e147948a3fe7e3564463551f3480211d875745664afd11b3187b407eda080c59d5b7f65d86bcc19cf8f9a35a8fa",
+      "jws_signature_valid": false,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "Failed to verify DPoP proof",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\", error_description=\"Failed to verify DPoP proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-jwk-oct-hs256",
+      "alg": "HS256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "oct",
+        "k": "c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2U"
+      },
+      "jwk_thumbprint": null,
+      "claims": {
+        "jti": "jti-bad-jwk-oct-hs256",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkhTMjU2IiwiandrIjp7Imt0eSI6Im9jdCIsImsiOiJjMlZqY21WMGMyVmpjbVYwYzJWamNtVjBjMlZqY21WMGMyVmpjbVYwYzJVIn19.eyJqdGkiOiJqdGktYmFkLWp3ay1vY3QtaHMyNTYiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnJlcG8uY3JlYXRlUmVjb3JkIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6Ikt4bm5BYlBqLWlTOHJfeWtIX2VxYVJraUtjWHRLbjMxU2hoQi1MRVVWMWciLCJhdGgiOiJ0SEJQN2w5NDB1RVlWdEpEbWtiSEdaY3VIVGRwZFhiMUl4SFpNN0RScFpzIn0.I9jOPmOUf3mZM2jz-eeEevQ58ALppEUuSG90WbWgJRMlC0zJxHyZcU74pmzhkNpitZ5r4wUBLe44tcCPK0lNOA",
+      "signing_input_sha256_hex": "9a28dc3a4c2fffc8597e9072117e736a50553a25375397354bac8a96a9db89ad",
+      "signature_hex": "23d8ce3e63947f79993368f3f9e7847af439f002e9a4452e486f7459b5a02513250b4cc9c47c99714ef8a66ce190da62b59e6be305012dee38b5c08f2b494d38",
+      "jws_signature_valid": false,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "Failed to verify DPoP proof: \"jwk\" (JSON Web Key) Header Parameter must be a public key",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-crit-unknown",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "_b1iLtHAMnONVxw2vS1bAHj5RP5vHfQcq-bWxUFw3Z4",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "zSgOOHTUu1KUlxVjndbmrBL_uStnwoCabMJEci7h5-I",
+      "claims": {
+        "jti": "jti-bad-crit-unknown",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiX2IxaUx0SEFNbk9OVnh3MnZTMWJBSGo1UlA1dkhmUWNxLWJXeFVGdzNaNCIsImNydiI6IlAtMjU2In0sImNyaXQiOlsiZm9vIl0sImZvbyI6MX0.eyJqdGkiOiJqdGktYmFkLWNyaXQtdW5rbm93biIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL3Bkcy5leGFtcGxlL3hycGMvY29tLmF0cHJvdG8ucmVwby5jcmVhdGVSZWNvcmQiLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoiS3hubkFiUGotaVM4cl95a0hfZXFhUmtpS2NYdEtuMzFTaGhCLUxFVVYxZyIsImF0aCI6InRIQlA3bDk0MHVFWVZ0SkRta2JIR1pjdUhUZHBkWGIxSXhIWk03RFJwWnMifQ.oAZR-TjB3lNMH9C8DtXjdyeOXitH93NTDWVJnRwxec4wMYb3OFLCP9jMl8zuoL7ySzq_Ry0mMVO0sWOx-MosKw",
+      "signing_input_sha256_hex": "fd6673f4cfc87f63f7401b43a88163c0a9771171b04528896b8c71be1d3f2084",
+      "signature_hex": "a00651f938c1de534c1fd0bc0ed5e377278e5e2b47f773530d65499d1c3179ce303186f73852c23fd8cc97cceea0bef24b3abf472d263153b4b163b1f8ca2c2b",
+      "jws_signature_valid": false,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "Failed to verify DPoP proof: Extension Header Parameter \"foo\" is not recognized",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\""
+      },
+      "high_s": false
+    },
+    {
+      "name": "bad-jwk-off-curve",
+      "alg": "ES256",
+      "http_method": "POST",
+      "http_url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+      "access_token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ0b2stMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImlhdCI6MTc5Nzk5OTk0MCwiZXhwIjoxNzk4MDAzNTQwLCJhdWQiOiJkaWQ6d2ViOnBkcy5leGFtcGxlIiwiY2xpZW50X2lkIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImlzcyI6Imh0dHBzOi8vcGRzLmV4YW1wbGUifQ.pUOZfYTxJ5g1DAm97yzbFxv0HtPkpfgIry_rDFYmMAk",
+      "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs",
+      "jwk": {
+        "kty": "EC",
+        "x": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "y": "78GTLCjZ3q6TRfd0B-eSkt5ijFLM0OmIWwYxsV2BG9Y",
+        "crv": "P-256"
+      },
+      "jwk_thumbprint": "gCeL-h8t3OfI0KqAt-vL5tBwnrJjsmpDdVK6-z6QbAE",
+      "claims": {
+        "jti": "jti-bad-jwk-off-curve",
+        "htm": "POST",
+        "htu": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "iat": 1798000000,
+        "nonce": "KxnnAbPj-iS8r_ykH_eqaRkiKcXtKn31ShhB-LEUV1g",
+        "ath": "tHBP7l940uEYVtJDmkbHGZcuHTdpdXb1IxHZM7DRpZs"
+      },
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ijc4R1RMQ2paM3E2VFJmZDBCLWVTa3Q1aWpGTE0wT21JV3dZeHNWMkJHOVkiLCJ5IjoiNzhHVExDalozcTZUUmZkMEItZVNrdDVpakZMTTBPbUlXd1l4c1YyQkc5WSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJqdGktYmFkLWp3ay1vZmYtY3VydmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnJlcG8uY3JlYXRlUmVjb3JkIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6Ikt4bm5BYlBqLWlTOHJfeWtIX2VxYVJraUtjWHRLbjMxU2hoQi1MRVVWMWciLCJhdGgiOiJ0SEJQN2w5NDB1RVlWdEpEbWtiSEdaY3VIVGRwZFhiMUl4SFpNN0RScFpzIn0.uJlh9yZpOGw2wkbC5ex87DBhRgeRazDUIBKZGm_iM6tdvmRHbFYp0TPo197UWraX3qE1j3-e6ME7vOMlx1zidQ",
+      "signing_input_sha256_hex": "8d40620bb244c5de568f60a8421af5ca7fba031758c6eac70f992fc3966320cf",
+      "signature_hex": "b89961f72669386c36c246c2e5ec7cec30614607916b30d42012991a6fe233ab5dbe64476c5629d133e8d7ded45ab697dea1358f7f9ee8c13bbce325c75ce275",
+      "jws_signature_valid": false,
+      "expect": {
+        "ok": false,
+        "error": "invalid_dpop_proof",
+        "error_description": "Failed to verify DPoP proof",
+        "status_on_token_endpoint": 401,
+        "status_on_resource_server": 401,
+        "www_authenticate_on_resource_server": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES256K ES384 ES512\", error=\"invalid_dpop_proof\", error_description=\"Failed to verify DPoP proof\""
+      },
+      "high_s": false
+    }
+  ]
+}

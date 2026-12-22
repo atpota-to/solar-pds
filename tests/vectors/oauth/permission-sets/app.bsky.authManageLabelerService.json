@@ -1,0 +1,32 @@
+{
+  "uri": "at://did:plc:4v4y5r3lwsbtmsxhile2ljac/com.atproto.lexicon.schema/app.bsky.authManageLabelerService",
+  "cid": "bafyreibx7gbnishzposjg46tip75o36kzic4wl6r2hwvi5ob3kzegrzqve",
+  "value": {
+    "id": "app.bsky.authManageLabelerService",
+    "defs": {
+      "main": {
+        "type": "permission-set",
+        "title": "Manage Hosted Labeling Service",
+        "detail": "Configure labeler declaration records.",
+        "title:lang": {},
+        "detail:lang": {},
+        "permissions": [
+          {
+            "type": "permission",
+            "action": [
+              "create",
+              "update",
+              "delete"
+            ],
+            "resource": "repo",
+            "collection": [
+              "app.bsky.labeler.service"
+            ]
+          }
+        ]
+      }
+    },
+    "$type": "com.atproto.lexicon.schema",
+    "lexicon": 1
+  }
+}
