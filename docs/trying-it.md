@@ -18,9 +18,11 @@ missed. Use a throwaway account.
   certificate and passes requests on with an `X-Forwarded-For` header. The
   server speaks plain HTTP and expects to be reached only through one.
 - `jq`, for one step.
-- The program, built for the machine: `cargo build --release`, or
-  `tools/build-static.sh aarch64` for a Pi, which puts a single static file
-  in `target/aarch64-unknown-linux-musl/release/solarpds`.
+- The program, built for the machine: `cargo build --release`, which leaves
+  it in `target/release/solarpds`, or `tools/build-static.sh aarch64` for a
+  Pi, which puts a single static file in
+  `target/aarch64-unknown-linux-musl/release/solarpds`. The commands below
+  call it `solarpds`, so copy it to where the shell looks for programs.
 
 ## the account
 
@@ -64,7 +66,9 @@ is the only one.
 solarpds serve store.db --hostname pds.example.com --crawl bsky.network
 ```
 
-It listens on `127.0.0.1:2583`. A Caddyfile for the proxy in front:
+It listens on `127.0.0.1:2583` and has the terminal until it is stopped, so
+the commands further down go in another one. A Caddyfile for the proxy in
+front:
 
 ```text
 pds.example.com {
@@ -97,6 +101,7 @@ this server to ask whether they may come in. That takes the account's own
 password, which is not an app password:
 
 ```sh
+did="$(solarpds accounts store.db | awk '{print $1}')"
 solarpds password store.db "$did"
 ```
 

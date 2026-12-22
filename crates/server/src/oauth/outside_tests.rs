@@ -872,3 +872,29 @@ fn what_someone_else_read_while_this_one_waited_is_not_read_again() {
     });
     assert_eq!(world.asked(), 1);
 }
+
+#[test]
+fn the_log_has_the_first_of_what_could_not_be_reached_and_is_not_filled() {
+    let mut said = Said::new();
+    let long = format!("https://a.example.com/{}", "c".repeat(2000));
+    let first = said.line("https://a.example.com/c.json", "no route", 5);
+    assert_eq!(
+        first.as_deref(),
+        Some("reading https://a.example.com/c.json: no route")
+    );
+    let mut written = 0;
+    for n in 0..100_000 {
+        if let Some(line) = said.line(&long, "no route", 6 + n % 1000) {
+            assert!(line.len() < 300, "{line}");
+            written += 1;
+        }
+    }
+    assert_eq!(written, LINES - 1);
+    // The next ones count from the first of them.
+    assert_eq!(said.line("a", "b", WINDOW_MS - 1), None);
+    assert_eq!(
+        said.line("a", "b", WINDOW_MS).as_deref(),
+        Some("reading a: b")
+    );
+    assert_eq!(said.lines, 1);
+}

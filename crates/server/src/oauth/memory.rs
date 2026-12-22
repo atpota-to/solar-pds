@@ -10,7 +10,7 @@
 
 use super::clients::{self, Documents};
 use super::desk;
-use super::outside::{Network, Outside, Turns};
+use super::outside::{Network, Outside, Said, Turns};
 use super::sets::{self, Sets};
 use super::{hold, unix_micros};
 use crate::respond::{Failure, Proved, Response};
@@ -59,6 +59,8 @@ pub(crate) struct Memory {
     pub(super) sets: Mutex<Sets>,
     /// Who is asking other servers at this moment.
     pub(super) turns: Turns,
+    /// What the log has been told of servers that could not be reached.
+    pub(super) said: Mutex<Said>,
     /// Held while a JSON body is parsed. Thirty-two kilobytes of it can come
     /// to a megabyte of small pieces, and a DID document, which may be twice
     /// as long, to two. There is room for that once.
@@ -90,6 +92,7 @@ impl Memory {
             documents: Mutex::new(clients::documents()),
             sets: Mutex::new(sets::none()),
             turns: Turns::new(),
+            said: Mutex::new(Said::new()),
             parsing: Mutex::new(()),
             outside: Box::new(Network),
             began: Instant::now(),

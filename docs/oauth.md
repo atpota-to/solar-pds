@@ -35,7 +35,7 @@ of the two is meant when it is given the wrong one.
 | | |
 | --- | --- |
 | `https://<hostname>/account` | the apps signed in, with that password: what each asked for and was given, when it signed in and last refreshed, and a button to end it |
-| `solarpds sessions <store> <did> list`, `revoke <id>`, `revoke-all` | the same from the command line |
+| `solarpds sessions <store> <did> list`, `revoke <id>`, `revoke-all` | the same from the command line, with all of what an app was given, which the page may cut short |
 | `solarpds password <store> <did>` again | a new password, and every app signed out; `--keep-sessions` leaves them |
 | `solarpds password <store> <did> remove` | no app can be approved, and those that were are signed out |
 
@@ -154,6 +154,8 @@ SD card and a battery. So a request leaves nothing behind:
   sets) is kept in memory for ten minutes to an hour, up to a fixed number
   and size. If reading one again fails, the copy that was good stays in use
   until its time is up.
+- **The log** has the first nine lines in five minutes about servers that
+  could not be reached, and then says that it leaves the rest out.
 - **Asking elsewhere takes a turn.** A stranger can make the server fetch an
   address of their choosing, once: over HTTPS, port 443, at a public
   address checked before it is connected to and not on this server's own
@@ -178,15 +180,17 @@ would be a way for a stranger to shut the owner out.
 
 ## the clock
 
-Ages are judged by the later of the machine's clock and the newest time in
-the store, so a board that starts with its clock behind does not take an
-old token for a new one. Proofs are not judged by the clock at all, but by
+Ages are judged by the latest of the machine's clock, the newest post or
+event in the store and the session's own last refresh, so a board that
+starts with its clock behind does not take an old token for a new one. Proofs are not judged by the clock at all, but by
 the nonce in them, which goes by the time since the start. While the store
 is [waking](power.md), a token refused only for its age is told 503 and not
 that its session is over, because an app told that throws the session away.
 A clock far *ahead* is not noticed: an app that refreshes under it is
-signed out. Once it is put right, ages are counted from the time it had
-reached, so that sessions and codes made since still run out.
+signed out. If something was posted meanwhile, the time goes on from there
+once the clock is put right, and over a restart it goes on from the last
+refresh. An app that never came again could then use an old token until the
+clock catches up.
 
 Signing in, refreshing and signing out work in every power state, as they
 do with app passwords.

@@ -83,6 +83,16 @@ impl Stop {
 
 impl From<solarpds_store::Error> for Stop {
     fn from(error: solarpds_store::Error) -> Stop {
+        if error.is_busy() {
+            // Another program has it, such as an import from the command
+            // line, which ends.
+            return Stop::new(
+                503,
+                "Not just now",
+                "Another program is using this server's store. Nothing was changed: wait a minute, \
+                 go back and try again.",
+            );
+        }
         // Only for the log, which this writes to.
         let _ = Fault::from(error);
         Stop::ours()

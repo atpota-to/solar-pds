@@ -142,7 +142,14 @@ fn kept(errand: &Errand<'_>, id: &str, at_most_ms: u64) -> Option<Result<Found, 
 fn read(errand: &mut Errand<'_>, document: &DocumentUrl<'_>) -> Result<App, Fault> {
     let body = errand
         .get(document.url(), Wanted::Document)
-        .map_err(|why| unread("the client's metadata document", document.url(), why))?;
+        .map_err(|why| {
+            unread(
+                errand,
+                "the client's metadata document",
+                document.url(),
+                why,
+            )
+        })?;
     // One is taken apart at a time, as with the bodies of requests: a
     // stranger's thirty-two kilobytes can come to a megabyte.
     let parsing = hold(&errand.memory().parsing);
@@ -155,7 +162,7 @@ fn read(errand: &mut Errand<'_>, document: &DocumentUrl<'_>) -> Result<App, Faul
         ClientAuth::KeysAt(url) => {
             let body = errand
                 .get(url, Wanted::Keys)
-                .map_err(|why| unread("the client's keys", url, why))?;
+                .map_err(|why| unread(errand, "the client's keys", url, why))?;
             let _parsing = hold(&errand.memory().parsing);
             let keys = read_keys(&json(&body, "the client's key set")?);
             Some(keys.ok_or_else(|| wrong("the client's key set has no list of keys"))?)
@@ -179,7 +186,7 @@ fn json(body: &[u8], what: &str) -> Result<Value, Fault> {
 /// read. The address has been checked and has nothing in it but printable
 /// ASCII. Why it could not be reached goes to the log alone: a stranger
 /// could learn from it what there is on the network this server is on.
-fn unread(what: &str, url: &str, why: Missing) -> Fault {
+fn unread(errand: &Errand<'_>, what: &str, url: &str, why: Missing) -> Fault {
     match why {
         Missing::NoTurn(why) => why.into(),
         Missing::Theirs(Trouble::Status(status)) => {
@@ -194,7 +201,7 @@ fn unread(what: &str, url: &str, why: Missing) -> Fault {
         }
         Missing::Theirs(Trouble::Unfit(why)) => wrong(format!("{what} could not be read: {why}")),
         Missing::Theirs(Trouble::Unreachable(why)) => {
-            crate::respond::log(format_args!("reading {url}: {why}"));
+            errand.unreachable(url, &why);
             wrong(format!("{what} could not be reached"))
         }
     }

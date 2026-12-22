@@ -161,10 +161,8 @@ fn find(errand: &mut Errand<'_>, nsid: &str) -> Result<Arc<PermissionSet>, Missi
     let set = match read(errand, nsid) {
         Ok(set) => Ok(Arc::new(set)),
         Err(Missing::Theirs(why)) => {
-            // Said once, here, and not again to whoever asks in the minute
-            // it is remembered: a stranger must not be able to fill the log.
             if let Trouble::Unreachable(why) = &why {
-                crate::respond::log(format_args!("reading {nsid}: {why}"));
+                errand.unreachable(nsid, why);
                 if !has_time {
                     return Err(NoTurn::Busy.into());
                 }

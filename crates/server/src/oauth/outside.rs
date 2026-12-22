@@ -8,6 +8,7 @@
 //! [`Cache`], which is as small as the number of apps one person uses.
 
 use super::{Memory, hold};
+use std::cmp::Ordering;
 use std::net::IpAddr;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -407,6 +408,16 @@ impl<'a> Errand<'a> {
         self.began_ms
     }
 
+    /// Says in the log why `what` could not be reached, unless a good deal
+    /// has been said of that lately. Whoever asked is not told: they could
+    /// learn from it what there is on the network this server is on.
+    pub(super) fn unreachable(&self, what: &str, why: &str) {
+        let line = hold(&self.memory.said).line(what, why, self.began_ms);
+        if let Some(line) = line {
+            crate::respond::log(format_args!("{line}"));
+        }
+    }
+
     /// Whether what is asked for from here on has a fair part of the turn.
     /// If it has not, and does not come, that may be the fault of what was
     /// asked for before it, and is not to be remembered: a request that
@@ -447,6 +458,58 @@ impl<'a> Errand<'a> {
             .outside
             .texts(name, until)
             .map_err(Missing::Theirs)
+    }
+}
+
+/// The most lines about what could not be reached that go to the log in
+/// [`WINDOW_MS`], whoever asked for it.
+const LINES: u32 = 10;
+
+/// The most of an address that goes to the log, in bytes.
+const MAX_SHOWN: usize = 200;
+
+/// How many lines have gone to the log about what could not be reached.
+/// Strangers choose what is asked for, each address can be a new one, and
+/// the log is on the SD card, so only the first of them are written.
+pub(super) struct Said {
+    /// When the count began, by the memory's clock.
+    began_ms: u64,
+    /// The lines since then, those not written included.
+    lines: u32,
+}
+
+impl Said {
+    /// Nothing said yet.
+    pub(super) const fn new() -> Said {
+        Said {
+            began_ms: 0,
+            lines: 0,
+        }
+    }
+
+    /// The line to write about `what`, which could not be reached because of
+    /// `why`, if there is to be one.
+    fn line(&mut self, what: &str, why: &str, now_ms: u64) -> Option<String> {
+        if now_ms.saturating_sub(self.began_ms) >= WINDOW_MS {
+            *self = Said {
+                began_ms: now_ms,
+                lines: 0,
+            };
+        }
+        self.lines = self.lines.saturating_add(1);
+        match self.lines.cmp(&LINES) {
+            Ordering::Less => {
+                let shown = what.get(..MAX_SHOWN).unwrap_or(what);
+                let cut = if shown.len() < what.len() { "..." } else { "" };
+                Some(format!("reading {shown}{cut}: {why}"))
+            }
+            Ordering::Equal => Some(
+                "reading what apps ask for: too much of it cannot be reached to write all of it \
+                 here, and the next few minutes are left out"
+                    .into(),
+            ),
+            Ordering::Greater => None,
+        }
     }
 }
 

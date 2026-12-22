@@ -19,6 +19,7 @@ use super::{App, Call, Failure};
 use crate::oauth::unix_secs;
 use solarpds_drisl::{Value, from_json};
 use solarpds_oauth::scope::{Action, Permissions, needed_blob, needed_repo, needed_rpc};
+use solarpds_oauth::session::no_earlier;
 use solarpds_oauth::tokens::SessionId;
 use solarpds_repo::{PublicKey, token};
 use solarpds_store::Account;
@@ -354,8 +355,8 @@ fn oauth_auth(app: &App, proved: &Proved) -> Result<Auth, Failure> {
     }
     // The wall clock was asked already, with the store free. It may stand
     // at an hour long gone, where the newest thing in the store says that
-    // it is later.
-    let now = app.oauth.time(&app.store)?;
+    // it is later, or the session's own row does.
+    let now = no_earlier(app.oauth.time(&app.store)?, row.refreshed);
     if proved.expires.saturating_mul(1_000_000) <= now || row.expires <= now {
         return Err(auth_failure(401, "invalid_token", "Token expired"));
     }

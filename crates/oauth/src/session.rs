@@ -80,6 +80,27 @@ fn age(now: u64, then: u64) -> u64 {
     now.saturating_sub(then)
 }
 
+/// How far ahead of the time it seems to be a session's last refresh may be
+/// and still be believed.
+const AHEAD: u64 = 30 * DAY;
+
+/// The time it is for a session that was last refreshed at `refreshed`, when
+/// all else says that it is `now`: no earlier than that refresh. An app comes
+/// for tokens many times a day, so on a box that starts with its clock
+/// behind, where nothing has been posted for weeks, its row can be what
+/// knows best how late it is.
+///
+/// A refresh more than a month ahead is thought to be from a clock that was
+/// once wrong. Nothing would grow older in that session until the right one
+/// had caught up.
+pub const fn no_earlier(now: u64, refreshed: u64) -> u64 {
+    if refreshed > now && refreshed - now <= AHEAD {
+        refreshed
+    } else {
+        now
+    }
+}
+
 /// What the rules look at in a session's row.
 #[derive(Debug, Clone, Copy)]
 pub struct Row<'a> {
@@ -339,6 +360,7 @@ pub fn judge_refresh<'a>(
     awake: bool,
     now: u64,
 ) -> Verdict<'a> {
+    let now = no_earlier(now, row.refreshed);
     // Not the session's own client, so not its business to end it.
     if row.client_id != brought.client_id {
         return Verdict::Refuse("the refresh token was given to another client");
@@ -1172,5 +1194,25 @@ mod tests {
         let recall = seen.recall(&id(9999), u64::MAX);
         let verdict = judge_refresh(&row(8), &token(7), recall, true, NOW);
         assert_eq!(granted(verdict), Some(8));
+    }
+
+    #[test]
+    fn it_is_no_earlier_than_a_sessions_last_refresh_unless_that_is_far_ahead() {
+        assert_eq!(no_earlier(NOW, NOW - DAY), NOW);
+        assert_eq!(no_earlier(NOW, NOW), NOW);
+        assert_eq!(no_earlier(NOW, NOW + 20 * DAY), NOW + 20 * DAY);
+        assert_eq!(no_earlier(NOW, NOW + 30 * DAY), NOW + 30 * DAY);
+        assert_eq!(no_earlier(NOW, NOW + 30 * DAY + 1), NOW);
+        assert_eq!(no_earlier(NOW, NOW + 365 * DAY), NOW);
+        assert_eq!(no_earlier(0, NOW), 0);
+        // What is given out then is dated by it, and it is not over before
+        // its time or after it.
+        let row = row(4);
+        let quiet = |now| judge_refresh(&row, &token(4), QUIET, true, now);
+        let Verdict::Move(change, grant) = quiet(NOW - 2 * DAY) else {
+            panic!("not refreshed");
+        };
+        assert_eq!(change.refreshed, NOW);
+        assert_eq!(grant.issued * SECOND, NOW - NOW % SECOND);
     }
 }

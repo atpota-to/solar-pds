@@ -226,13 +226,14 @@ fn sessions_are_listed_and_signed_out_one_or_all() {
 
     let said = done(&dir, &["sessions", "s.db", DID, "list"]);
     let lines: Vec<&str> = said.lines().collect();
-    assert_eq!(lines.len(), 6, "{said}");
+    assert_eq!(lines.len(), 7, "{said}");
     let (one, two, others) = (base64url(&one), base64url(&two), base64url(&others));
     assert_eq!(lines[0], format!("{one}  https://one.example/c.json"));
     let signed_in = lines[1].strip_prefix("  signed in 2").unwrap();
     assert!(signed_in.contains("Z, last refreshed 2"), "{said}");
     assert_eq!(lines[2], "  asked for atproto transition:generic");
-    assert_eq!(lines[3], format!("{two}  https://two.example/c.json"));
+    assert_eq!(lines[3], "  was given atproto");
+    assert_eq!(lines[4], format!("{two}  https://two.example/c.json"));
 
     // Another account's cannot be ended by this one.
     let said = refused(&dir, &["sessions", "s.db", DID, "revoke", &others]);
@@ -271,7 +272,7 @@ fn what_an_app_wrote_does_not_reach_the_terminal_as_commands() {
     );
     let output = solarpds(&dir, &["sessions", "s.db", DID, "list"]);
     let said = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(said.lines().count(), 3, "{said:?}");
+    assert_eq!(said.lines().count(), 4, "{said:?}");
     assert!(
         said.chars().all(|c| c == '\n' || !c.is_control()),
         "{said:?}"

@@ -1141,6 +1141,9 @@ fn sessions(args: &[String]) -> Result<(), String> {
                         solarpds_repo::datetime(session.refreshed)
                     );
                     println!("  asked for {}", shown(&session.asked));
+                    if session.scope != session.asked {
+                        println!("  was given {}", shown(&session.scope));
+                    }
                 })
                 .map_err(|e| e.to_string())?;
         }
