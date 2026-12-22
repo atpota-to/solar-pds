@@ -201,6 +201,9 @@ struct Reach {
     running: &'static AtomicUsize,
     /// Which addresses may be connected to, or `None` for any.
     allowed: Option<fn(IpAddr) -> bool>,
+    /// Which of this machine's addresses a connection there would come from.
+    /// Asked only where not every address is allowed.
+    own: fn(SocketAddr) -> Option<IpAddr>,
     /// The TLS settings, with the roots that are trusted.
     tls: fn() -> Result<Arc<ClientConfig>, Error>,
 }
@@ -213,6 +216,7 @@ static ANYWHERE: Reach = Reach {
         &RUNNING
     },
     allowed: None,
+    own: |_| None,
     tls: tls_config,
 };
 
@@ -235,10 +239,20 @@ fn connect(target: &Target<'_>, limits: &Limits, reach: &Reach) -> Result<Timed,
         None => (reach.lookup)(target.host, target.port),
     }
     .map_err(Error::Connect)?;
-    if let Some(allowed) = reach.allowed
-        && !addresses.iter().all(|address| allowed(address.ip()))
-    {
-        return Err(Error::NotPublic("the name gives an address that is not"));
+    if let Some(allowed) = reach.allowed {
+        if !addresses.iter().all(|address| allowed(address.ip())) {
+            return Err(Error::NotPublic("the name gives an address that is not"));
+        }
+        // These are left out and not refused, since a name can have a good
+        // reason to be there: an app its owner keeps at home too, or one
+        // that rents its machine where this server's is rented.
+        let any = !addresses.is_empty();
+        addresses.retain(|address| {
+            !(reach.own)(*address).is_some_and(|own| public::next_door(own, address.ip()))
+        });
+        if any && addresses.is_empty() {
+            return Err(Error::NotPublic("it is on this server's own network"));
+        }
     }
     if limits.deadline.is_some() {
         // A few of each kind are enough, and leave each a fair share of the

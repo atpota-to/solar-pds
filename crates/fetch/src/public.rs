@@ -8,12 +8,19 @@
 //! on the internet could reach, and the connection goes to one of those
 //! addresses: the name is not looked up again, or it could give another
 //! answer the second time.
+//!
+//! With IPv6 a home's devices have public addresses too, and what keeps
+//! others from them is the router, which does not stand between them and
+//! this server. So an IPv6 address in the network this machine is in is not
+//! connected to either. A home's one public IPv4 address is the router's,
+//! and this machine does not know it: a name can still have the server
+//! knock there.
 
 use crate::{Answer, Error, Limits, Reach, Target, request_to, system_lookup, target, tls_config};
 use rustls::ClientConfig;
 use rustls::client::Resumption;
 use solarpds_syntax::Handle;
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::time::{Duration, Instant};
@@ -34,8 +41,32 @@ static PUBLIC: Reach = Reach {
         &RUNNING
     },
     allowed: Some(is_public),
+    own: own_address,
     tls: tls_keeping_nothing,
 };
+
+/// The IPv6 address of this machine that a connection to `there` would come
+/// from, or `None` if there is no way there. Connecting a UDP socket has the
+/// system choose the address, and sends nothing.
+fn own_address(there: SocketAddr) -> Option<IpAddr> {
+    if there.is_ipv4() {
+        return None;
+    }
+    let socket = UdpSocket::bind((Ipv6Addr::UNSPECIFIED, 0)).ok()?;
+    socket.connect(there).ok()?;
+    Some(socket.local_addr().ok()?.ip())
+}
+
+/// Whether two IPv6 addresses are in one home's network, as far as can be
+/// told from them: a home is commonly given a /56, and its router divides it
+/// between the wired, the wireless and the guests' network. One that was
+/// given a /48 can have devices this does not find.
+pub(crate) fn next_door(own: IpAddr, there: IpAddr) -> bool {
+    match (own, there) {
+        (IpAddr::V6(own), IpAddr::V6(there)) => own.to_bits() >> 72 == there.to_bits() >> 72,
+        _ => false,
+    }
+}
 
 /// The same TLS settings, but that nothing is kept of a connection once it
 /// is over. rustls would keep what a server gives out for a quicker
@@ -497,6 +528,7 @@ mod tests {
             lookup: this_machine,
             running: Box::leak(Box::default()),
             allowed: Some(public_or_this_machine),
+            own: |_| None,
             tls: test_tls,
         }
     }
@@ -628,6 +660,77 @@ mod tests {
         let got = request_within("GET", &url, &[], &[], &within(20_000), &reach);
         assert!(matches!(got, Err(Error::NotPublic(_))), "{got:?}");
         assert!(!reached(&listener));
+    }
+
+    #[test]
+    fn two_addresses_are_next_door_if_their_first_56_bits_are_the_same() {
+        let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+        let own = ip("2a00:1450:4009:8100::1");
+        for there in [
+            "2a00:1450:4009:8100::1",
+            "2a00:1450:4009:8100:ffff:ffff:ffff:ffff",
+            "2a00:1450:4009:81ff::1",
+        ] {
+            assert!(next_door(own, ip(there)), "{there}");
+        }
+        for there in [
+            "2a00:1450:4009:80ff::1",
+            "2a00:1450:4009:8200::1",
+            "2a00:1450:400a:8100::1",
+            "8.8.8.8",
+        ] {
+            assert!(!next_door(own, ip(there)), "{there}");
+        }
+        assert!(!next_door(ip("192.0.2.1"), ip("192.0.2.1")));
+    }
+
+    #[test]
+    fn this_machines_own_address_is_the_one_a_connection_would_come_from() {
+        assert_eq!(own_address(([127, 0, 0, 1], 443).into()), None);
+        // Where there is no IPv6 at all there is no way there either.
+        let itself = own_address((Ipv6Addr::LOCALHOST, 443).into());
+        assert!(itself.is_none_or(|own| own == Ipv6Addr::LOCALHOST));
+    }
+
+    #[test]
+    fn an_address_next_door_is_left_out_and_a_name_with_no_other_is_refused() {
+        static PORT: AtomicUsize = AtomicUsize::new(0);
+        const NEXT_DOOR: Ipv6Addr = Ipv6Addr::new(0x2a00, 0x1450, 0x4009, 0x8101, 0, 0, 0, 1);
+        fn there(_: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+            Ok(vec![(NEXT_DOOR, port).into()])
+        }
+        fn both(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+            let mut all = there(host, port)?;
+            all.extend(this_machine(
+                host,
+                PORT.load(Ordering::SeqCst).try_into().unwrap(),
+            )?);
+            Ok(all)
+        }
+        fn own(there: SocketAddr) -> Option<IpAddr> {
+            there
+                .is_ipv6()
+                .then(|| "2a00:1450:4009:8100::1".parse().unwrap())
+        }
+        let (listener, url) = listener();
+        PORT.store(
+            listener.local_addr().unwrap().port().into(),
+            Ordering::SeqCst,
+        );
+        let reach = Reach {
+            lookup: there,
+            own,
+            ..test_reach()
+        };
+        let got = request_within("GET", &url, &[], &[], &within(5_000), &reach);
+        assert!(matches!(got, Err(Error::NotPublic(_))), "{got:?}");
+        let reach = Reach {
+            lookup: both,
+            ..reach
+        };
+        serve_once(listener);
+        let answer = request_within("GET", &url, &[], &[], &within(20_000), &reach).unwrap();
+        assert_eq!(answer.status, 204);
     }
 
     #[test]
