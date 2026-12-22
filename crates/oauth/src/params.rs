@@ -428,11 +428,16 @@ fn scope(asked: Option<&str>) -> Result<String, OAuthError> {
     Ok(once.join(" "))
 }
 
-/// Reads who the client says is signing in: a handle or a DID in lowercase,
-/// which every form of either that atproto uses is.
+/// Reads who the client says is signing in: a handle, in lower case as
+/// handles are kept, or a DID as it stands, since two may differ in nothing
+/// but case.
 fn account(hint: &str) -> Result<String, OAuthError> {
-    let lower = hint.to_ascii_lowercase();
-    if Did::new(&lower).is_err() && Handle::new(&lower).is_err() {
+    let hinted = if hint.starts_with("did:") {
+        hint.into()
+    } else {
+        hint.to_ascii_lowercase()
+    };
+    if Did::new(&hinted).is_err() && Handle::new(&hinted).is_err() {
         return Err(OAuthError::quoting(
             "invalid_request",
             "Invalid login_hint \"",
@@ -440,7 +445,7 @@ fn account(hint: &str) -> Result<String, OAuthError> {
             "\", a handle or a DID is wanted",
         ));
     }
-    Ok(lower)
+    Ok(hinted)
 }
 
 /// The scopes in a list of them: separated by single spaces, each of the
@@ -731,7 +736,11 @@ mod tests {
 
     #[test]
     fn a_hint_may_be_a_did() {
-        for hint in ["did:plc:abqp36iodrdpajuied3h3spq", "did:web:example.com"] {
+        for hint in [
+            "did:plc:abqp36iodrdpajuied3h3spq",
+            "did:web:example.com",
+            "did:web:Owner.Example.com",
+        ] {
             let request = asked(&[("login_hint", hint)]).unwrap();
             assert_eq!(request.login_hint.as_deref(), Some(hint));
         }

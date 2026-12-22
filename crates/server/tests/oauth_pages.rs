@@ -604,6 +604,17 @@ fn a_handle_may_be_typed_in_any_of_the_ways_people_write_one() {
             "did:plc:zzz",
             "This server has no account called did:plc:zzz.",
         ),
+        // Said back as it was typed, so that what is wrong can be seen: this
+        // one has a letter that is only drawn as an `o`.
+        (
+            "\u{43e}wner.test",
+            "This server has no account called \u{43e}wner.test.",
+        ),
+        (
+            "\u{ff20}\u{200b}B\u{fc}cher.test",
+            "This server has no account called b\u{fc}cher.test.",
+        ),
+        ("@", "Type your handle."),
         ("", "Type your handle."),
     ] {
         let fields = [
@@ -887,6 +898,41 @@ fn others_are_served_while_the_page_waits_for_the_apps_server() {
 }
 
 #[test]
+fn a_page_that_finds_every_turn_taken_says_so_and_can_be_tried_again() {
+    let server = start("pages-busy");
+    let app = Client::public(1);
+    app.publish(&server.world, "atproto");
+    let address = pushed(&server, &app, "atproto", &[]);
+    forget_apps(&server, 0);
+    server.world.asked();
+    server.world.delay_ms.store(3000, Ordering::SeqCst);
+    let server = &server;
+    std::thread::scope(|scope| {
+        // Three have a turn and eight wait for one, all from networks of
+        // their own. Once a twelfth is turned away, there is no room.
+        let (tell, told) = std::sync::mpsc::channel();
+        for n in 0..12 {
+            let tell = tell.clone();
+            scope.spawn(move || {
+                let host = format!("busy{n}.example.org");
+                let reply = ask_for_nobody(server, &host, &format!("198.18.{n}.1"));
+                let _ = tell.send(reply.status);
+            });
+        }
+        assert_eq!(told.recv().unwrap(), 503);
+        let reply = open(server, &address);
+        assert_eq!(reply.status, 503);
+        assert_eq!(reply.header("retry-after"), Some("60"));
+        let text = reply.text();
+        assert!(text.contains("asking other servers about too many apps at once"));
+        assert!(!text.contains("For whoever makes the app"), "{text}");
+        assert!(text.contains("Try again</a>"));
+    });
+    server.world.delay_ms.store(0, Ordering::SeqCst);
+    assert_eq!(open(server, &address).status, 200);
+}
+
+#[test]
 fn a_permission_set_that_cannot_be_read_is_never_left_out() {
     let server = start("pages-set-away");
     let nsid = "com.example.app.basic";
@@ -1050,6 +1096,34 @@ fn a_restart_ends_a_request_and_says_so() {
     assert!(reply.text().contains("the server has started again"));
 }
 
+/// Writes down that something happened at this time, in microseconds, as a
+/// board does whose clock was right then.
+fn happened(server: &Server, micros: u64) {
+    let changed = rusqlite::Connection::open(&server.path)
+        .unwrap()
+        .execute(
+            "INSERT INTO event (account, time, frame) VALUES (1, ?1, x'00')",
+            [i64::try_from(micros).unwrap()],
+        )
+        .unwrap();
+    assert_eq!(changed, 1);
+}
+
+#[test]
+fn a_requests_age_is_the_time_since_it_was_made_whatever_the_clocks_say() {
+    let server = start("pages-clock");
+    let app = Client::public(1);
+    app.publish(&server.world, "atproto");
+    let address = pushed(&server, &app, "atproto", &[]);
+    // Something is written down as of tomorrow, by a clock that is put right
+    // later. The page is as old as it was, and what it leads to is good.
+    happened(&server, (now() + 86_400) * 1_000_000);
+    let page = open(&server, &address);
+    assert_eq!(page.status, 200);
+    let allowed = allow(&server, &page);
+    app.exchange(&server, &code(&allowed)).tokens();
+}
+
 #[test]
 fn a_page_answers_head_and_refuses_other_methods_with_no_word_to_other_sites() {
     let server = start("pages-methods");
@@ -1099,6 +1173,13 @@ fn an_app_on_someones_own_machine_is_said_to_be_nobody_known() {
     assert!(text.contains("begins <code>http://127.0.0.1:5173</code>"));
     assert!(text.contains("Never copy that address into another page"));
     assert!(!text.contains("knows the app only by its address"));
+    // What it calls itself is there for whoever wants it, and no more than
+    // that: anyone can call themselves this.
+    let read = plain(&text);
+    let (_, exact) = read.split_once("Exactly what it asked for").unwrap();
+    let id = format!("<code>{}</code>", app.id);
+    assert!(exact.contains(&id), "{text}");
+    assert_eq!(read.matches(&id).count(), 1);
     let allowed = allow(&server, &page);
     let tokens = app.exchange(&server, &code(&allowed));
     // The whole of what the id lists was asked for, which is sealed as that.
@@ -1296,6 +1377,13 @@ fn a_ticket_is_for_one_account_and_one_password() {
         let refused = send(handle, ticket, "all");
         assert_eq!(refused.status, 400, "{handle}");
         assert!(refused.text().contains("Type it again."));
+        // The form knows the account by its DID, and people by its handle.
+        let name = match handle {
+            DID => HANDLE,
+            OTHER => "other.test",
+            other => other,
+        };
+        assert_eq!(value(&refused.text(), "handle"), name);
     }
     assert_eq!(rows(&server), 1);
     let owner = store.account(DID).unwrap().unwrap();
@@ -1308,6 +1396,30 @@ fn a_ticket_is_for_one_account_and_one_password() {
     let wrong = apps(&server);
     assert_eq!(wrong.status, 400);
     assert!(wrong.text().contains("Nothing was changed."));
+}
+
+#[test]
+fn an_account_whose_did_has_capitals_has_a_page_that_works() {
+    let server = start("pages-capitals");
+    let store = server.store();
+    let did = "did:web:Owner.Example.com";
+    add_account(&store, did, "other.test");
+    let account = store.account(did).unwrap().unwrap();
+    let password = store
+        .set_account_password(&account, false, now() * 1_000_000)
+        .unwrap();
+    for name in ["other.test", did] {
+        let fields = form(&[("handle", name), ("password", &password)]);
+        let page = request(&server, "POST", "/account", FORM, &fields);
+        assert_eq!(page.status, 200, "{name}");
+        let ended = end(&server, &page, "all");
+        assert_eq!(ended.status, 200, "{}", ended.text());
+    }
+    // Any other DID is all in small letters, however it is typed.
+    let shouted = DID.to_uppercase();
+    let fields = form(&[("handle", &shouted), ("password", &server.password)]);
+    let page = request(&server, "POST", "/account", FORM, &fields);
+    assert_eq!(page.status, 200, "{}", page.text());
 }
 
 #[test]

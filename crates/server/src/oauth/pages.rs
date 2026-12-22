@@ -22,7 +22,7 @@ pub(super) use asking::{ask, decide};
 
 use super::{Call, Fault, Office};
 use crate::respond::Response;
-use html::{Html, cut, page};
+use html::{Html, cut, page, unseen};
 use solarpds_oauth::params::BodyKind;
 use solarpds_store::{Account, PasswordShape, Store, password_shape};
 use std::borrow::Cow;
@@ -154,16 +154,24 @@ fn garbled() -> Stop {
 }
 
 /// What someone typed or pasted for a handle, as handles are kept: in lower
-/// case, without the `@` people write before one, and without the invisible
-/// characters that come along when one is copied from some apps. Handles and
-/// DIDs are ASCII, so nothing else could be part of one.
+/// case, without the `@` people write before one, and without the spaces and
+/// the invisible characters that come along when one is copied from some
+/// apps. A DID stays as it is, since two may differ in nothing but case.
+///
+/// Handles and DIDs are ASCII. A letter that is not is left where it is, so
+/// that the page can say back what it was that no account is called.
 fn tidy(typed: &str) -> String {
     let name: String = typed
         .chars()
-        .filter(char::is_ascii_graphic)
+        .filter(|&c| !c.is_whitespace() && !unseen(c))
         .take(MAX_NAME)
         .collect();
-    name.strip_prefix('@').unwrap_or(&name).to_ascii_lowercase()
+    let name = name.strip_prefix(['@', '\u{ff20}']).unwrap_or(&name);
+    if name.starts_with("did:") {
+        name.to_owned()
+    } else {
+        name.to_ascii_lowercase()
+    }
 }
 
 /// The account here that a handle or a DID names.

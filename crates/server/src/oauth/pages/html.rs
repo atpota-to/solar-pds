@@ -50,7 +50,7 @@ impl Html {
 
 /// Whether a character is not to go on a page: one that is not seen, or that
 /// moves what comes after it.
-fn unseen(c: char) -> bool {
+pub(super) fn unseen(c: char) -> bool {
     c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') || include::unseen(c)
 }
 
@@ -97,6 +97,7 @@ a{color:var(--link)}\
 .bad a{color:inherit}\
 .set{background:var(--wash)}\
 .set h3{margin-top:0}\
+.set p{overflow:hidden}\
 summary{cursor:pointer;padding:.5rem 0;color:var(--soft)}\
 details ul{list-style:none;padding:0;margin-bottom:1rem}\
 details li{margin:.5rem 0}\
@@ -133,7 +134,7 @@ footer{margin-top:2.5rem;border-top:1px solid var(--line);padding-top:.75rem}";
 const HEADERS: [(&str, &str); 9] = [
     (
         "content-security-policy",
-        "default-src 'none'; style-src 'sha256-HEhw8BITfyjSMuyixfaXgn7MoZLoAEt3Shjdy09wMAg='; \
+        "default-src 'none'; style-src 'sha256-GFGB/LJJcUXbDzVV0Xvovm13k1seapFjP7BSZDrTvis='; \
          frame-ancestors 'none'; base-uri 'none'",
     ),
     ("x-frame-options", "DENY"),
@@ -238,6 +239,13 @@ mod tests {
         let mut html = Html::new();
         html.say("a\u{0}b\n\u{202e}c\u{2066}\u{200b}\u{85}\u{feff}\u{e0041}d caf\u{e9} \u{65e5}");
         assert_eq!(html.0, "abcd caf\u{e9} \u{65e5}");
+    }
+
+    #[test]
+    fn accents_piled_on_what_others_say_are_cut_off_where_it_ends() {
+        // Browsers draw them above one another for as far as they go, over
+        // whatever is there: with a hundred, over who is asking.
+        assert!(STYLE.contains(".set p{overflow:hidden}"));
     }
 
     #[test]

@@ -70,15 +70,18 @@ pub(in crate::oauth) fn sessions(office: Office<'_>, call: &Call, body: &[u8]) -
                 })?,
                 None => None,
             };
-            match account.filter(|_| good.is_some()) {
-                Some(account) => (account, ticket.into_owned()),
-                None => {
+            match account {
+                Some(account) if good.is_some() => (account, ticket.into_owned()),
+                account => {
                     let wrong = Wrong::new(
                         Field::Password,
                         "It is over ten minutes since you typed the password, or something has \
                          changed since. Type it again.",
                     );
-                    return Ok(sign_in(office, &name, Some(&wrong)));
+                    // The list's own form has the DID, which few would know
+                    // for theirs in a field that asks for a handle.
+                    let name = account.as_ref().map_or(&*name, name_of);
+                    return Ok(sign_in(office, name, Some(&wrong)));
                 }
             }
         };
@@ -111,7 +114,11 @@ fn ended(
     };
     let there = store.oauth_session(id.as_bytes())?;
     let was_there = store.end_oauth_session(account, id.as_bytes())?;
-    hold(seen).forget(&id);
+    if was_there {
+        // Another account's goes on, and what is remembered of it is how a
+        // refresh token that was stolen from it is told from a late one.
+        hold(seen).forget(&id);
+    }
     Ok(Some(match there.filter(|_| was_there) {
         Some(session) => format!("{} is signed out.", called(&session)),
         None => "That app was signed out already.".into(),
@@ -238,8 +245,60 @@ fn day(micros: u64) -> String {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
+    use crate::oauth::Memory;
+    use crate::oauth::unix_micros;
+    use crate::respond::{App, Config};
+    use solarpds_repo::{Curve, SigningKey};
+    use solarpds_store::{Approved, NewSession};
+    use std::sync::Mutex;
+
+    #[test]
+    fn what_is_remembered_of_a_session_goes_when_its_own_account_ends_it_and_not_before() {
+        let dir = std::env::temp_dir().join(format!("solarpds-{}-pages-end", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir.join("s.db")).unwrap();
+        let now = unix_micros();
+        let [owner, other] = ["did:web:owner.test", "did:web:other.test"].map(|did| {
+            let key = SigningKey::from_bytes(Curve::K256, &[1; 32]).unwrap();
+            store.create_account(did, &key, now).unwrap();
+            store.account(did).unwrap().unwrap()
+        });
+        let password = store.set_account_password(&owner, false, now).unwrap();
+        let hash = store.check_account_password(&owner, &password).unwrap();
+        let new = NewSession {
+            client_id: "https://app.example.com/client.json",
+            client_key: None,
+            dpop_jkt: None,
+            asked: "atproto",
+            scope: "atproto",
+            redirect_uri: "https://app.example.com/cb",
+            challenge: &"x".repeat(43),
+            refreshes: true,
+            expires: now + 1_000_000_000,
+        };
+        let made = store.approve(&owner, &hash.unwrap(), &new, now).unwrap();
+        let Approved::Made(id) = made else {
+            panic!("{made:?}");
+        };
+        let id = SessionId::from_bytes(id);
+        let memory = Memory::new("pds.test", &[1; 32], &[2; 32]);
+        let hostname = "pds.test".to_owned();
+        let app = Mutex::new(App::new(store, Config { hostname }).unwrap());
+        let office = Office::new(&app, &memory);
+
+        memory.seen(&id, 2);
+        for (account, known) in [(&other, 2), (&owner, 0)] {
+            let app = office.app();
+            let done = ended(office, app.store(), account, &id.to_string());
+            assert!(done.is_ok_and(|says| says.is_some()));
+            assert_eq!(hold(&memory.seen).recall(&id, 0).seen, known);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_day_is_written_as_people_write_one() {

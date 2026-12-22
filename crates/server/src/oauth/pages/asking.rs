@@ -623,7 +623,9 @@ impl Asking {
         }
         say_groups(html, &unknown, "<h3>", "</h3>");
         html.put("<details><summary>Exactly what it asked for</summary>");
-        if self.client_id.len() > SHORT_ID {
+        // One with no host has not been on the page yet: it is no name to
+        // know anyone by, and is here for whoever wants to compare it.
+        if self.client_id.len() > SHORT_ID || self.host().is_none() {
             html.put("<p>The app calls itself <code>")
                 .say(&self.client_id)
                 .put("</code></p>");
