@@ -281,9 +281,11 @@ What stayed here with `--without-spaces` was said to stay, so if the old server
 has something else by now in one of those spaces, `move-in` changes neither. It
 names the space, says how to keep the records that are here in a file, and asks
 for no code. `--replace-space <space>` then has what the old server has take the
-place of what is here, the policy and the members too, also where that is
-nothing, and `--leave-space` keeps what is here. Once a space has been copied
-the next run needs no `--replace-space` for it.
+place of what the account has here, also where that is nothing, and in a space
+of its own the policy and the members go with it. `--leave-space` keeps what is
+here. Once a space has been copied the next run needs no `--replace-space` for
+it. A space that somebody else here keeps stays as it is, but for what this
+account wrote in it.
 
 Only one move of an account may be under way at a time. Two runs at once are
 kept from making it active at both servers, but one that was held up goes on

@@ -17,6 +17,7 @@ mod review31_moving;
 use mover::*;
 use review31_moving::Scene;
 use serde_json::json;
+use solarpds_store::Store;
 
 const LIST: &str = "com.atproto.space.listSpaces";
 const CODE: &str = "com.atproto.identity.requestPlcOperationSignature";
@@ -433,4 +434,93 @@ fn whoever_comes_home_without_their_spaces_is_told_what_is_here_of_them() {
     }
     assert_eq!(is_here(&scene).1, before);
     is_home(&scene);
+}
+
+// ── A space that somebody who lives here keeps ──
+
+/// The space of the one who stays here, with both people in it and what they
+/// wrote there themselves.
+fn neighbours(here: &Store, stays: &str, did: &str) -> String {
+    let theirs = room(stays, "theirs");
+    found(here, stays, &theirs, &[did], false);
+    write(here, stays, &theirs, "letters", "years of them", &[]);
+    theirs
+}
+
+/// It is as whoever keeps it left it.
+fn is_theirs(scene: &Scene, theirs: &str) {
+    let here = scene.here();
+    assert_eq!(members(&here, theirs), Some(vec![scene.did.clone()]));
+    assert_eq!(notes(&here, &scene.stays, theirs), ["letters"]);
+}
+
+#[test]
+fn whoever_wrote_in_a_space_that_is_kept_here_can_come_here() {
+    let scene = Scene::coming("neighbours");
+    let theirs = neighbours(&scene.here(), &scene.stays, &scene.did);
+    write(
+        &scene.other.store(),
+        &scene.did,
+        &theirs,
+        "one",
+        "mine",
+        &[],
+    );
+    scene.copy().done();
+    assert_eq!(notes(&scene.here(), &scene.did, &theirs), ["one"]);
+    is_theirs(&scene, &theirs);
+    // What they write in between is brought along, as from any other space.
+    write(
+        &scene.other.store(),
+        &scene.did,
+        &theirs,
+        "two",
+        "mine",
+        &[],
+    );
+    scene
+        .finish()
+        .stopped(&[&format!("has been written to in {theirs}")]);
+    scene.copy().done();
+    scene.finish().done();
+    assert_eq!(notes(&scene.here(), &scene.did, &theirs), ["one", "two"]);
+    is_theirs(&scene, &theirs);
+    is_home(&scene);
+}
+
+#[test]
+fn what_somebody_here_keeps_is_not_deleted_for_who_comes_home() {
+    // Whoever stays has come here by a move too, and their space with them.
+    for (name, moved_in) in [("kept", false), ("kept-moved", true)] {
+        let scene = Scene::going(name);
+        let here = scene.here();
+        let theirs = neighbours(&here, &scene.stays, &scene.did);
+        if moved_in {
+            let who = here.account(&scene.stays).unwrap().unwrap();
+            let hosted = here.hosted_space(space(&theirs)).unwrap().unwrap();
+            let mut archive = Vec::new();
+            here.space_meta_export(&hosted, &mut archive).unwrap();
+            here.deactivate(&scene.stays, now()).unwrap();
+            here.space_meta_import(&who, space(&theirs), &mut &archive[..], now())
+                .unwrap();
+            here.activate(&scene.stays, now()).unwrap();
+        }
+        write(&here, &scene.did, &theirs, "mine", "a line", &[]);
+        drop(here);
+        scene.leave(&[]).done();
+        no_repos_there(&scene);
+        // Nor if the space is named to the command.
+        for flags in [
+            &[][..],
+            &["--replace-space", &theirs],
+            &["--leave-space", &theirs],
+        ] {
+            scene.run(scene.in_args(), flags).done();
+            is_theirs(&scene, &theirs);
+            assert!(notes(&scene.here(), &scene.did, &theirs).is_empty());
+        }
+        scene.finish().done();
+        is_theirs(&scene, &theirs);
+        is_home(&scene);
+    }
 }

@@ -545,7 +545,8 @@ impl Arriving<'_> {
     /// have any more: this move had brought it, or was told to.
     fn gone(&self, space: SpaceRef<'_>) -> Result<(), String> {
         let brought = self.is_brought(space)?;
-        let Some(hosted) = self.store.hosted_space(space).map_err(|e| e.to_string())? else {
+        let hosted = self.store.hosted_space(space).map_err(|e| e.to_string())?;
+        let Some(hosted) = hosted.filter(|_| self.is_own(space)) else {
             return Ok(());
         };
         self.store
@@ -621,10 +622,26 @@ impl Arriving<'_> {
         Ok(hosted.is_some() || self.head(space)?.is_some())
     }
 
+    /// Whether a space is the account's own. One that somebody else who lives
+    /// here keeps is here too, and is nothing that a move of this one touches:
+    /// only the account's repo in it is.
+    fn is_own(&self, space: SpaceRef<'_>) -> bool {
+        space.authority().as_str() == self.account.did
+    }
+
     /// Whether a space of the account's own is here, and not deleted.
     fn here(&self, space: SpaceRef<'_>) -> Result<bool, String> {
+        if !self.is_own(space) {
+            return Ok(false);
+        }
         let hosted = self.store.hosted_space(space).map_err(|e| e.to_string())?;
         Ok(hosted.is_some_and(|hosted| hosted.policy().is_some()))
+    }
+
+    /// Whether the policy and the members of a space of the account's own were
+    /// brought by this move.
+    fn is_settled(&self, space: SpaceRef<'_>) -> Result<bool, String> {
+        Ok(self.is_own(space) && self.store.space_brought(space).map_err(|e| e.to_string())?)
     }
 
     /// Where the account's repo in a space stands here, if there is one.
@@ -661,7 +678,7 @@ impl Arriving<'_> {
 
     /// Whether this move has brought something of a space.
     fn is_brought(&self, space: SpaceRef<'_>) -> Result<bool, String> {
-        if self.store.space_brought(space).map_err(|e| e.to_string())? {
+        if self.is_settled(space)? {
             return Ok(true);
         }
         let head = self.head(space)?;
@@ -717,9 +734,9 @@ impl Arriving<'_> {
         if self.is_to_stay(space) {
             return Ok(Way::Leave);
         }
-        let own = space.authority().as_str() == self.account.did;
+        let own = self.is_own(space);
         let replace = !moved && self.is_to_go(space);
-        let settled = self.store.space_brought(space).map_err(|e| e.to_string())?;
+        let settled = self.is_settled(space)?;
         // The policy and the members would be replaced, whatever is in the repo.
         if self.here(space)? && !settled && !replace {
             return Ok(Way::Both);
