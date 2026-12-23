@@ -145,6 +145,12 @@ export const KEPT = [
     why: 'a DID that cannot be looked up just now may be found later. A reader throws a credential away after a 401, and this one may be good',
   },
   {
+    chapter: 'credentials',
+    step: /^(another with a letter changed, a moment later|one by a key the authority has since changed to, a moment after those)$/,
+    answer: refusal(503, 'ServiceUnavailable'),
+    why: 'a signature that is not made with the key known here has the document of whoever is to have made it read again, but once a minute for each of them, or anybody could have this server ask the directory, or somebody\'s own server, without end. Within that minute another such signature may be good by a newer key. So it is not refused: a reader throws a credential away after a 401, and may use it again after a 503. It takes a forged one just before the key changes for that to happen to a good one, and a minute for it to end',
+  },
+  {
     chapter: 'asking to be let in',
     where: 'host',
     step: 'one by a DID nobody has',

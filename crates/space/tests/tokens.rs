@@ -87,7 +87,7 @@ const STRICTER_DELEGATION: [(&str, TokenError); 4] = [
 /// The same, of credentials alone.
 const STRICTER_CREDENTIAL: [(&str, TokenError); 2] = [
     // No request signed with such a key could be good.
-    ("cnf.kid on K-256", TokenError::Confirmation),
+    ("cnf.kid on K-256", TokenError::HolderKey),
     // The library leaves this to the PDS, which refuses it.
     ("iss is not sub", TokenError::Issuer),
 ];
@@ -219,6 +219,41 @@ fn what_is_made_here_reads_as_it_was_meant_with_either_curve() {
             TokenError::Kind
         );
         assert!(solarpds_repo::token::verify_service(&token, &signer.public()).is_err());
+    }
+}
+
+/// The reference tells an issuer that is not there from one that is no DID, and
+/// a key that is not there from one that no request could be signed with.
+#[test]
+fn an_issuer_or_a_key_that_is_none_has_the_name_the_reference_has_for_it() {
+    let (good, other) = (key("holderP256").public(), key("userK256").public());
+    let (good, other) = (good.to_did_key(), other.to_did_key());
+    for (iss, kid, want, code) in [
+        ("", &*good, TokenError::Issuer, "BadJwtIss"),
+        ("someone", &good, TokenError::IssuerDid, "BadJwt"),
+        (AUTHORITY, "", TokenError::Confirmation, "BadJwtCnf"),
+        (AUTHORITY, "key", TokenError::Confirmation, "BadJwtCnf"),
+        (
+            AUTHORITY,
+            "did:web:key.example",
+            TokenError::HolderKey,
+            "BadSpaceSignature",
+        ),
+        (
+            AUTHORITY,
+            &other,
+            TokenError::HolderKey,
+            "BadSpaceSignature",
+        ),
+    ] {
+        let end = NOW + 60;
+        let claims = format!(
+            r#"{{"iss":"{iss}","sub":"{SPACE}","cnf":{{"kid":"{kid}"}},"iat":{NOW},"exp":{end},"jti":"a"}}"#
+        );
+        let signer = key("authorityK256");
+        let token = sign_token(Kind::Credential, claims.as_bytes(), &signer);
+        let why = Token::read(Kind::Credential, &token).unwrap_err();
+        assert_eq!((why, why.code()), (want, code), "{iss} {kid}");
     }
 }
 

@@ -86,14 +86,18 @@ pub enum TokenError {
     Kind,
     /// Its algorithm is neither of the two that atproto has.
     Algorithm,
-    /// Its issuer is no DID, or for a credential not the space's authority.
+    /// It has no issuer, or for a credential not the space's authority.
     Issuer,
+    /// Its issuer is no DID.
+    IssuerDid,
     /// What it is about is not a space.
     Subject,
     /// It is not for the server of the space's authority.
     Audience,
-    /// It does not name a key on P-256 that its holder has.
+    /// It does not name a key that its holder has.
     Confirmation,
+    /// The key it names is not on P-256.
+    HolderKey,
     /// It lives longer than it may, or ends before it starts.
     Life,
     /// It is from the future.
@@ -108,14 +112,18 @@ impl TokenError {
     /// The reference's name for it, which goes out as the error's.
     pub fn code(self) -> &'static str {
         match self {
-            TokenError::TooLong | TokenError::Malformed | TokenError::Life | TokenError::Early => {
-                "BadJwt"
-            }
+            TokenError::TooLong
+            | TokenError::Malformed
+            | TokenError::IssuerDid
+            | TokenError::Life
+            | TokenError::Early => "BadJwt",
             TokenError::Kind => "BadJwtType",
             TokenError::Issuer => "BadJwtIss",
             TokenError::Subject => "BadJwtSub",
             TokenError::Audience => "BadJwtAudience",
             TokenError::Confirmation => "BadJwtCnf",
+            // The reference says so of the request that such a key signs.
+            TokenError::HolderKey => "BadSpaceSignature",
             TokenError::Expired => "JwtExpired",
             TokenError::Algorithm | TokenError::BadSignature => "BadJwtSignature",
         }
@@ -130,9 +138,11 @@ impl fmt::Display for TokenError {
             TokenError::Kind => "The token is of another type than the one wanted here.",
             TokenError::Algorithm => "The token's algorithm is neither ES256K nor ES256.",
             TokenError::Issuer => "The token's \"iss\" is not the account that has to issue it.",
+            TokenError::IssuerDid => "The token's \"iss\" is not a DID.",
             TokenError::Subject => "The token's \"sub\" is not a space.",
             TokenError::Audience => "The token is not for the host of its space.",
-            TokenError::Confirmation => "The token's \"cnf\" does not name a P-256 key.",
+            TokenError::Confirmation => "The token's \"cnf\" does not name a key.",
+            TokenError::HolderKey => "The key in the token's \"cnf\" is not on P-256.",
             TokenError::Life => "The token lives for longer than it may.",
             TokenError::Early => "The token is from the future.",
             TokenError::Expired => "The token has expired.",
@@ -193,8 +203,9 @@ impl<'t> Token<'t> {
             return Err(TokenError::Malformed);
         }
 
-        let iss = text(&claims, "iss").and_then(|text| Did::new(text).ok());
+        let iss = text(&claims, "iss").filter(|iss| !iss.is_empty());
         let iss = iss.ok_or(TokenError::Issuer)?;
+        let iss = Did::new(iss).map_err(|_| TokenError::IssuerDid)?;
         let space = text(&claims, "sub").and_then(|text| SpaceRef::new(text).ok());
         let space = space.ok_or(TokenError::Subject)?;
         let exp = time(&claims, "exp")?.ok_or(TokenError::Malformed)?;
@@ -207,12 +218,12 @@ impl<'t> Token<'t> {
                 }
             }
             Kind::Credential => {
-                let key = claims.get("cnf").and_then(|cnf| text(cnf, "kid"));
-                let key = key.and_then(|kid| PublicKey::from_did_key(kid).ok());
-                cnf = Some(
-                    key.filter(|key| key.curve() == Curve::P256)
-                        .ok_or(TokenError::Confirmation)?,
-                );
+                let kid = claims.get("cnf").and_then(|cnf| text(cnf, "kid"));
+                let kid = kid.filter(|kid| Did::new(kid).is_ok());
+                let kid = kid.ok_or(TokenError::Confirmation)?;
+                let key = PublicKey::from_did_key(kid).ok();
+                let key = key.filter(|key| key.curve() == Curve::P256);
+                cnf = Some(key.ok_or(TokenError::HolderKey)?);
             }
         }
         let jti = text(&claims, "jti").filter(|jti| !jti.is_empty());

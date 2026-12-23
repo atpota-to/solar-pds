@@ -56,10 +56,16 @@ class Server {
     Object.assign(this, { name, hostname, origin: `https://${hostname}` })
   }
 
-  // Where its name leads.
+  // Where its name leads, from the moment it runs there.
   goesBy(address) {
-    this.address = new URL(address)
+    Object.assign(this, { address: new URL(address), began: performance.now() })
     world.names.set(this.hostname, address)
+  }
+
+  // Waits until it has run for so many seconds, which it counts itself by a
+  // stopwatch that the test does not move.
+  async hasRunFor(seconds) {
+    await sleep(Math.max(0, this.began + seconds * 1000 - performance.now()))
   }
 
   // One request as it is written here, with headers a client library would
@@ -326,11 +332,15 @@ class Solar extends Server {
       readline.createInterface({ input: child.stdout }).once('line', resolve)
       child.once('exit', (code) => reject(new Error(`${name}: the server ended with ${code} before it listened`)))
     })
-    // A token that is good once and was made in the second a server started
-    // in, or before, it takes to be used, since it forgets what was. Clients
-    // come by far more rarely than that; a run would begin with one.
-    Object.assign(this, { child, settled: sleep(2000) })
+    this.child = child
     return `http://${line.split(' ').pop()}`
+  }
+
+  // A token that is good once and was made in the second a server started in,
+  // or before, it takes to be used, since it forgets what was. Clients come
+  // by far more rarely than that; a run would begin with one.
+  get settled() {
+    return this.hasRunFor(2)
   }
 
   // What is said to it by whatever watches the battery, before the power goes

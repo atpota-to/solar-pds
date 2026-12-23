@@ -30,7 +30,7 @@ export const heard = async (host, authority, space, person, server, seconds) => 
 const asked = (from, host, guest) =>
   traffic.slice(from).map(({ host: at, method, nsid, status }) => {
     const who = { [host.hostname]: 'host', [guest.hostname]: 'guest' }[at] ?? at
-    return `${method} ${who} ${nsid.replace(/^did:.*/, 'a document')} ${status ?? 'no answer'}`
+    return `${method} ${who} ${nsid.replace(/^\/did(:|%3A).*/, 'a document')} ${status ?? 'no answer'}`
   })
 
 export const withClient = (release) => (host, guest) => async (page) => {
@@ -106,12 +106,14 @@ export const withClient = (release) => (host, guest) => async (page) => {
   await page.step('a reader with no account', () => all(reader.allRecords()), (rows) => rows.map(({ rkey }) => rkey).sort())
 
   // Credentials end after ten minutes, and are renewed a minute before. An
-  // app's session has troubles of its own meanwhile, such as a nonce that has
-  // gone stale, and those are left out.
+  // app's session has troubles of its own meanwhile, and those are left out:
+  // a nonce that has gone stale, and an access token that has ended, which the
+  // app renews with what goes with it. How long one is good for is for each
+  // server to say, here 25 minutes and there an hour.
   const begin = async (what, seconds) => {
     clock.moveOn(seconds)
     const from = traffic.length
-    await page.step(what, () => theirs.getLatestCommit({ repo: alice.did }), () => asked(from, host, guest).filter((line) => !line.includes('document') && !line.endsWith(' 401')).sort())
+    await page.step(what, () => theirs.getLatestCommit({ repo: alice.did }), () => asked(from, host, guest).filter((line) => !/ (a document|\/oauth\/token|\/\.well-known\/oauth-\S+) /.test(line) && !line.endsWith(' 401')).sort())
   }
   await begin('a read with the credential there is', 0)
   await begin('a read when it is about to end', 545)
