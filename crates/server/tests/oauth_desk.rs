@@ -24,6 +24,7 @@ use solarpds_server::Trouble;
 use solarpds_store::{Change, OauthSession, PowerState};
 use std::sync::Barrier;
 use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 /// What the apps here ask for.
 const SCOPE: &str = "atproto repo:app.bsky.feed.post";
@@ -1045,6 +1046,7 @@ fn strangers_with_keys_of_their_own_cannot_keep_a_client_from_refreshing() {
     // with as many requests as one client may make, fill the list of
     // assertions used.
     let mut told = Vec::new();
+    let began = Instant::now();
     for crowd in 0..=8 {
         let stranger = Client {
             id: format!("https://app.example.com/{crowd}.json"),
@@ -1056,7 +1058,12 @@ fn strangers_with_keys_of_their_own_cannot_keep_a_client_from_refreshing() {
         }
     }
     assert_eq!(told.first(), Some(&says(201, "")));
-    assert_eq!(told.last(), Some(&says(503, "temporarily_unavailable")));
+    // Each is remembered for a minute. Under emulation, as in
+    // tools/test-arm.sh, so many take longer to make, and the list is not
+    // full in the end. What follows has to be so either way.
+    if began.elapsed() < Duration::from_secs(50) {
+        assert_eq!(told.last(), Some(&says(503, "temporarily_unavailable")));
+    }
     let tokens = app.refresh(&server, &tokens.refresh).tokens();
     // Nor does that make one good twice.
     let used = app.assertion(json!({}));

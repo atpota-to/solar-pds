@@ -78,9 +78,23 @@ fn the_server_that_the_other_tests_here_start() {
     assert!(answers.iter().all(|status| matches!(status, 400 | 429)));
 }
 
+/// This program again, under what runs it if that is needed: built for ARM, it
+/// cannot be started by itself on another machine.
+fn this_program() -> Command {
+    let program = std::env::current_exe().unwrap();
+    let runner = std::env::var("SOLARPDS_TEST_RUNNER").unwrap_or_default();
+    let mut words = runner.split_whitespace();
+    let Some(first) = words.next() else {
+        return Command::new(program);
+    };
+    let mut command = Command::new(first);
+    command.args(words).arg(program);
+    command
+}
+
 /// What a server writes to its log with so many networks at it.
 fn log(networks: usize) -> String {
-    let output = Command::new(std::env::current_exe().unwrap())
+    let output = this_program()
         .args([
             "--exact",
             "the_server_that_the_other_tests_here_start",

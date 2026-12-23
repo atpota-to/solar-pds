@@ -1997,13 +1997,16 @@ fn a_session_ended_by_another_process_while_its_body_is_parsed_writes_nothing() 
     let a_post = |n: u32| {
         let mut write = write_of(POST);
         write["record"]["many"] = json!([many, n]);
+        // A place of its own, or the second would be refused for the first.
+        write["rkey"] = json!(format!("post-{n}"));
         write
     };
     let a_kind = |n: u32| {
         let kind = "app.bsky.actor.defs#adultContentPref";
         json!({"preferences": [{"$type": kind, "many": many, "n": n}]})
     };
-    let wrote = |nsid: &str, body: &str| {
+    // Whether the app is told that its session is over and nothing is written.
+    let stopped = |nsid: &str, body: &str| {
         let app = App::new(&server, "atproto transition:generic").ready();
         let path = format!("/xrpc/{nsid}");
         let mut stream = connect(&server);
@@ -2025,16 +2028,16 @@ fn a_session_ended_by_another_process_while_its_body_is_parsed_writes_nothing() 
         app.sign_out();
         // Whatever is there now is all that it may have written.
         let when_ended = kept();
-        read_reply(&mut stream, false);
-        kept() != when_ended
+        let told = read_reply(&mut stream, false).error();
+        told == (401, "invalid_token".into()) && kept() == when_ended
     };
     // The session is looked for once more when the body is parsed, and then
     // that is written. On a busy machine it may be ended just between the
     // two, which nothing keeps it from. That will not be so each time.
     let nsid = "com.atproto.repo.createRecord";
-    assert!((0..4).any(|n| !wrote(nsid, &a_post(n).to_string())));
+    assert!((0..4).any(|n| stopped(nsid, &a_post(n).to_string())));
     let nsid = "app.bsky.actor.putPreferences";
-    assert!((0..4).any(|n| !wrote(nsid, &a_kind(n).to_string())));
+    assert!((0..4).any(|n| stopped(nsid, &a_kind(n).to_string())));
 }
 
 #[test]
