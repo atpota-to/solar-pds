@@ -120,6 +120,37 @@ fn whoever_wrote_and_how_often_a_listener_misses_nothing_it_is_not_told_of() {
     }
 }
 
+/// Two or three who write at the same moment may hand in their steps in any
+/// order. Whoever has heard everything before them must not be told of a gap
+/// where there is none, since it would then ask for all that it has already.
+#[test]
+fn review31_in_whatever_order_steps_are_handed_in_no_gap_is_made_up() {
+    const ORDERS: [[u64; 3]; 6] = [
+        [1, 2, 3],
+        [1, 3, 2],
+        [2, 1, 3],
+        [2, 3, 1],
+        [3, 1, 2],
+        [3, 2, 1],
+    ];
+    let mut wrong = Vec::new();
+    for case in 0..27 {
+        let writer = |n: u64| ["ann", "ben", "cat"][case / 3usize.pow(n as u32 - 1) % 3];
+        for order in ORDERS {
+            let mut queue = Queue::default();
+            for n in order {
+                queue.add(update(writer(n), n));
+            }
+            let told = all(queue);
+            if !unbroken(&told, None) || told.last().map(|last| last.rev) != Some(rev(3)) {
+                let by = order.map(|n| (writer(n), n));
+                wrong.push(format!("{by:?} is told as {:?}", who(&told)));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}: {wrong:#?}", wrong.len());
+}
+
 #[test]
 fn a_gap_that_was_there_is_not_closed() {
     // The second was lost before it came here.
