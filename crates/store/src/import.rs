@@ -8,6 +8,7 @@ use solarpds_repo::{
     CarItem, CarStream, CarStreamError, Commit, CommitError, PublicKey, record_type,
 };
 use solarpds_syntax::RepoPath;
+use std::fs::File;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -86,6 +87,41 @@ pub(crate) fn clear_stale(store: &Path) {
     }
 }
 
+/// A name for a scratch file beside a store that no other has: what
+/// [`staging_prefix`] says, and what is there by it is nothing anyone needs.
+fn scratch_path(store: &Path) -> Result<PathBuf, Error> {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let name = format!(
+        "{}-{}-{}",
+        staging_prefix(store).ok_or(Error::Path)?,
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    );
+    let path = store.with_file_name(name);
+    let _ = std::fs::remove_file(&path);
+    Ok(path)
+}
+
+impl Store {
+    /// An empty file beside the store, to be written and then read, by nobody
+    /// but its owner. It has no name by the time this returns, so nothing is
+    /// left of it once it is closed, or if the process ends or the power goes.
+    /// It is on the disk the store is on: where a system keeps temporary files
+    /// may be its memory.
+    pub fn scratch_file(&self) -> Result<File, Error> {
+        let path = scratch_path(&self.path)?;
+        let mut options = File::options();
+        options.read(true).write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let file = options.open(&path)?;
+        // If the power goes just here, an empty file is left until the store
+        // is next opened.
+        std::fs::remove_file(&path)?;
+        Ok(file)
+    }
+}
+
 /// A scratch database attached for the length of one import, and removed
 /// afterwards whatever happens.
 ///
@@ -100,19 +136,11 @@ struct Staging<'c> {
 
 impl<'c> Staging<'c> {
     fn attach(conn: &'c Connection, store: &Path, cache_kib: u32) -> Result<Self, Error> {
-        static COUNTER: AtomicU64 = AtomicU64::new(0);
         // A name of its own, so two imports never share a scratch file.
-        let name = format!(
-            "{}-{}-{}",
-            staging_prefix(store).ok_or(Error::Path)?,
-            std::process::id(),
-            COUNTER.fetch_add(1, Ordering::Relaxed)
-        );
-        let path = store.with_file_name(name);
+        let path = scratch_path(store)?;
         // The store's path was made absolute and checked to be UTF-8 when it
         // was opened, so this is too, and SQLite reads it as a plain path.
         let text = path.to_str().ok_or(Error::Path)?;
-        let _ = std::fs::remove_file(&path);
         conn.execute("ATTACH DATABASE ?1 AS staging", [text])?;
         let staging = Staging { conn, path };
         conn.pragma_update(Some("staging"), "journal_mode", "OFF")?;

@@ -127,6 +127,39 @@ pub struct Expect {
     pub records: Vec<(usize, Option<Cid>)>,
 }
 
+/// What a record says of a blob that is not as the blob was taken in. The two
+/// are apart because a client is told which of them it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BlobDifference {
+    /// Its MIME type.
+    Type {
+        /// The one in the record.
+        given: String,
+        /// The one it was taken in as.
+        held: String,
+    },
+    /// Its size in bytes.
+    Size {
+        /// The one in the record.
+        given: i64,
+        /// The one it has.
+        held: i64,
+    },
+}
+
+impl fmt::Display for BlobDifference {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BlobDifference::Type { given, held } => {
+                write!(f, "the record says {given}, and it was taken in as {held}")
+            }
+            BlobDifference::Size { given, held } => {
+                write!(f, "the record says {given} bytes, and it is {held}")
+            }
+        }
+    }
+}
+
 /// Why a commit was refused. Nothing is kept from a refused commit.
 #[derive(Debug)]
 pub enum WriteError {
@@ -148,7 +181,7 @@ pub enum WriteError {
     BlobNotFound(usize, Cid),
     /// The write at this position gives a blob that is here a different
     /// MIME type or size from the one it was taken in with.
-    BlobDiffers(usize, Cid, String),
+    BlobDiffers(usize, Cid, BlobDifference),
     /// The account's DID document names a different `#atproto` key from
     /// the one the store would sign with, so every relay would refuse the
     /// commit.
@@ -837,13 +870,11 @@ impl Store {
                 return Err(WriteError::BlobNotFound(i, found.cid));
             };
             if found.mime != mime {
+                let given = found.mime;
                 return Err(WriteError::BlobDiffers(
                     i,
                     found.cid,
-                    format!(
-                        "the record says {}, and it was taken in as {mime}",
-                        found.mime
-                    ),
+                    BlobDifference::Type { given, held: mime },
                 ));
             }
             if let Some(given) = found.size
@@ -852,7 +883,7 @@ impl Store {
                 return Err(WriteError::BlobDiffers(
                     i,
                     found.cid,
-                    format!("the record says {given} bytes, and it is {size}"),
+                    BlobDifference::Size { given, held: size },
                 ));
             }
         }

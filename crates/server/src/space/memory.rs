@@ -15,6 +15,7 @@ use super::identities::Identities;
 use crate::oauth::hold;
 use solarpds_drisl::sha256;
 use solarpds_space::{CLOCK_SKEW_SECS, MAX_DELEGATION_SECS};
+use std::collections::BTreeSet;
 use std::sync::Mutex;
 
 /// A minute, in milliseconds.
@@ -39,6 +40,11 @@ pub(crate) struct SpaceMemory {
     once: Mutex<Once>,
     /// The credentials taken back that could not be written down.
     revoked: Mutex<Revoked>,
+    /// The accounts here whose spaces are not on and who were refused a write
+    /// for it, each as [`short`] has it: the log has a line about each of
+    /// them. They are this server's own accounts and no stranger's, and still
+    /// there are never more than [`MOST_NOT_ON`].
+    not_on: Mutex<BTreeSet<u64>>,
     /// The time of day a test has set, in seconds, or 0 if none has.
     #[cfg(test)]
     pub(super) clock: std::sync::atomic::AtomicU64,
@@ -58,6 +64,7 @@ impl SpaceMemory {
             revocations: Mutex::new(Counts::new()),
             once: Mutex::new(Once::new()),
             revoked: Mutex::new(Revoked::new()),
+            not_on: Mutex::default(),
             #[cfg(test)]
             clock: std::sync::atomic::AtomicU64::new(0),
             #[cfg(test)]
@@ -104,7 +111,18 @@ impl SpaceMemory {
     pub(super) fn is_revoked(&self, space: &str, jti: &str, now_ms: u64) -> bool {
         hold(&self.revoked).has(space, jti, now_ms)
     }
+
+    /// Whether this is the first time since the start that an account was
+    /// refused a write because its spaces are not on. An app that tries again
+    /// and again does not fill the log.
+    pub(super) fn first_not_on(&self, did: &str) -> bool {
+        let mut not_on = hold(&self.not_on);
+        not_on.len() < MOST_NOT_ON && not_on.insert(short(&[did]))
+    }
 }
+
+/// How many accounts the log can say are not on. A server has a handful.
+const MOST_NOT_ON: usize = 1024;
 
 /// A name as the tables here keep it: the first eight bytes of the hash of
 /// its parts, each with its length before it.
