@@ -22,7 +22,7 @@ use space_support::mover::{
     hello, kept, named, notes, records, staged,
 };
 use space_support::oauth::{Client, now, read_reply};
-use space_support::{Person, Server, Session, World, by_members, start, start_with, until};
+use space_support::{Over, Person, Server, Session, World, by_members, start, start_with, until};
 use std::io::{Read, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -487,10 +487,11 @@ fn others_are_served_while_fifty_mebibytes_come_in() {
             }
             (reads, writes)
         });
+        let over = Over(&done);
         let began = Instant::now();
         let taken = bring(&session, REPO, &whole);
         let took = began.elapsed();
-        done.store(true, Ordering::SeqCst);
+        drop(over);
         assert_taken(&taken, "fifty mebibytes");
         let (reads, writes) = others.join().unwrap();
         (reads, writes, took)
@@ -568,8 +569,8 @@ fn a_repo_that_is_written_to_all_the_time_is_not_replaced() {
                 std::thread::sleep(Duration::from_millis(2));
             }
         });
+        let _over = Over(&done);
         let refused = bring(&session, REPO, &whole);
-        done.store(true, Ordering::SeqCst);
         assert_eq!(named(&refused), (503, "ServiceUnavailable".into()));
         assert!(refused.header("retry-after").is_some());
     });

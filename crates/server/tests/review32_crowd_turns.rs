@@ -39,7 +39,7 @@ use solarpds_server::Told;
 use solarpds_syntax::Tid;
 use space_support::oauth::{Reply, now, unique};
 use space_support::syncer::Syncer;
-use space_support::{Ill, Person, Server, World, alg, by_members, start, until};
+use space_support::{Ill, Over, Person, Server, World, alg, by_members, start, until};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -142,16 +142,6 @@ fn tell(home: &Server, from: &str, who: &Person, space: &str) -> Reply {
     });
     let headers = format!("Content-Type: application/json\r\nX-Forwarded-For: {from}\r\n{token}");
     home.ask("POST", METHOD, &headers, &body.to_string())
-}
-
-/// Says that it is over when it is let go of, also by a test that fails: who
-/// goes on until then would go on for ever.
-struct Over<'a>(&'a AtomicBool);
-
-impl Drop for Over<'_> {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::SeqCst);
-    }
 }
 
 /// How many connections one person asks from, again and again.

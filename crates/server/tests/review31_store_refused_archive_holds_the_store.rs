@@ -19,7 +19,7 @@ mod space_support;
 
 use space_support::mover::{ALL, REPO, archive, bring, earlier, hello, named, notes};
 use space_support::oauth::Client;
-use space_support::{Person, Server, World, start};
+use space_support::{Over, Person, Server, World, start};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -39,10 +39,11 @@ fn beside(server: &Server, ann: &Person, work: impl FnOnce()) -> (Duration, Dura
             }
             longest
         });
+        let now_over = Over(&over);
         let began = Instant::now();
         work();
         let took = began.elapsed();
-        over.store(true, Ordering::Relaxed);
+        drop(now_over);
         (other.join().unwrap(), took)
     })
 }

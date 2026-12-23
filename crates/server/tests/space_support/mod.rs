@@ -42,6 +42,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -99,6 +100,16 @@ pub enum Ill {
     /// It answers everything with this status, and with this many seconds
     /// in `Retry-After`.
     Says(u16, Option<u64>),
+}
+
+/// Says that it is over when it is let go of, also by a test that fails: who
+/// goes on until then would go on for ever.
+pub struct Over<'a>(pub &'a AtomicBool);
+
+impl Drop for Over<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
 }
 
 /// What works out an answer from what it was asked.
