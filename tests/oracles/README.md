@@ -45,9 +45,10 @@ take a genesis operation `solarpds plc genesis` made, and make the same one
 from the same key.
 
 `tools/compare-moving.sh` runs the reference PDS and PLC directory
-(`reference-pds/run.mjs`) and moves an account from the reference PDS to
-Solar PDS and back with `solarpds move-in` and `move-out`, checking the
-directory, both servers' view of the account, and what each holds.
+(`reference-pds/run.mjs`) and moves an account, with a space it keeps and one
+it only writes in, from the reference PDS to Solar PDS and back with `solarpds
+move-in` and `move-out`, checking the directory, both servers' view of the
+account, and what each holds.
 
 `tools/compare-validation.sh` runs the same reference PDS and writes the
 same records to it and to Solar PDS, valid and invalid, and compares the

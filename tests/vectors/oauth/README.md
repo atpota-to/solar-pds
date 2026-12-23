@@ -4,7 +4,8 @@ What the reference implementation answers, kept here so that the tests run
 without it. The tests in `crates/oauth/tests` read these files, hold this
 server to every answer in them, and list by name each case where it answers
 otherwise, with the reason. `tools/check-vectors.py` does not look at this
-folder: it is about the official test files, and there are none for OAuth.
+folder. It looks at the official test files, of which there are none for OAuth,
+and at those in `tests/vectors/spaces`.
 
 All keys and tokens here were made for these files and have never been used
 for anything else. The private keys in `dpop.json`, and the one in
@@ -87,7 +88,10 @@ cd tests/oracles/reference-pds && npm ci && node client-vectors.mjs
 ```
 
 Nothing is fetched to make it. Where the reference would fetch a client's
-document or its keys, it is handed them.
+document or its keys, it is handed them. Since 23 December 2026 `reference-pds`
+has `@atproto/pds` 0.7.3, with `@atproto/oauth-provider` 0.31.0 and
+`@atproto/oauth-types` 0.9.1, so those are what the script asks. The file kept
+here is still the first one.
 
 | section | what is asked | cases |
 | --- | --- | --- |
@@ -105,8 +109,9 @@ came of it, `error` the code it was refused with and `says` the reference's
 own words. Codes are those the endpoint answers with, which has fewer than
 the checks behind it.
 
-The later 0.30.1 and 0.9.1 give the same answers but for one: they say
-`invalid_request` for `response_type=token`, not `unsupported_response_type`.
+The later versions, 0.30.1 and 0.31.0 with 0.9.1, give the same answers but for
+one: they say `invalid_request` for `response_type=token`, not
+`unsupported_response_type`.
 
 The public key in it was made for this file. Its private half was not kept.
 

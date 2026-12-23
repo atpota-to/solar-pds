@@ -1,12 +1,13 @@
 # where it builds, and what was checked there
 
-> **Status, 1 December 2026.** Everything here was built and run on one
+> **Status, 23 December 2026.** Everything here was built and run on one
 > x86-64 machine. ARM was reached through emulation, which tells you whether
 > the code is right and nothing about speed or power. No board has run any of
-> it. Nothing was built for the ESP32-S3's processor. Espressif's compiler
-> for it could not be installed in the session that tried (1 December), and
-> stock Rust's own Xtensa back end could not link the core: see
-> [the ESP32-S3](#the-esp32-s3).
+> it. The sizes are of 23 December, and the rest is of 1 December unless it
+> says otherwise. Nothing was built for the ESP32-S3's processor. Espressif's
+> compiler for it could not be installed in the session that tried, and stock
+> Rust's own Xtensa back end could not link the core: see [the
+> ESP32-S3](#the-esp32-s3).
 
 ## the short version
 
@@ -15,38 +16,58 @@
 | x86-64 Linux | yes | all, on every change | everything in [`budgets.toml`](../budgets.toml) |
 | 64-bit ARM Linux (Pi Zero 2 W, Pi 3, 4, 5) | yes | all, under emulation, on every change | static binary size; the core's heap |
 | 32-bit ARM Linux (ARMv7) | yes | all, under emulation, on every change | static binary size; the core's heap |
-| 32-bit RISC-V, no operating system (the ESP32-C3's kind of processor) | the core and the HTTP layer | none | flash size |
+| 32-bit RISC-V, no operating system (the ESP32-C3's kind of processor) | the core, the HTTP layer, and the rules of [OAuth](oauth.md) and of [spaces](spaces.md) | none | flash size of the first two |
 | ESP32-S3 (Xtensa) | no: tried, see below | none | nothing |
 
 ## ARM Linux
 
 [`tools/test-arm.sh`](../tools/test-arm.sh) builds the whole workspace for
-64-bit and 32-bit ARM and runs every test under QEMU's user-mode emulation.
-All 179 pass on both, the ones that drive the server over sockets included.
-The 32-bit run is there mostly because a 32-bit word is where arithmetic on
-lengths goes wrong, and none did.
+64-bit and 32-bit ARM and runs every test under QEMU's user-mode emulation,
+the ones that drive the server over sockets included. The last full run on
+record is of 832ada6, from the night before spaces came in: 1,147 tests passed
+on each, and none failed. The tests of spaces had not been run as ARM when
+this was written. The 32-bit run is there mostly because a 32-bit word is
+where arithmetic on lengths goes wrong, and none did.
 
 [`tools/build-static.sh`](../tools/build-static.sh) builds the two programs as
 single static files, the form they would be copied onto a board in, and puts
 each through a round trip under emulation: make a repo, import it, export it,
 check the export.
 
-| | 64-bit ARM | 32-bit ARM |
-| --- | --- | --- |
-| `solarpds`: the command line, the store, SQLite and the server | 3,010,304 bytes | 2,750,048 bytes |
-| `repocheck`: the core and no SQLite | 634,384 bytes | 688,364 bytes |
+| | 64-bit ARM | 32-bit ARM | 64-bit x86 |
+| --- | --- | --- | --- |
+| `solarpds`: the command line, the store, SQLite and the server | 3,076,040 bytes | 3,395,360 bytes | 3,816,960 bytes |
+| `repocheck`: the core and no SQLite | 577,224 bytes | 687,932 bytes | 684,904 bytes |
 
-The build plan's ceiling for the finished server is 6 MB. This is not the
-finished server. It has accounts, writes, the firehose, sign-in with app
-passwords, writes over the network and the requests it passes on to the
-AppView, `did:plc` accounts, and moving accounts in and out. That was
-before the lexicon checks, the power states and OAuth: with those the first
-of them is 3,443,840 bytes. The budget is set just above today's figure so
-that each thing added has to raise it on purpose.
+The build plan's ceiling for the finished server is 6 MB. What each step added
+to the 64-bit ARM file is told in [`budgets.toml`](../budgets.toml), whose
+ceiling for it is set just above the figure here, so that each thing added has
+to raise it on purpose.
 
-The static builds were also given the largest real repo there is to hand,
-220,262 records in 84 MB. Both imported it and exported a file that passes
-the full check with the same signed commit as the original.
+Three settings keep the file from being more than a third larger:
+
+- **Parts of SQLite are left out**: full-text search, R-trees, JSON, dates,
+  extensions and a few more, none of which the store asks for. The settings are
+  in [`.cargo/config.toml`](../.cargo/config.toml), which Cargo reads only when
+  it is run inside this repository. Built from outside it, the program has all
+  of SQLite in it and is some 420 KB larger.
+- **The 64-bit files have no unwinding tables**, the maps by which a debugger
+  finds who called whom. The linker drops them
+  ([`tools/no-unwind.ld`](../tools/no-unwind.ld)). The program does not miss
+  them, since a panic ends it at once and still says where it happened and why.
+  A debugger or a profiler cannot walk the stack of such a file, so whoever
+  looks into a crash on a board has to build without that. The tables of 32-bit
+  ARM are of another kind and stay, which is why that file is the larger of the
+  two.
+- **What runs a few times for each request is compiled for size alone**, and
+  the loops over a repo's blocks and bytes are not. The list is in
+  [`Cargo.toml`](../Cargo.toml). For it an import takes 1% more instructions and
+  an export 4%, and a page of 100 records takes about 6% longer to put
+  together.
+
+On 1 December the static builds were also given the largest real repo there is
+to hand, 220,262 records in 84 MB. Both imported it and exported a file that
+passes the full check with the same signed commit as the original.
 
 The synthetic repo that the budgets are measured on came out byte for byte
 the same on x86-64 and 32-bit ARM, and so did every count that does not
@@ -104,6 +125,10 @@ be set (`Store::set_cache_kib`, or `SOLARPDS_CACHE_KIB` for the command).
 | import them | 4,459,200 | 655,320 | 479,640 | 479,640 |
 | deepest stack in any of these | 9,216 | 6,704 | 6,464 | 6,464 |
 
+The table is of 1 December. On 23 December the column for 64 KiB, which
+[`budgets.toml`](../budgets.toml) holds to a ceiling, was 11 to 12 KB more in
+each row, and the deepest stack was 8,128 bytes.
+
 Three things in that table are worth reading twice.
 
 - About 187 KB is spent before any question is asked. That is what SQLite
@@ -138,10 +163,10 @@ share that I would vouch for.
 | --- | --- | --- |
 | flash, core, firehose frames included | about 153 KB (measured for 32-bit RISC-V; Xtensa has not been built) | megabytes |
 | flash, reading requests and writing responses and JSON, and WebSocket | 21 KB more (measured the same way) | megabytes |
-| flash, SQLite, the store, the server and the command line | about 1.3 MB more, going by the two ARM programs above | megabytes |
+| flash, SQLite, the store, the server and the command line | about 2.6 MB more, going by the two ARM programs above | megabytes |
 | RAM, core: one commit | 48 KB | 512 KB on the chip |
-| RAM, store: read or export | 194 KB | 512 KB less the radio's share: tight |
-| RAM, store: import | 480 KB | does not fit on the chip alone; fits in PSRAM |
+| RAM, store: read or export | 205 KB | 512 KB less the radio's share: tight |
+| RAM, store: import | 492 KB | does not fit on the chip alone; fits in PSRAM |
 | stack | under 10 KB so far | set per task; this is an ordinary size |
 
 So far, then:
@@ -156,7 +181,8 @@ So far, then:
   handshake and frames build for the same bare RISC-V target and add 21 KB. The handlers above it need the
   store, and the listener needs threads and sockets, which Espressif's
   framework provides and which I have not tried there.
-- None of this includes Wi-Fi or TLS. Those are the larger unknowns now.
+- None of this includes Wi-Fi, or the RAM that TLS takes. Those are the larger
+  unknowns now.
 
 What is not known, in rough order of how much it could hurt:
 

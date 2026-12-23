@@ -1,19 +1,19 @@
 # the server
 
-> **Status, 1 December 2026.** Steps 2 and 3 of the
-> [build plan](build-plan.md), and the first part of step 4. `solarpds
-> serve` answers the calls that need no signing in: a repo as a CAR file,
-> single records and listings as JSON, proofs, handles, blobs, and what
-> relays and indexers ask to see what is hosted, and it serves the
-> firehose. An account signs in with an app password and writes, uploads
-> and keeps its preferences over the network; the reference's own client
-> library has done all of that against it. Apps that sign people in with
-> [OAuth](oauth.md) can do the same, within what the owner allowed them. What the app asks the AppView
-> through its server is passed on to it as the account, as are direct
-> messages; this has been tested against stand-in services, not the real
-> AppView. It has run on x86-64 and, for its tests, on ARM under
-> emulation. Nothing has asked it anything from outside this machine, and
-> no board has run it.
+> **Status, 23 December 2026.** Steps 2 and 3 of the [build
+> plan](build-plan.md), and the first part of step 4. `solarpds serve` answers
+> the calls that need no signing in: a repo as a CAR file, single records and
+> listings as JSON, proofs, handles, blobs, and what relays and indexers ask
+> to see what is hosted, and it serves the firehose. An account signs in with
+> an app password and writes, uploads and keeps its preferences over the
+> network; the reference's own client library has done all of that against it.
+> Apps that sign people in with [OAuth](oauth.md) can do the same, within what
+> the owner allowed them, and can keep things for members only in
+> [spaces](spaces.md). What the app asks the AppView through its server is
+> passed on to it as the account, as are direct messages; this has been tested
+> against stand-in services, not the real AppView. It has run on x86-64 and,
+> for its tests, on ARM under emulation. Nothing has asked it anything from
+> outside this machine, and no board has run it.
 
 ## what is there
 
@@ -28,10 +28,15 @@
 The split is the point. Everything that decides what a request means and
 what the answer is can be driven by anything that can move bytes: threads,
 an event loop, a microcontroller's network stack. The listener is the only
-part that knows about sockets, and it is about 400 lines.
+part that takes connections.
 
 It speaks plain HTTP and expects something in front of it to provide HTTPS,
 as the plan says.
+
+Once it can be asked it prints `listening on <address>` to standard output, and
+that is always the first line there. One more may follow, if an active account
+here has no [key for spaces](identity.md#the-key-for-spaces): it says which
+command gives it one. Everything else it has to say goes to standard error.
 
 ## what it answers
 
@@ -40,7 +45,7 @@ as the plan says.
 | `com.atproto.server.describeServer` | the server's DID, `did:web:` and its host name; no handle suffixes on offer; an invitation needed, since nobody signs up here |
 | `com.atproto.sync.getRepo` | the whole repo as a CAR file, sent in chunks as it is read. With `since`, the commit and what was written after that revision, read through an index on revision so that a small diff of a large repo costs what the diff holds |
 | `com.atproto.sync.getRecord` | the blocks that prove a record is in the repo, or that it is not: the commit, the tree nodes on the way, the record |
-| `com.atproto.sync.getLatestCommit`, `getRepoStatus`, `listRepos` | what is hosted and at which revision. Every account is reported active; there is no way yet to make one anything else |
+| `com.atproto.sync.getLatestCommit`, `getRepoStatus`, `listRepos` | what is hosted, at which revision, and whether each account is [active](identity.md#account-status) |
 | `com.atproto.repo.getRecord` | one record as JSON. With `cid`, only if that is the current version |
 | `com.atproto.repo.listRecords` | a page of a collection, newest first unless `reverse`, 50 at a time unless `limit` says otherwise, up to 100 |
 | `com.atproto.repo.describeRepo` | the account's handle, DID, DID document and collections, and whether the document gives the same handle. Until the owner has given the document with `solarpds identity`, a 400, as the reference answers when it cannot resolve the DID |
@@ -50,17 +55,18 @@ as the plan says.
 | `com.atproto.sync.subscribeRepos` | the firehose, over a WebSocket: every event after `cursor`, then each as it happens; with no cursor, from now on. See below |
 | `/xrpc/_health`, `/` | a version; a line of text |
 | `/oauth/…`, `/account`, two documents under `/.well-known/` | signing in to apps, on a page of its own; see [OAuth](oauth.md) |
+| `com.atproto.space.…`, `com.atproto.memberspace.…` | what apps keep for members only; see [spaces](spaces.md) |
 | `/xrpc/_status` | the power state, whether writes are taken, the battery's charge if given; see [power](power.md) |
 | `OPTIONS` anything | permission for a web page to ask |
-| any other `/xrpc/` name | 501 `MethodNotImplemented` |
+| any other `/xrpc/` name | [passed on](#passing-requests-on) to another service, for somebody who is signed in. A name under those of spaces that is not one of theirs is a 501 `MethodNotImplemented`, and so is what is no method's name at all |
 
 Errors are JSON in the shape XRPC uses, with the names the lexicons give:
 `RepoNotFound`, `RecordNotFound`, `BlobNotFound`, `InvalidRequest`. The
 wording of the messages is ours.
 
 Where a call takes `repo`, a handle does as well as a DID. Handles, and the
-DID documents they come with, are given by the owner, because the server has
-no way yet to look either up. `solarpds identity` takes a document as the
+DID documents they come with, are given by the owner: the server does not look
+up those of the accounts it has. `solarpds identity` takes a document as the
 PLC directory serves it, takes the handle from it, and refuses it unless its
 `#atproto` key verifies the repo's current commit.
 
@@ -86,6 +92,10 @@ about which is meant. Everything below is for a session opened with an app
 password. A session opened with OAuth uses the same calls with a different
 kind of token, each held to what the owner allowed.
 
+No app password, privileged or not, reaches [spaces](spaces.md): whoever made
+one was not told that it would. Every method of theirs answers it with a 400
+`InvalidToken`, and it gets no token to use one on another server.
+
 | call | answer |
 | --- | --- |
 | `com.atproto.server.createSession` | with a handle or DID and an app password, an access token for two hours and a refresh token for ninety days, as the reference gives them: JSON Web Tokens signed with HMAC-SHA256 under a secret the store keeps |
@@ -94,7 +104,7 @@ kind of token, each held to what the owner allowed.
 | `com.atproto.repo.createRecord`, `putRecord`, `deleteRecord`, `applyWrites` | one commit each, as the command line makes them, with `swapCommit` and `swapRecord` checked inside the commit's transaction. A record must keep to the data model, and its `$type`, if it has one, must be its collection; one without is given it. Then it is checked against its lexicon, as [below](#records-and-their-lexicons) says |
 | `com.atproto.repo.uploadBlob` | the bytes, streamed to a file as they arrive, kept for an hour for the record about to refer to them. Also taken with a service token in place of a session, as Bluesky's video service uploads a video: one the account signed (see `getServiceAuth`) for this server and this method, not expired, checked against the key the account's DID document names, as the reference checks it |
 | `app.bsky.actor.getPreferences`, `putPreferences` | the app's preferences, kept as given. Each must name its kind; unlike the reference, they are not checked against the lexicon |
-| `com.atproto.server.getServiceAuth` | a token for another service to accept as the account, such as the video service before an upload: a JWT signed with the account's own key, which never leaves the store, with the reference's rules. A minute by default, an hour at most, a minute without a method; never for account management; for direct messages, only with a privileged app password |
+| `com.atproto.server.getServiceAuth` | a token for another service to accept as the account, such as the video service before an upload: a JWT signed with the account's own key, which never leaves the store, with the reference's rules. A minute by default, an hour at most, a minute without a method; never for account management, nor for what one server tells another of a space; for direct messages, only with a privileged app password |
 
 Revoking an app password ends every session it opened at once, access
 tokens included: each request checks that the password is still there.
@@ -138,26 +148,24 @@ refused is a 400 `InvalidRequest` that says where it went wrong, such as
 its maximum graphemes`. The record key is checked too: a profile is only
 ever `self`. Records written at the command line are not checked.
 
-The lexicons are those of the 24 record types the reference PDS
-(`@atproto/pds` 0.6.1) checks that the pinned `@atproto/api` has documents
-for, kept as text in the program
-([`crates/lexicon/src/lexicons.txt`](../crates/lexicon/src/lexicons.txt),
-made by [`tools/extract-lexicons.mjs`](../tools/extract-lexicons.mjs)),
-and only the definitions a record can reach, 21 KB. Each is read when a
-record needs it and let go after. The reference checks 14 more types,
-`site.standard`, `social.grain`, `place.stream` and two of its own spaces
-among them, from compiled code with no document to take; here they are
-`unknown`. The checker, [`crates/lexicon`](../crates/lexicon), takes the
-official vectors for records and for the string formats, and
-[`tools/compare-validation.sh`](../tools/compare-validation.sh) makes the
-same 48 writes to the reference PDS and to this server, valid and invalid,
-and compares the answers: all agree but two, the type above, and an
-integer past 2^53, which the reference meets with an error of its own (a
-500) and this server refuses with a 400. Integers are held, as the
-reference holds them in records, to what a JavaScript number keeps exactly;
-`$type` inside a record is taken as the reference takes it, both where a
-field names an object and in a union; and `applyWrites` takes 200 writes at
-most.
+The lexicons are those of the 24 record types the reference PDS checks that
+the pinned `@atproto/api` has documents for, kept as text in the program
+([`crates/lexicon/src/lexicons.txt`](../crates/lexicon/src/lexicons.txt), made
+by [`tools/extract-lexicons.mjs`](../tools/extract-lexicons.mjs)), and only
+the definitions a record can reach, 21 KB. They were taken with `@atproto/pds`
+0.6.1, and 0.7.3 checks the same types. Each is read when a record needs it
+and let go after. The reference checks 14 more types, `site.standard`,
+`social.grain`, `place.stream` and two of its own spaces among them, from
+compiled code with no document to take; here they are `unknown`. The checker,
+[`crates/lexicon`](../crates/lexicon), takes the official vectors for records
+and for the string formats, and
+[`tools/compare-validation.sh`](../tools/compare-validation.sh) makes the same
+writes to the reference PDS (0.7.3) and to this server, valid and invalid, and
+compares the answers: all agree but the one of a type the reference knows only
+from compiled code. Integers are held, as the reference holds them in records,
+to what a JavaScript number keeps exactly; `$type` inside a record is taken as
+the reference takes it, both where a field names an object and in a union; and
+`applyWrites` takes 200 writes at most.
 
 ## passing requests on
 
@@ -172,7 +180,10 @@ moderation service of one's own is configured. A method this server does
 answer, such as
 `com.atproto.repo.createRecord`, is answered here whatever service the
 request names. Preferences are the one exception: an app someone signed in
-to with OAuth that names another service for them has them from there.
+to with OAuth that names another service for them has them from there. A name
+that begins like those of [spaces](spaces.md) and is not answered here is never
+asked of the AppView, which has no part in them. It is passed on only if the
+request names a service this server was given.
 `com.atproto.identity.resolveHandle` and `com.atproto.repo.getRecord` are
 answered here for an account hosted here, and for anyone else's are passed
 on for a signed-in client and not found for anyone else; the reference
@@ -356,7 +367,7 @@ all 16 places come to well under a megabyte.
 | | default | why |
 | --- | --- | --- |
 | connections at once | 64 | each has a thread. When all are taken, a new one takes the place of the connection that has waited longest on its client, for a request or for the rest of one, or to go after an answer that ends it; if every one is in the middle of an answer, the new one is told 503 and closed. A connection closing on a client still sending, as one sending a body it was refused, keeps its place for up to 2 s, so that the client can read the refusal, while fewer than a quarter of the places are kept so. What an app signed in to with OAuth is sending gives up its place last, while such bodies have no more than a quarter of the places |
-| exports and videos at once | 4 | either can take hours to a slow reader. When all four are taken, a new one takes the place of the one whose reader has stopped for longest, past a second; if all four are keeping up, it is told 503 and its connection carries on. A blob of up to 2 MiB, which covers the app's images, and an export that is the commit alone, need no such place |
+| exports and videos at once, those out of spaces with them | 4 | either can take hours to a slow reader. When all four are taken, a new one takes the place of the one whose reader has stopped for longest, past a second; if all four are keeping up, it is told 503 and its connection carries on. A blob of up to 2 MiB, which covers the app's images, and an export that is the commit alone, need no such place |
 | a request's head | 16 KiB, 30 s from its first byte | a request sent a byte at a time is given up on |
 | a new connection with no request on it | 10 s | a proxy opens a connection when it has something to send |
 | a connection with no request on it, after its first | 120 s | closed without a word |
@@ -369,9 +380,12 @@ all 16 places come to well under a megabyte.
 
 There are no timers in the process. Each wait is a blocking call with a
 timeout the kernel keeps, and when nothing is asked of the server no thread
-runs at all. Taking a waiting connection's place is done by the thread that
-accepts connections: it shuts the waiting connection's socket, which wakes
-that connection's thread.
+runs at all. Two threads wait for a time of their own, and each is there only
+while it has something to do: the one that [asks relays](#asking-relays), and
+the one that tells other servers what was written in a [space](spaces.md),
+which ends when they have all heard. Taking a waiting connection's place is
+done by the thread that accepts connections: it shuts the waiting connection's
+socket, which wakes that connection's thread.
 
 A connection waiting on its client holds nothing anyone else needs, so
 neither a crowd of silent connections nor one that keeps the start of its
@@ -469,22 +483,28 @@ library checks the data, not the manners.
 
 Measured by [`tools/measure-server.py`](../tools/measure-server.py) on the
 static x86-64 build, with the made-up 20,001-record repo, and held to
-ceilings in [`budgets.toml`](../budgets.toml). Last measured at e712020;
-the program grew by about 0.8 MB when outbound HTTPS came in, and most of
-the growth in memory since the first figures is its own pages, mapped from
-the file, which the kernel can drop:
+ceilings in [`budgets.toml`](../budgets.toml), which has the story of each
+number. Last measured on 23 December 2026, at 5e56bf4. This is a server nobody
+uses spaces on: what they cost one that does is in [spaces.md](spaces.md).
 
 | | measured | the plan's target |
 | --- | --- | --- |
-| resident after 200 requests, nothing connected | 3.0 MiB (3,104 KiB) | 8 MiB idle |
-| resident with 16 connections open, after each has taken a listing and a whole export | 5.5 MiB (5,644 KiB), of which about 2 MiB is SQLite's cache | |
+| resident after 200 requests, nothing connected | 3.5 MiB (3,624 KiB), of which 372 KiB is what the server allocated | 8 MiB idle |
+| resident with 16 connections open, after each has taken a listing and a whole export | 6.1 MiB (6,224 KiB), of which 2,972 KiB is what the server allocated, and about 2 MiB of that SQLite's cache | |
 | times any thread ran in 20 s idle, 16 connections and a firehose subscriber open | 0 | none |
-| most ever resident, after 50 whole-repo exports | 5.5 MiB (5,636 KiB) | 64 MiB peak |
+| most ever resident, after 50 whole-repo exports | 6.2 MiB (6,320 KiB) | 64 MiB peak |
 | growth in memory from the 5th round of exports to the 25th | 4 KiB | |
-| the static binary for 64-bit ARM | 3,010,304 bytes, with step 5's commands | 6 MB |
+| the static binary for 64-bit ARM | 3,076,040 bytes | 6 MB |
+
+The rest of what is resident is pages of the program's own file, which the
+kernel can drop and read again. How many of them it has mapped depends on how
+the file was read before the server was started: the same file has come out some
+500 KiB higher or lower, with what the server allocated unchanged. So compare
+two versions only if both were measured the same way.
 
 With the largest real repo to hand (220,262 records, 84 MB), four exports at
-once peaked at 4.5 MiB and took 1.3 s on loopback.
+once peaked at 4.5 MiB and took 1.3 s on loopback, as the server was on
+1 December 2026.
 
 These are x86-64 figures over loopback, with SQLite's cache at its default
 of 2 MiB. The board will differ, and an SD card will be far slower than
@@ -575,24 +595,27 @@ release of the program.
   also patches a few AppView answers with the account's own writes that
   the AppView has not seen yet; here a post may take a moment to show up
   in one's own timeline.
-- **Looking things up.** A DID document is only what the owner gave, and
-  goes stale if the account's key or handle changes elsewhere.
-- **Fetching blobs.** After an import, the blobs the records need are
-  listed and not held. They are taken in from files.
+- **Looking things up.** The DID document of an account here is only what the
+  owner gave, and goes stale if the account's key or handle changes elsewhere.
+- **Fetching blobs.** After `solarpds import`, the blobs the records need are
+  listed and not held. They are taken in from files. Only
+  [`move-in`](identity.md#moving-in-and-out) fetches them.
 - **Stores on a disk without Unix permissions**, such as a USB stick
   formatted FAT or exFAT, report every file as readable by everyone, so a
   key is always refused there. Not tried.
-- **`#sync` after an import.** A migrated account is announced by its first
-  commit, not by a `#sync` event as the reference does when one is
-  activated. The firehose also carries the events of every account in the
-  store, imported ones whose document points elsewhere included; relays
-  check the host, so this is noise rather than harm.
+- **`#sync` after an import.** An account brought in with `solarpds import` is
+  announced by its first commit. The `#sync` event that the reference sends
+  when an account is activated is sent here too, but an import activates
+  nothing. The firehose also carries the events of every account in the store,
+  imported ones whose document points elsewhere included; relays check the
+  host, so this is noise rather than harm.
 - **An export overtaken by a write** stops, and the client sees a body with
   no final chunk. That is correct and crude, and now that there are writes
   it will happen to long exports of busy accounts. A long export will want a
   snapshot of its own, which means a second connection to the store.
-- **Stopping cleanly.** The process ends when it is killed. With nothing
-  written, nothing is lost by that.
+- **Stopping cleanly.** The process ends when it is killed. `solarpds
+  wind-down`, run before that, closes writes and leaves everything in the
+  store's file; see [power](power.md).
 - **Account status beyond deactivation.** An account can be deactivated
   and activated again (see [identity](identity.md#account-status)); nothing
   is ever taken down or suspended.

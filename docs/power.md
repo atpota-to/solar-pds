@@ -30,12 +30,13 @@ left from before the machine last started is told from one set since.
 
 A write refused for want of power is turned away before anything of it is
 read: no token checked, no body taken in. Writes are `createRecord`,
-`putRecord`, `deleteRecord`, `applyWrites`, `uploadBlob` and
-`putPreferences`. Signing in, refreshing and signing out are not refused,
-so that the app stays signed in through a night; reading and the firehose
-go on as long as the server runs. The refusal is `ServiceUnavailable` with
-`Retry-After` set to what the supervisor gave, or when it gave nothing an
-hour while winding down or asleep and a minute while waking.
+`putRecord`, `deleteRecord`, `applyWrites`, `uploadBlob`, `putPreferences` and
+those of [spaces](#spaces-while-a-box-sleeps). Signing in, refreshing and
+signing out are not refused, so that the app stays signed in through a night;
+reading and the firehose go on as long as the server runs. The refusal is
+`ServiceUnavailable` with `Retry-After` set to what the supervisor gave, or
+when it gave nothing an hour while winding down or asleep and a minute while
+waking.
 
 The store refuses too, inside the transaction of every change to a repo or
 what goes with it: records, uploads, preferences, imports, activation,
@@ -112,19 +113,20 @@ keep `wake` from running between then and the power going.
 server's part goes:
 
 1. Writes are closed (the state is waking) if they were open.
-2. The clock is no earlier than the newest commit or firehose event in the
-   store. Every commit's revision is its time, and revisions and event
-   times must only go up; a board with no battery-backed clock that has
-   not yet been told the time is behind them. This catches a clock that is
-   behind, not one that is wrong and ahead of the newest commit, so `wake`
-   belongs after the system has the time from a real-time clock or NTP,
-   for instance after `systemd-time-wait-sync`. On Raspberry Pi OS,
-   fake-hwclock restores at boot the time it saved at shutdown, which is
-   already past every commit, so the check is unlikely to fire there; it
-   matters on a board that boots at 1970. A store whose newest time ran
-   ahead of the true one, after a clock that was wrong, keeps writes closed
-   until the clock passes it, or until `wake --trust-clock`, which says so
-   and goes on: revisions then follow on from the newest one.
+2. The clock is no earlier than the newest commit, firehose event or revision
+   in a space in the store. Every commit's revision is its time, those of
+   repos in spaces and of the spaces kept here too, and revisions and event
+   times must only go up; a board with no battery-backed clock that has not
+   yet been told the time is behind them. This catches a clock that is behind,
+   not one that is wrong and ahead of the newest commit, so `wake` belongs
+   after the system has the time from a real-time clock or NTP, for instance
+   after `systemd-time-wait-sync`. On Raspberry Pi OS, fake-hwclock restores
+   at boot the time it saved at shutdown, which is already past every commit,
+   so the check is unlikely to fire there; it matters on a board that boots at
+   1970. A store whose newest time ran ahead of the true one, after a clock
+   that was wrong, keeps writes closed until the clock passes it, or until
+   `wake --trust-clock`, which says so and goes on: revisions then follow on
+   from the newest one.
 3. SQLite's quick check of the whole file finds nothing wrong. Opening the
    store has already replayed the write-ahead log.
 4. Writes open: the state is awake. This is done from waking; from asleep,
@@ -151,6 +153,46 @@ If the clock or the quick check fails, `wake` says why, writes stay
 closed, and it can be run again. The study's checklist serves reads only
 after the store is checked; here reads are served from when the server
 starts, as the checks do not touch what is read.
+
+## after a copy is put back
+
+A copy of the store is its file and the folder `<store>.blobs`, taken after
+`wind-down`. It is asleep, as it was when it was taken, and older than what
+others have read from the box since. Put both where they were with the server
+stopped, and see that nothing of the old store is left beside them: its `-wal`
+and `-shm` files are the ones to look for. Then:
+
+1. `wake`, once the machine has the right time.
+2. `solarpds spaces check`, which says whether everything in spaces came
+   through whole.
+3. `solarpds spaces renew --trust-clock`. Without it, those who follow the
+   accounts here in spaces take nothing new from this server.
+4. A new [account password](oauth.md#using-it) for each account that has one,
+   since the copy still has apps in it that were signed out of later.
+
+On a store nobody has used spaces on, the second and third have nothing to do
+and say so. What each of them does and says is in
+[spaces.md](spaces.md#after-a-copy-was-put-back). There is no such step for the
+public repo: see [the sequence floor](store.md#what-is-not-done-and-what-is-not-known).
+
+## spaces while a box sleeps
+
+What somebody writes in a [space](spaces.md) stays on their own server, and the
+list of who may read it is on the server of whoever keeps the space. So a box
+that sleeps is missed in two ways: what its accounts wrote cannot be read until
+it is up, and nobody can be let in to the spaces they keep. Nothing that was
+written is lost. This server keeps a list of whom it has still to tell and goes
+through it once writes are open again, and it then asks the servers of those who
+write in its spaces what it missed, since they do not all go on trying for as
+long as a night lasts.
+
+While writes are closed it tells nobody anything, so that no thread wakes for
+it. While it is waking it neither makes nor checks a token for spaces, as those
+go by the time.
+
+How often it tries a server that is away, and what an app sees meanwhile, is in
+[spaces.md](spaces.md#how-others-hear-of-a-write). All of this was tried with
+the clock moved by a test, and not over a real night.
 
 ## the status endpoint
 
@@ -187,7 +229,7 @@ the Pi that talks to it, runs:
   our own needs a Worker in front of the tunnel.
 - What thrifty does outside the server: one CPU core at a low clock and
   Wi-Fi power saving are the operating system's to set. Backups, which it
-  would defer, do not exist yet.
+  would defer, are made by hand: there is no command for one.
 - A request already under way when winding down begins is not waited for
   as a request: if it writes, the store refuses it, and its client is told
   503.
@@ -209,6 +251,12 @@ the Pi that talks to it, runs:
   commands, a clock an hour behind the newest commit keeping writes
   closed, and crawl requests to a relay on this machine and to one that is
   not there.
+- `a_copy_of_the_store_comes_through_whole_and_passes_what_was_lost` in
+  [`crates/cli/tests/spaces_store.rs`](../crates/cli/tests/spaces_store.rs): a
+  copy taken after `wind-down`, put back in the order above; and the tests of
+  sleep in
+  [`round_tests.rs`](../crates/server/src/space/notifier/round_tests.rs), of
+  both servers in turn.
 - The `review17_*` tests in [`crates/cli/tests`](../crates/cli/tests), from
   the first review of this work: a restart in the same boot, a write whose
   body arrives after winding down began, the command line's own writes, a
