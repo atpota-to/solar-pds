@@ -460,7 +460,9 @@ fn too_many(bound: Bound) -> String {
         Bound::Writers => {
             format!("A space can have at most {MAX_WRITERS} writers here, and this has more.")
         }
-        Bound::Spaces => format!("An account can have at most {MAX_SPACES} spaces of its own here."),
+        Bound::Spaces => {
+            format!("An account can have at most {MAX_SPACES} spaces of its own here.")
+        }
         Bound::Unheard => format!(
             "The account has {MAX_UNHEARD} repos in spaces whose servers have never answered. It \
              can have no more until one of them does."
@@ -488,3 +490,8 @@ fn store_failed(e: Error) -> Failure {
     }
     failure
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
+#[path = "moving_tests.rs"]
+mod tests;

@@ -17,8 +17,8 @@ use solarpds_drisl::Cid;
 use solarpds_space::star::{self, StarError};
 use solarpds_space::{Commit, Policy, SetHash};
 use solarpds_store::space::{
-    ArchiveError, Bound, MAX_UNHEARD, Outcome, SpaceCommitted, SpaceError, SpaceWrite, archive_head,
-    archive_whole,
+    ArchiveError, Bound, MAX_UNHEARD, Outcome, SpaceCommitted, SpaceError, SpaceWrite,
+    archive_head, archive_whole,
 };
 use solarpds_store::{Account, Error, KEEP_UNUSED_MICROS, PowerState, Store};
 use solarpds_syntax::{Did, Tid};

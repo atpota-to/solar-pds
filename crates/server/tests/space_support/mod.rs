@@ -5,7 +5,7 @@
 //! Every server has a name under `.test`, which its accounts' DID documents
 //! give with `https`, as they would a real one. Only the stand-in knows
 //! where such a name is. What someone who keeps a copy of a space does is in
-//! [`syncer`].
+//! [`syncer`], and what brings an account from another server in [`mover`].
 //!
 //! What a test needs to be there already, a record in a space or a space
 //! itself, goes straight into the store: see [`Server::write`] and
@@ -20,6 +20,7 @@
     clippy::indexing_slicing
 )]
 
+pub mod mover;
 #[path = "../oauth_support/mod.rs"]
 pub mod oauth;
 pub mod syncer;
