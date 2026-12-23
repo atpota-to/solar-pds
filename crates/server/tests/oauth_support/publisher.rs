@@ -1,7 +1,8 @@
-//! Someone who publishes permission sets, somewhere else: a DID with its
-//! document, a repo with a signed commit and a tree, and the proof of a
-//! record that their server would give. The tests of permission sets build
-//! what a server has to believe with this, and then every part of it wrong.
+//! Someone who publishes permission sets and types of space, somewhere else:
+//! a DID with its document, a repo with a signed commit and a tree, and the
+//! proof of a record that their server would give. The tests of permission
+//! sets build what a server has to believe with this, and then every part of
+//! it wrong.
 //!
 //! It is taken in by the tests over connections, and by the server's own.
 
@@ -89,6 +90,21 @@ pub fn set(nsid: &str, permissions: Value) -> Value {
     })
 }
 
+/// The document of a type of space for these collections.
+pub fn space_type(nsid: &str, title: &str, collections: Value) -> Value {
+    json!({
+        "$type": COLLECTION,
+        "lexicon": 1,
+        "id": nsid,
+        "defs": {"main": {
+            "type": "space",
+            "key": "any",
+            "title": title,
+            "collections": collections,
+        }},
+    })
+}
+
 /// A permission to write to these collections.
 pub fn repo(collections: &[&str]) -> Value {
     json!({"type": "permission", "resource": "repo", "collection": collections})
@@ -129,6 +145,12 @@ impl Publisher {
     /// Publishes a set that gives these permissions.
     pub fn publish(&mut self, nsid: &str, permissions: Value) {
         let record = stored(&set(nsid, permissions));
+        self.put(&format!("{COLLECTION}/{nsid}"), record);
+    }
+
+    /// Publishes a type of space for these collections.
+    pub fn publish_type(&mut self, nsid: &str, title: &str, collections: Value) {
+        let record = stored(&space_type(nsid, title, collections));
         self.put(&format!("{COLLECTION}/{nsid}"), record);
     }
 

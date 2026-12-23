@@ -10,9 +10,10 @@
 //! - [`desk`] answers the app: a request pushed here before the person is
 //!   sent, a code or a refresh token exchanged, a session ended.
 //! - [`pages`] is what the person sees.
-//! - [`clients`] and [`sets`] read what is kept elsewhere: the document an
-//!   app describes itself in, and the lists of permissions others publish.
-//!   They reach it through [`outside`].
+//! - [`clients`], [`sets`] and [`types`] read what is kept elsewhere: the
+//!   document an app describes itself in, the lists of permissions others
+//!   publish, and what a type of space is for. They reach it through
+//!   [`outside`].
 //! - [`gate`] checks the token and the proof of a request to `/xrpc/`. What
 //!   the token then allows is in [`crate::respond`](mod@crate::respond).
 //! - [`memory`] is what is remembered between requests, none of which
@@ -28,6 +29,7 @@ mod memory;
 mod outside;
 mod pages;
 mod sets;
+mod types;
 
 pub(crate) use desk::row;
 pub(crate) use gate::verify;

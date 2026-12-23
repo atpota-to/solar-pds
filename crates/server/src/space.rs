@@ -1,6 +1,7 @@
 //! Spaces (skeleton of lane 0).
 
 mod notifier;
+mod permit;
 
 pub(crate) use notifier::Notifier;
 

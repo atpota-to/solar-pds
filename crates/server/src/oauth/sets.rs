@@ -14,38 +14,42 @@
 //!
 //! Nothing that is asked depends on who wants the set, so what was read for
 //! one app is as good for the next.
+//!
+//! What a type of space is for is published in the same way, and is found
+//! with the same code: see [`super::types`].
 
 use super::outside::{Cache, Errand, HOW_ASKED, Missing, NoTurn, Trouble, Wanted};
-use super::{Fault, hold};
+use super::{Fault, hold, types};
 use solarpds_drisl::{Value, from_json};
 use solarpds_mst::MemoryStore;
-use solarpds_oauth::include::{PermissionSet, SetError, dns_name, sets_asked};
+use solarpds_oauth::include::{MAX_SETS, PermissionSet, SetError, dns_name, sets_asked};
 use solarpds_oauth::scope::{self, ListError};
+use solarpds_oauth::space_type::{SpaceType, declared, needed};
 use solarpds_repo::{CarReader, Commit, PublicKey, atproto_key};
 use solarpds_syntax::{Did, Handle};
 use std::borrow::Cow;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// The sets read lately, or why they could not be.
 pub(super) type Sets = Cache<PermissionSet, Trouble>;
 
-/// How many sets are kept.
+/// How many sets are kept, and as many types of space.
 const MOST: usize = 16;
-/// How many bytes they may come to.
+/// How many bytes either may come to.
 const MOST_BYTES: usize = 256 * 1024;
-/// How long one is kept, in milliseconds: an hour. A set hardly ever
-/// changes, and each takes three requests to read.
+/// How long one is kept, in milliseconds: an hour. They hardly ever
+/// change, and each takes three requests to read.
 const LASTS_MS: u64 = 60 * 60 * 1000;
-/// The longest record a set is read from, in bytes. The longest seen is
+/// The longest record one is read from, in bytes. The longest seen is
 /// seven kilobytes. A record can take forty-eight times its length while it
 /// is read, and a proof has room for a quarter of a megabyte.
 const MOST_RECORD: usize = 32 * 1024;
 
-/// Where a set is in its publisher's repo, before its name.
+/// Where a lexicon is in its publisher's repo, before its name.
 const COLLECTION: &str = "com.atproto.lexicon.schema";
 
-/// No sets yet.
-pub(super) const fn none() -> Sets {
+/// Nothing read yet, of either.
+pub(super) const fn none<T>() -> Cache<T, Trouble> {
     Cache::new(MOST, MOST_BYTES, LASTS_MS)
 }
 
@@ -53,11 +57,18 @@ pub(super) const fn none() -> Sets {
 #[derive(Debug, Clone)]
 pub(super) struct Granted {
     /// The scopes the app is to be given: those it asked for that this
-    /// server knows, with what each set stands for in the set's place.
+    /// server knows, with what each set stands for in the set's place, and
+    /// with what each type of space is for in the scopes that leave that open.
     pub scope: String,
+    /// What it asked for, the same but with each set by its name, and with
+    /// what this server does not know. It is what the page is made from.
+    pub asked: String,
     /// The sets asked for, in order and each once, with their names and
     /// what each comes to.
     pub sets: Vec<Granting>,
+    /// The types of space whose declarations were read to say what the app
+    /// would write, each once.
+    pub types: Vec<Arc<SpaceType>>,
 }
 
 /// One set that was asked for.
@@ -79,6 +90,8 @@ pub(super) enum NotGranted {
     List(ListError),
     /// This set could not be read.
     Set(String, Missing),
+    /// What this type of space is for could not be read.
+    Type(String, Missing),
 }
 
 impl From<ListError> for NotGranted {
@@ -91,31 +104,30 @@ impl From<ListError> for NotGranted {
 impl From<NotGranted> for Fault {
     fn from(why: NotGranted) -> Fault {
         let scope = |description: String| Fault::new(400, "invalid_scope", description);
-        match why {
-            NotGranted::List(why) => scope(why.to_string()),
-            NotGranted::Set(_, Missing::NoTurn(why)) => why.into(),
-            NotGranted::Set(nsid, Missing::Theirs(why)) => {
-                let why: Cow<'_, str> = match why {
-                    // The reason is in the log.
-                    Trouble::Unreachable(_) => {
-                        format!("a server it is kept on could not be reached: {HOW_ASKED}").into()
-                    }
-                    Trouble::Status(status) => {
-                        format!("a server it is kept on answered {status}").into()
-                    }
-                    Trouble::Unfit(why) => why.into(),
-                };
-                scope(format!(
-                    "the permission set {nsid} could not be read: {why}"
-                ))
+        let (what, nsid, why) = match why {
+            NotGranted::List(why) => return scope(why.to_string()),
+            NotGranted::Set(nsid, why) => ("permission set", nsid, why),
+            NotGranted::Type(nsid, why) => ("space type", nsid, why),
+        };
+        let why: Cow<'_, str> = match why {
+            Missing::NoTurn(why) => return why.into(),
+            // The reason is in the log.
+            Missing::Theirs(Trouble::Unreachable(_)) => {
+                format!("a server it is kept on could not be reached: {HOW_ASKED}").into()
             }
-        }
+            Missing::Theirs(Trouble::Status(status)) => {
+                format!("a server it is kept on answered {status}").into()
+            }
+            Missing::Theirs(Trouble::Unfit(why)) => why.into(),
+        };
+        scope(format!("the {what} {nsid} could not be read: {why}"))
     }
 }
 
 /// Makes out what `asked`, a list that [`scope::check_list`] has passed,
 /// comes to. Every set in it is read, or none of it is given: a person must
-/// not be asked to agree to less than the app will believe it has.
+/// not be asked to agree to less than the app will believe it has. The same
+/// goes for each type of space the app would write in without saying what.
 pub(super) fn grant(errand: &mut Errand<'_>, asked: &str) -> Result<Granted, NotGranted> {
     let mut sets = Vec::new();
     for include in sets_asked(asked)? {
@@ -124,31 +136,58 @@ pub(super) fn grant(errand: &mut Errand<'_>, asked: &str) -> Result<Granted, Not
         let set = find(errand, &nsid).map_err(trouble)?;
         let scopes = set
             .expand(include.aud.as_deref())
-            .map_err(|why| trouble(Missing::Theirs(unfit(why))))?;
+            .map_err(|why| trouble(Missing::Theirs(Trouble::Unfit(unfit(why)))))?;
         sets.push(Granting { nsid, set, scopes });
     }
+    // The two are counted together: each is as much for this server to ask.
+    let lists = sets.iter().map(|set| set.scopes.as_str());
+    let mut kinds = Vec::new();
+    for nsid in needed([asked].into_iter().chain(lists), MAX_SETS - sets.len())? {
+        let kind = types::find(errand, &nsid).map_err(|why| NotGranted::Type(nsid, why))?;
+        kinds.push(kind);
+    }
+    for set in &mut sets {
+        set.scopes = declared(&set.scopes, &kinds)?;
+    }
+    let asked = declared(asked, &kinds)?;
     let scopes: Vec<String> = sets.iter().map(|set| set.scopes.clone()).collect();
     Ok(Granted {
-        scope: scope::grant(asked, &scopes)?,
+        scope: scope::grant(&asked, &scopes)?,
+        asked,
         sets,
+        types: kinds,
     })
 }
 
 /// What is wrong with a set's document.
-fn unfit(why: SetError) -> Trouble {
-    Trouble::Unfit(match why {
+fn unfit(why: SetError) -> &'static str {
+    match why {
         SetError::WrongDocument => "its record is not its document",
         SetError::NotASet => "it is not a permission set",
         SetError::TooLong => "it is too long",
-    })
+    }
 }
 
 /// Finds the set called `nsid`, from memory or from where it is kept.
 fn find(errand: &mut Errand<'_>, nsid: &str) -> Result<Arc<PermissionSet>, Missing> {
-    let memory = errand.memory();
+    let sets = &errand.memory().sets;
+    let read = |document: &_| PermissionSet::read(nsid, document).map_err(unfit);
+    published(errand, sets, nsid, read, PermissionSet::size)
+}
+
+/// Finds what is published as the lexicon called `nsid`, in `cache` or from
+/// where it is kept. `read` makes it out of the document, or says what is
+/// wrong with that, and `size` is about how many bytes it takes.
+pub(super) fn published<T>(
+    errand: &mut Errand<'_>,
+    cache: &Mutex<Cache<T, Trouble>>,
+    nsid: &str,
+    read: impl Fn(&Value) -> Result<T, &'static str>,
+    size: fn(&T) -> usize,
+) -> Result<Arc<T>, Missing> {
     let now_ms = errand.began_ms();
     let kept = || {
-        let kept = hold(&memory.sets).find(nsid, u64::MAX, now_ms)?;
+        let kept = hold(cache).find(nsid, u64::MAX, now_ms)?;
         Some(kept.map(|kept| kept.value).map_err(Missing::Theirs))
     };
     if let Some(kept) = kept() {
@@ -160,8 +199,8 @@ fn find(errand: &mut Errand<'_>, nsid: &str) -> Result<Arc<PermissionSet>, Missi
         return kept;
     }
     let has_time = errand.has_time();
-    let set = match read(errand, nsid) {
-        Ok(set) => Ok(Arc::new(set)),
+    let found = match fetched(errand, nsid, read) {
+        Ok(found) => Ok(Arc::new(found)),
         Err(Missing::Theirs(why)) => {
             if let Trouble::Unreachable(why) = &why {
                 errand.unreachable(nsid, why);
@@ -173,13 +212,17 @@ fn find(errand: &mut Errand<'_>, nsid: &str) -> Result<Arc<PermissionSet>, Missi
         }
         Err(why) => return Err(why),
     };
-    let size = set.as_ref().map_or(0, |set| set.size());
-    hold(&memory.sets).keep(nsid, set.clone(), size, now_ms);
-    set.map_err(Missing::Theirs)
+    let size = found.as_ref().map_or(0, |found| size(found));
+    hold(cache).keep(nsid, found.clone(), size, now_ms);
+    found.map_err(Missing::Theirs)
 }
 
-/// Reads a set from where it is kept, checking all of it.
-fn read(errand: &mut Errand<'_>, nsid: &str) -> Result<PermissionSet, Missing> {
+/// Reads a lexicon from where it is kept, checking all of it.
+fn fetched<T>(
+    errand: &mut Errand<'_>,
+    nsid: &str,
+    read: impl Fn(&Value) -> Result<T, &'static str>,
+) -> Result<T, Missing> {
     let unfit = |why| Missing::Theirs(Trouble::Unfit(why));
     let name = dns_name(nsid).ok_or(unfit("its name has no domain"))?;
     let did = publisher(&errand.texts(&name)?).map_err(unfit)?;
@@ -200,10 +243,10 @@ fn read(errand: &mut Errand<'_>, nsid: &str) -> Result<PermissionSet, Missing> {
     }
     let _parsing = hold(&errand.memory().parsing);
     let record = Value::decode(&record).map_err(|_| unfit("its record cannot be read"))?;
-    PermissionSet::read(nsid, &record).map_err(|why| Missing::Theirs(self::unfit(why)))
+    read(&record).map_err(unfit)
 }
 
-/// The DID that the TXT records of a set's domain name: there must be one
+/// The DID that the TXT records of a lexicon's domain name: there must be one
 /// record that names one, as for a handle.
 fn publisher(records: &[String]) -> Result<String, &'static str> {
     let mut named = records

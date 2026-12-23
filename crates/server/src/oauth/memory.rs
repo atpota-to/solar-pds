@@ -12,6 +12,7 @@ use super::clients::{self, Documents};
 use super::desk;
 use super::outside::{FOR_SPACES, Network, Outside, Said, Turns};
 use super::sets::{self, Sets};
+use super::types::Types;
 use super::{hold, unix_micros};
 use crate::respond::{Failure, Proved, Response};
 use solarpds_oauth::dpop::{self, Nonces, Replays, UseError};
@@ -57,6 +58,8 @@ pub(crate) struct Memory {
     pub(super) documents: Mutex<Documents>,
     /// The permission sets others publish.
     pub(super) sets: Mutex<Sets>,
+    /// What the types of space that others publish are for.
+    pub(super) types: Mutex<Types>,
     /// Who is asking other servers at this moment.
     pub(super) turns: Turns,
     /// The same for what is asked for spaces.
@@ -94,6 +97,7 @@ impl Memory {
             session_assertions: Mutex::new(desk::assertions()),
             documents: Mutex::new(clients::documents()),
             sets: Mutex::new(sets::none()),
+            types: Mutex::new(sets::none()),
             turns: Turns::new(),
             space_turns: Turns::within(FOR_SPACES),
             said: Mutex::new(Said::new()),
