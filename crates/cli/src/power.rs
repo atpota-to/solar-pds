@@ -201,9 +201,9 @@ fn changed(store: &Store) -> Result<String, String> {
 }
 
 /// The `wake` command: the wake checklist. Writes stay closed until the
-/// clock is no earlier than the newest commit or event and the store's
-/// quick check finds nothing wrong; then writes open, and relays are asked
-/// to read the server again.
+/// clock is no earlier than the newest commit, event or revision in a space
+/// and the store's quick check finds nothing wrong; then writes open, and
+/// relays are asked to read the server again.
 pub fn wake(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
     let mut crawl = Vec::new();
@@ -258,14 +258,16 @@ pub fn wake(args: &[String]) -> Result<(), String> {
         ),
         Some(newest) if now < newest => {
             return Err(format!(
-                "the clock says {}, earlier than the newest commit or event here, {}: writes \
-                 stay closed until the time is set; run wake again then, or with \
-                 --trust-clock if the clock is right and the store's time ran ahead",
+                "the clock says {}, earlier than the newest time here, a commit's, an event's or \
+                 a space's, {}: writes stay closed until the time is set; run wake again then, or \
+                 with --trust-clock if the clock is right and the store's time ran ahead",
                 solarpds_repo::datetime(now),
                 solarpds_repo::datetime(newest)
             ));
         }
-        _ => println!("the clock is no earlier than the newest commit or event"),
+        _ => {
+            println!("the clock is no earlier than the newest commit, event or revision in a space")
+        }
     }
     if let Some(found) = store.quick_check().map_err(|e| e.to_string())? {
         return Err(format!(
