@@ -391,8 +391,13 @@ pub struct Running {
 
 /// Starts the server on the store in `dir`, and waits until it listens.
 pub fn serve(dir: &TempDir, more: &[&str]) -> Running {
+    serve_with(program(), dir, more)
+}
+
+/// The same with this program.
+pub fn serve_with(mut program: Command, dir: &TempDir, more: &[&str]) -> Running {
     use std::io::BufRead;
-    let mut child = program()
+    let mut child = program
         .current_dir(&dir.0)
         .args(["serve", "s.db", "--hostname", "pds.example.com", "--listen"])
         .arg("127.0.0.1:0")
