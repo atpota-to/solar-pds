@@ -71,6 +71,7 @@ pub struct Store {
     conn: Connection,
     path: PathBuf,
     cache_kib: u32,
+    told: space::Told,
 }
 
 /// Reads a CID out of a column.
@@ -161,7 +162,7 @@ impl Store {
             return Err(Error::NoSuchStore);
         }
         let conn = Connection::open_with_flags(&path, flags)?;
-        schema::prepare(&conn, create)?;
+        let spaces = schema::prepare(&conn, create)?;
         // Now that the file is known to be a store: an import or a blob that
         // was cut short leaves its scratch file behind.
         import::clear_stale(&path);
@@ -169,6 +170,7 @@ impl Store {
             conn,
             path,
             cache_kib: schema::CACHE_KIB,
+            told: space::Told::default(),
         };
         blob::clear_stale(&store.blob_root());
         // Blobs no record took up. This is tidying: if another process holds
@@ -178,6 +180,9 @@ impl Store {
         if let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
             let now = u64::try_from(now.as_micros()).unwrap_or(u64::MAX);
             let _ = store.clear_unused_at_opening(now);
+            if spaces {
+                store.clear_spare_rows(now);
+            }
         }
         Ok(store)
     }

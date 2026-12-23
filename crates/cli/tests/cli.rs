@@ -981,6 +981,23 @@ fn an_account_with_a_new_did_plc() {
         Some(rotation)
     );
     assert!(text(&made).contains(rotation), "{}", text(&made));
+    // The key its repos in spaces are read with, a P-256 one of its own, is in
+    // the same operation, and the store keeps the half of it that is secret.
+    let kem = op["verificationMethods"]["atproto_kem"].as_str().unwrap();
+    assert!(kem.starts_with("did:key:zDn"), "{kem}");
+    assert_ne!(op["verificationMethods"]["atproto"].as_str(), Some(kem));
+    assert_ne!(rotation, kem);
+    {
+        let store = solarpds_store::Store::open_existing(&dir.0.join("s.db")).unwrap();
+        let account = store.account(did).unwrap().unwrap();
+        assert!(store.spaces_on(&account).unwrap());
+        assert!(!store.has_spaces().unwrap());
+        let held = store.kem_key(&account).unwrap().unwrap();
+        let held = solarpds_repo::SigningKey::from_bytes(solarpds_repo::Curve::P256, &held)
+            .unwrap()
+            .public();
+        assert_eq!(held.to_did_key(), kem);
+    }
     // The account, with its handle and document.
     let listed = solarpds(&dir, &["accounts", "s.db"]);
     assert!(

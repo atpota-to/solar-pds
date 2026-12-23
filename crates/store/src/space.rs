@@ -1,137 +1,382 @@
-//! Spaces (signatures of lane 0; the bodies are lanes B1 and B2).
+//! Spaces: the repos accounts here have in them, and the spaces whose
+//! authority is an account here.
+//!
+//! A repo in a space is one account's records in one space. It is not signed
+//! and has no tree: its head is a revision and the digest of a set hash over
+//! its records, and what changed is kept in a log of operations. Nothing
+//! about a space ever enters `event`, the log the public firehose is sent
+//! from.
+//!
+//! The tables are a module's (see `schema`): the first thing that writes to a
+//! space makes them, and every read asks first whether they are there.
+//!
+//! What is where: `repo` has a write and the head, `oplog` the log of
+//! operations, `links` which records name which blobs, `rows` the numbers a
+//! repo's rows go by, `told` what a space's host has heard, `keys` the keys
+//! and what they sign, `host` the spaces whose authority is here. `read`,
+//! `export`, `import` and `check` are for the repo's side besides, and
+//! `notices` and `meta` for the authority's.
 
+mod check;
+mod export;
 mod host;
+mod import;
+mod keys;
+mod links;
+mod meta;
+mod notices;
+mod oplog;
+mod read;
 mod repo;
+mod rows;
+mod schema;
+mod told;
 
-use crate::{Account, BlobError, BlobInfo, Error, Record, Store};
-use rusqlite::{Connection, OptionalExtension, Transaction};
+pub(crate) use keys::keep_kem_key;
+pub(crate) use schema::MODULE;
+pub(crate) use told::Told;
+
+pub use host::{MAX_UNLISTED_WRITERS, MAX_WRITERS};
+pub use repo::{MAX_SPACE_RECORD, MAX_SPACE_WRITES, MAX_UNHEARD};
+
+use crate::{Account, Error, WriteError};
 use solarpds_drisl::Cid;
-use solarpds_repo::PublicKey;
-use solarpds_space::{Kind, Member, Policy};
-use solarpds_syntax::{Did, Nsid, RepoPath, SpaceRef, Tid};
-use std::io::Read;
-
-/// The module's name in the `module` table, and the version of its tables.
-pub(crate) const MODULE: (&str, i64) = ("space", 1);
-
-/// Whether the tables are there. Every read asks, and finds nothing if not.
-pub(crate) fn present(conn: &Connection) -> Result<bool, Error> {
-    Ok(conn
-        .prepare_cached("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'space'")?
-        .query_row([], |_| Ok(()))
-        .optional()?
-        .is_some())
-}
-
-/// Makes them, in the transaction of the first thing that writes.
-pub(crate) fn ensure(tx: &Transaction<'_>) -> Result<(), Error> {
-    let _ = (present(tx)?, MODULE);
-    Ok(())
-}
+use solarpds_space::Policy;
+use solarpds_syntax::{RepoPath, Tid};
+use std::fmt;
 
 /// A repo in a space, at one revision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpaceHead {
+    /// The number the store has for the space.
     pub(crate) space: i64,
+    /// The number the store has for the repo, which it keeps for good.
     pub(crate) repo: i64,
+    /// The number the repo's rows go by, which it changes when all of them
+    /// are replaced at once.
+    pub(crate) rows: i64,
+    /// The highest revision let go from its log of operations, if any was.
+    pub(crate) floor: Option<Tid>,
+    /// Its revision.
     pub rev: Tid,
+    /// The digest of its records: the SHA-256 of their set hash.
     pub data: [u8; 32],
 }
 
-#[derive(Debug, Clone, Copy)]
+/// One change to a record in a space.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpaceWrite<'a> {
+    /// A new record, where there is none.
     Create {
+        /// Where it goes.
         path: RepoPath<'a>,
+        /// The record, as canonical DRISL.
         record: &'a [u8],
     },
+    /// A record in place of the one there.
     Update {
+        /// Where it goes.
         path: RepoPath<'a>,
+        /// The record, as canonical DRISL.
         record: &'a [u8],
     },
+    /// A record, whether or not there is one.
     Put {
+        /// Where it goes.
         path: RepoPath<'a>,
+        /// The record, as canonical DRISL.
         record: &'a [u8],
     },
+    /// No record where there is one.
     Delete {
+        /// Where it was.
         path: RepoPath<'a>,
+        /// Whether it is as well if there is none, which is then no change.
         or_nothing: bool,
     },
 }
+
+impl<'a> SpaceWrite<'a> {
+    /// The record's place.
+    pub fn path(&self) -> RepoPath<'a> {
+        match *self {
+            SpaceWrite::Create { path, .. }
+            | SpaceWrite::Update { path, .. }
+            | SpaceWrite::Put { path, .. }
+            | SpaceWrite::Delete { path, .. } => path,
+        }
+    }
+
+    /// The record that is to be there.
+    pub(crate) fn record(&self) -> Option<&'a [u8]> {
+        match *self {
+            SpaceWrite::Create { record, .. }
+            | SpaceWrite::Update { record, .. }
+            | SpaceWrite::Put { record, .. } => Some(record),
+            SpaceWrite::Delete { .. } => None,
+        }
+    }
+}
+
+/// What a commit to a repo in a space did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpaceCommitted {
+    /// The number [`Owed`] has for the repo.
+    pub repo: i64,
+    /// The new revision.
     pub rev: Tid,
+    /// The new digest.
     pub data: [u8; 32],
+    /// The CID of each record written, in the order of the writes; `None` for
+    /// a delete. Empty for [`Store::space_clear`](crate::Store::space_clear).
     pub cids: Vec<Option<Cid>>,
+    /// The space's own step, if its authority is here and has taken it.
     pub step: Option<SpaceStep>,
+    /// Whether nobody has still to be told: the space's authority is here and
+    /// has taken it, or refused it.
     pub told: bool,
+    /// Whether the account had no repo in the space before this.
+    pub first: bool,
 }
+
+/// A step of a space's own revision, which counts what happens to its set of
+/// writers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpaceStep {
+    /// The revision it is at now.
     pub rev: Tid,
+    /// The one before, if there was one. Somebody who has not seen that one
+    /// has missed something.
     pub prev: Option<Tid>,
 }
+
+/// What there can be too many of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bound {
+    /// Writes in one commit: [`MAX_SPACE_WRITES`].
+    Writes,
+    /// Repos in spaces elsewhere whose hosts have never taken word of them:
+    /// [`MAX_UNHEARD`].
+    Unheard,
+    /// Writers of one space: [`MAX_WRITERS`] and [`MAX_UNLISTED_WRITERS`].
+    Writers,
+    /// Spaces one account is the authority of.
+    Spaces,
+    /// Members of one space.
+    Members,
+    /// Services that are told of what happens in one space.
+    Listeners,
+    /// Credentials taken back for one space.
+    Revoked,
+}
+
+/// Why something to do with a space was refused. Nothing is kept of what was
+/// refused.
 #[derive(Debug)]
 pub enum SpaceError {
+    /// There is no such space here.
     NoSpace,
+    /// There was, and its authority has deleted it.
     Deleted,
-    NoRecord,
-    RecordExists,
+    /// The write at this position is to a record that is not there.
+    NoRecord(usize),
+    /// The write at this position makes a record where there is one.
+    RecordExists(usize),
+    /// The authority has a space of that type and key.
     SpaceExists,
+    /// The account is not the space's authority.
     NotTheAuthority,
+    /// The space's policy has no such thing, as a personal space has no list
+    /// of members.
     PolicyMismatch,
+    /// The account's spaces are not on: see
+    /// [`Store::spaces_on`](crate::Store::spaces_on).
     SpacesOff,
+    /// A revision is too far ahead of the clock.
     FutureRev,
-    TooMany,
-    Reserved,
-    Blob(BlobError),
+    /// The caller may not delete records of this collection.
+    NotAllowed(String),
+    /// The write at this position is to a collection only the server itself
+    /// writes, from what a space's authority has set.
+    Reserved(usize),
+    /// There would be too many of something.
+    TooMany(Bound),
+    /// A write was refused for what would refuse it in a public repo: the
+    /// record is not one, a blob it names is not here, the account is not
+    /// active.
+    Write(WriteError),
+    /// The store failed.
     Store(Error),
 }
+
+impl fmt::Display for SpaceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SpaceError::NoSpace => f.write_str("there is no such space here"),
+            SpaceError::Deleted => f.write_str("the space has been deleted"),
+            SpaceError::NoRecord(i) => write!(f, "write {i}: there is no record there"),
+            SpaceError::RecordExists(i) => write!(f, "write {i}: there is a record there already"),
+            SpaceError::SpaceExists => f.write_str("the space exists already"),
+            SpaceError::NotTheAuthority => f.write_str("the account is not the space's authority"),
+            SpaceError::PolicyMismatch => f.write_str("the space's policy has no such thing"),
+            SpaceError::SpacesOff => f.write_str(
+                "spaces are not on for this account: its DID document does not name the key its \
+                 repos in spaces are read with. The server's owner can put that right with \
+                 `solarpds spaces on`",
+            ),
+            SpaceError::FutureRev => f.write_str("the revision is too far ahead of the clock"),
+            SpaceError::NotAllowed(collection) => {
+                write!(f, "records of {collection} may not be deleted by this app")
+            }
+            SpaceError::Reserved(i) => write!(
+                f,
+                "write {i}: only the server writes to this collection, from what the space's \
+                 authority has set"
+            ),
+            SpaceError::TooMany(Bound::Writes) => {
+                write!(f, "a commit can have at most {MAX_SPACE_WRITES} writes")
+            }
+            SpaceError::TooMany(Bound::Unheard) => write!(
+                f,
+                "the account has {MAX_UNHEARD} repos in spaces whose hosts have never answered, \
+                 and can have no more until one of them does"
+            ),
+            SpaceError::TooMany(Bound::Writers) => {
+                f.write_str("the space has as many writers as are kept")
+            }
+            SpaceError::TooMany(Bound::Spaces) => {
+                f.write_str("the account has as many spaces as it can have")
+            }
+            SpaceError::TooMany(Bound::Members) => {
+                f.write_str("the space has as many members as it can have")
+            }
+            SpaceError::TooMany(Bound::Listeners) => {
+                f.write_str("the space has as many services to tell as it can have")
+            }
+            SpaceError::TooMany(Bound::Revoked) => {
+                f.write_str("the space has as many credentials taken back as are kept")
+            }
+            SpaceError::Write(e) => write!(f, "{e}"),
+            SpaceError::Store(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for SpaceError {}
+
 impl From<Error> for SpaceError {
     fn from(e: Error) -> Self {
         SpaceError::Store(e)
     }
 }
+
 impl From<rusqlite::Error> for SpaceError {
     fn from(e: rusqlite::Error) -> Self {
         SpaceError::Store(Error::Sqlite(e))
     }
 }
 
+impl From<WriteError> for SpaceError {
+    fn from(e: WriteError) -> Self {
+        match e {
+            WriteError::Store(e) => SpaceError::Store(e),
+            other => SpaceError::Write(other),
+        }
+    }
+}
+
+/// How a space whose authority is here stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Standing {
+    /// It is there, under this policy.
+    Live(Policy),
+    /// Its authority has deleted it.
+    Deleted {
+        /// When, in microseconds since 1970.
+        at_micros: u64,
+        /// Whether its policy was the personal one: then only the authority
+        /// is told that there ever was such a space.
+        personal: bool,
+    },
+}
+
 /// A space whose authority is an account here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hosted {
+    /// The number the store has for the space.
     pub(crate) id: i64,
+    /// Its authority.
     pub account: Account,
+    /// Its reference, `at:space/` and all.
     pub uri: String,
-    pub policy: Policy,
+    /// Its policy, if it is still there.
+    pub standing: Standing,
+    /// Its own revision: `None` until its set of writers has first changed.
+    /// Kept when it is deleted, so that one made again goes on from it.
     pub rev: Option<Tid>,
-    pub deleted: bool,
 }
+
+impl Hosted {
+    /// Its policy, unless it has been deleted.
+    pub fn policy(&self) -> Option<&Policy> {
+        match &self.standing {
+            Standing::Live(policy) => Some(policy),
+            Standing::Deleted { .. } => None,
+        }
+    }
+}
+
 /// What a change by the authority did: to its own repo, and to the writers.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Changed {
+    /// The commit to the authority's own repo, for the records its policy and
+    /// its members are published as.
     pub repo: Option<SpaceCommitted>,
+    /// The writers it took out, each with the space's step.
     pub removed: Vec<(String, SpaceStep)>,
 }
+
+/// One of a space's writers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Writer {
+    /// Whose repo it is.
     pub did: String,
+    /// The repo's revision, as its host last said.
     pub repo_rev: Tid,
+    /// The repo's digest at that revision.
     pub data: [u8; 32],
+    /// The space's revision when it heard.
     pub space_rev: Tid,
+    /// Whether the authority has since taken the writer out.
+    pub removed: bool,
 }
+
+/// A service that asks to be told of what happens in a space.
 #[derive(Debug, Clone, Copy)]
 pub struct Listener<'a> {
+    /// Where it is told.
     pub endpoint: &'a str,
+    /// The secret by which it knows what it is told for its own.
     pub token: &'a str,
+    /// Who registered it: the DID of the delegation token it came with, or
+    /// the network it came from.
+    pub who: &'a str,
+    /// When the credential it was last given ends.
     pub expires_micros: u64,
 }
+
+/// An operation in a repo's log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpaceOp {
+    /// The revision it made, which all of one commit share.
     pub rev: Tid,
+    /// Its position in that commit.
     pub idx: u32,
+    /// The record's path.
     pub path: String,
+    /// The record's CID now; `None` if it was deleted.
     pub cid: Option<Cid>,
+    /// Its CID before; `None` if there was none.
     pub prev: Option<Cid>,
 }
 
@@ -140,330 +385,51 @@ pub struct SpaceOp {
 pub enum Owed {
     /// Word of a repo's head to its space's host.
     Repo {
+        /// The store's number for the repo.
         repo: i64,
+        /// The space.
         space: String,
+        /// Whose repo it is.
         did: String,
+        /// The head's revision.
         rev: Tid,
+        /// The head's digest.
         data: [u8; 32],
+        /// When trying first failed, by the clock, if it has.
+        owed_since: Option<u64>,
+        /// How many tries have failed.
+        tries: u32,
     },
     /// Word to a listener, of the end of its registration or of the space.
     Listener {
+        /// The store's number for the listener.
         row: i64,
+        /// The space.
         space: String,
+        /// The space's authority, who tells it.
         authority: String,
+        /// Where it is told.
         endpoint: String,
+        /// The secret it is told with.
         token: String,
+        /// Whether it is the space that has ended.
         deleted: bool,
-        spent_secs: u64,
+        /// When it was first owed, by the clock.
+        owed_since: Option<u64>,
+        /// How many tries have failed.
+        tries: u32,
     },
 }
-/// What came of trying.
+
+/// What came of trying to tell somebody.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
+    /// It was taken.
     Told,
+    /// It was refused for good.
     Refused,
-    Again { spent_secs: u64 },
+    /// It may be taken later.
+    Again,
+    /// It has been tried for long enough.
     GivenUp,
-}
-
-impl Store {
-    // ── B1: the repo's half (space/{schema,repo,read,export,keys}.rs) ──
-    pub fn space_write(
-        &self,
-        account: &Account,
-        space: SpaceRef<'_>,
-        writes: &[SpaceWrite<'_>],
-        now_micros: u64,
-    ) -> Result<Option<SpaceCommitted>, SpaceError> {
-        let tx = Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate)?;
-        crate::power::open_for_writes(&tx)?;
-        ensure(&tx)?;
-        let mut done = repo::commit_in(&tx, account, space, writes, now_micros)?;
-        if let Some(done) = &mut done {
-            done.step =
-                host::note_writer(&tx, space, &account.did, done.rev, &done.data, now_micros)?;
-            done.told = done.step.is_some();
-        }
-        tx.commit()?;
-        self.announce();
-        Ok(done)
-    }
-    pub fn space_clear(
-        &self,
-        account: &Account,
-        space: SpaceRef<'_>,
-        may_delete: &dyn Fn(Nsid<'_>) -> bool,
-        now_micros: u64,
-    ) -> Result<Option<SpaceCommitted>, SpaceError> {
-        let _ = (account, space, may_delete, now_micros);
-        Err(SpaceError::NoSpace)
-    }
-    pub fn space_head(
-        &self,
-        account: &Account,
-        space: SpaceRef<'_>,
-    ) -> Result<Option<SpaceHead>, Error> {
-        let _ = (account, space);
-        present(&self.conn)?;
-        Ok(None)
-    }
-    pub fn space_record(
-        &self,
-        head: &SpaceHead,
-        path: RepoPath<'_>,
-    ) -> Result<Option<Record>, Error> {
-        let _ = (head, path);
-        Ok(None)
-    }
-    pub fn space_records(
-        &self,
-        head: &SpaceHead,
-        collection: Option<Nsid<'_>>,
-        before: Option<&str>,
-        reverse: bool,
-        each: &mut dyn FnMut(&str, &Cid, &[u8]) -> bool,
-    ) -> Result<(), Error> {
-        let _ = (head, collection, before, reverse, each);
-        Ok(())
-    }
-    pub fn space_ops(
-        &self,
-        head: &SpaceHead,
-        after: Option<(Tid, u32)>,
-        each: &mut dyn FnMut(SpaceOp) -> bool,
-    ) -> Result<bool, Error> {
-        let _ = (head, after, each);
-        Ok(false)
-    }
-    /// Writes the whole repo as an archive, and says how long it came out.
-    /// One read transaction: over a connection of its own if it is large.
-    pub fn space_archive(
-        &self,
-        head: &SpaceHead,
-        meta: &[u8],
-        out: &mut dyn std::io::Write,
-    ) -> Result<u64, Error> {
-        let _ = (head, meta, out);
-        Ok(0)
-    }
-    pub fn space_blob(&self, head: &SpaceHead, cid: &Cid) -> Result<Option<BlobInfo>, Error> {
-        let _ = (head, cid);
-        Ok(None)
-    }
-    pub fn spaces_of(
-        &self,
-        account: &Account,
-        kind: Option<Nsid<'_>>,
-        after: Option<&str>,
-        each: &mut dyn FnMut(&str) -> bool,
-    ) -> Result<(), Error> {
-        let _ = (account, kind, after, each);
-        Ok(())
-    }
-    pub fn space_missing_blobs(
-        &self,
-        account: &Account,
-        each: &mut dyn FnMut(&Cid, &str),
-    ) -> Result<(), Error> {
-        let _ = (account, each);
-        Ok(())
-    }
-    pub fn kem_key(&self, account: &Account) -> Result<Option<[u8; 32]>, Error> {
-        let _ = account;
-        Ok(None)
-    }
-    pub fn set_kem_key(&self, account: &Account, key: &[u8; 32]) -> Result<(), Error> {
-        let _ = (account, key);
-        self.check_private()
-    }
-    /// Whether the account has a KEM key and its stored document names it.
-    pub fn spaces_on(&self, account: &Account) -> Result<bool, Error> {
-        let _ = account;
-        Ok(false)
-    }
-    /// A token of one of the two kinds, signed with the account's key, which
-    /// never leaves the store. `None` if it holds none.
-    pub fn space_sign(
-        &self,
-        account: &Account,
-        kind: Kind,
-        claims: &[u8],
-    ) -> Result<Option<String>, Error> {
-        let _ = kind;
-        self.sign_service_token(account, claims)
-    }
-    /// Takes an archive in. On a connection of its own: see the plan.
-    pub fn space_import_repo(
-        &mut self,
-        account: &Account,
-        space: SpaceRef<'_>,
-        input: &mut dyn Read,
-        now_micros: u64,
-    ) -> Result<SpaceCommitted, SpaceError> {
-        let _ = (account, space, input, now_micros);
-        Err(SpaceError::NoSpace)
-    }
-    pub fn space_newest_micros(&self) -> Result<Option<u64>, Error> {
-        Ok(None)
-    }
-
-    // ── B2: the authority's half (space/{host,notices}.rs) ──
-    pub fn hosted_space(&self, space: SpaceRef<'_>) -> Result<Option<Hosted>, Error> {
-        let _ = space;
-        Ok(None)
-    }
-    pub fn space_create(
-        &self,
-        account: &Account,
-        space: SpaceRef<'_>,
-        policy: &Policy,
-        now_micros: u64,
-    ) -> Result<Changed, SpaceError> {
-        let _ = (account, space, policy, now_micros);
-        Err(SpaceError::NoSpace)
-    }
-    pub fn space_update(
-        &self,
-        space: &Hosted,
-        policy: &Policy,
-        now_micros: u64,
-    ) -> Result<Changed, SpaceError> {
-        let _ = (space, policy, now_micros);
-        Err(SpaceError::NoSpace)
-    }
-    pub fn space_delete(&self, space: &Hosted, now_micros: u64) -> Result<(), SpaceError> {
-        let _ = (space, now_micros);
-        Err(SpaceError::NoSpace)
-    }
-    pub fn space_members_put(
-        &self,
-        space: &Hosted,
-        members: &[(Did<'_>, Member)],
-        now_micros: u64,
-    ) -> Result<Changed, SpaceError> {
-        let _ = (space, members, now_micros);
-        Err(SpaceError::NoSpace)
-    }
-    pub fn space_members_remove(
-        &self,
-        space: &Hosted,
-        members: &[Did<'_>],
-        now_micros: u64,
-    ) -> Result<Changed, SpaceError> {
-        let _ = (space, members, now_micros);
-        Err(SpaceError::NoSpace)
-    }
-    pub fn space_member(&self, space: &Hosted, did: Did<'_>) -> Result<Option<Member>, Error> {
-        let _ = (space, did);
-        Ok(None)
-    }
-    pub fn space_members(
-        &self,
-        space: &Hosted,
-        after: Option<&str>,
-        each: &mut dyn FnMut(&str, Member) -> bool,
-    ) -> Result<(), Error> {
-        let _ = (space, after, each);
-        Ok(())
-    }
-    pub fn space_writer_remove(
-        &self,
-        space: &Hosted,
-        did: Did<'_>,
-        now_micros: u64,
-    ) -> Result<Option<SpaceStep>, SpaceError> {
-        let _ = (space, did, now_micros);
-        Ok(None)
-    }
-    /// A notice that was accepted. `judged` is the policy the answer was
-    /// about, when a managing app gave it.
-    pub fn space_wrote(
-        &self,
-        space: &Hosted,
-        judged: Option<&Policy>,
-        did: Did<'_>,
-        rev: Tid,
-        data: &[u8; 32],
-        now_micros: u64,
-    ) -> Result<Option<SpaceStep>, SpaceError> {
-        let _ = (space, judged, did, rev, data, now_micros);
-        Ok(None)
-    }
-    pub fn space_writers(
-        &self,
-        space: &Hosted,
-        after: Option<Tid>,
-        each: &mut dyn FnMut(Writer) -> bool,
-    ) -> Result<(), Error> {
-        let _ = (space, after, each);
-        Ok(())
-    }
-    pub fn space_listen(
-        &self,
-        space: &Hosted,
-        listener: Listener<'_>,
-        now_micros: u64,
-    ) -> Result<Option<Tid>, SpaceError> {
-        let _ = (space, listener, now_micros);
-        Ok(None)
-    }
-    pub fn space_listeners(
-        &self,
-        space: &str,
-        now_micros: u64,
-    ) -> Result<Vec<(String, String)>, Error> {
-        let _ = (space, now_micros);
-        Ok(Vec::new())
-    }
-    pub fn space_revoke(
-        &self,
-        space: &str,
-        jtis: &[&str],
-        until_micros: u64,
-    ) -> Result<(), SpaceError> {
-        let _ = (space, jtis, until_micros);
-        Ok(())
-    }
-    pub fn space_is_revoked(&self, space: &str, jti: &str) -> Result<bool, Error> {
-        let _ = (space, jti);
-        Ok(false)
-    }
-    pub fn space_meta_export(&self, space: &Hosted) -> Result<Vec<u8>, SpaceError> {
-        let _ = space;
-        Err(SpaceError::NoSpace)
-    }
-    pub fn space_meta_import(
-        &self,
-        account: &Account,
-        space: SpaceRef<'_>,
-        archive: &[u8],
-        now_micros: u64,
-    ) -> Result<Changed, SpaceError> {
-        let _ = (account, space, archive, now_micros);
-        Err(SpaceError::NoSpace)
-    }
-    /// What is owed by accounts that are active, while the power state lets
-    /// it be sent; nothing otherwise.
-    pub fn space_owed(&self, most: usize) -> Result<Vec<Owed>, Error> {
-        let _ = most;
-        present(&self.conn)?;
-        Ok(Vec::new())
-    }
-    pub fn space_outcome(
-        &self,
-        owed: &Owed,
-        outcome: Outcome,
-        now_micros: u64,
-    ) -> Result<(), Error> {
-        let _ = (owed, outcome, now_micros);
-        Ok(())
-    }
-
-    /// Whose key it is, for a caller that has an account's DID.
-    pub fn account_key(&self, did: Did<'_>) -> Result<Option<PublicKey>, Error> {
-        match self.account(did.as_str())? {
-            Some(account) => self.service_token_key(&account),
-            None => Ok(None),
-        }
-    }
 }

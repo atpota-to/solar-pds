@@ -216,7 +216,9 @@ impl Store {
                 "UPDATE blob SET added = ?1
                  WHERE added IS NOT NULL
                    AND NOT EXISTS (SELECT 1 FROM record_blob r
-                                   WHERE r.account = blob.account AND r.cid = blob.cid)",
+                                   WHERE r.account = blob.account AND r.cid = blob.cid)
+                   AND NOT EXISTS (SELECT 1 FROM blob_hold h
+                                   WHERE h.account = blob.account AND h.cid = blob.cid)",
             )?
             .execute([now])?;
         Ok(())

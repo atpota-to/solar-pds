@@ -21,9 +21,13 @@ pub enum Error {
     Path,
     /// The file was written by a newer version of this code.
     NewerSchema {
+        /// The module whose tables they are, or none if it is the store's own
+        /// schema that is newer.
+        module: Option<String>,
         /// The version the file says it is.
         found: i64,
-        /// The newest version this code understands.
+        /// The newest version this code understands: 0 for a module it does
+        /// not know.
         supported: i64,
     },
     /// Something in the file breaks a rule the store relies on.
@@ -42,6 +46,8 @@ pub enum Error {
     BadName,
     /// What was to be kept is longer than the store keeps.
     TooLong,
+    /// The bytes given are not a key of the kind that was to be kept.
+    BadKey,
     /// The account already has something by this name.
     NameTaken(String),
     /// The write-ahead log could not be emptied: a reader or a writer held
@@ -76,9 +82,29 @@ impl fmt::Display for Error {
             Error::NotAStore => f.write_str("the file is a database, but not one of ours"),
             Error::NoSuchStore => f.write_str("there is no store at that path"),
             Error::Path => f.write_str("the store's path must be valid UTF-8"),
-            Error::NewerSchema { found, supported } => write!(
+            Error::NewerSchema {
+                module: None,
+                found,
+                supported,
+            } => write!(
                 f,
                 "the store was written by a newer version (schema {found}; this one knows up to {supported})"
+            ),
+            Error::NewerSchema {
+                module: Some(module),
+                supported: 0,
+                ..
+            } => write!(
+                f,
+                "the store was written by a newer version: it has tables for {module:?}, which this one does not know"
+            ),
+            Error::NewerSchema {
+                module: Some(module),
+                found,
+                supported,
+            } => write!(
+                f,
+                "the store was written by a newer version: its tables for {module:?} are version {found}, and this one knows up to {supported}"
             ),
             Error::Corrupt(what) => write!(f, "the store is damaged: {what}"),
             Error::NoSuchAccount => f.write_str("no account with that DID"),
@@ -96,6 +122,7 @@ impl fmt::Display for Error {
                 f.write_str("a name must be 1 to 64 characters, none of them control characters")
             }
             Error::TooLong => f.write_str("that is too long to keep"),
+            Error::BadKey => f.write_str("the bytes given are not a P-256 key"),
             Error::NameTaken(name) => write!(f, "the account already has one named {name:?}"),
             Error::Busy => f.write_str(
                 "the write-ahead log is in use by a reader or writer, and could not be emptied",
