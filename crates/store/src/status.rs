@@ -116,7 +116,7 @@ impl Store {
             },
         )?;
         tx.commit()?;
-        self.announce();
+        self.say(crate::ACTIVE);
         Ok(())
     }
 }

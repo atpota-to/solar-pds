@@ -332,6 +332,9 @@ pub(super) struct Desk {
     /// When they were last begun with, by the wall clock, in microseconds, if
     /// there was anybody to ask.
     asked_micros: Option<u64>,
+    /// When an account last became active here and they were begun with at once
+    /// for that, however long ago the last time was.
+    came_micros: Option<u64>,
     /// When that is long enough ago, if they are to be asked again and it is
     /// not.
     ask_ms: Option<u64>,
@@ -526,10 +529,7 @@ impl Desk {
     /// stand still while the board sleeps. A clock that has been put back since
     /// says nothing of it.
     pub(super) fn begin_asking(&mut self, now_micros: u64, now_ms: u64) {
-        let left = |asked: u64| {
-            let since = now_micros.checked_sub(asked)?;
-            ASK_AGAIN_MICROS.checked_sub(since).filter(|left| *left > 0)
-        };
+        let left = |asked| ask_again_in(asked, now_micros);
         self.ask_ms = None;
         if self.ask {
             let left = self.asked_micros.and_then(left);
@@ -1028,6 +1028,25 @@ impl Desk {
         self.waits.iter_mut().for_each(|wait| wait.over = true);
     }
 
+    /// Has the writers elsewhere asked, because an account has become active
+    /// here: at once, or, if that was so for another within the hour, once an hour
+    /// has gone by since they were last begun with.
+    pub(super) fn has_come(&mut self, now_micros: u64) {
+        self.ask = true;
+        self.ask_ms = None;
+        let came = self.came_micros;
+        if came.is_none_or(|came| ask_again_in(came, now_micros).is_none()) {
+            self.came_micros = Some(now_micros);
+            self.asked_micros = None;
+        }
+    }
+
+    /// Whether the writers elsewhere are to be asked and there is no time for that
+    /// yet, so that a look at the store has to see to it.
+    pub(super) fn is_to_ask(&self) -> bool {
+        self.ask && self.ask_ms.is_none()
+    }
+
     /// Leaves nobody alone any more, as after a sleep.
     pub(super) fn begin_anew(&mut self) {
         self.hosts.begin_anew();
@@ -1036,6 +1055,14 @@ impl Desk {
         self.slow.clear();
         self.ask = true;
     }
+}
+
+/// How long it is still, in microseconds, until an hour has gone by since then by
+/// the wall clock, if it has not. A clock that has been put back since says
+/// nothing of it.
+fn ask_again_in(then_micros: u64, now_micros: u64) -> Option<u64> {
+    let since = now_micros.checked_sub(then_micros)?;
+    ASK_AGAIN_MICROS.checked_sub(since).filter(|left| *left > 0)
 }
 
 #[cfg(test)]

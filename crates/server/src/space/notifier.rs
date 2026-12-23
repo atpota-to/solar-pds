@@ -243,6 +243,16 @@ impl Notifier {
         }
     }
 
+    /// Hears that an account has become active here. What was written elsewhere in
+    /// its spaces while it was not may have been said to a server that could not
+    /// take it, as this one, and is not said again. So the writers elsewhere are to
+    /// be asked, as after a start, which begins when this is next said to be
+    /// [heard](Notifier::heard) of.
+    pub(crate) fn has_come(&self) {
+        let now_micros = self.0.memory.spaces.now_micros();
+        self.state().desk.has_come(now_micros);
+    }
+
     /// Whether there is something to do.
     fn is_news(&self, store: &Store) -> Result<bool, solarpds_store::Error> {
         if !store.has_spaces()? {
@@ -256,7 +266,7 @@ impl Notifier {
             if !state.see(&power) {
                 return Ok(state.running);
             }
-            if !state.settled {
+            if !state.settled || state.desk.is_to_ask() {
                 return Ok(true);
             }
         }
@@ -348,6 +358,12 @@ impl Notifier {
     /// The part of it that is shared.
     fn state(&self) -> MutexGuard<'_, State> {
         hold(&self.0.state)
+    }
+
+    /// Whether the writers elsewhere are to be asked as soon as it looks.
+    #[cfg(test)]
+    pub(crate) fn is_to_ask(&self) -> bool {
+        self.state().desk.is_to_ask()
     }
 
     /// Has everything that comes to it from now on wait for ever, as if the

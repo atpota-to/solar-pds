@@ -941,7 +941,12 @@ fn listen_for_news(shared: &Arc<Shared>) {
                 let mut byte = [0u8; 16];
                 loop {
                     match socket.recv(&mut byte) {
-                        Ok(_) => shared.news(true),
+                        Ok(n) => {
+                            if byte.get(..n) == Some(&[solarpds_store::ACTIVE]) {
+                                shared.notifier.has_come();
+                            }
+                            shared.news(true);
+                        }
                         Err(e) if e.kind() == ErrorKind::Interrupted => {}
                         Err(e) => {
                             log(format_args!("listening for other processes' writes: {e}"));

@@ -254,6 +254,10 @@ learn by it that this server wants to know of them, and their servers also in
 which space. What anybody else on the list wrote first during a sleep is heard
 of with the next thing they write.
 
+The same is asked when an account becomes active here, as at the end of a move
+or after `solarpds activate`: a server that told of a write meanwhile was turned
+away. That is so once an hour at the most.
+
 What the [power states](power.md#the-states) mean for spaces:
 
 | | |
