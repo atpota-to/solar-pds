@@ -143,6 +143,15 @@ struct Few {
 }
 
 impl Few {
+    /// So many of these.
+    fn of(spaces: &[String]) -> Few {
+        let mut few = Few::default();
+        for space in spaces {
+            few.add(space);
+        }
+        few
+    }
+
     /// Takes one more.
     fn add(&mut self, space: &str) {
         self.all += 1;

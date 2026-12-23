@@ -224,10 +224,13 @@ there already, as when moving back. If the account is in a space it stops
 before anything here changes if that server is from before spaces, or if the
 password is one made for an app, which may not bring them in. A server from
 before spaces usually says so before the account is made there; if not, the
-account XX It sends the repo, written to a file
-beside the store and sent from it; the blobs the new server says it is
-missing; the preferences; and then each space, with what the new server has of
-it compared with what was sent.
+account stays there, deactivated, the run says so, and the next one finds it.
+It stops as well if it cannot tell [what is to become of a
+space](#a-space-that-both-servers-have-something-of). Then it deactivates the
+account here, so that a write made while the move runs is refused rather than
+left behind. It sends the repo, written to a file beside the store and sent from
+it; the blobs the new server says it is missing; the preferences; and then each
+space, with what the new server has of it compared with what was sent.
 
 Once all of it is there, it signs the operation the new server recommends,
 keeping any other rotation keys, such as the owner's recovery key, ahead of
@@ -316,6 +319,13 @@ one that was. If the account leaves it, and is fetched again later with
 A space that somebody else here keeps stays as it is, but for what this account
 wrote in it.
 
+Of a space of its own that went along and did not come back, what the account
+wrote in it is still here, without the space. If the account makes one of that
+name again, that begins empty: whoever is let in to it was not to read what was
+written for others. What is here of the old one is deleted then, and no app says
+so. Both runs of `move-in` name each such space, with the command that keeps in a
+file what is here of it.
+
 Only one move of an account may be under way at a time. Two runs at once are
 kept from making it active at both servers, but one that was held up goes on
 sending what it had begun to send, to an account that may be in use by then.
@@ -373,6 +383,12 @@ its own domain's document.
   [`space_move_out.rs`](../crates/cli/tests/space_move_out.rs) do the same for
   spaces: runs killed at several points and started again, an old server that
   lies about what is in them, and one from before spaces.
+  [`space_move_back.rs`](../crates/cli/tests/space_move_back.rs) and the
+  `review32_home_*` tests have something at both ends, and
+  [`review32_home_history.rs`](../crates/cli/tests/review32_home_history.rs)
+  takes an account back and forth at random, with writes at both servers, copies
+  put by and runs without the spaces, and holds that nothing is lost or replaced
+  that nobody asked about.
 - [`crates/cli/tests/spaces_on.rs`](../crates/cli/tests/spaces_on.rs) switches
   spaces on against a stand-in directory that fails, lies, loses its answer or
   has been written to by somebody else meanwhile.

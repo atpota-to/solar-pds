@@ -280,6 +280,40 @@ fn an_account_that_is_not_active_and_whose_spaces_are_not_on_moves_all_the_same(
     assert_eq!(store.space_owed(9).unwrap().len(), 1);
 }
 
+/// An authority that moved away took its space along, and left what it had written
+/// in it. Whoever brings the space back with other members has it empty, unless the
+/// repo is brought as well.
+#[test]
+fn a_space_that_comes_without_its_repo_has_nothing_from_before_in_it() {
+    let (_world, server, ann) = alone(Limits::default());
+    let app = Client::public(1);
+    let session = server.sign_in(&ann, &app, ALL);
+    let (main, account) = (ann.space("main"), server.account(&ann));
+    let (bob, cat) = ("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", "did:web:cat.example");
+    let policy = by_members(false, true);
+    assert_taken(
+        &bring(&session, META, &kept(&main, &policy, &[bob], &[])),
+        "the space",
+    );
+    let repo = archive(&ann.did, &main, earlier(), &notes(4, 4));
+    assert_taken(&bring(&session, REPO, &repo), "the repo");
+    server.deactivate(&ann);
+    let store = server.store();
+    store.spaces_left(&account).unwrap();
+    let space = SpaceRef::new(&main).unwrap();
+    assert!(store.hosted_space(space).unwrap().is_none());
+    assert_eq!(records(&server, &ann, &main), Some(notes(4, 4)));
+
+    let meta = kept(&main, &policy, &[cat], &[]);
+    assert_taken(&bring(&session, META, &meta), "with another in it");
+    store.activate(&ann.did, now() * 1_000_000).unwrap();
+    assert_eq!(records(&server, &ann, &main), Some(notes(0, 0)));
+    // Brought again it is as it was, and stays so when only the members come.
+    assert_taken(&bring(&session, REPO, &repo), "the repo");
+    assert_taken(&bring(&session, META, &meta), "again");
+    assert_eq!(records(&server, &ann, &main), Some(notes(4, 4)));
+}
+
 #[test]
 fn an_archive_that_is_cut_off_or_no_good_leaves_nothing_behind() {
     let (_world, server, ann) = alone(Limits::default());

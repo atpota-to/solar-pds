@@ -4,7 +4,7 @@
 //! The records are not in it. They are in repos, and move with whoever wrote
 //! them: the authority's own with the authority.
 
-use super::host::{live, stored_space, take_on};
+use super::host::{latest, live, stored_space, take_on};
 use super::members::{MAX_MEMBERS, put_member};
 use super::repo::{digest_column, space_id};
 use super::same::{SameAt, Settings, keep, nothing_written};
@@ -181,6 +181,10 @@ impl Store {
     /// writing of its own, so a move that is run again sees by [`SameAt`] whether the
     /// repo has still to be brought. `archive` is read with the store locked for others'
     /// writes, so it has to be a file and not a connection.
+    ///
+    /// If the space is not here yet, and something is that the account wrote in one
+    /// of its name before, that is deleted: see [`Store::begin_anew`]. Whoever gives
+    /// this archive need not give one of the repo.
     pub fn space_meta_import(
         &self,
         account: &Account,
@@ -188,7 +192,7 @@ impl Store {
         archive: &mut dyn Read,
         now_micros: u64,
     ) -> Result<Changed, SpaceError> {
-        self.space_meta_import_from(account, space, archive, "", true, now_micros)
+        self.meta_import(account, space, archive, None, now_micros)
     }
 
     /// The same of an archive that came from the server at this address: see
@@ -196,8 +200,8 @@ impl Store {
     /// are then the same at both, and it is kept that they are.
     ///
     /// `repo_follows` is whether the account's repo in it is to come from there
-    /// too, in the place of what is here of it. Without that, what was known of the
-    /// repo is so still.
+    /// too, in the place of what is here of it, which stays until it does. Without
+    /// that, what was known of the repo is so still.
     pub fn space_meta_import_from(
         &self,
         account: &Account,
@@ -207,6 +211,20 @@ impl Store {
         repo_follows: bool,
         now_micros: u64,
     ) -> Result<Changed, SpaceError> {
+        let from = Some((server, repo_follows));
+        self.meta_import(account, space, archive, from, now_micros)
+    }
+
+    /// Takes in an archive, `from` being the server it came from and whether the
+    /// account's repo is to follow it, if this is a move that looks after both.
+    fn meta_import(
+        &self,
+        account: &Account,
+        space: SpaceRef<'_>,
+        archive: &mut dyn Read,
+        from: Option<(&str, bool)>,
+        now_micros: u64,
+    ) -> Result<Changed, SpaceError> {
         if space.authority().as_str() != account.did {
             return Err(SpaceError::NotTheAuthority);
         }
@@ -214,6 +232,12 @@ impl Store {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         crate::power::open_for_writes(&tx)?;
         schema::ensure(&tx)?;
+        let emptied = if from.is_none() && !self.is_live(space)? {
+            self.begin_anew(&tx, account, space, now_micros)?
+        } else {
+            None
+        };
+        let (server, repo_follows) = from.unwrap_or(("", true));
         let mut importing = Importing {
             tx: &tx,
             account,
@@ -282,8 +306,9 @@ impl Store {
         // What is remembered may be of a repo that is owed again now.
         self.told.forget_all();
         self.settled(repo.as_ref());
+        self.clear_spare_rows(now_micros);
         Ok(Changed {
-            repo,
+            repo: latest(emptied, repo),
             removed: Vec::new(),
         })
     }

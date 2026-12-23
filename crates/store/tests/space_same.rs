@@ -452,3 +452,142 @@ fn every_space_the_account_has_anything_of_is_found_and_no_neighbours() {
         .unwrap();
     assert_eq!(found, [own("gone"), own("left"), own("live"), both, known]);
 }
+
+/// What a space of alice's own has here after she took it along and came back
+/// without it.
+fn left_behind(w: &World, uri: &str) -> Tid {
+    w.write(&w.alice, uri, START + 1);
+    w.store.deactivate(ALICE, START + 2).unwrap();
+    let went = SameAt {
+        server: NEW.into(),
+        went: true,
+        settings: w.store.space_settings(&w.alice, space(uri)).unwrap(),
+        here: written(w, &w.alice, uri),
+        there: Some((
+            Tid::from_parts(START, 1).unwrap(),
+            written(w, &w.alice, uri),
+        )),
+    };
+    w.store
+        .space_same_keep(&w.alice, space(uri), &went)
+        .unwrap();
+    w.store.spaces_left(&w.alice).unwrap();
+    w.store
+        .space_head(&w.alice, space(uri))
+        .unwrap()
+        .unwrap()
+        .rev
+}
+
+/// Whoever is let in to a space that is made a moment ago is not to read what its
+/// authority wrote for others in one of the same name.
+#[test]
+fn a_space_that_is_made_anew_begins_empty_and_knows_of_nothing() {
+    for (name, policy) in [
+        ("same-anew-listed", LISTED),
+        ("same-anew-members", MEMBERS),
+        ("same-anew-personal", PERSONAL),
+    ] {
+        let w = world(name);
+        let own = uri(ALICE, "own");
+        w.create(&own, policy, START);
+        w.write(&w.bob, &own, START + 1);
+        let rev = left_behind(&w, &own);
+        w.store.activate(ALICE, START + 3).unwrap();
+        assert_ne!(written(&w, &w.alice, &own), nothing_written());
+        let made = w
+            .store
+            .space_create(
+                &w.alice,
+                space(&own),
+                &space_world::policy(policy),
+                START + 4,
+            )
+            .unwrap();
+        assert_eq!(written(&w, &w.alice, &own), nothing_written(), "{name}");
+        assert_eq!(same(&w, &own), None);
+        // The revision goes on, and is that of a commit which came after both.
+        let head = w.store.space_head(&w.alice, space(&own)).unwrap().unwrap();
+        assert!(head.rev > rev, "{name}");
+        let commit = made.repo.unwrap();
+        assert_eq!((commit.rev, commit.data), (head.rev, head.data), "{name}");
+        // What somebody else wrote in it is theirs.
+        assert_ne!(written(&w, &w.bob, &own), nothing_written());
+        let spare = "SELECT count(*) FROM space_spare";
+        let spare: i64 = w.conn.query_row(spare, [], |row| row.get(0)).unwrap();
+        assert_eq!(spare, 0);
+        check_whole(&w.conn);
+
+        // One that was deleted here has nothing left, and its revision goes on too.
+        w.write(&w.alice, &own, START + 5);
+        w.store.space_delete(&w.hosted(&own), START + 6).unwrap();
+        let rows = "SELECT rev FROM space_repo WHERE account = ?1";
+        let rev = |w: &World| -> i64 {
+            w.conn
+                .query_row(rows, [w.alice.id], |row| row.get(0))
+                .unwrap()
+        };
+        let before = rev(&w);
+        w.create(&own, policy, START + 7);
+        assert!(rev(&w) >= before, "{name}");
+        assert_eq!(written(&w, &w.alice, &own), nothing_written(), "{name}");
+        w.write(&w.alice, &own, START + 8);
+        assert!(rev(&w) > before);
+        check_whole(&w.conn);
+    }
+}
+
+/// An app that brings the policy and the members of a space, and then no repo, has
+/// not said that what was here once is to be read by them. A move says so of itself,
+/// and what is here stays until something comes in its place.
+#[test]
+fn settings_that_nobody_says_more_of_make_a_space_that_is_empty() {
+    let (from, w) = (world("same-meta-from"), world("same-meta-anew"));
+    let own = uri(ALICE, "own");
+    from.create(&own, LISTED, START);
+    from.put_members(&own, &[(CAROL, READS)], START);
+    let archive = meta(&from, &own);
+    w.create(&own, LISTED, START);
+    left_behind(&w, &own);
+    let wrote = written(&w, &w.alice, &own);
+    assert_ne!(wrote, nothing_written());
+
+    // By a move, before the repo has come.
+    let mut other = w.store.another().unwrap();
+    let import = |archive: &[u8], server: Option<&str>, now| {
+        let (who, mut archive) = (&w.alice, archive);
+        match server {
+            Some(server) => {
+                w.store
+                    .space_meta_import_from(who, space(&own), &mut archive, server, true, now)
+            }
+            None => w
+                .store
+                .space_meta_import(who, space(&own), &mut archive, now),
+        }
+        .unwrap()
+    };
+    import(&archive, Some(OLD), START + 3);
+    assert_eq!(written(&w, &w.alice, &own), wrote);
+    // Of one that is here they say what it has, and nothing of the repo.
+    import(&archive, None, START + 4);
+    assert_eq!(written(&w, &w.alice, &own), wrote);
+
+    w.store.spaces_left(&w.alice).unwrap();
+    let done = import(&archive, None, START + 5);
+    assert!(done.repo.is_some());
+    assert_eq!(written(&w, &w.alice, &own), nothing_written());
+    assert_eq!(w.members(&own).len(), 1);
+    let known = same(&w, &own).unwrap();
+    assert_eq!((known.here, known.there), (nothing_written(), None));
+    check_whole(&w.conn);
+    // The repo comes after it, as it does when another server sends both.
+    from.write(&from.alice, &own, START + 1);
+    let star = star(&from, &own);
+    other
+        .space_import_repo(&w.alice, space(&own), &mut &star[..], START + 7)
+        .unwrap();
+    assert_eq!(written(&w, &w.alice, &own), wrote);
+    w.store.activate(ALICE, START + 8).unwrap();
+    check_whole(&w.conn);
+}

@@ -827,27 +827,64 @@ pub(super) fn as_it_left(
     account: &Account,
     from: &str,
 ) -> Result<Option<String>, String> {
-    let mut all = Vec::new();
-    store
-        .spaces_here(account, &mut |space| all.push(space.to_owned()))
-        .map_err(|e| e.to_string())?;
-    let mut few = Few::default();
-    for space in all {
-        let (here, known) = Side::here(store, account, space_of(&space)?)?;
+    let did = &account.did;
+    let few = Few::of(&written_here(store, account, &|space, here, known| {
         let as_it_was = known.is_some_and(|known| {
             known.went && here.repo.and_then(|repo| repo.written) == Some(known.here)
         });
-        if here.is_written() && as_it_was {
-            few.add(&space);
-        }
-    }
-    let did = &account.did;
+        as_it_was && (here.is_live() || space.authority().as_str() != did)
+    })?);
     Ok((few.all != 0).then(|| {
         format!(
             "what is here of {few} is as it was when {did} left: what was changed or deleted at \
              {from} since is not known here"
         )
     }))
+}
+
+/// Says of which spaces of the account's own nothing is here but what it wrote in
+/// them, with the space itself elsewhere, or nowhere. All of them are named: an app
+/// that makes one of that name has what is here of it deleted, and does not ask.
+pub(super) fn without_their_space(
+    store: &Store,
+    account: &Account,
+    path: &str,
+) -> Result<Option<String>, String> {
+    let did = &account.did;
+    let all = written_here(store, account, &|space, here, _| {
+        !here.is_live() && space.authority().as_str() == did
+    })?;
+    Ok((!all.is_empty()).then(|| {
+        format!(
+            "the space itself is not here, only what {did} wrote in it before, of each of these:\n  \
+             {}\nA space made here anew under such a name begins empty, and what is here of it is \
+             deleted then. Keep it first with\n  solarpds spaces export {} {did} <space> <file>",
+            all.join("\n  "),
+            typed(path)
+        )
+    }))
+}
+
+/// The spaces here in which the account has written anything, of which `is` says
+/// yes to the space, what is here of it, and what was known of it before.
+fn written_here(
+    store: &Store,
+    account: &Account,
+    is: &dyn Fn(SpaceRef<'_>, &Side, Option<&SameAt>) -> bool,
+) -> Result<Vec<String>, String> {
+    let mut all = Vec::new();
+    store
+        .spaces_here(account, &mut |space| all.push(space.to_owned()))
+        .map_err(|e| e.to_string())?;
+    let mut found = Vec::new();
+    for name in all {
+        let space = space_of(&name)?;
+        let (here, known) = Side::here(store, account, space)?;
+        if here.is_written() && is(space, &here, known.as_ref()) {
+            found.push(name);
+        }
+    }
+    Ok(found)
 }
 
 /// Whether what the store said is of the archive it was given, or of the store.

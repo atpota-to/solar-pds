@@ -313,8 +313,10 @@ nested more than 32 deep, which is more than is taken here. If the server that
 the account goes to has something of a space from before, and it is not known
 which of the two is to stay, the move stops as well: `--replace-space` then has
 what goes along take the place of the other. After `move-out` a copy of what the
-account wrote stays in the store. The commands, and what a move can lose, are in
-[identity](identity.md#moving-in-and-out).
+account wrote stays in the store. A space of its own that it makes there again
+later begins empty all the same: that copy is deleted then, so that nobody new is
+let in to what was written for others. The commands, and what a move can lose,
+are in [identity](identity.md#moving-in-and-out).
 
 ## what it answers
 
@@ -491,7 +493,8 @@ For whoever changes it. Each file's own first lines say more.
   declares is `space_type.rs`.
 - The commands are [`crates/cli/src/spaces.rs`](../crates/cli/src/spaces.rs),
   with `spaces/on.rs`; moving is `moving/arriving.rs` and
-  `moving/leaving.rs`.
+  `moving/leaving.rs`, and what becomes of a space that both servers have
+  something of is decided in `moving/same.rs`.
 
 ## how it is checked
 

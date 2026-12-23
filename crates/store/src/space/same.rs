@@ -148,6 +148,18 @@ pub(super) fn keep(
     Ok(())
 }
 
+/// Forgets what was known of a space.
+pub(super) fn forget(tx: &Transaction<'_>, account: i64, space: SpaceRef<'_>) -> Result<(), Error> {
+    if present(tx)? {
+        tx.prepare_cached(
+            "DELETE FROM same_at
+             WHERE account = ?1 AND space = (SELECT id FROM space WHERE uri = ?2)",
+        )?
+        .execute((account, space.as_str()))?;
+    }
+    Ok(())
+}
+
 impl Store {
     /// With which server what the account has in a space was last the same, if
     /// that is known.

@@ -1,6 +1,6 @@
 //! The `move-in` command: an account comes here from another PDS, in two runs.
 
-use super::arriving::{Arriving, as_it_left};
+use super::arriving::{Arriving, as_it_left, without_their_space};
 use super::remote::{Failed, Remote, object, text_of};
 use super::{
     Sent, canonical, current, either_goes_or_stays, handle_free, keep_identity, names,
@@ -361,6 +361,14 @@ impl MoveIn<'_> {
         if let Some(said) = as_it_left(store, account, self.from)? {
             println!("{said}");
         }
+        self.say_without_their_space(store, account)
+    }
+
+    /// Says what of the account's own spaces is here without the space.
+    fn say_without_their_space(&self, store: &Store, account: &Account) -> Result<(), String> {
+        if let Some(said) = without_their_space(store, account, self.store)? {
+            println!("{said}");
+        }
         Ok(())
     }
 
@@ -409,6 +417,9 @@ impl MoveIn<'_> {
             }
         }
         let failed = copied.failed;
+        if failed.all == 0 && copied.spaces.is_some() {
+            self.say_without_their_space(store, account)?;
+        }
         Ok((failed.all != 0).then(|| {
             format!(
                 "{} of {did}'s spaces could not be copied: {failed}. No code has been asked for. Run \
@@ -602,7 +613,7 @@ impl MoveIn<'_> {
                  among them: run move-in again without --token to copy them, or give \
                  --leave-missing-blobs to move without them"
             )),
-            _ => Ok(()),
+            _ => self.say_without_their_space(store, account),
         }
     }
 
@@ -658,7 +669,7 @@ impl MoveIn<'_> {
         if missing != 0 {
             println!("{missing} blobs {did}'s records in spaces refer to are not here");
         }
-        Ok(())
+        self.say_without_their_space(store, account)
     }
 
     /// What is left once the directory names this server: the document
