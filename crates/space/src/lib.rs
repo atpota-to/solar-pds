@@ -7,12 +7,13 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use solarpds_drisl::Value;
 use solarpds_repo::PublicKey;
-use solarpds_syntax::{Did, Nsid, SpaceRef};
+use solarpds_syntax::{Did, Nsid};
 
 mod blake3;
 mod commit;
 mod fields;
 mod lthash;
+mod tokens;
 
 #[cfg(test)]
 #[path = "../tests/common/mod.rs"]
@@ -20,6 +21,11 @@ mod common;
 
 pub use commit::{COMMIT_VERSION, Commit, CommitError, REPO_ARCHIVE_TYPE};
 pub use lthash::{SetHash, TooLong};
+pub use tokens::{
+    CLOCK_SKEW_SECS, CREDENTIAL_SECS, DELEGATION_SECS, Kind, MAX_CREDENTIAL_SECS,
+    MAX_DELEGATION_SECS, MAX_TOKEN_LEN, Token, TokenError, credential_claims, delegation_claims,
+    sign_token,
+};
 
 pub mod star {
     use alloc::vec::Vec;
@@ -166,68 +172,6 @@ impl CredentialUse<'_> {
         let _ = (key, verify, self.audience);
         Err(SignatureError::Bad)
     }
-}
-
-/// The two tokens of spaces. An app's attestation is in `solarpds-oauth`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Delegation,
-    Credential,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TokenError {
-    Malformed,
-    Kind,
-    Expired,
-    TooLong,
-    BadSignature,
-}
-#[derive(Debug, Clone)]
-pub struct Token<'t> {
-    pub iss: String,
-    pub sub: String,
-    pub aud: Option<String>,
-    pub cnf: Option<PublicKey>,
-    pub jti: String,
-    pub iat: Option<u64>,
-    pub exp: u64,
-    pub client_id: Option<String>,
-    signed: &'t str,
-    signature: Vec<u8>,
-}
-impl<'t> Token<'t> {
-    pub fn read(kind: Kind, jwt: &'t str) -> Result<Token<'t>, TokenError> {
-        let _ = (kind, jwt);
-        Err(TokenError::Malformed)
-    }
-    pub fn in_time(&self, now_secs: u64) -> Result<(), TokenError> {
-        let _ = now_secs;
-        Err(TokenError::Expired)
-    }
-    pub fn signed_by(&self, key: &PublicKey) -> Result<(), TokenError> {
-        key.verify(self.signed.as_bytes(), &self.signature)
-            .map_err(|_| TokenError::BadSignature)
-    }
-}
-pub fn delegation_claims(
-    iss: Did<'_>,
-    space: SpaceRef<'_>,
-    client_id: Option<&str>,
-    jti: &str,
-    now_secs: u64,
-) -> Vec<u8> {
-    let _ = (iss, space, client_id, jti, now_secs);
-    Vec::new()
-}
-pub fn credential_claims(
-    space: SpaceRef<'_>,
-    key: &PublicKey,
-    jti: &str,
-    now_secs: u64,
-    lasts: u64,
-) -> Vec<u8> {
-    let _ = (space, key, jti, now_secs, lasts);
-    Vec::new()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
