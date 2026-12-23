@@ -1,0 +1,52 @@
+{
+ "a space": {
+  "body": {
+   "space": "at:space/<alice>/test.solar.room/club"
+  },
+  "status": 200
+ },
+ "a member": {
+  "status": 200
+ },
+ "a syncer": 200,
+ "the member writes, and the host hears of it": {
+  "data": {
+   "$bytes": "a133aTQHOSfKoHMMgNgzSiqwSpk1j6HrlKnl/C8pHsc"
+  },
+  "repo": "<bob>"
+ },
+ "the member writes in the night": {
+  "status": 200,
+  "told": 530
+ },
+ "the host is awake, and hears of it soon": "it did not",
+ "since it asked": false,
+ "the member writes in the morning": {
+  "data": {
+   "$bytes": "rVOaMjJgQtb4ylwRYOGIvAcsV+weNdXwYM/5pbzw5Mc"
+  },
+  "repo": "<bob>"
+ },
+ "who wrote": [
+  {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "data": {
+    "$bytes": "rVOaMjJgQtb4ylwRYOGIvAcsV+weNdXwYM/5pbzw5Mc"
+   },
+   "repo": "<bob>"
+  }
+ ],
+ "and all of it is there": [
+  "two",
+  "three",
+  "one"
+ ],
+ "those whose registration ended in the night are told so once": 1,
+ "the host is away while the member writes": 200,
+ "his server slept meanwhile, and says it when it is awake": {
+  "data": {
+   "$bytes": "p4Br71T8m6o0ccn+noVuAXZTX8jcyPQdA8oJk0b7Qos"
+  },
+  "repo": "<bob>"
+ }
+}

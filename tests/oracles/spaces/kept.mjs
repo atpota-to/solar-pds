@@ -53,6 +53,14 @@ export const KEPT = [
     why: 'a scope is given in the words it was asked for, here in those of the set it comes from as well',
   },
 
+  // ── Who may ask ──
+  {
+    chapter: 'who may ask',
+    step: /^space\.(listWriters|notifyRepoUpdate|notifyCredentialsRevoked) by an? (privileged )?app password$/,
+    answer: refusal(400, 'InvalidToken'),
+    why: 'an app password is told by every method of spaces that it has no part in them, by these too, which take no session of any kind. On a 401 an app signed in with one takes its session to have ended, gets a new one, and asks the same again',
+  },
+
   // ── Tokens for others ──
   {
     chapter: 'tokens for others',
@@ -156,6 +164,22 @@ export const KEPT = [
     step: 'a personal space that is deleted, for nobody',
     answer: refusal(400, 'SpaceNotFound'),
     why: "that somebody had a personal space is nobody else's business, once it is gone as before",
+  },
+
+  // ── A night asleep ──
+  {
+    chapter: 'a night asleep',
+    where: 'host',
+    step: 'the host is awake, and hears of it soon',
+    answer: 'it did',
+    why: 'a server whose machine sleeps cannot leave it to the others to say everything again: the reference does not, after what a tunnel answers for a machine that is off',
+  },
+  {
+    chapter: 'a night asleep',
+    where: 'host',
+    step: 'since it asked',
+    answer: true,
+    why: 'once it is awake it asks those it knows to have written, each once, where their repos are',
   },
 
   // ── Moving ──

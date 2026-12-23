@@ -5,7 +5,7 @@ import { execFile, spawn } from 'node:child_process'
 import http from 'node:http'
 import readline from 'node:readline'
 import { promisify } from 'node:util'
-import { PATIENCE, world } from './scene.mjs'
+import { PATIENCE, sleep, world } from './scene.mjs'
 import { NodeOAuthClient } from '@atproto/oauth-client-node'
 
 const run = promisify(execFile)
@@ -52,9 +52,14 @@ export const elsewhere = () => {
 }
 
 class Server {
-  constructor(name, hostname, address) {
-    Object.assign(this, { name, hostname, address: new URL(address), origin: `https://${hostname}` })
-    world.names.set(hostname, address)
+  constructor(name, hostname) {
+    Object.assign(this, { name, hostname, origin: `https://${hostname}` })
+  }
+
+  // Where its name leads.
+  goesBy(address) {
+    this.address = new URL(address)
+    world.names.set(this.hostname, address)
   }
 
   // One request as it is written here, with headers a client library would
@@ -90,6 +95,20 @@ class Server {
       return await work()
     } finally {
       world.names.set(this.hostname, this.address.origin)
+    }
+  }
+
+  // While `work` runs its machine is off: the program ends, and what stands
+  // in front of it says so, as the tunnel of a machine at home does. Then it
+  // starts again on what it kept.
+  async asleep(work) {
+    await this.windsDown?.()
+    await this.stop()
+    try {
+      return await this.away(() => new Response('', { status: 530 }), work)
+    } finally {
+      this.goesBy(await this.begin())
+      await this.wakes?.()
     }
   }
 
@@ -188,10 +207,18 @@ class Reference extends Server {
   kind = 'reference'
 
   static async start(name, { folder, directory }) {
-    const { startPds } = await import('../reference-pds/pds.mjs')
     const hostname = `pds.${name}.test`
-    const { address, pds } = await startPds({ hostname, domain: `.${name}.test`, folder: `${folder}/${name}`, directory })
-    return Object.assign(new Reference(name, hostname, address), { pds, folder: `${folder}/${name}`, directory })
+    const server = Object.assign(new Reference(name, hostname), { folder: `${folder}/${name}`, directory })
+    server.goesBy(await server.begin())
+    return server
+  }
+
+  async begin() {
+    const { startPds } = await import('../reference-pds/pds.mjs')
+    const { hostname, name, folder, directory, secrets } = this
+    const { address, ...started } = await startPds({ hostname, domain: `.${name}.test`, folder, directory, secrets })
+    Object.assign(this, started)
+    return address
   }
 
   async account(name) {
@@ -283,17 +310,38 @@ class Solar extends Server {
     const hostname = `pds.${name}.test`
     // The store is made by the first account.
     await run(programs.solarpds, ['create-account', store, '--handle', `first.${name}.test`, '--hostname', hostname, '--plc', directory])
+    const server = Object.assign(new Solar(name, hostname), { store, directory, standin, programs, clock: `${folder}/clock` })
+    server.goesBy(await server.begin())
+    return server
+  }
+
+  async begin() {
+    const { name, store, hostname, standin, programs } = this
     const child = spawn(programs.server, [store, hostname, standin], {
       stdio: ['ignore', 'pipe', process.env.ORACLE_LOG ? 'inherit' : 'ignore'],
-      env: { ...process.env, LD_PRELOAD: programs.clock, ORACLE_CLOCK: `${folder}/clock` },
+      env: { ...process.env, LD_PRELOAD: programs.clock, ORACLE_CLOCK: this.clock },
     })
     process.on('exit', () => child.kill())
     const line = await new Promise((resolve, reject) => {
       readline.createInterface({ input: child.stdout }).once('line', resolve)
       child.once('exit', (code) => reject(new Error(`${name}: the server ended with ${code} before it listened`)))
     })
-    const server = new Solar(name, hostname, `http://${line.split(' ').pop()}`)
-    return Object.assign(server, { store, directory, child, programs, clock: `${folder}/clock` })
+    // A token that is good once and was made in the second a server started
+    // in, or before, it takes to be used, since it forgets what was. Clients
+    // come by far more rarely than that; a run would begin with one.
+    Object.assign(this, { child, settled: sleep(2000) })
+    return `http://${line.split(' ').pop()}`
+  }
+
+  // What is said to it by whatever watches the battery, before the power goes
+  // and once it is back.
+  windsDown() {
+    return this.command('wind-down', this.store)
+  }
+
+  async wakes() {
+    await this.command('wake', this.store)
+    await this.settled
   }
 
   // The command line, as the owner runs it, with the same time of day.
@@ -314,7 +362,7 @@ class Solar extends Server {
 
   async appPassword(person, name, privileged = false) {
     const said = await this.command('app-password', this.store, person.did, 'create', name, ...(privileged ? ['--privileged'] : []))
-    return /^app password\b.*: (\S+)$/m.exec(said)[1]
+    return /^(?:privileged )?app password\b.*: (\S+)$/m.exec(said)[1]
   }
 
   deactivate(person) {
@@ -347,8 +395,11 @@ class Solar extends Server {
     return new URL(back.headers.location)
   }
 
+  // The power goes, which is no farewell to the program.
   async stop() {
-    this.child.kill()
+    const gone = new Promise((resolve) => this.child.once('exit', resolve))
+    this.child.kill('SIGKILL')
+    await gone
   }
 }
 

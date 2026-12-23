@@ -17,6 +17,11 @@ ours, runs it through the oracle, and compares the root hash at every
 checkpoint. It needs Node and a network connection the first time, to fetch
 the package, so it is not part of `cargo test`.
 
+What is fetched from npm goes into `node_modules` beside each `package.json`.
+Every script here first has `tools/oracle-packages.sh` hold what is there
+against the lock file, and fetch it again if it is not that: a checkout from
+before a pin was moved would otherwise go on asking the old version.
+
 `tools/compare-server.sh` and `tools/compare-firehose.sh` have the reference
 check what a running server sends. The firehose is checked by both: the
 reference consumer, and the relay's own check, which is the one that decides
@@ -53,8 +58,11 @@ PDS, use what they are given and sign out: the reference's for Node
 (`reference-oauth/oauth-oracle.mjs`), indigo's for Go
 (`indigo-go/oauthcheck`), and the reference's for browsers in Chromium
 (`reference-oauth/browser-oracle.mjs`), which also looks at the pages
-themselves. The rest of the internet, the apps' documents and a permission
-set among it, is a stand-in on the same machine
+themselves. There a second app asks for spaces, with a permission set and by
+itself, and then uses them from its page with the reference's client for them
+(`spaces/album.mjs`), which can read only what the server lets another site
+read. The rest of the internet, the apps' documents and the permission sets
+among it, is a stand-in on the same machine
 (`reference-oauth/world.mjs`). `--no-browser` leaves the last out. Then the
 reference PDS and Solar PDS are asked the same OAuth questions
 (`reference-pds/oauth-oracle.mjs`), and every answer has to be the same or

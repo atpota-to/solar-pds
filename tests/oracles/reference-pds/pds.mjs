@@ -30,11 +30,16 @@ export const startDirectory = async () => {
 // would have it take plain HTTP for good and check its own answers; only its
 // guard against addresses inside a network is off, since every name leads to
 // this machine. Accounts have handles under `domain`. It sends no email: the
-// codes it would send are in its account database.
-export const startPds = async ({ hostname, domain, folder, directory }) => {
+// codes it would send are in its account database. To start one again on the
+// folder it had, give it the `secrets` it had too, which are given back.
+export const startPds = async ({ hostname, domain, folder, directory, secrets }) => {
   fs.mkdirSync(`${folder}/blobs`, { recursive: true })
   const port = await freePort()
-  Object.assign(process.env, {
+  secrets ??= {
+    PDS_JWT_SECRET: crypto.randomBytes(16).toString('hex'),
+    PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX: crypto.randomBytes(32).toString('hex'),
+  }
+  Object.assign(process.env, secrets, {
     PDS_HOSTNAME: hostname,
     PDS_PORT: String(port),
     PDS_DEV_MODE: 'false',
@@ -42,9 +47,7 @@ export const startPds = async ({ hostname, domain, folder, directory }) => {
     PDS_DATA_DIRECTORY: folder,
     PDS_BLOBSTORE_DISK_LOCATION: `${folder}/blobs`,
     PDS_DID_PLC_URL: directory,
-    PDS_JWT_SECRET: crypto.randomBytes(16).toString('hex'),
     PDS_ADMIN_PASSWORD: 'admin-pass',
-    PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX: crypto.randomBytes(32).toString('hex'),
     PDS_INVITE_REQUIRED: 'false',
     PDS_SERVICE_HANDLE_DOMAINS: domain,
     PDS_BSKY_APP_VIEW_URL: 'http://127.0.0.1:9',
@@ -53,5 +56,5 @@ export const startPds = async ({ hostname, domain, folder, directory }) => {
   const env = readEnv()
   const pds = await PDS.create(envToCfg(env), envToSecrets(env))
   await pds.start()
-  return { address: `http://127.0.0.1:${port}`, pds }
+  return { address: `http://127.0.0.1:${port}`, pds, secrets }
 }

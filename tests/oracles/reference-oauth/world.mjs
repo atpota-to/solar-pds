@@ -76,10 +76,8 @@ export class World {
     try {
       const body = []
       for await (const piece of req) body.push(piece)
-      const headers = {}
-      for (const name of ['accept', 'authorization', 'content-type']) {
-        if (req.headers[name]) headers[name] = req.headers[name]
-      }
+      // All but those that are about the way to here.
+      const { host, connection, 'content-length': length, 'transfer-encoding': pieces, ...headers } = req.headers
       const answer = await this.fetch(url, {
         method: req.method,
         headers,

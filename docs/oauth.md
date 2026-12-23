@@ -306,8 +306,10 @@ And like the reference, looser than the specification:
 - **Other people's clients.** [`tools/compare-oauth.sh`](../tools/compare-oauth.sh)
   has Bluesky's client libraries sign in: `@atproto/oauth-client-node` as
   an app under development and as apps with a key, `@atproto/oauth-client-browser`
-  in Chromium by redirect and by pop-up, and indigo's for Go. The rest of
-  the internet is played on the same machine.
+  in Chromium by redirect and by pop-up, and indigo's for Go. In Chromium an
+  app asks for spaces as well, and uses them from its page with
+  `@atproto/lex-space`. The rest of the internet is played on the same
+  machine.
 - **The reference PDS itself.** The same script puts 84 requests to it and to
   this server, right ones and wrong ones, and compares the answers. Those
   that differ are in a list with the reason for each

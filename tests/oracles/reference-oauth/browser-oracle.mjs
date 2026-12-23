@@ -1,7 +1,11 @@
 // Signs in to Solar PDS in a real browser, Chromium, with the reference's
 // own OAuth client for browsers, and does what a web app does after that.
 //
-//   node browser-oracle.mjs <oauth-standin program> <store.db> <did> <handle> <account password> <folder with key.pem and cert.pem> [<folder for pictures>]
+//   node browser-oracle.mjs <oauth-standin program> <store.db> <did> <handle> <account password> <folder with key.pem, cert.pem and doc.json> [<folder for pictures>]
+//
+// A second app asks for spaces, and does there what a web app does, with the
+// reference's client for them. That one is taken from the packages of
+// ../spaces.
 //
 // The browser believes in https://pds.test, https://app.example.com and
 // https://plc.directory. All three are `front()` below, on this machine,
@@ -22,6 +26,7 @@ import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import esbuild from 'esbuild'
 import { chromium } from 'playwright-core'
+import { ASKED, DIARY, LEXICONS, NOTE, PHOTO, ROOM, SET } from '../spaces/album.mjs'
 import { World } from './world.mjs'
 
 const [, , program, store, did, handle, password, certificate, pictures] = process.argv
@@ -52,24 +57,25 @@ const base = await new Promise((resolve) => {
 })
 
 const APP = 'https://app.example.com'
-world.json(`${APP}/client-metadata.json`, {
-  client_id: `${APP}/client-metadata.json`,
-  client_name: 'Postcards',
-  client_uri: APP,
-  redirect_uris: [`${APP}/`, `${APP}/?mode=query`],
-  scope: 'atproto repo:app.bsky.feed.post',
-  response_types: ['code'],
-  grant_types: ['authorization_code', 'refresh_token'],
-  application_type: 'web',
-  token_endpoint_auth_method: 'none',
-  dpop_bound_access_tokens: true,
-})
+const publishes = (id, client_name, redirect_uris, scope) =>
+  world.json(id, {
+    client_id: id,
+    client_name,
+    client_uri: APP,
+    redirect_uris,
+    scope,
+    response_types: ['code'],
+    grant_types: ['authorization_code', 'refresh_token'],
+    application_type: 'web',
+    token_endpoint_auth_method: 'none',
+    dpop_bound_access_tokens: true,
+  })
+publishes(`${APP}/client-metadata.json`, 'Postcards', [`${APP}/`, `${APP}/?mode=query`], 'atproto repo:app.bsky.feed.post')
+publishes(`${APP}/album/client-metadata.json`, 'Albums', [`${APP}/album`], ASKED)
+await world.publishAll(LEXICONS)
 world.json(`https://plc.directory/${did}`, {
   '@context': ['https://www.w3.org/ns/did/v1'],
-  id: did,
-  alsoKnownAs: [`at://${handle}`],
-  verificationMethod: [],
-  service: [{ id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: 'https://pds.test' }],
+  ...JSON.parse(fs.readFileSync(path.join(certificate, 'doc.json'), 'utf8')),
 })
 
 // What the server was sent and said, for the checks on what a browser does.
@@ -91,7 +97,7 @@ const front = (req, res) => {
     return req.pipe(passed)
   }
   const { pathname } = new URL(req.url, 'https://any')
-  if (pathname === '/') return res.writeHead(200, { 'content-type': 'text/html' }).end(page)
+  if (pathname === '/' || pathname === '/album') return res.writeHead(200, { 'content-type': 'text/html' }).end(page)
   if (pathname === '/app.js') return res.writeHead(200, { 'content-type': 'text/javascript' }).end(script)
   if (pathname === '/frame') {
     const { searchParams } = new URL(req.url, 'https://any')
@@ -259,6 +265,92 @@ for (const mode of ['fragment', 'query']) {
   assert.equal(await app(tab, 'who'), did)
   assert.match(await app(tab, 'post', 'from this machine'), /^at:/)
   check('a page under development signs in and posts')
+  await context.close()
+}
+
+// ── An app that asks for spaces ──
+{
+  const context = await open()
+  const tab = await context.newPage()
+  await loaded(tab, `${APP}/album`)
+  await tab.evaluate((who) => void window.app.signIn(who), handle)
+  await tab.waitForURL('https://pds.test/oauth/authorize**')
+  await picture(tab, 'sign-in-spaces')
+  const mine = 'create, change and delete your own records there'
+  assert.deepEqual(await tab.locator('li:visible').allInnerTexts(), [
+    "Your handle and your account's permanent id, which are public",
+    `Your own ${DIARY} spaces: read everything their members put there; ${mine} (${NOTE}); make new ones`,
+    'Pictures',
+    `Every ${ROOM} space you are in, and those you join later: read everything their members put there; ${mine} (${NOTE}, ${PHOTO})`,
+    `Your own ${ROOM} spaces: read everything their members put there; ${mine} (${NOTE}, ${PHOTO}); make new ones; change their settings and who is in them`,
+  ])
+  const said = await tab.locator('body').innerText()
+  for (const sentence of [
+    /A space is a place only its members can see into/,
+    /A list of permissions kept by album\.example\.com\. They call it:\s+Shared albums\s/,
+    /A type of space, with a list of what goes in it, kept by album\.example\.com\. They call it:\s+Album\s/,
+    /A type of space, with a list of what goes in it, kept by app\.example\.com\. They call it:\s+Diary\s/,
+  ]) {
+    assert.match(said, sentence)
+  }
+  assert.doesNotMatch(said, /not switched on/)
+  const exactly = tab.locator('details', { hasText: 'Exactly what it asked for' })
+  await exactly.locator('summary').click()
+  assert.deepEqual(await exactly.locator('li').allInnerTexts(), ASKED.split(' '))
+  await tab.setViewportSize({ width: 360, height: 740 })
+  await picture(tab, 'sign-in-spaces-phone')
+  assert.ok((await tab.evaluate(() => document.documentElement.scrollWidth)) <= 360, 'the page is wider than a phone')
+  check('the page says which spaces an app asks for, and what it could do in them')
+
+  await agree(tab, 'Allow')
+  await tab.waitForURL(`${APP}/**`)
+  await tab.waitForFunction(() => window.app)
+  assert.equal(await app(tab, 'who'), did)
+  const rooms = `space:${ROOM}?`
+  const both = `collection=${NOTE}&collection=${PHOTO}`
+  assert.deepEqual((await app(tab, 'refresh')).split(' '), [
+    'atproto',
+    `${rooms}authority=*&${both}`,
+    `${rooms}${both}&manage=create&manage=update`,
+    `space:${DIARY}?collection=${NOTE}&manage=create`,
+    'blob:image/*',
+  ])
+  check('it is given what the page said, written out')
+
+  const album = (...args) => app(tab, 'album', ...args)
+  const { uri, cid, ...made } = await album('make', 'summer')
+  assert.equal(uri, `at:space/${did}/${ROOM}/summer`)
+  const kept = [
+    { collection: NOTE, rkey: 'one', valid: true },
+    { collection: PHOTO, rkey: 'two', valid: true },
+  ]
+  const inOrder = (rows) => rows.toSorted((a, b) => (a.rkey < b.rkey ? -1 : 1))
+  assert.deepEqual({ ...made, records: inOrder(made.records) }, { text: 'changed in a page', records: kept, picture: 'a picture' })
+  check('it makes a space from its page, writes in it, and reads it back')
+
+  const { heads, commit, ...read } = await album('read', uri, cid)
+  assert.deepEqual(
+    { ...read, whole: inOrder(read.whole) },
+    { writers: [did], text: 'changed in a page', archive: [`${NOTE}/one`, `${PHOTO}/two`], whole: kept, picture: 'a picture' },
+  )
+  assert.match(commit, /^[2-7a-z]{13}$/)
+  check('it reads it as anybody does, with a credential, and each answer proves whose it is')
+  const proof = ['signature', 'signature-input']
+  for (const [method, head] of [['getRecord', 'atproto-space-record'], ['getLatestCommit', 'atproto-space-commit'], ['getRepo', 'atproto-space-commit']]) {
+    for (const name of [head, ...proof]) assert.ok(heads[method].includes(name), `${method}: a page cannot read ${name}`)
+  }
+  const told = await album('heads', uri)
+  assert.equal(told.mine.status, 200)
+  assert.ok(told.mine.heads.includes('dpop-nonce'), 'a page cannot read the nonce')
+  assert.deepEqual([told.nobody.status, told.nobody.error], [401, 'AuthMissing'])
+  assert.deepEqual([told.nowhere.status, told.nowhere.error], [400, 'SpaceNotFound'])
+  check('a script can read the heads those proofs are in, the nonce, and what a refusal is called')
+
+  assert.equal(await album('diary'), 'to myself')
+  const { another, deleted } = await album('tooMuch', uri)
+  for (const refused of [another, deleted]) assert.deepEqual([refused.status, refused.error], [403, 'ScopeMissingError'])
+  check('it has a space of the other type too, and is refused what the page did not say')
+  await app(tab, 'signOut')
   await context.close()
 }
 

@@ -15,7 +15,7 @@ let count = 0
 // A syncer with an address of its own. `confirms` says what it answers when
 // it is asked whether a registration is its own, `takes` when it is told
 // something.
-const syncer = (page) => {
+export const syncer = (page) => {
   const host = `syncer-${++count}.test`
   page.know(host, 'the syncer')
   const it = {

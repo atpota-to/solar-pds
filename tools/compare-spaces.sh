@@ -49,9 +49,7 @@ for word in "$@"; do
 done
 
 oracle=tests/oracles/spaces
-[ -d tests/oracles/reference-pds/node_modules/@atproto/pds ] || (cd tests/oracles/reference-pds && npm ci)
-[ -d tests/oracles/reference-oauth/node_modules/@atproto/oauth-client-node ] || (cd tests/oracles/reference-oauth && npm ci)
-[ -d "$oracle/node_modules/@atproto/lex-space" ] || (cd "$oracle" && npm ci)
+tools/oracle-packages.sh reference-pds reference-oauth spaces
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
