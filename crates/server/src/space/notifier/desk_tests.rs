@@ -1057,7 +1057,9 @@ fn writers_elsewhere_are_asked_one_at_a_time_page_by_page() {
     assert_eq!(desk.wants_writers(), Some(More::Writers(None)));
     let all = far(&["a", "b", "c", "d"]);
     // One of them is on a server that is down.
-    desk.hosts.failed(&authority("b"), None, NOW, 0);
+    for _ in 0..2 {
+        desk.hosts.failed(&authority("b"), None, NOW, 0);
+    }
     desk.writers(all[..3].to_vec(), NOW);
     assert!(desk.wants_writers().is_none());
     let mut asked = Vec::new();
@@ -1100,6 +1102,78 @@ fn writers_elsewhere_are_asked_one_at_a_time_page_by_page() {
     }
     assert!(desk.asking.is_none() && desk.jobs.is_empty());
     assert_eq!(desk.next_ms(), None, "nobody is to be asked again");
+}
+
+/// All of them are on one server, and one connection to it is cut, by a question
+/// or by something else. It is waited for a moment, and then it goes on where it
+/// was: whoever was missed before is not asked before their time for it, and
+/// nobody else is missed. If it fails once more it is taken to be down.
+#[test]
+fn after_one_failure_the_next_writer_is_waited_for_and_not_missed() {
+    let at = "https://all.test";
+    let ask = |desk: &mut Desk, now: u64, name: &str, end: End| {
+        let id = desk.next().unwrap();
+        let Some(Task::Far(writer)) = desk.take(id) else {
+            panic!("there is something else");
+        };
+        assert_eq!(writer.did, authority(name));
+        let claimed = desk.claim(id, at, now);
+        desk.done(id, claimed.unwrap_or(end), 0, now, 0);
+        claimed
+    };
+    let goes_on = |desk: &mut Desk, now: u64| {
+        desk.begin_look(3);
+        desk.begin_asking(5, now);
+    };
+    let begins = || {
+        let mut desk = Desk::default();
+        desk.ask = true;
+        goes_on(&mut desk, NOW);
+        desk.writers(far(&["a", "b", "c", "d"]), NOW);
+        desk
+    };
+    let soon = NOW + 2_000;
+    let mut desk = begins();
+    assert_eq!(ask(&mut desk, NOW, "a", End::Failed(None)), None);
+    // It is not known yet that the next is there too.
+    assert_eq!(ask(&mut desk, NOW, "b", End::Answered), Some(End::Alone));
+    assert!(!desk.has_work() && desk.wants_writers().is_none());
+    assert_eq!(desk.next_ms(), Some(soon));
+    goes_on(&mut desk, soon - 1);
+    assert!(!desk.has_work());
+    goes_on(&mut desk, soon);
+    desk.hosts.is_at(&authority("c"), at);
+    assert_eq!(ask(&mut desk, soon, "b", End::Answered), None);
+    // Word for somebody there fails, while the next is in line.
+    desk.hosts.is_at(&authority("one"), at);
+    desk.offer(owed(1, "one", 1, 0), soon);
+    let id = desk.next().unwrap();
+    assert!(matches!(desk.take(id), Some(Task::Owed(_))));
+    desk.done(id, End::Failed(None), 0, soon, 0);
+    assert!(!desk.has_work());
+    goes_on(&mut desk, soon + 2_000);
+    // It is down after all.
+    assert_eq!(ask(&mut desk, soon + 2_000, "c", End::Failed(None)), None);
+    assert_eq!(
+        ask(&mut desk, soon + 2_000, "d", End::Answered),
+        Some(End::Alone)
+    );
+    desk.has_no_more(soon + 2_000);
+    let later = soon + 2_000 + MINUTE_MS;
+    assert_eq!(desk.asking.as_ref().unwrap().again_ms(), Some(later));
+    goes_on(&mut desk, later);
+    for name in ["a", "c", "d"] {
+        assert_eq!(ask(&mut desk, later, name, End::Answered), None);
+    }
+    assert!(desk.asking.is_none() && desk.jobs.is_empty());
+    // One that wants to be left alone for longer is not waited for.
+    let mut desk = begins();
+    assert_eq!(ask(&mut desk, NOW, "a", End::Failed(Some(600))), None);
+    for name in ["b", "c", "d"] {
+        assert_eq!(ask(&mut desk, NOW, name, End::Answered), Some(End::Alone));
+    }
+    desk.has_no_more(NOW);
+    assert_eq!(desk.next_ms(), Some(NOW + MINUTE_MS));
 }
 
 /// Whoever is to be asked at a server that turns out to be left alone, or that

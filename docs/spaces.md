@@ -245,7 +245,9 @@ each writer elsewhere that wrote in its spaces in the last thirty days what
 they have now, one after another. After a second nap within an hour it waits
 until that hour is over. A box is often there before the network is, so those
 who could not be reached, up to 128 of them, are asked again after a minute, and
-then after waits that grow to an hour, for a day.
+then after waits that grow to an hour, for a day. A server that did not answer
+once is given two seconds before it is asked for the next of its writers, and
+only if it fails again are the rest of them taken not to be reached.
 
 Somebody on a space's list who has not written yet may have written for the
 first time meanwhile. Of those with a repo elsewhere up to 64 are asked as well,

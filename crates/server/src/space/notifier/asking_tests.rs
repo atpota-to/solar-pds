@@ -413,7 +413,7 @@ fn is_away_for_a_while(two: &Two) {
     let store = two.home.server.store();
     store.deactivate(&two.ann.did, now() * 1_000_000).unwrap();
     store.activate(&two.ann.did, now() * 1_000_000).unwrap();
-    // As the word has it that the store sends.
+    // The server hears of it by itself. This is so that it surely has by now.
     two.home.notifier().has_come();
     two.home.notifier().heard(&store);
     settle(&two.home);
@@ -450,7 +450,7 @@ fn those_elsewhere_are_asked_when_an_account_becomes_active() {
 #[test]
 fn who_was_taken_out_where_a_space_was_is_not_let_in_by_being_asked() {
     for (is_after, is_in) in [(false, false), (true, true)] {
-        let mut two = two();
+        let two = two();
         let at = now() * 1_000_000;
         let space = SpaceRef::new(&two.space).unwrap();
         let hosted = hosted(&two.home, &two.space);
@@ -469,8 +469,6 @@ fn who_was_taken_out_where_a_space_was_is_not_let_in_by_being_asked() {
         store
             .space_meta_import_since(&ann, space, &mut &copy[..], Some(since), at)
             .unwrap();
-        store.activate(&two.ann.did, at).unwrap();
-        drop(store);
         // His server's clock may be behind by a few minutes, and not by more.
         let wrote = if is_after {
             at - 240_000_000
@@ -478,8 +476,11 @@ fn who_was_taken_out_where_a_space_was_is_not_let_in_by_being_asked() {
             at - 360_000_000
         };
         is_at(&two, Tid::from_parts(wrote, 0).unwrap());
-        again(&mut two);
-        assert_eq!(two.world.count_asked(LATEST), 1);
+        assert_eq!(two.world.count_asked(LATEST), 0);
+        store.activate(&two.ann.did, at).unwrap();
+        until("he is not asked", || two.world.count_asked(LATEST) == 1);
+        settle(&two.home);
+        rests(&two.home);
         let names = writers(&two.home, &two.space);
         assert_eq!(
             names.iter().any(|(who, _)| *who == two.ben.did),

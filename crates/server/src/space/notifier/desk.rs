@@ -559,15 +559,23 @@ impl Desk {
     }
 
     /// Has the next of them asked. One whose server is left alone just now is
-    /// missed without a question: it was not there a moment ago.
+    /// missed without a question: it was not there a moment ago. If it has failed
+    /// only once that is waited for, and nobody is missed for it.
     fn next_writer(&mut self, now_ms: u64) {
         while let Some(asking) = &mut self.asking {
             match asking.next(now_ms) {
                 Next::Ask(writer) => {
                     let place = self.hosts.place_of(&writer.did).to_owned();
-                    if self.hosts.until(&place, now_ms).is_some() {
-                        asking.came(writer, End::Alone, now_ms);
-                        continue;
+                    match self.hosts.until_asked(&place, now_ms) {
+                        Some((until_ms, true)) => {
+                            asking.wait(writer, until_ms);
+                            return;
+                        }
+                        Some(_) => {
+                            asking.came(writer, End::Alone, now_ms);
+                            continue;
+                        }
+                        None => {}
                     }
                     self.asked_micros = Some(asking.began_micros);
                     self.put(What::Far(writer), place);
@@ -740,7 +748,13 @@ impl Desk {
         let busy = self.jobs.iter().any(others);
         let job = self.job(id)?;
         let (name, rev, is_owed) = (job.name(), job.rev(), job.key().is_some());
-        let alone = self.hosts.until_with(place, rev, now_ms);
+        let alone = match job.what {
+            What::Far(_) => self
+                .hosts
+                .until_asked(place, now_ms)
+                .map(|(until, _)| until),
+            _ => self.hosts.until_with(place, rev, now_ms),
+        };
         self.hosts.is_at(&name, place);
         if name != place {
             // Where they are is known, whatever kept it from being so before.
@@ -881,7 +895,11 @@ impl Desk {
             }
             What::Far(writer) => {
                 if let Some(asking) = &mut self.asking {
-                    asking.came(writer.clone(), end, now_ms);
+                    match end {
+                        // It is known now where they are, and that says the rest.
+                        End::Alone => asking.put_back(writer.clone()),
+                        _ => asking.came(writer.clone(), end, now_ms),
+                    }
                 }
                 self.next_writer(now_ms);
             }
@@ -915,7 +933,7 @@ impl Desk {
         self.end_waits();
         if let Some(writer) = far {
             if let Some(asking) = &mut self.asking {
-                asking.came(writer, End::Alone, now_ms);
+                asking.put_back(writer);
             }
             self.next_writer(now_ms);
         }
