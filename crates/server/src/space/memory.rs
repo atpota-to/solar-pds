@@ -297,14 +297,15 @@ const SPACE_HOUR: u32 = 600;
 /// leave a space no room for newcomers.
 const STRANGER_HOUR: u32 = 60;
 /// How much of it from one network, so that a crowd behind one address is not
-/// enough either.
+/// enough either. A large server is one network, with all who live there, and
+/// what it sends about one space is not held against it at the next.
 const NETWORK_HOUR: u32 = 300;
 /// The notices of one space taken in an hour from those who write there and
 /// are on no list. Over that only those are heard who sent less than
 /// [`STRANGER_HOUR`].
 const WRITERS_HOUR: u32 = 6000;
-/// How many issuers are counted at once, how many spaces and how many
-/// networks.
+/// How many issuers are counted at once, how many spaces, and how many networks
+/// at one space each.
 const MOST_COUNTED: usize = 256;
 
 /// How many there were since a count began.
@@ -341,7 +342,7 @@ impl Window {
     }
 }
 
-/// What was counted for one issuer, for one space or for one network.
+/// What was counted for one issuer, for one space or for one network there.
 #[derive(Default)]
 struct Count {
     /// Which, by [`short`].
@@ -372,18 +373,20 @@ pub(super) struct Unlisted<'n> {
 /// How many notices came, and from whom. Only those are counted whose
 /// signature is good, so nobody can use up what someone else may send.
 ///
-/// There is no count of all that strangers send together: whoever filled that
-/// would keep them out of every space here, by naming some that are not there.
-/// The three there are for each notice are looked at in the same way whether
-/// the space is here or not, and so say nothing of it.
+/// What is sent about a space takes room from nobody but that space and whoever
+/// sent it. Any count that all spaces share, or that all those share which are
+/// not here, could be filled by naming some that never were: it would keep
+/// strangers out of every space here, or tell which are. The three there are for
+/// each notice go by what the notice says and by nothing else, and so say nothing
+/// of whether the space is here.
 pub(super) struct Counts {
     /// By issuer.
     issuers: Vec<Count>,
     /// By space, of the notices of those who are on no list.
     spaces: Vec<Count>,
-    /// By network, of the notices of strangers. Each has a table of its own,
-    /// so that no notice pushes out by one name what it is counted with by
-    /// another.
+    /// By network and space, of the notices of strangers. Each has a table of
+    /// its own, so that no notice pushes out by one name what it is counted with
+    /// by another.
     networks: Vec<Count>,
 }
 
@@ -454,7 +457,8 @@ impl Counts {
             return self.count_writer(sent, now_ms);
         }
         let who = short(&[sent.issuer]);
-        let network = sent.from.map(|from| short(&[&from.to_string()]));
+        let network = sent.from;
+        let network = network.map(|from| short(&[&from.to_string(), sent.space]));
         let wait = all_over(&[
             self.space_full(sent.space, now_ms),
             there(&self.issuers, who)

@@ -26,7 +26,9 @@ use crate::respond::auth::auth_failure;
 use crate::respond::{App, Auth, Credentials, named};
 use solarpds_drisl::{Value, from_json};
 use solarpds_repo::token::{from_base64url, verify_service_either};
-use solarpds_space::{CLOCK_SKEW_SECS, CredentialUse, Kind, MAX_TOKEN_LEN, Member, Token};
+use solarpds_space::{
+    Access, CLOCK_SKEW_SECS, CredentialUse, Decision, Kind, MAX_TOKEN_LEN, Member, Policy, Token,
+};
 use solarpds_store::Account;
 use solarpds_store::space::Hosted;
 use solarpds_syntax::{Did, SpaceRef, Tid};
@@ -563,10 +565,15 @@ pub(crate) fn repo_notice(
     let active = store.account_status(&here)?.is_none();
     let hosted = store.hosted_space(space)?;
     let (member, writes) = match &hosted {
-        Some(hosted) => (
-            store.space_member(hosted, repo)?,
-            store.space_is_writer(hosted, repo)?,
-        ),
+        Some(hosted) => {
+            let member = store.space_member(hosted, repo)?;
+            // Whoever wrote there and may no longer is a stranger again, or they
+            // would learn by having more room that the space is here. What an
+            // app says of them is not known yet.
+            let may = |policy: &Policy| policy.may(authority, Some(repo), member, Access::Write);
+            let open = hosted.policy().map_or(Decision::No, may) != Decision::No;
+            (member, open && store.space_is_writer(hosted, repo)?)
+        }
         None => (None, false),
     };
     drop(app);

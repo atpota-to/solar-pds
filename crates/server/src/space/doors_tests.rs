@@ -176,8 +176,13 @@ fn a_stranger_who_is_told_to_wait_does_not_learn_which_spaces_are_here() {
         assert_eq!(of_kept, of_never);
         assert_eq!((of_kept.0, of_kept.1.as_deref()), (429, Some("3600")));
         here.memory.skip_ms(3_600_000);
-        // The network's.
+        // The network's, which is another for each space.
         heard(&here, 300, "elsewhere", false, (None, Some(3)));
+        assert_eq!(both(3).map(|answer| answer.0), [400, 400]);
+        here.memory.skip_ms(3_600_000);
+        for space in [&kept, &never] {
+            heard(&here, 300, space, false, (None, Some(3)));
+        }
         let [of_kept, of_never] = both(3);
         assert_eq!(of_kept, of_never);
         assert_eq!((of_kept.0, of_kept.1.as_deref()), (429, Some("3600")));

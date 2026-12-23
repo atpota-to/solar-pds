@@ -208,34 +208,55 @@ fn of_what_strangers_have_for_a_space_one_of_them_has_a_tenth_and_one_network_ha
         assert_eq!(counts.count_unlisted(&other, 600_000), None, "{n}");
     }
     let late = |space, from| sent("did:plc:late", space, false, from);
-    let full = counts.count_unlisted(&late("room", network(1)), 600_000);
-    assert_eq!(full, Some(3000));
-    let full = counts.count_unlisted(&late("other", network(1)), 600_000);
-    assert_eq!(full, Some(3000));
+    let mut come = |space, from, now_ms| counts.count_unlisted(&late(space, from), now_ms);
+    assert_eq!(come("room", network(1), 600_000), Some(3000));
     // From elsewhere, or from nobody knows where, there is room to the end of
     // what the space has.
-    for n in NETWORK_HOUR..SPACE_HOUR {
+    assert_eq!(come("room", None, 1_200_000), None);
+    for n in NETWORK_HOUR + 1..SPACE_HOUR {
         let who = format!("did:plc:{n}");
-        let from = (n % 2 == 0).then(|| network(n)).flatten();
-        let other = sent(&who, "room", false, from);
+        let other = sent(&who, "room", false, network(3));
         assert_eq!(counts.count_unlisted(&other, 1_200_000), None, "{n}");
     }
-    let full = counts.count_unlisted(&late("room", network(3)), 1_200_000);
-    assert_eq!(full, Some(2400));
-    // Of the space's wait and the network's it is the longer.
-    for n in 0..NETWORK_HOUR {
-        let who = format!("did:plc:{n}");
-        let other = sent(&who, "far", false, network(4));
-        assert_eq!(counts.count_unlisted(&other, 1_800_000), None, "{n}");
-    }
-    let full = counts.count_unlisted(&late("room", network(4)), 1_800_000);
-    assert_eq!(full, Some(3600));
+    let mut come = |space, from, now_ms| counts.count_unlisted(&late(space, from), now_ms);
+    assert_eq!(come("room", network(4), 1_200_000), Some(2400));
+    assert_eq!(come("room", None, 1_200_000), Some(2400));
     // What was refused went into none of the three.
-    assert!(there(&counts.networks, short(&["198.18.3.0"])).is_none());
-    assert_eq!(
-        counts.count_unlisted(&late("far", network(3)), 1_800_000),
-        None
-    );
+    assert!(there(&counts.networks, short(&["198.18.4.0", "room"])).is_none());
+}
+
+/// What a network sends about one space takes nothing from what may be sent
+/// about another, by that network or by anyone, however many it names. And of
+/// all the waits there are it is the longest that is told.
+#[test]
+fn what_is_sent_about_one_space_takes_nothing_from_the_next() {
+    let mut counts = Counts::new();
+    let crowd = |counts: &mut Counts, space: &str, now_ms| {
+        for n in 0..NETWORK_HOUR {
+            let who = format!("did:plc:{n}");
+            let word = sent(&who, space, false, network(1));
+            assert_eq!(counts.count_unlisted(&word, now_ms), None, "{space} {n}");
+        }
+        let late = sent("did:plc:late", space, false, network(1));
+        assert_eq!(counts.count_unlisted(&late, now_ms), Some(3600), "{space}");
+    };
+    crowd(&mut counts, "never", 0);
+    // Another network's half of the same begins the space's hour early.
+    for n in 0..NETWORK_HOUR {
+        let who = format!("did:web:{n}");
+        let word = sent(&who, "here", false, network(2));
+        assert_eq!(counts.count_unlisted(&word, 0), None, "{n}");
+    }
+    crowd(&mut counts, "here", 1_800_000);
+    // Naming hundreds more does not have it forgotten.
+    for n in 0..2 * MOST_COUNTED {
+        let (who, space) = (format!("did:key:{}", n / 50), format!("no space {n}"));
+        let word = sent(&who, &space, false, network(1));
+        assert_eq!(counts.count_unlisted(&word, 1_800_000), None, "{n}");
+    }
+    let late = |from| sent("did:plc:late", "here", false, network(from));
+    assert_eq!(counts.count_unlisted(&late(1), 1_800_000), Some(3600));
+    assert_eq!(counts.count_unlisted(&late(3), 1_800_000), Some(1800));
 }
 
 /// Those who write in a space already are not held by what strangers send, and
@@ -298,11 +319,11 @@ fn naming_many_spaces_gives_nobody_more_room() {
     }
     let mut taken = 0;
     for n in 0..3 * NETWORK_HOUR {
-        let (who, space) = (format!("did:web:{}", n / 30), format!("no space {n}"));
-        let word = sent(&who, &space, false, network(1));
+        let space = format!("no space {n}");
+        let word = sent("did:web:one", &space, false, network(1 + n % 9));
         taken += u32::from(counts.count_unlisted(&word, 1).is_none());
     }
-    assert_eq!(taken, NETWORK_HOUR);
+    assert_eq!(taken, STRANGER_HOUR);
     assert!(counts.spaces.len() <= MOST_COUNTED);
     assert!(counts.networks.len() <= MOST_COUNTED);
 }

@@ -77,11 +77,13 @@ What others learn without being let in:
   it has changed, at what time, and a digest of what is in it. It is not told
   what you wrote.
 - A stranger who asks after a space gets the same answer, `SpaceNotFound`,
-  whether there is none, it is a personal one or they are not let in. Two
+  whether there is none, it is a personal one or they are not let in. Three
   things tell more. For thirty days at the least after a space for others is
-  deleted, whoever asks is told that it was. And a space that an app decides
-  for is slower to refuse than one that does not exist, since the app is
-  asked.
+  deleted, whoever asks is told that it was. A space that an app decides for is
+  slower to refuse than one that does not exist, since the app is asked. And
+  somebody who has written in such a space, and whom its app has put out since,
+  may go on sending word of writes there for longer than a stranger may, before
+  they are told to wait.
 - This server's own log names the space and the account when another server
   will not take word of a change.
 
@@ -380,7 +382,7 @@ says otherwise. The times in which things are told are
 | tokens of those who asked to be let in, remembered as used; of one account; of one app | 4,096; 128; 1,024 | `MOST_ONCE`, `MOST_OF_ACCOUNT`, `MOST_OF_APP`, [`server/src/space/memory.rs`](../crates/server/src/space/memory.rs) |
 | how long a managing app or a listener has to answer | 10 seconds | `PATIENCE`, [`server/src/space/managed.rs`](../crates/server/src/space/managed.rs) and [`sync.rs`](../crates/server/src/space/sync.rs) |
 | notices from one account elsewhere, in an hour; in a day | 1,500; 10,000 | `ISSUER_HOUR`, `ISSUER_DAY`, [`server/src/space/memory.rs`](../crates/server/src/space/memory.rs) |
-| notices of one space in an hour from strangers, who are on no list and have not written there; from one of them; from one network | 600; 60; 300 | `SPACE_HOUR`, `STRANGER_HOUR`, `NETWORK_HOUR`, the same |
+| notices of one space in an hour from strangers, who are on no list and have not written there; from one of them, whatever spaces it names; from one network | 600; 60; 300 | `SPACE_HOUR`, `STRANGER_HOUR`, `NETWORK_HOUR`, the same |
 | the same from all who write there and are on no list; over that, from each | 6,000; 60 | `WRITERS_HOUR`, `STRANGER_HOUR`, the same |
 | credentials of a space taken back at once; in one notice | 1,000; 100 | `MAX_REVOKED`, [`store/src/space/revoked.rs`](../crates/store/src/space/revoked.rs); `MOST_AT_ONCE`, [`server/src/space/notify.rs`](../crates/server/src/space/notify.rs) |
 | the same for spaces that nobody here has a repo in; from one authority | 1,000; 200 | `MOST_AHEAD`, `MOST_AHEAD_OF_ONE`, [`server/src/space/memory.rs`](../crates/server/src/space/memory.rs) |
@@ -392,7 +394,8 @@ says otherwise. The times in which things are told are
 No stranger alone takes all the room that strangers have. Ten of them, at two
 networks, can: then nobody new is heard of in that one space for the rest of
 the hour. Whoever is on its list, or writes there already, is heard all the
-same.
+same. What is sent about one space, be it here or not, takes no room from
+another.
 
 Strangers with slow servers can hold every turn that strangers have. For whoever
 is known in a space there are others, and each of them has a share that nobody
