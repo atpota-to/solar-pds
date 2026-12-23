@@ -1,0 +1,377 @@
+//! Another PDS, asked as a client: the requests both ways of moving make, what
+//! came of them, and what an answer in JSON holds.
+
+use solarpds_drisl::{Key, Map, Value, from_json, to_json};
+use std::fs::File;
+use std::io::Read;
+use std::time::Duration;
+
+/// The largest repo taken in or sent out, and the largest blob.
+pub(super) const MAX_TRANSFER: usize = if (usize::MAX as u64) < (4 << 30) {
+    // A 32-bit system can count to one byte short of it.
+    usize::MAX
+} else {
+    4 << 30
+};
+/// The largest JSON answer read from another server.
+const MAX_JSON: usize = 4 * 1024 * 1024;
+
+/// How long another server may take over what it was sent before it says
+/// anything: it writes a whole repo to its disk in that time.
+const TAKING_IN: Duration = Duration::from_secs(300);
+
+/// Another PDS, asked as a client.
+pub(super) struct Remote {
+    /// Its address, with no slash at the end.
+    pub(super) base: String,
+    /// The access token of the session there, once there is one.
+    pub(super) access: Option<String>,
+}
+
+/// Why another server did not do what it was asked.
+#[derive(Debug)]
+pub(super) struct Failed {
+    /// The status it answered with, or `None` if there was no answer that could
+    /// be read.
+    pub(super) status: Option<u16>,
+    /// The error's name in the answer, if it had one.
+    pub(super) error: Option<String>,
+    /// All of it in words, made safe to show.
+    pub(super) words: String,
+}
+
+impl Failed {
+    /// There was no answer that could be read.
+    fn unanswered(words: String) -> Failed {
+        Failed {
+            status: None,
+            error: None,
+            words,
+        }
+    }
+
+    /// Whether the answer's error has this name.
+    pub(super) fn is(&self, name: &str) -> bool {
+        self.error.as_deref() == Some(name)
+    }
+
+    /// Whether the answer says that the server has no method of this name, as
+    /// one from before it was thought of has not. A server that is ill, or slow,
+    /// or refuses this request alone does not say so.
+    pub(super) fn no_such_method(&self) -> bool {
+        match self.status {
+            Some(501) => true,
+            // Of an account or a space that is not there, only a server that
+            // has the method speaks.
+            Some(404) => !["AccountNotFound", "RepoNotFound", "SpaceNotFound"]
+                .iter()
+                .any(|name| self.is(name)),
+            Some(400..=499) => {
+                self.is("MethodNotImplemented")
+                    || self.is("XRPCNotSupported")
+                    // The reference passes a method it does not know on to its
+                    // AppView, and says this if it was given none.
+                    || (self.is("InvalidRequest")
+                        && self.words.contains("No service configured for "))
+            }
+            _ => false,
+        }
+    }
+}
+
+impl From<Failed> for String {
+    fn from(failed: Failed) -> String {
+        failed.words
+    }
+}
+
+/// Percent-encodes a query value: anything but the unreserved characters.
+fn encode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for b in value.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~:".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// A value as JSON.
+pub(super) fn json(value: &Value) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    if !value.encode(&mut bytes) {
+        return Err("a value could not be written".into());
+    }
+    let mut out = Vec::new();
+    to_json(&bytes, &mut out).map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+/// A map value from fixed keys.
+pub(super) fn object(entries: Vec<(&str, Value)>) -> Value {
+    let entries = entries
+        .into_iter()
+        .map(|(k, v)| (Key(k.to_owned()), v))
+        .collect();
+    Value::Map(Map::from_entries(entries).unwrap_or_default())
+}
+
+/// The text a map has by a name, if it has any.
+pub(super) fn text_of<'v>(value: &'v Value, name: &str) -> Option<&'v str> {
+    match value.get(name) {
+        Some(Value::Text(text)) => Some(text),
+        _ => None,
+    }
+}
+
+impl Remote {
+    /// The server at an address, with no session yet.
+    pub(super) fn new(base: &str) -> Remote {
+        Remote {
+            base: base.trim_end_matches('/').to_owned(),
+            access: None,
+        }
+    }
+
+    /// Where a method is, with its parameters.
+    fn url(&self, nsid: &str, query: &[(&str, &str)]) -> String {
+        let mut url = format!("{}/xrpc/{nsid}", self.base);
+        for (i, (name, value)) in query.iter().enumerate() {
+            url.push(if i == 0 { '?' } else { '&' });
+            url.push_str(name);
+            url.push('=');
+            url.push_str(&encode(value));
+        }
+        url
+    }
+
+    /// The header for this token, or else for the session's.
+    fn auth(&self, token: Option<&str>) -> Option<String> {
+        token
+            .or(self.access.as_deref())
+            .map(|t| format!("Bearer {t}"))
+    }
+
+    /// What the server said when it refused, made safe to show.
+    fn refused(&self, nsid: &str, status: u16, body: &[u8]) -> Failed {
+        let said = from_json(body).ok();
+        let shown = |text: &str| solarpds_fetch::printable(text.as_bytes(), 300);
+        let error = said.as_ref().and_then(|v| text_of(v, "error")).map(shown);
+        let message = said.as_ref().and_then(|v| text_of(v, "message")).map(shown);
+        let words = match (&error, message) {
+            (Some(e), Some(m)) => format!("{} refused {nsid}: {status} {e}: {m}", self.base),
+            (Some(e), None) => format!("{} refused {nsid}: {status} {e}", self.base),
+            _ => {
+                let text = solarpds_fetch::printable(body, 200);
+                format!("{} refused {nsid}: {status} {text}", self.base)
+            }
+        };
+        Failed {
+            status: Some(status),
+            error,
+            words,
+        }
+    }
+
+    /// Makes one request with a small body, or none, and gives the answer's
+    /// JSON: null if it has none.
+    pub(super) fn call(
+        &self,
+        method: &str,
+        nsid: &str,
+        query: &[(&str, &str)],
+        body: Option<(&str, &[u8])>,
+        token: Option<&str>,
+    ) -> Result<Value, Failed> {
+        let auth = self.auth(token);
+        let mut headers: Vec<(&str, &str)> = Vec::new();
+        if let Some(auth) = &auth {
+            headers.push(("authorization", auth));
+        }
+        if let Some((kind, _)) = body {
+            headers.push(("content-type", kind));
+        }
+        let limits = solarpds_fetch::Limits {
+            max_answer: MAX_JSON,
+            ..solarpds_fetch::Limits::default()
+        };
+        let answer = solarpds_fetch::request(
+            method,
+            &self.url(nsid, query),
+            &headers,
+            body.map_or(&[][..], |(_, b)| b),
+            &limits,
+        )
+        .map_err(|e| Failed::unanswered(format!("asking {} for {nsid}: {e}", self.base)))?;
+        if answer.status != 200 {
+            return Err(self.refused(nsid, answer.status, &answer.body));
+        }
+        self.read(nsid, &answer.body)
+    }
+
+    /// The JSON of an answer: null if there is none.
+    fn read(&self, nsid: &str, body: &[u8]) -> Result<Value, Failed> {
+        if body.is_empty() {
+            return Ok(Value::Null);
+        }
+        from_json(body).map_err(|e| {
+            Failed::unanswered(format!(
+                "{} answered {nsid} with JSON that could not be read: {e}",
+                self.base
+            ))
+        })
+    }
+
+    /// Asks a query.
+    pub(super) fn get(&self, nsid: &str, query: &[(&str, &str)]) -> Result<Value, Failed> {
+        self.call("GET", nsid, query, None, None)
+    }
+
+    /// A procedure that takes no input, sent with no body.
+    pub(super) fn post_empty(&self, nsid: &str) -> Result<Value, Failed> {
+        self.call("POST", nsid, &[], None, None)
+    }
+
+    /// A procedure with its input in JSON.
+    pub(super) fn post(&self, nsid: &str, body: &Value) -> Result<Value, Failed> {
+        let bytes = json(body).map_err(Failed::unanswered)?;
+        self.call("POST", nsid, &[], Some(("application/json", &bytes)), None)
+    }
+
+    /// Opens a GET whose answer is large, to be read as it comes.
+    pub(super) fn open(
+        &self,
+        nsid: &str,
+        query: &[(&str, &str)],
+    ) -> Result<solarpds_fetch::Opened, Failed> {
+        let auth = self.auth(None);
+        let headers: Vec<(&str, &str)> =
+            auth.iter().map(|a| ("authorization", a.as_str())).collect();
+        let limits = solarpds_fetch::Limits {
+            max_answer: MAX_TRANSFER,
+            ..solarpds_fetch::Limits::default()
+        };
+        let mut opened =
+            solarpds_fetch::open("GET", &self.url(nsid, query), &headers, None, &limits)
+                .map_err(|e| Failed::unanswered(format!("asking {} for {nsid}: {e}", self.base)))?;
+        if opened.status != 200 {
+            let mut body = Vec::new();
+            let _ = (&mut opened.body).take(64 * 1024).read_to_end(&mut body);
+            return Err(self.refused(nsid, opened.status, &body));
+        }
+        Ok(opened)
+    }
+
+    /// Sends a large body from a file, as it is read.
+    pub(super) fn send_file(
+        &self,
+        nsid: &str,
+        kind: &str,
+        file: &mut File,
+        length: u64,
+    ) -> Result<Value, Failed> {
+        let auth = self.auth(None);
+        let mut headers: Vec<(&str, &str)> = vec![("content-type", kind)];
+        if let Some(auth) = &auth {
+            headers.push(("authorization", auth));
+        }
+        let limits = solarpds_fetch::Limits {
+            max_answer: MAX_JSON,
+            io: TAKING_IN,
+            ..solarpds_fetch::Limits::default()
+        };
+        let opened = solarpds_fetch::open(
+            "POST",
+            &self.url(nsid, &[]),
+            &headers,
+            Some((file as &mut dyn Read, length)),
+            &limits,
+        )
+        .map_err(|e| Failed::unanswered(format!("sending {nsid} to {}: {e}", self.base)))?;
+        let status = opened.status;
+        let mut body = opened.body;
+        let mut bytes = Vec::new();
+        body.read_to_end(&mut bytes).map_err(|e| {
+            Failed::unanswered(format!("reading {}'s answer to {nsid}: {e}", self.base))
+        })?;
+        if status != 200 {
+            return Err(self.refused(nsid, status, &bytes));
+        }
+        self.read(nsid, &bytes)
+    }
+
+    /// Signs in with a password, and keeps the access token.
+    pub(super) fn sign_in(&mut self, identifier: &str, password: &str) -> Result<Value, String> {
+        let session = self.post(
+            "com.atproto.server.createSession",
+            &object(vec![
+                ("identifier", Value::Text(identifier.to_owned())),
+                ("password", Value::Text(password.to_owned())),
+            ]),
+        )?;
+        self.access = Some(
+            text_of(&session, "accessJwt")
+                .ok_or("the session has no access token")?
+                .to_owned(),
+        );
+        Ok(session)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a server at this address says with a status and a body.
+    fn said(status: u16, body: &str) -> Failed {
+        Remote::new("https://pds.test/").refused(
+            "com.atproto.space.listSpaces",
+            status,
+            body.as_bytes(),
+        )
+    }
+
+    #[test]
+    fn a_server_that_has_no_such_method_is_told_from_one_that_is_ill() {
+        let none = [
+            (501, r#"{"error":"MethodNotImplemented"}"#),
+            (501, ""),
+            (404, ""),
+            (404, "<html>Not Found</html>"),
+            (404, r#"{"error":"MethodNotImplemented"}"#),
+            (400, r#"{"error":"MethodNotImplemented","message":"No."}"#),
+            (400, r#"{"error":"XRPCNotSupported"}"#),
+            (
+                400,
+                r#"{"error":"InvalidRequest","message":"No service configured for com.atproto.space.listSpaces"}"#,
+            ),
+        ];
+        for (status, body) in none {
+            assert!(said(status, body).no_such_method(), "{status} {body}");
+        }
+        let ill = [
+            (500, r#"{"error":"MethodNotImplemented"}"#),
+            (500, r#"{"error":"InternalServerError"}"#),
+            (502, r#"{"error":"UpstreamFailure"}"#),
+            (503, ""),
+            (504, ""),
+            (429, r#"{"error":"RateLimitExceeded"}"#),
+            (
+                400,
+                r#"{"error":"InvalidToken","message":"Bad token scope"}"#,
+            ),
+            (400, r#"{"error":"InvalidRequest","message":"No."}"#),
+            (401, r#"{"error":"AuthMissing"}"#),
+            (403, ""),
+            (404, r#"{"error":"RepoNotFound"}"#),
+            (404, r#"{"error":"AccountNotFound"}"#),
+            (302, ""),
+        ];
+        for (status, body) in ill {
+            assert!(!said(status, body).no_such_method(), "{status} {body}");
+        }
+        assert!(!Failed::unanswered("timed out".into()).no_such_method());
+    }
+}

@@ -1,9 +1,10 @@
 //! A repo in a space as an archive, for whoever may read it and for a move.
 
 use super::{SpaceHead, read};
-use crate::{Error, Store, import, rev_value, schema, session};
+use crate::{Account, Error, Store, import, rev_value, schema, session};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
-use solarpds_space::star;
+use solarpds_space::{Commit, star};
+use solarpds_syntax::{Did, SpaceRef};
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Write};
 
@@ -97,7 +98,34 @@ impl Store {
         Ok(written)
     }
 
-    /// The same, in a transaction that is there already.
+    /// Writes an account's repo in a space as an archive as it stands now, and
+    /// gives the head it is of; `None`, and nothing written, if there is no such
+    /// repo. For a move, or for whoever keeps the store: all else as
+    /// [`Store::space_archive`].
+    pub fn space_export_repo(
+        &self,
+        account: &Account,
+        space: SpaceRef<'_>,
+        out: &mut dyn Write,
+    ) -> Result<Option<SpaceHead>, Error> {
+        let repo = Did::new(&account.did).map_err(|_| Error::Corrupt("an account's DID"))?;
+        self.snapshot(|_| {
+            let Some(head) = self.space_head(account, space)? else {
+                return Ok(None);
+            };
+            let commit = Commit {
+                repo,
+                space,
+                rev: head.rev,
+                data: head.data,
+            };
+            self.write_archive(&head, &commit.star_meta(), out)?;
+            Ok(Some(head))
+        })
+    }
+
+    /// The same as [`Store::space_archive`], in a transaction that is there
+    /// already.
     fn write_archive(
         &self,
         head: &SpaceHead,

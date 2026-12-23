@@ -266,6 +266,48 @@ fn an_archive_of_a_head_the_repo_has_left_is_not_written() {
     assert_eq!(empty.data, SetHash::empty().data());
 }
 
+/// For a move, whose head need not be known before: the archive and the head it
+/// is of come from one look at the repo.
+#[test]
+fn a_repo_is_written_out_as_it_stands() {
+    let dir = TempDir::new("archive-export");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    let alice = account(&store, ALICE, true);
+    let uri = uri(FAR, "room");
+    let mut out = Vec::new();
+    // Before there is anything of spaces, and where there is no repo.
+    let none = store.space_export_repo(&alice, space(&uri), &mut out);
+    assert!(none.unwrap().is_none());
+    let bytes = record("com.example.note", "one", &[]);
+    let put = put("com.example.note/a", &bytes);
+    store
+        .space_write(&alice, space(&uri), &[put], START)
+        .unwrap();
+    let elsewhere = space_support::uri(FAR, "other");
+    let none = store.space_export_repo(&alice, space(&elsewhere), &mut out);
+    assert!(none.unwrap().is_none());
+    assert!(out.is_empty());
+    let head = store
+        .space_export_repo(&alice, space(&uri), &mut out)
+        .unwrap()
+        .unwrap();
+    let there = store.space_head(&alice, space(&uri)).unwrap().unwrap();
+    assert_eq!((head.rev, head.data), (there.rev, there.data));
+    let mut same = Vec::new();
+    store
+        .space_archive(&there, &meta(ALICE, &uri, &there), &mut same)
+        .unwrap();
+    assert_eq!(out, same);
+    // One who has left is written out all the same.
+    store.deactivate(ALICE, START).unwrap();
+    let mut left = Vec::new();
+    store
+        .space_export_repo(&alice, space(&uri), &mut left)
+        .unwrap()
+        .unwrap();
+    assert_eq!(left, same);
+}
+
 /// The names in a folder.
 fn names(dir: &TempDir) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(&dir.0)

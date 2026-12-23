@@ -11,8 +11,8 @@ use super::writers::{AHEAD_MICROS, MAX_WRITERS, keep_writer};
 use super::{Bound, Changed, Hosted, SpaceCommitted, SpaceError, schema};
 use crate::{Account, Error, Store, rev_column, rev_value};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
-use solarpds_space::Member;
 use solarpds_space::meta::{self, Entry, MetaError, Reader};
+use solarpds_space::{Member, SetHash};
 use solarpds_syntax::{Did, SpaceRef, Tid};
 use std::io::{ErrorKind, Read, Write};
 
@@ -148,6 +148,11 @@ impl Store {
     /// they are. What of the space's state is published is written to the
     /// account's repo in it, whether or not that has been brought here yet.
     ///
+    /// For an account that is on its way here that is no writing of its own: the
+    /// repo still counts as one from elsewhere, from the archive it came in, or
+    /// from what it was before. So a move that is run again sees that the repo
+    /// has still to be brought: see [`Store::space_source`].
+    ///
     /// The account need not be active, nor its spaces on: this is how they come
     /// here, before it is. `archive` is read with the store locked for others'
     /// writes, so it has to be a file and not a connection.
@@ -201,7 +206,12 @@ impl Store {
         if had.max(newest).is_some() {
             self.next_step(&tx, id, newest, now_micros)?;
         }
+        let moving = self.account_status(account)?.is_some();
+        let from = moving.then(|| source(&tx, account.id, id)).transpose()?;
         let repo = self.publish_all(&tx, account, space, now_micros)?;
+        if let (Some(from), Some(repo)) = (from, &repo) {
+            keep_source(&tx, repo.repo, from)?;
+        }
         if repo.is_none()
             && let Some(head) = self.space_head(account, space)?
         {
@@ -226,6 +236,24 @@ impl Store {
             repo,
             removed: Vec::new(),
         })
+    }
+
+    /// Deletes a space of an account that is on its way here, which has deleted it
+    /// where it comes from since the space was brought. As
+    /// [`Store::space_delete`], which is for an active account.
+    pub fn space_deleted_meanwhile(
+        &self,
+        space: &Hosted,
+        now_micros: u64,
+    ) -> Result<(), SpaceError> {
+        self.check_private()?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        crate::power::open_for_writes(&tx)?;
+        let gone = self.delete_in(&tx, space, now_micros)?;
+        tx.commit()?;
+        self.settled(gone.repo.as_ref());
+        self.clear_spare_rows(now_micros);
+        Ok(())
     }
 
     /// Lets go of the authority's half of every space the account is the
@@ -282,6 +310,40 @@ impl Store {
         self.announce();
         Ok(())
     }
+}
+
+/// What the authority's repo in a space counts as having come from: the head of
+/// the archive it was brought in, or else its own, or that of nothing if there is
+/// no repo yet.
+fn source(tx: &Transaction<'_>, account: i64, space: i64) -> Result<(i64, Vec<u8>), Error> {
+    let found = tx
+        .prepare_cached(
+            "SELECT ifnull(source_rev, rev), ifnull(source_data, data) FROM space_repo
+             WHERE account = ?1 AND space = ?2",
+        )?
+        .query_row((account, space), |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?;
+    Ok(found.unwrap_or_else(|| (0, SetHash::empty().data().to_vec())))
+}
+
+/// Puts that back after a commit that the account did not make.
+fn keep_source(tx: &Transaction<'_>, repo: i64, (rev, data): (i64, Vec<u8>)) -> Result<(), Error> {
+    tx.prepare_cached("UPDATE space_repo SET source_rev = ?2, source_data = ?3 WHERE id = ?1")?
+        .execute((repo, rev, data))?;
+    Ok(())
+}
+
+/// Lets go of where an account's repos in spaces came from, in the transaction
+/// that deactivates it: the next move that brings it here is another one.
+pub(crate) fn forget_sources(tx: &Transaction<'_>, account: i64) -> Result<(), Error> {
+    if schema::present(tx)? {
+        tx.execute(
+            "UPDATE space_repo SET source_rev = NULL, source_data = NULL
+             WHERE account = ?1 AND source_rev IS NOT NULL",
+            [account],
+        )?;
+    }
+    Ok(())
 }
 
 /// Has every writer of a space who is an account here, but for its authority,

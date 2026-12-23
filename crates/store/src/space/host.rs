@@ -367,36 +367,45 @@ impl Store {
     /// Nobody else is told: what others wrote in the space is theirs, and goes
     /// on being written by their servers.
     pub fn space_delete(&self, space: &Hosted, now_micros: u64) -> Result<(), SpaceError> {
-        let account = &space.account;
-        let uri = stored_space(&space.uri)?;
-        self.change(account, |tx| {
-            let Some(policy) = policy_now(tx, space)? else {
-                return Ok(Changed::default());
-            };
-            tx.execute(
-                "UPDATE space SET policy = NULL, deleted = ?2, was_personal = ?3 WHERE id = ?1",
-                (space.id, micros(now_micros)?, policy == Policy::Personal),
-            )?;
-            tx.execute("DELETE FROM space_member WHERE space = ?1", [space.id])?;
-            let writers = tx.execute("DELETE FROM space_writer WHERE space = ?1", [space.id])?;
-            if writers != 0 {
-                // The set of writers is another now. Somebody who listens and
-                // hears nothing of the deletion, because the space is made
-                // again first, finds at the next step that they missed one.
-                self.next_step(tx, space.id, None, now_micros)?;
-            }
-            listeners::owe_deletion(tx, space.id, now_micros)?;
-            let mut repo = self.clear_in(tx, account, uri, &|_| true, now_micros)?;
-            if let Some(done) = &mut repo {
-                self.note_writer(tx, uri, &account.did, done, now_micros)?;
-            }
-            Ok(Changed {
-                repo,
-                removed: Vec::new(),
-            })
-        })?;
+        self.change(&space.account, |tx| self.delete_in(tx, space, now_micros))?;
         self.clear_spare_rows(now_micros);
         Ok(())
+    }
+
+    /// The same inside the caller's transaction, whether or not the account is
+    /// active.
+    pub(super) fn delete_in(
+        &self,
+        tx: &Transaction<'_>,
+        space: &Hosted,
+        now_micros: u64,
+    ) -> Result<Changed, SpaceError> {
+        let account = &space.account;
+        let uri = stored_space(&space.uri)?;
+        let Some(policy) = policy_now(tx, space)? else {
+            return Ok(Changed::default());
+        };
+        tx.execute(
+            "UPDATE space SET policy = NULL, deleted = ?2, was_personal = ?3 WHERE id = ?1",
+            (space.id, micros(now_micros)?, policy == Policy::Personal),
+        )?;
+        tx.execute("DELETE FROM space_member WHERE space = ?1", [space.id])?;
+        let writers = tx.execute("DELETE FROM space_writer WHERE space = ?1", [space.id])?;
+        if writers != 0 {
+            // The set of writers is another now. Somebody who listens and
+            // hears nothing of the deletion, because the space is made
+            // again first, finds at the next step that they missed one.
+            self.next_step(tx, space.id, None, now_micros)?;
+        }
+        listeners::owe_deletion(tx, space.id, now_micros)?;
+        let mut repo = self.clear_in(tx, account, uri, &|_| true, now_micros)?;
+        if let Some(done) = &mut repo {
+            self.note_writer(tx, uri, &account.did, done, now_micros)?;
+        }
+        Ok(Changed {
+            repo,
+            removed: Vec::new(),
+        })
     }
 }
 

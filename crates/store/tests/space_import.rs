@@ -541,7 +541,7 @@ fn an_archive_that_is_not_what_it_says_is_refused_and_the_reason_is_said() {
                 ArchiveError::WrongRepo { .. }
                 | ArchiveError::WrongSpace { .. }
                 | ArchiveError::WrongType(_),
-                Ok(()),
+                Ok(_),
             ) => {}
             (want, Err(SpaceError::Archive(why))) => assert_eq!(why, *want, "{name}"),
             other => panic!("{name}: {other:?}"),
@@ -942,6 +942,43 @@ fn a_deactivated_accounts_repos_are_taken_in_and_told_of_later() {
     w.store.activate(ALICE, START).unwrap();
     // These two, and the space that the tables were made for.
     assert_eq!(w.store.space_owed(9).unwrap().len(), 3);
+}
+
+/// Two servers have taken the same from an account if the digests of what it
+/// wrote are the same, though each of them writes the policy and the members in
+/// the repo itself.
+#[test]
+fn the_digest_of_what_the_account_wrote_leaves_out_what_a_server_writes() {
+    let uri = uri(ALICE, "own");
+    let written = made(&mut Rng::new(41), 40, 20);
+    let hash = |records: &Records| {
+        let mut hash = SetHash::empty();
+        for (at, bytes) in records {
+            hash.add(at, &Cid::of_drisl(bytes)).unwrap();
+        }
+        hash.data()
+    };
+    let whole =
+        |records: &Records| archive_whole(&mut &archive(ALICE, &uri, START, records)[..]).unwrap();
+    assert_eq!(whole(&written), hash(&written));
+    let mut both = written.clone();
+    for (collection, key) in [
+        ("com.atproto.space.policy", "self"),
+        ("com.atproto.memberspace.member", BOB),
+    ] {
+        both.insert(
+            format!("{collection}/{key}"),
+            record(collection, "as this server says it", &[]),
+        );
+    }
+    assert_ne!(hash(&both), hash(&written));
+    assert_eq!(whole(&both), hash(&written));
+    // What is the account's own is not left out for looking like them.
+    both.insert(
+        "com.atproto.memberspace.members/x".into(),
+        record("com.atproto.memberspace.members", "mine", &[]),
+    );
+    assert_ne!(whole(&both), hash(&written));
 }
 
 /// As a write is: an active account cannot have this server knock at any number

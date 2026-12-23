@@ -194,21 +194,29 @@ pub fn archive_head(input: &mut dyn Read) -> Result<ArchiveHead, SpaceError> {
 /// it is one, and that all of them come to the digest its commit has. Nothing is
 /// done with it. This is for a caller that is not going to take it in and has to
 /// say which is wrong, the archive or that it was sent here.
-pub fn archive_whole(input: &mut dyn Read) -> Result<(), SpaceError> {
-    let (mut head, mut all) = (None, SetHash::empty());
+///
+/// What it gives is the digest of the records without those that only a server
+/// itself writes, of the policy and the members of a space. Two servers have
+/// taken the same from an account if they agree on that, however each of them
+/// writes the others.
+pub fn archive_whole(input: &mut dyn Read) -> Result<[u8; 32], SpaceError> {
+    let (mut head, mut all, mut written) = (None, SetHash::empty(), SetHash::empty());
     read_archive(input, &mut |item, _| {
         match item {
             Item::Meta(meta) => head = Some(ArchiveHead::read(meta)?),
             Item::Pair { key, value } => {
                 let (path, cid) = record_at(key, value)?;
                 all.add(path.as_str(), &cid).map_err(too_long)?;
+                if !published(path.as_str()) {
+                    written.add(path.as_str(), &cid).map_err(too_long)?;
+                }
             }
             Item::End => {}
         }
         Ok(true)
     })?;
     match head {
-        Some(head) if head.data == all.data() => Ok(()),
+        Some(head) if head.data == all.data() => Ok(written.data()),
         Some(_) => Err(ArchiveError::WrongDigest.into()),
         None => Err(StarError::CutShort.into()),
     }
@@ -308,7 +316,8 @@ impl Store {
     /// itself, it has it already.
     ///
     /// The archive's own revision and digest are kept until the repo is first
-    /// written to here: see [`Store::space_source`].
+    /// written to here, or the account is deactivated: see
+    /// [`Store::space_source`].
     ///
     /// This takes as long as the archive is, and is best done over a connection
     /// of its own, from [`Store::another`]. How large an archive may be is for

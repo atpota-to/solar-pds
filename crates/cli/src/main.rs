@@ -32,9 +32,9 @@
 //! solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
 //! solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
 //!                  --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
-//!                  [--leave-missing-blobs]
+//!                  [--leave-missing-blobs] [--without-spaces]
 //! solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
-//!                   [--email <email>] [--invite <code>] [--plc <url>]
+//!                   [--email <email>] [--invite <code>] [--plc <url>] [--without-spaces]
 //! solarpds plc check <did> <log.json|->
 //! solarpds plc genesis <key-file> --handle <handle> --pds <url>
 //!                      [--signing-key <did:key>] [--rotation-key <did:key>]...
@@ -113,6 +113,14 @@
 //! recommends with this store's rotation key, keeping any other rotation
 //! keys ahead of its own, activates the account there and deactivates it
 //! here. Only `did:plc` accounts move.
+//!
+//! What the account has in spaces moves with it both ways: the policy and the
+//! members of those that are its own, its repo in each, and the blobs those
+//! name. If some of it cannot be brought, the move stops before anything is
+//! final, and names it. `--without-spaces` leaves all of it where it is. A
+//! server from before spaces has none, and cannot be given any. `move-in` gives
+//! the account a key of its own here for what it writes in spaces, in the place
+//! of the old server's.
 //!
 //! `plc check` checks a `did:plc`'s operations, as the PLC directory's
 //! `https://plc.directory/<did>/log` gives them, from a file or standard
@@ -219,9 +227,9 @@ const USAGE: &str = "usage:
   solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
   solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
                    --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
-                   [--leave-missing-blobs]
+                   [--leave-missing-blobs] [--without-spaces]
   solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
-                    [--email <email>] [--invite <code>] [--plc <url>]
+                    [--email <email>] [--invite <code>] [--plc <url>] [--without-spaces]
   solarpds plc check <did> <log.json|->
   solarpds plc genesis <key-file> --handle <handle> --pds <url>
                        [--signing-key <did:key>] [--rotation-key <did:key>]...";
