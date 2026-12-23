@@ -54,6 +54,15 @@ fn records_sql(values: bool, reverse: bool) -> &'static str {
     }
 }
 
+/// The query behind [`Store::spaces_of`]: the spaces that an account has a repo
+/// in, and those between two references whose authority it is.
+const SPACES_SQL: &str = "
+SELECT s.uri, s.policy IS NULL AND s.deleted IS NOT NULL
+FROM (SELECT space AS id FROM space_repo WHERE account = ?2
+      UNION SELECT id FROM space WHERE uri > ?3 AND uri < ?4 AND host = ?2) n
+CROSS JOIN space s ON s.id = n.id
+WHERE s.uri > ?1 ORDER BY s.uri";
+
 /// A CID from a column of a row.
 pub(super) fn cid_at(row: &Row<'_>, at: usize) -> Result<Cid, Error> {
     cid_column(row.get_ref(at)?.as_blob().map_err(rusqlite::Error::from)?)
@@ -283,16 +292,12 @@ impl Store {
         let from = after
             .unwrap_or_default()
             .max(prefix.as_deref().unwrap_or_default());
-        // Along the references, so that they come in order without being
-        // sorted, however many there are.
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT s.uri, s.policy IS NULL AND s.deleted IS NOT NULL FROM space s
-             WHERE s.uri > ?1
-               AND (s.host = ?2
-                    OR EXISTS (SELECT 1 FROM space_repo r WHERE r.account = ?2 AND r.space = s.id))
-             ORDER BY s.uri",
-        )?;
-        let mut rows = stmt.query((from, account.id))?;
+        // By the account and not along all the spaces that anybody here is in.
+        // Its own are those that begin with its DID.
+        let mut stmt = self.conn.prepare_cached(SPACES_SQL)?;
+        // The character after a slash.
+        let end = format!("at:space/{}0", account.did);
+        let mut rows = stmt.query((from, account.id, &own, end))?;
         while let Some(row) = rows.next()? {
             let uri = text_at(row, 0)?;
             if prefix
@@ -362,5 +367,52 @@ impl Store {
             }
             last = Some(cid);
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// How SQLite goes about a query, a step a line.
+    fn plan(sql: &str) -> Vec<String> {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::schema::prepare(&conn, true).unwrap();
+        let tx = conn.unchecked_transaction().unwrap();
+        schema::ensure(&tx).unwrap();
+        let mut stmt = tx.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let any = vec![1i64; stmt.parameter_count()];
+        stmt.query_map(rusqlite::params_from_iter(any), |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    /// A page of a large repo costs what the page has, and not what the repo
+    /// has.
+    #[test]
+    fn a_page_of_records_is_found_and_not_sorted() {
+        for values in [true, false] {
+            for reverse in [true, false] {
+                let plan = plan(records_sql(values, reverse));
+                assert_eq!(plan.len(), 1, "{plan:?}");
+                assert!(
+                    plan.iter().all(|step| step.starts_with("SEARCH")),
+                    "{plan:?}"
+                );
+            }
+        }
+    }
+
+    /// Others may be in a hundred thousand spaces that this account is not in.
+    #[test]
+    fn an_accounts_spaces_are_found_without_reading_everybodys() {
+        let plan = plan(SPACES_SQL);
+        let scans: Vec<&String> = plan
+            .iter()
+            .filter(|step| step.starts_with("SCAN"))
+            .collect();
+        assert!(scans.iter().all(|step| *step == "SCAN n"), "{plan:?}");
     }
 }

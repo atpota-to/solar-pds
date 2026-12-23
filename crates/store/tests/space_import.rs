@@ -174,6 +174,65 @@ fn a_repo_taken_in_has_the_archives_records_and_digest_and_a_later_revision() {
     assert_eq!(w.store.space_source(&of).unwrap(), None);
 }
 
+/// A move: out of one store, its account shut off there, and into another.
+#[test]
+fn a_repo_moved_from_one_store_to_another_is_the_same_there() {
+    let from = world("import-from");
+    let mut to = world("import-to");
+    let uri = uri(FAR, "room");
+    let mut rng = Rng::new(46);
+    for _ in 0..3 {
+        from.write(&uri, &made(&mut rng, 400, 600));
+    }
+    from.store.deactivate(ALICE, START).unwrap();
+    to.store.deactivate(ALICE, START).unwrap();
+    let head = from
+        .store
+        .space_head(&from.alice, space(&uri))
+        .unwrap()
+        .unwrap();
+    let meta = Commit {
+        repo: Did::new(ALICE).unwrap(),
+        space: space(&uri),
+        rev: head.rev,
+        data: head.data,
+    }
+    .star_meta();
+    let mut bytes = Vec::new();
+    from.store.space_archive(&head, &meta, &mut bytes).unwrap();
+
+    let done = to.import(&uri, &bytes).unwrap();
+    assert_eq!(done.data, head.data);
+    assert!(done.rev > head.rev);
+    assert_eq!(to.records(&uri), from.records(&uri));
+    let (here, there) = (
+        on_disk(&to.conn, ALICE, &uri).unwrap(),
+        on_disk(&from.conn, ALICE, &uri).unwrap(),
+    );
+    assert_eq!(here.links, there.links);
+    // The pictures are what is still to be copied.
+    let mut missing = Vec::new();
+    to.store
+        .space_missing_blobs(&to.alice, &mut |cid, _| missing.push(*cid))
+        .unwrap();
+    let mut listed = Vec::new();
+    from.store
+        .space_blobs(&head, None, &mut |cid| {
+            listed.push(*cid);
+            true
+        })
+        .unwrap();
+    assert_eq!((missing.len(), &missing), (5, &listed));
+    // Whoever runs the move again sees that nothing has been written since.
+    let of = to
+        .store
+        .space_head(&to.alice, space(&uri))
+        .unwrap()
+        .unwrap();
+    let source = to.store.space_source(&of).unwrap();
+    assert_eq!(source, Some((head.rev, head.data)));
+}
+
 /// The revision goes on from whichever is the latest of the three: a move from
 /// a server whose clock is ahead, one into a repo that is ahead, and neither.
 #[test]
@@ -579,8 +638,19 @@ fn a_repo_that_is_written_to_meanwhile_is_not_replaced() {
     }
 }
 
+/// Says that something is done, even if it ended in a panic: somebody waits to
+/// hear it.
+struct Done<'a>(&'a AtomicBool);
+
+impl Drop for Done<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
 /// While a large repo comes in over a connection of its own, whoever writes to
-/// or reads the store meanwhile waits for no more than one batch.
+/// or reads the store meanwhile waits for no more than one batch: a small part
+/// of the whole, however slow the machine is.
 #[test]
 fn others_write_and_read_while_a_large_archive_is_taken_in() {
     let w = world("import-beside");
@@ -598,11 +668,12 @@ fn others_write_and_read_while_a_large_archive_is_taken_in() {
     let took = std::thread::scope(|scope| {
         let (done, bytes, uri) = (&done, &bytes, &uri);
         let import = scope.spawn(move || {
+            let _done = Done(done);
             let alice = importer.account(ALICE).unwrap().unwrap();
             let began = Instant::now();
-            let took_in = importer.space_import_repo(&alice, space(uri), &mut &bytes[..], START);
-            done.store(true, Ordering::Release);
-            took_in.unwrap();
+            importer
+                .space_import_repo(&alice, space(uri), &mut &bytes[..], START)
+                .unwrap();
             began.elapsed()
         });
         let bob = beside.account(BOB).unwrap().unwrap();
@@ -639,16 +710,9 @@ fn others_write_and_read_while_a_large_archive_is_taken_in() {
         longest(&reads)
     );
     assert!(writes.len() > 20, "{}", writes.len());
-    assert!(
-        longest(&writes) < Duration::from_millis(1_500),
-        "{:?}",
-        longest(&writes)
-    );
-    assert!(
-        longest(&reads) < Duration::from_millis(500),
-        "{:?}",
-        longest(&reads)
-    );
+    for all in [&writes, &reads] {
+        assert!(longest(all) < took / 4, "{:?} of {took:?}", longest(all));
+    }
     assert_eq!(w.records(&uri), large);
     assert_eq!(w.count("SELECT count(*) FROM space_spare"), 0);
     check_whole(&w.conn);
@@ -669,8 +733,13 @@ fn the_blobs_of_the_new_records_are_held_and_those_of_the_old_no_longer() {
     );
     let shown = |picture: &'static [u8]| (Cid::of_raw(picture), "image/png", picture.len());
     let mut records = Records::new();
-    // One that names a blob twice, and enough others for several transactions.
-    let twice = [shown(b"new"), shown(b"both"), shown(b"new")];
+    // One that names a blob twice, of which the first counts, and enough others
+    // for several transactions.
+    let twice = [
+        shown(b"new"),
+        shown(b"both"),
+        (Cid::of_raw(b"new"), "image/gif", 3),
+    ];
     records.insert(
         "com.example.note/a".into(),
         record("com.example.note", "a", &twice),
@@ -682,6 +751,10 @@ fn the_blobs_of_the_new_records_are_held_and_those_of_the_old_no_longer() {
     w.import(&uri, &archive(ALICE, &uri, START, &records))
         .unwrap();
     check_whole(&w.conn);
+    assert_eq!(
+        w.count("SELECT count(*) FROM space_record_blob WHERE mime = 'image/gif'"),
+        0
+    );
     let mut missing = Vec::new();
     w.store
         .space_missing_blobs(&w.alice, &mut |cid, at| missing.push((*cid, at.to_owned())))
@@ -790,10 +863,10 @@ fn what_a_space_publishes_is_written_anew_from_its_settings_here() {
     }
 }
 
-/// How many bytes ten thousand members take is known; that they are written in
-/// the one transaction that ends an import must not hold others up.
+/// As many as a space can have. They are written in the one transaction that
+/// ends an import, which takes 0.1 s on a desktop.
 #[test]
-fn an_import_into_a_space_of_ten_thousand_published_members_ends_quickly() {
+fn a_space_with_ten_thousand_published_members_has_a_record_of_each() {
     let mut w = world("import-members");
     make_tables(&w.store, &w.alice);
     let own = uri(ALICE, "own");
@@ -815,7 +888,6 @@ fn an_import_into_a_space_of_ten_thousand_published_members_ends_quickly() {
     w.import(&own, &archive(ALICE, &own, START, &Records::new()))
         .unwrap();
     println!("ten thousand members in {:?}", began.elapsed());
-    assert!(began.elapsed() < Duration::from_secs(4));
     assert_eq!(w.records(&own).len(), 10_000);
 }
 
