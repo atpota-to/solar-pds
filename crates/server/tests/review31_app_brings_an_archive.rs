@@ -38,6 +38,7 @@ use space_support::by_members;
 use space_support::mover::{archive, bytes, earlier, kept};
 use space_support::oauth::{self as oauth_support, Client, DID, HOST, ORIGIN, Server};
 use space_support::oauth::{form, now, read_reply, start};
+use std::collections::BTreeSet;
 use std::io::Write;
 
 /// A diary: its type, and what goes in it.
@@ -46,6 +47,42 @@ const DIARY: &str = "com.example.diary";
 const ENTRY: &str = "com.example.entry";
 /// All an app needs to keep a diary for someone.
 const KEEPS: &str = "atproto space:com.example.diary?collection=*&manage=create&manage=update";
+
+/// What an app may ask for, and whether that lets it bring an archive.
+const ASKS: [(&str, bool); 10] = [
+    ("atproto", false),
+    ("atproto repo:*", false),
+    ("atproto space:com.example.diary?action=read", false),
+    (
+        "atproto space:com.example.diary?collection=com.example.entry",
+        false,
+    ),
+    (
+        "atproto space:com.example.diary?collection=*&action=read_self&action=create\
+         &action=update&action=delete",
+        false,
+    ),
+    (
+        "atproto space:com.example.diary?action=read&manage=create&manage=delete",
+        false,
+    ),
+    ("atproto space:com.example.diary?collection=*", true),
+    // What the one leaves out the other gives.
+    (
+        "atproto space:com.example.diary?collection=*&action=read&action=create \
+         space:*?collection=*&action=update&action=delete",
+        true,
+    ),
+    (
+        "atproto space:com.example.diary?action=read_self&manage=create&manage=update",
+        true,
+    ),
+    (
+        "atproto space:com.example.diary?action=read_self&manage=create \
+         space:*?authority=*&manage=update&action=read_self",
+        true,
+    ),
+];
 
 /// An app somebody has let in.
 struct In<'s> {
@@ -114,7 +151,11 @@ impl In<'_> {
 /// page said.
 fn let_in<'s>(server: &'s Server, scope: &str) -> (In<'s>, String) {
     let app = app();
-    app.publish(&server.world, scope);
+    // What it declares is read once, so it is all that any of them here ask.
+    let all = ASKS.iter().map(|(scope, _)| *scope).chain([KEEPS, scope]);
+    let all: BTreeSet<&str> = all.flat_map(|scope| scope.split(' ')).collect();
+    let all: Vec<&str> = all.into_iter().collect();
+    app.publish(&server.world, &all.join(" "));
     let page = open(server, &pushed(server, &app, scope, &[]));
     assert_eq!(page.status, 200, "{}", page.text());
     let access = app.exchange(server, &code(&allow(server, &page))).tokens();
@@ -189,6 +230,10 @@ fn off_with_a_diary(name: &str) -> (Server, String) {
 
 /// What the page says of an account that is switched off.
 const CANNOT: &str = "It cannot change the records until the account is switched on again.";
+/// What it says where an app can bring an archive.
+const EXCEPT: &str = "It cannot change the records until the account is switched on again, except \
+                      that it can replace what you have in a space, or who is in one, with a copy \
+                      it brings.";
 
 #[test]
 fn an_app_on_an_account_that_is_off_cannot_change_what_is_in_a_space_if_the_page_says_so() {
@@ -204,6 +249,9 @@ fn an_app_on_an_account_that_is_off_cannot_change_what_is_in_a_space_if_the_page
         "the page said {CANNOT:?}, and the app has {after:?} where there was {before:?}: {}",
         answer.status
     );
+    // A move needs it done, so it is the page that has to say so.
+    assert_eq!(after, ["What the app would have me say"]);
+    assert!(said.contains(EXCEPT), "{said}");
 }
 
 #[test]
@@ -222,6 +270,28 @@ fn nor_who_is_in_one() {
         "the page said {CANNOT:?}, and the app has let in {after}: {}",
         answer.status
     );
+    assert_ne!(after, json!([]));
+    assert!(said.contains(EXCEPT), "{said}");
+}
+
+/// The page is as short as it was for an app that can bring none.
+#[test]
+fn the_page_says_it_of_every_app_that_can_bring_an_archive_and_of_few_others() {
+    let (server, space) = off_with_a_diary("review31-app-off-says");
+    let who = by_members(false, false);
+    let repo = one_entry(&space, "What the app would have me say");
+    let meta = kept(&space, &who, &[], &[]);
+    for (scope, says) in ASKS {
+        let (app, said) = let_in(&server, scope);
+        assert_eq!(said.contains(EXCEPT), says, "{scope}: {said}");
+        assert_eq!(said.contains(CANNOT), !says, "{scope}: {said}");
+        let brought = [
+            app.brings("com.atproto.space.importRepo", &repo),
+            app.brings("com.atproto.space.importSpaceMeta", &meta),
+        ];
+        let can = brought.iter().any(|answer| answer.status == 200);
+        assert_eq!(can, says, "{scope}: {}", brought[0].text());
+    }
 }
 
 #[test]
@@ -241,4 +311,6 @@ fn nor_put_anything_in_anothers_space_where_the_page_says_it_is_refused() {
         (200, 1),
         "the page said {refuses:?}"
     );
+    assert_eq!(answer.status, 400, "{}", answer.text());
+    assert!(answer.text().contains("spaces are not turned on"));
 }

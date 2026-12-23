@@ -29,7 +29,7 @@ use solarpds_oauth::jwk::Key;
 use solarpds_oauth::params::{AuthorizationRequest, Prompt, ResponseMode};
 use solarpds_oauth::request::Request;
 use solarpds_oauth::scope::words::describe;
-use solarpds_oauth::scope::{Action, Scope};
+use solarpds_oauth::scope::{Action, ManageOp, Scope, SpaceScope};
 use solarpds_oauth::session::session_end;
 use solarpds_oauth::space_type::SpaceType;
 use solarpds_oauth::tokens::SessionId;
@@ -560,7 +560,13 @@ impl Asking {
         }
         who_fields(&mut html, name, hinted, wrong);
         if let Some(account) = account.as_ref().filter(|_| off) {
-            html.put("<p class=\"care\">This account is switched off on this server. An app that signs in to it can read every record and file in it, whatever it asks for. It cannot change the records until the account is switched on again.</p><input type=\"hidden\" name=\"off\" value=\"")
+            html.put("<p class=\"care\">This account is switched off on this server. An app that signs in to it can read every record and file in it, whatever it asks for. It cannot change the records until the account is switched on again")
+                .put(if brings_copies(&granted.scope) {
+                    ", except that it can replace what you have in a space, or who is in one, with a copy it brings"
+                } else {
+                    ""
+                })
+                .put(".</p><input type=\"hidden\" name=\"off\" value=\"")
                 .say(&account.did)
                 .put("\">");
         }
@@ -750,6 +756,31 @@ fn writes_elsewhere(granted: &str, me: Option<&str>) -> bool {
         let elsewhere = space.authority != "self" && Some(&*space.authority) != me;
         puts && elsewhere && space.collections.iter().next().is_some()
     })
+}
+
+/// Whether a list of scopes may let an app put an archive in the place of what
+/// is in a space, or of who is in one. That is done for an account that is
+/// switched off too, or it could not be moved. It may be said of an app that
+/// cannot, as where it takes two scopes that are for different spaces, and never
+/// left out for one that can.
+fn brings_copies(granted: &str) -> bool {
+    let scopes = || {
+        granted
+            .split(' ')
+            .filter_map(|scope| match Scope::parse(scope) {
+                Scope::Space(space) => Some(space),
+                _ => None,
+            })
+    };
+    let all_kinds = |space: &SpaceScope<'_>| space.collections.iter().any(|name| name == "*");
+    let replaces = scopes().any(|space| space.reads)
+        && [Action::Create, Action::Update, Action::Delete]
+            .into_iter()
+            .all(|action| scopes().any(|space| space.writes.has(action) && all_kinds(&space)));
+    let lets_in = [ManageOp::Create, ManageOp::Update]
+        .into_iter()
+        .all(|op| scopes().any(|space| space.manages.has(op)));
+    replaces || lets_in
 }
 
 /// For whom spaces are not switched on here, among those who might sign in
