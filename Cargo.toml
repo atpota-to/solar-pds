@@ -40,6 +40,7 @@ k256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 
 # SQLite, compiled in, so there is nothing to install on the box.
+# `.cargo/config.toml` says which parts of it are left out.
 rusqlite = { version = "0.43", default-features = false, features = ["bundled", "cache"] }
 
 # Splits a request's first lines into method, target and headers. Nothing
