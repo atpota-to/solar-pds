@@ -309,8 +309,8 @@ with its pictures, and for those it keeps, the rule, the members and the
 writers. The account gets a new key for spaces at the new server, and people
 who stayed go on writing in its spaces without doing anything.
 
-The list of writers is a copy, and the old server is the host until the account
-is active here. What somebody with an account here writes in between is judged
+The list of writers is a copy, taken for the last time right before the account
+is activated here, and the old server is the host until then. What somebody with an account here writes in between is judged
 here then, if the copy does not have it. Whoever the old server had refused or
 taken out by the time of the copy stays out until they write again. The time of
 the copy goes by this server's clock, before the copy is asked for, or, if the

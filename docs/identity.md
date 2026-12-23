@@ -204,17 +204,20 @@ sign the operation that names this server at `https://<hostname>`, this
 store's rotation key after any `--recovery-key`s, the new signing key and a
 new key for spaces, and keeps the rest of the DID as it was; checks that
 operation follows the chain and says what was asked; sends it to the directory
-and reads it back; keeps the new document; activates the account here; and
-deactivates it there. If only that last cannot be done, the run says that the
+and reads it back; copies once more what has changed in the spaces; keeps the
+new document; activates the account here; and deactivates it there. If only that last cannot be done, the run says that the
 move is made and what is left, and running it again does no more than that. If
 the directory gives no answer, the run says to run the same command again:
 once the directory names this server with this store's keys, that finishes the
 move whatever else has happened, and says what the old server took since the
 copy and which blobs are missing.
 
-What an app writes at the old server after that last look, and before the
-account is deactivated there, is not brought along, in a space or in the public
-repo.
+What an app writes at the old server after it was last looked at, and before
+the account is deactivated there, is not brought along. For the public repo that
+look is before the operation is signed, and for spaces it is after the directory
+has it, right before the account is activated here. The old server has heard
+until then of what others write in the account's spaces, and nobody says that
+again.
 
 `move-out` needs no code, since the store's own rotation key signs the move.
 It makes the account on the new server with a token signed by the account's
