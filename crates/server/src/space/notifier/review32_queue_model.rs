@@ -503,7 +503,7 @@ impl Model {
                 let at = self.at(endpoint);
                 (Some(at), self.now + self.places[at].takes_ms)
             }
-            Task::Owed(Owed::Judge { .. }) => unreachable!(),
+            Task::Owed(Owed::Judge { .. }) => panic!("nobody is judged here"),
             Task::Live(listener, _) => {
                 let at = self.at(&listener.endpoint);
                 (Some(at), self.now + self.places[at].takes_ms)
@@ -607,7 +607,7 @@ impl Model {
                     all.find(|(one, _)| (&one.space, &one.did) == (&writer.space, &writer.did));
                 there.map_or(0, |(_, at)| *at)
             }
-            _ => unreachable!(),
+            _ => panic!("where they are is known"),
         };
         if !self.directory.0 {
             if let Task::Owed(Owed::Repo { repo, .. }) = &flight.task {
@@ -677,7 +677,7 @@ impl Model {
                             end.tries += 1;
                         }
                     }
-                    Owed::Judge { .. } => unreachable!(),
+                    Owed::Judge { .. } => panic!("nobody is judged here"),
                 }
                 end
             }

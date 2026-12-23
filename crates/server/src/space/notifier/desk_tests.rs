@@ -1126,8 +1126,10 @@ fn after_one_failure_the_next_writer_is_waited_for_and_not_missed() {
         desk.begin_asking(5, now);
     };
     let begins = || {
-        let mut desk = Desk::default();
-        desk.ask = true;
+        let mut desk = Desk {
+            ask: true,
+            ..Desk::default()
+        };
         goes_on(&mut desk, NOW);
         desk.writers(far(&["a", "b", "c", "d"]), NOW);
         desk
