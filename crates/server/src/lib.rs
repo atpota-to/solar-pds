@@ -10,7 +10,16 @@
 //! and listings as JSON, proofs, blobs, and the stream of changes. An app
 //! someone is signed in to, with an app password or with OAuth,
 //! may write for them, and have its other requests passed on to the
-//! services that answer those.
+//! services that answer those. What an account keeps in a space is read and
+//! written by the methods of `space`, which has a table of them.
+
+// What the tests in `tests/` share is written for this crate from outside.
+// Those in here use it too, and then the crate has to have that name inside.
+#[cfg(test)]
+extern crate self as solarpds_server;
+#[cfg(test)]
+#[path = "../tests/oauth_support/mod.rs"]
+mod oauth_support;
 
 mod oauth;
 pub mod plc_directory;

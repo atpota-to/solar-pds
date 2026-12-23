@@ -23,6 +23,7 @@ use crate::space::{self, Notifier};
 use solarpds_http::{Length, begin_chunk, end_chunk, parse, websocket, write_last_chunk};
 use solarpds_repo::{encode_error, encode_info};
 use solarpds_store::PowerState;
+use std::cell::RefCell;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,9 +38,9 @@ pub struct Limits {
     /// request. If every one is in the middle of a request or a response,
     /// the new one is told the server is busy and closed.
     pub max_connections: usize,
-    /// Repo exports, and blobs larger than 2 MiB, sent at once. One more is
-    /// told the server is busy. Either can take minutes to a slow reader,
-    /// and this keeps a few of them from taking every place.
+    /// Repo exports, and blobs and archives larger than 2 MiB, sent at once.
+    /// One more is told the server is busy. Any of them can take minutes to a
+    /// slow reader, and this keeps a few of them from taking every place.
     pub max_streams: usize,
     /// How long a long answer's writer may wait on its client before its
     /// place can go to a newcomer, when every place is taken. A reader that
@@ -226,9 +227,9 @@ impl Places {
 }
 
 struct Shared {
-    /// Shared with the notifier, whose thread is not a connection's.
+    /// The server, with the store. The notifier has it too.
     app: Arc<Mutex<App>>,
-    /// What tells others that a space has changed.
+    /// What tells other servers that a space has changed.
     notifier: Notifier,
     /// What signing in with OAuth remembers, used with the store free.
     oauth: Arc<Memory>,
@@ -288,6 +289,16 @@ impl Shared {
         self.app.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Tells a client that uses DPoP its next nonce, with the answer. Every
+    /// answer to a request that could be read goes through here, those that
+    /// take the place of another too.
+    fn marked(&self, mut response: Response, dpop: bool) -> Response {
+        if dpop {
+            self.oauth.mark(&mut response);
+        }
+        response
+    }
+
     /// Waits for a turn to pass a request on, up to [`Limits::proxy_wait`].
     fn proxy_turn(&self) -> Option<ProxyTurn<'_>> {
         let budget = self.limits.max_proxied.saturating_mul(MAX_PROXY_ANSWER);
@@ -338,9 +349,6 @@ impl Shared {
                 *seen = Some(version);
                 drop(seen);
                 events.poke();
-                // Another process wrote: a move, `spaces on`, `activate`,
-                // or `wake`, and something may have to be sent.
-                self.notifier.poke();
             }
             Err(_) => {
                 drop(seen);
@@ -523,6 +531,14 @@ impl Place {
         Some(StreamPlace(self))
     }
 
+    /// Whether it holds one of the places for long answers.
+    fn has_stream(&self) -> bool {
+        let mut places = self.shared.places();
+        places
+            .entry(self.id)
+            .is_some_and(|entry| entry.stream.is_some())
+    }
+
     /// Notes whether the connection's long answer is waiting on the client.
     fn stream_blocked(&self, blocked: bool) {
         let mut places = self.shared.places();
@@ -545,8 +561,8 @@ impl Drop for Place {
     }
 }
 
-/// One of the places for an export or a large blob, given back when the
-/// answer ends.
+/// One of the places for an export, a large blob or an archive, given back
+/// when the answer ends.
 struct StreamPlace<'a>(&'a Place);
 
 impl Drop for StreamPlace<'_> {
@@ -799,10 +815,20 @@ impl Drop for SubscriberPlace {
 ///
 /// Returns only if the listener itself fails.
 pub fn serve(listener: TcpListener, app: App, limits: Limits) -> io::Error {
+    serve_with(listener, app, limits, Notifier::new)
+}
+
+/// [`serve`], with what tells other servers of changes made by `notifier`.
+fn serve_with(
+    listener: TcpListener,
+    app: App,
+    limits: Limits,
+    notifier: impl FnOnce(Arc<Mutex<App>>, Arc<Memory>) -> Notifier,
+) -> io::Error {
     let oauth = app.oauth().clone();
     let app = Arc::new(Mutex::new(app));
     let shared = Arc::new(Shared {
-        notifier: Notifier::new(app.clone(), oauth.clone()),
+        notifier: notifier(app.clone(), oauth.clone()),
         oauth,
         app,
         limits,
@@ -813,7 +839,8 @@ pub fn serve(listener: TcpListener, app: App, limits: Limits) -> io::Error {
         proxy_turn: Condvar::new(),
     });
     listen_for_news(&shared);
-    // What was owed when the server stopped is still owed.
+    // What another server was to be told when this one stopped is still to be
+    // told.
     shared.notifier.poke();
     let mut failures = 0u32;
     loop {
@@ -909,7 +936,13 @@ fn listen_for_news(shared: &Arc<Shared>) {
                 let mut byte = [0u8; 16];
                 loop {
                     match socket.recv(&mut byte) {
-                        Ok(_) => shared.news(),
+                        Ok(_) => {
+                            shared.news();
+                            // Whoever sent it may have written nothing and
+                            // still be saying something: that the server is
+                            // awake again, or is to wind down.
+                            shared.notifier.poke();
+                        }
                         Err(e) if e.kind() == ErrorKind::Interrupted => {}
                         Err(e) => {
                             log(format_args!("listening for other processes' writes: {e}"));
@@ -941,10 +974,10 @@ fn busy(mut stream: TcpStream) {
 
 /// How many long answers, exports and videos, may run at once: one while
 /// thrifty, when what can wait, waits.
-fn long_places(shared: &Shared) -> usize {
-    match shared.app().store().power() {
+fn long_places(app: &App, limits: &Limits) -> usize {
+    match app.store().power() {
         Ok(power) if power.state == PowerState::Thrifty => 1,
-        _ => shared.limits.max_streams,
+        _ => limits.max_streams,
     }
 }
 
@@ -1103,8 +1136,8 @@ fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, place: &Place, first: bool) -
                 }
                 // A proof's signature is checked before the store is taken.
                 let credentials = shared.oauth.credentials(&request);
-                // Spaces come first: they have ways of their own to say who
-                // is asking.
+                // What is about spaces is told by its name, whichever way it
+                // is asked and whatever service it names.
                 let from = || {
                     client_key(
                         stream.peer_addr().ok().map(|a| a.ip()),
@@ -1113,7 +1146,8 @@ fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, place: &Place, first: bool) -
                     )
                     .map(|client| client.group)
                 };
-                if let Some(call) = space::call(&request, &credentials, &from) {
+                let known = |service: &str| shared.app().knows_service(service);
+                if let Some(call) = space::call(&request, &credentials, &from, &known) {
                     return Ok(Next::Space {
                         call: Box::new(call),
                         used,
@@ -1366,15 +1400,6 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
     let mut buf = Vec::new();
     let mut out = Vec::new();
     let mut first = true;
-    // Every answer to a request that could be read is sent from here, those
-    // that take the place of another too, so this is where a client that
-    // uses DPoP is told its next nonce.
-    let marked = |mut response: Response, dpop: bool| {
-        if dpop {
-            shared.oauth.mark(&mut response);
-        }
-        response
-    };
     loop {
         // What one large request or response needed is not kept while
         // waiting for the next.
@@ -1395,7 +1420,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     http11,
                     dpop,
                 } => (
-                    marked(response, dpop),
+                    shared.marked(response, dpop),
                     used,
                     head_only,
                     keep_alive,
@@ -1436,7 +1461,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     // A body not read to its end cannot be told from what
                     // follows it: the connection ends with the answer.
                     let keep_alive = keep_alive && whole_body;
-                    let answer = (marked(response, dpop), None);
+                    let answer = (shared.marked(response, dpop), ());
                     let how = How {
                         keep_alive,
                         head_only: false,
@@ -1469,7 +1494,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                         expect_continue,
                     )?;
                     let keep_alive = keep_alive && whole_body;
-                    let answer = (marked(response, dpop), None);
+                    let answer = (shared.marked(response, dpop), ());
                     let how = How {
                         keep_alive,
                         head_only,
@@ -1493,16 +1518,16 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                 } => {
                     first = false;
                     buf.drain(..used.min(buf.len()));
-                    let (response, whole_body) = run_space(
+                    let (response, whole_body, long) = run_space(
                         &mut stream,
                         &mut buf,
                         place,
                         &call,
-                        framing,
-                        expect_continue,
+                        (framing, expect_continue),
+                        head_only,
                     )?;
                     let keep_alive = keep_alive && whole_body;
-                    let answer = (marked(response, dpop), None);
+                    let answer = (shared.marked(response, dpop), long);
                     let how = How {
                         keep_alive,
                         head_only,
@@ -1535,7 +1560,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                         expect_continue,
                     )?;
                     let keep_alive = keep_alive && whole_body;
-                    let answer = (marked(response, dpop), turn);
+                    let answer = (shared.marked(response, dpop), turn);
                     let how = How {
                         keep_alive,
                         head_only,
@@ -1573,7 +1598,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                         "InvalidRequest",
                         "a subscription is asked for with GET",
                     );
-                    let refused = marked(refused, dpop);
+                    let refused = shared.marked(refused, dpop);
                     send_refusal(&mut stream, &mut out, &refused, false, true, limits)?;
                     false
                 } else {
@@ -1609,7 +1634,8 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                             return result;
                         }
                         Err(why) => {
-                            let refused = marked(refusal(503, "ServiceUnavailable", why), dpop);
+                            let refused =
+                                shared.marked(refusal(503, "ServiceUnavailable", why), dpop);
                             send_refusal(
                                 &mut stream,
                                 &mut out,
@@ -1637,17 +1663,20 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
 struct How {
     /// Whether the connection goes on after it.
     keep_alive: bool,
-    /// Whether only the head is wanted.
+    /// Whether only its head is wanted.
     head_only: bool,
-    /// Whether the client understands chunks.
+    /// Whether the client speaks HTTP/1.1, and so understands chunks.
     http11: bool,
-    /// Whether it uses DPoP.
+    /// Whether the client uses DPoP.
     dpop: bool,
 }
 
-/// Sends an answer of any kind but the start of a subscription, whose
-/// connection becomes something else. Returns whether the connection goes
-/// on.
+/// Sends an answer of any kind but the start of a subscription, which takes
+/// the connection over and is not sent from here. Returns whether the
+/// connection goes on.
+///
+/// Kept out of [`connection`], as [`run_oauth`] is.
+#[inline(never)]
 fn send_answer(
     stream: &mut TcpStream,
     out: &mut Vec<u8>,
@@ -1663,16 +1692,10 @@ fn send_answer(
     } = how;
     let shared = &place.shared;
     let limits = &shared.limits;
-    let marked = |mut response: Response, dpop: bool| {
-        if dpop {
-            shared.oauth.mark(&mut response);
-        }
-        response
-    };
-    Ok(match &response.body {
+    match &response.body {
         Body::Bytes(body) => {
             send_bytes(stream, out, &response, body, keep_alive, head_only, limits)?;
-            keep_alive
+            Ok(keep_alive)
         }
         Body::Repo(export) => {
             // The length is not known until it has all been read, so it
@@ -1689,127 +1712,132 @@ fn send_answer(
                 // in Connection.
                 refused.headers.push(("upgrade", "HTTP/1.1".into()));
                 refused.headers.push(("connection", "upgrade".into()));
-                let refused = marked(refused, dpop);
+                let refused = shared.marked(refused, dpop);
                 send_refusal(stream, out, &refused, false, head_only, limits)?;
-                false
-            } else if head_only {
+                return Ok(false);
+            }
+            if head_only {
                 head(out, &response, Length::Chunked, keep_alive)?;
                 send(stream, out, limits)?;
-                keep_alive
-            } else {
-                // An answer that is the commit alone is a few hundred
-                // bytes, and needs no place for long answers.
-                let long = !export.commit_only();
-                let held = if long {
-                    place.take_stream(long_places(&place.shared))
-                } else {
-                    None
-                };
-                if long && held.is_none() {
-                    send_refusal(
-                        stream,
-                        out,
-                        &marked(too_many(), dpop),
-                        keep_alive,
-                        false,
-                        limits,
-                    )?;
-                } else {
-                    head(out, &response, Length::Chunked, keep_alive)?;
-                    send_export(stream, out, export, place)?;
-                }
-                drop(held);
-                keep_alive
+                return Ok(keep_alive);
             }
-        }
-        // It takes the connection over, and is not sent from here.
-        Body::Subscribe { .. } => false,
-        Body::File(file, size) => {
-            // As a blob: a long one shares the places of the long answers.
-            let held = if head_only || *size <= SMALL_BLOB {
+            // An answer that is the commit alone is a few hundred bytes,
+            // and needs no place for long answers.
+            let held = if export.commit_only() {
                 None
             } else {
-                match place.take_stream(long_places(&place.shared)) {
+                match take_long(place) {
                     Some(held) => Some(held),
-                    None => {
-                        let refused = marked(too_many(), dpop);
-                        send_refusal(stream, out, &refused, keep_alive, false, limits)?;
-                        return Ok(keep_alive);
-                    }
+                    None => return refuse_long(stream, out, place, how),
                 }
             };
-            head(out, &response, Length::Known(*size), keep_alive)?;
-            send(stream, out, limits)?;
-            if !head_only {
-                send_file(stream, out, file.try_clone()?, *size, place)?;
-            }
+            head(out, &response, Length::Chunked, keep_alive)?;
+            send_export(stream, out, export, place)?;
             drop(held);
-            keep_alive
+            Ok(keep_alive)
         }
         Body::Blob(path, size) => {
-            // A video can hold its connection as long as a slow reader
-            // takes, like an export, and shares the same places. An
-            // image does not: images are what a reader of the account's
-            // posts asks for most, and they must not wait on exports.
-            let held = if head_only || *size <= SMALL_BLOB {
-                None
-            } else {
-                match place.take_stream(long_places(&place.shared)) {
-                    Some(held) => Some(held),
-                    None => {
-                        send_refusal(
-                            stream,
-                            out,
-                            &marked(too_many(), dpop),
-                            keep_alive,
-                            false,
-                            limits,
-                        )?;
-                        return Ok(keep_alive);
-                    }
-                }
-            };
-            match (head_only, std::fs::File::open(path)) {
-                (true, _) => {
-                    head(out, &response, Length::Known(*size), keep_alive)?;
-                    send(stream, out, limits)?;
-                }
-                (false, Ok(file)) => {
-                    head(out, &response, Length::Known(*size), keep_alive)?;
-                    send(stream, out, limits)?;
-                    // The head has gone. If the file turns out shorter
-                    // than the store says, the connection ends before
-                    // the length it promised, which a client notices.
-                    send_file(stream, out, file, *size, place)?;
-                }
-                (false, Err(e)) => {
-                    log(format_args!("a blob's file cannot be read: {e}"));
-                    let refused = refusal(500, "InternalServerError", "Internal Server Error");
-                    let refused = marked(refused, dpop);
-                    send_refusal(stream, out, &refused, keep_alive, false, limits)?;
-                }
-            }
-            drop(held);
-            keep_alive
+            let file = std::fs::File::open(path);
+            send_stored(stream, out, place, (&response, file, *size), how)
         }
-    })
+        Body::File(file, size) => {
+            let file = file.try_clone();
+            send_stored(stream, out, place, (&response, file, *size), how)
+        }
+        Body::Subscribe { .. } => Err(io::Error::other("a subscription is not sent like this")),
+    }
+}
+
+/// Takes a place for a long answer, if there is one.
+fn take_long(place: &Place) -> Option<StreamPlace<'_>> {
+    let shared = &place.shared;
+    let most = long_places(&shared.app(), &shared.limits);
+    place.take_stream(most)
+}
+
+/// Tells a client that every place for long answers is taken. Returns
+/// whether the connection goes on.
+fn refuse_long(
+    stream: &mut TcpStream,
+    out: &mut Vec<u8>,
+    place: &Place,
+    how: How,
+) -> io::Result<bool> {
+    let refused = place.shared.marked(too_many(), how.dpop);
+    let limits = &place.shared.limits;
+    send_refusal(stream, out, &refused, how.keep_alive, false, limits)?;
+    Ok(how.keep_alive)
+}
+
+/// Sends an answer whose body is a file: a blob, or an archive made for this
+/// answer. Returns whether the connection goes on.
+fn send_stored(
+    stream: &mut TcpStream,
+    out: &mut Vec<u8>,
+    place: &Place,
+    (response, file, size): (&Response, io::Result<std::fs::File>, u64),
+    how: How,
+) -> io::Result<bool> {
+    let How {
+        keep_alive,
+        head_only,
+        dpop,
+        ..
+    } = how;
+    let limits = &place.shared.limits;
+    if head_only {
+        head(out, response, Length::Known(size), keep_alive)?;
+        send(stream, out, limits)?;
+        return Ok(keep_alive);
+    }
+    // A video can hold its connection as long as a slow reader takes, like
+    // an export, and shares the same places. An image does not: images are
+    // what a reader of the account's posts asks for most, and they must not
+    // wait on exports. What was long to make has its place already.
+    let held = if size <= SMALL_BLOB || place.has_stream() {
+        None
+    } else {
+        match take_long(place) {
+            Some(held) => Some(held),
+            None => return refuse_long(stream, out, place, how),
+        }
+    };
+    match file {
+        Ok(file) => {
+            head(out, response, Length::Known(size), keep_alive)?;
+            send(stream, out, limits)?;
+            // The head has gone. If the file turns out shorter than it was
+            // said to be, the connection ends before the length it promised,
+            // which a client notices.
+            send_file(stream, out, file, size, place)?;
+        }
+        Err(e) => {
+            log(format_args!("a blob's file cannot be read: {e}"));
+            let refused = refusal(500, "InternalServerError", "Internal Server Error");
+            let refused = place.shared.marked(refused, dpop);
+            send_refusal(stream, out, &refused, keep_alive, false, limits)?;
+        }
+    }
+    drop(held);
+    Ok(keep_alive)
 }
 
 /// Sends the answer to a request that was dealt with outside [`next`], and
 /// then ends the connection, or gives its place to whoever needs it until
 /// the next request. Returns whether the connection goes on.
 ///
-/// The memory of an answer passed on is counted until it has been sent, so
-/// its turn comes with it.
-fn finish(
+/// Whatever is `held` for the answer is kept until it has been sent: the
+/// memory of one passed on is counted until then, and the place of a long
+/// one is taken.
+fn finish<T>(
     stream: &mut TcpStream,
     out: &mut Vec<u8>,
     place: &Place,
-    (response, turn): (Response, Option<ProxyTurn<'_>>),
+    (response, held): (Response, T),
     how: How,
 ) -> io::Result<bool> {
     let keep_alive = send_answer(stream, out, place, response, how)?;
-    drop(turn);
+    drop(held);
     if !keep_alive {
         close_gently(stream, place);
         return Ok(false);
@@ -2190,39 +2218,60 @@ fn run_oauth(
     })
 }
 
-/// Answers something of spaces, its body read first if it has one. Returns
-/// the answer, and whether the body was read to its end.
+/// What a request about a space comes to: the answer, whether the body was
+/// read to its end, and the place the answer has if it is a long one.
+type SpaceAnswer<'a> = (Response, bool, Option<StreamPlace<'a>>);
+
+/// Answers something of spaces, its body read first if it has one that is
+/// JSON.
 ///
 /// Kept out of [`connection`], as [`run_oauth`] is.
 #[inline(never)]
-fn run_space(
+fn run_space<'a>(
     stream: &mut TcpStream,
     buf: &mut Vec<u8>,
-    place: &Place,
+    place: &'a Place,
     call: &space::Call,
-    framing: solarpds_http::Body,
-    expect_continue: bool,
-) -> io::Result<(Response, bool)> {
+    (framing, expect_continue): (solarpds_http::Body, bool),
+    head_only: bool,
+) -> io::Result<SpaceAnswer<'a>> {
     let shared = &place.shared;
     let limits = &shared.limits;
-    let office = space::Office::new(&shared.app, &shared.oauth, &shared.notifier);
+    let long = RefCell::new(None);
+    // The store is in the hands of whoever asks for a place, so it is not
+    // taken for this.
+    let take = |app: &App| {
+        let mut long = long.borrow_mut();
+        if long.is_none() {
+            *long = place.take_stream(long_places(app, limits));
+        }
+        long.is_some()
+    };
+    let office =
+        space::Office::new(&shared.app, &shared.oauth, &shared.notifier).with_places(&take);
+    let no_body = matches!(
+        framing,
+        solarpds_http::Body::None | solarpds_http::Body::Length(0)
+    );
     // Who is asking, before the body: a request that is refused is not read.
     let caller = match space::admit(office, call) {
         Ok(caller) => caller,
-        Err(refused) => return Ok((*refused, false)),
+        Err(refused) => return Ok((*refused, no_body, None)),
     };
-    match call.takes() {
-        space::Takes::Nothing => {
-            let no_body = matches!(
-                framing,
-                solarpds_http::Body::None | solarpds_http::Body::Length(0)
-            );
-            Ok((
-                space::answer(office, call, &caller, space::Given::Nothing),
-                no_body,
-            ))
-        }
+    let too_large = |max: u64| {
+        let why = format!("the body is larger than {max} bytes");
+        space::dressed(call, refusal(413, "PayloadTooLarge", &why))
+    };
+    let (mut response, whole_body) = match call.takes() {
+        space::Takes::Nothing => (
+            space::answer(office, call, &caller, space::Given::Nothing),
+            no_body,
+        ),
         space::Takes::Json(max) => {
+            // A stranger's body is waited for as a sign-in's is: its place
+            // goes to a newcomer if every place is taken, and it must all
+            // come within the time a head has. An app someone here is signed
+            // in to may take its time, and its place goes last.
             let stranger = !caller.is_account();
             let kept = if stranger {
                 place.arriving(Instant::now())
@@ -2244,32 +2293,125 @@ fn run_space(
             if !place.busy() {
                 return Err(body_error("the place was taken"));
             }
-            Ok(match read {
-                Ok(bytes) => (
-                    space::answer(office, call, &caller, space::Given::Json(&bytes)),
-                    true,
-                ),
-                Err(refused) => (*refused, false),
-            })
+            match read {
+                Ok(bytes) => {
+                    let given = space::Given::Json(&bytes);
+                    (space::answer(office, call, &caller, given), true)
+                }
+                Err(_) => (too_large(max as u64), false),
+            }
         }
         space::Takes::File(max) => {
             if let solarpds_http::Body::Length(length) = framing
                 && length > max
             {
-                return Ok((body_refused("this is too large"), false));
+                return Ok((too_large(max), false, None));
             }
+            // It gives its place up as an upload does.
             if !place.app_body() {
                 return Err(body_error("the place was taken"));
             }
-            if expect_continue {
-                send(stream, b"HTTP/1.1 100 Continue\r\n\r\n", limits)?;
-            }
-            // The store is free all the while: it goes to a scratch file.
-            let mut body = BodyReader::new(stream, buf, framing, limits);
+            let mut body = Coming {
+                body: BodyReader::new(stream, buf, framing, limits),
+                place,
+                invite: expect_continue,
+                left: max,
+                state: Arrival::Coming,
+            };
             let given = space::Given::Body(&mut body);
             let answer = space::answer(office, call, &caller, given);
-            // Whatever is left of it cannot be told from a next request.
-            Ok((answer, false))
+            match body.state {
+                Arrival::Whole => (answer, true),
+                Arrival::TooLarge => (too_large(max), false),
+                // The client has gone, or is as good as gone.
+                Arrival::Broken => return Err(body_error("the body did not come")),
+                // Refused without all of it being read.
+                Arrival::Coming if place.busy() => (answer, false),
+                Arrival::Coming => return Err(body_error("the place was taken")),
+            }
+        }
+    };
+    // One that is long and was made without asking for a place, such as a
+    // video, which is not made at all, takes one now or is not sent.
+    if let Body::File(_, size) | Body::Blob(_, size) = &response.body
+        && *size > SMALL_BLOB
+        && !head_only
+        && !take(&shared.app())
+    {
+        response = space::dressed(call, too_many());
+    }
+    Ok((response, whole_body, long.into_inner()))
+}
+
+/// What has become of a body that a handler reads as it comes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Arrival {
+    /// There is more of it, or its end has not been seen.
+    Coming,
+    /// All of it has come.
+    Whole,
+    /// There was more of it than is taken.
+    TooLarge,
+    /// The connection ended in it, or it came too slowly, or its place was
+    /// given to a newcomer.
+    Broken,
+}
+
+/// The body of a request about a space, for its handler to read as it comes.
+/// The connection may lose its place until all of it has.
+struct Coming<'a> {
+    /// Where it comes from.
+    body: BodyReader<'a>,
+    /// The connection's place.
+    place: &'a Place,
+    /// Whether the client waits to be told to send it.
+    invite: bool,
+    /// How much more of it is taken, in bytes.
+    left: u64,
+    /// What has become of it.
+    state: Arrival,
+}
+
+impl Coming<'_> {
+    /// The next of it, and what that makes of the whole.
+    fn next(&mut self, out: &mut [u8]) -> Result<usize, (Arrival, io::Error)> {
+        let broken = |e| (Arrival::Broken, e);
+        if std::mem::take(&mut self.invite) {
+            send(
+                self.body.stream,
+                b"HTTP/1.1 100 Continue\r\n\r\n",
+                self.body.limits,
+            )
+            .map_err(broken)?;
+            // What went before was this server's time and not the client's.
+            self.body.slice_start = Instant::now();
+        }
+        let n = self.body.read(out).map_err(broken)?;
+        if n == 0 {
+            // From here on the work is this server's own.
+            if !self.place.busy() {
+                return Err(broken(body_error("the place was taken")));
+            }
+            self.state = Arrival::Whole;
+        }
+        self.left = self
+            .left
+            .checked_sub(n as u64)
+            .ok_or_else(|| (Arrival::TooLarge, body_error("the body is too large")))?;
+        Ok(n)
+    }
+}
+
+impl Read for Coming<'_> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        match self.state {
+            _ if out.is_empty() => Ok(0),
+            Arrival::Whole => Ok(0),
+            Arrival::Coming => self.next(out).map_err(|(state, e)| {
+                self.state = state;
+                e
+            }),
+            Arrival::TooLarge | Arrival::Broken => Err(body_error("there is no more of the body")),
         }
     }
 }
@@ -2810,3 +2952,7 @@ mod tests {
         assert_eq!(client_key(None, None, Some("203.0.113.9")), None);
     }
 }
+
+#[cfg(test)]
+#[path = "serve_news_tests.rs"]
+mod news_tests;

@@ -114,7 +114,7 @@ pub(crate) enum Grant {
 }
 
 /// A refusal of the token itself.
-pub(super) fn auth_failure(status: u16, error: &'static str, message: &'static str) -> Failure {
+pub(crate) fn auth_failure(status: u16, error: &'static str, message: &'static str) -> Failure {
     Failure {
         status,
         error,
@@ -124,7 +124,7 @@ pub(super) fn auth_failure(status: u16, error: &'static str, message: &'static s
 
 /// The refusal of something the person did not agree to, as the reference
 /// words it. An app that reads it knows what to ask for.
-fn missing(scope: &str) -> Failure {
+pub(crate) fn missing(scope: &str) -> Failure {
     Failure {
         status: 403,
         error: "ScopeMissingError",
@@ -238,7 +238,7 @@ impl Auth {
     /// Someone may have ended it meanwhile, and what they ended must not
     /// write after that. The command line can end one even while the store
     /// is held here, so this is asked again just before a write.
-    pub(super) fn still_there(&self, app: &App) -> Result<(), Failure> {
+    pub(crate) fn still_there(&self, app: &App) -> Result<(), Failure> {
         match &self.grant {
             Grant::Oauth { session, .. }
                 if app.store.oauth_session(session.as_bytes())?.is_none() =>
@@ -261,7 +261,7 @@ impl Auth {
 
 /// A file's type as its scopes and the store know it, from a
 /// `Content-Type` header: in lower case, without its parameters.
-pub(super) fn blob_type(content_type: Option<&str>) -> String {
+pub(crate) fn blob_type(content_type: Option<&str>) -> String {
     content_type
         .map(|m| {
             m.split(';')
@@ -275,7 +275,7 @@ pub(super) fn blob_type(content_type: Option<&str>) -> String {
 }
 
 /// Checks the token a request carries, as `needs` says.
-pub(super) fn authenticate(
+pub(crate) fn authenticate(
     app: &App,
     credentials: &Credentials,
     needs: Needs,

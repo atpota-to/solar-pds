@@ -1,7 +1,7 @@
 //! One request in, one response out.
 
-mod auth;
-mod procedure;
+pub(crate) mod auth;
+pub(crate) mod procedure;
 mod proxy;
 
 pub(crate) use auth::{Auth, Credentials, Needs, Proved};
@@ -169,6 +169,11 @@ impl App {
             .map(|(_, url)| url.as_str())
     }
 
+    /// Whether requests can be passed on to a service of this name.
+    pub(crate) fn knows_service(&self, target: &str) -> bool {
+        self.service(target).is_some()
+    }
+
     /// The store.
     pub fn store(&self) -> &Store {
         &self.store
@@ -190,8 +195,10 @@ pub enum Body {
     Repo(Export),
     /// A blob: its file, to be read and sent as it comes, and its size.
     Blob(std::path::PathBuf, u64),
-    /// A file that is already open, to be read and sent as it comes, and its
-    /// size. It has no name any more: it goes when it has been sent.
+    /// A file that is open already, to be read from where it stands and sent
+    /// as it comes, and how much of it there is. An archive that was made for
+    /// one answer is such a file: it has no name by then, so nothing is left
+    /// of it once it has been sent, or if the server stops.
     File(std::fs::File, u64),
     /// The answer to a firehose subscription's handshake. The connection
     /// becomes a WebSocket that is sent events after `cursor`, or from now
@@ -270,21 +277,24 @@ pub fn write_whole_response(
     true
 }
 
-const JSON: &str = "application/json";
+pub(crate) const JSON: &str = "application/json";
 const CAR: &str = "application/vnd.ipld.car";
 const TEXT: &str = "text/plain; charset=utf-8";
 
 /// The most a listing's body may grow to before it stops adding records.
 /// A page may hold fewer records than were asked for; it may not hold an
 /// unbounded amount of memory.
-const MAX_LIST_BYTES: usize = 1024 * 1024;
+pub(crate) const MAX_LIST_BYTES: usize = 1024 * 1024;
 
 /// A request that cannot be answered, in the shape XRPC reports errors.
 #[derive(Debug, Clone)]
 pub(crate) struct Failure {
-    status: u16,
-    error: &'static str,
-    message: Cow<'static, str>,
+    /// The status code.
+    pub status: u16,
+    /// The name of what is wrong, for a program to read.
+    pub error: &'static str,
+    /// What is wrong, for a person.
+    pub message: Cow<'static, str>,
 }
 
 impl Failure {
@@ -304,7 +314,8 @@ impl Failure {
 
 type Handled = Result<Response, Failure>;
 
-fn invalid(message: impl Into<Cow<'static, str>>) -> Failure {
+/// A request that is not one this can make anything of.
+pub(crate) fn invalid(message: impl Into<Cow<'static, str>>) -> Failure {
     Failure {
         status: 400,
         error: "InvalidRequest",
@@ -312,7 +323,8 @@ fn invalid(message: impl Into<Cow<'static, str>>) -> Failure {
     }
 }
 
-fn named(error: &'static str, message: String) -> Failure {
+/// A refusal the method's lexicon has a name for.
+pub(crate) fn named(error: &'static str, message: String) -> Failure {
     Failure {
         status: 400,
         error,
@@ -355,7 +367,7 @@ pub(crate) fn failed(failure: &Failure) -> Response {
 
 /// Something went wrong on this side. The details go to the log and not to
 /// the client.
-fn internal(what: impl std::fmt::Display) -> Failure {
+pub(crate) fn internal(what: impl std::fmt::Display) -> Failure {
     log(format_args!("{what}"));
     Failure {
         status: 500,
@@ -380,7 +392,8 @@ impl From<solarpds_store::Error> for Failure {
     }
 }
 
-fn with(status: u16, content_type: &'static str, body: Vec<u8>) -> Response {
+/// An answer with this status, type and body, which any page may read.
+pub(crate) fn with(status: u16, content_type: &'static str, body: Vec<u8>) -> Response {
     Response {
         status,
         headers: vec![
@@ -410,13 +423,13 @@ pub fn refusal(status: u16, error: &str, message: &str) -> Response {
 
 /// The parameters of a request, and the DID of the account whose access
 /// token came with it, if one did and it is good.
-struct Params<'a>(&'a str, Option<String>);
+pub(crate) struct Params<'a>(pub &'a str, pub Option<String>);
 
 impl<'a> Params<'a> {
     /// A parameter's value, if it has one. An empty value is the same as
     /// none, as the reference implementation reads it: a client that always
     /// writes `cursor=` into its URL means the first page.
-    fn optional(&self, name: &str) -> Result<Option<Cow<'a, str>>, Failure> {
+    pub(crate) fn optional(&self, name: &str) -> Result<Option<Cow<'a, str>>, Failure> {
         single(self.0, name)
             .map(|value| value.filter(|v| !v.is_empty()))
             .map_err(|e| match e {
@@ -425,12 +438,21 @@ impl<'a> Params<'a> {
             })
     }
 
-    fn required(&self, name: &str) -> Result<Cow<'a, str>, Failure> {
+    /// A parameter's value, which the request must give.
+    pub(crate) fn required(&self, name: &str) -> Result<Cow<'a, str>, Failure> {
         self.optional(name)?
             .ok_or_else(|| invalid(format!("the request needs a {name} parameter")))
     }
 
-    fn integer(&self, name: &str, min: u64, max: u64, default: u64) -> Result<u64, Failure> {
+    /// A whole number no less than `min` and no more than `max`, or
+    /// `default` if none is given.
+    pub(crate) fn integer(
+        &self,
+        name: &str,
+        min: u64,
+        max: u64,
+        default: u64,
+    ) -> Result<u64, Failure> {
         let Some(text) = self.optional(name)? else {
             return Ok(default);
         };
@@ -450,7 +472,8 @@ impl<'a> Params<'a> {
         Ok(value)
     }
 
-    fn boolean(&self, name: &str) -> Result<bool, Failure> {
+    /// Yes or no, and no if neither is given.
+    pub(crate) fn boolean(&self, name: &str) -> Result<bool, Failure> {
         match self.optional(name)?.as_deref() {
             None | Some("false") => Ok(false),
             Some("true") => Ok(true),
@@ -536,7 +559,9 @@ fn any_repo_by_identifier(
     }))
 }
 
-fn field(out: &mut Vec<u8>, name: &str, value: &str) {
+/// Writes a field of a JSON object, a name and its text, without the comma
+/// before it.
+pub(crate) fn field(out: &mut Vec<u8>, name: &str, value: &str) {
     out.push(b'"');
     out.extend_from_slice(name.as_bytes());
     out.extend_from_slice(b"\":");
@@ -798,7 +823,7 @@ fn describe_repo(app: &App, params: &Params<'_>) -> Handled {
 }
 
 /// A MIME type that can be sent as a header as it is, or none.
-fn safe_mime(mime: &str) -> Option<&str> {
+pub(crate) fn safe_mime(mime: &str) -> Option<&str> {
     let ok =
         !mime.is_empty() && mime.len() <= 255 && mime.bytes().all(|b| (b' '..=b'~').contains(&b));
     ok.then_some(mime)
@@ -983,11 +1008,17 @@ fn preflight(request: &Request<'_>) -> Response {
     {
         headers.push(("access-control-allow-headers", wanted.to_owned().into()));
     }
-    Response {
+    let mut response = Response {
         status: 204,
         headers,
         body: Body::Bytes(Vec::new()),
+    };
+    if let Some(name) = request.path.strip_prefix("/xrpc/")
+        && crate::space::is_ours(name)
+    {
+        crate::space::dress(name, &mut response);
     }
+    response
 }
 
 /// The power state, for the front door, a status screen, or anyone asking:
@@ -1258,7 +1289,8 @@ pub(crate) fn forwarded_for(request: &Request<'_>) -> Option<String> {
     (!all.is_empty()).then(|| all.join(","))
 }
 
-fn not_implemented() -> Failure {
+/// The refusal of a method this server has not.
+pub(crate) fn not_implemented() -> Failure {
     Failure {
         status: 501,
         error: "MethodNotImplemented",

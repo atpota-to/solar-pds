@@ -11,12 +11,14 @@ const PLC: &str = "https://plc.directory/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 /// One on a server of its own.
 const WEB: &str = "https://web.example.com/.well-known/did.json";
 
-/// The rest of the internet, which has an answer to everything, and says
-/// until when it was to give it.
+/// One question: how it was asked, where, and until when.
+type Asked = (&'static str, String, Instant);
+
+/// The rest of the internet, which has an answer to everything.
 #[derive(Default, Clone)]
 struct World {
-    /// Each question: how it was asked, where, and until when.
-    asked: Arc<Mutex<Vec<(&'static str, String, Instant)>>>,
+    /// What was asked of it.
+    asked: Arc<Mutex<Vec<Asked>>>,
 }
 
 impl World {
@@ -33,7 +35,7 @@ impl World {
     }
 
     /// What was asked since this was last called.
-    fn asked(&self) -> Vec<(&'static str, String, Instant)> {
+    fn asked(&self) -> Vec<Asked> {
         std::mem::take(&mut *hold(&self.asked))
     }
 }

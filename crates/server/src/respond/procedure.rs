@@ -143,7 +143,7 @@ pub(super) fn text<'v>(value: &'v Value, name: &str) -> Option<&'v str> {
     }
 }
 
-pub(super) fn number(value: &Value, name: &str) -> Option<u64> {
+pub(crate) fn number(value: &Value, name: &str) -> Option<u64> {
     match value.get(name) {
         Some(Value::Int(n)) => u64::try_from(*n).ok(),
         _ => None,
@@ -236,7 +236,7 @@ fn session_answer(app: &App, account: &Account, access: Option<(&str, &str)>) ->
 /// The answer to a procedure that has nothing to say: no body, and so no
 /// content type, as the reference sends it. A client would try to read an
 /// empty body labelled JSON, and fail.
-fn nothing() -> Response {
+pub(crate) fn nothing() -> Response {
     Response {
         status: 200,
         headers: vec![("access-control-allow-origin", "*".into())],
@@ -248,7 +248,8 @@ fn micros(secs: u64) -> u64 {
     secs.saturating_mul(1_000_000)
 }
 
-fn json_body(body: &[u8]) -> Result<Value, Failure> {
+/// Reads a body that has to be a JSON object.
+pub(crate) fn json_body(body: &[u8]) -> Result<Value, Failure> {
     let value = from_json(body).map_err(|e| invalid(format!("the body is not valid JSON: {e}")))?;
     if !matches!(value, Value::Map(_)) {
         return Err(invalid("the body must be a JSON object"));
@@ -588,7 +589,7 @@ fn put_preferences(app: &App, auth: &Auth, body: &[u8]) -> Handled {
 }
 
 /// The account a write names as its repo, which must be the one signed in.
-fn writing_to(auth: &Auth, body: &Value) -> Result<(), Failure> {
+pub(crate) fn writing_to(auth: &Auth, body: &Value) -> Result<(), Failure> {
     let repo = text(body, "repo").ok_or_else(|| invalid("repo is required"))?;
     let theirs = match AtIdentifier::new(repo) {
         Ok(AtIdentifier::Did(did)) => did.as_str() == auth.account.did,
@@ -611,7 +612,8 @@ fn writing_to(auth: &Auth, body: &Value) -> Result<(), Failure> {
     Ok(())
 }
 
-fn cid_field(body: &Value, name: &str) -> Result<Option<Cid>, Failure> {
+/// The CID a field names, if it is there and not `null`.
+pub(crate) fn cid_field(body: &Value, name: &str) -> Result<Option<Cid>, Failure> {
     match body.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Text(text)) => Cid::parse(text)
@@ -621,13 +623,15 @@ fn cid_field(body: &Value, name: &str) -> Result<Option<Cid>, Failure> {
     }
 }
 
-fn collection_field(value: &Value) -> Result<String, Failure> {
+/// The collection a write names, which it must.
+pub(crate) fn collection_field(value: &Value) -> Result<String, Failure> {
     let collection = text(value, "collection").ok_or_else(|| invalid("collection is required"))?;
     Nsid::new(collection).map_err(|_| invalid("collection must be a valid NSID"))?;
     Ok(collection.to_owned())
 }
 
-fn rkey_field(value: &Value, required: bool) -> Result<Option<String>, Failure> {
+/// The record key a write names, which it may have to.
+pub(crate) fn rkey_field(value: &Value, required: bool) -> Result<Option<String>, Failure> {
     match text(value, "rkey") {
         Some(rkey) => {
             RecordKey::new(rkey).map_err(|_| invalid("rkey must be a valid record key"))?;
@@ -639,7 +643,7 @@ fn rkey_field(value: &Value, required: bool) -> Result<Option<String>, Failure> 
 }
 
 /// Whether records are checked against their lexicons, as the body says.
-fn validate_field(body: &Value) -> Result<Option<bool>, Failure> {
+pub(crate) fn validate_field(body: &Value) -> Result<Option<bool>, Failure> {
     match body.get("validate") {
         None => Ok(None),
         Some(Value::Bool(b)) => Ok(Some(*b)),
@@ -654,7 +658,7 @@ fn validate_field(body: &Value) -> Result<Option<bool>, Failure> {
 /// the lexicon check found, `valid` or `unknown`, or nothing if there was
 /// none. A type no lexicon here describes is `unknown`, and refused if
 /// `validate` is true.
-fn record_field(
+pub(crate) fn record_field(
     app: &App,
     value: &Value,
     name: &str,
@@ -746,7 +750,8 @@ fn clock_id() -> u16 {
     })
 }
 
-fn next_rkey() -> String {
+/// A record key nobody has: one later than the last this made.
+pub(crate) fn next_rkey() -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX))
@@ -764,7 +769,7 @@ fn next_rkey() -> String {
 /// A write to a deactivated account, refused as the reference refuses it:
 /// when it looks the account up, before the records are looked at, as an
 /// authentication failure.
-fn deactivated() -> Failure {
+pub(crate) fn deactivated() -> Failure {
     Failure {
         status: 401,
         error: "AccountDeactivated",
