@@ -455,3 +455,23 @@ mod review31_notifier_again;
 #[cfg(test)]
 #[path = "notifier/review31_notifier_held.rs"]
 mod review31_notifier_held;
+
+#[cfg(test)]
+#[path = "notifier/review32_queue_model.rs"]
+mod review32_queue_model;
+
+#[cfg(test)]
+#[path = "notifier/review32_queue_stuck.rs"]
+mod review32_queue_stuck;
+
+#[cfg(test)]
+#[path = "notifier/review32_queue_lookup.rs"]
+mod review32_queue_lookup;
+
+#[cfg(test)]
+#[path = "notifier/review32_queue_away.rs"]
+mod review32_queue_away;
+
+#[cfg(test)]
+#[path = "notifier/review32_queue_idle.rs"]
+mod review32_queue_idle;
