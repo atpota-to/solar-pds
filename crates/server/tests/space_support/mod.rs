@@ -1,0 +1,608 @@
+//! What the tests of spaces share: servers that reach each other over real
+//! connections, the accounts that live on them, and a stand-in for the rest
+//! of the internet, which keeps what it was asked and can be made to fail.
+//!
+//! Every server has a name under `.test`, which its accounts' DID documents
+//! give with `https`, as they would a real one. Only the stand-in knows
+//! where such a name is. What someone who keeps a copy of a space does is in
+//! [`syncer`].
+
+// Each test file is a program of its own, and none uses all of this.
+#![allow(
+    dead_code,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+#[path = "../oauth_support/mod.rs"]
+pub mod oauth;
+pub mod syncer;
+
+use oauth::{Client, Reply, TempDir, now, read_reply};
+use serde_json::{Value, json};
+use solarpds_drisl::sha256;
+use solarpds_oauth::tokens::{Kept, SessionId};
+use solarpds_repo::{Curve, SigningKey};
+use solarpds_server::{App, Ask, Config, Limits, Outside, Told, Trouble, Wanted, serve};
+use solarpds_store::{Account, Approved, NewSession, Store};
+use std::collections::HashMap;
+use std::io::Write;
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// How long anything is waited for before it counts as never coming.
+pub const LONG: Duration = Duration::from_secs(20);
+
+/// Waits until something is so.
+pub fn until(what: &str, so: impl Fn() -> bool) {
+    let began = Instant::now();
+    while !so() {
+        assert!(began.elapsed() < LONG, "{what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// How a server was asked something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum How {
+    /// For what is there, to sign someone in.
+    Get,
+    /// For what is there, for a space.
+    GetForSpace,
+    /// With a head and a body.
+    Ask,
+    /// For the TXT records of a name.
+    Texts,
+}
+
+/// One thing one of the servers asked.
+#[derive(Debug, Clone)]
+pub struct Asked {
+    /// The name of the server that asked.
+    pub by: String,
+    /// How.
+    pub how: How,
+    /// `GET` or `POST`, or nothing for a name.
+    pub method: &'static str,
+    /// Where, or the name.
+    pub at: String,
+    /// The `Authorization` header.
+    pub authorization: Option<String>,
+    /// The body, or null if there was none.
+    pub json: Value,
+}
+
+/// What is the matter with a server.
+#[derive(Debug, Clone, Copy)]
+pub enum Ill {
+    /// It cannot be reached.
+    Down,
+    /// It takes this long over everything.
+    Slow(Duration),
+    /// It answers everything with this status, and with this many seconds
+    /// in `Retry-After`.
+    Says(u16, Option<u64>),
+}
+
+/// The rest of the internet, as every server of a test sees it.
+#[derive(Default)]
+pub struct World {
+    /// What is said at an address, by its URL with or without what follows
+    /// a `?`. Or the TXT records of a name, with a line for each.
+    there: Mutex<HashMap<String, Told>>,
+    /// Where the servers are that are real, by name.
+    servers: Mutex<HashMap<String, SocketAddr>>,
+    /// Who is ill, by name.
+    ill: Mutex<HashMap<String, Ill>>,
+    /// Everything asked, in order.
+    asked: Mutex<Vec<Asked>>,
+}
+
+impl World {
+    /// A world with nothing in it.
+    pub fn new() -> Arc<World> {
+        Arc::default()
+    }
+
+    /// Puts something at an address, or records at a name.
+    pub fn put(&self, at: &str, body: impl Into<Vec<u8>>) {
+        self.say(at, 200, None, body);
+    }
+
+    /// Says what is answered at an address, whatever is asked there.
+    pub fn say(&self, at: &str, status: u16, retry_after: Option<u64>, body: impl Into<Vec<u8>>) {
+        let told = Told {
+            status,
+            retry_after,
+            body: body.into(),
+        };
+        self.there.lock().unwrap().insert(at.into(), told);
+    }
+
+    /// Makes a server ill.
+    pub fn make(&self, host: &str, ill: Ill) {
+        self.ill.lock().unwrap().insert(host.into(), ill);
+    }
+
+    /// Makes it well again.
+    pub fn heal(&self, host: &str) {
+        self.ill.lock().unwrap().remove(host);
+    }
+
+    /// Everything asked since this was last called.
+    pub fn asked(&self) -> Vec<Asked> {
+        std::mem::take(&mut self.asked.lock().unwrap())
+    }
+
+    /// Waits until something is asked at an address that begins like this,
+    /// and gives the first that was. It is not asked any more after that.
+    pub fn first_asked(&self, at: &str) -> Asked {
+        let find = || {
+            let asked = self.asked.lock().unwrap();
+            asked.iter().position(|asked| asked.at.starts_with(at))
+        };
+        until(&format!("nobody asks at {at}"), || find().is_some());
+        let first = find().unwrap();
+        self.asked.lock().unwrap().remove(first)
+    }
+
+    /// The answer to one question.
+    fn answer(&self, ask: Asked, body: &[u8], until: Instant) -> Result<Told, Trouble> {
+        let (by, at) = (ask.by.clone(), ask.at.clone());
+        let (method, authorization) = (ask.method, ask.authorization.clone());
+        self.asked.lock().unwrap().push(ask);
+        let unreachable = |why: &str| Trouble::Unreachable(format!("{at}: {why}"));
+        let rest = at.strip_prefix("https://");
+        let host = rest.map_or(at.as_str(), |rest| rest.split('/').next().unwrap());
+        let ill = self.ill.lock().unwrap().get(host).copied();
+        match ill {
+            Some(Ill::Down) => return Err(unreachable("it is down")),
+            Some(Ill::Says(status, retry_after)) => {
+                return Ok(Told {
+                    status,
+                    retry_after,
+                    body: Vec::new(),
+                });
+            }
+            Some(Ill::Slow(for_long)) => {
+                let left = until.saturating_duration_since(Instant::now());
+                std::thread::sleep(for_long.min(left));
+            }
+            None => {}
+        }
+        if Instant::now() >= until {
+            return Err(unreachable("out of time"));
+        }
+        let there = self.there.lock().unwrap();
+        let found = there.get(&at).or_else(|| there.get(at.split('?').next()?));
+        if let Some(told) = found {
+            return Ok(told.clone());
+        }
+        drop(there);
+        let servers = self.servers.lock().unwrap();
+        let (Some(rest), Some(address)) = (rest, servers.get(host).copied()) else {
+            return Err(unreachable("there is nothing"));
+        };
+        // Every server is a network of its own, as it would be anywhere but
+        // on one machine.
+        let mut names: Vec<_> = servers.keys().collect();
+        names.sort();
+        let network = names.iter().position(|name| **name == by).unwrap_or(99);
+        drop(servers);
+        let mut headers = format!("X-Forwarded-For: 198.18.{network}.1\r\n");
+        if let Some(authorization) = authorization {
+            headers += &format!("Authorization: {authorization}\r\n");
+        }
+        if !body.is_empty() {
+            headers += "Content-Type: application/json\r\n";
+        }
+        let path = &rest[host.len()..];
+        let body = std::str::from_utf8(body).unwrap();
+        let reply = send(address, host, method, path, &headers, body);
+        Ok(Told {
+            status: reply.status,
+            retry_after: reply.header("retry-after").and_then(|s| s.parse().ok()),
+            body: reply.body,
+        })
+    }
+}
+
+/// Sends one request on a connection of its own and reads the answer.
+/// `headers` are whole lines.
+pub fn send(
+    address: SocketAddr,
+    host: &str,
+    method: &str,
+    path: &str,
+    headers: &str,
+    body: &str,
+) -> Reply {
+    let mut stream = TcpStream::connect(address).unwrap();
+    stream.set_read_timeout(Some(LONG)).unwrap();
+    write!(
+        stream,
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{headers}Content-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    read_reply(&mut stream, method == "HEAD")
+}
+
+/// The way to everyone else from the server called `by`.
+pub fn way(world: &Arc<World>, by: &str) -> impl Outside + 'static {
+    Way {
+        world: world.clone(),
+        by: by.into(),
+    }
+}
+
+/// The way from one server to [`World`].
+struct Way {
+    /// The world.
+    world: Arc<World>,
+    /// The name of the server whose way it is.
+    by: String,
+}
+
+impl Way {
+    /// Asks for what is at `at`.
+    fn get(&self, how: How, at: &str, until: Instant) -> Result<Told, Trouble> {
+        let asked = Asked {
+            by: self.by.clone(),
+            how,
+            method: "GET",
+            at: at.into(),
+            authorization: None,
+            json: Value::Null,
+        };
+        self.world.answer(asked, b"", until)
+    }
+}
+
+/// What is made of an answer by whoever only wants what is there.
+fn body(told: Told, wanted: Wanted) -> Result<Vec<u8>, Trouble> {
+    match told.status {
+        200 if told.body.len() > wanted.most() => Err(Trouble::Unfit("it is too large")),
+        200 => Ok(told.body),
+        status => Err(Trouble::Status(status)),
+    }
+}
+
+impl Outside for Way {
+    fn get(&self, url: &str, wanted: Wanted, until: Instant) -> Result<Vec<u8>, Trouble> {
+        body(self.get(How::Get, url, until)?, wanted)
+    }
+
+    fn get_for_spaces(
+        &self,
+        url: &str,
+        wanted: Wanted,
+        until: Instant,
+    ) -> Result<Vec<u8>, Trouble> {
+        body(self.get(How::GetForSpace, url, until)?, wanted)
+    }
+
+    fn texts(&self, name: &str, until: Instant) -> Result<Vec<String>, Trouble> {
+        let told = self.get(How::Texts, name, until)?;
+        let all = String::from_utf8(told.body).unwrap();
+        Ok(all.lines().map(str::to_owned).collect())
+    }
+
+    fn ask(&self, ask: &Ask<'_>, until: Instant) -> Result<Told, Trouble> {
+        let asked = Asked {
+            by: self.by.clone(),
+            how: How::Ask,
+            method: ask.method,
+            at: ask.url.into(),
+            authorization: ask.authorization.map(str::to_owned),
+            json: serde_json::from_slice(ask.json).unwrap_or(Value::Null),
+        };
+        self.world.answer(asked, ask.json, until)
+    }
+}
+
+/// Someone with an account.
+pub struct Person {
+    /// Their DID.
+    pub did: String,
+    /// Their handle.
+    pub handle: String,
+    /// The name of the server they live on.
+    pub host: String,
+    /// The key their repo is signed with.
+    pub key: SigningKey,
+    /// The key that MACs are agreed on with.
+    pub kem: SigningKey,
+}
+
+impl Person {
+    /// Someone called `name`, who lives on this server. The name makes the
+    /// DID and the keys, which are the same every time.
+    pub fn new(name: &str, host: &str) -> Person {
+        let seed = sha256(name.as_bytes());
+        let letters = b"abcdefghijklmnopqrstuvwxyz234567";
+        let id: String = seed[..24]
+            .iter()
+            .map(|byte| char::from(letters[usize::from(byte % 32)]))
+            .collect();
+        Person {
+            did: format!("did:plc:{id}"),
+            handle: format!("{name}.{host}"),
+            host: host.into(),
+            key: SigningKey::from_bytes(Curve::K256, &sha256(&seed)).unwrap(),
+            kem: SigningKey::from_bytes(Curve::P256, &sha256(&sha256(&seed))).unwrap(),
+        }
+    }
+
+    /// Their DID document.
+    pub fn document(&self) -> Value {
+        let did = &self.did;
+        let method = |id: &str, key: &SigningKey| {
+            json!({
+                "id": format!("{did}#{id}"),
+                "type": "Multikey",
+                "controller": did,
+                "publicKeyMultibase": key.public().to_multikey(),
+            })
+        };
+        json!({
+            "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"],
+            "id": did,
+            "alsoKnownAs": [format!("at://{}", self.handle)],
+            "verificationMethod": [
+                method("atproto", &self.key),
+                method("atproto_kem", &self.kem),
+            ],
+            "service": [{
+                "id": "#atproto_pds",
+                "type": "AtprotoPersonalDataServer",
+                "serviceEndpoint": format!("https://{}", self.host),
+            }],
+        })
+    }
+
+    /// Where their DID document is.
+    pub fn at(&self) -> String {
+        format!("https://plc.directory/{}", self.did)
+    }
+
+    /// Puts their DID document where everyone looks for it.
+    pub fn publish(&self, world: &World) {
+        world.put(&self.at(), self.document().to_string());
+    }
+}
+
+/// A server that is running.
+pub struct Server {
+    /// Its name.
+    pub host: String,
+    /// Where to connect.
+    pub address: SocketAddr,
+    /// Its store, which can be opened a second time.
+    pub path: PathBuf,
+    /// The rest of the internet.
+    pub world: Arc<World>,
+    /// The folder it is in.
+    _dir: TempDir,
+}
+
+/// Starts a server that other servers of this world can reach by its name.
+/// These people live on it, and their documents are published.
+pub fn start(world: &Arc<World>, host: &str, people: &[&Person]) -> Server {
+    start_with(world, host, people, Limits::default(), &[])
+}
+
+/// The same, with these limits and these services in place of real ones.
+pub fn start_with(
+    world: &Arc<World>,
+    host: &str,
+    people: &[&Person],
+    limits: Limits,
+    services: &[(&str, String)],
+) -> Server {
+    let dir = TempDir::new(&format!("{host}-{}", oauth::unique()));
+    let path = dir.file("s.db");
+    let store = Store::open(&path).unwrap();
+    for person in people {
+        assert_eq!(person.host, host, "they live elsewhere");
+        add(&store, person);
+        person.publish(world);
+    }
+    let address = run(store, world, host, limits, services);
+    Server {
+        host: host.into(),
+        address,
+        path,
+        world: world.clone(),
+        _dir: dir,
+    }
+}
+
+/// Adds someone's account to a store, with both of their keys and with the
+/// document that names them.
+pub fn add(store: &Store, person: &Person) {
+    let made = (now() - 3600) * 1_000_000;
+    let did = person.did.as_str();
+    store.create_account(did, &person.key, made).unwrap();
+    let account = store.account(did).unwrap().unwrap();
+    store.set_kem_key(&account, &person.kem.to_bytes()).unwrap();
+    let document = person.document().to_string();
+    let document = solarpds_drisl::from_json(document.as_bytes()).unwrap();
+    let mut bytes = Vec::new();
+    assert!(document.encode(&mut bytes));
+    store
+        .set_identity(did, Some(&person.handle), &bytes, made)
+        .unwrap();
+}
+
+/// Serves a store under this name, and says where.
+fn run(
+    store: Store,
+    world: &Arc<World>,
+    host: &str,
+    limits: Limits,
+    services: &[(&str, String)],
+) -> SocketAddr {
+    let hostname = host.into();
+    let mut app = App::new(store, Config { hostname }).unwrap();
+    for (target, url) in services {
+        app.set_service(target, url).unwrap();
+    }
+    assert!(app.set_outside(Box::new(way(world, host))));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    world.servers.lock().unwrap().insert(host.into(), address);
+    std::thread::spawn(move || panic!("the listener stopped: {}", serve(listener, app, limits)));
+    address
+}
+
+impl Server {
+    /// Another server over the same store, as after a restart. The first is
+    /// still there, and is not to be used again.
+    pub fn restart(&mut self) {
+        let store = Store::open(&self.path).unwrap();
+        self.address = run(store, &self.world, &self.host, Limits::default(), &[]);
+    }
+
+    /// The store, opened a second time.
+    pub fn store(&self) -> Store {
+        Store::open(&self.path).unwrap()
+    }
+
+    /// Someone's account, as it stands.
+    pub fn account(&self, person: &Person) -> Account {
+        self.store().account(&person.did).unwrap().unwrap()
+    }
+
+    /// Asks a method, with what follows its name in `target`. `headers` are
+    /// whole lines.
+    pub fn ask(&self, method: &str, target: &str, headers: &str, body: &str) -> Reply {
+        let path = format!("/xrpc/{target}");
+        send(self.address, &self.host, method, &path, headers, body)
+    }
+
+    /// The `Authorization` line of a session of someone's with an app
+    /// password.
+    pub fn app_password(&self, person: &Person) -> String {
+        let account = self.account(person);
+        let made = now() * 1_000_000;
+        let password = self
+            .store()
+            .create_app_password(&account, &oauth::unique(), false, made)
+            .unwrap();
+        let signed_in = self.ask(
+            "POST",
+            "com.atproto.server.createSession",
+            "Content-Type: application/json\r\n",
+            &json!({"identifier": person.did, "password": password}).to_string(),
+        );
+        let access = signed_in.json()["accessJwt"].as_str().unwrap().to_owned();
+        format!("Authorization: Bearer {access}\r\n")
+    }
+
+    /// Signs someone in to an app with OAuth, with no page: the approval of
+    /// `scope` is written straight into the store.
+    pub fn sign_in<'a>(&'a self, person: &Person, app: &'a Client, scope: &str) -> Session<'a> {
+        app.publish_for_spaces(&self.world, scope);
+        let store = self.store();
+        let account = self.account(person);
+        let made = now() * 1_000_000;
+        // A new password each time, since the old one is not kept anywhere.
+        let password = store.set_account_password(&account, true, made).unwrap();
+        let hash = store.check_account_password(&account, &password).unwrap();
+        let now = store.oauth_now(now() * 1_000_000).unwrap();
+        let new = NewSession {
+            client_id: &app.id,
+            client_key: None,
+            dpop_jkt: Some(&oauth::thumbprint(&app.key)),
+            asked: scope,
+            scope,
+            redirect_uri: &app.redirect_uri,
+            challenge: &app.challenge(),
+            refreshes: true,
+            expires: solarpds_oauth::session::session_end(now, false),
+        };
+        let approved = store.approve(&account, &hash.unwrap(), &new, now).unwrap();
+        let Approved::Made(id) = approved else {
+            panic!("not approved: {approved:?}");
+        };
+        let kept = Kept::new(&store.secret("oauth").unwrap());
+        let code = kept.code(&SessionId::from_bytes(id));
+        let form = oauth::form(&[
+            ("grant_type", "authorization_code"),
+            ("code", &code),
+            ("redirect_uri", &app.redirect_uri),
+            ("code_verifier", &app.verifier),
+            ("client_id", &app.id),
+        ]);
+        let session = Session {
+            server: self,
+            app,
+            access: String::new(),
+        };
+        let kind = "Content-Type: application/x-www-form-urlencoded\r\n";
+        let tokens = session.call("POST", "/oauth/token", kind, &form).tokens();
+        Session {
+            access: tokens.access,
+            ..session
+        }
+    }
+}
+
+/// An app someone is signed in to.
+pub struct Session<'a> {
+    /// Their server.
+    pub server: &'a Server,
+    /// The app.
+    pub app: &'a Client,
+    /// The access token, or nothing before there is one.
+    pub access: String,
+}
+
+impl Session<'_> {
+    /// Asks for a path with the token, if there is one, and a proof. Told to
+    /// use a new nonce, it does so once. `headers` are whole lines.
+    pub fn call(&self, method: &str, path: &str, headers: &str, body: &str) -> Reply {
+        let server = self.server;
+        let once = || {
+            let url = format!("https://{}{}", server.host, path.split('?').next().unwrap());
+            let access = Some(self.access.as_str()).filter(|access| !access.is_empty());
+            let proof = self.app.proof(method, &url, access, json!({}));
+            let mut all = format!("DPoP: {proof}\r\n{headers}");
+            if let Some(access) = access {
+                all += &format!("Authorization: DPoP {access}\r\n");
+            }
+            self.app
+                .heed(send(server.address, &server.host, method, path, &all, body))
+        };
+        let reply = once();
+        if reply.error().1 == "use_dpop_nonce" {
+            return once();
+        }
+        reply
+    }
+
+    /// Asks a query, with its parameters in `target`.
+    pub fn get(&self, target: &str) -> Reply {
+        self.call("GET", &format!("/xrpc/{target}"), "", "")
+    }
+
+    /// Asks a procedure that takes JSON.
+    pub fn post(&self, nsid: &str, input: &Value) -> Reply {
+        let kind = "Content-Type: application/json\r\n";
+        let path = format!("/xrpc/{nsid}");
+        self.call("POST", &path, kind, &input.to_string())
+    }
+}
+
+impl Client {
+    /// Puts its document where its id says, with `scope` as the most it asks
+    /// for.
+    pub fn publish_for_spaces(&self, world: &World, scope: &str) {
+        world.put(&self.id, self.document(scope).to_string());
+    }
+}
