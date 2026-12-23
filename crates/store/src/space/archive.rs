@@ -1,10 +1,11 @@
 //! A repo in a space as an archive, for whoever may read it and for a move.
 
 use super::{SpaceHead, read};
-use crate::{Error, Store, rev_value, schema};
+use crate::{Error, Store, import, rev_value, schema, session};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use solarpds_space::star;
-use std::io::Write;
+use std::fs::{self, File, OpenOptions};
+use std::io::{ErrorKind, Write};
 
 /// How much of an archive is put together before it is written, in bytes. One
 /// record more may be on top of that.
@@ -33,6 +34,39 @@ impl Store {
             listening: super::Listening::default(),
             revoked: super::Revoked::default(),
         })
+    }
+
+    /// A new file beside the store, for an archive on its way in or out. It can
+    /// be read and written, and has no name by the time it is given out: what is
+    /// in it is gone once it is closed, however that comes about, and nothing
+    /// else can open it.
+    ///
+    /// It is on the disk the store is on, which is where there is room for what
+    /// the store takes in, if there is any.
+    pub fn scratch(&self) -> Result<File, Error> {
+        let prefix = import::staging_prefix(&self.path).ok_or(Error::Path)?;
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        loop {
+            // If this is cut short between the two, the next opening of the store
+            // clears away what has such a name.
+            let name = u64::from_le_bytes(session::random::<8>()?);
+            let path = self.path.with_file_name(format!("{prefix}-{name:016x}"));
+            let file = match options.open(&path) {
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                other => other?,
+            };
+            return match fs::remove_file(&path) {
+                // Another process has just opened the store.
+                Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
+                _ => Ok(file),
+            };
+        }
     }
 
     /// Writes a whole repo in a space as an archive, and says how many bytes

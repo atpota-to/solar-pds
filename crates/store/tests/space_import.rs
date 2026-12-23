@@ -18,6 +18,7 @@ use solarpds_space::star::{self, StarError};
 use solarpds_space::{Commit, Policy, SetHash};
 use solarpds_store::space::{
     ArchiveError, Bound, MAX_UNHEARD, Outcome, SpaceCommitted, SpaceError, SpaceWrite, archive_head,
+    archive_whole,
 };
 use solarpds_store::{Account, Error, KEEP_UNUSED_MICROS, PowerState, Store};
 use solarpds_syntax::{Did, Tid};
@@ -287,8 +288,17 @@ fn an_archive_cut_at_any_byte_changes_nothing() {
                 "{len}: {refused:?}"
             );
             assert!(everything(&w.conn, true) == before, "{len}");
+            let read = archive_whole(&mut &small[..len]);
+            assert!(
+                matches!(
+                    read,
+                    Err(SpaceError::Archive(ArchiveError::Star(StarError::CutShort)))
+                ),
+                "{len}: {read:?}"
+            );
         }
     }
+    archive_whole(&mut &small[..]).unwrap();
     w.import(&uri, &small).unwrap();
 }
 
@@ -524,6 +534,18 @@ fn an_archive_that_is_not_what_it_says_is_refused_and_the_reason_is_said() {
         ),
     ];
     for (name, bytes, want) in cases {
+        // Read for its own sake it is as bad, unless what is wrong is that it was
+        // sent here, or what only taking it in would be hindered by.
+        match (&want, archive_whole(&mut &bytes[..])) {
+            (
+                ArchiveError::WrongRepo { .. }
+                | ArchiveError::WrongSpace { .. }
+                | ArchiveError::WrongType(_),
+                Ok(()),
+            ) => {}
+            (want, Err(SpaceError::Archive(why))) => assert_eq!(why, *want, "{name}"),
+            other => panic!("{name}: {other:?}"),
+        }
         match w.import(&uri, &bytes) {
             Err(SpaceError::Archive(why)) => {
                 assert_eq!(why, want, "{name}");

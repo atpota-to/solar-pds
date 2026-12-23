@@ -48,7 +48,7 @@ pub(crate) use told::Told;
 
 pub use check::{Checked, Fault, FaultAt};
 pub use host::{MAX_SPACES, TELL_DELETED_MICROS};
-pub use import::{ArchiveError, ArchiveHead, archive_head};
+pub use import::{ArchiveError, ArchiveHead, archive_head, archive_whole};
 pub use listeners::{MAX_LISTENERS, MAX_LISTENERS_EACH, MAX_LISTENERS_UNNAMED};
 pub use members::MAX_MEMBERS;
 pub use read::SpaceSize;

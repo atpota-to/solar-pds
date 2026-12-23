@@ -190,6 +190,38 @@ pub fn archive_head(input: &mut dyn Read) -> Result<ArchiveHead, SpaceError> {
     Ok(head.ok_or(StarError::CutShort)?)
 }
 
+/// Reads an archive to its end and says whether it is whole: that each record in
+/// it is one, and that all of them come to the digest its commit has. Nothing is
+/// done with it. This is for a caller that is not going to take it in and has to
+/// say which is wrong, the archive or that it was sent here.
+pub fn archive_whole(input: &mut dyn Read) -> Result<(), SpaceError> {
+    let (mut head, mut all) = (None, SetHash::empty());
+    read_archive(input, &mut |item, _| {
+        match item {
+            Item::Meta(meta) => head = Some(ArchiveHead::read(meta)?),
+            Item::Pair { key, value } => {
+                let (path, cid) = record_at(key, value)?;
+                all.add(path.as_str(), &cid).map_err(too_long)?;
+            }
+            Item::End => {}
+        }
+        Ok(true)
+    })?;
+    match head {
+        Some(head) if head.data == all.data() => Ok(()),
+        Some(_) => Err(ArchiveError::WrongDigest.into()),
+        None => Err(StarError::CutShort.into()),
+    }
+}
+
+/// What an archive has under a key, if it is a record and has a record's name.
+fn record_at<'a>(key: &'a [u8], value: &[u8]) -> Result<(RepoPath<'a>, Cid), ArchiveError> {
+    star::record(key, value).map_err(|_| {
+        let name = String::from_utf8_lossy(key);
+        ArchiveError::NotARecord(name.chars().take(SAID_BACK).collect())
+    })
+}
+
 impl ArchiveHead {
     /// Reads it from the archive's metadata.
     fn read(meta: &[u8]) -> Result<ArchiveHead, ArchiveError> {
@@ -384,13 +416,7 @@ impl Import<'_> {
 
     /// Takes one record.
     fn take(&mut self, key: &[u8], value: &[u8]) -> Result<(), SpaceError> {
-        let (path, cid) = star::record(key, value).map_err(|_| {
-            let name = String::from_utf8_lossy(key)
-                .chars()
-                .take(SAID_BACK)
-                .collect();
-            ArchiveError::NotARecord(name)
-        })?;
+        let (path, cid) = record_at(key, value)?;
         match record_type(value) {
             Ok(None) => {}
             Ok(Some(kind)) if kind == path.collection() => {}

@@ -57,7 +57,7 @@ pub struct ImportReport {
 }
 
 /// The start of the name of every scratch file belonging to a store.
-fn staging_prefix(store: &Path) -> Option<String> {
+pub(crate) fn staging_prefix(store: &Path) -> Option<String> {
     Some(format!("{}.import", store.file_name()?.to_str()?))
 }
 

@@ -72,6 +72,17 @@ impl Error {
             _ => false,
         }
     }
+
+    /// Whether it is that there is no room for more, on the disk or for whoever
+    /// runs this.
+    pub fn is_full(&self) -> bool {
+        use std::io::ErrorKind::{FileTooLarge, QuotaExceeded, StorageFull};
+        match self {
+            Error::Io(e) => matches!(e.kind(), StorageFull | QuotaExceeded | FileTooLarge),
+            Error::Sqlite(e) => e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull),
+            _ => false,
+        }
+    }
 }
 
 impl fmt::Display for Error {
