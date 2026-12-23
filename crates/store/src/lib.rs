@@ -72,6 +72,8 @@ pub struct Store {
     path: PathBuf,
     cache_kib: u32,
     told: space::Told,
+    listening: space::Listening,
+    revoked: space::Revoked,
 }
 
 /// Reads a CID out of a column.
@@ -171,6 +173,8 @@ impl Store {
             path,
             cache_kib: schema::CACHE_KIB,
             told: space::Told::default(),
+            listening: space::Listening::default(),
+            revoked: space::Revoked::default(),
         };
         blob::clear_stale(&store.blob_root());
         // Blobs no record took up. This is tidying: if another process holds

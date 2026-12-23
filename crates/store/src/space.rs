@@ -13,9 +13,12 @@
 //! What is where: `repo` has a write and the head, `oplog` the log of
 //! operations, `links` which records name which blobs, `rows` the numbers a
 //! repo's rows go by, `told` what a space's host has heard, `keys` the keys
-//! and what they sign, `host` the spaces whose authority is here. `read`,
-//! `export`, `import` and `check` are for the repo's side besides, and
-//! `notices` and `meta` for the authority's.
+//! and what they sign. `read`, `export`, `import` and `check` are for the
+//! repo's side besides. Of the authority's side `host` has the spaces
+//! themselves, `members` the lists of members and what is published, `writers`
+//! the sets of writers, `listeners` who asked to be told, and `meta` moving a
+//! space. `notices` is what is owed to anybody, and `revoked` which credentials
+//! no longer count.
 
 mod check;
 mod export;
@@ -23,25 +26,36 @@ mod host;
 mod import;
 mod keys;
 mod links;
+mod listeners;
+mod members;
 mod meta;
 mod notices;
 mod oplog;
 mod read;
 mod repo;
+mod revoked;
 mod rows;
 mod schema;
 mod told;
+mod writers;
 
 pub(crate) use keys::keep_kem_key;
+pub(crate) use listeners::Listening;
+pub(crate) use revoked::Revoked;
 pub(crate) use schema::MODULE;
 pub(crate) use told::Told;
 
-pub use host::{MAX_UNLISTED_WRITERS, MAX_WRITERS};
+pub use host::{MAX_SPACES, TELL_DELETED_MICROS};
+pub use listeners::{MAX_LISTENERS, MAX_LISTENERS_EACH, MAX_LISTENERS_UNNAMED};
+pub use members::MAX_MEMBERS;
 pub use repo::{MAX_SPACE_RECORD, MAX_SPACE_WRITES, MAX_UNHEARD};
+pub use revoked::MAX_REVOKED;
+pub use writers::{FarWriter, MAX_UNLISTED_WRITERS, MAX_WRITERS};
 
 use crate::{Account, Error, WriteError};
 use solarpds_drisl::Cid;
 use solarpds_space::Policy;
+use solarpds_space::meta::MetaError;
 use solarpds_syntax::{RepoPath, Tid};
 use std::fmt;
 
@@ -160,13 +174,15 @@ pub enum Bound {
     Unheard,
     /// Writers of one space: [`MAX_WRITERS`] and [`MAX_UNLISTED_WRITERS`].
     Writers,
-    /// Spaces one account is the authority of.
+    /// Spaces one account is the authority of: [`MAX_SPACES`].
     Spaces,
-    /// Members of one space.
+    /// Members of one space: [`MAX_MEMBERS`].
     Members,
-    /// Services that are told of what happens in one space.
+    /// Services that are told of what happens in one space:
+    /// [`MAX_LISTENERS`], [`MAX_LISTENERS_UNNAMED`] and
+    /// [`MAX_LISTENERS_EACH`].
     Listeners,
-    /// Credentials taken back for one space.
+    /// Credentials taken back for one space: [`MAX_REVOKED`].
     Revoked,
 }
 
@@ -201,6 +217,19 @@ pub enum SpaceError {
     Reserved(usize),
     /// There would be too many of something.
     TooMany(Bound),
+    /// The space's policy does not let the account write in it.
+    MayNotWrite,
+    /// The space's policy leaves it to an app who may write, and that app has
+    /// not been asked, or was asked under a policy that is no longer the
+    /// space's.
+    NotJudged,
+    /// A DID that nobody can be looked up by, and which could not be published
+    /// or moved with the space, so that it cannot be a member's.
+    BadMember(String),
+    /// An archive of a space's state is of another space than this one.
+    OtherSpace,
+    /// An archive of a space's state cannot be taken.
+    Meta(MetaError),
     /// A write was refused for what would refuse it in a public repo: the
     /// record is not one, a blob it names is not here, the account is not
     /// active.
@@ -256,6 +285,18 @@ impl fmt::Display for SpaceError {
             SpaceError::TooMany(Bound::Revoked) => {
                 f.write_str("the space has as many credentials taken back as are kept")
             }
+            SpaceError::MayNotWrite => {
+                f.write_str("the space's policy does not let the account write in it")
+            }
+            SpaceError::NotJudged => f.write_str(
+                "the app that says who may write in the space has not been asked under the policy \
+                 the space has now",
+            ),
+            SpaceError::BadMember(did) => {
+                write!(f, "{did} is not a DID that somebody in a space can have")
+            }
+            SpaceError::OtherSpace => f.write_str("the archive is of another space"),
+            SpaceError::Meta(e) => write!(f, "{e}"),
             SpaceError::Write(e) => write!(f, "{e}"),
             SpaceError::Store(e) => write!(f, "{e}"),
         }
@@ -327,6 +368,9 @@ impl Hosted {
 }
 
 /// What a change by the authority did: to its own repo, and to the writers.
+/// Each is a step of the space's own revision, which those who listen are to
+/// be told of: first those of the writers taken out, in this order, and then
+/// that of the commit.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Changed {
     /// The commit to the authority's own repo, for the records its policy and
@@ -381,10 +425,38 @@ pub struct SpaceOp {
 }
 
 /// One thing that is owed.
+///
+/// `owed_since` and `tries` say how often it has failed so far. How long to
+/// wait before the next try is for whoever tries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Owed {
     /// Word of a repo's head to its space's host.
     Repo {
+        /// The store's number for the repo.
+        repo: i64,
+        /// The space.
+        space: String,
+        /// Whose repo it is.
+        did: String,
+        /// The head's revision.
+        rev: Tid,
+        /// The head's digest.
+        data: [u8; 32],
+        /// When trying first failed, by the clock, if it has.
+        owed_since: Option<u64>,
+        /// How many tries have failed.
+        tries: u32,
+    },
+    /// A repo's head that the space's own half has still to take, which is in
+    /// this store too: nobody is sent a notice of it. The commit could not
+    /// settle it, because the policy leaves it to an app who may write, or
+    /// because the space has only come here since.
+    ///
+    /// It is to be judged as a notice coming in is: the app is asked if the
+    /// policy says so, and [`Store::space_wrote`](crate::Store::space_wrote)
+    /// takes the head or refuses it. Either way [`Outcome::Told`] follows, or
+    /// [`Outcome::Again`] if the app does not answer.
+    Judge {
         /// The store's number for the repo.
         repo: i64,
         /// The space.
@@ -414,6 +486,9 @@ pub enum Owed {
         token: String,
         /// Whether it is the space that has ended.
         deleted: bool,
+        /// The space's revision, which word of the end of a registration
+        /// says.
+        space_rev: Option<Tid>,
         /// When it was first owed, by the clock.
         owed_since: Option<u64>,
         /// How many tries have failed.
@@ -426,9 +501,11 @@ pub enum Owed {
 pub enum Outcome {
     /// It was taken.
     Told,
-    /// It was refused for good.
+    /// It was refused for good. For a repo that comes to the same as `Told`; a
+    /// listener is not told of anything again.
     Refused,
-    /// It may be taken later.
+    /// It may be taken later. After enough of these, over long enough, it is
+    /// given up.
     Again,
     /// It has been tried for long enough.
     GivenUp,

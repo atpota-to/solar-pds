@@ -1,0 +1,594 @@
+//! The services that asked to be told of what happens in a space here.
+//!
+//! One registers with each credential it is given, for as long as that
+//! credential is good, and does so again with the next. When it does not, its
+//! registration has lapsed. Nothing happens then: at the next step of the
+//! space's revision it is owed one word of that in place of the news, and after
+//! that nothing more, except that the space was deleted. Both are owed until
+//! they are taken or given up on, and so are in the tables with what they are
+//! owed for.
+//!
+//! A renewal is only remembered at first, since one comes from every service
+//! every few minutes and a sync for each would be most of what the disk does.
+//! It is written once the row says that the registration has lapsed and
+//! something is about to go by that. If the server stops before, a service may
+//! be told that it has lapsed though it had renewed: it asks again, as it would
+//! have to have done some minutes later.
+
+use super::host::live;
+use super::told::GIVE_UP_TRIES;
+use super::{Bound, Hosted, Listener, Outcome, Owed, SpaceError, schema};
+use crate::session::micros;
+use crate::{Error, Store, rev_column};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
+use solarpds_syntax::Tid;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+/// The most registrations one space has, lapsed ones included.
+pub const MAX_LISTENERS: usize = 64;
+
+/// How many of them may have been made by somebody who did not say who they
+/// are, so that they cannot keep those who did from being told.
+pub const MAX_LISTENERS_UNNAMED: usize = 48;
+
+/// How many one account, or one network, may have that have not lapsed.
+pub const MAX_LISTENERS_EACH: usize = 4;
+
+/// How long word is tried at least before it is given up on, in microseconds:
+/// 72 hours, which is what proposal 0016 asks for. It takes [`GIVE_UP_TRIES`]
+/// as well, so that a server that was asleep for most of the time has tried.
+const GIVE_UP_MICROS: u64 = 72 * 60 * 60 * 1_000_000;
+
+/// How many answers are remembered at most of each kind. There are more only
+/// while the disk takes no writes.
+const MAX_REMEMBERED: usize = 1_024;
+
+/// `space_listener.owed`: nothing.
+const NOTHING: i64 = 0;
+/// Word that the registration has lapsed.
+const EXPIRY: i64 = 1;
+/// Word that the space was deleted.
+const DELETION: i64 = 2;
+/// Nothing any more: it has been told that it has lapsed.
+const TOLD: i64 = 3;
+
+/// What is known of registrations and is not on disk yet, by their numbers.
+#[derive(Debug, Default)]
+pub(crate) struct Listening {
+    /// Those that have been renewed.
+    renewed: RefCell<BTreeMap<i64, Renewed>>,
+    /// Those that have been told what they were owed, or refused to hear it,
+    /// each with what that was and since when it was owed. If it cannot be
+    /// written down, it is at least not said again for as long as the server
+    /// runs.
+    heard: RefCell<BTreeMap<i64, (i64, i64)>>,
+}
+
+/// A renewal.
+#[derive(Debug, Clone, Copy)]
+struct Renewed {
+    /// When the registration ends now.
+    until: i64,
+    /// When it ended by the row. If the row says something else, it has been
+    /// written since, and this no longer counts.
+    over: i64,
+}
+
+impl Listening {
+    /// What a renewal in memory makes of a row, if there is one that counts:
+    /// when it ends. One of a space that was deleted is still owed word of
+    /// that.
+    fn renewal(&self, id: i64, expires: i64, owed: i64) -> Option<i64> {
+        self.renewed
+            .borrow()
+            .get(&id)
+            .filter(|renewed| renewed.over == expires && owed != DELETION)
+            .map(|renewed| renewed.until)
+    }
+
+    /// Forgets what there is of a row that is no more, before its number can
+    /// be another's.
+    fn forget(&self, id: i64) {
+        self.renewed.borrow_mut().remove(&id);
+        self.heard.borrow_mut().remove(&id);
+    }
+}
+
+/// A registration, as it stands with what is in memory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Row {
+    id: i64,
+    who: String,
+    /// When it ends.
+    expires: i64,
+    /// What it is owed.
+    owed: i64,
+    /// Since when.
+    since: i64,
+    /// Whether this comes from memory, and the row says otherwise.
+    renewed: bool,
+}
+
+impl Row {
+    /// Whether it is told of what happens.
+    fn is_live(&self, now: i64) -> bool {
+        self.owed == NOTHING && self.expires > now
+    }
+
+    /// Whether whoever made it did not say who they are.
+    fn is_unnamed(&self) -> bool {
+        is_unnamed(&self.who)
+    }
+}
+
+/// See [`Listener::who`].
+fn is_unnamed(who: &str) -> bool {
+    !who.starts_with("did:")
+}
+
+/// Whether one more live registration of the same `who` is one too many.
+/// `but` is the one that is to be made live again, if it is not a new one.
+fn has_enough(rows: &[Row], who: &str, but: Option<i64>, now: i64) -> bool {
+    let live = rows
+        .iter()
+        .filter(|row| row.who == who && row.is_live(now) && Some(row.id) != but);
+    live.count() >= MAX_LISTENERS_EACH
+}
+
+/// Which registration has to go for a new one by `who`: none if there is room.
+/// An error if there is not and all of those whose place it could have are
+/// live.
+///
+/// The one that goes first is that which was told longest ago that it has
+/// lapsed, and has not come back since. After those that were told it is the
+/// one that lapsed longest ago.
+fn has_to_go(rows: &[Row], who: &str, now: i64) -> Result<Option<i64>, SpaceError> {
+    let full = SpaceError::TooMany(Bound::Listeners);
+    if has_enough(rows, who, None, now) {
+        return Err(full);
+    }
+    let unnamed = rows.iter().filter(|row| row.is_unnamed()).count();
+    // One that has not said who it is can only take the place of another such
+    // when those have all of theirs.
+    let among_unnamed = is_unnamed(who) && unnamed >= MAX_LISTENERS_UNNAMED;
+    if !among_unnamed && rows.len() < MAX_LISTENERS {
+        return Ok(None);
+    }
+    rows.iter()
+        .filter(|row| !row.is_live(now) && (!among_unnamed || row.is_unnamed()))
+        .min_by_key(|row| match row.owed {
+            TOLD => (false, row.since, row.id),
+            _ => (true, row.expires, row.id),
+        })
+        .map(|row| Some(row.id))
+        .ok_or(full)
+}
+
+/// Owes word to every service that has registered, lapsed or not, that the
+/// space was deleted.
+pub(super) fn owe_deletion(tx: &Transaction<'_>, space: i64, now_micros: u64) -> Result<(), Error> {
+    tx.execute(
+        "UPDATE space_listener SET owed = ?2, owed_since = ?3, tries = 0 WHERE space = ?1",
+        (space, DELETION, micros(now_micros)?),
+    )?;
+    Ok(())
+}
+
+/// Whether anybody is still owed word that the space was deleted.
+pub(super) fn deletion_owed(conn: &Connection, space: i64) -> Result<bool, Error> {
+    Ok(conn
+        .prepare_cached("SELECT 1 FROM space_listener WHERE space = ?1 AND owed = ?2")?
+        .exists((space, DELETION))?)
+}
+
+/// Owes nobody word any more that the space was deleted, since it is there
+/// again. A registration that has lapsed meanwhile is told so at the next step,
+/// like any other.
+pub(super) fn undelete(tx: &Transaction<'_>, space: i64) -> Result<(), Error> {
+    tx.execute(
+        "UPDATE space_listener SET owed = ?2, owed_since = NULL, tries = 0
+         WHERE space = ?1 AND owed = ?3",
+        (space, NOTHING, DELETION),
+    )?;
+    Ok(())
+}
+
+/// What the row of a registration says: its number, when it ends, and what it
+/// is owed.
+fn known(
+    conn: &Connection,
+    space: i64,
+    endpoint: &str,
+    token: &str,
+) -> Result<Option<(i64, i64, i64)>, Error> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT id, expires, owed FROM space_listener
+             WHERE space = ?1 AND endpoint = ?2 AND token = ?3",
+        )?
+        .query_row((space, endpoint, token), |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
+        .optional()?)
+}
+
+/// The revision of a space.
+fn space_rev(conn: &Connection, space: i64) -> Result<Option<Tid>, Error> {
+    let rev: Option<i64> = conn
+        .prepare_cached("SELECT rev FROM space WHERE id = ?1")?
+        .query_row([space], |row| row.get(0))?;
+    rev.map(rev_column).transpose()
+}
+
+impl Store {
+    /// The registrations of a space, at most [`MAX_LISTENERS`], as they stand
+    /// with what is in memory.
+    fn registrations(&self, conn: &Connection, space: i64) -> Result<Vec<Row>, Error> {
+        let mut stmt = conn.prepare_cached(
+            "SELECT id, who, expires, owed, owed_since FROM space_listener WHERE space = ?1",
+        )?;
+        let mut found = stmt.query([space])?;
+        let mut rows = Vec::new();
+        while let Some(row) = found.next()? {
+            let (id, expires, owed) = (row.get(0)?, row.get(2)?, row.get(3)?);
+            let renewal = self.listening.renewal(id, expires, owed);
+            rows.push(Row {
+                id,
+                who: row.get(1)?,
+                expires: renewal.unwrap_or(expires),
+                owed: renewal.map_or(owed, |_| NOTHING),
+                since: row.get::<_, Option<i64>>(4)?.unwrap_or(0),
+                renewed: renewal.is_some(),
+            });
+        }
+        Ok(rows)
+    }
+
+    /// Owes word to every service whose registration has lapsed and that has
+    /// not been told so, inside the transaction of a step that it would have
+    /// been told of.
+    pub(super) fn lapse(
+        &self,
+        tx: &Transaction<'_>,
+        space: i64,
+        now_micros: u64,
+    ) -> Result<(), Error> {
+        let now = micros(now_micros)?;
+        for row in self.registrations(tx, space)? {
+            if row.owed == NOTHING && row.expires <= now {
+                tx.prepare_cached(
+                    "UPDATE space_listener SET expires = ?2, owed = ?3, owed_since = ?4, tries = 0
+                     WHERE id = ?1",
+                )?
+                .execute((row.id, row.expires, EXPIRY, now))?;
+            } else if row.renewed {
+                // The row still says it has lapsed, or is about to.
+                tx.prepare_cached(
+                    "UPDATE space_listener SET expires = ?2, owed = ?3, owed_since = NULL,
+                       tries = 0
+                     WHERE id = ?1 AND (expires <= ?4 OR owed != ?3)",
+                )?
+                .execute((row.id, row.expires, NOTHING, now))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Registers a service to be told of what happens in a space, or renews a
+    /// registration, which its endpoint and its token make together. Answers
+    /// with the space's revision, if it has one: what the service has not to
+    /// have missed.
+    ///
+    /// A renewal is only remembered, unless the service was owed word or had
+    /// been told that it had lapsed. While writes are closed every renewal is,
+    /// and a new registration is refused.
+    ///
+    /// Whether the service is there and knows the token is for the caller to
+    /// have asked, unless [`Store::space_has_listener`].
+    pub fn space_listen(
+        &self,
+        space: &Hosted,
+        listener: Listener<'_>,
+        now_micros: u64,
+    ) -> Result<Option<Tid>, SpaceError> {
+        let Listener {
+            endpoint, token, ..
+        } = listener;
+        let until = micros(listener.expires_micros)?;
+        if let Some((id, expires, NOTHING)) = known(&self.conn, space.id, endpoint, token)? {
+            return self.renew(space, id, (until, expires), now_micros);
+        }
+        self.check_private()?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let closed = match crate::power::open_for_writes(&tx) {
+            Err(Error::WritesClosed) => true,
+            other => other.map(|()| false)?,
+        };
+        live(&tx, space)?;
+        // Again, now that nobody else can write.
+        let row = known(&tx, space.id, endpoint, token)?;
+        if closed {
+            drop(tx);
+            return match row {
+                Some((id, expires, _)) => self.renew(space, id, (until, expires), now_micros),
+                None => Err(SpaceError::Store(Error::WritesClosed)),
+            };
+        }
+        let now = micros(now_micros)?;
+        let rows = self.registrations(&tx, space.id)?;
+        match row {
+            Some((id, _, _)) => {
+                let who = rows.iter().find(|row| row.id == id).map(|row| &*row.who);
+                if has_enough(&rows, who.unwrap_or_default(), Some(id), now) {
+                    return Err(SpaceError::TooMany(Bound::Listeners));
+                }
+                tx.prepare_cached(
+                    "UPDATE space_listener SET expires = ?2, owed = ?3, owed_since = NULL,
+                       tries = 0
+                     WHERE id = ?1",
+                )?
+                .execute((id, until, NOTHING))?;
+            }
+            None => {
+                if let Some(id) = has_to_go(&rows, listener.who, now)? {
+                    self.drop_listener(&tx, id)?;
+                }
+                tx.prepare_cached(
+                    "INSERT INTO space_listener (space, endpoint, token, who, expires)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                )?
+                .execute((space.id, endpoint, token, listener.who, until))?;
+            }
+        }
+        // Read once the registration stands, so that nothing falls between.
+        let rev = space_rev(&tx, space.id)?;
+        tx.commit()?;
+        Ok(rev)
+    }
+
+    /// Remembers that a registration has been renewed until later than it was,
+    /// over what its row says.
+    fn renew(
+        &self,
+        space: &Hosted,
+        id: i64,
+        (until, over): (i64, i64),
+        now_micros: u64,
+    ) -> Result<Option<Tid>, SpaceError> {
+        live(&self.conn, space)?;
+        let now = micros(now_micros)?;
+        let rows = self.registrations(&self.conn, space.id)?;
+        let row = rows.iter().find(|row| row.id == id);
+        if let Some(row) = row {
+            if !row.is_live(now) && has_enough(&rows, &row.who, Some(id), now) {
+                return Err(SpaceError::TooMany(Bound::Listeners));
+            }
+            if until > row.expires || row.owed != NOTHING {
+                let full = {
+                    let mut renewed = self.listening.renewed.borrow_mut();
+                    renewed.insert(id, Renewed { until, over });
+                    renewed.len() >= MAX_REMEMBERED
+                };
+                if full {
+                    self.write_renewed()?;
+                }
+            }
+        }
+        Ok(space_rev(&self.conn, space.id)?)
+    }
+
+    /// Writes down every renewal that is remembered. While writes are closed
+    /// they stay remembered.
+    fn write_renewed(&self) -> Result<(), Error> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        match crate::power::open_for_writes(&tx) {
+            Err(Error::WritesClosed) => return Ok(()),
+            other => other?,
+        }
+        {
+            let mut write = tx.prepare(
+                "UPDATE space_listener SET expires = ?2, owed = ?3, owed_since = NULL, tries = 0
+                 WHERE id = ?1 AND expires = ?4 AND owed != ?5",
+            )?;
+            for (id, renewed) in &*self.listening.renewed.borrow() {
+                write.execute((id, renewed.until, NOTHING, renewed.over, DELETION))?;
+            }
+        }
+        tx.commit()?;
+        self.listening.renewed.borrow_mut().clear();
+        Ok(())
+    }
+
+    /// Whether a service has registered with this endpoint and this token
+    /// before, even if that has lapsed. It is then not asked again whether it
+    /// knows of it.
+    pub fn space_has_listener(
+        &self,
+        space: &Hosted,
+        endpoint: &str,
+        token: &str,
+    ) -> Result<bool, Error> {
+        Ok(known(&self.conn, space.id, endpoint, token)?.is_some())
+    }
+
+    /// Drops a registration, as when its service asks for a credential again
+    /// and is refused one. Nothing happens if there is none.
+    ///
+    /// While writes are closed it is only no longer renewed, and so lapses.
+    pub fn space_unlisten(&self, space: &Hosted, endpoint: &str, token: &str) -> Result<(), Error> {
+        let Some((id, _, _)) = known(&self.conn, space.id, endpoint, token)? else {
+            return Ok(());
+        };
+        self.listening.forget(id);
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        match crate::power::open_for_writes(&tx) {
+            Err(Error::WritesClosed) => return Ok(()),
+            other => other?,
+        }
+        tx.prepare_cached(
+            "DELETE FROM space_listener
+             WHERE space = ?1 AND endpoint = ?2 AND token = ?3 AND owed != ?4",
+        )?
+        .execute((space.id, endpoint, token, DELETION))?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Forgets what is remembered of a space's registrations, before all of
+    /// them are deleted.
+    pub(super) fn forget_listeners(&self, tx: &Transaction<'_>, space: i64) -> Result<(), Error> {
+        let mut stmt = tx.prepare_cached("SELECT id FROM space_listener WHERE space = ?1")?;
+        let mut found = stmt.query([space])?;
+        while let Some(row) = found.next()? {
+            self.listening.forget(row.get(0)?);
+        }
+        Ok(())
+    }
+
+    /// Deletes a registration.
+    fn drop_listener(&self, tx: &Transaction<'_>, id: i64) -> Result<(), Error> {
+        self.listening.forget(id);
+        tx.prepare_cached("DELETE FROM space_listener WHERE id = ?1")?
+            .execute([id])?;
+        Ok(())
+    }
+
+    /// The services that are to be told of what happens in a space, each with
+    /// where it is told and its secret: those whose registrations have not
+    /// ended. None while the space's authority, who tells them, is not active.
+    pub fn space_listeners(
+        &self,
+        space: &str,
+        now_micros: u64,
+    ) -> Result<Vec<(String, String)>, Error> {
+        let mut listeners = Vec::new();
+        if !schema::present(&self.conn)? {
+            return Ok(listeners);
+        }
+        let now = micros(now_micros)?;
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT l.id, l.expires, l.owed, l.endpoint, l.token
+             FROM space s JOIN account a ON a.id = s.host JOIN space_listener l ON l.space = s.id
+             WHERE s.uri = ?1 AND s.policy IS NOT NULL AND a.status IS NULL",
+        )?;
+        let mut found = stmt.query([space])?;
+        while let Some(row) = found.next()? {
+            let (expires, owed) = (row.get(1)?, row.get(2)?);
+            let renewal = self.listening.renewal(row.get(0)?, expires, owed);
+            let (expires, owed) = renewal.map_or((expires, owed), |until| (until, NOTHING));
+            if owed == NOTHING && expires > now {
+                listeners.push((row.get(3)?, row.get(4)?));
+            }
+        }
+        Ok(listeners)
+    }
+
+    /// The listeners' half of [`Store::space_each_owed`]. Returns whether
+    /// `each` wants more.
+    pub(super) fn each_owed_listener(
+        &self,
+        each: &mut dyn FnMut(Owed) -> bool,
+    ) -> Result<bool, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT l.id, l.expires, l.owed, l.owed_since, l.tries, l.endpoint, l.token,
+                    s.uri, s.rev, a.did
+             FROM space_listener l JOIN space s ON s.id = l.space JOIN account a ON a.id = s.host
+             WHERE l.owed IN (?1, ?2) AND a.status IS NULL
+             ORDER BY l.id",
+        )?;
+        let mut found = stmt.query((EXPIRY, DELETION))?;
+        while let Some(row) = found.next()? {
+            let (id, owed) = (row.get(0)?, row.get(2)?);
+            let since: i64 = row.get::<_, Option<i64>>(3)?.unwrap_or(0);
+            let heard = self.listening.heard.borrow().get(&id) == Some(&(owed, since));
+            if heard || self.listening.renewal(id, row.get(1)?, owed).is_some() {
+                continue;
+            }
+            let more = each(Owed::Listener {
+                row: id,
+                space: row.get(7)?,
+                authority: row.get(9)?,
+                endpoint: row.get(5)?,
+                token: row.get(6)?,
+                deleted: owed == DELETION,
+                space_rev: row.get::<_, Option<i64>>(8)?.map(rev_column).transpose()?,
+                owed_since: u64::try_from(since).ok(),
+                tries: u32::try_from(row.get::<_, i64>(4)?).unwrap_or(u32::MAX),
+            });
+            if !more {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// What came of telling a service what it was owed: `deleted` and `since`
+    /// say which word that was. If it is owed another by now, or none, nothing
+    /// changes.
+    ///
+    /// A service that takes word of a lapse keeps its registration, and can
+    /// renew it. One that will not hear it, or cannot be told for long enough,
+    /// has none any more, and neither has one that knows the space is gone.
+    pub(super) fn listener_outcome(
+        &self,
+        id: i64,
+        deleted: bool,
+        since: Option<u64>,
+        outcome: Outcome,
+        now_micros: u64,
+    ) -> Result<(), Error> {
+        let since = micros(since.unwrap_or(0))?;
+        let what = if deleted { DELETION } else { EXPIRY };
+        let still = |conn: &Connection| -> Result<Option<i64>, Error> {
+            let found: Option<(i64, i64)> = conn
+                .prepare_cached(
+                    "SELECT tries, expires FROM space_listener
+                     WHERE id = ?1 AND owed = ?2 AND owed_since = ?3",
+                )?
+                .query_row((id, what, since), |row| Ok((row.get(0)?, row.get(1)?)))
+                .optional()?;
+            Ok(found
+                .filter(|(_, expires)| self.listening.renewal(id, *expires, what).is_none())
+                .map(|(tries, _)| tries))
+        };
+        if still(&self.conn)?.is_none() {
+            return Ok(());
+        }
+        if outcome != Outcome::Again {
+            let mut heard = self.listening.heard.borrow_mut();
+            if heard.len() >= MAX_REMEMBERED {
+                heard.clear();
+            }
+            heard.insert(id, (what, since));
+        }
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        match crate::power::open_for_writes(&tx) {
+            // An answer is remembered, and a failure does not count: after
+            // waking it is tried again.
+            Err(Error::WritesClosed) => return Ok(()),
+            other => other?,
+        }
+        let Some(tries) = still(&tx)? else {
+            return Ok(());
+        };
+        let tries = tries.saturating_add(1);
+        let long = since <= micros(now_micros.saturating_sub(GIVE_UP_MICROS))?;
+        match outcome {
+            Outcome::Told if !deleted => {
+                tx.prepare_cached(
+                    "UPDATE space_listener SET owed = ?2, owed_since = ?3, tries = 0 WHERE id = ?1",
+                )?
+                .execute((id, TOLD, micros(now_micros)?))?;
+            }
+            Outcome::Again if !(long && tries >= GIVE_UP_TRIES) => {
+                tx.prepare_cached("UPDATE space_listener SET tries = ?2 WHERE id = ?1")?
+                    .execute((id, tries))?;
+            }
+            _ => self.drop_listener(&tx, id)?,
+        }
+        tx.commit()?;
+        self.listening.heard.borrow_mut().remove(&id);
+        Ok(())
+    }
+}
