@@ -137,8 +137,8 @@ impl Store {
     /// authority. For anybody else a write goes ahead and says nothing about
     /// it, even if its authority is here: the answer would tell them.
     ///
-    /// [`SpaceCommitted::told`] says whether the space's host has still to hear
-    /// of it; what is owed is on disk with the commit.
+    /// Unless [`SpaceCommitted::told`], the space's host has still to hear of
+    /// it. That is on disk with the commit.
     pub fn space_write(
         &self,
         account: &Account,
