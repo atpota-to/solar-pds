@@ -116,9 +116,12 @@ impl Store {
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let file = options.open(&path)?;
         // If the power goes just here, an empty file is left until the store
-        // is next opened.
-        std::fs::remove_file(&path)?;
-        Ok(file)
+        // is next opened. Another process that opens it at this very moment
+        // takes the name away first, which is as good.
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(file),
+        }
     }
 }
 

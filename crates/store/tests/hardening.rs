@@ -157,6 +157,32 @@ fn a_scratch_file_has_no_name_and_is_nobody_elses() {
 }
 
 #[test]
+fn a_scratch_file_is_made_while_others_open_the_store() {
+    // Whoever opens the store clears away what an import may have left, by
+    // its name, and this has such a name for a moment.
+    let dir = TempDir::new("scratch-race");
+    let path = dir.file("a.db");
+    let store = Store::open(&path).unwrap();
+    let there = files_starting(&dir, "");
+    let over = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        for _ in 0..2 {
+            scope.spawn(|| {
+                while !over.load(std::sync::atomic::Ordering::Relaxed) {
+                    drop(Store::open(&path).unwrap());
+                }
+            });
+        }
+        let made: Vec<_> = (0..5000).map(|_| store.scratch_file().map(drop)).collect();
+        over.store(true, std::sync::atomic::Ordering::Relaxed);
+        for one in made {
+            one.unwrap();
+        }
+    });
+    assert_eq!(files_starting(&dir, ""), there);
+}
+
+#[test]
 fn a_path_that_looks_like_a_url_is_just_a_path() {
     let dir = TempDir::new("uri");
     // SQLite would read a relative name starting "file:" as a URI.
