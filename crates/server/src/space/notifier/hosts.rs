@@ -8,9 +8,9 @@
 //! rest follows.
 //!
 //! What somebody writes after the server failed does not wait that long. It
-//! goes when a minute has passed since then: the server may have come back
-//! long before the hour is over, and whoever writes now has people there who
-//! would read it now. A server that does not come back is tried once a minute
+//! goes within a minute of the failure, or as late as the server asked for:
+//! it may have come back long before the hour is over, and whoever writes now
+//! has people there who would read it now. A server that does not come back is tried once a minute
 //! for that at most, and only while people here go on writing to it. It does
 //! not make the longer wait any longer, so what was written before is not put
 //! off by it.
