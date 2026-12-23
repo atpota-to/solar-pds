@@ -94,6 +94,10 @@ might then not get in. `<store>.blobs` itself is left as it is, and can be a
 link to a larger disk. A disk that keeps no modes, such as one formatted as
 FAT, closes nothing.
 
+A command that is run as root on the store of a server that runs as somebody
+else, as `move-in` may be, gives the folders and the pictures it brings to
+whoever the store belongs to, or the server could not read them.
+
 A blob is taken in through a scratch file, `.incoming-<process>-<n>-<random>`,
 made only where nothing is, and locked while it is written. Opening the store removes scratch files left
 by uploads that were cut short, and only those it can lock: one being

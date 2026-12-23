@@ -209,13 +209,11 @@ pub(crate) fn clear_stale(root: &Path, store: &Path) {
 /// alone. What people keep in spaces is among them, and the folder is what
 /// keeps it from everybody else on the machine: nobody else gets to a file in
 /// it, whatever that file's own mode. The files are therefore made as any
-/// other. One that root has made and closed as well could not be read by a
-/// server that runs as somebody else.
+/// other.
 ///
-/// For the same reason a folder is given to whoever has the store's file,
-/// `store`, as SQLite does with the files it makes beside it: a command may be
-/// run as root on such a server's store. Where it cannot be given, it stays with
-/// whoever made it.
+/// A command may be run as root on the store of a server that runs as somebody
+/// else, who has to be able to read what it brings. So a folder is given to
+/// whoever has the store's file, `store`, and each file in it too: see [`give`].
 fn make_dir(dir: &Path, store: &Path) -> std::io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
@@ -226,19 +224,30 @@ fn make_dir(dir: &Path, store: &Path) -> std::io::Result<()> {
         Err(_) if dir.is_dir() => return Ok(()),
         Err(e) => return Err(e),
     }
+    // Not what a link leads to, should one have been put in its place.
+    if let Ok(made) = File::open(dir)
+        && still_named(&made, dir)
+    {
+        give(&made, store);
+    }
+    Ok(())
+}
+
+/// Gives a file or a folder that was made just now to whoever has the store's
+/// file, `store`, as SQLite does with the files it makes beside it. Where that
+/// cannot be, it stays with whoever made it.
+fn give(made: &File, store: &Path) {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::{MetadataExt, lchown};
-        if let (Ok(made), Ok(store)) = (fs::symlink_metadata(dir), fs::metadata(store))
-            && made.uid() != store.uid()
+        use std::os::unix::fs::{MetadataExt, fchown};
+        if let (Ok(meta), Ok(store)) = (made.metadata(), fs::metadata(store))
+            && meta.uid() != store.uid()
         {
-            // Not through a link, should one have been put in its place.
-            let _ = lchown(dir, Some(store.uid()), Some(store.gid()));
+            let _ = fchown(made, Some(store.uid()), Some(store.gid()));
         }
     }
     #[cfg(not(unix))]
-    let _ = store;
-    Ok(())
+    let _ = (made, store);
 }
 
 /// Closes an account's folder that was made before [`make_dir`] made them
@@ -385,12 +394,12 @@ fn says_what_it_is(mime: &str) -> bool {
     !matches!(mime, "application/octet-stream" | "*/*")
 }
 
-/// Whether `path` still names the open `file`.
+/// Whether `path` still names the open `file`, and not a link to it.
 fn still_named(file: &File, path: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        match (file.metadata(), fs::metadata(path)) {
+        match (file.metadata(), fs::symlink_metadata(path)) {
             (Ok(held), Ok(named)) => (held.dev(), held.ino()) == (named.dev(), named.ino()),
             _ => false,
         }
@@ -594,6 +603,7 @@ impl Store {
                     Err(e) => return Err(Error::from(e).into()),
                 };
                 let scratch = Scratch { path, keep: false };
+                give(&file, &self.path);
                 file.lock().map_err(Error::from)?;
                 if still_named(&file, &scratch.path) || attempts >= 8 {
                     break (scratch, file);
