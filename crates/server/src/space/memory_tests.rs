@@ -298,3 +298,14 @@ fn one_space_cannot_have_so_many_taken_back_that_there_is_no_room_for_others() {
     assert!(!memory.revoke("five", &["a"], 0));
     assert!(memory.revoke("five", &["a"], REVOKED_LASTS_MS));
 }
+
+#[test]
+fn that_an_account_is_not_on_is_said_once_and_of_no_more_than_there_is_room_for() {
+    let memory = SpaceMemory::new();
+    assert!(memory.first_not_on("one"));
+    assert!(!memory.first_not_on("one"));
+    assert!(memory.first_not_on("two"));
+    let more = (0..2 * MOST_NOT_ON).filter(|n| memory.first_not_on(&n.to_string()));
+    assert_eq!(more.count(), MOST_NOT_ON - 2);
+    assert!(!memory.first_not_on("one"));
+}

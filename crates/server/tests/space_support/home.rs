@@ -10,9 +10,13 @@
 )]
 
 use super::space_support::oauth::{Client, Reply, form};
-use super::space_support::syncer::{Mac, Syncer};
+use super::space_support::syncer::{Mac, Syncer, base64};
 use super::space_support::{Person, Server, Session, put_over};
 use serde_json::{Value, json};
+use solarpds_drisl::Cid;
+use solarpds_space::SetHash;
+use solarpds_space::star::{self, Item, LIMITS, Reader};
+use std::collections::BTreeMap;
 
 /// A scope for all there is to do with what is in a space, in any of them.
 pub const EVERYTHING: &str = "atproto space:*?authority=*&collection=*";
@@ -105,15 +109,14 @@ impl<'a> Own<'a> {
     }
 
     /// The names of all its records with their CIDs, from the last to the
-    /// first, all on one page.
+    /// first.
     pub fn records(&self) -> Vec<(String, String)> {
-        let page = self.get("listRecords", &[("limit", "1000")]);
-        assert_eq!(page.status, 200, "{}", page.text());
-        let page = page.json();
-        assert!(page.get("cursor").is_none(), "there is more than a page");
-        page["records"]
-            .as_array()
-            .unwrap()
+        let ask = |cursor: Option<&str>| {
+            let mut more = vec![("limit", "1000"), ("excludeValues", "true")];
+            more.extend(cursor.map(|cursor| ("cursor", cursor)));
+            self.get("listRecords", &more)
+        };
+        pages("records", ask, |_| {})
             .iter()
             .map(|record| {
                 let text = |name: &str| record[name].as_str().unwrap().to_owned();
@@ -150,4 +153,101 @@ impl Visit<'_> {
         self.syncer
             .read(self.server, self.author, &target(method, &all), mac)
     }
+}
+
+/// Asks for page after page until one has no cursor, and gives what is in
+/// `list` in all of them. `between` is done after each page but the last.
+/// Fails if a page is empty and says that there is more, or if there is no
+/// end to them.
+pub fn pages(
+    list: &str,
+    ask: impl Fn(Option<&str>) -> Reply,
+    mut between: impl FnMut(usize),
+) -> Vec<Value> {
+    let mut all = Vec::new();
+    let mut cursor: Option<String> = None;
+    for n in 0..2000 {
+        let page = ask(cursor.as_deref());
+        assert_eq!(page.status, 200, "{}", page.text());
+        let page = page.json();
+        let there = page[list].as_array().unwrap();
+        all.extend(there.iter().cloned());
+        let Some(next) = page.get("cursor") else {
+            return all;
+        };
+        assert!(!there.is_empty(), "a page with nothing and a cursor");
+        cursor = Some(next.as_str().unwrap().to_owned());
+        between(n);
+    }
+    panic!("the pages have no end");
+}
+
+/// Someone's own copy of a repo, by what its records are called.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Mirror {
+    /// The CID of each record.
+    pub records: BTreeMap<String, String>,
+}
+
+impl Mirror {
+    /// Does to the copy what an operation did to the repo. Fails if it was
+    /// not as the operation says that it was before.
+    pub fn apply(&mut self, op: &Value) {
+        let text = |name: &str| op[name].as_str().unwrap().to_owned();
+        let path = format!("{}/{}", text("collection"), text("rkey"));
+        let before = match op["cid"].as_str() {
+            Some(cid) => self.records.insert(path, cid.to_owned()),
+            None => self.records.remove(&path),
+        };
+        assert_eq!(before.as_deref(), op["prev"].as_str(), "{op}");
+    }
+
+    /// What is in an archive, with the metadata it begins with. Fails if the
+    /// archive is not whole.
+    pub fn of_archive(bytes: &[u8]) -> (Mirror, Vec<u8>) {
+        let mut reader = Reader::new(LIMITS);
+        let mut copy = Mirror::default();
+        let mut meta = None;
+        for piece in bytes.chunks(65536) {
+            reader.feed(piece);
+            loop {
+                match reader.next().unwrap() {
+                    Some(Item::Meta(it)) => meta = Some(it.to_vec()),
+                    Some(Item::Pair { key, value }) => {
+                        let (path, cid) = star::record(key, value).unwrap();
+                        copy.records.insert(path.to_string(), cid.to_string());
+                    }
+                    Some(Item::End) | None => break,
+                }
+            }
+        }
+        reader.finish().unwrap();
+        (copy, meta.unwrap())
+    }
+
+    /// The hash that a commit of a repo with these records has, as a commit
+    /// says it in JSON.
+    pub fn data(&self) -> Value {
+        let mut hash = SetHash::empty();
+        for (path, cid) in &self.records {
+            hash.add(path, &Cid::parse(cid).unwrap()).unwrap();
+        }
+        json!({"$bytes": base64(&hash.data()).trim_end_matches('=')})
+    }
+}
+
+/// What a MAC covers of a commit, put together from the commit as an answer
+/// has it.
+pub fn commit_header(commit: &Value) -> String {
+    let text = |name: &str| commit[name].as_str().unwrap().to_owned();
+    // The answer's base64 has no padding and the header's has one sign of it,
+    // for 32 bytes.
+    let data = commit["data"]["$bytes"].as_str().unwrap();
+    format!(
+        "ver={}, repo=\"{}\", space=\"{}\", rev=\"{}\", data=:{data}=:",
+        commit["ver"],
+        text("repo"),
+        text("space"),
+        text("rev")
+    )
 }

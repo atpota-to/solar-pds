@@ -715,3 +715,7 @@ fn clear(office: Office<'_>, caller: &Caller, given: Given<'_>) -> Result<Respon
     }
     Ok(done())
 }
+
+#[cfg(test)]
+#[path = "writes_tests.rs"]
+mod tests;

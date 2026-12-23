@@ -16,7 +16,7 @@ use solarpds_repo::{Commit, CommitError, RecordError};
 use solarpds_store::{Error, ImportError, ImportOptions, Store};
 use solarpds_syntax::Tid;
 use std::collections::BTreeMap;
-use std::io::Read;
+use std::io::{Read, Seek, Write};
 
 const DID: &str = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -128,6 +128,32 @@ fn scratch_files_of_a_real_store_are_cleared_and_none_is_left_by_an_import() {
     import(&mut store, &Repo::build(DID, 50, 1).car()).unwrap();
     assert!(import(&mut store, b"not a car file").is_err());
     assert_eq!(files_starting(&dir, "a.db.import"), Vec::<String>::new());
+}
+
+#[test]
+fn a_scratch_file_has_no_name_and_is_nobody_elses() {
+    let dir = TempDir::new("scratch-file");
+    let path = dir.file("a.db");
+    let store = Store::open(&path).unwrap();
+    let there = files_starting(&dir, "");
+    let (mut one, mut two) = (store.scratch_file().unwrap(), store.scratch_file().unwrap());
+    assert_eq!(files_starting(&dir, ""), there);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let about = one.metadata().unwrap();
+        assert_eq!(about.permissions().mode() & 0o777, 0o600);
+        // On the store's own disk, which is what it is asked to have room on.
+        assert_eq!(about.dev(), std::fs::metadata(&path).unwrap().dev());
+    }
+    one.write_all(b"the first").unwrap();
+    two.write_all(b"the other").unwrap();
+    for (file, wrote) in [(&mut one, "the first"), (&mut two, "the other")] {
+        file.rewind().unwrap();
+        let mut read = String::new();
+        file.read_to_string(&mut read).unwrap();
+        assert_eq!(read, wrote);
+    }
 }
 
 #[test]
