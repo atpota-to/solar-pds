@@ -241,7 +241,7 @@ pub(super) fn list_members(
     let uri = params.required("space")?;
     let space = reference(&uri)?;
     let limit = params.integer("limit", 1, 1000, 100)?;
-    let cursor = params.optional("cursor")?.filter(|did| !did.is_empty());
+    let cursor = params.optional("cursor")?;
     own(auth, space, SpaceNeed::ReadSelf)?;
     let app = office.app();
     let hosted = app.store().hosted_space(space)?.ok_or_else(no_space)?;
@@ -294,12 +294,8 @@ fn asked<'c>(
     given: Given<'_>,
 ) -> Result<(&'c Auth, Value), Failure> {
     let auth = signed_in(caller)?;
-    if office
-        .app()
-        .store()
-        .account_status(&auth.account)?
-        .is_some()
-    {
+    let status = office.app().store().account_status(&auth.account)?;
+    if status.is_some() {
         return Err(deactivated());
     }
     let Given::Json(body) = given else {

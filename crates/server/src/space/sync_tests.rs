@@ -449,6 +449,7 @@ fn a_token_that_is_not_all_it_has_to_be_lets_nobody_in_anywhere() {
         ),
         ("for a year", ben(json!({"exp": now() + 365 * 86_400}))),
         ("with no name", ben(json!({"jti": null}))),
+        ("too long", ben(json!({"jti": "x".repeat(MAX_TOKEN_LEN)}))),
         ("with no end", ben(json!({"exp": null}))),
         ("from before the start", ben(json!({"iat": now() - 30}))),
         ("from who knows when", ben(json!({"iat": null}))),
@@ -481,6 +482,23 @@ fn a_token_that_is_not_all_it_has_to_be_lets_nobody_in_anywhere() {
         &space,
         json!({"delegationToken": whole}),
     ));
+}
+
+#[test]
+fn a_token_is_only_good_if_whom_it_is_from_made_it() {
+    let cast = cast();
+    // Nothing is from before the server started any more, which would be
+    // reason enough to refuse it.
+    cast.home.memory.skip_ms(700_000);
+    let space = cast.space("members", &by_members(false, false));
+    let with = |by: &Person| {
+        let claims = json!({"iss": cast.ben.did, "iat": now() - 30, "jti": "the same"});
+        let token = sent(by, &space, claims);
+        authorize(&cast.home, &space, json!({"delegationToken": token}))
+    };
+    refused(&with(&cast.cat), 400, "InvalidDelegationToken");
+    refused(&with(&cast.ann), 400, "InvalidDelegationToken");
+    given(&with(&cast.ben));
 }
 
 #[test]
@@ -520,6 +538,10 @@ fn an_attestation_that_is_not_all_it_has_to_be_is_refused_even_where_none_is_ask
         ("of the future", by(&good, json!({"iat": now() + 60}))),
         ("for a day", by(&good, json!({"exp": now() + 86_400}))),
         ("with no name", by(&good, json!({"jti": null}))),
+        (
+            "too long",
+            by(&good, json!({"jti": "x".repeat(MAX_TOKEN_LEN)})),
+        ),
         (
             "from before the start",
             by(&good, json!({"iat": now() - 30})),
@@ -589,6 +611,7 @@ fn a_token_is_good_once() {
     let named = claims(&token);
     let theirs = json!({"iss": cast.ben.did, "jti": named["jti"], "iat": now() - 30});
     let stolen = sent(&cast.cat, &space, theirs);
+    cast.home.memory.skip_ms(700_000);
     refused(&with(&stolen, None), 400, "InvalidDelegationToken");
     refused(&with(&token, Some("x")), 400, "InvalidClientAttestation");
     refused(&with(&stolen, Some(&word)), 400, "InvalidDelegationToken");
@@ -1099,7 +1122,12 @@ fn an_address_is_told_of_changes_only_once_it_has_said_that_it_wants_to_be() {
     };
     cast.world.asked();
     // It is known by its name, in small letters, whatever else is there.
-    given(&ask(&space, "https://Reader.test:443/some/path", "secret"));
+    let reply = ask(&space, "https://Reader.test:443/some/path", "secret");
+    // It is told for as long as the credential that it came with is good.
+    let ends = claims(&given(&reply))["exp"].as_u64().unwrap() * 1_000_000;
+    let store = cast.home.server.store();
+    assert_eq!(store.space_listeners(&space, ends - 1).unwrap().len(), 1);
+    assert_eq!(store.space_listeners(&space, ends).unwrap().len(), 0);
     let asked = cast.world.first_asked(CONFIRM_AT);
     assert_eq!((asked.how, asked.method), (How::Ask, "POST"));
     assert_eq!((asked.at.as_str(), asked.authorization), (CONFIRM_AT, None));
