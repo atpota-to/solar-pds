@@ -204,7 +204,9 @@ fn told(
 ) -> Result<Response, Failure> {
     let params = call.params();
     match params.optional("answer")?.as_deref() {
-        Some("later") => return Ok(later(503, "ServiceUnavailable", "not now", 17)),
+        Some("later") => {
+            return Err(Failure::new(503, "ServiceUnavailable", "not now").after(17));
+        }
         Some("often") => return Err(Failure::new(429, "RateLimitExceeded", "too often")),
         _ => {}
     }

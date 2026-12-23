@@ -134,9 +134,8 @@ impl What {
 /// What somebody was given to do.
 #[derive(Debug, Clone)]
 pub(super) enum Task {
-    /// See [`What::Owed`]. It goes with whether it has been refused once, as it
-    /// stands.
-    Owed(Owed, bool),
+    /// See [`What::Owed`].
+    Owed(Owed),
     /// See [`What::Live`]. This is the next.
     Live(Listener, Update),
     /// See [`What::Far`].
@@ -569,11 +568,7 @@ impl Desk {
     /// out.
     pub(super) fn take(&mut self, id: u64) -> Option<Task> {
         Some(match &mut self.job(id)?.what {
-            What::Owed(owed) => {
-                let owed = owed.clone();
-                let refused = self.was_refused(&owed);
-                Task::Owed(owed, refused)
-            }
+            What::Owed(owed) => Task::Owed(owed.clone()),
             What::Live(listener, queue) => Task::Live(listener.clone(), queue.next()?),
             What::Far(writer) => Task::Far(writer.clone()),
         })

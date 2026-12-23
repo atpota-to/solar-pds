@@ -113,10 +113,8 @@ impl Desk {
         std::iter::from_fn(|| {
             let id = self.next()?;
             match self.take(id).unwrap() {
-                Task::Owed(Owed::Repo { repo, .. } | Owed::Judge { repo, .. }, _) => {
-                    Some((id, repo))
-                }
-                Task::Owed(Owed::Listener { row, .. }, _) => Some((id, -row)),
+                Task::Owed(Owed::Repo { repo, .. } | Owed::Judge { repo, .. }) => Some((id, repo)),
+                Task::Owed(Owed::Listener { row, .. }) => Some((id, -row)),
                 Task::Live(..) => Some((id, 1000)),
                 Task::Far(_) => Some((id, 2000)),
             }
@@ -131,8 +129,8 @@ impl Desk {
             let task = self.take(id).unwrap();
             self.done(id, end, 0, now_ms, u16::MAX);
             Some(match task {
-                Task::Owed(Owed::Repo { repo, .. } | Owed::Judge { repo, .. }, _) => repo,
-                Task::Owed(Owed::Listener { row, .. }, _) => -row,
+                Task::Owed(Owed::Repo { repo, .. } | Owed::Judge { repo, .. }) => repo,
+                Task::Owed(Owed::Listener { row, .. }) => -row,
                 Task::Live(..) => 1000,
                 Task::Far(_) => 2000,
             })
@@ -413,9 +411,10 @@ fn a_refusal_counts_the_second_time_and_only_for_the_same_revision() {
     let refused = |desk: &mut Desk, all: &[Owed], now: u64| {
         desk.looks(all, now);
         let id = desk.next()?;
-        let Some(Task::Owed(_, refused)) = desk.take(id) else {
+        let Some(Task::Owed(owed)) = desk.take(id) else {
             panic!("there is something else");
         };
+        let refused = desk.renew(id, &owed);
         desk.done(id, End::Refused, 0, now, 0);
         Some(refused)
     };

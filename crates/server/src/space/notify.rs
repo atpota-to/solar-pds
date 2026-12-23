@@ -85,8 +85,8 @@ pub(super) fn credentials_revoked(
 ) -> Result<Response, Failure> {
     let body = body(office, call, given)?;
     let (space, jtis) = form(office, call, taken_back(&body))?;
-    let notice = caller::revocation_notice(office, call, space)?;
-    if !notice.has_repo {
+    let has_repo = caller::revocation_notice(office, call, space)?;
+    if !has_repo {
         // No credential for that space opens anything here.
         return Ok(nothing());
     }

@@ -8,7 +8,9 @@
 //! that are its accounts' own. The methods of both are in one table here,
 //! [`METHODS`], which says what each takes and who may ask it.
 //!
-//! - [`writes`] and [`reads`] are the home's: a repo written to, and read.
+//! - [`writes`], [`reads`] and [`whole`] are the home's: a repo written to,
+//!   and read, a [`page`] at a time or all of it. [`own`] is what an
+//!   account's own apps ask besides.
 //! - [`host`] and [`sync`] are the host's: a space made and looked after, and
 //!   readers let in. [`managed`] asks the app that a space may leave that to.
 //! - [`moving`] takes a repo or a space in from another server, or gives it.
@@ -28,10 +30,6 @@
 //! A handler never holds the store while it waits: not for the rest of a
 //! body, not for a turn to ask another server, not for that server.
 
-// Much of what the handlers are to work with has nobody to use it until they
-// are written.
-#![allow(dead_code)]
-
 mod caller;
 mod host;
 mod identities;
@@ -41,9 +39,12 @@ mod memory;
 mod moving;
 mod notifier;
 mod notify;
+mod own;
+mod page;
 mod permit;
 mod reads;
 mod sync;
+mod whole;
 mod writes;
 
 pub(crate) use memory::SpaceMemory;
@@ -304,7 +305,7 @@ pub(crate) static METHODS: [(&str, Method); 29] = {
         ),
         (
             "com.atproto.space.getRepo",
-            Method::query(Reader, reads::get_repo).signing(),
+            Method::query(Reader, whole::get_repo).signing(),
         ),
         (
             "com.atproto.space.listBlobs",
@@ -316,11 +317,11 @@ pub(crate) static METHODS: [(&str, Method); 29] = {
         ),
         (
             "com.atproto.space.listSpaces",
-            Method::query(Account, reads::list_spaces),
+            Method::query(Account, own::list_spaces),
         ),
         (
             "com.atproto.space.getDelegationToken",
-            Method::query(Account, reads::get_delegation_token).minting(),
+            Method::query(Account, own::get_delegation_token).minting(),
         ),
         // A space of an account here, looked after.
         (
@@ -435,6 +436,8 @@ pub(crate) struct Call {
     pub headers: SpaceHeaders,
     /// The `Content-Type` header.
     pub content_type: Option<String>,
+    /// The `Content-Encoding` header, all there are of it with commas between.
+    pub content_encoding: Option<String>,
     /// Whether there is a body.
     pub has_body: bool,
     /// The network it came from, or `None` where that cannot be told.
@@ -607,6 +610,7 @@ pub(crate) fn call(
             accept_signature: request.header_joined("accept-signature"),
         },
         content_type: request.header("content-type").map(str::to_owned),
+        content_encoding: request.header_joined("content-encoding"),
         has_body: request.has_body(),
         from: from(),
         refused,
@@ -722,7 +726,8 @@ fn clock_is_doubted(app: &App) -> Option<Response> {
 }
 
 /// Checks that there is a body if the method takes one, and that it says it
-/// is what the method takes, in the reference's words.
+/// is what the method takes, in the reference's words. One that is packed is
+/// not unpacked here: a few kilobytes of it could come to gigabytes.
 fn right_body(call: &Call) -> Result<(), Failure> {
     let Some(wanted) = call.method.takes.content_type() else {
         return Ok(());
@@ -736,12 +741,21 @@ fn right_body(call: &Call) -> Result<(), Failure> {
         ));
     };
     let kind = given.split(';').next().unwrap_or_default().trim();
-    if kind.eq_ignore_ascii_case(wanted) {
-        Ok(())
-    } else {
-        Err(invalid(format!(
+    if !kind.eq_ignore_ascii_case(wanted) {
+        return Err(invalid(format!(
             "Wrong request encoding (Content-Type): {kind}"
-        )))
+        )));
+    }
+    let how = call.content_encoding.as_deref().unwrap_or_default();
+    let mut packed = how.split(',').map(str::trim);
+    let plain = |how: &&str| how.is_empty() || how.eq_ignore_ascii_case("identity");
+    match packed.find(|how| !plain(how)) {
+        None => Ok(()),
+        Some(how) => Err(Failure::new(
+            415,
+            "UnsupportedMediaTypeError",
+            format!("unsupported content encoding \"{how}\""),
+        )),
     }
 }
 
@@ -782,15 +796,6 @@ pub(crate) fn dress(name: &str, response: &mut Response) {
 /// A refusal of the listener's own, of a request for one of these.
 pub(crate) fn dressed(call: &Call, mut response: Response) -> Response {
     dress(call.name, &mut response);
-    response
-}
-
-/// A refusal that says when to come back, in seconds, where that is known
-/// better than "soon", which one with 429 or 503 says by itself.
-pub(crate) fn later(status: u16, error: &str, message: &str, secs: u64) -> Response {
-    let mut response = refusal(status, error, message);
-    let wait = secs.to_string().into();
-    response.headers.push(("retry-after", wait));
     response
 }
 

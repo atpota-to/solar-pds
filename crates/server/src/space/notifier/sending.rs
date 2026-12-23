@@ -56,7 +56,7 @@ pub(super) fn one(office: Office<'_>, job: u64) -> End {
         None => End::Nothing,
         Some(Task::Live(listener, update)) => live(office, &listener, &update),
         Some(Task::Far(writer)) => asking::ask(office, job, &writer),
-        Some(Task::Owed(owed, _)) => match &owed {
+        Some(Task::Owed(owed)) => match &owed {
             Owed::Repo { .. } => repo(office, job, &owed),
             Owed::Judge { .. } => judge(office, job, &owed),
             Owed::Listener { .. } => listener(office, job, &owed),

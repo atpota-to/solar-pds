@@ -123,7 +123,6 @@ fn notice(
     )?;
     let refusal = notice.no_space();
     Ok(say(&json!({
-        "authority": notice.authority.did,
         "hosted": notice.hosted.as_ref().map(|hosted| &hosted.uri),
         "writes": notice.member.as_ref().map(|member| member.write),
         "otherwise": [refusal.status, refusal.error],
@@ -139,10 +138,9 @@ fn revoked(
 ) -> Result<Response, Failure> {
     let input = input(given);
     let space = SpaceRef::new(input["space"].as_str().unwrap()).unwrap();
-    let notice = revocation_notice(office, call, space)?;
+    let has_repo = revocation_notice(office, call, space)?;
     Ok(say(&json!({
-        "account": notice.account.did,
-        "hasRepo": notice.has_repo,
+        "hasRepo": has_repo,
     })))
 }
 
@@ -1136,7 +1134,6 @@ fn a_notice_says_what_is_known_of_the_space_and_of_the_writer() {
     ] {
         let reply = here.tell_of(&word(writer, &ann, json!({})), space, writer);
         let want = json!({
-            "authority": ann.did,
             "hosted": hosted.then_some(space),
             "writes": writes,
             "otherwise": [400, "SpaceNotFound"],
@@ -1231,14 +1228,8 @@ fn word_of_credentials_taken_back_is_taken_from_the_spaces_authority_alone() {
         here.tell("testRevoked", &token, &json!({"space": space}))
     };
     let told = |to: &Person| tell(&ben, &to.did, json!({}));
-    assert_eq!(
-        told(&ann).json(),
-        json!({"account": ann.did, "hasRepo": true})
-    );
-    assert_eq!(
-        told(&cat).json(),
-        json!({"account": cat.did, "hasRepo": false})
-    );
+    assert_eq!(told(&ann).json(), json!({"hasRepo": true}));
+    assert_eq!(told(&cat).json(), json!({"hasRepo": false}));
     assert_eq!(
         tell(&eve, &ann.did, json!({})).error(),
         (403, "Forbidden".into())

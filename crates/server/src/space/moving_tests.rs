@@ -77,6 +77,7 @@ fn whoever_tells_others_looks_after_an_archive_was_taken_in_and_only_then() {
             credentials: crate::respond::Credentials::None,
             headers: SpaceHeaders::default(),
             content_type: None,
+            content_encoding: None,
             has_body: true,
             from: None,
             refused: None,

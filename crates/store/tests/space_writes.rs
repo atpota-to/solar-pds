@@ -15,7 +15,7 @@ use rusqlite::Connection;
 use solarpds_drisl::Cid;
 use solarpds_store::space::{Bound, MAX_SPACE_RECORD, MAX_SPACE_WRITES, SpaceError, SpaceWrite};
 use solarpds_store::{
-    Account, Error, KEEP_UNUSED_MICROS, PowerState, RecordWrite, Store, WriteError,
+    Account, BlobDifference, Error, KEEP_UNUSED_MICROS, PowerState, RecordWrite, Store, WriteError,
 };
 use space_support::{
     ALICE, BOB, FAR, OnDisk, PERSONAL, START, account, check_whole, host, make_tables, number,
@@ -363,15 +363,22 @@ fn a_record_that_a_public_repo_would_refuse_is_refused_here() {
         .unwrap();
     for (mime, size) in [("image/gif", PICTURE.len()), ("image/png", 1)] {
         let bad = record(NOTE, "x", &[(cid, mime, size)]);
-        assert!(matches!(
-            w.store.space_write(
-                &w.alice,
-                space(&far),
-                &[put("com.example.note/bad", &bad)],
-                START
-            ),
-            Err(SpaceError::Write(WriteError::BlobDiffers(0, ..)))
-        ));
+        let refused = w.store.space_write(
+            &w.alice,
+            space(&far),
+            &[put("com.example.note/bad", &bad)],
+            START,
+        );
+        let Err(SpaceError::Write(WriteError::BlobDiffers(0, of, how))) = refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(of, cid);
+        // Which of the two it is.
+        assert_eq!(
+            matches!(how, BlobDifference::Type { .. }),
+            mime == "image/gif",
+            "{how:?}"
+        );
     }
     assert_eq!(w.store.space_head(&w.alice, space(&far)).unwrap(), None);
     assert_eq!(w.holds(), 0);

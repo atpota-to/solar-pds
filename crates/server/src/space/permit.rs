@@ -5,8 +5,6 @@
 use crate::respond::{Auth, Failure, Grant, auth_failure, missing};
 use solarpds_oauth::scope::{SpaceNeed, SpaceTarget, needed_space};
 
-// The methods that ask are not all here yet.
-#[allow(dead_code)]
 impl Auth {
     /// Checks that this is a session that can have anything to do with
     /// spaces: an OAuth one. No app password reaches them. Whoever made one

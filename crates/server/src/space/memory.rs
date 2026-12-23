@@ -43,9 +43,11 @@ pub(crate) struct SpaceMemory {
     once: Mutex<Once>,
     /// The credentials taken back that could not be written down.
     revoked: Mutex<Revoked>,
-    /// The accounts here that were refused something since the start because
-    /// their spaces are not on.
-    off: Mutex<BTreeSet<String>>,
+    /// The accounts here that were refused something because their spaces are
+    /// not on, each as [`short`] has it: the log has a line about each of them.
+    /// They are this server's own accounts and no stranger's, and still there
+    /// are never more than [`MOST_OFF`].
+    off: Mutex<BTreeSet<u64>>,
     /// The time of day a test has set, in seconds, or 0 if none has.
     #[cfg(test)]
     pub(super) clock: std::sync::atomic::AtomicU64,
@@ -125,9 +127,11 @@ impl SpaceMemory {
 
     /// Notes that something was refused to an account here because its spaces
     /// are not on. Returns whether it is the first time since the start, which
-    /// is when the log says so.
+    /// is when the log says so: an app that tries again and again does not fill
+    /// it.
     pub(super) fn first_off(&self, did: &str) -> bool {
-        hold(&self.off).insert(did.to_owned())
+        let mut off = hold(&self.off);
+        off.len() < MOST_OFF && off.insert(short(&[did]))
     }
 
     /// Whether a credential is one of those.
@@ -135,6 +139,9 @@ impl SpaceMemory {
         hold(&self.revoked).has(space, jti, now_ms)
     }
 }
+
+/// How many accounts the log can say are not on. A server has a handful.
+const MOST_OFF: usize = 1024;
 
 /// A name as the tables here keep it: the first eight bytes of the hash of
 /// its parts, each with its length before it.

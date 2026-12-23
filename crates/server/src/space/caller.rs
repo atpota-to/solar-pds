@@ -522,8 +522,6 @@ pub(super) fn not_active() -> Failure {
 /// account here keeps.
 #[derive(Debug)]
 pub(crate) struct RepoNotice {
-    /// The space's authority, whose account is here.
-    pub authority: Account,
     /// The space, if this is its host or was. It is as it stood when the
     /// notice was counted.
     pub hosted: Option<Hosted>,
@@ -596,30 +594,22 @@ pub(crate) fn repo_notice(
     let stranger = member.is_none().then_some(space.as_str());
     counted(counts, repo, stranger, memory.now_ms())?;
     Ok(RepoNotice {
-        authority: here,
         hosted,
         member,
         active,
     })
 }
 
-/// A space's authority's word that it has taken credentials back.
-#[derive(Debug)]
-pub(crate) struct RevocationNotice {
-    /// The account here it was sent to, active or not.
-    pub account: Account,
-    /// Whether that account has a repo in the space. If not there is nothing
-    /// to remember: no credential for the space opens anything of it.
-    pub has_repo: bool,
-}
-
 /// Checks the service token of a `notifyCredentialsRevoked`, which has to be
-/// from the authority of `space` and for an account here, and counts it.
+/// from the authority of `space` and for an account here, active or not, and
+/// counts it. Returns whether that account has a repo in the space. If not
+/// there is nothing to remember: no credential for the space opens anything of
+/// it.
 pub(crate) fn revocation_notice(
     office: Office<'_>,
     call: &Call,
     space: SpaceRef<'_>,
-) -> Result<RevocationNotice, Failure> {
+) -> Result<bool, Failure> {
     let memory = office.memory;
     let token = ServiceToken::of(memory, call)?;
     let authority = space.authority();
@@ -641,7 +631,7 @@ pub(crate) fn revocation_notice(
     };
     let stranger = (!has_repo).then_some(space.as_str());
     counted(counts, authority, stranger, memory.now_ms())?;
-    Ok(RevocationNotice { account, has_repo })
+    Ok(has_repo)
 }
 
 #[cfg(test)]
