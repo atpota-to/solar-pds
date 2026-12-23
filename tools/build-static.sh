@@ -30,6 +30,9 @@
 # Telling the compiler to make none is not the same: the standard library and
 # musl come with theirs, and on 32-bit ARM a panic with RUST_BACKTRACE set then
 # went round for ever at the first function that had none.
+#
+# SOLARPDS_STATIC_ALSO is what else Cargo is to build the same way:
+# tools/measure-spaces.sh has it make a program that is only for measuring.
 set -eu
 cd "$(dirname "$0")/.."
 tools="$(pwd)/tools"
@@ -53,7 +56,8 @@ for arch in "$@"; do
       "AR_${lower}=$tools/zig-ar" \
       "CARGO_TARGET_${upper}_LINKER=rust-lld" \
       "CARGO_TARGET_${upper}_RUSTFLAGS=$rustflags" \
-      cargo build --release --locked --target "$target" -p solarpds -p solarpds-repocheck
+      cargo build --release --locked --target "$target" -p solarpds -p solarpds-repocheck \
+      ${SOLARPDS_STATIC_ALSO:-}
   dir="target/$target/release"
   for program in solarpds repocheck; do
     echo "$target $program $(wc -c < "$dir/$program") bytes"

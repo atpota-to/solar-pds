@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Measures the running server: memory, wake-ups, and whether memory stays put.
 
-    tools/measure-server.py [--binary PATH] [--records N] [--idle SECONDS] [--metrics]
+    tools/measure-server.py [--binary PATH] [--store PATH] [--records N] [--idle SECONDS]
+                            [--metrics]
 
 Starts `solarpds serve` on a store holding one made-up repo (20,000 records
 unless told otherwise) and puts it through a fixed routine on this machine's
@@ -27,11 +28,15 @@ otherwise, because the static builds are what run on a board and the C
 library they carry has its own allocator. tools/build-static.sh x86_64 makes
 it. The numbers are for x86-64; ARM will differ a little.
 
+With --store the repo is added to a copy of that store, to see what a server
+does that has more to look after, such as spaces and somebody to tell of them.
+
 With --metrics it also prints `METRIC <name> <value>` lines for budget.py.
 """
 
 import http.client
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -97,6 +102,8 @@ def main():
         key = next(line.split()[1] for line in made.splitlines() if line.startswith("key "))
         checked = run([repocheck, car, "--key", key])
         did = next(line.split()[1] for line in checked.splitlines() if line.strip().startswith("did "))
+        if given := option("--store", None):
+            shutil.copy(given, store)
         run([solarpds, "import", store, car, "--did", did, "--key", key])
         car_bytes = os.path.getsize(car)
 
