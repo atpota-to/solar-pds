@@ -27,9 +27,9 @@ const MOST_SPACES: usize = 256;
 /// milliseconds: many who write at once are told of together.
 const PACE_MS: u64 = 2_000;
 
-/// How long a listener that did not answer is told nothing, in milliseconds.
-/// It doubles with every failure, up to an hour.
-const QUIET_MS: u64 = 10 * MINUTE_MS;
+/// How long a listener that did not answer twice in a row is told nothing, in
+/// milliseconds. It doubles with every failure after that, up to an hour.
+const QUIET_MS: u64 = MINUTE_MS;
 
 /// How many listeners that did not answer are remembered.
 const MOST_QUIET: usize = 1024;
@@ -238,7 +238,9 @@ impl Quiet {
     }
 
     /// Notes that a listener did not answer. `asked` is for how many seconds
-    /// they want to be left alone, if they said so.
+    /// they want to be left alone, if they said so. One miss by itself is
+    /// mostly one of the moment: they are told of the next step, and only if
+    /// they miss that too is there silence.
     pub(super) fn add(&mut self, listener: &Listener, asked: Option<u64>, now_ms: u64) {
         let name = listener.name();
         let before = self.0.get(&name);
@@ -248,9 +250,13 @@ impl Quiet {
         let fails = self.0.get(&name).map_or(0, |silence| silence.fails);
         let fails = fails.saturating_add(1);
         let asked_ms = asked.unwrap_or(0).saturating_mul(1000).min(HOUR_MS);
+        let quiet_ms = match fails {
+            1 => 0,
+            _ => growing(QUIET_MS, fails - 1),
+        };
         let silence = Silence {
             fails,
-            until_ms: now_ms.saturating_add(growing(QUIET_MS, fails).max(asked_ms)),
+            until_ms: now_ms.saturating_add(quiet_ms.max(asked_ms)),
             expires: listener.expires,
         };
         self.0.insert(name, silence);

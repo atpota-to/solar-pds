@@ -209,8 +209,9 @@ Later writes are answered at once. The host then tells the listeners: at
 once if the space was quiet, and otherwise together, one round in two
 seconds.
 
-A listener that cannot be reached is not told the same thing later, and is
-left alone for ten minutes, or longer if that goes on. Each message says
+A listener that cannot be reached is not told the same thing later. If it
+misses two in a row it is left alone for a minute, and for longer if that goes
+on, up to an hour. Each message says
 which one it follows, so a listener sees the gap and reads what it has not
 got. Only word that a space was deleted, or that its registration has ended,
 is kept for it, for three days at the least.

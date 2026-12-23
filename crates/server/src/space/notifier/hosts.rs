@@ -88,6 +88,12 @@ impl Hosts {
         (until_ms > now_ms).then_some(until_ms)
     }
 
+    /// The same with what has only just happened and is owed to nobody.
+    pub(super) fn until_newer(&self, place: &str, now_ms: u64) -> Option<u64> {
+        let soon_ms = self.failed.get(place)?.soon_ms;
+        (soon_ms > now_ms).then_some(soon_ms)
+    }
+
     /// Notes that a place could not be told something. `asked` is for how
     /// many seconds it wants to be left alone, if it said so, and `luck`
     /// spreads what would otherwise come all at once.

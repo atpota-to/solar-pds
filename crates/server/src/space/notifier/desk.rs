@@ -460,7 +460,8 @@ impl Desk {
             let Some(place) = origin(&listener.endpoint) else {
                 continue;
             };
-            if self.quiet.has(listener, now_ms) || self.hosts.until(&place, now_ms).is_some() {
+            let alone = self.hosts.until_newer(&place, now_ms).is_some();
+            if self.quiet.has(listener, now_ms) || alone {
                 continue;
             }
             let there = self.jobs.iter_mut().find_map(|job| match &mut job.what {

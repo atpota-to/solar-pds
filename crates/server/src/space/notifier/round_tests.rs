@@ -1199,14 +1199,21 @@ fn a_listener_that_does_not_answer_is_told_again_once_it_does_or_registers_again
     two.hears_of("did:web:far.test", 1);
     settle(&two.home);
     assert_eq!(asked_at(&two.world, READER).len(), 1);
+    // It is not there for the next step either.
+    two.home.memory.skip_ms(5000);
+    two.hears_of("did:web:far.test", 2);
+    settle(&two.home);
+    assert_eq!(asked_at(&two.world, READER).len(), 1);
     two.world.heal("reader.test");
     two.world.put(READER, "");
-    two.hears_of("did:web:far.test", 2);
-    after(&two.home, 5 * MINUTE_MS);
+    two.home.memory.skip_ms(5000);
+    two.hears_of("did:web:far.test", 3);
+    settle(&two.home);
+    after(&two.home, MINUTE_MS);
     assert_eq!(two.world.asked().len(), 0, "it is left alone for a while");
     rests(&two.home);
-    two.home.memory.skip_ms(5 * MINUTE_MS);
-    let rev = two.hears_of("did:web:far.test", 3);
+    two.home.memory.skip_ms(MINUTE_MS);
+    let rev = two.hears_of("did:web:far.test", 4);
     settle(&two.home);
     let told = updates(&asked_at(&two.world, READER));
     assert_eq!(told.len(), 1);
@@ -1217,16 +1224,18 @@ fn a_listener_that_does_not_answer_is_told_again_once_it_does_or_registers_again
     // One that says that it cannot hear just now and asks again is told
     // again.
     two.world.make("reader.test", Ill::Says(503, None));
-    two.home.memory.skip_ms(2000);
-    two.hears_of("did:web:far.test", 4);
-    settle(&two.home);
+    for n in [5, 6] {
+        two.home.memory.skip_ms(3000);
+        two.hears_of("did:web:far.test", n);
+        settle(&two.home);
+    }
     two.world.heal("reader.test");
-    two.world.asked();
+    assert_eq!(asked_at(&two.world, READER).len(), 2);
     let db = rusqlite::Connection::open(&two.home.server.path).unwrap();
     db.execute("UPDATE space_listener SET expires = expires + 1", [])
         .unwrap();
     two.home.memory.skip_ms(2000);
-    two.hears_of("did:web:far.test", 5);
+    two.hears_of("did:web:far.test", 7);
     settle(&two.home);
     assert_eq!(asked_at(&two.world, READER).len(), 1);
 }

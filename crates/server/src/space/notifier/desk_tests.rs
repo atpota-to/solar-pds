@@ -825,10 +825,13 @@ fn a_listener_that_does_not_answer_misses_what_happens_and_others_do_not() {
             Some(listener.endpoint)
         })
         .collect();
-        heard.len()
+        heard
     };
-    assert_eq!(next(&mut desk, 3, NOW + 9 * MINUTE_MS), 0);
-    assert_eq!(next(&mut desk, 4, NOW + 10 * MINUTE_MS), 2);
+    // The one that answered is told of what comes next, and the one whose
+    // server is down is as soon as that is given another try.
+    assert_eq!(next(&mut desk, 3, NOW + 1), ["https://two.test"]);
+    let both = ["https://one.test", "https://two.test"];
+    assert_eq!(next(&mut desk, 4, NOW + 2000), both);
     // A server that said that it could not hear just then is not taken for
     // one that is down: what is owed to it goes at once.
     happens(&mut desk, "a", 5, NOW + 20 * MINUTE_MS);
@@ -837,6 +840,45 @@ fn a_listener_that_does_not_answer_misses_what_happens_and_others_do_not() {
     desk.done(started[1].0, End::Unheard(None), 0, NOW, 0);
     desk.looks(&[ended(1, "two", true)], NOW + 20 * MINUTE_MS);
     assert_eq!(numbers(&desk.starts()), [-1]);
+}
+
+/// Two who listen at one address, which is one server that is down.
+#[test]
+fn a_listeners_server_that_is_down_is_tried_no_oftener_for_every_one_who_listens_there() {
+    let mut desk = Desk::default();
+    desk.begin_look(3);
+    let all: Vec<Listener> = (0..20)
+        .map(|n| Listener {
+            token: format!("{n}"),
+            ..listener("a", "one")
+        })
+        .collect();
+    let mut tried = Vec::new();
+    for n in 1..=10 * 60 {
+        let now = NOW + n * 6000;
+        happens(&mut desk, "a", n, now);
+        desk.spread("a", &all, now);
+        let failed = desk.goes(End::Failed(None), now).len();
+        assert!(failed <= 1);
+        if failed == 1 {
+            tried.push(n * 6);
+        }
+    }
+    assert_eq!(tried[..4], [6, 12, 72, 132], "in seconds");
+    assert!(tried[1..].windows(2).all(|two| two[1] - two[0] >= 60));
+    // One who listens alone is tried less and less often.
+    let mut desk = Desk::default();
+    desk.begin_look(3);
+    let mut tried = Vec::new();
+    for n in 1..=5 * 60 {
+        let now = NOW + n * MINUTE_MS;
+        happens(&mut desk, "a", n, now);
+        desk.spread("a", &all[..1], now);
+        if !desk.goes(End::Failed(None), now).is_empty() {
+            tried.push(n);
+        }
+    }
+    assert_eq!(tried, [1, 2, 3, 5, 9, 17, 33, 65, 125, 185, 245]);
 }
 
 #[test]

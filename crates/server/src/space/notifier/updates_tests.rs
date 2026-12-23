@@ -237,8 +237,11 @@ fn a_listener_that_does_not_answer_is_told_nothing_for_a_while() {
     let mut quiet = Quiet::default();
     let one = listener("one", 100);
     assert!(!quiet.has(&one, 0));
+    // One miss is not counted against it, but it is counted.
     let mut now = 0;
-    for minutes in [10, 20, 40, 60, 60] {
+    quiet.add(&one, None, now);
+    assert!(!quiet.has(&one, now));
+    for minutes in [1, 2, 4, 8, 16, 32, 60, 60] {
         quiet.add(&one, None, now);
         let until = now + minutes * MINUTE_MS;
         assert!(quiet.has(&one, until - 1), "{minutes}");
@@ -248,15 +251,19 @@ fn a_listener_that_does_not_answer_is_told_nothing_for_a_while() {
     // Another who is told at the same address is another.
     quiet.add(&one, None, now);
     assert!(!quiet.has(&listener("two", 100), now));
-    // One that answers is told everything again.
+    // One that answers is told everything again, and nothing is left of what
+    // was counted.
     quiet.remove(&one);
     assert!(!quiet.has(&one, now));
     quiet.add(&one, None, now);
-    assert!(!quiet.has(&one, now + 10 * MINUTE_MS), "it begins anew");
-    // One that says how long is given that, up to an hour.
+    assert!(!quiet.has(&one, now), "it begins anew");
+    quiet.add(&one, None, now);
+    assert!(!quiet.has(&one, now + MINUTE_MS));
+    // One that says how long is given that, up to an hour, the first time too.
     let two = listener("two", 100);
     quiet.add(&two, Some(1800), now);
     assert!(quiet.has(&two, now + 30 * MINUTE_MS - 1));
+    assert!(!quiet.has(&two, now + 30 * MINUTE_MS));
     quiet.add(&two, Some(u64::MAX), now);
     assert!(!quiet.has(&two, now + HOUR_MS));
 }
@@ -264,12 +271,17 @@ fn a_listener_that_does_not_answer_is_told_nothing_for_a_while() {
 #[test]
 fn a_listener_that_registers_again_is_there_after_all() {
     let mut quiet = Quiet::default();
-    quiet.add(&listener("one", 100), None, 0);
+    let misses_two = |quiet: &mut Quiet, one: &Listener| {
+        for _ in 0..2 {
+            quiet.add(one, None, 0);
+        }
+    };
+    misses_two(&mut quiet, &listener("one", 100));
     assert!(quiet.has(&listener("one", 100), 1));
     assert!(!quiet.has(&listener("one", 200), 1));
     // That is not forgotten when it is looked at once.
     assert!(!quiet.has(&listener("one", 200), 2));
-    quiet.add(&listener("one", 200), None, 2);
+    misses_two(&mut quiet, &listener("one", 200));
     assert!(quiet.has(&listener("one", 200), 3));
     quiet.clear();
     assert!(!quiet.has(&listener("one", 200), 3));
