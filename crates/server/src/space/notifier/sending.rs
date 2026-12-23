@@ -90,9 +90,13 @@ enum Verdict {
     Taken,
     /// The revision is too far ahead of the other server's clock.
     TooNew,
+    /// The server does not believe who it is from. It may have looked at an old
+    /// document of theirs, or either clock may be wrong: what a notice is signed
+    /// with is good for a minute. So it says nothing of the notice.
+    Unsigned,
     /// It was refused, by a server that may have looked at an old document of
     /// the sender's, or be doing so.
-    Unsigned,
+    Barred,
     /// It was refused, and would be again.
     Refused,
     /// The server knows no such notice, or says that it is somewhere else.
@@ -114,7 +118,8 @@ fn verdict(told: &Told) -> Verdict {
         200..=299 => Verdict::Taken,
         300..=399 | 501 => Verdict::NotThere,
         400 if error(told).as_deref() == Some("FutureRev") => Verdict::TooNew,
-        401 | 403 => Verdict::Unsigned,
+        401 => Verdict::Unsigned,
+        403 => Verdict::Barred,
         status if may_pass(status) => match (status, is_there(told)) {
             (_, false) => Verdict::Later(told.retry_after),
             // How often is counted for each writer, by the reference too.
@@ -280,8 +285,8 @@ fn repo(office: Office<'_>, job: u64, owed: &Owed) -> End {
                 let wait = wait.max(growing(MINUTE_MS, tries.saturating_add(1)));
                 return End::Held(Some(now_ms.saturating_add(wait)));
             }
-            Verdict::Unsigned if !refused => return End::Refused,
-            Verdict::Unsigned | Verdict::Refused | Verdict::NotThere => {}
+            Verdict::Unsigned | Verdict::Barred if !refused => return End::Refused,
+            Verdict::Unsigned | Verdict::Barred | Verdict::Refused | Verdict::NotThere => {}
         }
         // Before a no is the last word: whoever said it may be the server they
         // have left.
@@ -292,12 +297,19 @@ fn repo(office: Office<'_>, job: u64, owed: &Owed) -> End {
                 at = new;
             }
             Some(_) => {
-                let about = format!("word of a repo of {did} in {space}");
-                office.notifier.say(now_ms, &line(&at, &about, &told));
-                if verdict == Verdict::NotThere {
-                    return End::Held(None);
+                // It is said once of what is tried again and again.
+                if verdict != Verdict::Unsigned || *tries == 0 {
+                    let about = format!("word of a repo of {did} in {space}");
+                    office.notifier.say(now_ms, &line(&at, &about, &told));
                 }
-                return settle(office, &now, Outcome::Refused);
+                return match verdict {
+                    Verdict::NotThere => End::Held(None),
+                    Verdict::Unsigned => {
+                        write(office, &now, Outcome::Again);
+                        End::NotNow(None)
+                    }
+                    _ => settle(office, &now, Outcome::Refused),
+                };
             }
         }
     }
@@ -529,7 +541,7 @@ fn listener(office: Office<'_>, job: u64, owed: &Owed) -> End {
             let wait = growing(MINUTE_MS, tries.saturating_add(1)).min(HOUR_MS);
             End::Held(Some(now_ms.saturating_add(wait)))
         }
-        Verdict::TooNew | Verdict::Unsigned | Verdict::Refused => {
+        Verdict::TooNew | Verdict::Unsigned | Verdict::Barred | Verdict::Refused => {
             let about = format!("word about {space}");
             office.notifier.say(now_ms, &line(&at, &about, &told));
             settle(office, &now, Outcome::Refused)

@@ -224,7 +224,9 @@ is kept for it, for three days at the least.
 A host that does not answer is tried again within a minute, and then after
 waits that grow to an hour, or when it says, up to six hours. What somebody
 writes meanwhile is tried within seconds of a first failure and within a minute
-of a later one, unless the host asked for longer.
+of a later one, unless the host asked for longer. A host that answers 401 is
+told again too, since either clock may be minutes wrong; any other refusal is
+its last word on that write.
 After seven days of that, and eight tries at the least, a host is left alone
 until the account writes in that space again. That is not so in the first hour
 after this server starts or wakes: a box that was off for a week has not tried

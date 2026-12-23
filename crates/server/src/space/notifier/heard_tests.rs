@@ -117,24 +117,68 @@ fn answers_all(two: &Two, answer: Told) {
 #[test]
 fn a_host_that_refuses_everything_is_asked_once_for_each_write_and_once_more_after_a_minute() {
     let two = two();
-    for (status, error) in [(401, "BadJwtSignature"), (403, "Forbidden")] {
-        answers_all(&two, refuses(status, error));
-        for n in 0..5 {
-            two.ben_writes(&format!("{status} {n}"));
-            settle(&two.away);
-            settle(&two.away);
-            assert_eq!(asked_at(&two.world, HOME).len(), 1, "{status} {n}");
-        }
-        // Only the last of them is said again, and only once.
-        after(&two.away, MINUTE_MS);
-        assert_eq!(asked_at(&two.world, HOME).len(), 1, "{status}");
-        for _ in 0..48 {
-            after(&two.away, HOUR_MS);
-        }
-        assert_eq!(asked_at(&two.world, HOME).len(), 0, "{status}");
-        rests(&two.away);
-        assert!(owed(&two.away).is_empty());
+    answers_all(&two, refuses(403, "Forbidden"));
+    for n in 0..5 {
+        two.ben_writes(&format!("{n}"));
+        settle(&two.away);
+        settle(&two.away);
+        assert_eq!(asked_at(&two.world, HOME).len(), 1, "{n}");
     }
+    // Only the last of them is said again, and only once.
+    after(&two.away, MINUTE_MS);
+    assert_eq!(asked_at(&two.world, HOME).len(), 1);
+    for _ in 0..48 {
+        after(&two.away, HOUR_MS);
+    }
+    assert_eq!(asked_at(&two.world, HOME).len(), 0);
+    rests(&two.away);
+    assert!(owed(&two.away).is_empty());
+}
+
+/// It may be that one of the two clocks is wrong, so that every token is from
+/// too long ago. It is told again less and less, everything else there is told as
+/// ever, and once it believes one it has heard.
+#[test]
+fn a_host_that_does_not_believe_a_token_is_told_again_and_loses_nothing() {
+    let two = two();
+    let answer = Arc::new(std::sync::Mutex::new(refuses(401, "BadJwtExpiration")));
+    let ben = two.ben.did.clone();
+    let own = answer.clone();
+    two.world.does(HOME, move |asked| {
+        if asked.json["repo"] == ben.as_str() {
+            own.lock().unwrap().clone()
+        } else {
+            says(200, "")
+        }
+    });
+    for n in 0..5 {
+        two.ben_writes(&format!("{n}"));
+        settle(&two.away);
+        settle(&two.away);
+        assert_eq!(asked_at(&two.world, HOME).len(), 1, "{n}");
+    }
+    let mut tries = Vec::new();
+    for _ in 0..4 {
+        let mut asked = 0;
+        for _ in 0..60 {
+            after(&two.away, MINUTE_MS);
+            asked += asked_at(&two.world, HOME).len();
+        }
+        tries.push(asked);
+    }
+    assert!((4..=8).contains(&tries[0]), "{tries:?}");
+    assert!(tries[1..].iter().all(|tries| *tries <= 2), "{tries:?}");
+    assert_eq!(owed(&two.away).len(), 1);
+    // Bea writes there and is heard of at once.
+    two.write(&two.bea, "good morning");
+    settle(&two.away);
+    assert_eq!(asked_at(&two.world, HOME).len(), 1);
+    assert_eq!(owed(&two.away).len(), 1);
+    *answer.lock().unwrap() = says(200, "");
+    after(&two.away, HOUR_MS);
+    assert_eq!(asked_at(&two.world, HOME).len(), 1);
+    assert!(owed(&two.away).is_empty());
+    rests(&two.away);
 }
 
 #[test]

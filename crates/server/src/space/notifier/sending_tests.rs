@@ -12,7 +12,7 @@ use serde_json::json;
 
 #[test]
 fn an_answer_is_a_yes_or_a_no_or_none_yet() {
-    use Verdict::{Later, NotNow, NotThere, Refused, Taken, TooMuch, TooNew, Unsigned};
+    use Verdict::{Barred, Later, NotNow, NotThere, Refused, Taken, TooMuch, TooNew, Unsigned};
     for (status, want) in [
         (100, Later(None)),
         (200, Taken),
@@ -24,7 +24,7 @@ fn an_answer_is_a_yes_or_a_no_or_none_yet() {
         (400, Refused),
         (401, Unsigned),
         (402, Refused),
-        (403, Unsigned),
+        (403, Barred),
         (404, Refused),
         (405, Refused),
         (408, Later(None)),

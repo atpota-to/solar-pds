@@ -441,10 +441,8 @@ fn a_no_is_the_last_word_and_a_server_that_knows_no_notices_is_asked_at_the_next
     }
     // Whoever refuses the signature may have read an old document, and is
     // told once more a minute later.
-    for status in [401, 403] {
-        let told = told_in_all(refuses(status, "BadJwtSignature"));
-        assert_eq!(told, (1, 1, vec![]), "{status}");
-    }
+    let told = told_in_all(refuses(403, "BadJwtSignature"));
+    assert_eq!(told, (1, 1, vec![]));
     // Neither of these has heard. It stays owed, and does not go again by
     // itself.
     for status in [301, 307, 501] {
