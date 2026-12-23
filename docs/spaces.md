@@ -308,6 +308,9 @@ they say is what the reference says, but for
   passed on only if `atproto-proxy` names a service this server knows.
 - 503 means that the same request may be good later: this server is waking,
   has its writes closed or is busy, or a DID could not be looked up just now.
+  Word of a write in a space whose keeper's account is not active here, as one
+  that is moving away is, gets it too: said again later, it goes to where the
+  account is by then.
   A managing app that gives no answer is a 502 `UpstreamFailure` for whoever
   asks to be let in, and a 503 for a server that brings word of a write.
 - After a 401 the reference's client throws its credential away and asks for

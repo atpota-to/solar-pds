@@ -51,14 +51,12 @@ pub(super) fn repo_update(
     let body = body(office, call, given)?;
     let word = form(office, call, word(&body))?;
     let notice = caller::repo_notice(office, call, word.space, word.repo, word.rev)?;
-    let Some(hosted) = &notice.hosted else {
-        return Err(notice.no_space());
-    };
+    let hosted = notice.hosted.as_ref().ok_or_else(caller::no_space)?;
     let mut errand = office.errand(call);
     let known = Some((hosted.clone(), notice.member));
     match accept(office, &mut errand, &word, known) {
         Ok(()) => Ok(nothing()),
-        Err(Refused::No) => Err(notice.no_space()),
+        Err(Refused::No) => Err(caller::no_space()),
         Err(Refused::Future) => Err(named("FutureRev", "Repo revision is in the future".into())),
         // An app that cannot be asked has not said no. To say so for it would
         // be the end of this word for the server that sends it.
@@ -297,6 +295,11 @@ pub(super) fn accept(
         let app = office.app();
         let now = office.memory.spaces.now_micros();
         let store = app.store();
+        if store.account_status(&hosted.account)?.is_some() {
+            // It was turned off while the app was asked, by a command, which
+            // is a program of its own.
+            return Err(Refused::Here(caller::not_active()));
+        }
         match store.space_wrote(&hosted, asked, word.repo, word.rev, &word.data, now) {
             Ok(step) => {
                 if let Some(step) = step {

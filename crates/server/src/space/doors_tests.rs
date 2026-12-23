@@ -13,9 +13,6 @@ use solarpds_syntax::Tid;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// A minute, in milliseconds.
-const MINUTE_MS: u64 = 60 * 1000;
-
 /// The header line that says which network a request is from.
 fn network(n: usize) -> String {
     format!("X-Forwarded-For: 20.{}.{}.1\r\n", n / 256, n % 256)
