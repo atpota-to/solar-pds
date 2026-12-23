@@ -111,7 +111,7 @@ impl Cast {
 }
 
 /// Publishes where an app that manages spaces is.
-fn manager(world: &World, host: &str) {
+pub fn manager(world: &World, host: &str) {
     let document = json!({
         "id": format!("did:web:{host}"),
         "service": [{
@@ -128,7 +128,7 @@ fn manager(world: &World, host: &str) {
 type Answer = fn(&Asked) -> Told;
 
 /// An answer.
-fn says(status: u16, body: impl ToString) -> Told {
+pub fn says(status: u16, body: impl ToString) -> Told {
     Told {
         status,
         retry_after: None,
@@ -142,7 +142,7 @@ fn may(read: bool) -> Told {
 }
 
 /// What an address says that knows of its registration.
-fn echo(asked: &Asked) -> Told {
+pub fn echo(asked: &Asked) -> Told {
     says(200, json!({"challenge": asked.json["challenge"]}))
 }
 
@@ -152,7 +152,7 @@ fn personal() -> Json {
 }
 
 /// The policy that leaves it to an app.
-fn managed(app: &str) -> Json {
+pub fn managed(app: &str) -> Json {
     json!({"$type": "com.atproto.managedspace.policy", "managingApp": app})
 }
 
@@ -165,7 +165,7 @@ fn only(mut policy: Json, apps: &[&Client]) -> Json {
 /// A delegation token: `from` sends whoever has it to read `space`. `more` is
 /// put over the claims it would have. It was made in two seconds' time, since
 /// one from the second in which a server started may have been used before.
-fn sent(from: &Person, space: &str, more: Json) -> String {
+pub fn sent(from: &Person, space: &str, more: Json) -> String {
     let authority = space.split('/').nth(1).unwrap();
     let mut claims = json!({
         "iss": from.did,
@@ -185,7 +185,7 @@ fn sent(from: &Person, space: &str, more: Json) -> String {
 }
 
 /// An app's word for who it is, to the authority of `space`.
-fn attested(app: &Client, space: &str, more: Json) -> String {
+pub fn attested(app: &Client, space: &str, more: Json) -> String {
     let authority = space.split('/').nth(1).unwrap();
     let (kid, key) = app.signs.as_ref().unwrap();
     let mut claims = json!({
@@ -202,7 +202,7 @@ fn attested(app: &Client, space: &str, more: Json) -> String {
 }
 
 /// An app that has a key, at this name.
-fn app(world: &World, host: &str, seed: u8) -> Client {
+pub fn app(world: &World, host: &str, seed: u8) -> Client {
     let mut app = Client::keyed(seed);
     app.id = format!("https://{host}/client.json");
     app.redirect_uri = format!("https://{host}/callback");
@@ -226,7 +226,7 @@ fn authorize(here: &Here, space: &str, more: Json) -> Reply {
 }
 
 /// The same from one network.
-fn authorize_from(here: &Here, network: usize, space: &str, more: Json) -> Reply {
+pub fn authorize_from(here: &Here, network: usize, space: &str, more: Json) -> Reply {
     let mut input = json!({"space": space, "credentialKey": key()});
     put_over(&mut input, more);
     ask(here, network, &input)
@@ -572,6 +572,54 @@ fn an_attestation_that_is_not_all_it_has_to_be_is_refused_even_where_none_is_ask
         refused(&reply, 400, "InvalidClientAttestation");
     }
     assert_eq!(cast.world.asked().len(), 0);
+}
+
+/// An app that signs in without a key is known by one that its document lists
+/// all the same, and by no other. Where the document lists none it can only
+/// be told so: an address for them is not asked.
+#[test]
+fn an_app_that_signs_in_without_a_key_is_known_by_the_one_it_lists() {
+    let cast = cast();
+    let space = cast.space("public", &by_members(true, true));
+    let show = |host: &str, change: &dyn Fn(&mut Json)| {
+        let mut app = Client::keyed(1);
+        app.id = format!("https://{host}/client.json");
+        let mut document = app.document("atproto");
+        document["token_endpoint_auth_method"] = json!("none");
+        let fields = document.as_object_mut().unwrap();
+        fields.remove("token_endpoint_auth_signing_alg");
+        change(&mut document);
+        cast.world.put(&app.id, document.to_string());
+        cast.world.asked();
+        let ask = |app: &Client| {
+            let token = attested(app, &space, json!({}));
+            authorize(&cast.home, &space, json!({"clientAttestation": token}))
+        };
+        let own = ask(&app);
+        let asked = cast.world.asked();
+        let asked: Vec<&str> = asked.iter().map(|asked| &*asked.at).collect();
+        assert_eq!(asked, [&*app.id]);
+        app.signs = Client::keyed(2).signs;
+        (own, ask(&app))
+    };
+    let (own, others) = show("has.example.com", &|_| ());
+    given(&own);
+    refused(&others, 400, "InvalidClientAttestation");
+    let says = |reply: &Reply| reply.json()["message"].as_str().unwrap().to_owned();
+    assert!(says(&others).contains("not signed with a key of the app"));
+    let elsewhere = json!("https://keys.example.org/jwks.json");
+    for (host, name, value) in [
+        ("none.example.com", "jwks", json!({"keys": []})),
+        ("broken.example.com", "jwks", json!("nonsense")),
+        ("elsewhere.example.com", "jwks_uri", elsewhere),
+    ] {
+        let (own, _) = show(host, &|document| {
+            document.as_object_mut().unwrap().remove("jwks");
+            document[name] = value.clone();
+        });
+        refused(&own, 400, "InvalidClientAttestation");
+        assert!(says(&own).contains("lists no key"), "{}", own.text());
+    }
 }
 
 #[test]
@@ -945,7 +993,8 @@ fn where_there_is_no_turn_to_ask_anyone_that_is_said_and_is_nobody_elses_doing()
     let cast = cast();
     let space = cast.space("managed", &managed(MANAGER));
     cast.manager_says(|_| may(true));
-    // One network may have others asked so many times and no more.
+    // The strangers of one network may have apps asked so many times and no
+    // more.
     let mut turns = 0;
     let reply = loop {
         let reply = authorize_from(&cast.home, 1, &space, json!({}));
@@ -953,8 +1002,9 @@ fn where_there_is_no_turn_to_ask_anyone_that_is_said_and_is_nobody_elses_doing()
             break reply;
         }
         turns += 1;
-        assert!(turns < 100);
+        assert!(turns <= 300);
     };
+    assert_eq!(turns, 300);
     refused(&reply, 429, "RateLimitExceeded");
     assert!(reply.header("retry-after").is_some());
     given(&authorize_from(&cast.home, 2, &space, json!({})));
@@ -964,13 +1014,22 @@ fn where_there_is_no_turn_to_ask_anyone_that_is_said_and_is_nobody_elses_doing()
     refused(&reply, 429, "RateLimitExceeded");
     let reply = authorize_from(&cast.home, 2, &lost, json!({}));
     refused(&reply, 502, "UpstreamFailure");
-    // It is the same where the reader's own address is to be asked.
+    // The reader's own address is asked by another count, which is less.
     let open = cast.space("open", &by_members(true, true));
     cast.willing("reader.test");
-    let more = json!({"notify": notify("secret")});
-    let reply = authorize_from(&cast.home, 1, &open, more.clone());
+    let more = |n: usize| json!({"notify": notify(&format!("secret {n}"))});
+    let mut turns = 0;
+    let reply = loop {
+        let reply = authorize_from(&cast.home, 1, &open, more(turns));
+        if reply.status == 429 {
+            break reply;
+        }
+        turns += 1;
+        assert!(turns <= 30);
+    };
+    assert_eq!(turns, 30);
     refused(&reply, 429, "RateLimitExceeded");
-    given(&authorize_from(&cast.home, 2, &open, more));
+    given(&authorize_from(&cast.home, 2, &open, more(99)));
 }
 
 #[test]
@@ -1487,6 +1546,44 @@ fn reader(cast: &Cast, space: &str) -> Syncer {
     let token = sent(&cast.ann, space, json!({}));
     given(&syncer.authorize(&cast.home.server, space, json!({"delegationToken": token})));
     syncer
+}
+
+/// Whoever may write in a space can make the names in its list as long as a DID
+/// can be, and dozens can ask for it at once. So a page ends when it is long,
+/// whatever the reader asked for, and the next goes on from there.
+#[test]
+fn a_page_of_writers_with_long_names_ends_before_it_has_all_that_were_asked_for() {
+    for (case, fill) in [("long", 2_000), ("short", 32)] {
+        let cast = cast();
+        let space = cast.space(case, &by_members(true, true));
+        let db = rusqlite::Connection::open(&cast.home.server.path).unwrap();
+        db.execute(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000)
+             INSERT INTO space_writer (space, did, repo_rev, data, space_rev)
+             SELECT space.id, substr('did:web:' || printf('%04d', i) || printf('%.*c', ?2, 'a'), 1, ?2),
+                    1, zeroblob(32), i FROM n JOIN space ON space.uri = ?1",
+            (&space, fill),
+        )
+        .unwrap();
+        let syncer = reader(&cast, &space);
+        let (mut names, mut pages, mut cursor) = (Vec::new(), 0, String::new());
+        while names.len() < 1000 {
+            let target = format!("com.atproto.space.listWriters?space={space}&limit=1000{cursor}");
+            let reply = syncer.read_host(&cast.home.server, &cast.ann, &target);
+            let size = reply.text().len();
+            assert!(size < PAGE_BYTES + 2_500, "{size}");
+            let page = reply.json();
+            for writer in page["repos"].as_array().unwrap() {
+                names.push(writer["repo"].as_str().unwrap()[8..12].to_owned());
+            }
+            cursor = format!("&cursor={}", page["cursor"].as_str().unwrap());
+            pages += 1;
+        }
+        let all: Vec<String> = (1..=1000).map(|n| format!("{n:04}")).collect();
+        assert_eq!(names, all);
+        // A thousand ordinary ones are one page, as they are elsewhere.
+        assert_eq!(pages == 1, case == "short", "{pages}");
+    }
 }
 
 #[test]

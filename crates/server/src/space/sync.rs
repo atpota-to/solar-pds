@@ -17,18 +17,18 @@
 //! the space is looked at again from the start, until nothing is left to ask:
 //! a credential is only ever given by the policy there is at that moment.
 
-use super::caller::{available, host_reader, no_space, one_at_a_time, use_once};
+use super::caller::{available, host_reader, no_space, one_at_a_time, unused};
 use super::host::{json, reference, space, spaces_off, text};
 use super::identities::{Unsigned, origin, signed};
 use super::managed::{self, Access as Said};
 use super::memory::{Single, Used};
+use super::page::PAGE_BYTES;
 use super::{Call, Caller, Given, Office, passing};
 use crate::oauth::clients::{self, SURE_MS};
 use crate::oauth::{Ask, Errand, Fault, Missing, Trouble, gate, hold, random};
 use crate::respond::procedure::{json_body, new_token_id};
 use crate::respond::{
-    App, Failure, JSON, MAX_LIST_BYTES, Response, field, internal, invalid, log, named, with,
-    writes_closed,
+    App, Failure, JSON, Response, field, internal, invalid, log, named, with, writes_closed,
 };
 use solarpds_drisl::{Key, Map, Value, from_json};
 use solarpds_lexicon::formats;
@@ -78,36 +78,44 @@ pub(super) fn authorize_space_sync(
 
     let mut errand = office.errand(call);
     let who = request.who(office, &mut errand)?;
-    let client = request.client(office, &mut errand)?;
-    // Both are good, and only now is either used up: nobody can use up
-    // another's, nor does one go to waste for a fault in the other.
-    if let Some(token) = &who {
-        let used = Used {
-            kind: Single::Delegation,
-            issuer: &token.iss,
-            jti: &token.jti,
-            iat: token.iat,
-            exp: token.exp,
-        };
-        use_once(office, &used)?;
+    let known = match who.as_ref().and_then(|token| Did::new(&token.iss).ok()) {
+        Some(who) => is_known(office, request.space, who)?,
+        None => false,
+    };
+    if known {
+        errand.is_known();
     }
-    if let Some(client) = &client {
-        let used = Used {
-            kind: Single::Attestation,
-            issuer: &client.client_id,
-            jti: &client.jti,
-            iat: client.iat.and_then(|iat| u64::try_from(iat).ok()),
-            exp: u64::try_from(client.exp).unwrap_or(0),
-        };
-        use_once(office, &used)?;
+    let client = request.client(office, &mut errand)?;
+    // Both are good. Neither is used up before a credential is given for it,
+    // so nobody can use up another's, nor does one go to waste for a fault in
+    // the other, or for an app that does not answer.
+    let delegation = who.as_ref().map(|token| Used {
+        kind: Single::Delegation,
+        issuer: &token.iss,
+        jti: &token.jti,
+        iat: token.iat,
+        exp: token.exp,
+    });
+    let attestation = client.as_ref().map(|client| Used {
+        kind: Single::Attestation,
+        issuer: &client.client_id,
+        jti: &client.jti,
+        iat: client.iat.and_then(|iat| u64::try_from(iat).ok()),
+        exp: u64::try_from(client.exp).unwrap_or(0),
+    });
+    let shown = [delegation, attestation];
+    for token in shown.iter().flatten() {
+        unused(office, token, known)?;
     }
 
     let reader = Reader {
         space: request.space,
         key: &request.key,
         who: who.as_ref().and_then(|token| Did::new(&token.iss).ok()),
+        known,
         client: client.as_ref().map(|client| client.client_id.as_str()),
         notify: request.notify.as_ref(),
+        shown,
     };
     let mut found = Found::default();
     for _ in 0..MOST_LOOKS {
@@ -131,6 +139,7 @@ pub(super) fn authorize_space_sync(
                     &app,
                     reader.who.map(|who| who.as_str()),
                     reader.client,
+                    reader.known,
                 );
                 let said = said.map_err(|missing| no_answer(&missing))?;
                 found.app = Some((policy, said));
@@ -274,15 +283,22 @@ impl<'r> Request<'r> {
         };
         let mut at_most_ms = u64::MAX;
         loop {
-            let app = clients::find(errand, &client, at_most_ms).map_err(no_keys)?;
-            if let Ok(attested) = check(app.app.keys.as_deref().unwrap_or_default()) {
+            let found = clients::find(errand, &client, at_most_ms).map_err(no_keys)?;
+            let app = &found.app;
+            let keys = app.keys.as_deref().unwrap_or(&app.attests_with);
+            if let Ok(attested) = check(keys) {
                 return Ok(Some(attested));
             }
             // The app may have another key since its document was read.
-            if at_most_ms == SURE_MS || app.age_ms <= SURE_MS {
-                return Err(refused(
-                    "The attestation is not signed with a key of the app that it names.".into(),
-                ));
+            if at_most_ms == SURE_MS || found.age_ms <= SURE_MS {
+                return Err(refused(if keys.is_empty() {
+                    "The app's document lists no key that this server can use for it: a public \
+                     P-256 key with a \"kid\", for ES256, in jwks, or at jwks_uri for an app that \
+                     signs in with private_key_jwt."
+                        .into()
+                } else {
+                    "The attestation is not signed with a key of the app that it names.".into()
+                }));
             }
             at_most_ms = SURE_MS;
         }
@@ -332,6 +348,18 @@ fn not_gone(office: Office<'_>, space: SpaceRef<'_>) -> Result<(), Failure> {
     }
 }
 
+/// Whether whoever a good token is from is known in a space, for the turns
+/// they have when others are asked. Nothing they are told goes by it. Whoever
+/// is here is known also where there is no such space.
+fn is_known(office: Office<'_>, space: SpaceRef<'_>, who: Did<'_>) -> Result<bool, Failure> {
+    let app = office.app();
+    let store = app.store();
+    Ok(match store.hosted_space(space)? {
+        Some(hosted) => store.space_knows(&hosted, who)?,
+        None => store.account(who.as_str())?.is_some(),
+    })
+}
+
 /// The time of day by which tokens are judged here, in microseconds.
 fn now_micros(office: Office<'_>) -> u64 {
     office.memory.spaces.now_secs().saturating_mul(1_000_000)
@@ -345,10 +373,14 @@ struct Reader<'r> {
     key: &'r PublicKey,
     /// For whom they ask, if they have shown it.
     who: Option<Did<'r>>,
+    /// Whether that is somebody known in the space: see [`is_known`].
+    known: bool,
     /// The app they are, if they have shown it.
     client: Option<&'r str>,
     /// Where they want to be told of changes.
     notify: Option<&'r Notify<'r>>,
+    /// The tokens they have shown it with, each good once.
+    shown: [Option<Used<'r>>; 2],
 }
 
 /// What others have said, for as long as a request lasts.
@@ -444,7 +476,9 @@ impl<'r> Reader<'r> {
 
     /// Gives the credential, if a last look finds nothing in its way, and puts
     /// the reader on the list of those who are told of changes for as long as
-    /// the credential lasts.
+    /// the credential lasts. That uses up what they have shown. All of it is
+    /// done with the store in hand, so of many who show one token one is let
+    /// in.
     fn give(&self, office: Office<'_>, call: &Call, found: &Found) -> Result<Response, Failure> {
         let app = office.app();
         let (hosted, next) = self.look(office, &app, found)?;
@@ -456,6 +490,9 @@ impl<'r> Reader<'r> {
                 return Err(failure);
             }
             Next::AskApp(..) | Next::AskReader(_) => return Err(changed_meanwhile()),
+        }
+        for token in self.shown.iter().flatten() {
+            unused(office, token, self.known)?;
         }
         let store = app.store();
         let now_secs = office.memory.spaces.now_secs();
@@ -503,6 +540,9 @@ impl<'r> Reader<'r> {
             }
             _ => hosted.rev,
         };
+        for token in self.shown.iter().flatten() {
+            office.memory.spaces.use_up(token, self.known);
+        }
         drop(app);
         let mut body = b"{".to_vec();
         field(&mut body, "credential", &credential);
@@ -685,7 +725,7 @@ pub(super) fn list_writers(
         }
         last = Some(rev);
         count += 1;
-        count < limit && body.len() < MAX_LIST_BYTES
+        count < limit && body.len() < PAGE_BYTES
     })?;
     drop(app);
     if let Some(why) = broken {
@@ -722,4 +762,4 @@ fn written(writer: Writer) -> Value {
 
 #[cfg(test)]
 #[path = "sync_tests.rs"]
-mod tests;
+pub(super) mod tests;

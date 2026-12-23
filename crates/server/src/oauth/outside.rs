@@ -279,8 +279,10 @@ const ALL_TURNS: usize = TURNS + 1;
 const _: () = assert!(solarpds_fetch::MAX_LOOKUPS >= 3 * ALL_TURNS);
 // The same for spaces and for the notices this server sends of them, which
 // have lookups of their own.
-const _: () =
-    assert!(solarpds_fetch::MAX_SPACE_LOOKUPS >= 3 * (FOR_PLC.all + FOR_SPACES.all + SENDERS));
+const _: () = assert!(
+    solarpds_fetch::MAX_SPACE_LOOKUPS
+        >= 3 * (FOR_PLC.all + FOR_SPACES.all + FOR_APPS.all + SENDERS)
+);
 /// How many may wait for a turn at once, each holding a connection.
 const WAITING: usize = 8;
 /// How many of those may be from one network.
@@ -315,6 +317,29 @@ pub(crate) struct Asker {
     /// has. To name such an app is not enough: anyone can, and would learn
     /// from being treated otherwise which apps the people here use.
     pub signed_in: bool,
+    /// Whether it is about a space and for somebody who is known there, as
+    /// they have shown. They have the turns kept back from strangers, and
+    /// what they have had is counted apart from what strangers at the same
+    /// network had.
+    pub known: bool,
+    /// The app that is asked, where that is what the turns are held apart by.
+    pub app: Option<u64>,
+}
+
+impl Asker {
+    /// Whether nothing is known of who asks.
+    fn is_stranger(&self) -> bool {
+        !self.signed_in && !self.known
+    }
+
+    /// Whether this one and another have their turns between them: all who
+    /// ask one app, or one network's.
+    fn is_with(&self, other: &Asker) -> bool {
+        match (self.app, other.app) {
+            (Some(one), Some(other)) => one == other,
+            _ => self == other,
+        }
+    }
 }
 
 /// How many turns there are, and for whom.
@@ -328,6 +353,8 @@ pub(crate) struct Bounds {
     pub each: usize,
     /// How many may wait for one.
     pub waiting: usize,
+    /// How many of those may be strangers.
+    pub waiting_strangers: usize,
     /// How many of those may be one asker's.
     pub waiting_each: usize,
     /// How many one network may have in [`WINDOW_MS`].
@@ -342,18 +369,23 @@ pub(crate) const SIGNING_IN: Bounds = Bounds {
     strangers: TURNS,
     each: 1,
     waiting: WAITING,
+    waiting_strangers: WAITING,
     waiting_each: WAITING_EACH,
     share: SHARE,
     share_ms: SHARE_MS,
 };
 
 /// For what spaces need of anyone's server, apart from signing in, so that
-/// a crowd at the one does not shut the other.
+/// a crowd at the one does not shut the other. One is only for whoever is
+/// known in the space it is about, once they have shown who they are. It is
+/// not for finding that out: whoever a token says it is from may have nothing
+/// to do with it, and would be seen to be known by getting an answer.
 pub(crate) const FOR_SPACES: Bounds = Bounds {
-    all: 4,
+    all: 5,
     strangers: 4,
     each: 1,
     waiting: 2,
+    waiting_strangers: 2,
     waiting_each: 1,
     share: SHARE,
     share_ms: SHARE_MS,
@@ -370,7 +402,25 @@ pub(crate) const FOR_PLC: Bounds = Bounds {
     strangers: 4,
     each: 2,
     waiting: 4,
+    waiting_strangers: 4,
     waiting_each: 2,
+    share: 300,
+    share_ms: u64::MAX,
+};
+
+/// For asking the apps that manage spaces, which is done for every reader and
+/// every write there. Here it is the app that has its share of the turns and
+/// not whoever asks: everybody who writes in such a space may be on one
+/// server, and the app may be slow. One that never answers leaves a turn to
+/// the next. Strangers have two, and those who are known the rest, and what
+/// they may have asked is not counted.
+pub(crate) const FOR_APPS: Bounds = Bounds {
+    all: 4,
+    strangers: 2,
+    each: 3,
+    waiting: 8,
+    waiting_strangers: 4,
+    waiting_each: 6,
     share: 300,
     share_ms: u64::MAX,
 };
@@ -409,12 +459,21 @@ impl Default for Asking {
 struct Count {
     /// The network.
     from: Option<IpAddr>,
+    /// Whether this is what those of it had who are known.
+    known: bool,
     /// When the count began, by the memory's clock.
     began: u64,
     /// How many turns it asked for since.
     turns: u32,
     /// How long those it had took, in milliseconds.
     took: u64,
+}
+
+impl Count {
+    /// Whether it is what this one's turns go into.
+    fn is_of(&self, asker: &Asker) -> bool {
+        (self.from, self.known) == (asker.from, asker.known)
+    }
 }
 
 impl Asking {
@@ -431,24 +490,28 @@ impl Asking {
     /// Whether `asker` could have a turn now. To sign in, a network has one
     /// at a time, and one more for who has a session.
     fn has_room(&self, asker: Asker) -> bool {
-        let strangers = self.running.iter().filter(|other| !other.signed_in);
-        let own = self.running.iter().filter(|other| **other == asker);
+        let strangers = self.running.iter().filter(|other| other.is_stranger());
+        let own = self.running.iter().filter(|other| other.is_with(&asker));
         self.running.len() < self.bounds.all
-            && (asker.signed_in || strangers.count() < self.bounds.strangers)
+            && (!asker.is_stranger() || strangers.count() < self.bounds.strangers)
             && own.count() < self.bounds.each
     }
 
     /// Whether `asker` may wait for a turn.
     fn may_wait(&self, asker: Asker) -> bool {
-        let own = self.waiting.iter().filter(|other| **other == asker);
-        self.waiting.len() < self.bounds.waiting && own.count() < self.bounds.waiting_each
+        let strangers = self.waiting.iter().filter(|other| other.is_stranger());
+        let own = self.waiting.iter().filter(|other| other.is_with(&asker));
+        self.waiting.len() < self.bounds.waiting
+            && (!asker.is_stranger() || strangers.count() < self.bounds.waiting_strangers)
+            && own.count() < self.bounds.waiting_each
     }
 
-    /// Counts a turn for a network, unless it has had its share.
-    fn count(&mut self, from: Option<IpAddr>, now_ms: u64) -> bool {
+    /// Counts a turn for whoever asks from a network, unless they have had
+    /// their share.
+    fn count(&mut self, asker: Asker, now_ms: u64) -> bool {
         self.counts
             .retain(|count| now_ms.saturating_sub(count.began) < WINDOW_MS);
-        if let Some(count) = self.counts.iter_mut().find(|count| count.from == from) {
+        if let Some(count) = self.counts.iter_mut().find(|count| count.is_of(&asker)) {
             count.turns += 1;
             return count.turns <= self.bounds.share && count.took < self.bounds.share_ms;
         }
@@ -462,7 +525,8 @@ impl Asking {
             }
         }
         self.counts.push(Count {
-            from,
+            from: asker.from,
+            known: asker.known,
             began: now_ms,
             turns: 1,
             took: 0,
@@ -470,11 +534,11 @@ impl Asking {
         true
     }
 
-    /// Whether a network's turns have taken as long as they may.
-    fn has_had_its_time(&self, from: Option<IpAddr>) -> bool {
+    /// Whether the turns of whoever asks have taken as long as they may.
+    fn has_had_its_time(&self, asker: Asker) -> bool {
         self.counts
             .iter()
-            .any(|count| count.from == from && count.took >= self.bounds.share_ms)
+            .any(|count| count.is_of(&asker) && count.took >= self.bounds.share_ms)
     }
 
     /// Takes `who` out of a list, once.
@@ -511,9 +575,9 @@ impl Drop for Turn<'_> {
         let took = u64::try_from(self.began.elapsed().as_millis()).unwrap_or(u64::MAX);
         let mut state = hold(&self.turns.state);
         Asking::leave(&mut state.running, self.asker);
-        let from = self.asker.from;
-        if !self.asker.signed_in
-            && let Some(count) = state.counts.iter_mut().find(|count| count.from == from)
+        let asker = self.asker;
+        if !asker.signed_in
+            && let Some(count) = state.counts.iter_mut().find(|count| count.is_of(&asker))
         {
             count.took = count.took.saturating_add(took);
         }
@@ -539,7 +603,7 @@ impl Turns {
     /// Waits for a turn, for a moment.
     fn take(&self, asker: Asker, now_ms: u64) -> Result<Turn<'_>, NoTurn> {
         let mut state = hold(&self.state);
-        if !asker.signed_in && !state.count(asker.from, now_ms) {
+        if !asker.signed_in && !state.count(asker, now_ms) {
             return Err(NoTurn::TooOften);
         }
         if !state.has_room(asker) {
@@ -558,7 +622,7 @@ impl Turns {
             }
             // The turn it waited for the end of can have been the last of its
             // network's share.
-            if !asker.signed_in && state.has_had_its_time(asker.from) {
+            if !asker.signed_in && state.has_had_its_time(asker) {
                 return Err(NoTurn::TooOften);
             }
         }
@@ -592,6 +656,8 @@ impl From<NoTurn> for Missing {
 pub(crate) struct SpaceTurns {
     /// To ask the PLC directory.
     plc: Turns,
+    /// To ask an app that manages a space.
+    apps: Turns,
     /// To ask anyone else.
     rest: Turns,
 }
@@ -601,6 +667,7 @@ impl SpaceTurns {
     pub(crate) fn new() -> SpaceTurns {
         SpaceTurns {
             plc: Turns::within(FOR_PLC),
+            apps: Turns::within(FOR_APPS),
             rest: Turns::within(FOR_SPACES),
         }
     }
@@ -626,7 +693,9 @@ enum Way<'a> {
 /// directory, given back with the answer. So it never waits for one kind
 /// while it keeps the other from somebody, but for the moment the directory
 /// takes, and a server that does not answer holds up nobody whose DID is
-/// all that is wanted.
+/// all that is wanted. What it asks an app that manages a space it asks in a
+/// turn of a third kind, and holds no other meanwhile: see
+/// [`Errand::at_app`].
 pub(crate) struct Errand<'a> {
     /// The memory, which has the way out.
     memory: &'a Memory,
@@ -634,6 +703,8 @@ pub(crate) struct Errand<'a> {
     way: Way<'a>,
     /// Who asks.
     asker: Asker,
+    /// The same while an app is asked that manages a space.
+    at_app: Option<Asker>,
     /// When it began, by the memory's clock. What it reads is dated by this
     /// and not by when it came, so that nothing is ever thought newer than
     /// it is.
@@ -656,7 +727,10 @@ impl<'a> Errand<'a> {
             asker: Asker {
                 from,
                 signed_in: false,
+                known: false,
+                app: None,
             },
+            at_app: None,
             began_ms: memory.now_ms(),
             turn: None,
             over: None,
@@ -689,6 +763,43 @@ impl<'a> Errand<'a> {
             over: Some(until),
             ..Errand::new(memory, None)
         }
+    }
+
+    /// Says that it is for somebody who is known in the space it is about.
+    /// They have to have shown who they are.
+    pub(crate) fn is_known(&mut self) {
+        self.asker.known = true;
+    }
+
+    /// Does what has to be asked of an app that manages a space, and to find
+    /// out where the app is, in a turn of those kept for that. `known` says
+    /// whether it is for somebody known there. A turn of another kind is given
+    /// back before, so that a slow app keeps none from anybody, and this one
+    /// after, whatever came of it. When it must all be over stays as it was.
+    pub(crate) fn at_app<T>(
+        &mut self,
+        app: u64,
+        known: bool,
+        asks: impl FnOnce(&mut Errand<'a>) -> T,
+    ) -> T {
+        self.give_back();
+        self.at_app = Some(Asker {
+            from: self.asker.from,
+            // Those who are known have no share of these to use up.
+            signed_in: known,
+            known: false,
+            app: Some(app),
+        });
+        let said = asks(self);
+        self.give_back();
+        self.at_app = None;
+        said
+    }
+
+    /// Gives back the turn it holds, if it does.
+    fn give_back(&mut self) {
+        self.over = self.until();
+        self.turn = None;
     }
 
     /// The memory it is run from.
@@ -735,10 +846,12 @@ impl<'a> Errand<'a> {
         let turns = match self.way {
             Way::Own(until) => return Ok(until),
             Way::Held(turns) => turns,
+            Way::Spaces(turns) if self.at_app.is_some() => &turns.apps,
             Way::Spaces(turns) => &turns.rest,
         };
         if self.turn.is_none() {
-            self.turn = Some(turns.take(self.asker, self.began_ms)?);
+            let asker = self.at_app.unwrap_or(self.asker);
+            self.turn = Some(turns.take(asker, self.began_ms)?);
         }
         Ok(self.until().unwrap_or_else(Instant::now))
     }

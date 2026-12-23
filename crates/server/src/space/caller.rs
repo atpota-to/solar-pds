@@ -19,7 +19,7 @@
 //! server.
 
 use super::identities::{Unsigned, signed};
-use super::memory::{Counts, NotOnce, Shown, Single, Used, joined};
+use super::memory::{Counts, NotOnce, Shown, Single, Unlisted, Used, joined};
 use super::{Call, Caller, Failure, Office, SpaceHeaders};
 use crate::oauth::{Memory, gate, hold};
 use crate::respond::auth::auth_failure;
@@ -319,9 +319,11 @@ fn not_signed(why: Unsigned, nobody: &'static str) -> Failure {
     }
 }
 
-/// Takes a token that is good once, or refuses it: one that was used, or may
-/// have been. It is asked last, once the token is known to be good.
-pub(crate) fn use_once(office: Office<'_>, used: &Used<'_>) -> Result<(), Failure> {
+/// Refuses a token that is good once if it was used, or may have been, or if
+/// too many are remembered of whoever made it. It is asked once the token is
+/// known to be good, and uses nothing up: that is for when it has got its
+/// reader something. `known` says whether they are known in the space.
+pub(super) fn unused(office: Office<'_>, used: &Used<'_>, known: bool) -> Result<(), Failure> {
     let memory = office.memory;
     let name = match used.kind {
         Single::Delegation => "InvalidDelegationToken",
@@ -329,7 +331,7 @@ pub(crate) fn use_once(office: Office<'_>, used: &Used<'_>) -> Result<(), Failur
     };
     memory
         .spaces
-        .use_once(used, memory.now_ms())
+        .is_unused(used, known, memory.now_ms())
         .map_err(|why| match why {
             NotOnce::Again => named(name, "The token has been used, and is good once.".into()),
             NotOnce::Perhaps => named(
@@ -478,22 +480,6 @@ fn too_many(wait: u64) -> Failure {
     .after(wait)
 }
 
-/// Counts a notice whose signature is good, or says when to come back.
-/// `stranger_in` is as for [`Counts::count`].
-fn counted(
-    counts: &Mutex<Counts>,
-    issuer: Did<'_>,
-    stranger_in: Option<&str>,
-    now_ms: u64,
-) -> Result<(), Failure> {
-    let mut counts = hold(counts);
-    if counts.count(issuer.as_str(), stranger_in, now_ms) {
-        return Ok(());
-    }
-    let wait = stranger_in.and_then(|space| counts.wait_of_strangers(space, now_ms));
-    Err(too_many(wait.unwrap_or(1)))
-}
-
 /// Checks what the service token of a request says for itself, for a notice
 /// whose body is not one: whoever has no such token hears that first.
 pub(crate) fn is_notice(office: Office<'_>, call: &Call) -> Result<(), Failure> {
@@ -506,7 +492,10 @@ fn forbidden(message: &'static str) -> Failure {
 }
 
 /// The refusal of a notice for a space whose authority's account is not active
-/// here, whether there is or was such a space or not.
+/// here, whether there is or was such a space or not. The account may be on its
+/// way to another server, or there already, and whoever sent this went by an
+/// old document. They are asked to come back, and will have looked it up again
+/// by then. Taken here, their word would be lost.
 pub(super) fn not_active() -> Failure {
     Failure::new(
         503,
@@ -519,10 +508,10 @@ pub(super) fn not_active() -> Failure {
 /// Another server's word that a repo of an account of its own has a new
 /// revision, checked as far as it goes without the space.
 ///
-/// Every refusal that comes after this is [`RepoNotice::no_space`], in the
-/// same words whatever the reason. Whoever sent it has shown only that they
-/// have an account somewhere, and is not to learn from it which spaces an
-/// account here keeps.
+/// Every refusal that comes after this is [`no_space`], in the same words
+/// whatever the reason. Whoever sent it has shown only that they have an
+/// account somewhere, and is not to learn from it which spaces an account here
+/// keeps.
 #[derive(Debug)]
 pub(crate) struct RepoNotice {
     /// The space, if this is its host or was. It is as it stood when the
@@ -530,26 +519,11 @@ pub(crate) struct RepoNotice {
     pub hosted: Option<Hosted>,
     /// What the writer may do there, if they are on its list of members.
     pub member: Option<Member>,
-    /// Whether the authority's account is active. One that is not may have
-    /// moved away, and its spaces with it.
-    active: bool,
-}
-
-impl RepoNotice {
-    /// The refusal of a notice for a space that is not here, or not for this
-    /// writer. If the authority's account is not active the sender may have an
-    /// old document of its: they are asked to come back, and will have looked
-    /// it up again by then.
-    pub(crate) fn no_space(&self) -> Failure {
-        if self.active {
-            return no_space();
-        }
-        not_active()
-    }
 }
 
 /// Checks the service token of a `notifyRepoUpdate`, which has to be from
-/// `repo` and for the host of `space`, and counts it.
+/// `repo` and for the host of `space`, and counts it. The authority's account
+/// has to be active.
 pub(crate) fn repo_notice(
     office: Office<'_>,
     call: &Call,
@@ -588,26 +562,45 @@ pub(crate) fn repo_notice(
     let store = app.store();
     let active = store.account_status(&here)?.is_none();
     let hosted = store.hosted_space(space)?;
-    let member = match &hosted {
-        Some(hosted) => store.space_member(hosted, repo)?,
-        None => None,
+    let (member, writes) = match &hosted {
+        Some(hosted) => (
+            store.space_member(hosted, repo)?,
+            store.space_is_writer(hosted, repo)?,
+        ),
+        None => (None, false),
     };
     drop(app);
-    // A space that is not here is counted as one that is.
-    let stranger = member.is_none().then_some(space.as_str());
-    counted(counts, repo, stranger, memory.now_ms())?;
-    Ok(RepoNotice {
-        hosted,
-        member,
-        active,
-    })
+    let (mut counts, now_ms) = (hold(counts), memory.now_ms());
+    // Whoever is on the list and may not write is a stranger to this, or they
+    // would learn from having more room that they are on it. And a space that
+    // is not here is counted as one that is.
+    let wait = if member.is_some_and(|member| member.write) {
+        counts.count(repo.as_str(), None, now_ms);
+        None
+    } else {
+        let sent = Unlisted {
+            issuer: repo.as_str(),
+            space: space.as_str(),
+            writes,
+            from: call.from,
+        };
+        counts.count_unlisted(&sent, now_ms)
+    };
+    drop(counts);
+    if let Some(wait) = wait {
+        return Err(too_many(wait));
+    }
+    if !active {
+        return Err(not_active());
+    }
+    Ok(RepoNotice { hosted, member })
 }
 
 /// Checks the service token of a `notifyCredentialsRevoked`, which has to be
 /// from the authority of `space` and for an account here, active or not, and
-/// counts it. Returns whether that account has a repo in the space. If not
-/// there is nothing to remember: no credential for the space opens anything of
-/// it.
+/// counts it. Returns whether anybody here has a repo in the space. That does
+/// not have to be the one it was sent to: a credential opens every repo of a
+/// space.
 pub(crate) fn revocation_notice(
     office: Office<'_>,
     call: &Call,
@@ -623,17 +616,21 @@ pub(crate) fn revocation_notice(
         Some(aud) => office.app().store().account(aud)?,
         None => None,
     };
-    let account = account
-        .ok_or_else(|| forbidden("Revocation audience does not match a repo hosted here"))?;
+    if account.is_none() {
+        return Err(forbidden(
+            "Revocation audience does not match a repo hosted here",
+        ));
+    }
     let counts = &memory.spaces.revocations;
     token.check(office, call, authority, counts)?;
 
-    let has_repo = {
-        let app = office.app();
-        app.store().space_head(&account, space)?.is_some()
-    };
+    let has_repo = office.app().store().space_has_repo(space.as_str())?;
     let stranger = (!has_repo).then_some(space.as_str());
-    counted(counts, authority, stranger, memory.now_ms())?;
+    let (mut counts, now_ms) = (hold(counts), memory.now_ms());
+    if !counts.count(authority.as_str(), stranger, now_ms) {
+        let wait = counts.wait_of_strangers(space.as_str(), now_ms);
+        return Err(too_many(wait.unwrap_or(1)));
+    }
     Ok(has_repo)
 }
 

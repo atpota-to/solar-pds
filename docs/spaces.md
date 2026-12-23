@@ -308,6 +308,9 @@ they say is what the reference says, but for
   passed on only if `atproto-proxy` names a service this server knows.
 - 503 means that the same request may be good later: this server is waking,
   has its writes closed or is busy, or a DID could not be looked up just now.
+  Word of a write in a space whose keeper's account is not active here, as one
+  that is moving away is, gets it too: said again later, it goes to where the
+  account is by then.
   A managing app that gives no answer is a 502 `UpstreamFailure` for whoever
   asks to be let in, and a 503 for a server that brings word of a write.
 - After a 401 the reference's client throws its credential away and asks for
@@ -320,7 +323,10 @@ they say is what the reference says, but for
   that proves which one it is.
 
 A credential is taken back by `notifyCredentialsRevoked`, which this server
-honours when it hears it and never sends.
+honours when it hears it and never sends. It holds for every repo of the space
+here, whichever account it was sent to. Where nobody here has a repo in the
+space yet it is only remembered until the server stops, since anybody can say
+so of a space of their own.
 
 ## what is bounded
 
@@ -343,18 +349,42 @@ says otherwise. The times in which things are told are
 | how far ahead of the clock another server's revision may be | 5 minutes | `AHEAD_MICROS`, the same |
 | listeners of a space; those who did not say who they are; those of one account or network | 64; 48; 4 | `MAX_LISTENERS`, `MAX_LISTENERS_UNNAMED`, `MAX_LISTENERS_EACH`, [`store/src/space/listeners.rs`](../crates/store/src/space/listeners.rs) |
 | changes to a repo that a reader can catch up on without reading all of it | 4,096, or 30 days | `KEEP_OPS`, `KEEP_OPS_MICROS`, [`store/src/space/oplog.rs`](../crates/store/src/space/oplog.rs) |
-| a page of a list, which then says where the next begins; of members or writers | about 256 KiB, or one record if that is longer; 1 MiB | `PAGE_BYTES`, [`server/src/space/page.rs`](../crates/server/src/space/page.rs); `MAX_LIST_BYTES`, [`server/src/respond.rs`](../crates/server/src/respond.rs) |
+| a page of a list, of writers too, which then says where the next begins; of members | about 256 KiB, or one record if that is longer; 1 MiB | `PAGE_BYTES`, [`server/src/space/page.rs`](../crates/server/src/space/page.rs); `MAX_LIST_BYTES`, [`server/src/respond.rs`](../crates/server/src/respond.rs) |
 | an archive of a repo taken in; of a space's rule and people | 128 MiB; 4 MiB | `MAX_REPO`, `MAX_META`, [`server/src/space.rs`](../crates/server/src/space.rs) |
 | archives taken in at once; for one account | 4; 2 | `MOST`, `MOST_EACH`, [`server/src/space/moving.rs`](../crates/server/src/space/moving.rs) |
 | a token that asks to be let in: how long it may last | 10 minutes | `MAX_DELEGATION_SECS`, [`space/src/tokens.rs`](../crates/space/src/tokens.rs) |
 | a credential from another host: the same | an hour | `MAX_CREDENTIAL_SECS`, the same |
+| tokens of those who asked to be let in, remembered as used; of one account; of one app | 4,096; 128; 1,024 | `MOST_ONCE`, `MOST_OF_ACCOUNT`, `MOST_OF_APP`, [`server/src/space/memory.rs`](../crates/server/src/space/memory.rs) |
 | how long a managing app or a listener has to answer | 10 seconds | `PATIENCE`, [`server/src/space/managed.rs`](../crates/server/src/space/managed.rs) and [`sync.rs`](../crates/server/src/space/sync.rs) |
 | notices from one account elsewhere, in an hour; in a day | 1,500; 10,000 | `ISSUER_HOUR`, `ISSUER_DAY`, [`server/src/space/memory.rs`](../crates/server/src/space/memory.rs) |
-| notices in an hour from people on no list here, of one space; of all | 600; 3,000 | `SPACE_HOUR`, `STRANGERS_HOUR`, the same |
+| notices of one space in an hour from strangers, who are on no list and have not written there; from one of them; from one network | 600; 60; 300 | `SPACE_HOUR`, `STRANGER_HOUR`, `NETWORK_HOUR`, the same |
+| the same from all who write there and are on no list; over that, from each | 6,000; 60 | `WRITERS_HOUR`, `STRANGER_HOUR`, the same |
 | credentials of a space taken back at once; in one notice | 1,000; 100 | `MAX_REVOKED`, [`store/src/space/revoked.rs`](../crates/store/src/space/revoked.rs); `MOST_AT_ONCE`, [`server/src/space/notify.rs`](../crates/server/src/space/notify.rs) |
-| questions to other servers at once for people who ask; for one network in five minutes | 4; 30 | `FOR_SPACES`, [`server/src/oauth/outside.rs`](../crates/server/src/oauth/outside.rs) |
-| the same to the PLC directory | 4; 300 | `FOR_PLC`, the same |
+| the same for spaces that nobody here has a repo in; from one authority | 1,000; 200 | `MOST_AHEAD`, `MOST_AHEAD_OF_ONE`, [`server/src/space/memory.rs`](../crates/server/src/space/memory.rs) |
+| questions to other servers at once for people who ask; of those, for strangers; for one network in five minutes, strangers apart from people who are known in the space | 5; 4; 30 | `FOR_SPACES`, [`server/src/oauth/outside.rs`](../crates/server/src/oauth/outside.rs) |
+| the same to the PLC directory, for anybody | 4; 4; 300 | `FOR_PLC`, the same |
+| questions to the apps that manage spaces at once; to one app; for strangers; for the strangers of one network in five minutes | 4; 3; 2; 300 | `FOR_APPS`, the same |
 | other servers told at once | 3 | `SENDERS`, the same |
+
+No stranger alone takes all the room that strangers have. Ten of them, at two
+networks, can: then nobody new is heard of in that one space for the rest of
+the hour. Whoever is on its list, or writes there already, is heard all the
+same.
+
+Strangers with slow servers can hold every turn that strangers have. Whoever is
+known in a space, on its list or as one whom its app let write, has another,
+once their token was found to be theirs. To find that out for a `did:web` that
+was not looked up lately is a stranger's question still, so they may have to
+come again.
+
+While all 64 listeners of a space are live, no stranger's is added. One of
+somebody known in the space takes the place of a stranger's: of whoever has
+the most, the one that ends first.
+
+A token that asks to be let in is used up when somebody is let in by it, and
+not when they are refused. When more are used than are remembered, the oldest
+of strangers' are forgotten first, and one of those could be used again until
+it ends.
 
 How much an account's own apps write is not bounded, and the disk is the
 end of it, as for public posts.
@@ -373,7 +403,11 @@ On purpose, these are the ones an app or a person may notice:
    refuses what it was given. A signature that fits no known key has the DID's
    document read again, once a minute at the most. One that comes in between is
    a 503 as well, unless it says that it was made before the known key was
-   read.
+   read. What was known of a DID goes on being good for a day while the
+   directory or their server does not answer, and for an hour while others
+   have taken every turn to ask. Whoever's own network has asked too much is
+   told 429, and so is everybody else behind the same address, for five
+   minutes at the most.
 4. Word of a write from somebody who may not write in the space is refused
    with `SpaceNotFound`, so that they do not learn which spaces an account
    keeps. Whoever asks after a personal space that is deleted hears the same.
@@ -390,7 +424,10 @@ On purpose, these are the ones an app or a person may notice:
     once and tells the new one what people here write. The reference goes on
     taking it for its own.
 11. A space taken in from an archive keeps its authority among the writers.
-12. Most of the bounds above are this server's own.
+12. An app that signs in without a key is known by one in its document's
+    `jwks`, and not by one at its `jwks_uri`, which is asked for an app that
+    signs in with `private_key_jwt` alone.
+13. Most of the bounds above are this server's own.
 
 [`kept.mjs`](../tests/oracles/spaces/kept.mjs) has every difference that the
 comparison met, with the reason, and the comparison fails if one of them is

@@ -51,14 +51,12 @@ pub(super) fn repo_update(
     let body = body(office, call, given)?;
     let word = form(office, call, word(&body))?;
     let notice = caller::repo_notice(office, call, word.space, word.repo, word.rev)?;
-    let Some(hosted) = &notice.hosted else {
-        return Err(notice.no_space());
-    };
+    let hosted = notice.hosted.as_ref().ok_or_else(caller::no_space)?;
     let mut errand = office.errand(call);
     let known = Some((hosted.clone(), notice.member));
     match accept(office, &mut errand, &word, known) {
         Ok(()) => Ok(nothing()),
-        Err(Refused::No) => Err(notice.no_space()),
+        Err(Refused::No) => Err(caller::no_space()),
         Err(Refused::Future) => Err(named("FutureRev", "Repo revision is in the future".into())),
         // An app that cannot be asked has not said no. To say so for it would
         // be the end of this word for the server that sends it.
@@ -86,11 +84,14 @@ pub(super) fn credentials_revoked(
     let body = body(office, call, given)?;
     let (space, jtis) = form(office, call, taken_back(&body))?;
     let has_repo = caller::revocation_notice(office, call, space)?;
+    let (by, space, memory) = (space.authority(), space.as_str(), office.memory);
     if !has_repo {
-        // No credential for that space opens anything here.
+        // No credential for that space opens anything here yet. It may once
+        // somebody here has written there.
+        let spaces = &memory.spaces;
+        spaces.revoke_ahead(by.as_str(), space, &jtis, memory.now_ms());
         return Ok(nothing());
     }
-    let (space, memory) = (space.as_str(), office.memory);
     let kept = {
         let app = office.app();
         let store = app.store();
@@ -297,6 +298,11 @@ pub(super) fn accept(
         let app = office.app();
         let now = office.memory.spaces.now_micros();
         let store = app.store();
+        if store.account_status(&hosted.account)?.is_some() {
+            // It was turned off while the app was asked, by a command, which
+            // is a program of its own.
+            return Err(Refused::Here(caller::not_active()));
+        }
         match store.space_wrote(&hosted, asked, word.repo, word.rev, &word.data, now) {
             Ok(step) => {
                 if let Some(step) = step {
@@ -375,16 +381,20 @@ fn may<'p>(
     let Policy::Managed { app, .. } = policy else {
         return Err(Refused::No);
     };
-    let active = {
+    let (active, known) = {
         let server = office.app();
-        server.store().account_status(&hosted.account)?.is_none()
+        let store = server.store();
+        (
+            store.account_status(&hosted.account)?.is_none(),
+            store.space_knows(hosted, word.repo)?,
+        )
     };
     if !active {
         // Nobody can ask in the name of an account that may be elsewhere.
         return Err(Refused::Here(caller::not_active()));
     }
     let writer = Some(word.repo.as_str());
-    let says = access(office, errand, hosted, app, writer, None).map_err(Refused::App)?;
+    let says = access(office, errand, hosted, app, writer, None, known).map_err(Refused::App)?;
     if says.write {
         Ok(Some(policy))
     } else {

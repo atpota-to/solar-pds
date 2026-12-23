@@ -21,11 +21,15 @@ use super::{Bound, Hosted, Listener, Outcome, Owed, SpaceError, schema};
 use crate::session::micros;
 use crate::{Error, Store, rev_column};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
-use solarpds_syntax::Tid;
+use solarpds_space::Policy;
+use solarpds_syntax::{Did, Tid};
 use std::cell::RefCell;
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-/// The most registrations one space has, lapsed ones included.
+/// The most registrations one space has, lapsed ones included. When all of
+/// them are live nobody else is taken but somebody who is known in the space,
+/// and then one of somebody who is not makes way.
 pub const MAX_LISTENERS: usize = 64;
 
 /// How many of them may have been made by somebody who did not say who they
@@ -249,6 +253,48 @@ fn space_rev(conn: &Connection, space: i64) -> Result<Option<Tid>, Error> {
     rev.map(rev_column).transpose()
 }
 
+/// Whether somebody is known in a space that is here: see
+/// [`Store::space_knows`].
+fn is_known(conn: &Connection, space: &Hosted, who: &str) -> Result<bool, Error> {
+    let managed = matches!(space.policy(), Some(Policy::Managed { .. }));
+    let mut known = conn.prepare_cached(
+        "SELECT 1 WHERE EXISTS (SELECT 1 FROM account WHERE did = ?2)
+           OR EXISTS (SELECT 1 FROM space_member WHERE space = ?1 AND did = ?2 AND read)
+           OR (?3 AND EXISTS (SELECT 1 FROM space_writer
+                              WHERE space = ?1 AND did = ?2 AND removed IS NULL))",
+    )?;
+    Ok(known.exists((space.id, who, managed))?)
+}
+
+/// Which registration gives way to a new one of `who` when all there can be
+/// are live. If that is somebody known in the space, and has not as many as
+/// they may, it is one of somebody who is not: of whoever has the most of
+/// those the one that ends first. An error if there is none.
+fn gives_way(
+    conn: &Connection,
+    space: &Hosted,
+    rows: &[Row],
+    who: &str,
+    now: i64,
+) -> Result<i64, SpaceError> {
+    let full = SpaceError::TooMany(Bound::Listeners);
+    if has_enough(rows, who, None, now) || !is_known(conn, space, who)? {
+        return Err(full);
+    }
+    let mut strangers = Vec::new();
+    for row in rows {
+        if !is_known(conn, space, &row.who)? {
+            strangers.push(row);
+        }
+    }
+    let has = |who: &str| strangers.iter().filter(|row| row.who == who).count();
+    strangers
+        .iter()
+        .min_by_key(|row| (Reverse(has(&row.who)), row.expires, row.id))
+        .map(|row| row.id)
+        .ok_or(full)
+}
+
 impl Store {
     /// The registrations of a space, at most [`MAX_LISTENERS`], as they stand
     /// with what is in memory.
@@ -359,7 +405,13 @@ impl Store {
                 .execute((id, until, NOTHING))?;
             }
             None => {
-                if let Some(id) = has_to_go(&rows, listener.who, now)? {
+                let goes = match has_to_go(&rows, listener.who, now) {
+                    Err(SpaceError::TooMany(_)) => {
+                        Some(gives_way(&tx, space, &rows, listener.who, now)?)
+                    }
+                    other => other?,
+                };
+                if let Some(id) = goes {
                     self.drop_listener(&tx, id)?;
                 }
                 tx.prepare_cached(
@@ -426,6 +478,15 @@ impl Store {
         tx.commit()?;
         self.listening.renewed.borrow_mut().clear();
         Ok(())
+    }
+
+    /// Whether somebody is known in a space that is here: whoever has an
+    /// account here, as its authority does, who is on its list and may read
+    /// it, and, where an app says who may, who writes in it. In a space that
+    /// anybody may write in that says nothing, since a stranger is a writer
+    /// by saying so once.
+    pub fn space_knows(&self, space: &Hosted, who: Did<'_>) -> Result<bool, Error> {
+        is_known(&self.conn, space, who.as_str())
     }
 
     /// Whether a service has registered with this endpoint and this token

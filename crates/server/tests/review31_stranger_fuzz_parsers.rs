@@ -5,7 +5,7 @@
     clippy::panic,
     clippy::indexing_slicing
 )]
-use solarpds_drisl::{Value, from_json};
+use solarpds_drisl::from_json;
 use solarpds_oauth::assertion::read_attestation;
 use solarpds_repo::PublicKey;
 use solarpds_repo::token::base64url;

@@ -121,11 +121,9 @@ fn notice(
         Did::new(text("repo")).unwrap(),
         Tid::parse(text("repoRev")).unwrap(),
     )?;
-    let refusal = notice.no_space();
     Ok(say(&json!({
         "hosted": notice.hosted.as_ref().map(|hosted| &hosted.uri),
         "writes": notice.member.as_ref().map(|member| member.write),
-        "otherwise": [refusal.status, refusal.error],
     })))
 }
 
@@ -147,19 +145,18 @@ fn revoked(
 /// Uses a token that is good once.
 fn once(office: Office<'_>, _: &Call, _: &Caller, given: Given<'_>) -> Result<Response, Failure> {
     let input = input(given);
-    use_once(
-        office,
-        &Used {
-            kind: match input["kind"].as_str() {
-                Some("attestation") => Single::Attestation,
-                _ => Single::Delegation,
-            },
-            issuer: input["issuer"].as_str().unwrap(),
-            jti: input["jti"].as_str().unwrap(),
-            iat: input["iat"].as_u64(),
-            exp: input["exp"].as_u64().unwrap(),
+    let used = Used {
+        kind: match input["kind"].as_str() {
+            Some("attestation") => Single::Attestation,
+            _ => Single::Delegation,
         },
-    )?;
+        issuer: input["issuer"].as_str().unwrap(),
+        jti: input["jti"].as_str().unwrap(),
+        iat: input["iat"].as_u64(),
+        exp: input["exp"].as_u64().unwrap(),
+    };
+    unused(office, &used, false)?;
+    office.memory.spaces.use_up(&used, false);
     Ok(say(&json!({})))
 }
 
@@ -1137,23 +1134,66 @@ fn a_notice_says_what_is_known_of_the_space_and_of_the_writer() {
         (&missing, ben, false, json!(null)),
     ] {
         let reply = here.tell_of(&word(writer, &ann, json!({})), space, writer);
-        let want = json!({
-            "hosted": hosted.then_some(space),
-            "writes": writes,
-            "otherwise": [400, "SpaceNotFound"],
-        });
+        let want = json!({"hosted": hosted.then_some(space), "writes": writes});
         assert_eq!(reply.json(), want, "{}", reply.text());
     }
-    // One who has left may have taken the space along. Whoever asks is not
-    // told that it never was, whether or not it is known here.
-    here.server.deactivate(&ann);
-    for space in [&kept, &missing] {
-        let reply = here.tell_of(&word(ben, &ann, json!({})), space, ben);
-        assert_eq!(
-            reply.json()["otherwise"],
-            json!([503, "ServiceUnavailable"])
-        );
+}
+
+/// One who is on the way to another server may have taken the space along.
+/// Whoever brings word is to bring it there, and is not told that the space
+/// never was, nor whether it is known here. It counts all the same.
+#[test]
+fn word_for_somebody_who_is_not_active_is_to_come_again_whatever_it_is_about() {
+    let world = World::new();
+    let ann = Person::new("ann", "one.test");
+    let here = start(&world, "one.test", &[&ann]);
+    let (ben, cat) = (
+        Person::new("ben", "two.test"),
+        Person::new("cat", "two.test"),
+    );
+    ben.publish(&world);
+    cat.publish(&world);
+    let [kept, deleted, missing] = ["kept", "deleted", "missing"].map(|skey| ann.space(skey));
+    let policy = support::by_members(false, false);
+    for space in [&kept, &deleted] {
+        here.server
+            .keep_space(&ann, space, &policy, &[(&ben, true, true)]);
     }
+    let account = here.server.account(&ann);
+    let store = here.server.store();
+    let gone = store
+        .hosted_space(SpaceRef::new(&deleted).unwrap())
+        .unwrap();
+    store
+        .space_delete(&gone.unwrap(), now() * 1_000_000)
+        .unwrap();
+    here.server.deactivate(&ann);
+    assert!(store.account_status(&account).unwrap().is_some());
+    let answer = |who: &Person, by: &Person, space: &str| {
+        let token = word(by, &ann, json!({"iss": who.did, "iat": before()}));
+        let reply = here.tell_of(&token, space, who);
+        (
+            reply.status,
+            reply.header("retry-after").map(str::to_owned),
+            reply.text(),
+        )
+    };
+    let first = answer(&ben, &ben, &kept);
+    assert_eq!(
+        (first.0, first.1.as_deref()),
+        (503, Some("60")),
+        "{}",
+        first.2
+    );
+    for who in [&ben, &cat] {
+        for space in [&kept, &deleted, &missing] {
+            assert_eq!(answer(who, who, space), first, "{space}");
+        }
+    }
+    let forged = answer(&ben, &cat, &kept);
+    assert_eq!(forged.0, 401, "{}", forged.2);
+    fill(&here, &ben, 1500 - 4);
+    assert_eq!(answer(&ben, &ben, &kept).0, 429);
 }
 
 #[test]
@@ -1233,7 +1273,12 @@ fn word_of_credentials_taken_back_is_taken_from_the_spaces_authority_alone() {
     };
     let told = |to: &Person| tell(&ben, &to.did, json!({}));
     assert_eq!(told(&ann).json(), json!({"hasRepo": true}));
-    assert_eq!(told(&cat).json(), json!({"hasRepo": false}));
+    // Cat has none there, and Ann, who lives here too, has.
+    assert_eq!(told(&cat).json(), json!({"hasRepo": true}));
+    let token = ben.service_token(&cat.did, "com.atproto.space.testRevoked", json!({}));
+    let empty = json!({"space": ben.space("empty")});
+    let reply = here.tell("testRevoked", &token, &empty);
+    assert_eq!(reply.json(), json!({"hasRepo": false}));
     assert_eq!(
         tell(&eve, &ann.did, json!({})).error(),
         (403, "Forbidden".into())

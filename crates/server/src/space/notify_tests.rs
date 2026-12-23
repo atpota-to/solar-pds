@@ -496,6 +496,24 @@ fn who_may_write_is_judged_by_the_policy_there_is_and_not_by_one_that_was() {
     assert!(writers.iter().all(|(did, _)| *did == cast.ann.did));
 }
 
+/// The command that turns an account off is another program, and may do so
+/// while an app is asked. The space may be sent on its way by then.
+#[test]
+fn word_is_not_taken_for_somebody_who_left_while_the_app_was_asked() {
+    let cast = cast();
+    let space = cast.space("managed", &managed());
+    let (path, did) = (cast.home.server.path.clone(), cast.ann.did.clone());
+    cast.manager_says(move || {
+        let store = Store::open(&path).unwrap();
+        store.deactivate(&did, now() * 1_000_000).unwrap();
+        may(true)
+    });
+    let reply = cast.tell(&cast.ben, &space, rev(0));
+    assert_eq!(reply.error(), (503, "ServiceUnavailable".into()));
+    assert_eq!(reply.header("retry-after"), Some("60"));
+    assert_eq!(cast.writers(&space), []);
+}
+
 #[test]
 fn whoever_says_too_much_is_told_when_there_is_room_again() {
     let cast = cast();
@@ -650,10 +668,14 @@ fn a_credential_that_is_taken_back_opens_nothing_from_then_on() {
     // It is no such credential for another space.
     let other = cast.ben.space("other");
     assert!(opens(&cast, &other, "a"));
-    // For one that nobody here writes in there is nothing to remember.
+    // For one that nobody here writes in it is no good either, since somebody
+    // may before it ends. That is remembered and not written down.
     let reply = cast.take_back(&cast.ben, &other, &["b"]);
     assert_eq!((reply.status, reply.text().as_str()), (200, ""));
-    assert!(opens(&cast, &other, "b"));
+    assert!(!opens(&cast, &other, "b"));
+    assert!(opens(&cast, &other, "a"));
+    let store = cast.home.server.store();
+    assert!(!store.space_is_revoked(&other, "b").unwrap());
 }
 
 #[test]

@@ -19,7 +19,7 @@ use solarpds_store::space::{
 };
 use solarpds_store::{Error, PowerState};
 use space_support::{ALICE, BOB, START, uri};
-use space_world::{ANYONE, CAROL, HOUR, MEMBERS, MINUTE, World, policy, world};
+use space_world::{ANYONE, CAROL, HOUR, MANAGED, MEMBERS, MINUTE, READS, World, policy, world};
 
 /// A space with nobody in it that anybody writes to.
 fn room(name: &str) -> (World, String) {
@@ -245,6 +245,157 @@ fn one_account_has_so_many_that_have_not_lapsed() {
         assert!(full(w.listen(&own, (&name(0), BOB), START + HOUR, now)));
         w.listen(&own, (&name(1), BOB), START + HOUR, now).unwrap();
     }
+}
+
+/// Gives all the places there are to strangers, who have four each.
+fn fill(w: &World, own: &str, until: impl Fn(usize) -> u64) {
+    for n in 0..MAX_LISTENERS {
+        let endpoint = format!("https://n{n:02}.test/");
+        w.listen(own, (&endpoint, &who(n, true)), until(n), START)
+            .unwrap();
+    }
+}
+
+/// While strangers have all the places, whoever is known in the space has one
+/// of theirs, and as many as anybody may have.
+#[test]
+fn somebody_who_is_known_has_the_place_of_a_stranger() {
+    for (case, json) in [("members", ANYONE), ("managed", MANAGED)] {
+        let w = world(&format!("listeners-known-{case}"));
+        let own = uri(ALICE, "own");
+        w.create(&own, json, START);
+        let until = START + HOUR;
+        // One of the last four has lapsed, so those are three. One of the
+        // three ends before all others.
+        fill(&w, &own, |n| match n {
+            62 => START + MINUTE,
+            63 => START + 1,
+            5 => until - MINUTE,
+            _ => until + n as u64,
+        });
+        let after = START + 2;
+        w.listen(
+            &own,
+            ("https://last.test/", "did:web:last.test"),
+            until,
+            after,
+        )
+        .unwrap();
+        assert_eq!(row(&w, "https://n63.test/"), None, "it had lapsed");
+        let mal = ("https://mal.test/", "did:web:mal.test");
+        assert!(full(w.listen(&own, mal, until, after)));
+        // Carol is on the list and may read it. Where an app says who may, she
+        // writes there.
+        if json == ANYONE {
+            assert!(full(w.listen(
+                &own,
+                ("https://c0.test/", CAROL),
+                until,
+                after
+            )));
+            w.put_members(&own, &[(CAROL, READS)], START);
+        } else {
+            assert!(full(w.listen(
+                &own,
+                ("https://c0.test/", CAROL),
+                until,
+                after
+            )));
+            w.strangers(&own, 900, 900);
+            w.conn
+                .execute("UPDATE space_writer SET did = ?1", [CAROL])
+                .unwrap();
+        }
+        // Of those who have four it is the one that ends first, and not the
+        // one that ends before that and is of one who has fewer.
+        w.listen(&own, ("https://c0.test/", CAROL), until, after)
+            .unwrap();
+        assert_eq!(row(&w, "https://n05.test/"), None);
+        assert!(row(&w, "https://n62.test/").is_some());
+        for n in 1..MAX_LISTENERS_EACH {
+            w.listen(&own, (&format!("https://c{n}.test/"), CAROL), until, after)
+                .unwrap();
+        }
+        assert!(full(w.listen(
+            &own,
+            ("https://c9.test/", CAROL),
+            until,
+            after
+        )));
+        // Whoever has an account here is known too, and they are not pushed
+        // out by one another.
+        w.listen(&own, ("https://alice.test/", ALICE), until, after)
+            .unwrap();
+        w.listen(&own, ("https://bob.test/", BOB), until, after)
+            .unwrap();
+        assert_eq!(w.count("space_listener"), MAX_LISTENERS as i64);
+        for n in 0..MAX_LISTENERS_EACH {
+            assert!(row(&w, &format!("https://c{n}.test/")).is_some());
+        }
+        assert!(full(w.listen(&own, mal, until, after)));
+    }
+}
+
+/// Whoever is known pushes out nobody who is. In a space that anybody may
+/// write in it makes nobody known to have written there.
+#[test]
+fn nobody_who_is_known_is_pushed_out_and_a_writer_of_an_open_space_is_not() {
+    let (w, own) = room("listeners-all-known");
+    let until = START + HOUR;
+    fill(&w, &own, |_| until);
+    w.wrote(&own, CAROL, START).unwrap();
+    assert!(full(w.listen(
+        &own,
+        ("https://c.test/", CAROL),
+        until,
+        START
+    )));
+    let all: Vec<String> = (0..MAX_LISTENERS).map(|n| who(n, true)).collect();
+    let mut members: Vec<_> = all.iter().map(|who| (&**who, READS)).collect();
+    members.dedup();
+    w.put_members(&own, &members, START);
+    for (name, who) in [("https://b.test/", BOB), ("https://a.test/", ALICE)] {
+        assert!(full(w.listen(&own, (name, who), until, START)));
+    }
+    // One of them may not read it any more, which is not to be known in it.
+    let blocked = solarpds_space::Member {
+        read: false,
+        write: true,
+    };
+    w.put_members(&own, &[(&who(20, true), blocked)], START);
+    w.listen(&own, ("https://b.test/", BOB), until, START)
+        .unwrap();
+    assert_eq!(row(&w, "https://n20.test/"), None);
+}
+
+/// A new registration may get the number of the one that made way, and is not
+/// taken to have been renewed because that one was.
+#[test]
+fn what_was_remembered_of_the_one_that_made_way_is_not_the_new_ones() {
+    let (w, own) = room("listeners-number");
+    let until = START + HOUR;
+    fill(&w, &own, |n| until + n as u64);
+    // The newest is renewed for a day, which is not written yet, and is the
+    // only one that is a stranger's.
+    let renewed = ("https://n63.test/", &*who(63, true));
+    w.listen(&own, renewed, START + 24 * HOUR, START).unwrap();
+    let id = |endpoint: &str| -> i64 {
+        let sql = "SELECT id FROM space_listener WHERE endpoint = ?1";
+        w.conn.query_row(sql, [endpoint], |r| r.get(0)).unwrap()
+    };
+    let number = id("https://n63.test/");
+    w.conn
+        .execute(
+            "UPDATE space_listener SET who = ?1 WHERE id != ?2",
+            (ALICE, number),
+        )
+        .unwrap();
+    let new = "https://bob.test/";
+    w.listen(&own, (new, BOB), START + MINUTE, START).unwrap();
+    assert_eq!(row(&w, "https://n63.test/"), None);
+    assert_eq!(id(new), number);
+    let told = w.told(&own, START + MINUTE);
+    assert!(!told.contains(&new.to_owned()), "{told:?}");
 }
 
 #[test]

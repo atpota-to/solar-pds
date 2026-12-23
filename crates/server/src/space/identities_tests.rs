@@ -197,11 +197,8 @@ fn a_signature_that_is_no_good_has_the_document_read_once_a_minute() {
     let forger = ben.with_key(Curve::K256, 3);
     let old = Some(now() - 60);
     let forged = |made| here.signed(&ben.did, &forger, made);
-    // On the first contact it was read for this very signature.
-    assert!(matches!(forged(old), Err(Unsigned::Not)));
-    assert_eq!(here.asked().len(), 1);
-    std::thread::sleep(std::time::Duration::from_millis(5));
-    // The next has it read once more, and then no other does.
+    // On the first contact it was read for this very signature, and that is
+    // the one time it is read for one in this minute.
     assert!(matches!(forged(old), Err(Unsigned::Not)));
     assert_eq!(here.asked().len(), 1);
     std::thread::sleep(std::time::Duration::from_millis(5));
@@ -217,6 +214,83 @@ fn a_signature_that_is_no_good_has_the_document_read_once_a_minute() {
     here.memory.skip_ms(AGAIN_MS);
     assert!(matches!(forged(None), Err(Unsigned::Not)));
     assert_eq!(here.asked().len(), 1);
+}
+
+/// How old a document may be that stands in for one that cannot be read just
+/// now goes by whose doing that is. Where it is a crowd's, who has taken every
+/// turn at the directory, it is an hour.
+#[test]
+fn what_was_known_serves_for_an_hour_in_a_crowd() {
+    let here = here(&[]);
+    let (ben, new) = (Person::new("ben", "two.test"), Person::new("new", "x.test"));
+    ben.publish(&here.world);
+    new.publish(&here.world);
+    assert!(here.who(&ben.did, false).is_ok());
+    here.memory.skip_ms(59 * 60 * 1000);
+    here.asked();
+    // Each of the two looks that follow waits five seconds for a turn.
+    let slow = std::time::Duration::from_secs(13);
+    here.world.make("plc.directory", Ill::Slow(slow));
+    let here = &here;
+    std::thread::scope(|scope| {
+        for n in 0..4 {
+            scope.spawn(move || {
+                let nobody = Person::new(&format!("nobody{n}"), "none.test");
+                let office = Office::new(&here.app, &here.memory, &here.notifier);
+                let from = Some([198, 18, n / 2, 1].into());
+                let mut errand = Errand::for_spaces(&here.memory, from);
+                let did = Did::new(&nobody.did).unwrap();
+                assert!(identity(office, &mut errand, did, false).is_err());
+            });
+        }
+        crate::space_support::until("not every turn is taken", || {
+            here.world.count_asked("https://plc.directory/") == 4
+        });
+        assert!(here.signed(&ben.did, &ben, None).is_ok());
+        here.memory.skip_ms(2 * 60 * 1000);
+        // From then on he is as one who was never heard of.
+        let answer = |did: String| match here.who(&did, false) {
+            Err(Unknown::NotNow(failure)) => (failure.status, failure.message),
+            other => panic!("{other:?}"),
+        };
+        let (old, never) = (ben.did.clone(), new.did.clone());
+        let old = scope.spawn(move || answer(old));
+        let never = answer(never);
+        assert_eq!(never.0, 503);
+        assert_eq!(old.join().unwrap(), never);
+        assert_eq!(here.asked().len(), 4);
+    });
+    here.world.heal("plc.directory");
+    assert!(here.who(&ben.did, false).is_ok());
+}
+
+/// Whoever has used up what their own network may ask is told so, whatever is
+/// known of whom they ask about and whatever else is the matter.
+#[test]
+fn whoever_has_used_up_their_own_look_ups_is_judged_by_no_old_document() {
+    let here = here(&[]);
+    let (ben, new) = (Person::new("ben", "two.test"), Person::new("new", "x.test"));
+    ben.publish(&here.world);
+    assert!(here.who(&ben.did, false).is_ok());
+    here.memory.skip_ms(A_WHILE);
+    for n in 0..300 {
+        let nobody = Person::new(&format!("nobody{n}"), "none.test");
+        assert_eq!(not_now(here.who(&nobody.did, false)), Some(503));
+    }
+    let answer = |did: &str| match here.who(did, false) {
+        Err(Unknown::NotNow(failure)) => (failure.status, failure.error, failure.message),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(answer(&ben.did).0, 429);
+    assert_eq!(answer(&ben.did), answer(&new.did));
+    // The directory is down as well, which would be a reason for the old one.
+    here.world.make("plc.directory", Ill::Down);
+    assert_eq!(answer(&ben.did).0, 429);
+    // Another network has its own, and is judged by what there is.
+    let office = Office::new(&here.app, &here.memory, &here.notifier);
+    let mut errand = Errand::for_spaces(&here.memory, Some([198, 18, 0, 1].into()));
+    let did = Did::new(&ben.did).unwrap();
+    assert!(identity(office, &mut errand, did, false).is_ok());
 }
 
 #[test]
