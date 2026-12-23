@@ -107,8 +107,12 @@ be set (`Store::set_cache_kib`, or `SOLARPDS_CACHE_KIB` for the command).
 Three things in that table are worth reading twice.
 
 - About 187 KB is spent before any question is asked. That is what SQLite
-  sets up when it opens a database. It has compile-time settings that should
-  lower it, and none has been tried.
+  sets up when it opens a database. Leaving out the parts of it that nothing
+  here uses ([`.cargo/config.toml`](../.cargo/config.toml)) took 6 KB off.
+  Most of what is left is the first piece of its page cache, 87 KB, and the
+  room it keeps for small things, 48 KB. With a quarter of that room the
+  server had 40 KiB less at rest, but an import took 6% more instructions,
+  so it is as SQLite has it.
 - Below 64 KiB the cache setting stops mattering. SQLite keeps what the
   statement in hand needs whatever it is told.
 - A smaller cache cost no time on this machine: the import of the largest
