@@ -219,6 +219,8 @@ signed out. If something was posted meanwhile, the time goes on from there
 once the clock is put right, and over a restart each session goes on from
 its own last refresh. The last access token of an app, and the one before it,
 are then good for 25 minutes after each start, until the clock has caught up.
+If the store was [put back from a copy](store.md), so are all that the app was
+given since the copy was made, until it refreshes.
 
 A session that someone signs in to while the clock is behind is dated by the
 newest post. If that was a week old, it ends a week early.
@@ -262,8 +264,9 @@ On purpose, each for the reason given:
 14. A client may sign out with its refresh token and no proof. The reference
     answers yes to that and leaves the session.
 15. An access token from before a refresh is good until its own end. One from
-    before two or more is good while the server is sure that it is not too old:
-    for ten minutes at the least, but not once the server is started again.
+    before two or more is good while the server is sure that it is not too old,
+    which is for ten minutes at the least, unless it is started again or its
+    clock is put right.
 16. An app that has changed its key since someone signed in is told to have
     them sign in again.
 17. There are limits the reference does not have, or has higher: 1,024 bytes
