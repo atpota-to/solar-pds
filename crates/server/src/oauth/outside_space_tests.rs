@@ -76,25 +76,24 @@ fn asker(n: u8) -> Asker {
     Asker {
         from: network(n),
         signed_in: false,
-        known: false,
+        known: None,
         app: None,
     }
 }
 
-/// The same, for somebody who is known in the space.
+/// The same, for person number `n`, who is known in the space.
 fn known(n: u8) -> Asker {
     Asker {
-        known: true,
+        known: Some(n.into()),
         ..asker(n)
     }
 }
 
-/// Someone who has app number `app` asked for, from network `n`.
-fn of_app(app: u64, n: u8, is_known: bool) -> Asker {
+/// The same, asking app number `app`.
+fn at(app: u64, asker: Asker) -> Asker {
     Asker {
-        signed_in: is_known,
         app: Some(app),
-        ..asker(n)
+        ..asker
     }
 }
 
@@ -147,10 +146,11 @@ fn a_crowd_at_one_of_the_three_does_not_shut_the_others() {
         let mut errand = Errand::for_spaces(&memory, network(n));
         errand.get(url, Wanted::Identity).is_ok()
     };
-    // Nobody waits here: a kind that is full has all who may wait for it.
+    // Nobody waits here: a kind that is full has all the strangers who may wait
+    // for it.
     let full = |turns: &Turns| {
         let mut state = hold(&turns.state);
-        let crowd = (100..100 + state.bounds.waiting).map(|n| asker(n as u8));
+        let crowd = (100..100 + state.bounds.waiting.strangers).map(|n| asker(n as u8));
         state.waiting.extend(crowd);
     };
     let empty = |turns: &Turns| hold(&turns.state).waiting.clear();
@@ -314,8 +314,8 @@ fn a_large_server_can_have_every_did_looked_up_that_it_sends_notices_for() {
     assert_eq!(refused, Some(NoTurn::TooOften));
 }
 
-/// Strangers have four of the five turns at anyone's server, and a share that
-/// nobody else uses up.
+/// Strangers have four of the six turns at anyone's server, and two of the four
+/// places to wait in. Each who is known has a share that nobody else uses up.
 #[test]
 fn whoever_is_known_in_a_space_has_a_turn_when_strangers_have_theirs() {
     let memory = World::default().memory();
@@ -324,8 +324,13 @@ fn whoever_is_known_in_a_space_has_a_turn_when_strangers_have_theirs() {
     hold(&rest.state).waiting.extend([asker(5), asker(6)]);
     assert!(!hold(&rest.state).may_wait(asker(7)));
     let own = rest.take(known(1), 0).ok().unwrap();
-    assert!(!hold(&rest.state).has_room(known(2)));
-    drop((held, own));
+    assert!(!hold(&rest.state).has_room(known(1)));
+    // Nor does one who is known have the last.
+    let next = rest.take(known(2), 0).ok().unwrap();
+    assert!(!hold(&rest.state).has_room(known(3)));
+    hold(&rest.state).waiting.push(known(3));
+    assert!(!hold(&rest.state).may_wait(known(3)) && hold(&rest.state).may_wait(known(4)));
+    drop((held, own, next));
     hold(&rest.state).waiting.clear();
     // One turn there was of each kind.
     for n in 0..29 {
@@ -344,49 +349,71 @@ fn whoever_is_known_in_a_space_has_a_turn_when_strangers_have_theirs() {
     assert!(rest.take(known(2), 0).is_ok());
 }
 
-/// The turns to ask apps go by the app. Strangers have two of the four, and
-/// one app has three, so that neither a crowd nor an app that never answers
-/// keeps the next from being asked.
+/// Of the turns to ask apps, and of the places to wait for one, any one app
+/// leaves the next something: of what one asker may have, of what strangers may
+/// have, and of all there are.
 #[test]
-fn one_slow_app_and_any_crowd_of_strangers_leave_a_turn_to_the_next_app() {
+fn one_slow_app_leaves_everybody_a_turn_and_a_place_to_wait_in_at_the_next_app() {
+    for places in [FOR_APPS.running, FOR_APPS.waiting] {
+        let mut taken: Vec<Asker> = Vec::new();
+        let room = |taken: &[Asker], asker| places.room_for(taken, &asker);
+        // One who asks at the slow app from as many connections as they like,
+        // once as somebody who is known and once as a stranger.
+        for one in [known(1), asker(2)] {
+            taken.clear();
+            while room(&taken, at(1, one)) {
+                taken.push(at(1, one));
+            }
+            assert_eq!(taken.len(), places.each - 1);
+            assert!(room(&taken, at(1, known(3))) && room(&taken, at(1, asker(4))));
+            assert!(room(&taken, at(2, one)));
+            taken.push(at(2, one));
+            assert!(!room(&taken, at(3, one)));
+        }
+        // Then as many strangers as like to.
+        taken.clear();
+        for n in 10..50 {
+            if room(&taken, at(1, asker(n))) {
+                taken.push(at(1, asker(n)));
+            }
+        }
+        assert_eq!(taken.len(), places.strangers - 1);
+        assert!(room(&taken, at(2, asker(50))));
+        // And people who are known, each of them once.
+        for n in 60..100 {
+            if room(&taken, at(1, known(n))) {
+                taken.push(at(1, known(n)));
+            }
+        }
+        assert_eq!(taken.len(), places.all - 1);
+        assert!(room(&taken, at(2, known(100))) && room(&taken, at(2, asker(50))));
+        // Of two slow apps strangers have all of theirs, and no more.
+        taken.push(at(2, asker(50)));
+        assert!(!room(&taken, at(3, asker(51))) && !room(&taken, at(3, known(100))));
+        taken.retain(Asker::is_stranger);
+        assert!(!room(&taken, at(3, asker(51))) && room(&taken, at(3, known(100))));
+    }
+}
+
+/// How many are asked about is counted for each person who is known, and for
+/// each network of the others, and nobody uses up what another may have.
+#[test]
+fn how_often_apps_are_asked_is_counted_for_each_who_is_known_and_each_network() {
     let memory = World::default().memory();
     let apps = &memory.space_turns.apps;
-    let room = |asker| hold(&apps.state).has_room(asker);
-    let may_wait = |asker| hold(&apps.state).may_wait(asker);
-    let take = |asker| apps.take(asker, 0).ok().unwrap();
-    // Two apps are slow, and strangers have both asked.
-    let strangers = (take(of_app(1, 1, false)), take(of_app(2, 2, false)));
-    assert!(!room(of_app(3, 3, false)));
-    // As many of them wait as may, and leave places to wait in.
-    let waiting = [(1, 4), (1, 5), (2, 6), (2, 7)];
-    let waiting = waiting.map(|(app, n)| of_app(app, n, false));
-    hold(&apps.state).waiting.extend(waiting);
-    assert!(!may_wait(of_app(3, 8, false)));
-    assert!(may_wait(of_app(1, 8, true)));
-    // Whoever is known is asked about at once, of any app.
-    drop(take(of_app(3, 1, true)));
-    let more = (take(of_app(1, 1, true)), take(of_app(1, 1, true)));
-    assert!(!room(of_app(3, 1, true)));
-    drop((strangers, more));
-    hold(&apps.state).waiting.clear();
-    // All that is asked of one app alone, whoever has it asked and from
-    // wherever, is three at a time, and six that wait.
-    let three = [1, 1, 2].map(|n| take(of_app(1, n, true)));
-    assert!(!room(of_app(1, 3, true)) && !room(of_app(1, 3, false)));
-    hold(&apps.state).waiting.extend([of_app(1, 1, true); 6]);
-    assert!(!may_wait(of_app(1, 3, true)) && may_wait(of_app(2, 3, true)));
-    drop(take(of_app(2, 3, false)));
-    drop(three);
-    // Strangers of one network have three hundred in five minutes, and
-    // however many there are, those who are known are asked about.
-    let mut taken = 0;
-    while let Ok(turn) = apps.take(of_app(4, 9, false), 0) {
-        drop(turn);
-        taken += 1;
-        assert!(taken <= 300);
+    let take = |asker| apps.take(at(4, asker), 0).err();
+    let of_network_9 = |asker| Asker {
+        from: network(9),
+        ..asker
+    };
+    for one in [asker(9), of_network_9(known(1))] {
+        assert!((0..300).all(|_| take(one).is_none()));
+        assert_eq!(take(one), Some(NoTurn::TooOften));
     }
-    assert_eq!(taken, 300);
-    assert!((0..400).all(|_| apps.take(of_app(4, 9, true), 0).is_ok()));
+    // From wherever they ask.
+    assert_eq!(take(known(1)), Some(NoTurn::TooOften));
+    assert_eq!(take(of_network_9(known(2))), None);
+    assert_eq!(take(asker(8)), None);
 }
 
 /// While an app is asked no turn of another kind is held, and none of its own
@@ -399,7 +426,7 @@ fn an_errand_holds_a_turn_at_an_app_only_while_it_asks_there() {
     let mut errand = Errand::for_spaces(&memory, network(1));
     errand.get(WEB, Wanted::Identity).unwrap();
     assert_eq!((running(&memory).2, at_apps(&memory)), (1, 0));
-    let said: Result<(), NoTurn> = errand.at_app(1, false, |errand| {
+    let said: Result<(), NoTurn> = errand.at_app(1, |errand| {
         assert_eq!((running(&memory).2, at_apps(&memory)), (0, 0));
         errand.get(PLC, Wanted::Identity).unwrap();
         assert_eq!((running(&memory).2, at_apps(&memory)), (0, 0));
@@ -420,11 +447,9 @@ fn an_errand_holds_a_turn_at_an_app_only_while_it_asks_there() {
     assert_eq!(hold(&memory.space_turns.plc.state).counts[0].turns, 1);
     assert_eq!(hold(&memory.space_turns.apps.state).counts[0].turns, 1);
     // This server's own wait for nobody.
-    let all = all_of(&memory.space_turns.apps, 2);
+    let all = all_of(&memory.space_turns.apps, 3);
     let mut errand = Errand::own(&memory, Instant::now() + WHOLE_TURN);
-    errand.at_app(1, false, |errand| {
-        errand.get(WEB, Wanted::Identity).unwrap()
-    });
+    errand.at_app(1, |errand| errand.get(WEB, Wanted::Identity).unwrap());
     assert_eq!(at_apps(&memory), all.len());
 }
 

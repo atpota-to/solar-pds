@@ -21,7 +21,7 @@ use super::caller::{available, host_reader, no_space, one_at_a_time, unused};
 use super::host::{json, reference, space, spaces_off, text};
 use super::identities::{Unsigned, origin, signed};
 use super::managed::{self, Access as Said};
-use super::memory::{Single, Used};
+use super::memory::{Single, Used, short};
 use super::page::PAGE_BYTES;
 use super::{Call, Caller, Given, Office, passing};
 use crate::oauth::clients::{self, SURE_MS};
@@ -82,8 +82,8 @@ pub(super) fn authorize_space_sync(
         Some(who) => is_known(office, request.space, who)?,
         None => false,
     };
-    if known {
-        errand.is_known();
+    if known && let Some(token) = &who {
+        errand.is_known(short(&[&token.iss]));
     }
     let client = request.client(office, &mut errand)?;
     // Both are good. Neither is used up before a credential is given for it,
@@ -139,7 +139,6 @@ pub(super) fn authorize_space_sync(
                     &app,
                     reader.who.map(|who| who.as_str()),
                     reader.client,
-                    reader.known,
                 );
                 let said = said.map_err(|missing| no_answer(&missing))?;
                 found.app = Some((policy, said));

@@ -308,7 +308,10 @@ fn whoever_an_app_refuses_does_not_use_up_what_those_it_lets_in_need() {
 #[test]
 fn an_app_that_does_not_answer_keeps_no_turn_from_the_next() {
     let world = World::new();
-    let (here, ann, [ben, _]) = known_and_not(&world);
+    let (here, ann, [ben, cat]) = known_and_not(&world);
+    let dan = Person::new("dan", "away.test");
+    dan.publish(&world);
+    let writers = [&ben, &cat, &dan];
     let keep = |name: &str| {
         let space = ann.space(name);
         let policy = managed(&format!("did:web:{name}.test#access"));
@@ -321,7 +324,9 @@ fn an_app_that_does_not_answer_keeps_no_turn_from_the_next() {
     };
     let [down, idle, nowhere, well] = ["down", "idle", "nowhere", "well"].map(keep);
     for space in [&down, &idle, &well] {
-        assert_eq!(tell(&here, 1, &ben, space).status, 200);
+        for who in writers {
+            assert_eq!(tell(&here, 1, who, space).status, 200);
+        }
     }
     world.make("down.test", Ill::Down);
     for _ in 0..5 {
@@ -332,15 +337,14 @@ fn an_app_that_does_not_answer_keeps_no_turn_from_the_next() {
     }
     world.make("idle.test", Ill::Slow(Duration::from_secs(11)));
     std::thread::scope(|scope| {
-        let waits: Vec<_> = (0..3)
-            .map(|_| scope.spawn(|| tell(&here, 1, &ben, &idle).status))
-            .collect();
+        let (here, idle) = (&here, &idle);
+        let waits = writers.map(|who| scope.spawn(move || tell(here, 1, who, idle).status));
         until("it is not asked", || {
             let at = format!("https://idle.test/{CHECK}");
-            world.count_asked(&at) == 1 + 3
+            world.count_asked(&at) == 3 + 3
         });
         let began = std::time::Instant::now();
-        assert_eq!(tell(&here, 1, &ben, &well).status, 200);
+        assert_eq!(tell(here, 1, &ben, &well).status, 200);
         assert!(began.elapsed() < Duration::from_secs(2));
         for one in waits {
             assert_eq!(one.join().unwrap(), 503);

@@ -281,11 +281,12 @@ const _: () = assert!(solarpds_fetch::MAX_LOOKUPS >= 3 * ALL_TURNS);
 // have lookups of their own.
 const _: () = assert!(
     solarpds_fetch::MAX_SPACE_LOOKUPS
-        >= 3 * (FOR_PLC.all + FOR_SPACES.all + FOR_APPS.all + SENDERS)
+        >= 3 * (FOR_PLC.running.all + FOR_SPACES.running.all + FOR_APPS.running.all + SENDERS)
 );
-/// How many may wait for a turn at once, each holding a connection.
+/// How many strangers may wait for a turn at once, each holding a connection.
 const WAITING: usize = 8;
-/// How many of those may be from one network.
+/// How many of those may be from one network. As many more may wait who have a
+/// session here.
 const WAITING_EACH: usize = 2;
 /// How long one waits for a turn.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -295,7 +296,7 @@ const WHOLE_TURN: Duration = Duration::from_secs(20);
 /// How much of a turn has to be left when something is first asked for, if
 /// its not coming is to be held against it.
 const FAIR: Duration = Duration::from_secs(10);
-/// How many turns one network may have in [`WINDOW_MS`].
+/// How many turns one asker may have in [`WINDOW_MS`].
 const SHARE: u32 = 30;
 /// How long its turns may take in that time, together, in milliseconds.
 /// Most take a second or two. This is for five that nobody answers in. One
@@ -304,7 +305,7 @@ const SHARE: u32 = 30;
 const SHARE_MS: u64 = 100 * 1000;
 /// The time a network's turns are counted over, in milliseconds.
 const WINDOW_MS: u64 = 5 * 60 * 1000;
-/// The most networks counted at once.
+/// The most askers counted at once.
 const NETWORKS: usize = 256;
 
 /// Whose request it is that another server has to be asked for.
@@ -317,47 +318,72 @@ pub(crate) struct Asker {
     /// has. To name such an app is not enough: anyone can, and would learn
     /// from being treated otherwise which apps the people here use.
     pub signed_in: bool,
-    /// Whether it is about a space and for somebody who is known there, as
-    /// they have shown. They have the turns kept back from strangers, and
-    /// what they have had is counted apart from what strangers at the same
-    /// network had.
-    pub known: bool,
-    /// The app that is asked, where that is what the turns are held apart by.
+    /// Who it is for, by a short name of theirs, if it is about a space and
+    /// they have shown who they are and are known there.
+    pub known: Option<u64>,
+    /// The app that is asked, where it is one that manages a space.
     pub app: Option<u64>,
 }
 
 impl Asker {
     /// Whether nothing is known of who asks.
     fn is_stranger(&self) -> bool {
-        !self.signed_in && !self.known
+        !self.signed_in && self.known.is_none()
     }
 
-    /// Whether this one and another have their turns between them: all who
-    /// ask one app, or one network's.
-    fn is_with(&self, other: &Asker) -> bool {
-        match (self.app, other.app) {
-            (Some(one), Some(other)) => one == other,
-            _ => self == other,
+    /// Whether this one and another are one asker: one person, if they are
+    /// known, and else one network. Whoever is known is a person, so that they
+    /// are not held up by anybody else, wherever they ask from. A stranger is
+    /// not: they can have as many names as they like.
+    fn is_one_with(&self, other: &Asker) -> bool {
+        match (self.known, other.known) {
+            (None, None) => (self.from, self.signed_in) == (other.from, other.signed_in),
+            (one, other) => one == other,
         }
+    }
+}
+
+/// How many places there are, to ask in or to wait in, and for whom.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Places {
+    /// All of them.
+    pub all: usize,
+    /// How many strangers may have at once.
+    pub strangers: usize,
+    /// How many one asker may have at once.
+    pub each: usize,
+}
+
+impl Places {
+    /// Whether `asker` may have one beside those who have one. Where an app is
+    /// asked, no one app has the last of all of them, nor the last of those of
+    /// strangers or of one asker: that is for the next app.
+    fn room_for(&self, taken: &[Asker], asker: &Asker) -> bool {
+        let fewer_than = |most: usize, counts: fn(&Asker, &Asker) -> bool| {
+            let all = || taken.iter().filter(|other| counts(other, asker));
+            let there = all().filter(|other| other.app == asker.app).count();
+            all().count() < most && (asker.app.is_none() || there + 1 < most)
+        };
+        fewer_than(self.all, |_, _| true)
+            && (!asker.is_stranger() || fewer_than(self.strangers, |other, _| other.is_stranger()))
+            && fewer_than(self.each, Asker::is_one_with)
+    }
+
+    /// Whether there is one left when strangers and one person who is known
+    /// have all that they may.
+    const fn leave_one(&self) -> bool {
+        self.strangers + self.each < self.all
     }
 }
 
 /// How many turns there are, and for whom.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Bounds {
-    /// All of them.
-    pub all: usize,
-    /// Those that anyone may have.
-    pub strangers: usize,
-    /// How many one asker may have at once.
-    pub each: usize,
-    /// How many may wait for one.
-    pub waiting: usize,
-    /// How many of those may be strangers.
-    pub waiting_strangers: usize,
-    /// How many of those may be one asker's.
-    pub waiting_each: usize,
-    /// How many one network may have in [`WINDOW_MS`].
+    /// The turns there are at once.
+    pub running: Places,
+    /// The places to wait for one in.
+    pub waiting: Places,
+    /// How many one asker may have in [`WINDOW_MS`].
     pub share: u32,
     /// How long those may take, together, in milliseconds.
     pub share_ms: u64,
@@ -365,28 +391,37 @@ pub(crate) struct Bounds {
 
 /// For signing in.
 pub(crate) const SIGNING_IN: Bounds = Bounds {
-    all: ALL_TURNS,
-    strangers: TURNS,
-    each: 1,
-    waiting: WAITING,
-    waiting_strangers: WAITING,
-    waiting_each: WAITING_EACH,
+    running: Places {
+        all: ALL_TURNS,
+        strangers: TURNS,
+        each: 1,
+    },
+    waiting: Places {
+        all: WAITING + WAITING_EACH,
+        strangers: WAITING,
+        each: WAITING_EACH,
+    },
     share: SHARE,
     share_ms: SHARE_MS,
 };
 
 /// For what spaces need of anyone's server, apart from signing in, so that
-/// a crowd at the one does not shut the other. One is only for whoever is
-/// known in the space it is about, once they have shown who they are. It is
-/// not for finding that out: whoever a token says it is from may have nothing
-/// to do with it, and would be seen to be known by getting an answer.
+/// a crowd at the one does not shut the other. Two, and two places to wait in,
+/// are only for those who are known in the space it is about, once they have
+/// shown who they are. They are not for finding that out: whoever a token says
+/// it is from may have nothing to do with it, and would be seen to be known by
+/// getting an answer.
 pub(crate) const FOR_SPACES: Bounds = Bounds {
-    all: 5,
-    strangers: 4,
-    each: 1,
-    waiting: 2,
-    waiting_strangers: 2,
-    waiting_each: 1,
+    running: Places {
+        all: 6,
+        strangers: 4,
+        each: 1,
+    },
+    waiting: Places {
+        all: 4,
+        strangers: 2,
+        each: 1,
+    },
     share: SHARE,
     share_ms: SHARE_MS,
 };
@@ -397,33 +432,57 @@ pub(crate) const FOR_SPACES: Bounds = Bounds {
 /// look up: its share is as many as that takes, and servers that never
 /// answer do not use it up. How long they take is not held against anyone.
 /// If it is long, that is the directory's doing.
+///
+/// None are kept back here for those who are known, since nearly all that is
+/// asked here is asked to find out who somebody is.
 pub(crate) const FOR_PLC: Bounds = Bounds {
-    all: 4,
-    strangers: 4,
-    each: 2,
-    waiting: 4,
-    waiting_strangers: 4,
-    waiting_each: 2,
+    running: Places {
+        all: 4,
+        strangers: 4,
+        each: 2,
+    },
+    waiting: Places {
+        all: 4,
+        strangers: 4,
+        each: 2,
+    },
     share: 300,
     share_ms: u64::MAX,
 };
 
 /// For asking the apps that manage spaces, which is done for every reader and
-/// every write there. Here it is the app that has its share of the turns and
-/// not whoever asks: everybody who writes in such a space may be on one
-/// server, and the app may be slow. One that never answers leaves a turn to
-/// the next. Strangers have two, and those who are known the rest, and what
-/// they may have asked is not counted.
+/// every write there. An app may be slow, or never answer. So of each number
+/// here one app has at most one fewer: at one app five are asked about at
+/// once, of whom two are strangers, and each asker has one of these turns and
+/// four places to wait in. One app that hangs then leaves everybody something
+/// at the next.
+///
+/// Two that hang, and two networks, have all that strangers have, and nothing
+/// of what is kept for those who are known. Those wait for one another only at
+/// an app that hangs, or where several of them keep two such apps busy.
 pub(crate) const FOR_APPS: Bounds = Bounds {
-    all: 4,
-    strangers: 2,
-    each: 3,
-    waiting: 8,
-    waiting_strangers: 4,
-    waiting_each: 6,
+    running: Places {
+        all: 6,
+        strangers: 3,
+        each: 2,
+    },
+    waiting: Places {
+        all: 16,
+        strangers: 8,
+        each: 5,
+    },
     share: 300,
     share_ms: u64::MAX,
 };
+
+// Whatever strangers do, and any one person who is known, the next who is
+// known can be asked about, or wait for it.
+const _: () = assert!(
+    FOR_SPACES.running.leave_one()
+        && FOR_SPACES.waiting.leave_one()
+        && FOR_APPS.running.leave_one()
+        && FOR_APPS.waiting.leave_one()
+);
 
 /// How many of this server's own notices are on their way at once.
 pub(crate) const SENDERS: usize = 3;
@@ -444,7 +503,7 @@ struct Asking {
     running: Vec<Asker>,
     /// Who waits for one.
     waiting: Vec<Asker>,
-    /// What each network has had lately.
+    /// What each asker has had lately.
     counts: Vec<Count>,
 }
 
@@ -455,25 +514,16 @@ impl Default for Asking {
     }
 }
 
-/// What one network has had.
+/// What one asker has had.
 struct Count {
-    /// The network.
-    from: Option<IpAddr>,
-    /// Whether this is what those of it had who are known.
-    known: bool,
+    /// Whose it is, by the first they asked for.
+    who: Asker,
     /// When the count began, by the memory's clock.
     began: u64,
     /// How many turns it asked for since.
     turns: u32,
     /// How long those it had took, in milliseconds.
     took: u64,
-}
-
-impl Count {
-    /// Whether it is what this one's turns go into.
-    fn is_of(&self, asker: &Asker) -> bool {
-        (self.from, self.known) == (asker.from, asker.known)
-    }
 }
 
 impl Asking {
@@ -487,36 +537,36 @@ impl Asking {
         }
     }
 
-    /// Whether `asker` could have a turn now. To sign in, a network has one
-    /// at a time, and one more for who has a session.
+    /// Whether `asker` could have a turn now.
     fn has_room(&self, asker: Asker) -> bool {
-        let strangers = self.running.iter().filter(|other| other.is_stranger());
-        let own = self.running.iter().filter(|other| other.is_with(&asker));
-        self.running.len() < self.bounds.all
-            && (!asker.is_stranger() || strangers.count() < self.bounds.strangers)
-            && own.count() < self.bounds.each
+        self.bounds.running.room_for(&self.running, &asker)
     }
 
     /// Whether `asker` may wait for a turn.
     fn may_wait(&self, asker: Asker) -> bool {
-        let strangers = self.waiting.iter().filter(|other| other.is_stranger());
-        let own = self.waiting.iter().filter(|other| other.is_with(&asker));
-        self.waiting.len() < self.bounds.waiting
-            && (!asker.is_stranger() || strangers.count() < self.bounds.waiting_strangers)
-            && own.count() < self.bounds.waiting_each
+        self.bounds.waiting.room_for(&self.waiting, &asker)
     }
 
-    /// Counts a turn for whoever asks from a network, unless they have had
-    /// their share.
+    /// What `asker` has had, if anything is counted of that.
+    fn count_of(&mut self, asker: &Asker) -> Option<&mut Count> {
+        self.counts
+            .iter_mut()
+            .find(|count| count.who.is_one_with(asker))
+    }
+
+    /// Counts a turn for whoever asks, unless they have had their share.
     fn count(&mut self, asker: Asker, now_ms: u64) -> bool {
         self.counts
             .retain(|count| now_ms.saturating_sub(count.began) < WINDOW_MS);
-        if let Some(count) = self.counts.iter_mut().find(|count| count.is_of(&asker)) {
+        let Bounds {
+            share, share_ms, ..
+        } = self.bounds;
+        if let Some(count) = self.count_of(&asker) {
             count.turns += 1;
-            return count.turns <= self.bounds.share && count.took < self.bounds.share_ms;
+            return count.turns <= share && count.took < share_ms;
         }
-        // With this many networks asking, the one counted for longest makes
-        // room. It is the turns that hold off a crowd.
+        // With this many asking, the one counted for longest makes room. It is
+        // the turns that hold off a crowd.
         if self.counts.len() >= NETWORKS {
             let oldest = (0..self.counts.len())
                 .min_by_key(|at| self.counts.get(*at).map_or(u64::MAX, |count| count.began));
@@ -525,8 +575,7 @@ impl Asking {
             }
         }
         self.counts.push(Count {
-            from: asker.from,
-            known: asker.known,
+            who: asker,
             began: now_ms,
             turns: 1,
             took: 0,
@@ -535,10 +584,10 @@ impl Asking {
     }
 
     /// Whether the turns of whoever asks have taken as long as they may.
-    fn has_had_its_time(&self, asker: Asker) -> bool {
-        self.counts
-            .iter()
-            .any(|count| count.is_of(&asker) && count.took >= self.bounds.share_ms)
+    fn has_had_its_time(&mut self, asker: Asker) -> bool {
+        let share_ms = self.bounds.share_ms;
+        self.count_of(&asker)
+            .is_some_and(|count| count.took >= share_ms)
     }
 
     /// Takes `who` out of a list, once.
@@ -554,7 +603,7 @@ impl Asking {
 pub(crate) enum NoTurn {
     /// Everyone's turns are taken.
     Busy,
-    /// This network has had its share.
+    /// This network has had its share, or this person if they are known.
     TooOften,
 }
 
@@ -577,7 +626,7 @@ impl Drop for Turn<'_> {
         Asking::leave(&mut state.running, self.asker);
         let asker = self.asker;
         if !asker.signed_in
-            && let Some(count) = state.counts.iter_mut().find(|count| count.is_of(&asker))
+            && let Some(count) = state.count_of(&asker)
         {
             count.took = count.took.saturating_add(took);
         }
@@ -621,7 +670,7 @@ impl Turns {
                 return Err(NoTurn::Busy);
             }
             // The turn it waited for the end of can have been the last of its
-            // network's share.
+            // share.
             if !asker.signed_in && state.has_had_its_time(asker) {
                 return Err(NoTurn::TooOften);
             }
@@ -703,8 +752,8 @@ pub(crate) struct Errand<'a> {
     way: Way<'a>,
     /// Who asks.
     asker: Asker,
-    /// The same while an app is asked that manages a space.
-    at_app: Option<Asker>,
+    /// The app that is asked just now, if it is one that manages a space.
+    at_app: Option<u64>,
     /// When it began, by the memory's clock. What it reads is dated by this
     /// and not by when it came, so that nothing is ever thought newer than
     /// it is.
@@ -727,7 +776,7 @@ impl<'a> Errand<'a> {
             asker: Asker {
                 from,
                 signed_in: false,
-                known: false,
+                known: None,
                 app: None,
             },
             at_app: None,
@@ -765,31 +814,20 @@ impl<'a> Errand<'a> {
         }
     }
 
-    /// Says that it is for somebody who is known in the space it is about.
-    /// They have to have shown who they are.
-    pub(crate) fn is_known(&mut self) {
-        self.asker.known = true;
+    /// Says that it is for somebody who is known in the space it is about, by
+    /// a short name of theirs. They have to have shown who they are.
+    pub(crate) fn is_known(&mut self, who: u64) {
+        self.asker.known = Some(who);
     }
 
     /// Does what has to be asked of an app that manages a space, and to find
-    /// out where the app is, in a turn of those kept for that. `known` says
-    /// whether it is for somebody known there. A turn of another kind is given
-    /// back before, so that a slow app keeps none from anybody, and this one
-    /// after, whatever came of it. When it must all be over stays as it was.
-    pub(crate) fn at_app<T>(
-        &mut self,
-        app: u64,
-        known: bool,
-        asks: impl FnOnce(&mut Errand<'a>) -> T,
-    ) -> T {
+    /// out where the app is, in a turn of those kept for that. `app` is a short
+    /// name of it. A turn of another kind is given back before, so that a slow
+    /// app keeps none from anybody, and this one after, whatever came of it.
+    /// When it must all be over stays as it was.
+    pub(crate) fn at_app<T>(&mut self, app: u64, asks: impl FnOnce(&mut Errand<'a>) -> T) -> T {
         self.give_back();
-        self.at_app = Some(Asker {
-            from: self.asker.from,
-            // Those who are known have no share of these to use up.
-            signed_in: known,
-            known: false,
-            app: Some(app),
-        });
+        self.at_app = Some(app);
         let said = asks(self);
         self.give_back();
         self.at_app = None;
@@ -850,7 +888,10 @@ impl<'a> Errand<'a> {
             Way::Spaces(turns) => &turns.rest,
         };
         if self.turn.is_none() {
-            let asker = self.at_app.unwrap_or(self.asker);
+            let asker = Asker {
+                app: self.at_app,
+                ..self.asker
+            };
             self.turn = Some(turns.take(asker, self.began_ms)?);
         }
         Ok(self.until().unwrap_or_else(Instant::now))

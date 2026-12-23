@@ -102,7 +102,7 @@ pub const MAX_LOOKUPS: usize = 27;
 
 /// The same for what is asked about spaces, which has a count of its own: a
 /// crowd at one of the two then leaves the other its lookups.
-pub const MAX_SPACE_LOOKUPS: usize = 48;
+pub const MAX_SPACE_LOOKUPS: usize = 57;
 
 /// A count of the lookups that are running, those given up on included.
 #[derive(Debug)]

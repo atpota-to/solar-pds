@@ -384,9 +384,9 @@ says otherwise. The times in which things are told are
 | the same from all who write there and are on no list; over that, from each | 6,000; 60 | `WRITERS_HOUR`, `STRANGER_HOUR`, the same |
 | credentials of a space taken back at once; in one notice | 1,000; 100 | `MAX_REVOKED`, [`store/src/space/revoked.rs`](../crates/store/src/space/revoked.rs); `MOST_AT_ONCE`, [`server/src/space/notify.rs`](../crates/server/src/space/notify.rs) |
 | the same for spaces that nobody here has a repo in; from one authority | 1,000; 200 | `MOST_AHEAD`, `MOST_AHEAD_OF_ONE`, [`server/src/space/memory.rs`](../crates/server/src/space/memory.rs) |
-| questions to other servers at once for people who ask; of those, for strangers; for one network in five minutes, strangers apart from people who are known in the space | 5; 4; 30 | `FOR_SPACES`, [`server/src/oauth/outside.rs`](../crates/server/src/oauth/outside.rs) |
+| questions to other servers at once for people who ask; of those, for strangers; in five minutes, for one person who is known in the space, or for all strangers of one network | 6; 4; 30 | `FOR_SPACES`, [`server/src/oauth/outside.rs`](../crates/server/src/oauth/outside.rs) |
 | the same to the PLC directory, for anybody | 4; 4; 300 | `FOR_PLC`, the same |
-| questions to the apps that manage spaces at once; to one app; for strangers; for the strangers of one network in five minutes | 4; 3; 2; 300 | `FOR_APPS`, the same |
+| questions to the apps that manage spaces at once; to one app; there for strangers; there for one person or network, while four more wait; for one person or network in five minutes | 6; 5; 2; 1; 300 | `FOR_APPS`, the same |
 | other servers told at once | 3 | `SENDERS`, the same |
 
 No stranger alone takes all the room that strangers have. Ten of them, at two
@@ -394,11 +394,18 @@ networks, can: then nobody new is heard of in that one space for the rest of
 the hour. Whoever is on its list, or writes there already, is heard all the
 same.
 
-Strangers with slow servers can hold every turn that strangers have. Whoever is
-known in a space, on its list or as one whom its app let write, has another,
-once their token was found to be theirs. To find that out for a `did:web` that
-was not looked up lately is a stranger's question still, so they may have to
-come again.
+Strangers with slow servers can hold every turn that strangers have. For whoever
+is known in a space there are others, and each of them has a share that nobody
+else uses up. Known is who has an account here, is on the space's list or was
+let write by its app, once their token was found to be theirs. To find that out
+for a `did:web` that was not looked up lately is a stranger's question still, so
+they may have to come again.
+
+An app that hangs has no more than its part of the turns, so people are asked
+about at the next one all the same. Two of them can have all, but only if
+several people who are known there keep on asking. Whoever asks about many
+spaces of one app at the same moment has five of them seen to, one after
+another, and is told to come back for the rest.
 
 While all 64 listeners of a space are live, no stranger's is added. One of
 somebody known in the space takes the place of a stranger's: of whoever has

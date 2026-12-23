@@ -815,7 +815,8 @@ pub(crate) fn passing(why: &Missing) -> Option<Failure> {
         Missing::NoTurn(NoTurn::TooOften) => Some(Failure::new(
             429,
             "RateLimitExceeded",
-            "too much has been asked from your network: try again in a few minutes",
+            "too much has been asked for you, or for others at your network: try again in a few \
+             minutes",
         )),
         Missing::Theirs(Trouble::Unreachable(_)) => Some(unavailable(
             "a server this has to ask could not be reached: try again soon",

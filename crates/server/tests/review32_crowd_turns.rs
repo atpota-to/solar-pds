@@ -1,24 +1,24 @@
 //! Second review, of the mends up to 8df2cce. The apps that manage spaces are
-//! asked in turns of their own, `FOR_APPS`: four at once, three for one app,
-//! two for strangers, and six may wait for one app. They are held apart by the
-//! app alone. Who asks, and from which network, is looked at only for how
-//! often strangers may, and for whoever is known in the space not at all.
+//! asked in turns of their own, `FOR_APPS`, and for each of these there is an
+//! end to how many are had at one app, by strangers and by any one asker.
 //!
-//! What comes of that is held here, each time with a control.
+//! What went wrong while whoever is known had no share of their own, and while
+//! one app could take all that strangers had, is held here, each time with a
+//! control.
 //!
-//! - Whoever is known can hold all three turns of an app and all six places to
+//! - Whoever is known could hold all the turns of an app and all the places to
 //!   wait in, by himself, with one token that is refused each time and so is
 //!   never used up. Known is also whom the app let write once and has put out
 //!   since, for as long as nobody takes them out of the writers as well, and
 //!   whoever has an account here, whether they have to do with the space or
 //!   not.
-//! - One stranger, who need not even have a DID, holds both turns of strangers
-//!   while one app is slow. Then nobody is asked about at any other app who
-//!   has not written there yet, which is everybody who only reads.
-//! - Strangers at an app leave those who are known there one turn and two
-//!   places to wait in, and not three and six.
-//! - Of the turns to ask anybody else one is kept for whoever is known, but
-//!   strangers may take both places to wait in.
+//! - One stranger, who need not even have a DID, held both turns of strangers
+//!   while one app was slow. Then nobody was asked about at any other app who
+//!   had not written there yet, which is everybody who only reads.
+//! - Strangers at an app left those who are known there one turn and two places
+//!   to wait in.
+//! - Of the turns to ask anybody else one was kept for whoever is known, but
+//!   strangers could take both places to wait in.
 //!
 //! Tried against a real server over real connections. What the others are
 //! asked takes a fixed time, and nothing here goes by how fast this machine
@@ -544,7 +544,7 @@ fn every_turn_at_an_app_is_given_back() {
         });
     }
     world.heal("manager.test");
-    // Then as many are there at once as may be: three for one app.
+    // Then as many are there at once as may be: five for one app.
     let [there, most] = [(); 2].map(|()| Arc::new(AtomicUsize::new(0)));
     let (now_there, at_most) = (there, most.clone());
     world.does(&ask, move |_| {
@@ -562,5 +562,5 @@ fn every_turn_at_an_app_is_given_back() {
             });
         }
     });
-    assert_eq!(most.load(Ordering::SeqCst), 3);
+    assert_eq!(most.load(Ordering::SeqCst), 5);
 }

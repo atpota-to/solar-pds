@@ -36,9 +36,7 @@ pub(super) struct Access {
 
 /// Asks `app`, which the policy of `space` names, what `repo` may do there:
 /// the DID of whoever asks or writes, if that is known. `client_id` is the
-/// app they ask through, where that is shown. `known` says whether they are
-/// known in the space, as they have shown: strangers wait for one another and
-/// keep nobody else from being asked about.
+/// app they ask through, where that is shown.
 ///
 /// The question is signed by the space's authority, for which the store is
 /// taken: it is not to be held. What comes back is a yes or a no from the
@@ -50,9 +48,8 @@ pub(super) fn access(
     app: &str,
     repo: Option<&str>,
     client_id: Option<&str>,
-    known: bool,
 ) -> Result<Access, Missing> {
-    errand.at_app(short(&[app]), known, |errand| {
+    errand.at_app(short(&[app]), |errand| {
         asked(office, errand, space, app, repo, client_id)
     })
 }

@@ -12,6 +12,7 @@
 //! same answer.
 
 use super::managed::access;
+use super::memory::short;
 use super::notifier::News;
 use super::{Call, Caller, Given, Office, caller, passing};
 use crate::oauth::{Errand, Missing, hold};
@@ -393,8 +394,11 @@ fn may<'p>(
         // Nobody can ask in the name of an account that may be elsewhere.
         return Err(Refused::Here(caller::not_active()));
     }
+    if known {
+        errand.is_known(short(&[word.repo.as_str()]));
+    }
     let writer = Some(word.repo.as_str());
-    let says = access(office, errand, hosted, app, writer, None, known).map_err(Refused::App)?;
+    let says = access(office, errand, hosted, app, writer, None).map_err(Refused::App)?;
     if says.write {
         Ok(Some(policy))
     } else {

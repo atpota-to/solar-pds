@@ -84,7 +84,7 @@ fn stranger(n: u8) -> Asker {
     Asker {
         from: network(n),
         signed_in: false,
-        known: false,
+        known: None,
         app: None,
     }
 }
@@ -160,7 +160,7 @@ fn a_network_has_one_turn_at_a_time_and_one_more_for_who_has_a_session() {
     let nobody = Asker {
         from: None,
         signed_in: false,
-        known: false,
+        known: None,
         app: None,
     };
     let _three = turns.take(nobody, 0).ok().unwrap();
