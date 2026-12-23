@@ -398,9 +398,11 @@ impl Store {
         }
         let writers = tx.execute("DELETE FROM space_writer WHERE space = ?1", [space.id])?;
         if writers != 0 {
-            // The set of writers is another now. Somebody who listens and
-            // hears nothing of the deletion, because the space is made
-            // again first, finds at the next step that they missed one.
+            // The set of writers is another now. Somebody who listens may hear
+            // nothing of the deletion, if the space is made again first. By
+            // the revision that the next step follows they see that they missed
+            // something, and only the list of writers, read from its beginning,
+            // says who has gone.
             self.next_step(tx, space.id, None, now_micros)?;
         }
         listeners::owe_deletion(tx, space.id, now_micros)?;
