@@ -25,6 +25,7 @@ use solarpds_testkit::Rng;
 use space_support::{ALICE, BOB, START, account, put, record, space, uri};
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const SECOND: u64 = 1_000_000;
 const ANYONE: &str = r#"{"$type":"com.atproto.memberspace.policy","publicWrite":true}"#;
@@ -95,7 +96,10 @@ fn policy(json: &str) -> Policy {
 
 impl World {
     fn new(seed: u64, ways: Ways) -> World {
-        let dir = TempDir::new(&format!("moves-{seed}"));
+        // Two tests can be at the same seed at once.
+        static WORLDS: AtomicU64 = AtomicU64::new(0);
+        let n = WORLDS.fetch_add(1, Ordering::Relaxed);
+        let dir = TempDir::new(&format!("moves-{seed}-{n}"));
         let mut rng = Rng::new(seed);
         let open = |name: &str, bob: bool, ahead: u64| {
             let db = dir.file(name);
