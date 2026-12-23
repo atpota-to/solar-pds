@@ -53,20 +53,23 @@ pub(super) fn stored_space(uri: &str) -> Result<SpaceRef<'_>, Error> {
     SpaceRef::new(uri).map_err(|_| Error::Corrupt("a stored space reference"))
 }
 
-/// The policy a space has at this moment. [`Hosted`] says what it was when it
-/// was read, and whatever goes by the policy looks again in its own
-/// transaction. An error if the space has been deleted since, or has left with
-/// its authority.
-pub(super) fn live(conn: &Connection, space: &Hosted) -> Result<Policy, SpaceError> {
+/// The policy a space has at this moment, or none if it has been deleted.
+/// [`Hosted`] says what it was when it was read, and whatever goes by the policy
+/// looks again in its own transaction. An error if the space has left with its
+/// authority since.
+pub(super) fn policy_now(conn: &Connection, space: &Hosted) -> Result<Option<Policy>, SpaceError> {
     let found: Option<Option<String>> = conn
         .prepare_cached("SELECT policy FROM space WHERE id = ?1 AND host = ?2")?
         .query_row((space.id, space.account.id), |row| row.get(0))
         .optional()?;
-    match found {
-        Some(Some(policy)) => Ok(policy_column(&policy)?),
-        Some(None) => Err(SpaceError::Deleted),
-        None => Err(SpaceError::NoSpace),
-    }
+    let policy = found.ok_or(SpaceError::NoSpace)?;
+    Ok(policy.as_deref().map(policy_column).transpose()?)
+}
+
+/// The same for what a deleted space has nothing of any more: to that it is as
+/// if there were none.
+pub(super) fn live(conn: &Connection, space: &Hosted) -> Result<Policy, SpaceError> {
+    policy_now(conn, space)?.ok_or(SpaceError::NoSpace)
 }
 
 /// Makes an account the host of a space of its own, with this policy and
@@ -366,8 +369,10 @@ impl Store {
     pub fn space_delete(&self, space: &Hosted, now_micros: u64) -> Result<(), SpaceError> {
         let account = &space.account;
         let uri = stored_space(&space.uri)?;
-        let deleted = self.change(account, |tx| {
-            let policy = live(tx, space)?;
+        self.change(account, |tx| {
+            let Some(policy) = policy_now(tx, space)? else {
+                return Ok(Changed::default());
+            };
             tx.execute(
                 "UPDATE space SET policy = NULL, deleted = ?2, was_personal = ?3 WHERE id = ?1",
                 (space.id, micros(now_micros)?, policy == Policy::Personal),
@@ -389,11 +394,7 @@ impl Store {
                 repo,
                 removed: Vec::new(),
             })
-        });
-        match deleted {
-            Err(SpaceError::Deleted) => return Ok(()),
-            other => other?,
-        };
+        })?;
         self.clear_spare_rows(now_micros);
         Ok(())
     }

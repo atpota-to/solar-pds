@@ -15,7 +15,7 @@
 //! be told that it has lapsed though it had renewed: it asks again, as it would
 //! have to have done some minutes later.
 
-use super::host::live;
+use super::host::policy_now;
 use super::told::GIVE_UP_TRIES;
 use super::{Bound, Hosted, Listener, Outcome, Owed, SpaceError, schema};
 use crate::session::micros;
@@ -194,6 +194,15 @@ pub(super) fn undelete(tx: &Transaction<'_>, space: i64) -> Result<(), Error> {
     Ok(())
 }
 
+/// Refuses a space that has been deleted, by that name: one that listens to it
+/// is to know.
+fn not_deleted(conn: &Connection, space: &Hosted) -> Result<(), SpaceError> {
+    match policy_now(conn, space)? {
+        Some(_) => Ok(()),
+        None => Err(SpaceError::Deleted),
+    }
+}
+
 /// What the row of a registration says: its number, when it ends, and what it
 /// is owed.
 fn known(
@@ -305,7 +314,7 @@ impl Store {
             Err(Error::WritesClosed) => true,
             other => other.map(|()| false)?,
         };
-        live(&tx, space)?;
+        not_deleted(&tx, space)?;
         // Again, now that nobody else can write.
         let row = known(&tx, space.id, endpoint, token)?;
         if closed {
@@ -356,7 +365,7 @@ impl Store {
         (until, over): (i64, i64),
         now_micros: u64,
     ) -> Result<Option<Tid>, SpaceError> {
-        live(&self.conn, space)?;
+        not_deleted(&self.conn, space)?;
         let now = micros(now_micros)?;
         let rows = self.registrations(&self.conn, space.id)?;
         let row = rows.iter().find(|row| row.id == id);

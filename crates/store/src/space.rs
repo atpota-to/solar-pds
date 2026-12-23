@@ -192,7 +192,12 @@ pub enum Bound {
 pub enum SpaceError {
     /// There is no such space here.
     NoSpace,
-    /// There was, and its authority has deleted it.
+    /// There was, and its authority has deleted it. Only a service that asks to
+    /// be told what happens in it hears so from here. To everything else there
+    /// is no such space, and [`Store::space_tells_deleted`] says who else may
+    /// be told.
+    ///
+    /// [`Store::space_tells_deleted`]: crate::Store::space_tells_deleted
     Deleted,
     /// The write at this position is to a record that is not there.
     NoRecord(usize),
