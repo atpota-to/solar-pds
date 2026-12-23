@@ -16,10 +16,12 @@ const MAX_KEY: usize = 40;
 /// What a space is. Few people will have heard of one.
 const WHAT_ONE_IS: &str = "A space is a place only its members can see into, such as a group \
                            chat, a forum or a shared album.";
-/// What it means to let an app into every one.
+/// What it means to let an app into those of every type and every account. It is
+/// said as well where the key is given: most types that have one space for each
+/// account give it the same key, so that a key leaves out next to nothing.
 const EVERY_ONE: &str = "A space is a place only its members can see into, such as a group chat, a \
-                         forum or a shared album. This is what every app keeps for members only, \
-                         and will keep later. Few apps need it.";
+                         forum or a shared album. This reaches what any app keeps for members \
+                         only, and will keep later. Few apps need it.";
 
 /// The spaces a scope is about. They sort in the order they are said: the
 /// widest first.
@@ -76,7 +78,7 @@ pub(super) fn describe(scopes: &[&SpaceScope<'_>], me: Option<&str>) -> (Vec<Gro
             Spaces {
                 whose: Whose::Anyones,
                 kind: None,
-                key: None,
+                ..
             } => every.push(line),
             Spaces {
                 whose: Whose::Own, ..
@@ -293,7 +295,7 @@ mod tests {
             ),
             (
                 "space:*?authority=*&skey=main",
-                "Reach spaces you share with others",
+                "Reach every space you are in",
                 "Every space called \"main\" you are in, and those you join later",
             ),
             (
@@ -474,13 +476,16 @@ mod tests {
         let notes: Vec<bool> = all.iter().map(|group| group.note.is_some()).collect();
         assert_eq!(notes, [true, false, false, false]);
         assert!(all[0].note.unwrap().ends_with("Few apps need it."));
-        for list in [
-            "space:a.b.c?authority=*",
-            "space:*",
-            "space:*?authority=*&skey=x",
+        // A key narrows it by next to nothing. A type does, and so does whose
+        // they are.
+        for (list, grave) in [
+            ("space:*?authority=*&skey=x", true),
+            ("space:a.b.c?authority=*", false),
+            ("space:*?authority=did:web:example.com", false),
+            ("space:*", false),
         ] {
             let groups = groups(list);
-            assert_eq!((groups.len(), groups[0].grave), (1, false), "{list}");
+            assert_eq!((groups.len(), groups[0].grave), (1, grave), "{list}");
             assert!(groups[0].note.unwrap().starts_with("A space is a place"));
         }
     }
