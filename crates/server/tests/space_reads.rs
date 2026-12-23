@@ -296,6 +296,9 @@ fn an_operation_has_its_record_with_it_while_that_is_what_is_there() {
     assert_eq!(after("jzzzzzzzzzzzz"), 0);
 }
 
+/// A method, what it is asked, and the name of the refusal.
+type Wrong<'a> = (&'a str, &'a [(&'a str, &'a str)], &'a str);
+
 #[test]
 fn what_a_question_says_wrongly_is_refused_by_name() {
     let scene = Scene::new();
@@ -346,7 +349,7 @@ fn what_a_question_says_wrongly_is_refused_by_name() {
     let invalid = "InvalidRequest";
     let cursor = "InvalidCursor";
     let far = format!("{}/9", "2222222222222");
-    let wrong: [(&str, &[(&str, &str)], &str); 30] = [
+    let wrong: [Wrong; 30] = [
         ("getRecord", &[("collection", NOTE)], invalid),
         ("getRecord", &[("rkey", "one")], invalid),
         (
@@ -414,20 +417,18 @@ fn what_a_question_says_wrongly_is_refused_by_name() {
         let page = own.get(method, &[("cursor", cursor)]).json();
         page[list].as_array().unwrap().len()
     };
-    let (before, after) = (
-        format!(
-            "at:space/{}/com.example.aaaa/x/{}/{NOTE}/one",
-            scene.ann.did, scene.ann.did
-        ),
-        format!("{}/{}/{NOTE}/two", scene.space, scene.ann.did),
-    );
+    let after = format!("{}/{}/{NOTE}/two", scene.space, scene.ann.did);
     assert_eq!(from("listRecords", &after, "records"), 1);
     assert_eq!(from("listRecords", &uri, "records"), 0);
     // Said and left empty, it is as if it was not said.
     assert_eq!(from("listRecords", "", "records"), 1);
     assert_eq!(from("listRepoOps", "", "ops"), 1);
-    let whole = (before > scene.space).then_some(1).unwrap_or_default();
-    assert_eq!(from("listRecords", &before, "records"), whole);
+    // One of another repo or space comes after all of these or before them.
+    let elsewhere = |did: &str| format!("at:space/{did}/com.example.room/main/{did}/{NOTE}/one");
+    let above = elsewhere("did:web:zz.test");
+    assert_eq!(from("listRecords", &above, "records"), 1);
+    let below = elsewhere("did:plc:222222222222222222222222");
+    assert_eq!(from("listRecords", &below, "records"), 0);
     assert_eq!(from("listRepoOps", &far, "ops"), 1);
     assert_eq!(from("listRepoOps", "jzzzzzzzzzzzz/0", "ops"), 0);
     assert_eq!(from("listBlobs", &cid, "cids"), 0);

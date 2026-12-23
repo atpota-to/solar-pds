@@ -297,6 +297,41 @@ fn a_body_has_to_be_there_and_be_what_it_is_taken_for() {
 }
 
 #[test]
+fn a_packed_body_is_refused_by_name_and_not_unpacked() {
+    let (server, ann) = ann();
+    let app = Client::public(2);
+    let session = server.sign_in(&ann, &app, ALL);
+    for (name, kind, who) in METHODS {
+        let ask = |encoding: &str| match who {
+            Account => ask_signed_in(&session, name, kind, encoding),
+            _ => ask(&server, name, kind, encoding),
+        };
+        let taken = ask("").error();
+        for (encoding, said) in [
+            ("gzip", "gzip"),
+            ("identity, br", "br"),
+            ("identity\r\nContent-Encoding: x\"y", "x\"y"),
+        ] {
+            let refused = ask(&format!("Content-Encoding: {encoding}\r\n"));
+            if kind.is_none() {
+                // One that takes no body does not look at how it is packed.
+                assert_eq!(refused.error(), taken, "{name}");
+                continue;
+            }
+            let how = (415, "UnsupportedMediaTypeError".into());
+            assert_eq!(refused.error(), how, "{name}: {encoding}");
+            let words = format!("unsupported content encoding \"{said}\"");
+            assert_eq!(refused.json()["message"], words, "{name}");
+            assert_dressed(&refused, name);
+        }
+        for encoding in ["identity", "Identity, identity", ""] {
+            let plain = ask(&format!("Content-Encoding: {encoding}\r\n"));
+            assert_eq!(plain.error(), taken, "{name}: {encoding}");
+        }
+    }
+}
+
+#[test]
 fn nothing_is_written_while_writes_are_closed_and_what_only_reads_goes_on() {
     let (server, ann) = ann();
     let app = Client::public(3);

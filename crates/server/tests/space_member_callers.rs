@@ -214,7 +214,7 @@ enum By<'a> {
     /// By these header lines.
     Headers(String),
     /// By a credential, shown to this audience.
-    Syncer(Syncer, String),
+    Syncer(Box<Syncer>, String),
 }
 
 /// What becomes of a question: what is answered to the five that write, to
@@ -239,7 +239,7 @@ fn callers(scene: &Scene) -> Vec<(&'static str, By<'_>, Said)> {
     let syncer = |seed: u8, space: &str, more: Value| {
         let mut syncer = Syncer::new(seed);
         syncer.forge(&scene.kay, space, more);
-        syncer
+        Box::new(syncer)
     };
     let ann = scene.ann.did.clone();
     let good = syncer(1, &scene.space, json!({}));
@@ -356,7 +356,7 @@ fn callers(scene: &Scene) -> Vec<(&'static str, By<'_>, Said)> {
                     &scene.space,
                     json!({"iss": scene.kay.did, "iat": now() - 60}),
                 );
-                By::Syncer(forged, ann.clone())
+                By::Syncer(Box::new(forged), ann.clone())
             },
             (401, "BadJwtSignature"),
         ),
@@ -365,7 +365,7 @@ fn callers(scene: &Scene) -> Vec<(&'static str, By<'_>, Said)> {
             {
                 let mut theirs = Syncer::new(6);
                 theirs.forge(&scene.zed, &scene.space, json!({}));
-                By::Syncer(theirs, ann.clone())
+                By::Syncer(Box::new(theirs), ann.clone())
             },
             (401, "BadJwtIss"),
         ),
@@ -374,7 +374,7 @@ fn callers(scene: &Scene) -> Vec<(&'static str, By<'_>, Said)> {
             {
                 let mut stolen = Syncer::new(7);
                 stolen.credential = syncer(8, &scene.space, json!({})).credential;
-                By::Syncer(stolen, ann.clone())
+                By::Syncer(Box::new(stolen), ann.clone())
             },
             (401, "BadSpaceSignature"),
         ),
@@ -509,10 +509,10 @@ fn a_credential_stops_the_moment_it_is_taken_back_or_the_account_goes_to_sleep()
     let scene = Scene::new();
     let mut syncer = Syncer::new(1);
     syncer.forge(&scene.kay, &scene.space, json!({"jti": "one"}));
-    let one = By::Syncer(syncer, scene.ann.did.clone());
+    let one = By::Syncer(Box::new(syncer), scene.ann.did.clone());
     let mut syncer = Syncer::new(2);
     syncer.forge(&scene.kay, &scene.space, json!({"jti": "two"}));
-    let two = By::Syncer(syncer, scene.ann.did.clone());
+    let two = By::Syncer(Box::new(syncer), scene.ann.did.clone());
     let client = Client::public(1);
     let own = By::App(scene.server.sign_in(&scene.ann, &client, home::EVERYTHING));
     let reads = || {

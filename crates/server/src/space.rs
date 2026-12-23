@@ -740,15 +740,16 @@ fn right_body(call: &Call) -> Result<(), Failure> {
             "Wrong request encoding (Content-Type): {kind}"
         )));
     }
-    let packed = call.content_encoding.as_deref().unwrap_or_default().trim();
-    if packed.is_empty() || packed.eq_ignore_ascii_case("identity") {
-        Ok(())
-    } else {
-        Err(Failure::new(
+    let how = call.content_encoding.as_deref().unwrap_or_default();
+    let mut packed = how.split(',').map(str::trim);
+    let plain = |how: &&str| how.is_empty() || how.eq_ignore_ascii_case("identity");
+    match packed.find(|how| !plain(how)) {
+        None => Ok(()),
+        Some(how) => Err(Failure::new(
             415,
             "UnsupportedMediaTypeError",
-            format!("unsupported content encoding \"{packed}\""),
-        ))
+            format!("unsupported content encoding \"{how}\""),
+        )),
     }
 }
 
