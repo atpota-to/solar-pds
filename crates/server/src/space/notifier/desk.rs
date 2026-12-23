@@ -501,15 +501,17 @@ impl Desk {
     /// not, and what has failed least before what has failed more: when a
     /// server is tried again, another repo's word goes each time.
     fn next_id(&self) -> Option<u64> {
-        let going = self.jobs.iter().filter(|job| job.going);
-        let ordinary = going.clone().filter(|job| !self.is_urgent(job)).count();
-        if going.count() >= self.most {
+        let going: Vec<&Job> = self.jobs.iter().filter(|job| job.going).collect();
+        if going.len() >= self.most {
             return None;
         }
+        let ordinary = going.iter().filter(|job| !self.is_urgent(job)).count();
         let spare = self.most > 1 && ordinary >= self.most - 1;
-        let ready = self.jobs.iter().filter(|job| {
-            !job.going && (!spare || self.is_urgent(job)) && !self.is_busy(&job.place)
-        });
+        let is_busy = |place: &str| going.iter().any(|job| job.place == place);
+        let ready = self
+            .jobs
+            .iter()
+            .filter(|job| !job.going && (!spare || self.is_urgent(job)) && !is_busy(&job.place));
         let first = ready.min_by_key(|job| {
             let tries = match &job.what {
                 What::Owed(owed) => tries(owed),
@@ -534,11 +536,6 @@ impl Desk {
         let id = self.next_id()?;
         self.job(id)?.going = true;
         Some(id)
-    }
-
-    /// Whether somebody is at something at a place.
-    fn is_busy(&self, place: &str) -> bool {
-        self.jobs.iter().any(|job| job.going && job.place == place)
     }
 
     /// Whether somebody waits for a job.
@@ -642,11 +639,14 @@ impl Desk {
         let mut job = self.jobs.swap_remove(at);
         match end {
             End::Answered | End::Held(_) | End::Refused => self.hosts.passed(&job.place),
-            End::Failed(asked) => self.fail(&job.place, asked, now_ms, luck),
+            End::Failed(asked) => {
+                let place = job.place.clone();
+                self.fail(&job, &place, asked, now_ms, luck);
+            }
             End::Nowhere => {
                 let name = job.name();
                 self.hosts.may_have_moved(&name);
-                self.fail(&name, None, now_ms, luck);
+                self.fail(&job, &name, None, now_ms, luck);
             }
             End::Unheard(_) | End::Nothing | End::Ours | End::Changed | End::Returned => {}
         }
@@ -689,24 +689,27 @@ impl Desk {
         }
     }
 
-    /// Notes that a server could not be asked. All else that is for it waits
-    /// as well, or is let go if it cannot.
-    fn fail(&mut self, place: &str, asked: Option<u64>, now_ms: u64, luck: u16) {
+    /// Notes that a server could not be asked, by a job that is off the desk
+    /// already. All else that is for it waits as well, or is let go if it
+    /// cannot.
+    fn fail(&mut self, failed: &Job, place: &str, asked: Option<u64>, now_ms: u64, luck: u16) {
         self.hosts.failed(place, asked, now_ms, luck);
-        let until = self.hosts.until(place, now_ms);
-        let left = self.jobs.len();
-        let mut far = false;
-        self.jobs.retain(|job| {
-            let goes = !job.going && job.place == place;
-            far |= goes && matches!(job.what, What::Far(_));
-            !goes
-        });
+        let is_for_it = |job: &Job| !job.going && job.place == place;
+        let with_it = self
+            .jobs
+            .iter()
+            .filter(|job| is_for_it(job))
+            .chain([failed]);
+        // No timer is kept for what cannot wait.
+        if with_it.into_iter().any(|job| job.key().is_some()) {
+            self.due(self.hosts.until(place, now_ms));
+        }
+        let mut others = self.jobs.iter().filter(|job| is_for_it(job));
+        let far = others.any(|job| matches!(job.what, What::Far(_)));
+        self.jobs.retain(|job| !is_for_it(job));
         // There may be room now for what is for others.
         self.again |= self.more;
-        if self.jobs.len() < left {
-            self.due(until);
-            self.end_waits();
-        }
+        self.end_waits();
         if far {
             self.next_writer(now_ms);
         }

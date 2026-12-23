@@ -378,13 +378,13 @@ fn judge(office: Office<'_>, job: u64, owed: &Owed) -> End {
 /// The app that says who may write in the space something is owed to, if it
 /// is not here to say.
 fn managed_by(office: Office<'_>, owed: &Owed) -> Result<Option<String>, Error> {
-    let (Owed::Judge { space, .. }, app) = (owed, office.app()) else {
+    let Owed::Judge { space, .. } = owed else {
         return Ok(None);
     };
     let Ok(space) = SpaceRef::new(space) else {
         return Ok(None);
     };
-    let hosted = app.store().hosted_space(space)?;
+    let hosted = office.app().store().hosted_space(space)?;
     Ok(match hosted.as_ref().and_then(|hosted| hosted.policy()) {
         Some(Policy::Managed { app, .. }) => Some(app.clone()),
         _ => None,

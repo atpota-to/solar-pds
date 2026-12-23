@@ -1,1 +1,120 @@
-//! Held in the next commit.
+//! How long a server is left alone, by times that are made up.
+
+use super::*;
+
+/// Where they are.
+const AT: &str = "https://two.test";
+/// The least and the most luck there is.
+const LUCK: [u16; 2] = [0, u16::MAX];
+
+/// How long a server is left alone after it failed so many times in a row,
+/// each time as soon as it was asked again.
+fn waits(times: u32, asked: Option<u64>, luck: u16) -> Vec<u64> {
+    let mut hosts = Hosts::default();
+    let mut now = 5_000;
+    (0..times)
+        .map(|_| {
+            hosts.failed(AT, asked, now, luck);
+            let until = hosts.until(AT, now).unwrap();
+            let wait = until - now;
+            assert_eq!(hosts.until(AT, until - 1), Some(until));
+            assert_eq!(hosts.until(AT, until), None, "it is over");
+            now = until;
+            wait
+        })
+        .collect()
+}
+
+#[test]
+fn a_server_that_is_down_is_left_alone_for_longer_each_time_up_to_an_hour() {
+    let minutes = |waits: Vec<u64>| -> Vec<u64> {
+        let whole = |wait: u64| {
+            assert_eq!(wait % 1000, 0);
+            wait / 1000
+        };
+        waits.into_iter().map(whole).collect()
+    };
+    // From half of it to all of it, by luck, so that many who failed at one
+    // moment do not all come back at another.
+    assert_eq!(
+        minutes(waits(9, None, LUCK[1])),
+        [60, 120, 240, 480, 960, 1920, 3600, 3600, 3600]
+    );
+    assert_eq!(
+        minutes(waits(9, None, LUCK[0])),
+        [30, 60, 120, 240, 480, 960, 1800, 1800, 1800]
+    );
+    let some = waits(1, None, u16::MAX / 3)[0];
+    assert!((39_000..41_000).contains(&some), "{some}");
+    // However often it fails.
+    assert_eq!(growing(MINUTE_MS, u32::MAX), HOUR_MS);
+    assert_eq!(growing(MINUTE_MS, 0), MINUTE_MS);
+}
+
+#[test]
+fn a_server_that_says_how_long_to_wait_is_given_that_if_it_is_longer() {
+    for luck in LUCK {
+        assert_eq!(waits(1, Some(600), luck), [600_000]);
+        // One that wants to be asked at once is not.
+        assert_eq!(waits(1, Some(0), luck), waits(1, None, luck));
+        assert_eq!(waits(1, Some(20), luck), waits(1, None, luck));
+        // Nor can one keep what it should hear from ever being said.
+        for long in [7 * 3600, u64::MAX] {
+            assert_eq!(waits(2, Some(long), luck), [6 * HOUR_MS; 2]);
+        }
+    }
+}
+
+#[test]
+fn a_server_that_has_answered_begins_anew() {
+    let mut hosts = Hosts::default();
+    for _ in 0..5 {
+        hosts.failed(AT, None, 0, u16::MAX);
+    }
+    assert!(hosts.until(AT, 15 * MINUTE_MS).is_some());
+    hosts.passed(AT);
+    assert_eq!(hosts.until(AT, 0), None);
+    hosts.failed(AT, None, 0, u16::MAX);
+    assert_eq!(hosts.until(AT, 0), Some(MINUTE_MS));
+    // Another is another.
+    assert_eq!(hosts.until("https://one.test", 0), None);
+    // So does one that was not heard of for a day, and so do all of them
+    // after a sleep.
+    hosts.failed(AT, None, 0, u16::MAX);
+    let next_day = 25 * HOUR_MS;
+    hosts.failed(AT, None, next_day, u16::MAX);
+    assert_eq!(hosts.until(AT, next_day), Some(next_day + MINUTE_MS));
+    hosts.begin_anew();
+    assert_eq!(hosts.until(AT, next_day), None);
+}
+
+#[test]
+fn a_crowd_of_servers_that_are_down_takes_no_more_room_than_there_is() {
+    let mut hosts = Hosts::default();
+    hosts.failed("the first", Some(3600), 0, 0);
+    hosts.failed("the shortest", None, 0, 0);
+    for n in 0..5000 {
+        hosts.failed(&format!("https://{n}.test"), None, 1 + n, 0);
+        hosts.is_at(&format!("did:web:{n}.test"), &format!("https://{n}.test"));
+    }
+    assert_eq!((hosts.failed.len(), hosts.known.len()), (MOST, MOST));
+    // The one whose wait is over first is the one that goes.
+    assert!(hosts.until("the first", 0).is_some());
+    assert!(hosts.until("the shortest", 0).is_none());
+    assert!(hosts.until("https://4999.test", 0).is_some());
+    // One that is there already takes nobody's place.
+    hosts.failed("the first", Some(3600), 0, 0);
+    assert_eq!(hosts.failed.len(), MOST);
+}
+
+#[test]
+fn what_stands_for_a_server_is_that_server_until_it_may_have_moved() {
+    let mut hosts = Hosts::default();
+    assert_eq!(hosts.place_of("did:web:ann.test"), "did:web:ann.test");
+    hosts.is_at("did:web:ann.test", AT);
+    assert_eq!(hosts.place_of("did:web:ann.test"), AT);
+    hosts.is_at("did:web:ann.test", "https://three.test");
+    assert_eq!(hosts.place_of("did:web:ann.test"), "https://three.test");
+    hosts.may_have_moved("did:web:ann.test");
+    assert_eq!(hosts.place_of("did:web:ann.test"), "did:web:ann.test");
+}
