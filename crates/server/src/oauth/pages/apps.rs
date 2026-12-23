@@ -169,7 +169,7 @@ fn list(
     let now = office.memory.time(store)?;
     store.list_oauth_sessions(account, now, |session| {
         count += 1;
-        entry(&mut html, session);
+        entry(&mut html, session, &account.did);
     })?;
     html.put("</ul>");
     if count == 0 {
@@ -192,9 +192,10 @@ fn called(session: &OauthSession) -> &str {
     }
 }
 
-/// Writes one session. It is read from the store as this is called and gone
-/// after, so all that is kept of it is what is written here.
-fn entry(html: &mut Html, session: &OauthSession) {
+/// Writes one session, of the account whose DID this is. It is read from the
+/// store as this is called and gone after, so all that is kept of it is what
+/// is written here.
+fn entry(html: &mut Html, session: &OauthSession, me: &str) {
     let who = called(session);
     let (signed_in, renewed) = (day(session.created), day(session.refreshed));
     html.put("<li><h2>")
@@ -212,10 +213,14 @@ fn entry(html: &mut Html, session: &OauthSession) {
         .scope
         .split(' ')
         .map(Scope::parse)
-        .filter(|scope| !matches!(scope, Scope::Unknown(_) | Scope::Include(_)))
+        .filter(|scope| match scope {
+            Scope::Unknown(_) | Scope::Include(_) => false,
+            Scope::Space(space) => space.gives(),
+            _ => true,
+        })
         .collect();
     html.put("<ul>");
-    for group in describe(&scopes) {
+    for group in describe(&scopes, Some(me)) {
         html.put("<li>").put(group.heading).put("</li>");
     }
     html.put("</ul><details><summary>What it asked for</summary><p><code>")

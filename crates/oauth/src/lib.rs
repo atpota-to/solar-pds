@@ -12,7 +12,8 @@
 //! - [`metadata`] writes what this server says of itself.
 //! - [`scope`] reads scopes and says what they allow, and
 //!   [`include`](mod@include) turns a permission set into the scopes it
-//!   stands for.
+//!   stands for. [`space_type`] reads what may be written in a type of
+//!   space, for the scopes that leave it to the type.
 //!
 //! Nothing here does I/O or reads a clock: the time is always given. Like
 //! the crates below it, it needs no operating system.
@@ -31,4 +32,5 @@ pub mod params;
 pub mod request;
 pub mod scope;
 pub mod session;
+pub mod space_type;
 pub mod tokens;

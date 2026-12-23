@@ -425,12 +425,23 @@ pub(crate) const PROTECTED_METHODS: [&str; 16] = [
     "com.atproto.server.updateEmail",
 ];
 
+/// What one server tells another of a space, in an account's name: that the
+/// account wrote there, that a credential is good no longer, that something in
+/// a space changed. This server says these itself when they are so, and an app
+/// that could say them would be believed.
+const BETWEEN_SERVERS: [&str; 3] = [
+    "com.atproto.space.notifyRepoUpdate",
+    "com.atproto.space.notifyCredentialsRevoked",
+    "com.atproto.space.notifySpaceUpdate",
+];
+
 /// Whether no service token may be made for a method. Compared without
 /// regard to case, as the reference compares: a service may well read
 /// `COM.ATPROTO...` as `com.atproto...`.
 pub(crate) fn protected_method(lxm: &str) -> bool {
     PROTECTED_METHODS
         .iter()
+        .chain(&BETWEEN_SERVERS)
         .any(|m| m.eq_ignore_ascii_case(lxm))
 }
 

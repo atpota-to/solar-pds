@@ -12,6 +12,7 @@ use super::clients::{self, Documents};
 use super::desk;
 use super::outside::{Network, Outside, Said, SpaceTurns, Turns};
 use super::sets::{self, Sets};
+use super::types::Types;
 use super::{hold, unix_micros};
 use crate::respond::{Failure, Proved, Response};
 use crate::space::SpaceMemory;
@@ -58,6 +59,8 @@ pub(crate) struct Memory {
     pub(super) documents: Mutex<Documents>,
     /// The permission sets others publish.
     pub(super) sets: Mutex<Sets>,
+    /// What the types of space that others publish are for.
+    pub(super) types: Mutex<Types>,
     /// Who is asking other servers at this moment.
     pub(super) turns: Turns,
     /// The same for what spaces need.
@@ -100,6 +103,7 @@ impl Memory {
             session_assertions: Mutex::new(desk::assertions()),
             documents: Mutex::new(clients::documents()),
             sets: Mutex::new(sets::none()),
+            types: Mutex::new(sets::none()),
             turns: Turns::new(),
             space_turns: SpaceTurns::new(),
             spaces: SpaceMemory::new(),

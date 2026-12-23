@@ -155,7 +155,7 @@ fn the_page_does_not_say_that_allow_gives_everything_above_where_some_of_it_is_s
  {
     let server = off("review22-grants-everything", false);
     let app = app();
-    let scope = "atproto transition:generic space:com.example.x";
+    let scope = "atproto transition:generic space:com.example.x?for=ever";
     app.publish(&server.world, scope);
     let page = plain(&open(&server, &pushed(&server, &app, scope, &[])).text());
     let (_, could) = page.split_once("<h2>What it could do</h2>").unwrap();

@@ -4,7 +4,7 @@ pub(crate) mod auth;
 pub(crate) mod procedure;
 mod proxy;
 
-pub(crate) use auth::{Auth, Credentials, Needs, Proved};
+pub(crate) use auth::{Auth, Credentials, Grant, Needs, Proved, auth_failure, missing};
 pub(crate) use procedure::{Call, Takes, begin_upload, body_refused, finish_upload};
 pub(crate) use proxy::{
     FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Prepared, ProxyCall, feed_generator,

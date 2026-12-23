@@ -745,15 +745,9 @@ fn the_sets_people_publish_give_what_the_reference_gives() {
         let asked = format!("atproto {include} transition:generic something:else");
         let network = u8::try_from(n).unwrap();
         let granted = sets::grant(&mut errand(&memory, network, 0), &asked).unwrap();
-        // Those for spaces are left out: this server has none.
         let scopes = case["scopes"].as_array().unwrap();
         let mut wanted = vec!["atproto"];
-        wanted.extend(
-            scopes
-                .iter()
-                .map(|scope| scope.as_str().unwrap())
-                .filter(|scope| !scope.starts_with("space:")),
-        );
+        wanted.extend(scopes.iter().map(|scope| scope.as_str().unwrap()));
         wanted.push("transition:generic");
         assert_eq!(granted.scope, wanted.join(" "), "{include}");
         assert_eq!(granted.sets.len(), 1);
@@ -805,6 +799,188 @@ fn why(granted: Result<sets::Granted, NotGranted>) -> Missing {
         Err(NotGranted::Set(_, why)) => why,
         other => panic!("{other:?}"),
     }
+}
+
+/// The type of space of the tests below.
+const ROOMS: &str = "net.example.rooms";
+
+/// Someone who publishes that type, with these collections.
+fn rooms(collections: Value) -> Publisher {
+    let mut publisher = publisher("net.example.authBasic");
+    publisher.publish_type(ROOMS, "Rooms", collections);
+    publisher
+}
+
+#[test]
+fn what_a_type_of_space_is_for_is_read_only_where_it_settles_what_is_given() {
+    let world = World::default();
+    let memory = world.memory();
+    put(
+        &world,
+        &rooms(json!(["net.example.b", "org.other.a"])),
+        ROOMS,
+    );
+    // None of these says less than it gives.
+    let plain = "space:net.example.rooms?action=read space:net.example.rooms?collection=* \
+                 space:*?authority=* space:net.example.rooms?action=read_self&manage=create \
+                 space:net.example.nowhere?collection=net.example.a";
+    let granted = sets::grant(&mut errand(&memory, 1, 0), plain).unwrap();
+    assert_eq!((&*granted.scope, &*granted.asked), (plain, plain));
+    assert!(granted.types.is_empty());
+    assert_eq!(world.asked(), 0);
+
+    let asked = "atproto space:net.example.rooms?authority=* x:y space:net.example.rooms \
+                 space:net.example.rooms?action=read";
+    let granted = sets::grant(&mut errand(&memory, 1, 0), asked).unwrap();
+    let given = |scope: &str| {
+        scope
+            .replace("ROOMS", "space:net.example.rooms")
+            .replace("BOTH", "collection=net.example.b&collection=org.other.a")
+    };
+    assert_eq!(
+        granted.scope,
+        given("atproto ROOMS?authority=*&BOTH ROOMS?BOTH ROOMS?action=read")
+    );
+    assert_eq!(
+        granted.asked,
+        given("atproto ROOMS?authority=*&BOTH x:y ROOMS?BOTH ROOMS?action=read")
+    );
+    let types: Vec<&str> = granted.types.iter().map(|kind| &*kind.nsid).collect();
+    assert_eq!(types, [ROOMS]);
+    assert_eq!(world.asked(), 3);
+    // The next app is told from memory, for an hour.
+    let again = |at| {
+        sets::grant(&mut errand(&memory, 2, at), asked)
+            .unwrap()
+            .scope
+    };
+    put(&world, &rooms(json!(["net.example.c"])), ROOMS);
+    assert_eq!(again(3_599_999), granted.scope);
+    assert_eq!(world.asked(), 0);
+    assert!(again(3_600_000).contains("space:net.example.rooms?collection=net.example.c "));
+    assert_eq!(world.asked(), 3);
+}
+
+#[test]
+fn a_set_that_gives_spaces_of_a_type_gives_what_the_type_is_for() {
+    let world = World::default();
+    let memory = world.memory();
+    let nsid = "net.example.authBasic";
+    let mut publisher = rooms(json!(["net.example.a"]));
+    publisher.publish(
+        nsid,
+        json!([
+            {"type": "permission", "resource": "space", "spaceType": ROOMS, "authority": "*"},
+            repo(&["net.example.note"]),
+        ]),
+    );
+    put(&world, &publisher, nsid);
+    put(&world, &publisher, ROOMS);
+    let asked = "atproto include:net.example.authBasic";
+    let granted = sets::grant(&mut errand(&memory, 1, 0), asked).unwrap();
+    let comes_to = "space:net.example.rooms?authority=*&collection=net.example.a \
+                    repo:net.example.note";
+    assert_eq!(granted.sets[0].scopes, comes_to);
+    assert_eq!(granted.scope, format!("atproto {comes_to}"));
+    assert_eq!((&*granted.asked, granted.types.len()), (asked, 1));
+}
+
+#[test]
+fn a_type_that_lists_nothing_is_no_fault_and_gives_nothing_to_write() {
+    let world = World::default();
+    let memory = world.memory();
+    put(&world, &rooms(json!([])), ROOMS);
+    let granted = sets::grant(&mut errand(&memory, 1, 0), "space:net.example.rooms").unwrap();
+    assert_eq!(granted.scope, "space:net.example.rooms");
+    assert!(granted.types[0].is_empty());
+}
+
+#[test]
+fn an_app_that_leaves_it_to_a_type_that_cannot_be_read_is_given_nothing() {
+    let world = World::default();
+    let memory = world.memory();
+    let asked = "atproto space:net.example.rooms repo:net.example.note";
+    let refused = |network, at| {
+        let why = sets::grant(&mut errand(&memory, network, at), asked).unwrap_err();
+        assert!(
+            matches!(&why, NotGranted::Type(nsid, _) if nsid == ROOMS),
+            "{why:?}"
+        );
+        let fault = Fault::from(why);
+        assert_eq!((fault.status, fault.code), (400, "invalid_scope"));
+        fault.description.into_owned()
+    };
+    assert!(refused(1, 0).starts_with(
+        "the space type net.example.rooms could not be read: a server it is kept on could \
+             not be reached: "
+    ));
+    world.asked();
+    // A set can be published by that name, and so can anything.
+    let mut publisher = publisher(ROOMS);
+    put(&world, &publisher, ROOMS);
+    refused(1, 59_999);
+    assert_eq!(world.asked(), 0);
+    for (at, record, why) in [
+        (60_000, None, "it is not a type of space"),
+        (
+            120_000,
+            Some(publisher::space_type(
+                "net.example.other",
+                "Rooms",
+                json!([]),
+            )),
+            "its record is not its document",
+        ),
+        (
+            180_000,
+            Some(publisher::space_type(ROOMS, "Rooms", json!(["*"]))),
+            "it is not a type of space",
+        ),
+    ] {
+        if let Some(record) = record {
+            publisher.put(&format!("{COLLECTION}/{ROOMS}"), stored(&record));
+            put(&world, &publisher, ROOMS);
+        }
+        assert_eq!(
+            refused(1, at),
+            format!("the space type net.example.rooms could not be read: {why}")
+        );
+    }
+    // Nobody is believed but its publisher.
+    let mut stranger = rooms(json!(["net.example.a"]));
+    stranger.key =
+        solarpds_repo::SigningKey::from_bytes(solarpds_repo::Curve::K256, &[9; 32]).unwrap();
+    world.put(&publisher.proof_url(ROOMS), stranger.proof(ROOMS).car());
+    assert_eq!(
+        refused(1, 240_000),
+        "the space type net.example.rooms could not be read: the proof of its record is not \
+         signed by its publisher"
+    );
+}
+
+#[test]
+fn an_app_has_eight_sets_and_types_looked_up_for_it_and_no_more() {
+    let world = World::default();
+    let memory = world.memory();
+    let mut asked = Vec::new();
+    for n in 0..5 {
+        let nsid = format!("net.example.auth{n}");
+        put(&world, &publisher(&nsid), &nsid);
+        asked.push(format!("include:{nsid}"));
+        let nsid = format!("net.example.rooms{n}");
+        let mut publisher = publisher("net.example.x");
+        publisher.publish_type(&nsid, "Rooms", json!(["net.example.a"]));
+        put(&world, &publisher, &nsid);
+        asked.push(format!("space:{nsid}"));
+    }
+    let eight = asked[..8].join(" ");
+    let granted = sets::grant(&mut errand(&memory, 1, 0), &eight).unwrap();
+    assert_eq!((granted.sets.len(), granted.types.len()), (4, 4));
+    let nine = sets::grant(&mut errand(&memory, 1, 0), &asked[..9].join(" "));
+    assert_eq!(
+        nine.unwrap_err(),
+        NotGranted::List(solarpds_oauth::scope::ListError::TooLong)
+    );
 }
 
 #[test]

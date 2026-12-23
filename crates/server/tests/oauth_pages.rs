@@ -309,7 +309,7 @@ fn an_answer_goes_after_a_hash_if_the_app_asked_for_that() {
 fn a_page_begins_with_who_asks_and_says_what_for() {
     let server = start("pages-who");
     let app = Client::public(1);
-    let scope = "atproto repo:app.bsky.feed.post space:a.b.c offline_access account:email";
+    let scope = "atproto repo:app.bsky.feed.post space:a.b offline_access account:email";
     app.publish(&server.world, scope);
     let page = open(&server, &pushed(&server, &app, scope, &[])).text();
     assert!(page.starts_with("<!doctype html><html lang=\"en\">"));
@@ -323,7 +323,7 @@ fn a_page_begins_with_who_asks_and_says_what_for() {
     assert!(page.contains("<li>space</li><li>offline_access</li>"));
     // The whole of it is folded away.
     let exact = page.find("<details>").unwrap();
-    assert!(page.find("<code>space:a.b.c</code>").unwrap() > exact);
+    assert!(page.find("<code>space:a.b</code>").unwrap() > exact);
     // An answer that stays with the app is not worth a word.
     assert!(!page.contains("you are sent to another address"));
 }

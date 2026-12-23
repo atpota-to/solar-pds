@@ -11,8 +11,8 @@
 //! whoever asks comes first and is large, and it is the one thing an app
 //! cannot make up: the host its own document is on. The name and the picture
 //! it would like to be shown with are not on the page. What it wants is said
-//! in this server's words, and what a publisher says of a permission set is
-//! set apart, with a line beside it.
+//! in this server's words, and what a publisher says of a permission set or a
+//! type of space is set apart, with a line beside it.
 
 use super::html::{Html, cut, go_to, page};
 use super::{
@@ -28,16 +28,21 @@ use solarpds_oauth::include::dns_name;
 use solarpds_oauth::jwk::Key;
 use solarpds_oauth::params::{AuthorizationRequest, Prompt, ResponseMode};
 use solarpds_oauth::request::Request;
-use solarpds_oauth::scope::Scope;
 use solarpds_oauth::scope::words::describe;
+use solarpds_oauth::scope::{Action, Scope};
 use solarpds_oauth::session::session_end;
+use solarpds_oauth::space_type::SpaceType;
 use solarpds_oauth::tokens::SessionId;
-use solarpds_store::{Account, Approved, ClientKey, NewSession};
+use solarpds_store::{Account, Approved, ClientKey, NewSession, Store};
 
 /// How long an app's id may be and still be on the page where everyone sees
 /// it, in characters. A longer one is folded away: whoever wrote it chose
 /// what is in it, and could push the rest of the page off the screen.
 const SHORT_ID: usize = 200;
+
+/// How many accounts are looked at to say whether spaces are switched on for
+/// all of them, where it is not known who will sign in.
+const LOOKED_AT: usize = 20;
 
 /// Shows the page.
 pub(in crate::oauth) fn ask(office: Office<'_>, call: &Call) -> Response {
@@ -355,19 +360,25 @@ impl Asking {
         stop
     }
 
-    /// What is said when a permission set cannot be read. The app is not
-    /// offered to the person without it: it would believe it had been given
-    /// what it asked for.
+    /// What is said when a permission set cannot be read, or what a type of
+    /// space is for. The app is not offered to the person without it: it
+    /// would believe it had been given what it asked for.
     fn no_set(&self, office: Office<'_>, why: NotGranted) -> Stop {
-        let set = matches!(why, NotGranted::Set(..));
-        let why = Fault::from(why);
-        if set {
-            return self.later(
-                office,
-                &why,
+        let says = match why {
+            NotGranted::List(_) => None,
+            NotGranted::Set(..) => Some(
                 "Part of what the app asks for is a list that someone else keeps, and that could \
                  not be read just now. No app was let in.",
-            );
+            ),
+            NotGranted::Type(..) => Some(
+                "The app asks to write in spaces of a certain type. What is written there is in a \
+                 list that someone else keeps, and that could not be read just now. No app was let \
+                 in.",
+            ),
+        };
+        let why = Fault::from(why);
+        if let Some(says) = says {
+            return self.later(office, &why, says);
         }
         let mut stop = Stop::new(
             400,
@@ -478,21 +489,32 @@ impl Asking {
         typed: Option<&str>,
         problem: Option<Problem>,
     ) -> Result<Response, Stop> {
-        let (hinted, account, off) = {
+        let (hinted, only, account, off, shut) = {
             let app = office.app();
             let store = app.store();
             let hinted = self.hinted(store)?;
-            let account = match (&hinted, typed) {
-                (Some(hinted), _) => Some(hinted.clone()),
-                (None, Some(typed)) => named(store, typed)?,
-                (None, None) => only_account(store)?,
+            // The one that can sign in here, if no other can.
+            let only = match &hinted {
+                Some(hinted) => Some(hinted.clone()),
+                None => only_account(store)?,
+            };
+            let account = match typed.filter(|_| hinted.is_none()) {
+                Some(typed) => named(store, typed)?,
+                None => only.clone(),
             };
             let off = match &account {
                 Some(account) => store.account_status(account)?.is_some(),
                 None => false,
             };
-            (hinted.is_some(), account, off)
+            let me = only.as_ref().map(|only| &*only.did);
+            let shut = if !off && writes_elsewhere(&granted.scope, me) {
+                Shut::look(store, account.as_ref())?
+            } else {
+                Shut::Nobody
+            };
+            (hinted.is_some(), only, account, off, shut)
         };
+        let me = only.as_ref().map(|only| &*only.did);
         let name = match (&account, typed) {
             (_, Some(typed)) if !hinted => typed,
             (Some(account), _) => name_of(account),
@@ -512,7 +534,7 @@ impl Asking {
                 .put("</p>");
         }
         let who = self.who_asks(&mut html);
-        self.wants(&mut html, granted);
+        self.wants(&mut html, granted, me);
 
         html.put("<h2>Let ")
             .say(self.called())
@@ -542,6 +564,7 @@ impl Asking {
                 .say(&account.did)
                 .put("\">");
         }
+        shut.say(&mut html);
         // The app chose the address, and how large the window is if it is
         // one of its own. This is beside the buttons, wherever the page was
         // opened, so who asks is here again, and the one warning that is of
@@ -624,42 +647,28 @@ impl Asking {
         who
     }
 
-    /// Writes what the app could do.
-    fn wants(&self, html: &mut Html, granted: &Granted) {
-        let asked: Vec<Scope<'_>> = self.scope.split(' ').map(Scope::parse).collect();
+    /// Writes what the app could do. `me` is the account it is for, where
+    /// that is known and can be no other.
+    fn wants(&self, html: &mut Html, granted: &Granted, me: Option<&str>) {
+        let asked: Vec<Scope<'_>> = granted.asked.split(' ').map(Scope::parse).collect();
         let (unknown, known): (Vec<_>, Vec<_>) = asked
             .into_iter()
             .filter(|scope| !matches!(scope, Scope::Include(_)))
             .partition(|scope| matches!(scope, Scope::Unknown(_)));
         html.put("<h2>What it could do</h2>");
-        say_groups(html, &known, "<h3>", "</h3>");
+        say_groups(html, &known, me, "<h3>", "</h3>");
         for set in &granted.sets {
             html.put("<section class=\"set\"><h3><code>")
                 .say(&set.nsid)
                 .put("</code></h3><p>A list of permissions");
-            let publisher = dns_name(&set.nsid);
-            let publisher = publisher
-                .as_deref()
-                .and_then(|name| name.strip_prefix("_lexicon."));
-            if let Some(publisher) = publisher {
-                html.put(" kept by ").say(publisher);
-            }
-            html.put(".");
-            // In an element of its own, set off by a line beside it. Between
-            // quotation marks it could seem to end them, and go on in the
-            // voice of this server.
-            if let Some(title) = &set.set.title {
-                html.put(" They call it:</p><blockquote>")
-                    .say(title)
-                    .put("</blockquote><p>");
-            }
+            say_whose(html, &set.nsid, set.set.title.as_deref());
             if set.scopes.is_empty() {
                 html.put(" On this server it comes to nothing.</p></section>");
                 continue;
             }
             html.put(" It comes to this, even if they change the list later:</p>");
             let scopes: Vec<Scope<'_>> = set.scopes.split(' ').map(Scope::parse).collect();
-            say_groups(html, &scopes, "<h4>", "</h4>");
+            say_groups(html, &scopes, me, "<h4>", "</h4>");
             html.put("<details><summary>More about this list</summary>");
             if let Some(detail) = &set.set.detail {
                 html.put("<p>They say of it:</p><blockquote>")
@@ -669,7 +678,10 @@ impl Asking {
             say_scopes(html, &set.scopes);
             html.put("</details></section>");
         }
-        say_groups(html, &unknown, "<h3>", "</h3>");
+        for kind in &granted.types {
+            say_type(html, kind);
+        }
+        say_groups(html, &unknown, me, "<h3>", "</h3>");
         html.put("<details><summary>Exactly what it asked for</summary>");
         // One with no host has not been on the page yet: it is no name to
         // know anyone by, and is here for whoever wants to compare it.
@@ -689,16 +701,123 @@ fn for_the_app(why: &Fault) -> String {
     format!("For whoever makes the app: {}.", why.description)
 }
 
-/// Writes what some scopes allow, under headings of this size.
-fn say_groups(html: &mut Html, scopes: &[Scope<'_>], open: &'static str, close: &'static str) {
-    for group in describe(scopes) {
+/// Writes who publishes a lexicon, going by its name, and what they call it.
+/// The sentence before says what it is, and one after goes on from this.
+fn say_whose(html: &mut Html, nsid: &str, title: Option<&str>) {
+    let publisher = dns_name(nsid);
+    let publisher = publisher
+        .as_deref()
+        .and_then(|name| name.strip_prefix("_lexicon."));
+    if let Some(publisher) = publisher {
+        html.put(" kept by ").say(publisher);
+    }
+    html.put(".");
+    // In an element of its own, set off by a line beside it. Between
+    // quotation marks it could seem to end them, and go on in the voice of
+    // this server.
+    if let Some(title) = title {
+        html.put(" They call it:</p><blockquote>")
+            .say(title)
+            .put("</blockquote><p>");
+    }
+}
+
+/// Writes that what is said above of the spaces of a type was read from its
+/// declaration.
+fn say_type(html: &mut Html, kind: &SpaceType) {
+    html.put("<section class=\"set\"><h3><code>")
+        .say(&kind.nsid)
+        .put("</code></h3><p>A type of space, with a list of what goes in it,");
+    say_whose(html, &kind.nsid, kind.title.as_deref());
+    html.put(if kind.is_empty() {
+        " The app asks to write what is on the list, and there is nothing on it, so that lets it \
+         write nothing.</p></section>"
+    } else {
+        " The app asks to write what is on the list, which is said above. That stays as it is, even if \
+         they change the list later.</p></section>"
+    });
+}
+
+/// Whether a list of scopes lets an app put anything in a space that another
+/// account keeps. `me` is whose session it would be, if that is known.
+/// Taking away what was put there is always allowed, so it is not counted.
+fn writes_elsewhere(granted: &str, me: Option<&str>) -> bool {
+    granted.split(' ').any(|scope| {
+        let Scope::Space(space) = Scope::parse(scope) else {
+            return false;
+        };
+        let puts = space.writes.has(Action::Create) || space.writes.has(Action::Update);
+        let elsewhere = space.authority != "self" && Some(&*space.authority) != me;
+        puts && elsewhere && space.collections.iter().next().is_some()
+    })
+}
+
+/// For whom spaces are not switched on here, among those who might sign in
+/// with a page. This server lets such an account write in no space that
+/// someone else keeps, and it would seem to be the app that does not work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shut {
+    /// Nobody, or the app has no need of it.
+    Nobody,
+    /// The account the page is for.
+    Them,
+    /// At least one of those it may turn out to be for.
+    Some,
+}
+
+impl Shut {
+    /// Finds out for `account`, or for any that could sign in if it is not
+    /// known. One that is switched off can write nothing at all, which is
+    /// said elsewhere.
+    fn look(store: &Store, account: Option<&Account>) -> Result<Shut, solarpds_store::Error> {
+        if let Some(account) = account {
+            let on = store.spaces_on(account)?;
+            return Ok(if on { Shut::Nobody } else { Shut::Them });
+        }
+        for account in store.accounts_page(None, LOOKED_AT)? {
+            if store.account_status(&account)?.is_none() && !store.spaces_on(&account)? {
+                return Ok(Shut::Some);
+            }
+        }
+        Ok(Shut::Nobody)
+    }
+
+    /// Says so, and who can do something about it.
+    fn say(self, html: &mut Html) {
+        let which = match self {
+            Shut::Nobody => return,
+            Shut::Them => "Spaces are not switched on for this account yet",
+            Shut::Some => "Spaces are not switched on yet for every account on this server",
+        };
+        html.put("<p class=\"care\">")
+            .put(which)
+            .put(". The app asks to write in spaces that others keep. Until they are switched on this server refuses that, whatever you choose here. Whoever runs this server can switch them on, with <code>solarpds spaces on</code>.</p>");
+    }
+}
+
+/// Writes what some scopes allow, under headings of this size. `me` is the
+/// account they would be allowed it for, if that is known.
+fn say_groups(
+    html: &mut Html,
+    scopes: &[Scope<'_>],
+    me: Option<&str>,
+    open: &'static str,
+    close: &'static str,
+) {
+    for group in describe(scopes, me) {
         html.put(open).put(group.heading).put(close).put("<ul>");
         for item in &group.items {
             html.put("<li>").say(item).put("</li>");
         }
         html.put("</ul>");
         if let Some(note) = group.note {
-            html.put("<p class=\"soft\">").put(note).put("</p>");
+            html.put(if group.grave {
+                "<p class=\"care\">"
+            } else {
+                "<p class=\"soft\">"
+            })
+            .put(note)
+            .put("</p>");
         }
     }
 }

@@ -40,6 +40,7 @@ mod memory;
 mod moving;
 mod notifier;
 mod notify;
+mod permit;
 mod reads;
 mod sync;
 mod writes;

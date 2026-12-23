@@ -4,17 +4,20 @@
 //! The page these go on is all that stands between an account and an app
 //! that asks for too much. So every scope that would be given has a part in
 //! some line, and where a short line cannot be exact it says more than the
-//! scope gives, never less. Only a long list of methods is cut, and then it
-//! says how many more there are: the page has the scopes themselves for
-//! whoever wants them all.
+//! scope gives, never less. Only a long list of methods is cut, or of the
+//! kinds of record in a space, and then it says how many more there are: the
+//! page has the scopes themselves for whoever wants them all.
 
-use super::{AccountAction, AccountAttr, Action, Actions, IdentityAttr, Scope, is_chat};
+mod spaces;
+
+use super::{AccountAction, AccountAttr, Actions, IdentityAttr, Scope, SpaceScope, is_chat};
 use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// How many methods of one service are named before the rest are counted.
-const METHODS_NAMED: usize = 8;
+/// How many methods of one service, or kinds of record in a space, are named
+/// before the rest are counted.
+const MOST_NAMED: usize = 8;
 /// How much of an unknown scope's kind goes on the page, in characters.
 /// Room for `offline_access`, the longest that is likely.
 const MAX_KIND: usize = 16;
@@ -35,9 +38,13 @@ pub struct Group {
     pub heading: &'static str,
     /// To what, a line for each. There is always at least one.
     pub items: Vec<String>,
-    /// What there is to know of them all, if this server has less to give
+    /// What there is to know of them all, such as that this server has less to
+    /// give
     /// than they say.
     pub note: Option<&'static str>,
+    /// Whether they are so much that the note is a warning, and is to be set
+    /// apart as one.
+    pub grave: bool,
 }
 
 /// Says what an app could do with these scopes: whose account it is first,
@@ -48,7 +55,9 @@ pub struct Group {
 /// itself gives nothing: take those out first, and describe each by itself
 /// with the scopes it stands for. Only the kind of each is said there. The
 /// rest of an unknown scope can be anything its app cared to write.
-pub fn describe(scopes: &[Scope<'_>]) -> Vec<Group> {
+///
+/// `me` is the DID of the account, where the page is for one and no other.
+pub fn describe(scopes: &[Scope<'_>], me: Option<&str>) -> Vec<Group> {
     let mut who = Vec::new();
     let mut nearly_all = Vec::new();
     let mut files = Vec::new();
@@ -60,6 +69,7 @@ pub fn describe(scopes: &[Scope<'_>]) -> Vec<Group> {
     // methods that may be called there.
     let mut records: Vec<(Cow<'_, str>, Actions)> = Vec::new();
     let mut calls: Vec<(Cow<'_, str>, Cow<'_, str>)> = Vec::new();
+    let mut in_spaces: Vec<&SpaceScope<'_>> = Vec::new();
     let mut chat = false;
     let mut preferences = false;
     for scope in scopes {
@@ -137,6 +147,7 @@ pub fn describe(scopes: &[Scope<'_>]) -> Vec<Group> {
                 "All of it: your handle, your keys, and which server your account is on. An app \
                  with this could take your account from you for good",
             ),
+            Scope::Space(space) => in_spaces.push(space),
             Scope::Include(_) => add(&mut not_given, "include"),
             Scope::Unknown(text) => add(&mut not_given, &kind(text)),
         }
@@ -158,7 +169,8 @@ pub fn describe(scopes: &[Scope<'_>]) -> Vec<Group> {
         records.clear();
         files.clear();
     }
-    [
+    let (spaces, no_spaces) = spaces::describe(&in_spaces, me);
+    let first = [
         ("Know which account is yours", who, None),
         ("Change who you are on the network", identity, Some(NOT_YET)),
         (
@@ -166,6 +178,8 @@ pub fn describe(scopes: &[Scope<'_>]) -> Vec<Group> {
             nearly_all,
             None,
         ),
+    ];
+    let last = [
         ("Reach the account itself", account, Some(NOT_YET)),
         (
             "Reach your email address",
@@ -182,19 +196,30 @@ pub fn describe(scopes: &[Scope<'_>]) -> Vec<Group> {
             None,
         ),
         (
+            "Asked for, but gives nothing the way it is written",
+            no_spaces,
+            None,
+        ),
+        (
             "Asked for, but not given, since this server does not have it or cannot read it",
             not_given,
             None,
         ),
-    ]
-    .into_iter()
-    .filter(|(_, items, _)| !items.is_empty())
-    .map(|(heading, items, note)| Group {
-        heading,
-        items,
-        note,
-    })
-    .collect()
+    ];
+    let group = |(heading, items, note): (_, Vec<_>, _)| {
+        (!items.is_empty()).then_some(Group {
+            heading,
+            items,
+            note,
+            grave: false,
+        })
+    };
+    first
+        .into_iter()
+        .filter_map(group)
+        .chain(spaces)
+        .chain(last.into_iter().filter_map(group))
+        .collect()
 }
 
 /// Adds a line that is not there yet. The lists this is used for are short,
@@ -224,39 +249,66 @@ fn cut(words: &str, most: usize) -> String {
     out
 }
 
+/// Collections with what may be done in each, every one once and in order,
+/// and none that `*` leaves nothing to say of.
+fn combined<'a>(mut records: Vec<(Cow<'a, str>, Actions)>) -> Vec<(Cow<'a, str>, Actions)> {
+    records.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    records.dedup_by(|(name, more), (there, actions)| {
+        let same = name == there;
+        if same {
+            actions.0 |= more.0;
+        }
+        same
+    });
+    // `*` sorts before any name.
+    let in_all = records
+        .first()
+        .filter(|(name, _)| name == "*")
+        .map_or(0, |(_, actions)| actions.0);
+    records.retain(|(name, actions)| name == "*" || actions.0 & !in_all != 0);
+    records
+}
+
+/// What may be done, in words.
+fn doing(actions: Actions) -> &'static str {
+    match actions.0 {
+        1 => "create",
+        2 => "change",
+        3 => "create and change",
+        4 => "delete",
+        5 => "create and delete",
+        6 => "change and delete",
+        _ => "create, change and delete",
+    }
+}
+
+/// Adds the first few of some names, and says how many more there are.
+fn list(line: &mut String, names: &[&str]) {
+    for (at, name) in names.iter().take(MOST_NAMED).enumerate() {
+        if at > 0 {
+            line.push_str(", ");
+        }
+        line.push_str(name);
+    }
+    let more = names.len().saturating_sub(MOST_NAMED);
+    if more > 0 {
+        line.push_str(" and ");
+        line.push_str(&alloc::string::ToString::to_string(&more));
+        line.push_str(" more");
+    }
+}
+
 /// A line for each collection, with everything that may be done in it
 /// whichever scopes said so.
-fn describe_records(mut records: Vec<(Cow<'_, str>, Actions)>) -> Vec<String> {
-    records.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+fn describe_records(records: Vec<(Cow<'_, str>, Actions)>) -> Vec<String> {
     let mut lines = Vec::new();
-    let mut in_all = Actions::NONE;
-    for same in records.chunk_by(|a, b| a.0 == b.0) {
-        let Some((collection, _)) = same.first() else {
-            continue;
-        };
-        let actions = same
-            .iter()
-            .fold(Actions::NONE, |all, (_, some)| Actions(all.0 | some.0));
-        // `*` sorts before any name, so what may be done everywhere is
-        // known by the time the others come, and is not said again.
-        if collection == "*" {
-            in_all = actions;
-        } else if Action::ALL
-            .into_iter()
-            .all(|action| in_all.has(action) || !actions.has(action))
-        {
-            continue;
+    for (collection, actions) in combined(records) {
+        let mut line = String::from(doing(actions));
+        if let Some(first) = line.get_mut(..1) {
+            first.make_ascii_uppercase();
         }
-        let mut line = String::from(match actions.0 {
-            1 => "Create ",
-            2 => "Change ",
-            3 => "Create and change ",
-            4 => "Delete ",
-            5 => "Create and delete ",
-            6 => "Change and delete ",
-            _ => "Create, change and delete ",
-        });
-        match &**collection {
+        line.push(' ');
+        match &*collection {
             "*" => line.push_str("records of every kind, whichever app they belong to"),
             "app.bsky.actor.profile" => line.push_str("your Bluesky profile"),
             "app.bsky.feed.like" => line.push_str("likes on Bluesky"),
@@ -312,18 +364,8 @@ fn describe_calls(mut calls: Vec<(Cow<'_, str>, Cow<'_, str>)>) -> Vec<String> {
         if first == "*" {
             line.push_str("everything it offers");
         } else {
-            for (at, (_, method)) in same.iter().take(METHODS_NAMED).enumerate() {
-                if at > 0 {
-                    line.push_str(", ");
-                }
-                line.push_str(method);
-            }
-            let more = same.len().saturating_sub(METHODS_NAMED);
-            if more > 0 {
-                line.push_str(" and ");
-                line.push_str(&alloc::string::ToString::to_string(&more));
-                line.push_str(" more");
-            }
+            let methods: Vec<&str> = same.iter().map(|(_, method)| &**method).collect();
+            list(&mut line, &methods);
         }
         lines.push(line);
     }
@@ -337,7 +379,7 @@ mod tests {
     /// The page's lines for a list, each group as `heading: item; item`.
     fn lines(list: &str) -> Vec<String> {
         let scopes: Vec<Scope<'_>> = list.split(' ').map(Scope::parse).collect();
-        describe(&scopes)
+        describe(&scopes, None)
             .into_iter()
             .map(|group| alloc::format!("{}: {}", group.heading, group.items.join("; ")))
             .collect()
@@ -476,7 +518,7 @@ mod tests {
             .split(' ')
             .map(Scope::parse)
             .collect::<Vec<_>>();
-        let noted: Vec<_> = describe(&scopes)
+        let noted: Vec<_> = describe(&scopes, None)
             .into_iter()
             .filter_map(|group| Some((group.heading, group.note?)))
             .collect();
@@ -499,7 +541,7 @@ mod tests {
     fn what_will_not_be_given_is_said_by_its_kind() {
         assert_eq!(
             lines(
-                "blob?accept=Image/*&accept=text/x blob:*/* space:a.b.c?skey=%41 space:a.b.d \
+                "blob?accept=Image/*&accept=text/x blob:*/* space:a.b.c?skey= space:a.b \
                  repo:Checked_by_your_server space?x openid"
             ),
             [
@@ -552,10 +594,18 @@ mod tests {
             "account:status?action=manage",
             "identity:handle",
             "identity:*",
+            "space:*?authority=*",
+            "space:*?authority=*&action=read_self",
+            "space:*?authority=did:web:example.com&collection=*",
+            "space:a.b.c?authority=*&skey=self&collection=a.b.d&action=create",
+            "space:a.b.c?action=read_self",
+            "space:a.b.c?collection=*&action=delete&action=read_self",
+            "space:a.b.c?action=read_self&manage=create&manage=update&manage=delete",
+            "space:a.b.c?skey=self&manage=update",
         ];
         let items = |scopes: &[&str]| -> Vec<String> {
             let scopes: Vec<_> = scopes.iter().map(|s| Scope::parse(s)).collect();
-            describe(&scopes)
+            describe(&scopes, None)
                 .into_iter()
                 .inspect(|group| assert!(!group.heading.starts_with("Asked for")))
                 .flat_map(|group| group.items)
@@ -568,7 +618,9 @@ mod tests {
                 let covered = match other {
                     "transition:generic" => scope.starts_with("repo") || scope.starts_with("blob"),
                     "repo:*" => scope.starts_with("repo"),
-                    _ => false,
+                    // Scopes for the same spaces share a line, which the test
+                    // after this one looks at.
+                    _ => scope.starts_with("space") && other.starts_with("space"),
                 };
                 for both in [items(&[scope, other]), items(&[other, scope])] {
                     assert!(

@@ -18,7 +18,9 @@ use super::proxy::APPVIEW;
 use super::{App, Call, Failure};
 use crate::oauth::{self, unix_secs};
 use solarpds_drisl::{Value, from_json};
-use solarpds_oauth::scope::{Action, Permissions, needed_blob, needed_repo, needed_rpc};
+use solarpds_oauth::scope::{
+    Action, Permissions, is_space_method, needed_blob, needed_repo, needed_rpc,
+};
 use solarpds_oauth::session::access_is_over;
 use solarpds_oauth::tokens::SessionId;
 use solarpds_repo::{PublicKey, token};
@@ -219,17 +221,16 @@ impl Auth {
     }
 
     /// Whether `lxm` is a method that only a privileged app password may
-    /// call, and this is another. What an OAuth session may call is in its
-    /// scopes, private messages with the rest.
+    /// call, and this is another; or one for spaces, which none may, here or
+    /// on another server. What an OAuth session may call is in its scopes,
+    /// private messages with the rest.
     pub(super) fn lacks_privilege(&self, lxm: &str) -> bool {
-        privileged_method(lxm)
-            && matches!(
-                self.grant,
-                Grant::AppPassword {
-                    privileged: false,
-                    ..
-                }
-            )
+        match self.grant {
+            Grant::AppPassword { privileged, .. } => {
+                is_space_method(lxm) || (privileged_method(lxm) && !privileged)
+            }
+            _ => false,
+        }
     }
 
     /// Checks once more that what the token was made with is there, an OAuth
