@@ -14,9 +14,9 @@
 //! It holds while nobody else, from another network, has the document read.
 
 use super::caller::tests::start;
-use crate::space_support::oauth::now;
+use crate::space_support::oauth::{now, sign, unique};
 use crate::space_support::syncer::{Mac, Syncer};
-use crate::space_support::{Person, World};
+use crate::space_support::{Person, World, alg, by_members};
 use serde_json::json;
 use solarpds_repo::Curve;
 
@@ -99,5 +99,69 @@ fn whoever_uses_up_his_own_look_ups_is_not_judged_by_an_older_document() {
     assert_eq!(
         let_in, [0u64; 0],
         "so many minutes after the key was changed whoever has the old one is given the record"
+    );
+}
+
+/// Asks for a credential with the word of a member, Ben, signed with the key he
+/// changed 23 hours ago, after so many strangers were looked up from the same
+/// address. Gives the status. Whoever is let in by that is let in to every
+/// space here that Ben may read.
+fn authorize_with_a_members_old_key(strangers: usize) -> u16 {
+    let world = World::new();
+    let ann = Person::new("ann", "home.test");
+    let here = start(&world, "home.test", &[&ann]);
+    let ben = Person::new("ben", "away.test");
+    ben.publish(&world);
+    let space = ann.space("ours");
+    let members = [(&ben, true, true)];
+    here.server
+        .keep_space(&ann, &space, &by_members(false, false), &members);
+    let ask = |from: &Person, space: &str, at: &str| {
+        let claims = json!({
+            "iss": from.did,
+            "sub": space,
+            "aud": format!("{}#atproto_pds", ann.did),
+            "iat": now() + 2,
+            "exp": now() + 62,
+            "jti": unique(),
+        });
+        let header = json!({
+            "typ": "atproto-space-delegation+jwt",
+            "alg": alg(&from.key),
+            "kid": "#atproto",
+        });
+        let input = json!({
+            "space": space,
+            "credentialKey": Syncer::new(3).credential_key(),
+            "delegationToken": sign(&from.key, &header, &claims),
+        });
+        let headers = format!("Content-Type: application/json\r\nX-Forwarded-For: {at}\r\n");
+        let method = "com.atproto.space.authorizeSpaceSync";
+        here.server
+            .ask("POST", method, &headers, &input.to_string())
+    };
+    assert_eq!(ask(&ben, &space, "20.0.0.1").status, 200);
+
+    // Ben changes his key, or moves to another server, which changes it.
+    ben.with_key(Curve::K256, 78).publish(&world);
+    here.memory.skip_ms(23 * 60 * MINUTE_MS);
+    for n in 0..strangers {
+        let nobody = Person::new(&format!("nobody{n}"), "bad.test");
+        ask(&nobody, &ann.space("none"), "66.6.6.6");
+    }
+    ask(&ben, &space, "66.6.6.6").status
+}
+
+#[test]
+fn a_members_old_key_opens_nothing_when_it_was_changed_a_day_ago() {
+    assert_eq!(authorize_with_a_members_old_key(0), 400);
+}
+
+#[test]
+fn whoever_uses_up_his_own_look_ups_is_given_no_credential_by_a_members_old_key() {
+    assert_ne!(
+        authorize_with_a_members_old_key(300),
+        200,
+        "23 hours after the key was changed whoever has the old one is given a credential"
     );
 }
