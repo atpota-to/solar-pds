@@ -315,6 +315,14 @@ impl Store {
             }
             wanted.insert(path.to_owned(), before);
         }
+        // A log that nothing was let go from begins before there was a record.
+        if head.floor.is_none() {
+            for (path, before) in wanted {
+                if before.is_some() {
+                    each(Fault::LogStep(path));
+                }
+            }
+        }
         if count != head.ops {
             each(Fault::LogCount);
         }
@@ -337,49 +345,62 @@ impl Store {
             did: Some(&account.did),
             space: None,
         };
-        // Rows that wait to be cleared hold what they name as well.
-        let mut held = self.conn.prepare(
-            "SELECT h.cid FROM blob_hold h
-             WHERE h.account = ?1 AND h.module = ?2
-               AND NOT EXISTS (
-                 SELECT 1 FROM (SELECT rows FROM space_repo WHERE account = ?1
-                                UNION ALL SELECT rows FROM space_spare WHERE account = ?1) n
-                 WHERE EXISTS (SELECT 1 FROM space_record_blob b
-                               WHERE b.repo = n.rows AND b.cid = h.cid))
-             ORDER BY h.cid",
-        )?;
+        // Rows that wait to be cleared hold what they name as well, and are no
+        // repo's: a blob that only those name is not counted.
+        let named_by = |table: &str| {
+            format!(
+                "EXISTS (SELECT 1 FROM {table} n WHERE n.account = ?1 AND EXISTS (
+                   SELECT 1 FROM space_record_blob b WHERE b.repo = n.rows AND b.cid = h.cid))"
+            )
+        };
+        let mut held = self.conn.prepare(&format!(
+            "SELECT h.cid, {}, {} FROM blob_hold h
+             WHERE h.account = ?1 AND h.module = ?2 ORDER BY h.cid",
+            named_by("space_repo"),
+            named_by("space_spare")
+        ))?;
         let mut rows = held.query((account.id, MODULE.0))?;
         while let Some(row) = rows.next()? {
-            each(no_space, Fault::HeldForNothing(cid_at(row, 0)?));
+            if row.get(1)? {
+                checked.blobs += 1;
+            } else if !row.get::<_, bool>(2)? {
+                each(no_space, Fault::HeldForNothing(cid_at(row, 0)?));
+            }
         }
 
-        // Each blob of each repo once, and told of only at the first repo that
-        // names it: by the account's repos in order, the smallest.
+        // Each blob of each repo, and with a fault only where it comes first:
+        // it is one blob, however many repos name it.
         let mut named = self.conn.prepare(
-            "SELECT DISTINCT b.cid, s.uri,
+            "SELECT DISTINCT r.id, b.cid, s.uri,
                     EXISTS (SELECT 1 FROM blob_hold h
                             WHERE h.account = ?1 AND h.cid = b.cid AND h.module = ?2)
-             FROM space_repo r JOIN space s ON s.id = r.space
+             FROM space_repo r CROSS JOIN space s ON s.id = r.space
              CROSS JOIN space_record_blob b ON b.repo = r.rows
-             WHERE r.account = ?1
-               AND NOT EXISTS (SELECT 1 FROM space_repo e
-                               WHERE e.account = ?1 AND e.space < r.space
-                                 AND EXISTS (SELECT 1 FROM space_record_blob o
-                                             WHERE o.repo = e.rows AND o.cid = b.cid))
-             ORDER BY r.space, b.cid",
+             WHERE r.account = ?1 ORDER BY r.id, b.cid",
+        )?;
+        let mut before = self.conn.prepare(
+            "SELECT 1 FROM space_repo r WHERE r.account = ?1 AND r.id < ?2
+               AND EXISTS (SELECT 1 FROM space_record_blob b WHERE b.repo = r.rows AND b.cid = ?3)",
         )?;
         let mut rows = named.query((account.id, MODULE.0))?;
         while let Some(row) = rows.next()? {
-            checked.blobs += 1;
-            let cid = cid_at(row, 0)?;
+            let cid = cid_at(row, 1)?;
+            let held: bool = row.get(3)?;
+            let here = self.blob_held(account, &cid)?.is_some();
+            if (held && here)
+                || before.exists((account.id, row.get::<_, i64>(0)?, cid.as_bytes().as_slice()))?
+            {
+                continue;
+            }
             let at = FaultAt {
-                space: Some(text_at(row, 1)?),
+                space: Some(text_at(row, 2)?),
                 ..no_space
             };
-            if !row.get::<_, bool>(2)? {
+            if !held {
+                checked.blobs += 1;
                 each(at, Fault::NotHeld(cid));
             }
-            if self.blob_held(account, &cid)?.is_none() {
+            if !here {
                 each(at, Fault::BlobMissing(cid));
             }
         }
