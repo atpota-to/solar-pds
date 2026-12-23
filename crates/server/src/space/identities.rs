@@ -211,6 +211,15 @@ pub(crate) fn identity(
     known(office, errand, did, at_most_ms).map(|known| known.identity)
 }
 
+/// Forgets that `did` could not be looked up, for one who asked of this
+/// server's own accord. That is remembered for a minute, and whoever comes
+/// meanwhile is told to come back. After a power cut the box is there before the
+/// router is, and nobody is to be kept out for longer than the router is away.
+pub(super) fn forget_failure(memory: &Memory, did: Did<'_>) {
+    let mut identities = hold(&memory.spaces.identities);
+    identities.known.forget_failure(did.as_str());
+}
+
 /// Whether `did` signed something, as `good` says of the key it is given.
 /// `made` is when they say they made it, in seconds, if they say.
 ///

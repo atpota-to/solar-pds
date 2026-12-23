@@ -925,6 +925,15 @@ impl<V, E: Clone> Cache<V, E> {
         entry.failed.as_ref().map(|(why, _)| Err(why.clone()))
     }
 
+    /// Forgets that what goes by this name could not be had, so that the next to
+    /// want it has it asked for. A copy that is still good stays.
+    pub(crate) fn forget_failure(&mut self, key: &str) {
+        self.entries.retain_mut(|entry| {
+            entry.failed.take_if(|_| entry.key == key);
+            entry.good.is_some() || entry.failed.is_some()
+        });
+    }
+
     /// Keeps `value`, which takes about `size` bytes, or why it could not be
     /// had. What there is no room for at all is not kept.
     pub(crate) fn keep(&mut self, key: &str, value: Result<Arc<V>, E>, size: usize, now_ms: u64) {

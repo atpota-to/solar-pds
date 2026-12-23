@@ -18,7 +18,7 @@ use super::desk::End;
 use super::sending::{PATIENCE, WHOLE, claim, is_there};
 use crate::oauth::{Ask, Errand, Missing, Told, random};
 use crate::respond::procedure::new_token_id;
-use crate::space::identities::{identity, origin};
+use crate::space::identities::{forget_failure, identity, origin};
 use crate::space::managed::in_query;
 use crate::space::notify::{Refused, Word, accept};
 use crate::space::{Office, may_pass};
@@ -43,8 +43,12 @@ pub(super) fn ask(office: Office<'_>, job: u64, writer: &FarWriter) -> End {
         return End::Nothing;
     };
     let mut errand = Errand::own(office.memory, Instant::now() + WHOLE);
-    let who = identity(office, &mut errand, did, false).ok();
-    let Some(at) = who.and_then(|who| who.pds()) else {
+    let Ok(who) = identity(office, &mut errand, did, false) else {
+        // They may be here themselves in a moment.
+        forget_failure(office.memory, did);
+        return End::Nowhere;
+    };
+    let Some(at) = who.pds() else {
         return End::Nowhere;
     };
     if Some(&at) == origin(&office.memory.origin).as_ref() {

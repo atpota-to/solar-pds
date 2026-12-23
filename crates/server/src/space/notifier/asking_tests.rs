@@ -2,8 +2,8 @@
 //! their repo makes of it, and what comes of each answer.
 
 use super::super::round::tests::{
-    CHECK, LATEST, READER, Two, after, asked_at, hosted, is_at, managed, refuses, rests, says,
-    settle, two, updates, writers,
+    CHECK, LATEST, READER, Two, after, asked_at, hosted, is_at, managed, note, refuses, rests,
+    says, settle, two, updates, writers,
 };
 use super::*;
 use crate::oauth_support::{claims, now};
@@ -119,6 +119,32 @@ fn whoever_has_not_answered_yet_is_asked_again_and_whoever_has_is_not() {
     after(&two.home, 60 * 1000);
     at(&two, rev);
     rests(&two.home);
+}
+
+/// The box is there before the router, and has just found that nobody can be
+/// looked up. Whoever writes in the next moment is heard all the same.
+#[test]
+fn whoever_could_not_be_looked_up_to_be_asked_is_not_kept_out_for_it() {
+    let mut two = two();
+    two.hears_of(&two.ben.did, 1);
+    let list = two.ann.space("list");
+    let may = [(&two.bea, true, true)];
+    let policy = by_members(false, false);
+    two.home.server.keep_space(&two.ann, &list, &policy, &may);
+    settle(&two.home);
+    two.world.make("plc.directory", Ill::Down);
+    again(&mut two);
+    let asked = two.world.asked();
+    // One is known to write, and one is on a list.
+    for (who, space) in [(&two.ben, &two.space), (&two.bea, &list)] {
+        assert!(asked.iter().any(|one| one.at.contains(&who.did)));
+        two.world.heal("plc.directory");
+        let path = "com.example.note/one";
+        let rev = two.away.server.write(who, space, path, &note("back"));
+        settle(&two.away);
+        rests(&two.away);
+        assert_eq!(writers(&two.home, space), [(who.did.clone(), rev)]);
+    }
 }
 
 /// It is not asked for ever about one who does not come back, and a server with
