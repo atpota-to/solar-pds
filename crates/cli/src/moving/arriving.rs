@@ -537,7 +537,7 @@ impl Arriving<'_> {
             return Ok(());
         };
         self.store
-            .space_deleted_meanwhile(&hosted, now_micros()?)
+            .space_deleted_meanwhile(&hosted, &self.old.base, now_micros()?)
             .map_err(|e| e.to_string())?;
         self.empty(space)?;
         if brought {
@@ -566,7 +566,7 @@ impl Arriving<'_> {
     /// Deletes it without a word; says whether there was anything.
     fn empty(&self, space: SpaceRef<'_>) -> Result<bool, String> {
         self.store
-            .space_repo_gone(self.account, space, now_micros()?)
+            .space_repo_gone(self.account, space, &self.old.base, now_micros()?)
             .map_err(|e| e.to_string())
     }
 

@@ -6,7 +6,8 @@
 
 use super::host::{live, stored_space, take_on};
 use super::members::{MAX_MEMBERS, put_member};
-use super::repo::digest_column;
+use super::repo::{digest_column, space_id};
+use super::same::{SameAt, Settings, keep, nothing_written};
 use super::writers::{AHEAD_MICROS, MAX_WRITERS, keep_writer};
 use super::{Bound, Changed, Hosted, SpaceCommitted, SpaceError, SpaceHead, schema};
 use crate::session::micros;
@@ -195,6 +196,22 @@ impl Store {
         archive: &mut dyn Read,
         now_micros: u64,
     ) -> Result<Changed, SpaceError> {
+        self.space_meta_import_from(account, space, archive, "", now_micros)
+    }
+
+    /// The same of an archive that came from the server at this address: see
+    /// [`SameAt::server`]. If the account is not active here, the space's settings
+    /// are then the same at both, and it is kept that they are. What there was of
+    /// the account's repo in it has still to come, unless what is here of that is
+    /// what was the same there before.
+    pub fn space_meta_import_from(
+        &self,
+        account: &Account,
+        space: SpaceRef<'_>,
+        archive: &mut dyn Read,
+        server: &str,
+        now_micros: u64,
+    ) -> Result<Changed, SpaceError> {
         if space.authority().as_str() != account.did {
             return Err(SpaceError::NotTheAuthority);
         }
@@ -213,23 +230,7 @@ impl Store {
             newest: None,
             own: None,
         };
-        let mut reader = Reader::new();
-        let mut piece = vec![0; PIECE];
-        loop {
-            let read = match archive.read(&mut piece) {
-                Ok(read) => read,
-                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                Err(e) => return Err(SpaceError::Store(Error::Io(e))),
-            };
-            if read == 0 {
-                break;
-            }
-            reader.feed(piece.get(..read).unwrap_or_default());
-            while let Some(entry) = reader.next().map_err(SpaceError::Meta)? {
-                importing.take(entry)?;
-            }
-        }
-        reader.finish().map_err(SpaceError::Meta)?;
+        each_entry(archive, &mut |entry| importing.take(entry))?;
         let Importing {
             id, newest, own, ..
         } = importing;
@@ -277,6 +278,20 @@ impl Store {
                 }
             }
         }
+        if moving {
+            let here = self.written_now(account, space)?;
+            let known = self.space_same(account, space)?;
+            let same = SameAt {
+                server: server.to_owned(),
+                went: false,
+                settings: self.space_settings(account, space)?,
+                here,
+                there: known
+                    .filter(|known| known.server == server && known.here == here)
+                    .and_then(|known| known.there),
+            };
+            keep(&tx, account.id, id, &same)?;
+        }
         tx.commit()?;
         // What is remembered may be of a repo that is owed again now.
         self.told.forget_all();
@@ -288,17 +303,21 @@ impl Store {
     }
 
     /// Deletes a space of an account that is on its way here, which has deleted it
-    /// where it comes from since the space was brought. As
-    /// [`Store::space_delete`], which is for an active account.
+    /// at `server`, where it comes from or went, since it was the same there. As
+    /// [`Store::space_delete`], which is for an active account. It is the same at
+    /// both again then.
     pub fn space_deleted_meanwhile(
         &self,
         space: &Hosted,
+        server: &str,
         now_micros: u64,
     ) -> Result<(), SpaceError> {
         self.check_private()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         crate::power::open_for_writes(&tx)?;
         let gone = self.delete_in(&tx, space, now_micros)?;
+        let same = nothing_at(server, Settings::Deleted);
+        keep(&tx, space.account.id, space.id, &same)?;
         tx.commit()?;
         self.settled(gone.repo.as_ref());
         self.clear_spare_rows(now_micros);
@@ -377,10 +396,10 @@ impl Store {
     }
 
     /// Empties the repo in a space of an account that is on its way here, which
-    /// has nothing in it any more where it comes from. The repo then came from
-    /// nowhere, whether or not there was anything to delete: that is what this
-    /// says. In a space of the account's own that is here, what the policy and
-    /// the members are published as stays.
+    /// has nothing in it any more at `server`, where it comes from or went. It is
+    /// the same at both then. It says whether there was anything to delete. In a
+    /// space of the account's own that is here, what the policy and the members
+    /// are published as stays; one that is not has been deleted there.
     ///
     /// Nothing happens to a repo of an account that is active: what is here is
     /// what there is then.
@@ -388,6 +407,7 @@ impl Store {
         &self,
         account: &Account,
         space: SpaceRef<'_>,
+        server: &str,
         now_micros: u64,
     ) -> Result<bool, SpaceError> {
         self.check_private()?;
@@ -411,6 +431,13 @@ impl Store {
              WHERE account = ?1 AND space = (SELECT id FROM space WHERE uri = ?2)",
         )?
         .execute((account.id, space.as_str()))?;
+        if let Some(id) = space_id(&tx, space)? {
+            let settings = match self.space_settings(account, space)? {
+                Settings::Not if space.authority().as_str() == account.did => Settings::Deleted,
+                settings => settings,
+            };
+            keep(&tx, account.id, id, &nothing_at(server, settings))?;
+        }
         tx.commit()?;
         self.settled(done.as_ref());
         self.clear_spare_rows(now_micros);
@@ -521,6 +548,31 @@ impl Store {
     }
 }
 
+/// Reads an archive of a space's own half to its end, and gives each part of it
+/// until one is refused.
+pub(super) fn each_entry(
+    archive: &mut dyn Read,
+    each: &mut dyn FnMut(Entry<'_>) -> Result<(), SpaceError>,
+) -> Result<(), SpaceError> {
+    let mut reader = Reader::new();
+    let mut piece = vec![0; PIECE];
+    loop {
+        let read = match archive.read(&mut piece) {
+            Ok(read) => read,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => return Err(SpaceError::Store(Error::Io(e))),
+        };
+        if read == 0 {
+            break;
+        }
+        reader.feed(piece.get(..read).unwrap_or_default());
+        while let Some(entry) = reader.next().map_err(SpaceError::Meta)? {
+            each(entry)?;
+        }
+    }
+    reader.finish().map_err(SpaceError::Meta)
+}
+
 /// What a space's set of writers says of an account, if it is in it.
 fn writer_row(tx: &Transaction<'_>, space: i64, did: &str) -> Result<Option<WriterRow>, Error> {
     let mut stmt = tx.prepare_cached(
@@ -536,6 +588,17 @@ fn writer_row(tx: &Transaction<'_>, space: i64, did: &str) -> Result<Option<Writ
         data: digest_column(row.get_ref(1)?.as_blob().map_err(rusqlite::Error::from)?)?,
         space_rev: row.get(2)?,
     }))
+}
+
+/// That the account has nothing in a space, here and at another server.
+fn nothing_at(server: &str, settings: Settings) -> SameAt {
+    SameAt {
+        server: server.to_owned(),
+        went: false,
+        settings,
+        here: nothing_written(),
+        there: Tid::from_parts(0, 0).zip(Some(nothing_written())),
+    }
 }
 
 /// What the authority's repo in a space counts as having come from: the head of

@@ -905,7 +905,9 @@ fn a_space_deleted_where_it_came_from_is_deleted_here_as_any_other() {
     let hosted = w.hosted(&own);
     let refused = w.store.space_delete(&hosted, START + 2);
     assert!(refused.is_err(), "{refused:?}");
-    w.store.space_deleted_meanwhile(&hosted, START + 2).unwrap();
+    w.store
+        .space_deleted_meanwhile(&hosted, "", START + 2)
+        .unwrap();
     assert_eq!(w.hosted(&own).policy(), None);
     assert_eq!(w.members(&own).len(), 0);
     assert_eq!(w.paths(ALICE, &own), [""; 0]);
@@ -915,7 +917,9 @@ fn a_space_deleted_where_it_came_from_is_deleted_here_as_any_other() {
     assert!(!w.paths(ALICE, &kept).is_empty());
     // Once more changes nothing.
     let rev = w.hosted(&own).rev;
-    w.store.space_deleted_meanwhile(&hosted, START + 9).unwrap();
+    w.store
+        .space_deleted_meanwhile(&hosted, "", START + 9)
+        .unwrap();
     assert_eq!(w.hosted(&own).rev, rev);
     check_whole(&w.conn);
 }
@@ -1000,7 +1004,7 @@ fn a_space_that_was_brought_and_is_deleted_was_deleted_when_it_was() {
         import(&w, uri, &archive(uri, ANYONE, &[]), START + 1).unwrap();
     }
     w.store
-        .space_deleted_meanwhile(&w.hosted(&own), START + HOUR)
+        .space_deleted_meanwhile(&w.hosted(&own), "", START + HOUR)
         .unwrap();
     let hosted = w.hosted(&own);
     assert!(!w.store.space_brought(space(&own)).unwrap());
@@ -1112,7 +1116,11 @@ fn a_repo_that_is_gone_where_the_account_comes_from_is_emptied_here() {
         let head = w.store.space_head(&w.alice, space(uri)).unwrap().unwrap();
         w.store.space_written(&head).unwrap()
     };
-    let gone = |uri: &str, now| w.store.space_repo_gone(&w.alice, space(uri), now).unwrap();
+    let gone = |uri: &str, now| {
+        w.store
+            .space_repo_gone(&w.alice, space(uri), "", now)
+            .unwrap()
+    };
     // For one that is active, what is here is what there is.
     assert!(!gone(&far, START + 2));
     assert!(written(&far) && written(&own) && written(&taken));

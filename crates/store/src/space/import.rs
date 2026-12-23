@@ -15,6 +15,7 @@
 //! from which the log does not go back, and reads it as a whole.
 
 use super::repo::{next_rev, published, space_number, too_long};
+use super::same::{SameAt, Settings, keep};
 use super::{SpaceCommitted, SpaceError, links, repo, rows, schema};
 use crate::{Account, Error, Store, rev_value};
 use rusqlite::{Transaction, TransactionBehavior};
@@ -289,6 +290,8 @@ struct Import<'s> {
     waiting: Vec<Arrived>,
     /// How many bytes that is.
     waiting_bytes: usize,
+    /// The address of the server it comes from, or nothing.
+    server: &'s str,
     /// The set hash of every record in the archive.
     all: SetHash,
     /// That of those that are kept, once one is not.
@@ -341,12 +344,26 @@ impl Store {
         input: &mut dyn Read,
         now_micros: u64,
     ) -> Result<SpaceCommitted, SpaceError> {
+        self.space_import_repo_from(account, space, input, "", now_micros)
+    }
+
+    /// The same of an archive that came from the server at this address: see
+    /// [`SameAt::server`]. If the account is not active here, the repo is then the
+    /// same at both, and it is kept that it is.
+    pub fn space_import_repo_from(
+        &mut self,
+        account: &Account,
+        space: SpaceRef<'_>,
+        input: &mut dyn Read,
+        server: &str,
+        now_micros: u64,
+    ) -> Result<SpaceCommitted, SpaceError> {
         self.check_private()?;
         // Asked now as well as in each transaction, so as not to read a large
         // archive for nothing.
         crate::power::open_for_writes(&self.conn)?;
         self.conn.busy_timeout(WAIT).map_err(Error::from)?;
-        let done = self.take_repo_in(account, space, input, now_micros);
+        let done = self.take_repo_in(account, space, input, server, now_micros);
         self.conn
             .busy_timeout(crate::schema::WAIT)
             .map_err(Error::from)?;
@@ -359,6 +376,7 @@ impl Store {
         account: &Account,
         space: SpaceRef<'_>,
         input: &mut dyn Read,
+        server: &str,
         now_micros: u64,
     ) -> Result<SpaceCommitted, SpaceError> {
         let mut import = Import {
@@ -371,6 +389,7 @@ impl Store {
             rows: None,
             waiting: Vec::new(),
             waiting_bytes: 0,
+            server,
             all: SetHash::empty(),
             kept: None,
             received: 0,
@@ -541,6 +560,20 @@ impl Import<'_> {
         self.write_waiting(&tx, rows)?;
         let mut hash = self.kept.take().unwrap_or_else(|| self.all.clone());
         let number = space_number(&tx, space)?;
+        if !active {
+            // Its own settings came first, if it has any here.
+            let known = store.space_same(account, space)?;
+            let same = SameAt {
+                server: self.server.to_owned(),
+                went: false,
+                settings: known
+                    .filter(|known| known.server == self.server)
+                    .map_or(Settings::Not, |known| known.settings),
+                here: hash.data(),
+                there: Some((head.rev, head.data)),
+            };
+            keep(&tx, account.id, number, &same)?;
+        }
         if let Some(policy) = &own {
             publish(&tx, number, rows, policy, &mut hash)?;
         }

@@ -2,7 +2,7 @@
 
 use super::{Bound, SpaceCommitted, SpaceError, SpaceHead, SpaceWrite, links, oplog, rows, schema};
 use crate::{Account, Error, Record, Store, WriteError, cid_column, rev_column, rev_value};
-use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_drisl::Cid;
 use solarpds_space::{Policy, SetHash, reserved};
 use solarpds_syntax::{Nsid, RepoPath, SpaceRef, Tid};
@@ -90,8 +90,8 @@ pub(super) fn space_number(tx: &Transaction<'_>, space: SpaceRef<'_>) -> Result<
 }
 
 /// The set hash of the rows under a number.
-fn state(tx: &Transaction<'_>, rows: i64) -> Result<SetHash, Error> {
-    let found: Option<Option<SetHash>> = tx
+pub(super) fn state(conn: &Connection, rows: i64) -> Result<SetHash, Error> {
+    let found: Option<Option<SetHash>> = conn
         .prepare_cached("SELECT state FROM space_state WHERE repo = ?1")?
         .query_row([rows], |row| {
             Ok(SetHash::from_bytes(row.get_ref(0)?.as_blob()?))

@@ -17,8 +17,8 @@
 //! the repo's side besides. Of the authority's side `host` has the spaces
 //! themselves, `members` the lists of members and what is published, `writers`
 //! the sets of writers, `listeners` who asked to be told, and `meta` moving a
-//! space. `notices` is what is owed to anybody, and `revoked` which credentials
-//! no longer count.
+//! space. `same` is what a move knows of the one before it. `notices` is what is
+//! owed to anybody, and `revoked` which credentials no longer count.
 
 mod archive;
 mod check;
@@ -36,6 +36,7 @@ mod renew;
 mod repo;
 mod revoked;
 mod rows;
+mod same;
 mod schema;
 mod told;
 mod writers;
@@ -57,6 +58,7 @@ pub use read::SpaceSize;
 pub use renew::Renewed;
 pub use repo::{MAX_SPACE_RECORD, MAX_SPACE_WRITES, MAX_UNHEARD};
 pub use revoked::MAX_REVOKED;
+pub use same::{SameAt, Settings, archive_settings, nothing_written};
 pub use told::Word;
 pub use writers::{FarWriter, MAX_UNLISTED_WRITERS, MAX_WRITERS};
 
