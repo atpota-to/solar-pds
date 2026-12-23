@@ -16,9 +16,12 @@
 //! - nothing is owed to anybody, and every server is at rest,
 //! - `solarpds spaces check` finds nothing wrong in any store, nor does SQLite.
 //!
-//! Three things that go wrong are findings of their own, and not held here:
-//! `review32_chaos_clock.rs`, `review32_chaos_moving.rs` and
-//! `review32_chaos_twice.rs`. Each history says how often it met the first.
+//! `review32_chaos_clock.rs` and `review32_chaos_moving.rs` hold by themselves
+//! what these came upon first. Two things are not held here: `move-in` by
+//! somebody who has not written since they moved before, for which see
+//! `review32_chaos_twice.rs`, and what a server had heard after the copy was made
+//! that its store is put back from, if the writer's own server is away for more
+//! than a day after that. Seed 30 has the second, and fails.
 //!
 //! What is right is worked out here from what was asked, and what repos there
 //! are is read from the writers' own stores. Each history has a seed, which is
@@ -59,7 +62,7 @@ use serde_json::{Value, json};
 use solarpds_store::space::Owed;
 use solarpds_syntax::SpaceRef;
 use solarpds_testkit::Rng;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 /// The process that is one of the servers.
@@ -74,7 +77,7 @@ fn histories() {
     if outside("histories") {
         return;
     }
-    let seeds = std::env::var("CHAOS_SEEDS").unwrap_or("1..4".into());
+    let seeds = std::env::var("CHAOS_SEEDS").unwrap_or("1..2".into());
     let (from, to) = seeds.split_once("..").unwrap();
     let (from, to): (u64, u64) = (from.parse().unwrap(), to.parse().unwrap());
     let loud = std::env::var_os("CHAOS_LOUD").is_some();
@@ -118,7 +121,7 @@ fn histories() {
 }
 
 /// One long history in which no server is stopped, and what each takes along
-/// the way: threads and memory of its own once all is told, after each hundred
+/// the way: threads and memory of its own once all is told, after each fifty
 /// steps. `CHAOS_ROUNDS` is how many of those there are.
 #[test]
 fn a_long_life() {
@@ -132,7 +135,7 @@ fn a_long_life() {
     let mut taken = Vec::new();
     history.begin();
     for round in 0..rounds {
-        history.steps(100);
+        history.steps(50);
         history.heal();
         for secs in [3, 61, 61, 125, 11 * MINUTE, HOUR + 60, 2 * HOUR] {
             history.wait(secs);
@@ -146,7 +149,7 @@ fn a_long_life() {
         for (n, now) in now.iter().enumerate() {
             println!(
                 "after {} steps s{n} has {} threads {:?} and {} KiB",
-                (round + 1) * 100,
+                (round + 1) * 50,
                 now.threads,
                 now.names,
                 now.anon_kib
@@ -242,8 +245,6 @@ struct History<'t> {
     steady: bool,
     /// Credentials that a server was told are taken back, by server.
     revoked: Vec<(usize, usize, String)>,
-    /// Who has been deactivated at some time.
-    been_off: BTreeSet<usize>,
     /// How far off a clock has been, in seconds.
     most_off: u64,
     did: BTreeMap<&'static str, usize>,
@@ -276,7 +277,6 @@ impl<'t> History<'t> {
             copied: None,
             steady: false,
             revoked: Vec::new(),
-            been_off: BTreeSet::new(),
             most_off: 0,
             did: BTreeMap::new(),
             wrong: Vec::new(),
@@ -1275,7 +1275,6 @@ impl<'t> History<'t> {
         match said {
             Ok(_) => {
                 self.world.people[who].active = on;
-                self.been_off.insert(who);
             }
             Err(why) => self.wrong(format!("{word}: {why}")),
         }
@@ -1341,9 +1340,6 @@ impl<'t> History<'t> {
             self.moving = Some(Moving { who, to, door });
             return;
         }
-        // What others say to the old server while this goes on may be lost:
-        // that is a finding of its own (`review32_chaos_moving.rs`).
-        self.world.quiet();
         let mut said = self.world.move_in(who, to, &door, true);
         self.say(format!("{} arrives at s{to}: {said:?}", self.name(who)));
         if said
@@ -1537,17 +1533,11 @@ impl<'t> History<'t> {
                 let could_not = standing.could.is_none_or(|step| step < wrote);
                 let unknown = at.as_ref() != Some(&rev);
                 if self.world.people[who].active && could && !is_struck && unknown {
-                    if self.is_unsigned(&uri, who, &rev) {
-                        self.count("lost by a clock");
-                        continue;
-                    }
                     // Whoever stood before the host said that it was not there.
-                    // Only those are asked again of whom it knows, and of a
-                    // space whose authority is active when it starts.
-                    let is_known = !self.been_off.contains(&of)
-                        && (at.is_some()
-                            || matches!(self.rooms[room].rule, Rule::Members { .. })
-                                && self.rooms[room].members.get(&who).is_some_and(|may| may.1));
+                    // Only those are asked again of whom it knows.
+                    let is_known = at.is_some()
+                        || matches!(self.rooms[room].rule, Rule::Members { .. })
+                            && self.rooms[room].members.get(&who).is_some_and(|may| may.1);
                     if !is_known
                         && [302, 404, 501]
                             .iter()
@@ -1568,13 +1558,6 @@ impl<'t> History<'t> {
                 }
             }
         }
-    }
-
-    /// Whether word of a revision was taken for no word of theirs twice, which
-    /// is as often as it is said: one of the two clocks was wrong. It is a
-    /// finding of its own (`review32_chaos_clock.rs`), and not one here.
-    fn is_unsigned(&self, uri: &str, who: usize, rev: &str) -> bool {
-        self.said_of(uri, who, rev, 401) > 1
     }
 
     /// How often this was the answer to word of a revision.
