@@ -784,11 +784,15 @@ fn nobody_who_cannot_be_looked_up_is_told_that_they_are_wrong() {
         // one, and that cannot be found out now.
         asks_to_come_back(&read(&known_space, &known.with_key(Curve::K256, 4)), 503);
     }
-    // When it says that there is nobody, there is nobody.
+    // When it says that there is nobody, there is nobody. That has another
+    // name for each kind of token, as at the reference.
     world.make("plc.directory", Ill::Says(404, None));
     here.memory.skip_ms(3600 * 1000);
     assert_eq!(read(&space, &stranger).error(), (401, "BadJwtIss".into()));
-    assert_eq!(tell(&stranger).error(), (401, "BadJwtIss".into()));
+    assert_eq!(
+        tell(&stranger).error(),
+        (401, "AuthenticationRequired".into())
+    );
 }
 
 #[test]

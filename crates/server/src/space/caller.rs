@@ -168,7 +168,8 @@ fn credential(
     let mut errand = office.errand(call);
     let authority = space.authority();
     let good = |key: &_| token.signed_by(key).is_ok();
-    signed(office, &mut errand, authority, token.iat, &good).map_err(not_signed)?;
+    signed(office, &mut errand, authority, token.iat, &good)
+        .map_err(|why| not_signed(why, "BadJwtIss"))?;
     drop(errand);
     // That may have taken a while, and the account may be gone since.
     let app = office.app();
@@ -302,11 +303,12 @@ fn still_good(
 }
 
 /// What a signature that is no good comes to, on a token that has to be from
-/// whom it says.
-fn not_signed(why: Unsigned) -> Failure {
+/// whom it says. `nobody` is the name of the refusal where there is no such
+/// issuer, or none with a key: the reference has one for each kind of token.
+fn not_signed(why: Unsigned, nobody: &'static str) -> Failure {
     match why {
         Unsigned::Nobody => refused(
-            "BadJwtIss",
+            nobody,
             "The token's issuer has no DID document with a key to check it with.",
         ),
         Unsigned::Not => refused(
@@ -460,7 +462,8 @@ impl<'t> ServiceToken<'t> {
         // Of the two signatures there are for each, both are good: this is
         // not kept, and a token made elsewhere may have either.
         let good = |key: &_| verify_service_either(self.jwt, key).is_ok();
-        signed(office, &mut errand, iss, self.iat, &good).map_err(not_signed)
+        signed(office, &mut errand, iss, self.iat, &good)
+            .map_err(|why| not_signed(why, "AuthenticationRequired"))
     }
 }
 
