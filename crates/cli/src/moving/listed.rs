@@ -3,6 +3,7 @@
 //! what there is to copy, and moving out for what the new server took.
 
 use super::remote::{Failed, Remote, text_of};
+use super::space_of;
 use solarpds_drisl::Value;
 use solarpds_syntax::{SpaceRef, Tid};
 use std::collections::HashSet;
@@ -39,7 +40,7 @@ pub(super) struct Listed {
 impl Listed {
     /// Its reference, which was looked at when the list was read.
     pub(super) fn space(&self) -> Result<SpaceRef<'_>, String> {
-        SpaceRef::new(&self.space).map_err(|e| e.to_string())
+        space_of(&self.space)
     }
 
     /// Whether the account is the space's authority, and so brings its policy

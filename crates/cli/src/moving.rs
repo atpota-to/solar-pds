@@ -30,6 +30,7 @@ use solarpds_repo::plc::{self, PDS_SERVICE, State};
 use solarpds_server::plc_directory::{self, SubmitError};
 use solarpds_store::{Account, Store};
 use solarpds_syntax::SpaceRef;
+use std::fmt;
 
 /// A state put in the order its operation reads back in, so that two can
 /// be compared: the directory gives its maps in canonical order.
@@ -117,15 +118,40 @@ fn space_given(flag: &str, space: &str) -> Result<String, String> {
     }
 }
 
+/// The space of a name that was read from the store, or looked at before.
+fn space_of(name: &str) -> Result<SpaceRef<'_>, String> {
+    SpaceRef::new(name).map_err(|e| e.to_string())
+}
+
 /// How many spaces are named when more than one has the same said of it.
 const NAMED: usize = 3;
 
-/// The first few of some spaces, and how many more there are.
-fn a_few(named: &[String], all: usize) -> String {
-    let some = named.get(..named.len().min(NAMED)).unwrap_or_default();
-    match all.saturating_sub(some.len()) {
-        0 => some.join(", "),
-        more => format!("{} and {more} more", some.join(", ")),
+/// Spaces that have the same said of them: how many, and the first few.
+#[derive(Debug, Default)]
+struct Few {
+    /// How many there are.
+    all: usize,
+    /// The first of them.
+    named: Vec<String>,
+}
+
+impl Few {
+    /// Takes one more.
+    fn add(&mut self, space: &str) {
+        self.all += 1;
+        if self.named.len() < NAMED {
+            self.named.push(space.to_owned());
+        }
+    }
+}
+
+impl fmt::Display for Few {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.named.join(", "))?;
+        match self.all.saturating_sub(self.named.len()) {
+            0 => Ok(()),
+            more => write!(f, " and {more} more"),
+        }
     }
 }
 

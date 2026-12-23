@@ -331,18 +331,13 @@ impl Store {
         account: &Account,
         each: &mut dyn FnMut(&str),
     ) -> Result<(), Error> {
-        if !schema::present(&self.conn)? {
-            return Ok(());
-        }
-        let mut stmt = self.conn.prepare_cached(
+        self.each_name(
             "SELECT s.uri FROM space_repo r JOIN space s ON s.id = r.space
-             WHERE r.account = ?1 AND r.source_rev IS NOT NULL ORDER BY s.uri",
-        )?;
-        let mut found = stmt.query([account.id])?;
-        while let Some(row) = found.next()? {
-            each(row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?);
-        }
-        Ok(())
+             WHERE r.account = (SELECT id FROM account WHERE did = ?1)
+               AND r.source_rev IS NOT NULL ORDER BY s.uri",
+            account,
+            each,
+        )
     }
 
     /// The spaces of its own that the account has here and has deleted, in the
@@ -352,15 +347,28 @@ impl Store {
         account: &Account,
         each: &mut dyn FnMut(&str),
     ) -> Result<(), Error> {
+        self.each_name(
+            "SELECT uri FROM space
+             WHERE uri > 'at:space/' || ?1 || '/' AND uri < 'at:space/' || ?1 || '0'
+               AND host = (SELECT id FROM account WHERE did = ?1) AND policy IS NULL
+             ORDER BY uri",
+            account,
+            each,
+        )
+    }
+
+    /// Gives the names of spaces that a query has for an account's DID.
+    fn each_name(
+        &self,
+        query: &str,
+        account: &Account,
+        each: &mut dyn FnMut(&str),
+    ) -> Result<(), Error> {
         if !schema::present(&self.conn)? {
             return Ok(());
         }
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT uri FROM space
-             WHERE uri > ?1 AND uri < ?2 AND host = ?3 AND policy IS NULL ORDER BY uri",
-        )?;
-        let (from, to) = own_uris(&account.did);
-        let mut found = stmt.query((from, to, account.id))?;
+        let mut stmt = self.conn.prepare_cached(query)?;
+        let mut found = stmt.query([account.did.as_str()])?;
         while let Some(row) = found.next()? {
             each(row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?);
         }
@@ -571,20 +579,16 @@ pub(crate) fn forget_sources(tx: &Transaction<'_>, account: i64, did: &str) -> R
              WHERE account = ?1 AND source_rev IS NOT NULL",
             [account],
         )?;
-        // By their names, and not along everybody's.
+        // By their names, and not along everybody's: the character after a slash
+        // is a zero.
         tx.execute(
             "UPDATE space SET deleted = NULL
-             WHERE uri > ?1 AND uri < ?2 AND policy IS NOT NULL AND deleted IS NOT NULL",
-            own_uris(did),
+             WHERE uri > 'at:space/' || ?1 || '/' AND uri < 'at:space/' || ?1 || '0'
+               AND policy IS NOT NULL AND deleted IS NOT NULL",
+            [did],
         )?;
     }
     Ok(())
-}
-
-/// What the references of an account's own spaces are after, and before: they
-/// begin with its DID and a slash, and the character after a slash is a zero.
-fn own_uris(did: &str) -> (String, String) {
-    (format!("at:space/{did}/"), format!("at:space/{did}0"))
 }
 
 /// Has every writer of a space who is an account here, but for its authority,

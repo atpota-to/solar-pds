@@ -10,7 +10,7 @@
 
 use super::listed::{Head, each_space, head_there};
 use super::remote::{Failed, Remote, object};
-use super::{NAMED, a_few, unended};
+use super::{Few, space_of, unended};
 use solarpds_drisl::{Cid, Value};
 use solarpds_store::space::{SpaceHead, archive_whole};
 use solarpds_store::{Account, Store};
@@ -34,15 +34,6 @@ pub(super) struct Leaving<'a> {
     pub(super) account: &'a Account,
     /// The server it moves to, with its session there.
     pub(super) new: &'a Remote,
-}
-
-/// What came of letting go of an account's spaces.
-#[derive(Debug, Default)]
-pub(super) struct LetGo {
-    /// How many are still here, since the new server does not have them.
-    pub(super) kept: usize,
-    /// The first of those.
-    pub(super) named: Vec<String>,
 }
 
 /// What was sent.
@@ -173,7 +164,7 @@ impl Leaving<'_> {
     /// is told of what they write until the identity names the other.
     pub(super) fn send_again(&self, sent: &SentSpaces) -> Result<(), String> {
         for (space, then) in &sent.own {
-            let space = SpaceRef::new(space).map_err(|e| e.to_string())?;
+            let space = space_of(space)?;
             let hosted = self.store.hosted_space(space).map_err(|e| e.to_string())?;
             if hosted.is_some_and(|hosted| hosted.rev != *then) {
                 self.send_meta(space)?;
@@ -211,32 +202,41 @@ impl Leaving<'_> {
     /// deleted there too. Without it, nobody knows by now whether one of them has
     /// been made again there, so they are only named.
     ///
-    /// Once none is left, it is kept of the account's repos that they went along.
+    /// Gives those that are still here. Once none is, it is kept of the account's
+    /// repos that they went along.
     pub(super) fn let_go(
         &self,
         deleted: Option<&BTreeSet<String>>,
         let_go: &[String],
-    ) -> Result<LetGo, String> {
-        let mut done = LetGo::default();
+    ) -> Result<Few, String> {
+        let mut few = Few::default();
         if !self.store.has_spaces().map_err(|e| e.to_string())? {
-            return Ok(done);
+            return Ok(few);
         }
         let (did, to) = (self.account.did.as_str(), self.new.base.as_str());
-        let mut here = BTreeMap::new();
+        // Its own that are here, until it is known of each whether it can go.
+        let mut here = BTreeSet::new();
         self.each(&mut |space| {
             if space.authority().as_str() == did {
-                here.insert(space.as_str().to_owned(), format!("{to} does not have it"));
+                here.insert(space.as_str().to_owned());
             }
             Ok(())
         })?;
+        let mut keep = BTreeSet::new();
+        let mut kept = |space: String, why: &str| {
+            if !let_go.contains(&space) {
+                println!("{space} is not let go of here: {why}");
+                few.add(&space);
+                keep.insert(space);
+            }
+        };
         let deleted_here = self.deleted()?;
         let (mut still, mut went) = (Vec::new(), Vec::new());
         each_space(self.new, did, &[], &mut |listed| {
             let space = listed.space()?;
-            if let Some(why) = here.get_mut(&listed.space) {
-                match self.has(space, &listed.head)? {
-                    None => _ = here.remove(&listed.space),
-                    Some(lacks) => *why = lacks,
+            if here.remove(&listed.space) {
+                if let Some(lacks) = self.has(space, &listed.head)? {
+                    kept(listed.space.clone(), &lacks);
                 }
             } else if deleted_here.contains(&listed.space) {
                 still.push(listed.space.clone());
@@ -265,17 +265,8 @@ impl Leaving<'_> {
                 ),
             }
         }
-        let mut keep = BTreeSet::new();
-        for (space, why) in here {
-            if let_go.contains(&space) {
-                continue;
-            }
-            println!("{space} is not let go of here: {why}");
-            done.kept += 1;
-            if done.named.len() < NAMED {
-                done.named.push(space.clone());
-            }
-            keep.insert(space);
+        for space in here {
+            kept(space, &format!("{to} does not have it"));
         }
         self.store
             .spaces_left_but(self.account, &keep)
@@ -285,7 +276,7 @@ impl Leaving<'_> {
                 .spaces_went(self.account, &went)
                 .map_err(|e| e.to_string())?;
         }
-        Ok(done)
+        Ok(few)
     }
 
     /// What the new server lacks of a space that it lists, where the account's
@@ -346,9 +337,9 @@ impl Leaving<'_> {
             all.insert(space.as_str().to_owned());
             Ok(())
         })?;
-        let (mut went, mut lacks) = (0, Vec::new());
+        let (mut went, mut lacks) = (0, Few::default());
         for space in all {
-            let named = SpaceRef::new(&space).map_err(|e| e.to_string())?;
+            let named = space_of(&space)?;
             let Some(head) = self.head(named)? else {
                 continue;
             };
@@ -359,15 +350,15 @@ impl Leaving<'_> {
             if source.is_some() {
                 went += 1;
             } else {
-                lacks.push(space);
+                lacks.add(&space);
             }
         }
-        if went + lacks.len() != 0 {
+        if went + lacks.all != 0 {
             println!(
                 "a copy of what {did} had in {} spaces stays in {path} and {path}.blobs. Nobody is \
                  served it, and no command removes it: it goes only with those and with every copy \
                  made of them",
-                went + lacks.len()
+                went + lacks.all
             );
         }
         if went != 0 {
@@ -376,11 +367,10 @@ impl Leaving<'_> {
                  place"
             );
         }
-        if !lacks.is_empty() {
+        if lacks.all != 0 {
             println!(
-                "what {did} has here in {} is nowhere else as it is here: {to} has nothing of it, or \
-                 something older",
-                a_few(&lacks, lacks.len())
+                "what {did} has here in {lacks} is nowhere else as it is here: {to} has nothing of \
+                 it, or something older"
             );
         }
         Ok(())
@@ -398,7 +388,7 @@ impl Leaving<'_> {
                 })
                 .map_err(|e| e.to_string())?;
             for space in &page {
-                each(SpaceRef::new(space).map_err(|e| e.to_string())?)?;
+                each(space_of(space)?)?;
             }
             after = page.pop();
             if after.is_none() {

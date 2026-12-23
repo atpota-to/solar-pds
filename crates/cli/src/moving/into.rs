@@ -406,7 +406,7 @@ impl MoveIn<'_> {
                     "{did} has {spaces} spaces at {}, and {} of them are here: {blobs} blobs \
                      copied this time, {missing} the records in them refer to not here",
                     self.from,
-                    spaces.saturating_sub(copied.failed)
+                    spaces.saturating_sub(copied.failed.all)
                 );
                 if missing != 0 {
                     println!(
@@ -416,12 +416,13 @@ impl MoveIn<'_> {
                 }
             }
         }
-        Ok((copied.failed != 0).then(|| {
+        let failed = copied.failed;
+        Ok((failed.all != 0).then(|| {
             format!(
-                "{} of {did}'s spaces could not be copied: {copied}. No code has been asked for. Run \
+                "{} of {did}'s spaces could not be copied: {failed}. No code has been asked for. Run \
                  move-in again to try again, give --leave-space <space> for one that is to stay \
                  there, or --without-spaces to move without any of them",
-                copied.failed
+                failed.all
             )
         }))
     }
@@ -644,10 +645,10 @@ impl MoveIn<'_> {
             Ok(copied)
         });
         match copied {
-            Ok(copied) if copied.failed == 0 => {}
+            Ok(copied) if copied.failed.all == 0 => {}
             Ok(copied) => println!(
-                "what {did} has in {} of its spaces at {} is not here: {copied}",
-                copied.failed, self.from
+                "what {did} has in {} of its spaces at {} is not here: {}",
+                copied.failed.all, self.from, copied.failed
             ),
             Err(e) => println!(
                 "what {did} has in spaces at {} may not all be here: {e}",

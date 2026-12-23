@@ -1,9 +1,9 @@
 //! The `move-out` command: an account goes from here to another PDS, in one run.
 
-use super::leaving::{Leaving, LetGo, count};
+use super::leaving::{Leaving, count};
 use super::remote::{Remote, json, object, text_of};
 use super::{
-    Sent, Stop, a_few, current, handle_free, is_named, keep_identity, names, password_from_stdin,
+    Sent, Stop, current, handle_free, is_named, keep_identity, names, password_from_stdin,
     same_address, send_operation, space_given, typed, unended, writes_open,
 };
 use crate::{USAGE, now_micros, open};
@@ -510,21 +510,20 @@ impl Finish<'_> {
             account: self.account,
             new: self.new,
         };
-        let LetGo { kept, named } = leaving.let_go(deleted, self.let_go).map_err(|e| {
+        let kept = leaving.let_go(deleted, self.let_go).map_err(|e| {
             format!(
                 "{did} has moved, but its spaces have not been let go of here: {}. What others on \
                  this server write in them does not reach {to} until they are: {again}",
                 unended(&e)
             )
         })?;
-        if kept != 0 {
+        if kept.all != 0 {
             return Err(format!(
-                "{did} has moved, but these of its spaces have not been let go of here: {}. {to} \
+                "{did} has moved, but these of its spaces have not been let go of here: {kept}. {to} \
                  does not have all that is here of them, and what others on this server write in \
                  them does not reach it until they are. Any others have been let go of. If {did} \
                  deleted one there, run this same command again with `--let-go <space>`; if not, \
-                 run it again as it is once {to} has them",
-                a_few(&named, kept)
+                 run it again as it is once {to} has them"
             ));
         }
         leaving.say_what_stays(self.path)

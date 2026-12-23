@@ -16,7 +16,7 @@
 use super::into::take_blob;
 use super::listed::{Head, Heard, Listed, each_space, head_there};
 use super::remote::{Failed, Remote};
-use super::{NAMED, a_few, is_named, kept_pds, names, same_address, typed, unended};
+use super::{Few, is_named, kept_pds, names, same_address, space_of, typed, unended};
 use crate::now_micros;
 use solarpds_drisl::Cid;
 use solarpds_repo::plc::State;
@@ -26,7 +26,6 @@ use solarpds_store::{Account, Store};
 use solarpds_syntax::SpaceRef;
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
-use std::fmt;
 use std::io::{Read, Seek};
 
 /// The most taken of a space's policy, members and writers, in bytes: as much as
@@ -61,17 +60,8 @@ pub(super) struct Copied {
     /// How many spaces the old server has for the account; `None` if it is from
     /// before there were any.
     pub(super) spaces: Option<usize>,
-    /// How many of them could not be copied.
-    pub(super) failed: usize,
-    /// The first of those.
-    pub(super) named: Vec<String>,
-}
-
-impl fmt::Display for Copied {
-    /// Which could not be copied.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&a_few(&self.named, self.failed))
-    }
+    /// Those of them that could not be copied.
+    pub(super) failed: Few,
 }
 
 impl Copied {
@@ -89,10 +79,7 @@ impl Copied {
             Err(Trouble::All(why)) => return Err(format!("{space}: {why}")),
             Err(Trouble::This(why)) => {
                 println!("{space} was not copied: {why}");
-                self.failed += 1;
-                if self.named.len() < NAMED {
-                    self.named.push(space.to_owned());
-                }
+                self.failed.add(space);
             }
         }
         Ok(())
@@ -257,7 +244,7 @@ impl Arriving<'_> {
             };
         }
         for space in &unlisted {
-            let named = SpaceRef::new(space).map_err(|e| e.to_string())?;
+            let named = space_of(space)?;
             if left.contains(space) {
                 println!("{}", self.is_left(named, false));
             } else if self.here(named)? {
@@ -352,7 +339,7 @@ impl Arriving<'_> {
             if self.leave.contains(&space) {
                 continue;
             }
-            let named = SpaceRef::new(&space).map_err(|e| e.to_string())?;
+            let named = space_of(&space)?;
             if let Some(head) = self.head(named)?
                 && self
                     .store
@@ -425,7 +412,7 @@ impl Arriving<'_> {
     /// Sees to a space that is here, or was named, and that the old server does
     /// not list; says whether something was copied.
     fn unlisted(&mut self, space: &str) -> Result<bool, Trouble> {
-        let named = SpaceRef::new(space).map_err(|e| e.to_string())?;
+        let named = space_of(space)?;
         if self.is_to_stay(named) {
             println!("{}", self.is_left(named, false));
             return Ok(false);
@@ -597,7 +584,10 @@ impl Arriving<'_> {
     /// with something in them that came from elsewhere or went there, and those
     /// that were named to the command.
     fn here_or_named(&self) -> Result<BTreeSet<String>, String> {
-        let mut names: BTreeSet<String> = self.replace.iter().chain(self.leave).cloned().collect();
+        let mut names = BTreeSet::new();
+        for named in self.replace.iter().chain(self.leave) {
+            names.insert(named.clone());
+        }
         let did = self.account.did.as_str();
         let authority = solarpds_syntax::Did::new(did).map_err(|e| e.to_string())?;
         self.store
@@ -617,7 +607,7 @@ impl Arriving<'_> {
     /// Whether anything is known here of a space: it is here, or was, or the
     /// account has a repo in it.
     fn was_here(&self, space: &str) -> Result<bool, String> {
-        let space = SpaceRef::new(space).map_err(|e| e.to_string())?;
+        let space = space_of(space)?;
         let hosted = self.store.hosted_space(space).map_err(|e| e.to_string())?;
         Ok(hosted.is_some() || self.head(space)?.is_some())
     }
@@ -690,7 +680,7 @@ impl Arriving<'_> {
     /// A space this move has brought something of, if it has of any.
     fn brought(&self) -> Result<Option<String>, String> {
         for space in self.here_or_named()? {
-            if self.is_brought(SpaceRef::new(&space).map_err(|e| e.to_string())?)? {
+            if self.is_brought(space_of(&space)?)? {
                 return Ok(Some(space));
             }
         }
@@ -850,9 +840,9 @@ pub(super) fn as_it_left(
     store
         .spaces_with_source(account, &mut |space| all.push(space.to_owned()))
         .map_err(|e| e.to_string())?;
-    let (mut named, mut count) = (Vec::new(), 0);
+    let mut few = Few::default();
     for space in all {
-        let at = SpaceRef::new(&space).map_err(|e| e.to_string())?;
+        let at = space_of(&space)?;
         let Some(head) = store.space_head(account, at).map_err(|e| e.to_string())? else {
             continue;
         };
@@ -860,18 +850,14 @@ pub(super) fn as_it_left(
         if source.is_some_and(|(rev, _)| rev == head.rev)
             && store.space_written(&head).map_err(|e| e.to_string())?
         {
-            count += 1;
-            if named.len() < NAMED {
-                named.push(space);
-            }
+            few.add(&space);
         }
     }
     let did = &account.did;
-    Ok((count != 0).then(|| {
+    Ok((few.all != 0).then(|| {
         format!(
-            "what is here of {} is as it was when {did} left: what was changed or deleted at {from} \
-             since is not known here",
-            a_few(&named, count)
+            "what is here of {few} is as it was when {did} left: what was changed or deleted at \
+             {from} since is not known here"
         )
     }))
 }
