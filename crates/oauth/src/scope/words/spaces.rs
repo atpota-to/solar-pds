@@ -135,8 +135,7 @@ impl<'s> Spaces<'s> {
             }
             (Whose::Own, None, _) => "All your own spaces",
             (Whose::Own, Some(_), _) => "Your own ",
-            (Whose::Theirs(_), Some(_), None) => "The ",
-            (Whose::Theirs(_), Some(_), Some(_)) => "The ",
+            (Whose::Theirs(_), Some(_), _) => "The ",
             (_, None, _) => "Every space",
             (_, Some(_), _) => "Every ",
         });
@@ -217,6 +216,12 @@ impl<'s> Spaces<'s> {
                 "change its settings and who is in it",
                 "delete it for everyone in it",
             ]
+        } else if self.whose == Whose::Anyones {
+            [
+                "make new ones of your own",
+                "change their settings and who is in them",
+                "delete them for everyone in them",
+            ]
         } else {
             [
                 "make new ones",
@@ -224,14 +229,17 @@ impl<'s> Spaces<'s> {
                 "delete them for everyone in them",
             ]
         };
-        // Nobody can manage a space but the account that keeps it.
-        let mut if_own = match self.whose {
-            Whose::Own => "",
-            Whose::Anyones => "for those you keep yourself, ",
-            Whose::Theirs(_) => "if that account is this one, ",
+        // Nobody can manage a space but the account that keeps it, and those
+        // it makes are its own.
+        let (mut if_own, from) = match self.whose {
+            Whose::Own => ("", 0),
+            Whose::Anyones => ("for those you keep yourself, ", 1),
+            Whose::Theirs(_) => ("if that account is this one, ", 0),
         };
         for (at, words) in words.into_iter().enumerate() {
-            if manages & (1 << at) != 0 {
+            if manages & (1 << at) != 0 && at < from {
+                what.push(words.into());
+            } else if manages & (1 << at) != 0 {
                 let mut line = String::from(core::mem::take(&mut if_own));
                 line.push_str(words);
                 what.push(line);
@@ -379,6 +387,12 @@ mod tests {
             "Every a.b.c space you are in, and those you join later: see which there are, and \
              read what you put there; for those you keep yourself, change their settings and who \
              is in them; delete them for everyone in them"
+        );
+        assert_eq!(
+            line("space:*?authority=*&skey=x&action=read_self&manage=create&manage=delete"),
+            "Every space called \"x\" you are in, and those you join later: read what you put \
+             there; make new ones of your own; for those you keep yourself, delete them for \
+             everyone in them"
         );
         let scope = format!("space:a.b.c?authority={DID}&action=read_self&manage=update");
         assert_eq!(

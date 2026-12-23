@@ -727,13 +727,13 @@ fn say_whose(html: &mut Html, nsid: &str, title: Option<&str>) {
 fn say_type(html: &mut Html, kind: &SpaceType) {
     html.put("<section class=\"set\"><h3><code>")
         .say(&kind.nsid)
-        .put("</code></h3><p>What goes in spaces of this type is in a list");
+        .put("</code></h3><p>A type of space, with a list of what goes in it,");
     say_whose(html, &kind.nsid, kind.title.as_deref());
     html.put(if kind.is_empty() {
-        " The app asks to write what is on it, and there is nothing on it, so that lets the app \
+        " The app asks to write what is on the list, and there is nothing on it, so that lets it \
          write nothing.</p></section>"
     } else {
-        " The app asks to write what is on it, which is said above. That stays as it is, even if \
+        " The app asks to write what is on the list, which is said above. That stays as it is, even if \
          they change the list later.</p></section>"
     });
 }
@@ -786,12 +786,12 @@ impl Shut {
     fn say(self, html: &mut Html) {
         let which = match self {
             Shut::Nobody => return,
-            Shut::Them => "This account has no spaces switched on yet",
-            Shut::Some => "Not every account on this server has spaces switched on yet",
+            Shut::Them => "Spaces are not switched on for this account yet",
+            Shut::Some => "Spaces are not switched on yet for every account on this server",
         };
         html.put("<p class=\"care\">")
             .put(which)
-            .put(". The app asks to write in spaces that others keep, and until they are switched on this server refuses that, whatever you choose here. Whoever runs this server can do it, with <code>solarpds spaces on</code>.</p>");
+            .put(". The app asks to write in spaces that others keep. Until they are switched on this server refuses that, whatever you choose here. Whoever runs this server can switch them on, with <code>solarpds spaces on</code>.</p>");
     }
 }
 

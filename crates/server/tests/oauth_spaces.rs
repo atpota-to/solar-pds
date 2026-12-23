@@ -34,7 +34,7 @@ const SIMCLUSTER: &str = include_str!("../../../tests/vectors/oauth/simcluster-s
 /// Who keeps the spaces it asks for.
 const GROUP: &str = "did:plc:abqp36iodrdpajuied3h3spq";
 /// What is on a page only when spaces are not switched on for the account.
-const SHUT: &str = "<p class=\"care\">This account has no spaces switched on yet.";
+const SHUT: &str = "<p class=\"care\">Spaces are not switched on for this account yet.";
 
 /// Puts all that leads to a lexicon where it is looked for.
 fn put(server: &Server, publisher: &Publisher, nsid: &str) {
@@ -299,7 +299,7 @@ fn a_type_that_lists_nothing_is_said_to_give_nothing_to_write() {
     assert!(text.contains(
         "<li>Your own net.example.album spaces: read everything their members put there</li>"
     ));
-    assert!(text.contains("there is nothing on it, so that lets the app write nothing."));
+    assert!(text.contains("there is nothing on it, so that lets it write nothing."));
 }
 
 #[test]
@@ -376,13 +376,13 @@ fn an_account_whose_spaces_are_not_on_is_told_before_an_app_would_write_in_anoth
         write.replace("album?", "album?action=delete&"),
     ] {
         let text = page(&server, &scope);
-        assert!(!text.contains("spaces switched on"), "{scope}");
+        assert!(!text.contains("Spaces are not switched on"), "{scope}");
     }
     // One that is switched off can write nothing at all, and is told that.
     server.store().deactivate(DID, now() * 1_000_000).unwrap();
     let text = page(&server, write);
     assert!(text.contains("This account is switched off on this server."));
-    assert!(!text.contains("spaces switched on"));
+    assert!(!text.contains("Spaces are not switched on"));
 }
 
 #[test]
@@ -395,13 +395,13 @@ fn where_it_could_be_anyones_the_page_speaks_of_everyones_spaces() {
         alone.contains("<li>Your own net.example.album spaces: "),
         "{alone}"
     );
-    assert!(!alone.contains("spaces switched on"));
+    assert!(!alone.contains("Spaces are not switched on"));
     let store = server.store();
     add_account(&store, "did:plc:zzzzzzzzzzzzzzzzzzzzzzzz", "other.test");
     let text = page(&server, &scope);
     let theirs = format!("<li>The net.example.album spaces kept by {DID}: ");
     assert!(text.contains(&theirs), "{text}");
-    assert!(text.contains("Not every account on this server has spaces switched on yet."));
+    assert!(text.contains("Spaces are not switched on yet for every account on this server."));
     // An app that asks for one account by name has its own said to be so.
     let hint = [("login_hint", HANDLE)];
     let app = app(&server, &scope);
