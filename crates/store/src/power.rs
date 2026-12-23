@@ -159,6 +159,20 @@ impl Store {
         retry_after: Option<u32>,
         now_micros: u64,
     ) -> Result<(), Error> {
+        self.put_power(state, retry_after, now_micros)?;
+        // A server running on the store may have something to send now, or
+        // has to stop sending.
+        self.announce();
+        Ok(())
+    }
+
+    /// The same, saying nothing: for a caller still in its transaction.
+    fn put_power(
+        &self,
+        state: PowerState,
+        retry_after: Option<u32>,
+        now_micros: u64,
+    ) -> Result<(), Error> {
         let now = i64::try_from(now_micros).map_err(|_| Error::Corrupt("a time out of range"))?;
         self.conn
             .prepare_cached(
@@ -186,8 +200,9 @@ impl Store {
         if !when(&self.power()?) {
             return Ok(false);
         }
-        self.set_power(state, retry_after, now_micros)?;
+        self.put_power(state, retry_after, now_micros)?;
         tx.commit()?;
+        self.announce();
         Ok(true)
     }
 

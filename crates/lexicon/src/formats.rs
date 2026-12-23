@@ -19,6 +19,7 @@ pub fn check(format: &str, s: &str) -> bool {
         "language" => language(s),
         "tid" => Tid::parse(s).is_ok(),
         "record-key" => RecordKey::new(s).is_ok(),
+        "space-ref" => solarpds_syntax::SpaceRef::new(s).is_ok(),
         _ => true,
     }
 }
@@ -147,6 +148,10 @@ pub fn at_uri(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._~:@!$&'()*+,;=%/\\[]#?-".contains(&b))
     {
         return false;
+    }
+    if s.starts_with("at:space/") {
+        return solarpds_syntax::SpaceRef::new(s).is_ok()
+            || solarpds_syntax::space_record_uri(s).is_some();
     }
     let Some(rest) = s.strip_prefix("at://") else {
         return false;

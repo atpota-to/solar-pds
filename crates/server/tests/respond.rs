@@ -81,6 +81,7 @@ fn header<'a>(response: &'a Response, name: &str) -> Option<&'a str> {
 fn bytes(response: &Response) -> &[u8] {
     match &response.body {
         Body::Bytes(bytes) => bytes,
+        Body::File(..) => panic!("an open file where bytes were expected"),
         Body::Repo(_) => panic!("a repo export where bytes were expected"),
         Body::Blob(..) => panic!("a blob where bytes were expected"),
         Body::Subscribe { .. } => panic!("a subscription where bytes were expected"),

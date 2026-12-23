@@ -30,11 +30,12 @@ mod pages;
 mod sets;
 
 pub(crate) use desk::row;
-pub(crate) use memory::Memory;
-pub use outside::{Outside, Trouble, Wanted};
+pub(crate) use gate::verify;
+pub(crate) use memory::{EXPOSED, Memory, add};
+pub use outside::{Ask, MAX_TOLD, Outside, Told, Trouble, Wanted};
+pub(crate) use outside::{Cache, Errand, Missing, NoTurn, SENDERS};
 
 use crate::respond::{App, Body, Response};
-use outside::NoTurn;
 use solarpds_http::Request;
 use solarpds_oauth::metadata;
 use solarpds_oauth::params::OAuthError;
@@ -81,7 +82,7 @@ pub(crate) fn random<const N: usize>() -> Result<[u8; N], String> {
 
 /// Locks a part of the memory. One whose holder panicked is taken all the
 /// same: each is a table that is whole between any two statements.
-fn hold<T>(part: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn hold<T>(part: &Mutex<T>) -> MutexGuard<'_, T> {
     part.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

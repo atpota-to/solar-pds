@@ -170,6 +170,20 @@ pub fn claims_unchecked(token: &str) -> Option<Vec<u8>> {
 /// but every token an account signs is made by its server, and this one
 /// makes only low-S signatures.
 pub fn verify_service(token: &str, key: &crate::PublicKey) -> Result<Vec<u8>, TokenError> {
+    service_claims(token, key, crate::PublicKey::verify)
+}
+
+/// The same for a token another server made, whose signature may be the
+/// high-S one.
+pub fn verify_service_either(token: &str, key: &crate::PublicKey) -> Result<Vec<u8>, TokenError> {
+    service_claims(token, key, crate::PublicKey::verify_either)
+}
+
+fn service_claims(
+    token: &str,
+    key: &crate::PublicKey,
+    check: fn(&crate::PublicKey, &[u8], &[u8]) -> Result<(), crate::BadSignature>,
+) -> Result<Vec<u8>, TokenError> {
     let mut parts = token.split('.');
     let (Some(header), Some(claims), Some(signature), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())
@@ -191,15 +205,23 @@ pub fn verify_service(token: &str, key: &crate::PublicKey) -> Result<Vec<u8>, To
         let Value::Text(typ) = typ else {
             return Err(TokenError::Malformed);
         };
-        if ["at+jwt", "refresh+jwt", "dpop+jwt"].contains(&typ.as_str()) {
+        if [
+            "at+jwt",
+            "refresh+jwt",
+            "dpop+jwt",
+            "atproto-space-delegation+jwt",
+            "atproto-space-credential+jwt",
+            "atproto-client-attestation+jwt",
+        ]
+        .contains(&typ.as_str())
+        {
             return Err(TokenError::Malformed);
         }
     }
     let signed_len = header.len() + 1 + claims.len();
     let signed = token.get(..signed_len).ok_or(TokenError::Malformed)?;
     let signature = from_base64url(signature).ok_or(TokenError::Malformed)?;
-    key.verify(signed.as_bytes(), &signature)
-        .map_err(|_| TokenError::BadSignature)?;
+    check(key, signed.as_bytes(), &signature).map_err(|_| TokenError::BadSignature)?;
     from_base64url(claims).ok_or(TokenError::Malformed)
 }
 

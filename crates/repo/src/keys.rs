@@ -220,6 +220,25 @@ impl PublicKey {
         out
     }
 
+    /// As [`PublicKey::verify`], and takes the high-S signature too: what a
+    /// browser's keys make, and other servers' service tokens. Never for a
+    /// commit or a PLC operation.
+    pub fn verify_either(&self, message: &[u8], signature: &[u8]) -> Result<(), BadSignature> {
+        let low: [u8; 64] = match self {
+            PublicKey::K256(_) => {
+                let sig =
+                    k256::ecdsa::Signature::from_slice(signature).map_err(|_| BadSignature)?;
+                sig.normalize_s().unwrap_or(sig).to_bytes().into()
+            }
+            PublicKey::P256(_) => {
+                let sig =
+                    p256::ecdsa::Signature::from_slice(signature).map_err(|_| BadSignature)?;
+                sig.normalize_s().unwrap_or(sig).to_bytes().into()
+            }
+        };
+        self.verify(message, &low)
+    }
+
     /// Checks `signature` over `message`.
     ///
     /// The message is hashed with SHA-256 first. The signature must be the

@@ -626,9 +626,23 @@ dependencies = [
  "solarpds-mst",
  "solarpds-oauth",
  "solarpds-repo",
+ "solarpds-space",
  "solarpds-store",
  "solarpds-syntax",
  "solarpds-testkit",
+]
+
+[[package]]
+name = "solarpds-space"
+version = "0.0.0"
+dependencies = [
+ "hmac",
+ "p256",
+ "serde_json",
+ "sha2",
+ "solarpds-drisl",
+ "solarpds-repo",
+ "solarpds-syntax",
 ]
 
 [[package]]
@@ -639,6 +653,7 @@ dependencies = [
  "solarpds-drisl",
  "solarpds-mst",
  "solarpds-repo",
+ "solarpds-space",
  "solarpds-syntax",
  "solarpds-testkit",
 ]

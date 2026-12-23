@@ -12,6 +12,7 @@ solarpds-syntax.workspace = true
 solarpds-drisl.workspace = true
 solarpds-mst.workspace = true
 solarpds-repo.workspace = true
+solarpds-space.workspace = true
 solarpds-store.workspace = true
 solarpds-http.workspace = true
 # Records checked against their lexicons as they are written.

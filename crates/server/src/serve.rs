@@ -19,6 +19,7 @@ use crate::respond::{
     procedure_call, proxy_call, refusal, respond_with, sign_proxy, write_response_head,
     write_whole_response, writes_closed,
 };
+use crate::space::{self, Notifier};
 use solarpds_http::{Length, begin_chunk, end_chunk, parse, websocket, write_last_chunk};
 use solarpds_repo::{encode_error, encode_info};
 use solarpds_store::PowerState;
@@ -225,7 +226,10 @@ impl Places {
 }
 
 struct Shared {
-    app: Mutex<App>,
+    /// Shared with the notifier, whose thread is not a connection's.
+    app: Arc<Mutex<App>>,
+    /// What tells others that a space has changed.
+    notifier: Notifier,
     /// What signing in with OAuth remembers, used with the store free.
     oauth: Arc<Memory>,
     limits: Limits,
@@ -334,6 +338,9 @@ impl Shared {
                 *seen = Some(version);
                 drop(seen);
                 events.poke();
+                // Another process wrote: a move, `spaces on`, `activate`,
+                // or `wake`, and something may have to be sent.
+                self.notifier.poke();
             }
             Err(_) => {
                 drop(seen);
@@ -792,9 +799,12 @@ impl Drop for SubscriberPlace {
 ///
 /// Returns only if the listener itself fails.
 pub fn serve(listener: TcpListener, app: App, limits: Limits) -> io::Error {
+    let oauth = app.oauth().clone();
+    let app = Arc::new(Mutex::new(app));
     let shared = Arc::new(Shared {
-        oauth: app.oauth().clone(),
-        app: Mutex::new(app),
+        notifier: Notifier::new(app.clone(), oauth.clone()),
+        oauth,
+        app,
         limits,
         places: Mutex::new(Places::default()),
         subscribers: Mutex::new(Subscribers::default()),
@@ -803,6 +813,8 @@ pub fn serve(listener: TcpListener, app: App, limits: Limits) -> io::Error {
         proxy_turn: Condvar::new(),
     });
     listen_for_news(&shared);
+    // What was owed when the server stopped is still owed.
+    shared.notifier.poke();
     let mut failures = 0u32;
     loop {
         let stream = match listener.accept() {
@@ -994,6 +1006,7 @@ enum Next {
         framing: solarpds_http::Body,
         expect_continue: bool,
         keep_alive: bool,
+        http11: bool,
         dpop: bool,
     },
     /// Something of signing in with OAuth, whose body, if it has one, is
@@ -1005,6 +1018,18 @@ enum Next {
         expect_continue: bool,
         keep_alive: bool,
         head_only: bool,
+        http11: bool,
+        dpop: bool,
+    },
+    /// Something of spaces, whose body, if it has one, is still to be read.
+    Space {
+        call: Box<space::Call>,
+        used: usize,
+        framing: solarpds_http::Body,
+        expect_continue: bool,
+        keep_alive: bool,
+        head_only: bool,
+        http11: bool,
         dpop: bool,
     },
     /// A request for another service, to pass on once its body, if it has
@@ -1016,6 +1041,7 @@ enum Next {
         expect_continue: bool,
         keep_alive: bool,
         head_only: bool,
+        http11: bool,
         dpop: bool,
     },
     /// The connection is finished with, and there is nothing to send.
@@ -1071,11 +1097,34 @@ fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, place: &Place, first: bool) -
                         expect_continue: request.expect_continue,
                         keep_alive: request.keep_alive,
                         head_only: request.method == "HEAD",
+                        http11: request.http11,
                         dpop,
                     });
                 }
                 // A proof's signature is checked before the store is taken.
                 let credentials = shared.oauth.credentials(&request);
+                // Spaces come first: they have ways of their own to say who
+                // is asking.
+                let from = || {
+                    client_key(
+                        stream.peer_addr().ok().map(|a| a.ip()),
+                        stream.local_addr().ok().map(|a| a.ip()),
+                        forwarded_for(&request).as_deref(),
+                    )
+                    .map(|client| client.group)
+                };
+                if let Some(call) = space::call(&request, &credentials, &from) {
+                    return Ok(Next::Space {
+                        call: Box::new(call),
+                        used,
+                        framing: request.body,
+                        expect_continue: request.expect_continue,
+                        keep_alive: request.keep_alive,
+                        head_only: request.method == "HEAD",
+                        http11: request.http11,
+                        dpop,
+                    });
+                }
                 // A procedure's body is read before the store is taken: a
                 // slow client must not hold up everyone else.
                 if let Some((call, takes, needs)) = procedure_call(&request, &credentials) {
@@ -1087,6 +1136,7 @@ fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, place: &Place, first: bool) -
                         framing: request.body,
                         expect_continue: request.expect_continue,
                         keep_alive: request.keep_alive,
+                        http11: request.http11,
                         dpop,
                     });
                 }
@@ -1109,6 +1159,7 @@ fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, place: &Place, first: bool) -
                         expect_continue: request.expect_continue,
                         keep_alive: request.keep_alive,
                         head_only: request.method == "HEAD",
+                        http11: request.http11,
                         dpop,
                     });
                 }
@@ -1368,6 +1419,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     framing,
                     expect_continue,
                     keep_alive,
+                    http11,
                     dpop,
                 } => {
                     first = false;
@@ -1385,7 +1437,13 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     // follows it: the connection ends with the answer.
                     let keep_alive = keep_alive && whole_body;
                     let answer = (marked(response, dpop), None);
-                    if !finish(&mut stream, &mut out, place, answer, keep_alive, false)? {
+                    let how = How {
+                        keep_alive,
+                        head_only: false,
+                        http11,
+                        dpop,
+                    };
+                    if !finish(&mut stream, &mut out, place, answer, how)? {
                         return Ok(());
                     }
                     continue;
@@ -1397,6 +1455,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     expect_continue,
                     keep_alive,
                     head_only,
+                    http11,
                     dpop,
                 } => {
                     first = false;
@@ -1411,7 +1470,46 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     )?;
                     let keep_alive = keep_alive && whole_body;
                     let answer = (marked(response, dpop), None);
-                    if !finish(&mut stream, &mut out, place, answer, keep_alive, head_only)? {
+                    let how = How {
+                        keep_alive,
+                        head_only,
+                        http11,
+                        dpop,
+                    };
+                    if !finish(&mut stream, &mut out, place, answer, how)? {
+                        return Ok(());
+                    }
+                    continue;
+                }
+                Next::Space {
+                    call,
+                    used,
+                    framing,
+                    expect_continue,
+                    keep_alive,
+                    head_only,
+                    http11,
+                    dpop,
+                } => {
+                    first = false;
+                    buf.drain(..used.min(buf.len()));
+                    let (response, whole_body) = run_space(
+                        &mut stream,
+                        &mut buf,
+                        place,
+                        &call,
+                        framing,
+                        expect_continue,
+                    )?;
+                    let keep_alive = keep_alive && whole_body;
+                    let answer = (marked(response, dpop), None);
+                    let how = How {
+                        keep_alive,
+                        head_only,
+                        http11,
+                        dpop,
+                    };
+                    if !finish(&mut stream, &mut out, place, answer, how)? {
                         return Ok(());
                     }
                     continue;
@@ -1423,6 +1521,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     expect_continue,
                     keep_alive,
                     head_only,
+                    http11,
                     dpop,
                 } => {
                     first = false;
@@ -1437,7 +1536,13 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     )?;
                     let keep_alive = keep_alive && whole_body;
                     let answer = (marked(response, dpop), turn);
-                    if !finish(&mut stream, &mut out, place, answer, keep_alive, head_only)? {
+                    let how = How {
+                        keep_alive,
+                        head_only,
+                        http11,
+                        dpop,
+                    };
+                    if !finish(&mut stream, &mut out, place, answer, how)? {
                         return Ok(());
                     }
                     continue;
@@ -1446,67 +1551,13 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
         first = false;
         buf.drain(..used.min(buf.len()));
 
+        let how = How {
+            keep_alive,
+            head_only,
+            http11,
+            dpop,
+        };
         let keep_alive = match &response.body {
-            Body::Bytes(body) => {
-                send_bytes(
-                    &mut stream,
-                    &mut out,
-                    &response,
-                    body,
-                    keep_alive,
-                    head_only,
-                    limits,
-                )?;
-                keep_alive
-            }
-            Body::Repo(export) => {
-                // The length is not known until it has all been read, so it
-                // goes out in chunks. HTTP/1.0 has no chunks, and a body
-                // that ends with the connection cannot show it was cut
-                // short, which an export can be.
-                if !http11 {
-                    let mut refused = refusal(
-                        426,
-                        "InvalidRequest",
-                        "A repo is sent in chunks, which needs HTTP/1.1",
-                    );
-                    // RFC 9110 asks that a sender of Upgrade also name it
-                    // in Connection.
-                    refused.headers.push(("upgrade", "HTTP/1.1".into()));
-                    refused.headers.push(("connection", "upgrade".into()));
-                    let refused = marked(refused, dpop);
-                    send_refusal(&mut stream, &mut out, &refused, false, head_only, limits)?;
-                    false
-                } else if head_only {
-                    head(&mut out, &response, Length::Chunked, keep_alive)?;
-                    send(&mut stream, &out, limits)?;
-                    keep_alive
-                } else {
-                    // An answer that is the commit alone is a few hundred
-                    // bytes, and needs no place for long answers.
-                    let long = !export.commit_only();
-                    let held = if long {
-                        place.take_stream(long_places(&place.shared))
-                    } else {
-                        None
-                    };
-                    if long && held.is_none() {
-                        send_refusal(
-                            &mut stream,
-                            &mut out,
-                            &marked(too_many(), dpop),
-                            keep_alive,
-                            false,
-                            limits,
-                        )?;
-                    } else {
-                        head(&mut out, &response, Length::Chunked, keep_alive)?;
-                        send_export(&mut stream, &mut out, export, place)?;
-                    }
-                    drop(held);
-                    keep_alive
-                }
-            }
             Body::Subscribe {
                 cursor,
                 forwarded_for,
@@ -1572,62 +1623,176 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     }
                 }
             }
-            Body::Blob(path, size) => {
-                // A video can hold its connection as long as a slow reader
-                // takes, like an export, and shares the same places. An
-                // image does not: images are what a reader of the account's
-                // posts asks for most, and they must not wait on exports.
-                let held = if head_only || *size <= SMALL_BLOB {
-                    None
-                } else {
-                    match place.take_stream(long_places(&place.shared)) {
-                        Some(held) => Some(held),
-                        None => {
-                            send_refusal(
-                                &mut stream,
-                                &mut out,
-                                &marked(too_many(), dpop),
-                                keep_alive,
-                                false,
-                                limits,
-                            )?;
-                            if !keep_alive {
-                                close_gently(&mut stream, place);
-                                return Ok(());
-                            }
-                            continue;
-                        }
-                    }
-                };
-                match (head_only, std::fs::File::open(path)) {
-                    (true, _) => {
-                        head(&mut out, &response, Length::Known(*size), keep_alive)?;
-                        send(&mut stream, &out, limits)?;
-                    }
-                    (false, Ok(file)) => {
-                        head(&mut out, &response, Length::Known(*size), keep_alive)?;
-                        send(&mut stream, &out, limits)?;
-                        // The head has gone. If the file turns out shorter
-                        // than the store says, the connection ends before
-                        // the length it promised, which a client notices.
-                        send_file(&mut stream, &mut out, file, *size, place)?;
-                    }
-                    (false, Err(e)) => {
-                        log(format_args!("a blob's file cannot be read: {e}"));
-                        let refused = refusal(500, "InternalServerError", "Internal Server Error");
-                        let refused = marked(refused, dpop);
-                        send_refusal(&mut stream, &mut out, &refused, keep_alive, false, limits)?;
-                    }
-                }
-                drop(held);
-                keep_alive
-            }
+            _ => send_answer(&mut stream, &mut out, place, response, how)?,
         };
         if !keep_alive {
             close_gently(&mut stream, place);
             return Ok(());
         }
     }
+}
+
+/// How an answer is to be sent.
+#[derive(Debug, Clone, Copy)]
+struct How {
+    /// Whether the connection goes on after it.
+    keep_alive: bool,
+    /// Whether only the head is wanted.
+    head_only: bool,
+    /// Whether the client understands chunks.
+    http11: bool,
+    /// Whether it uses DPoP.
+    dpop: bool,
+}
+
+/// Sends an answer of any kind but the start of a subscription, whose
+/// connection becomes something else. Returns whether the connection goes
+/// on.
+fn send_answer(
+    stream: &mut TcpStream,
+    out: &mut Vec<u8>,
+    place: &Place,
+    response: Response,
+    how: How,
+) -> io::Result<bool> {
+    let How {
+        keep_alive,
+        head_only,
+        http11,
+        dpop,
+    } = how;
+    let shared = &place.shared;
+    let limits = &shared.limits;
+    let marked = |mut response: Response, dpop: bool| {
+        if dpop {
+            shared.oauth.mark(&mut response);
+        }
+        response
+    };
+    Ok(match &response.body {
+        Body::Bytes(body) => {
+            send_bytes(stream, out, &response, body, keep_alive, head_only, limits)?;
+            keep_alive
+        }
+        Body::Repo(export) => {
+            // The length is not known until it has all been read, so it
+            // goes out in chunks. HTTP/1.0 has no chunks, and a body
+            // that ends with the connection cannot show it was cut
+            // short, which an export can be.
+            if !http11 {
+                let mut refused = refusal(
+                    426,
+                    "InvalidRequest",
+                    "A repo is sent in chunks, which needs HTTP/1.1",
+                );
+                // RFC 9110 asks that a sender of Upgrade also name it
+                // in Connection.
+                refused.headers.push(("upgrade", "HTTP/1.1".into()));
+                refused.headers.push(("connection", "upgrade".into()));
+                let refused = marked(refused, dpop);
+                send_refusal(stream, out, &refused, false, head_only, limits)?;
+                false
+            } else if head_only {
+                head(out, &response, Length::Chunked, keep_alive)?;
+                send(stream, out, limits)?;
+                keep_alive
+            } else {
+                // An answer that is the commit alone is a few hundred
+                // bytes, and needs no place for long answers.
+                let long = !export.commit_only();
+                let held = if long {
+                    place.take_stream(long_places(&place.shared))
+                } else {
+                    None
+                };
+                if long && held.is_none() {
+                    send_refusal(
+                        stream,
+                        out,
+                        &marked(too_many(), dpop),
+                        keep_alive,
+                        false,
+                        limits,
+                    )?;
+                } else {
+                    head(out, &response, Length::Chunked, keep_alive)?;
+                    send_export(stream, out, export, place)?;
+                }
+                drop(held);
+                keep_alive
+            }
+        }
+        // It takes the connection over, and is not sent from here.
+        Body::Subscribe { .. } => false,
+        Body::File(file, size) => {
+            // As a blob: a long one shares the places of the long answers.
+            let held = if head_only || *size <= SMALL_BLOB {
+                None
+            } else {
+                match place.take_stream(long_places(&place.shared)) {
+                    Some(held) => Some(held),
+                    None => {
+                        let refused = marked(too_many(), dpop);
+                        send_refusal(stream, out, &refused, keep_alive, false, limits)?;
+                        return Ok(keep_alive);
+                    }
+                }
+            };
+            head(out, &response, Length::Known(*size), keep_alive)?;
+            send(stream, out, limits)?;
+            if !head_only {
+                send_file(stream, out, file.try_clone()?, *size, place)?;
+            }
+            drop(held);
+            keep_alive
+        }
+        Body::Blob(path, size) => {
+            // A video can hold its connection as long as a slow reader
+            // takes, like an export, and shares the same places. An
+            // image does not: images are what a reader of the account's
+            // posts asks for most, and they must not wait on exports.
+            let held = if head_only || *size <= SMALL_BLOB {
+                None
+            } else {
+                match place.take_stream(long_places(&place.shared)) {
+                    Some(held) => Some(held),
+                    None => {
+                        send_refusal(
+                            stream,
+                            out,
+                            &marked(too_many(), dpop),
+                            keep_alive,
+                            false,
+                            limits,
+                        )?;
+                        return Ok(keep_alive);
+                    }
+                }
+            };
+            match (head_only, std::fs::File::open(path)) {
+                (true, _) => {
+                    head(out, &response, Length::Known(*size), keep_alive)?;
+                    send(stream, out, limits)?;
+                }
+                (false, Ok(file)) => {
+                    head(out, &response, Length::Known(*size), keep_alive)?;
+                    send(stream, out, limits)?;
+                    // The head has gone. If the file turns out shorter
+                    // than the store says, the connection ends before
+                    // the length it promised, which a client notices.
+                    send_file(stream, out, file, *size, place)?;
+                }
+                (false, Err(e)) => {
+                    log(format_args!("a blob's file cannot be read: {e}"));
+                    let refused = refusal(500, "InternalServerError", "Internal Server Error");
+                    let refused = marked(refused, dpop);
+                    send_refusal(stream, out, &refused, keep_alive, false, limits)?;
+                }
+            }
+            drop(held);
+            keep_alive
+        }
+    })
 }
 
 /// Sends the answer to a request that was dealt with outside [`next`], and
@@ -1641,14 +1806,9 @@ fn finish(
     out: &mut Vec<u8>,
     place: &Place,
     (response, turn): (Response, Option<ProxyTurn<'_>>),
-    keep_alive: bool,
-    head_only: bool,
+    how: How,
 ) -> io::Result<bool> {
-    if let Body::Bytes(body) = &response.body {
-        let limits = &place.shared.limits;
-        send_bytes(stream, out, &response, body, keep_alive, head_only, limits)?;
-    }
-    drop(response);
+    let keep_alive = send_answer(stream, out, place, response, how)?;
     drop(turn);
     if !keep_alive {
         close_gently(stream, place);
@@ -2028,6 +2188,90 @@ fn run_oauth(
         Ok(body) => (oauth::answer(office, call, &body), true),
         Err(_) => (oauth::too_large(office, call), false),
     })
+}
+
+/// Answers something of spaces, its body read first if it has one. Returns
+/// the answer, and whether the body was read to its end.
+///
+/// Kept out of [`connection`], as [`run_oauth`] is.
+#[inline(never)]
+fn run_space(
+    stream: &mut TcpStream,
+    buf: &mut Vec<u8>,
+    place: &Place,
+    call: &space::Call,
+    framing: solarpds_http::Body,
+    expect_continue: bool,
+) -> io::Result<(Response, bool)> {
+    let shared = &place.shared;
+    let limits = &shared.limits;
+    let office = space::Office::new(&shared.app, &shared.oauth, &shared.notifier);
+    // Who is asking, before the body: a request that is refused is not read.
+    let caller = match space::admit(office, call) {
+        Ok(caller) => caller,
+        Err(refused) => return Ok((*refused, false)),
+    };
+    match call.takes() {
+        space::Takes::Nothing => {
+            let no_body = matches!(
+                framing,
+                solarpds_http::Body::None | solarpds_http::Body::Length(0)
+            );
+            Ok((
+                space::answer(office, call, &caller, space::Given::Nothing),
+                no_body,
+            ))
+        }
+        space::Takes::Json(max) => {
+            let stranger = !caller.is_account();
+            let kept = if stranger {
+                place.arriving(Instant::now())
+            } else {
+                place.app_body()
+            };
+            if !kept {
+                return Err(body_error("the place was taken"));
+            }
+            let deadline = stranger.then(|| Instant::now() + limits.head);
+            let read = read_small_body(
+                stream,
+                buf,
+                framing,
+                expect_continue,
+                (max, deadline),
+                limits,
+            )?;
+            if !place.busy() {
+                return Err(body_error("the place was taken"));
+            }
+            Ok(match read {
+                Ok(bytes) => (
+                    space::answer(office, call, &caller, space::Given::Json(&bytes)),
+                    true,
+                ),
+                Err(refused) => (*refused, false),
+            })
+        }
+        space::Takes::File(max) => {
+            if let solarpds_http::Body::Length(length) = framing
+                && length > max
+            {
+                return Ok((body_refused("this is too large"), false));
+            }
+            if !place.app_body() {
+                return Err(body_error("the place was taken"));
+            }
+            if expect_continue {
+                send(stream, b"HTTP/1.1 100 Continue\r\n\r\n", limits)?;
+            }
+            // The store is free all the while: it goes to a scratch file.
+            let mut body = BodyReader::new(stream, buf, framing, limits);
+            let given = space::Given::Body(&mut body);
+            let answer = space::answer(office, call, &caller, given);
+            // Whatever is left of it cannot be told from a next request.
+            Ok((answer, false))
+        }
+    }
 }
 
 /// Reads a body of at most `max` bytes whole, first telling a client that

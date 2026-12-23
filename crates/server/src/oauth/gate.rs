@@ -112,7 +112,7 @@ impl Memory {
 /// Whether `signature` is the P-256 key's of `message`. The library TLS uses
 /// already does it in a fifth of the time the one the repos are signed with
 /// takes, and this is asked at every request of a signed-in app.
-pub(super) fn verify(key: &[u8; 65], message: &[u8], signature: &[u8; 64]) -> bool {
+pub(crate) fn verify(key: &[u8; 65], message: &[u8], signature: &[u8; 64]) -> bool {
     use ring::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
     UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, key)
         .verify(message, signature)

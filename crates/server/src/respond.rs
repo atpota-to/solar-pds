@@ -190,6 +190,9 @@ pub enum Body {
     Repo(Export),
     /// A blob: its file, to be read and sent as it comes, and its size.
     Blob(std::path::PathBuf, u64),
+    /// A file that is already open, to be read and sent as it comes, and its
+    /// size. It has no name any more: it goes when it has been sent.
+    File(std::fs::File, u64),
     /// The answer to a firehose subscription's handshake. The connection
     /// becomes a WebSocket that is sent events after `cursor`, or from now
     /// on if there is none.
@@ -331,7 +334,7 @@ pub(crate) fn log(what: std::fmt::Arguments<'_>) {
 /// its proof or its token is no good come with the header it reads them
 /// from: a client library makes a new proof, or refreshes, only if that
 /// header names the fault.
-fn failed(failure: &Failure) -> Response {
+pub(crate) fn failed(failure: &Failure) -> Response {
     let mut response = refusal(failure.status, failure.error, &failure.message);
     if failure.status == 401
         && matches!(

@@ -13,8 +13,10 @@
 //! Those belong with Lexicon validation.
 #![no_std]
 
+mod space;
 mod tid;
 
+pub use space::{SpaceRef, space_record_uri};
 pub use tid::Tid;
 
 use core::fmt;

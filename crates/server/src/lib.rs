@@ -16,8 +16,9 @@ mod oauth;
 pub mod plc_directory;
 mod respond;
 mod serve;
+mod space;
 
-pub use oauth::{Outside, Trouble, Wanted};
+pub use oauth::{Ask, MAX_TOLD, Outside, Told, Trouble, Wanted};
 pub use respond::{
     App, Body, Config, Events, Response, refusal, respond, write_response_head,
     write_whole_response,

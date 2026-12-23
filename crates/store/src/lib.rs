@@ -16,6 +16,7 @@ mod oauth;
 mod power;
 mod schema;
 mod session;
+pub mod space;
 mod status;
 mod write;
 

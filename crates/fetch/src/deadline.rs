@@ -98,7 +98,7 @@ impl Write for Timed {
 /// than there are ever waits at once: three times as many. One that glibc
 /// takes 28 seconds over, begun as a wait of twenty ends, is still there when
 /// the wait after the next begins. With musl it is never more than two.
-pub const MAX_LOOKUPS: usize = 27;
+pub const MAX_LOOKUPS: usize = 51;
 
 /// One of the [`MAX_LOOKUPS`] places, given back when dropped.
 struct Place(&'static AtomicUsize);
