@@ -139,13 +139,20 @@ fn body(office: Office<'_>, call: &Call, given: Given<'_>) -> Result<Value, Fail
     let Given::Json(body) = given else {
         return Err(internal("a notice was handed on without its body"));
     };
-    let _parsing = (body.len() > LONG).then(|| hold(&office.memory.parsing));
-    let read = match from_json(body) {
-        Ok(value @ Value::Map(_)) => Ok(value),
-        Ok(_) => Err(invalid("The body must be a JSON object.")),
-        Err(why) => Err(invalid(format!("The body is not valid JSON: {why}"))),
+    let read = {
+        let _parsing = (body.len() > LONG).then(|| hold(&office.memory.parsing));
+        from_json(body)
     };
-    form(office, call, read)
+    // That is over before a token is taken apart, which waits for the same.
+    form(
+        office,
+        call,
+        match read {
+            Ok(value @ Value::Map(_)) => Ok(value),
+            Ok(_) => Err(invalid("The body must be a JSON object.")),
+            Err(why) => Err(invalid(format!("The body is not valid JSON: {why}"))),
+        },
+    )
 }
 
 /// What a body says, or why it is no such notice. Whoever has no service
@@ -384,3 +391,7 @@ fn may<'p>(
         Err(Refused::No)
     }
 }
+
+#[cfg(test)]
+#[path = "notify_tests.rs"]
+mod tests;

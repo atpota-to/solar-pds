@@ -621,13 +621,24 @@ pub(crate) fn call(
 /// or a service token, is for the handler to check, once the body has come,
 /// so that a request has one errand and waits for one turn.
 pub(crate) fn admit(office: Office<'_>, call: &Call) -> Result<Caller, Box<Response>> {
-    admitted(&office.app(), call).map_err(|mut refused| {
+    let admitted = admitted(&office.app(), call);
+    let admitted = admitted.and_then(|caller| {
+        let body = right_body(call).or_else(|why| match call.method.who {
+            // What is wrong with their token comes first, as it does for
+            // everybody else.
+            Who::Service => caller::is_notice(office, call).and(Err(why)),
+            _ => Err(why),
+        });
+        body.map_err(|failure| Box::new(failed(&failure)))?;
+        Ok(caller)
+    });
+    admitted.map_err(|mut refused| {
         dress(call.name, &mut refused);
         refused
     })
 }
 
-/// [`admit`], but for the headers of a refusal.
+/// [`admit`], but for the kind of body and for the headers of a refusal.
 fn admitted(app: &App, call: &Call) -> Result<Caller, Box<Response>> {
     let failed = |failure: &Failure| Box::new(failed(failure));
     if let Some(refused) = &call.refused {
@@ -644,7 +655,6 @@ fn admitted(app: &App, call: &Call) -> Result<Caller, Box<Response>> {
     {
         return Err(Box::new(refused));
     }
-    right_body(call).map_err(|failure| failed(&failure))?;
     Ok(caller)
 }
 
