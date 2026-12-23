@@ -377,8 +377,9 @@ for TLS and takes a fifth of the time `p256` does.
 - **A used code that seems old.** If the clock is put right, by more than ten
   minutes, between the first time a code comes and the second, the second is
   refused as old and the session goes on. A thief who came first keeps it
-  then, until it ends or is ended at `/account`. For that they need the app's
-  verifier too, and an app that asked without a proof.
+  then until it ends by itself, after 14 days for an app without a key, or is
+  ended at `/account`. For that they need the app's verifier too, and an app
+  that asked without a proof.
 - **Second factors, passkeys, a password of one's own choosing.** The
   password is the one the program made.
 - **Email.** `transition:email` is granted and there is no address to give.

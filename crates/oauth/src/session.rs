@@ -133,8 +133,8 @@ impl Hour {
     /// Where the wall clock is behind, that refresh and what has gone by since
     /// count too: they are all that says how long the server has been up, over
     /// its restarts. Where it is not, a refresh that has yet to happen is from
-    /// a clock that was once ahead, and the session would end early by as much
-    /// if anything were added.
+    /// a clock that was once ahead or has gone back since, and in the first
+    /// case the session would end early by as much if anything were added.
     pub fn for_session(self, refreshed: u64, recall: &Recall) -> u64 {
         if self.behind {
             let since = recall.given_ago.saturating_mul(1000);
