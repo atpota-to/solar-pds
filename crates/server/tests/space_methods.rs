@@ -241,8 +241,8 @@ fn who_brings_nothing_or_the_wrong_thing_is_told_what_is_missing() {
         let shown = ask(&server, name, kind, &credential);
         match who {
             Account | Reader => assert_eq!(nothing, (401, "AuthMissing".into()), "{name}"),
-            Credential => assert_eq!(nothing, (401, "MissingJwt".into()), "{name}"),
-            Service | Anyone => {}
+            Credential | Service => assert_eq!(nothing, (401, "MissingJwt".into()), "{name}"),
+            Anyone => {}
         }
         let unexpected = shown.json()["message"] == "Unexpected authorization type";
         assert_eq!(unexpected, who == Account, "{name}: {}", shown.text());
@@ -264,6 +264,15 @@ fn a_body_has_to_be_there_and_be_what_it_is_taken_for() {
         let path = format!("/xrpc/com.atproto.{name}");
         let asks = |headers: &str, body: &str| match who {
             Account => session.call("POST", &path, headers, body),
+            Service => {
+                let method = &path["/xrpc/".len()..];
+                // Whoever brings none is told that first.
+                let nobody = server.ask("POST", method, headers, body);
+                assert_eq!(nobody.error(), (401, "MissingJwt".into()), "{name}");
+                assert_dressed(&nobody, name);
+                let token = ann.service_token(&ann.did, method, json!({}));
+                server.ask("POST", method, &format!("{headers}{token}"), body)
+            }
             _ => server.ask("POST", &path["/xrpc/".len()..], headers, body),
         };
         let typed = format!("Content-Type: {kind}\r\n");

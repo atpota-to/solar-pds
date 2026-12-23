@@ -547,6 +547,50 @@ fn at_once(power: PowerState) -> usize {
     most_at_all.load(Ordering::SeqCst)
 }
 
+/// It has been heard from all along by whoever writes in the first one, and
+/// the hour in which nobody is asked twice is not to be spent on that.
+#[test]
+fn a_server_that_no_space_is_on_yet_has_missed_nothing_by_the_time_one_is() {
+    for poked in [false, true] {
+        let world = World::new();
+        let ann = Person::new("ann", "home.test");
+        let home = start(&world, "home.test", &[&ann]);
+        let ben = Person::new("ben", "away.test");
+        ben.publish(&world);
+        let notifier = home.notifier();
+        // It hears of something public, or it is told to look.
+        until("it has not begun", || notifier.state().settled);
+        notifier.state().settled = false;
+        if poked {
+            settle(&home);
+        } else {
+            notifier.heard(hold(&notifier.0.app).store());
+        }
+        assert!(notifier.state().settled, "{poked}");
+        assert!(!is_running(&home) || poked);
+        let space = ann.space("a");
+        home.server
+            .keep_space(&ann, &space, &by_members(true, true), &[]);
+        let rev = Tid::from_parts(now() * 1_000_000, 0).unwrap();
+        let aud = format!("{}#atproto_pds", ann.did);
+        let token = ben.service_token(&aud, REPO_UPDATE, json!({}));
+        let headers = format!("Content-Type: application/json\r\n{token}");
+        let body = json!({
+            "space": space,
+            "repo": ben.did,
+            "repoRev": rev.to_string(),
+            "data": {"$bytes": base64url(&[9; 32])},
+        });
+        let taken = home
+            .server
+            .ask("POST", REPO_UPDATE, &headers, &body.to_string());
+        assert_eq!(taken.status, 200, "{}", taken.text());
+        settle(&home);
+        rests(&home);
+        assert_eq!(world.count_asked("https://away.test/"), 0, "{poked}");
+    }
+}
+
 #[test]
 fn a_host_is_told_one_thing_at_a_time_and_few_hosts_at_once() {
     // The third is kept for whoever waits.

@@ -544,6 +544,9 @@ fn of_a_crowd_of_forged_and_of_true_notices_the_true_ones_are_taken() {
     let space = cast.space("open", &by_members(false, true));
     let forger = cast.ben.with_key(Curve::K256, 9);
     let first = rev(-1000).timestamp_micros();
+    // He is known before they come.
+    let known = Tid::from_parts(first - 1, 0).unwrap();
+    assert_eq!(cast.tell(&cast.ben, &space, known).status, 200);
     std::thread::scope(|scope| {
         for thread in 0..8 {
             let (cast, space, forger) = (&cast, &space, &forger);
@@ -571,12 +574,11 @@ fn of_a_crowd_of_forged_and_of_true_notices_the_true_ones_are_taken() {
     );
     // His document was read once, and once more for all the signatures that
     // were not his.
-    let looked = cast.world.count_asked(&cast.ben.at());
-    assert!(looked <= 2, "{looked}");
-    // None of the forged ones was held against him: 320 were true.
+    assert_eq!(cast.world.count_asked(&cast.ben.at()), 2);
+    // None of the forged ones was held against him: 321 were true.
     let memory = &cast.home.memory;
     let mut counts = hold(&memory.spaces.writes);
-    for _ in 0..1500 - 320 - 1 {
+    for _ in 0..1500 - 321 - 1 {
         counts.count(&cast.ben.did, None, memory.now_ms());
     }
     assert!(!counts.is_over(&cast.ben.did, memory.now_ms()));
