@@ -75,6 +75,9 @@ pub(crate) struct Memory {
     pub(crate) outside: Box<dyn Outside>,
     /// When this server started, by a clock that is never set.
     began: Instant,
+    /// How long a test has had go by at once, in milliseconds.
+    #[cfg(test)]
+    skipped_ms: std::sync::atomic::AtomicU64,
     /// The newest time the store had written down when it was last found to
     /// be ahead of what this says, and how long the server had been up.
     newest: Mutex<(u64, u64)>,
@@ -104,6 +107,8 @@ impl Memory {
             parsing: Mutex::new(()),
             outside: Box::new(Network),
             began: Instant::now(),
+            #[cfg(test)]
+            skipped_ms: std::sync::atomic::AtomicU64::new(0),
             newest: Mutex::new((0, 0)),
         }
     }
@@ -112,7 +117,17 @@ impl Memory {
     /// clock that nobody sets, so what is timed by it is not upset when a
     /// board learns the time of day an hour after it has started.
     pub(crate) fn now_ms(&self) -> u64 {
-        u64::try_from(self.began.elapsed().as_millis()).unwrap_or(u64::MAX)
+        let ms = u64::try_from(self.began.elapsed().as_millis()).unwrap_or(u64::MAX);
+        #[cfg(test)]
+        let ms = ms + self.skipped_ms.load(std::sync::atomic::Ordering::SeqCst);
+        ms
+    }
+
+    /// Has so many milliseconds go by at once.
+    #[cfg(test)]
+    pub(crate) fn skip_ms(&self, ms: u64) {
+        self.skipped_ms
+            .fetch_add(ms, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// The time to judge ages by, in microseconds since 1970: the wall

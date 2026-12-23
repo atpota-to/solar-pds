@@ -19,7 +19,7 @@
 //! server.
 
 use super::identities::{Unsigned, signed};
-use super::memory::{Counts, Shown, joined};
+use super::memory::{Counts, NotOnce, Shown, Single, Used, joined};
 use super::{Call, Caller, Failure, Office, SpaceHeaders};
 use crate::oauth::{gate, hold};
 use crate::respond::auth::auth_failure;
@@ -126,6 +126,11 @@ fn credential(
     let (shown, token) = match kept {
         Some(shown) => (shown, None),
         None => {
+            #[cfg(test)]
+            memory
+                .spaces
+                .checks
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let token = held(jwt, &used, now_secs)?;
             let shown = Shown {
                 space: token.sub.clone(),
@@ -208,7 +213,11 @@ impl<'c> Headers<'c> {
 /// of another. One that came more than once is all of them with commas
 /// between, and so has more than the two parts there are.
 fn one_token<'h>(authorization: &'h str, scheme: &str) -> Result<Option<&'h str>, Failure> {
-    let mut parts = authorization.trim().split(' ');
+    let authorization = authorization.trim();
+    if authorization.is_empty() {
+        return Ok(None);
+    }
+    let mut parts = authorization.split(' ');
     let (Some(given), Some(token), None) = (parts.next(), parts.next(), parts.next()) else {
         return Err(auth_failure(
             400,
@@ -284,6 +293,32 @@ fn not_signed(why: Unsigned) -> Failure {
         ),
         Unsigned::NotNow(failure) => failure,
     }
+}
+
+/// Takes a token that is good once, or refuses it: one that was used, or may
+/// have been. It is asked last, once the token is known to be good.
+pub(crate) fn use_once(office: Office<'_>, used: &Used<'_>) -> Result<(), Failure> {
+    let memory = office.memory;
+    let name = match used.kind {
+        Single::Delegation => "InvalidDelegationToken",
+        Single::Attestation => "InvalidClientAttestation",
+    };
+    memory
+        .spaces
+        .use_once(used, memory.now_ms())
+        .map_err(|why| match why {
+            NotOnce::Again => named(name, "The token has been used, and is good once.".into()),
+            NotOnce::Perhaps => named(
+                name,
+                "The token may have been used before this server started: make a new one.".into(),
+            ),
+            NotOnce::TooLong => named(name, "The token lives for longer than it may.".into()),
+            NotOnce::TooMany => Failure::new(
+                429,
+                "RateLimitExceeded",
+                "too many tokens have come from whoever made this one: try again in a few minutes",
+            ),
+        })
 }
 
 /// How long a service token may still have to live, in seconds. Its maker has
@@ -560,4 +595,4 @@ pub(crate) fn revocation_notice(
 
 #[cfg(test)]
 #[path = "caller_tests.rs"]
-mod tests;
+pub(super) mod tests;

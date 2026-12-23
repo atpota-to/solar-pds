@@ -144,6 +144,16 @@ impl World {
         std::mem::take(&mut self.asked.lock().unwrap())
     }
 
+    /// How often something was asked at an address that begins like this,
+    /// since [`World::asked`] was last called.
+    pub fn count_asked(&self, at: &str) -> usize {
+        let asked = self.asked.lock().unwrap();
+        asked
+            .iter()
+            .filter(|asked| asked.at.starts_with(at))
+            .count()
+    }
+
     /// Waits until something is asked at an address that begins like this,
     /// and gives the first that was. It is not asked any more after that.
     pub fn first_asked(&self, at: &str) -> Asked {
@@ -418,6 +428,18 @@ impl Person {
     }
 }
 
+/// The policy of a space with a list of members, and whether those who are
+/// not on it may read or write there too. Nothing of it is published.
+pub fn by_members(public_read: bool, public_write: bool) -> Value {
+    json!({
+        "$type": "com.atproto.memberspace.policy",
+        "publicRead": public_read,
+        "publicWrite": public_write,
+        "publishPolicy": false,
+        "publishMembers": false,
+    })
+}
+
 /// Puts `more` over what an object has. Null takes something out.
 pub fn put_over(object: &mut Value, more: Value) {
     let object = object.as_object_mut().unwrap();
@@ -614,8 +636,8 @@ impl Server {
     }
 
     /// Makes someone here the host of a space of theirs under a policy, with
-    /// these members, who may read and may write. It goes straight into the
-    /// tables, which are there from the first write to any space on.
+    /// these members, who may read and may write. Nobody writes in it yet. It
+    /// goes straight into the tables.
     pub fn keep_space(
         &self,
         person: &Person,
@@ -624,27 +646,45 @@ impl Server {
         members: &[(&Person, bool, bool)],
     ) {
         let account = self.account(person);
-        self.write(
-            person,
-            space,
-            "com.example.note/first",
-            &json!({"$type": "com.example.note"}),
-        );
         let db = rusqlite::Connection::open(&self.path).unwrap();
         db.busy_timeout(LONG).unwrap();
-        let id: i64 = db
-            .query_row(
-                "UPDATE space SET host = ?2, policy = ?3 WHERE uri = ?1 RETURNING id",
-                (space, account.id, policy.to_string()),
-                |row| row.get(0),
-            )
-            .unwrap();
+        self.have_tables(&db, person);
+        db.execute(
+            "INSERT INTO space (uri, host, policy) VALUES (?1, ?2, ?3)
+             ON CONFLICT (uri) DO UPDATE SET host = excluded.host, policy = excluded.policy",
+            (space, account.id, policy.to_string()),
+        )
+        .unwrap();
         for (member, read, write) in members {
             db.execute(
-                "INSERT INTO space_member (space, did, read, write) VALUES (?1, ?2, ?3, ?4)",
-                (id, &member.did, read, write),
+                "INSERT INTO space_member (space, did, read, write)
+                 VALUES ((SELECT id FROM space WHERE uri = ?1), ?2, ?3, ?4)",
+                (space, &member.did, read, write),
             )
             .unwrap();
+        }
+    }
+
+    /// Has the store make its tables for spaces, which it does at the first
+    /// write to one, and leaves nothing of that write.
+    fn have_tables(&self, db: &rusqlite::Connection, person: &Person) {
+        let tables = || -> Vec<String> {
+            let mut all = db
+                .prepare(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB 'space*'",
+                )
+                .unwrap();
+            let names = all.query_map([], |row| row.get(0)).unwrap();
+            names.map(Result::unwrap).collect()
+        };
+        if !tables().is_empty() {
+            return;
+        }
+        let elsewhere = Person::new("nobody", "nowhere.test").space("none");
+        let note = json!({"$type": "com.example.note"});
+        self.write(person, &elsewhere, "com.example.note/none", &note);
+        for table in tables() {
+            db.execute(&format!("DELETE FROM {table}"), []).unwrap();
         }
     }
 

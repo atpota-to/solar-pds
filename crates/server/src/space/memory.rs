@@ -42,6 +42,10 @@ pub(crate) struct SpaceMemory {
     /// The time of day a test has set, in seconds, or 0 if none has.
     #[cfg(test)]
     pub(super) clock: std::sync::atomic::AtomicU64,
+    /// How many credentials were taken apart and had the signature of their
+    /// request checked, for a test to count.
+    #[cfg(test)]
+    pub(super) checks: std::sync::atomic::AtomicU64,
 }
 
 impl SpaceMemory {
@@ -56,6 +60,8 @@ impl SpaceMemory {
             revoked: Mutex::new(Revoked::new()),
             #[cfg(test)]
             clock: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(test)]
+            checks: std::sync::atomic::AtomicU64::new(0),
         }
     }
 

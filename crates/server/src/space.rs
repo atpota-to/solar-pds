@@ -399,10 +399,10 @@ static UNKNOWN: (&str, Method) = ("", Method::query(Who::Anyone, not_here));
 
 /// The method of this name, with its name.
 fn method(name: &str) -> Option<&'static (&'static str, Method)> {
-    // The tests of this file make some up, to see what becomes of an answer
-    // of each kind.
+    // The tests make some up, to see what becomes of an answer of each kind
+    // and who is let in.
     #[cfg(test)]
-    let made_up = tests::MADE_UP.iter();
+    let made_up = tests::MADE_UP.iter().chain(&caller::tests::MADE_UP);
     #[cfg(not(test))]
     let made_up = [].iter();
     METHODS.iter().chain(made_up).find(|(own, _)| *own == name)
