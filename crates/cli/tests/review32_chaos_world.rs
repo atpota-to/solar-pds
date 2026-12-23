@@ -763,14 +763,20 @@ impl<'t> History<'t> {
                 continue;
             }
             let space = claims["sub"].as_str().unwrap().to_owned();
-            let here = self
-                .world
-                .people
-                .iter()
-                .find(|one| one.home == n && one.active);
+            // Somebody whose repo it would be given, were it any good.
+            let store = self.world.store(n);
+            let here = self.world.people.iter().find(|one| {
+                let account = store.account(&one.did).unwrap();
+                let account = account.filter(|_| one.home == n && one.active);
+                account.is_some_and(|account| {
+                    let space = SpaceRef::new(&space).unwrap();
+                    store.space_head(&account, space).unwrap().is_some()
+                })
+            });
             let Some(did) = here.map(|one| one.did.clone()) else {
                 continue;
             };
+            self.count("held to be no good");
             let reader = &mut self.readers[0];
             reader.keys.credential = credential.clone();
             let headers = reader.keys.headers(&did);
@@ -1111,6 +1117,15 @@ impl<'t> History<'t> {
             }
         }
         self.revoked.retain(|(at, _)| *at != n);
+        // The new revision that everything has now is not one that anybody
+        // wrote: whoever was taken out stays out.
+        let step = self.step;
+        for ((_, who), standing) in &mut self.standing {
+            let wrote = standing.wrote.as_ref().map(|(at, _)| *at);
+            if self.world.people[*who].home == n && standing.struck >= wrote {
+                standing.struck = standing.struck.map(|_| step);
+            }
+        }
         // What they wrote for the first time since is gone.
         let store = self.world.store(n);
         for ((room, who), standing) in &mut self.standing {
@@ -1160,7 +1175,8 @@ impl<'t> History<'t> {
             Mood::Well,
         ];
         let mood = moods[self.rng.index(moods.len())];
-        let what = self.rng.below(8);
+        let front = [0, 404, 501, 302, 503, 530][self.rng.index(6)];
+        let what = self.rng.below(9);
         let lost = 1 + self.rng.below(3) as u32;
         let mut state = self.world.net.state();
         let said = match what {
@@ -1177,6 +1193,10 @@ impl<'t> History<'t> {
             2 => {
                 state.lose[a] += lost;
                 format!("{lost} answers of s{a} are lost")
+            }
+            8 => {
+                state.front = front;
+                format!("whoever is in front of a server that is off says {front}")
             }
             7 => {
                 state.slow = if state.slow == 0 { 40 } else { 0 };
@@ -1232,6 +1252,12 @@ impl<'t> History<'t> {
             // Now and then somebody thinks better of it.
             if self.rng.chance(1, 5) {
                 self.say(format!("{} stays", self.name(moving.who)));
+                // What was brought there stays there, for `move-in` to go on
+                // from, which the other way round is not tried.
+                let one = &mut self.world.people[moving.who];
+                if !one.been.contains(&moving.to) {
+                    one.been.push(moving.to);
+                }
                 return;
             }
             self.arrives(moving);
@@ -1318,6 +1344,7 @@ impl<'t> History<'t> {
             state.apart.clear();
             state.lose = [0; SERVERS];
             state.slow = 0;
+            state.front = 0;
             state.directory = Mood::Well;
             state.app = Mood::Well;
             for reader in &mut state.readers {
@@ -1479,6 +1506,15 @@ impl<'t> History<'t> {
                         self.count("lost by a clock");
                         continue;
                     }
+                    // Whoever stood before the host said that it was not there.
+                    // Only those are asked again of whom it knows.
+                    let is_known = at.is_some()
+                        || matches!(self.rooms[room].rule, Rule::Members { .. })
+                            && self.rooms[room].members.get(&who).is_some_and(|may| may.1);
+                    if !is_known && self.said_of(&uri, who, &rev, 404) > 0 {
+                        self.count("lost by a front");
+                        continue;
+                    }
                     self.wrong(format!(
                         "{when}: {uri} is not known to have {name}'s repo at {rev}, written at step \
                          {wrote}, but at {at:?}"
@@ -1497,16 +1533,21 @@ impl<'t> History<'t> {
     /// is as often as it is said: one of the two clocks was wrong. It is a
     /// finding of its own (`review32_chaos_clock.rs`), and not one here.
     fn is_unsigned(&self, uri: &str, who: usize, rev: &str) -> bool {
+        self.said_of(uri, who, rev, 401) > 1
+    }
+
+    /// How often this was the answer to word of a revision.
+    fn said_of(&self, uri: &str, who: usize, rev: &str, status: u16) -> usize {
         let did = &self.world.people[who].did;
         let state = self.world.net.state();
-        let unsigned = state.sent.iter().filter(|one| {
-            one.status == Some(401)
+        let said = state.sent.iter().filter(|one| {
+            one.status == Some(status)
                 && one.url.ends_with("/com.atproto.space.notifyRepoUpdate")
                 && one.body["space"] == *uri
                 && one.body["repo"] == *did
                 && one.body["repoRev"] == *rev
         });
-        unsigned.count() > 1
+        said.count()
     }
 
     /// The writers of a room by its host, but those taken out.
@@ -1593,6 +1634,16 @@ impl<'t> History<'t> {
                     "{when} has {name}'s at {}, and it is at {}, known at {known}: {trouble:?}",
                     has.0, last.0
                 ));
+            }
+        }
+        // Whoever was taken out of the writers is in nobody's copy.
+        let listed = self.listed(room);
+        for (did, (rev, _)) in &repos {
+            let struck = self.world.people.iter().any(|one| {
+                one.did == *did && self.standing[&(room, one.n)].struck.is_some()
+            });
+            if struck && !listed.contains_key(did) {
+                self.wrong(format!("{when} still has {did}'s, of {rev}, who was taken out"));
             }
         }
     }

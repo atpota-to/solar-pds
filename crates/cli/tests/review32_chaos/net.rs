@@ -152,6 +152,9 @@ pub struct State {
     /// How many milliseconds a request may take to get somewhere, and its
     /// answer to get back: each takes less, some much less than others.
     pub slow: u64,
+    /// What the proxies in front of the servers answer for one that does not
+    /// run, or 0 if there are none.
+    pub front: u16,
     /// How it goes with the directory.
     pub directory: Mood,
     /// How it goes with the app that manages spaces.
@@ -269,6 +272,7 @@ impl Net {
                 apart: BTreeSet::new(),
                 lose: [0; SERVERS],
                 slow: 0,
+                front: 0,
                 directory: Mood::Well,
                 app: Mood::Well,
                 says: BTreeMap::new(),
@@ -429,6 +433,9 @@ impl Net {
             if state.lose[n] > 0 {
                 state.lose[n] -= 1;
                 return None;
+            }
+            if reply.is_err() && state.servers[n].is_none() && state.front > 0 {
+                return Some(said(state.front, "<html>it is not here</html>"));
             }
             return reply.ok();
         }
