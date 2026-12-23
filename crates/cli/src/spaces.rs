@@ -4,8 +4,8 @@
 //! `on` is apart, in `spaces::on`, since it alone asks and tells others. The
 //! rest is about what is in the store: `list` shows it, `export` and `import`
 //! take one repo out and in, `check` looks whether it is whole, and `renew`
-//! puts right what a store that was put back from a copy has wrong. No record
-//! is written from here.
+//! puts right what a store that was put back from a copy has wrong. What is in
+//! spaces is for apps to write: there is no command here to write one record.
 //!
 //! All of it works beside a running server, which sees what is done at once.
 
