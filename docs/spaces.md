@@ -399,16 +399,18 @@ the hour. Whoever is on its list, or writes there already, is heard all the
 same. What is sent about one space, be it here or not, takes no room from
 another.
 
-Strangers with slow servers can hold every turn that strangers have. For whoever
-is known in a space there are others, and each of them has a share that nobody
-else uses up. Known is who has an account here, is on the space's list or was
-let write by its app, once their token was found to be theirs. To find that out
-for a `did:web` that was not looked up lately is a stranger's question still, so
-they may have to come again.
+Strangers with slow servers can hold every turn that strangers have. For
+whoever is known in a space there are others, and each of them has a share that
+nobody else uses up. Known is who has an account here, is on the space's list
+or was let write by its app, once their token was found to be theirs: where an
+app lets anybody write, that is whoever has. To find that out for a `did:web`
+that was not looked up lately is a stranger's question still, so they may have
+to come again.
 
 An app that hangs has no more than its part of the turns, so people are asked
-about at the next one all the same. Two of them can have all, but only if
-several people who are known there keep on asking. Whoever asks about many
+about at the next one all the same, while those who are asked about there wait
+for one another. Two such apps can have all turns, but only if several people
+who are known there keep on asking. Whoever asks about many
 spaces of one app at the same moment has five of them seen to, one after
 another, and is told to come back for the rest.
 
