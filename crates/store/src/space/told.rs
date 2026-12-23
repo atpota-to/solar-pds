@@ -160,7 +160,12 @@ impl Store {
             Outcome::Told | Outcome::Refused => (Some(rev), None, 0),
             Outcome::GivenUp => (None, Some(GIVEN_UP), tries.max(GIVE_UP_TRIES)),
             Outcome::Again if long && tries >= GIVE_UP_TRIES => (None, Some(GIVEN_UP), tries),
-            Outcome::Again => (None, Some(since), tries),
+            // It was tried once more for what was written since it was given up.
+            // That goes on, or it would read as given up again.
+            Outcome::TooSoon if since == GIVEN_UP => {
+                (None, Some(since), tries.min(GIVE_UP_TRIES - 1))
+            }
+            Outcome::Again | Outcome::TooSoon => (None, Some(since), tries),
         };
         tx.prepare_cached(
             "UPDATE space_repo SET told = ifnull(?2, told), owed_since = ?3, tries = ?4

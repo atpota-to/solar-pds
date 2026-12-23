@@ -227,6 +227,36 @@ fn a_host_is_given_up_on_after_a_week_and_tried_once_with_each_write_after() {
     assert_eq!(w.owed(), None);
 }
 
+/// After a week without power the first tries may fail for want of the server's own
+/// way out. They count, and the host is given up on only by one that comes later.
+#[test]
+fn nobody_is_given_up_on_for_a_failure_right_after_a_start() {
+    let w = world("told-too-soon");
+    w.write("one");
+    for n in 0..12 {
+        w.outcome(&w.owed().unwrap(), Outcome::Again, START + n);
+    }
+    for n in 0..5 {
+        w.outcome(&w.owed().unwrap(), Outcome::TooSoon, START + 8 * DAY + n);
+    }
+    assert_eq!(w.row(), (None, Some(i64::try_from(START).unwrap()), 17));
+    w.outcome(&w.owed().unwrap(), Outcome::Again, START + 8 * DAY + 5);
+    assert_eq!(w.owed(), None);
+    // What is written after that is tried until one that comes later, too.
+    w.write("two");
+    for n in 0..12 {
+        w.outcome(&w.owed().unwrap(), Outcome::TooSoon, START + 9 * DAY + n);
+    }
+    let owed = w.owed().unwrap();
+    w.outcome(&owed, Outcome::Again, START + 10 * DAY);
+    assert_eq!(w.owed(), None);
+    // The first failure of all can be one of these.
+    let w = world("told-too-soon-first");
+    w.write("one");
+    w.outcome(&w.owed().unwrap(), Outcome::TooSoon, START);
+    assert_eq!(w.row(), (None, Some(i64::try_from(START).unwrap()), 1));
+}
+
 /// Whoever had an answer just as the server went to sleep is told once more after
 /// it: that is all it costs.
 #[test]

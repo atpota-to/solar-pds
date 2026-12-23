@@ -214,6 +214,7 @@ fn look(office: Office<'_>, seen: u64) -> Result<(), Error> {
         });
         if !std::mem::replace(&mut state.settled, true) {
             state.desk.begin_anew();
+            state.awake_ms = Some(now_ms);
         }
     }
     store.space_each_owed(&mut |owed: Owed| {

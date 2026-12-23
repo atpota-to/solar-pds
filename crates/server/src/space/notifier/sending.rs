@@ -176,6 +176,11 @@ fn ours(office: Office<'_>, doing: &str, why: impl std::fmt::Display) -> End {
 /// could be done: it cannot when the disk is full, or when another program
 /// keeps the store to itself for too long.
 fn write(office: Office<'_>, owed: &Owed, outcome: Outcome) -> bool {
+    let is_new = office.notifier.state().is_new(office.memory.now_ms());
+    let outcome = match outcome {
+        Outcome::Again if is_new => Outcome::TooSoon,
+        other => other,
+    };
     let written = {
         let app = office.app();
         let now = office.memory.spaces.now_micros();

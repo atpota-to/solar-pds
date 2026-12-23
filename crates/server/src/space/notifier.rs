@@ -36,6 +36,7 @@ use super::Office;
 use crate::oauth::{Memory, hold};
 use crate::respond::{App, log};
 use desk::Desk;
+use hosts::HOUR_MS;
 use solarpds_store::space::{Changed, SpaceStep};
 use solarpds_store::{Power, PowerState, Store};
 use solarpds_syntax::Tid;
@@ -114,6 +115,8 @@ struct State {
     /// Whether the store has been looked at since the server started or last
     /// woke.
     settled: bool,
+    /// When that was, by the memory's clock, if there was a space in it.
+    awake_ms: Option<u64>,
     /// The lines that went to the log lately.
     lines: Lines,
 }
@@ -157,6 +160,13 @@ impl Lines {
 }
 
 impl State {
+    /// Whether the server started or woke less than an hour ago. After a power
+    /// cut the box is there before the router is.
+    fn is_new(&self, now_ms: u64) -> bool {
+        self.awake_ms
+            .is_some_and(|awake| now_ms.saturating_sub(awake) < HOUR_MS)
+    }
+
     /// Notes the power state, which the store has just given, and that the
     /// server has woken if it has. Returns whether the store lets anything be
     /// told.

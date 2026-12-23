@@ -226,7 +226,9 @@ waits that grow to an hour, or when it says, up to six hours. What somebody
 writes meanwhile is tried within seconds of a first failure and within a minute
 of a later one, unless the host asked for longer.
 After seven days of that, and eight tries at the least, a host is left alone
-until the account writes in that space again. Reading and writing here go on
+until the account writes in that space again. That is not so in the first hour
+after this server starts or wakes: a box that was off for a week has not tried
+for a week, and may be there before its router is. Reading and writing here go on
 meanwhile. `solarpds spaces list` shows who has still to hear of what.
 
 ### while this one sleeps
