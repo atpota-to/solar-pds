@@ -5,14 +5,13 @@ extern crate alloc;
 
 use alloc::string::String;
 use alloc::vec::Vec;
-use solarpds_drisl::Value;
 use solarpds_repo::PublicKey;
-use solarpds_syntax::{Did, Nsid};
 
 mod blake3;
 mod commit;
 mod fields;
 mod lthash;
+mod policy;
 mod tokens;
 
 #[cfg(test)]
@@ -21,6 +20,10 @@ mod common;
 
 pub use commit::{COMMIT_VERSION, Commit, CommitError, REPO_ARCHIVE_TYPE};
 pub use lthash::{SetHash, TooLong};
+pub use policy::{
+    Access, Apps, Decision, MEMBER_COLLECTION, Member, POLICY_COLLECTION, POLICY_RKEY, Policy,
+    PolicyError, member_rkey, reserved, rkey_member,
+};
 pub use tokens::{
     CLOCK_SKEW_SECS, CREDENTIAL_SECS, DELEGATION_SECS, Kind, MAX_CREDENTIAL_SECS,
     MAX_DELEGATION_SECS, MAX_TOKEN_LEN, Token, TokenError, credential_claims, delegation_claims,
@@ -172,67 +175,4 @@ impl CredentialUse<'_> {
         let _ = (key, verify, self.audience);
         Err(SignatureError::Bad)
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Member {
-    pub read: bool,
-    pub write: bool,
-}
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Policy {
-    Personal,
-    Member { public_read: bool, apps: Apps },
-    Managed { app: String, apps: Apps },
-}
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Apps {
-    Any,
-    Listed(Vec<String>),
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Access {
-    Read,
-    Write,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Decision {
-    Yes,
-    No,
-    AskManagingApp,
-}
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PolicyError {
-    Unsupported,
-    Invalid(String),
-}
-impl Policy {
-    pub fn read(value: &Value) -> Result<Policy, PolicyError> {
-        let _ = value;
-        Ok(Policy::Personal)
-    }
-    pub fn json(&self) -> Value {
-        Value::Null
-    }
-    pub fn may(
-        &self,
-        authority: Did<'_>,
-        who: Option<Did<'_>>,
-        member: Option<Member>,
-        access: Access,
-    ) -> Decision {
-        let _ = (authority, who, member, access);
-        Decision::No
-    }
-    pub fn app_may(&self, client_id: Option<&str>) -> bool {
-        let _ = client_id;
-        false
-    }
-}
-/// Whether clients may not write a collection themselves.
-pub fn reserved(collection: Nsid<'_>) -> bool {
-    matches!(
-        collection.as_str(),
-        "com.atproto.space.policy" | "com.atproto.memberspace.member"
-    )
 }

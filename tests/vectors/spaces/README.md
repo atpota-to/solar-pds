@@ -13,8 +13,9 @@ Made on 23 December 2026 with the packages the reference PDS 0.7.3 is made of,
 all under MIT or Apache-2.0: `@atproto/space` 0.1.3, `@atproto/star` 0.1.2,
 `@atproto/crypto` 0.5.9, `@atproto/syntax` 0.8.0, `@atproto/lex-cbor` and
 `@atproto/lex-data` 0.1.13, `structured-headers` 1.0.1 and `jose` 5.10.0. The
-answers are theirs. The questions were made up for these files, but for the ones
-named below.
+policies are the reference PDS's own to judge, `@atproto/pds` 0.7.3. The answers
+are theirs. The questions were made up for these files, but for the ones named
+below.
 
 Every key here is one byte written 32 times, was made for these files and is for
 tests only. The clock was fixed at 1798000000, which is 04:26:40 UTC on that day.
@@ -30,6 +31,7 @@ own documentation.
 | `mac.json` | which `Accept-Signature` asks for a MAC, the answers, and what a syncer accepts | 76 |
 | `credential-signature.json` | whether a request with a credential is signed as it must be | 86 |
 | `tokens.json` | whether a delegation token, a credential or an attestation is good | 198 |
+| `policies.json` | what is kept of a policy, who may do what under it, and how it and its members are written | 195 |
 | `star.json` | whether an archive is good: its framing alone, a repo's, a space's | 159 |
 | `uris.json` | whether a name of a space, of a record in one, or a part of one is good | 130 |
 | `http-joining.json` | what Node makes of a header given on several lines | 12 |
@@ -49,9 +51,12 @@ In this folder:
 npm ci
 for name in keys lthash kem mac structured-fields http-joining credential-signature tokens uris client-attestation; do node $name.mjs; done
 node star.mjs <atproto>/packages/star/tests/interop
+node policies.mjs <pds>
 ```
 
-`<atproto>` is a copy of <https://github.com/bluesky-social/atproto>. That leaves
+`<atproto>` is a copy of <https://github.com/bluesky-social/atproto>, and `<pds>`
+the folder that `npm install @atproto/pds@0.7.3`, done somewhere else, makes at
+`node_modules/@atproto/pds`. That leaves
 the files as they are, to the byte, unless a package has changed. The token in
 `credential.jwt` was made once and is kept, since each one made has a new `jti`.
 
@@ -84,5 +89,7 @@ Each test names its cases. In short:
 - Tokens are read as JSON in atproto's data model: whole numbers, no claim twice,
   base64url without padding. A delegation token may live for ten minutes and no
   longer, and may not be from the future.
+- A managing app at a `did:web` has to be at a host name that a handle could be,
+  or on this machine.
 - Structured fields follow RFC 9651 where the library does not: `1.0` stays
   `1.0`, and byte strings are written with padding.
