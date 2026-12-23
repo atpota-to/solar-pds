@@ -799,8 +799,9 @@ impl<'t> History<'t> {
             if let Ok(reply) = &said {
                 self.say(format!("  it says {} {}", reply.status, reply.text()));
             }
+            // One that is any good is asked for more: this lacks a MAC.
             if let Ok(reply) = said
-                && reply.status == 200
+                && ![401, 503].contains(&reply.status)
             {
                 self.wrong(format!(
                     "s{n} goes by a credential that was taken back: {claims}"
