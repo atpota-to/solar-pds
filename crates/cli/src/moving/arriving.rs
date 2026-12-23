@@ -654,7 +654,10 @@ impl Arriving<'_> {
     /// server lists them: those of which there is anything here, or was when they
     /// were last the same there, and those that were named to the command.
     fn here_or_named(&self) -> Result<BTreeSet<String>, String> {
-        let mut names: BTreeSet<String> = self.replace.iter().chain(self.leave).cloned().collect();
+        let mut names = BTreeSet::new();
+        for named in self.replace.iter().chain(self.leave) {
+            names.insert(named.clone());
+        }
         self.store
             .spaces_here(self.account, &mut |space| {
                 names.insert(space.to_owned());

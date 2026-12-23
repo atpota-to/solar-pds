@@ -40,7 +40,7 @@ const TABLE: &str = "CREATE TABLE IF NOT EXISTS same_at (
 /// What a server has of a space besides the repos in it, if an account that is
 /// the space's authority has it there: the policy and the members, by a digest
 /// that is the same for the same of both.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Settings {
     /// None, and nothing is known of why: the space is somebody else's, or was
     /// never there, or has been let go of.

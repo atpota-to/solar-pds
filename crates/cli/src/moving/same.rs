@@ -20,7 +20,7 @@ use solarpds_store::{Account, Store};
 use solarpds_syntax::{SpaceRef, Tid};
 
 /// A repo in a space, at one of the two servers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Repo {
     /// Its revision there.
     pub(super) rev: Tid,
@@ -49,7 +49,7 @@ impl Repo {
 }
 
 /// What an account has in a space at one of the two servers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Side {
     /// The settings, if the space is the account's own; [`Settings::Not`] of any
     /// other. Of its own the other server says that it is there or that it is
