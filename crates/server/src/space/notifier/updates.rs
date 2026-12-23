@@ -59,29 +59,50 @@ impl News {
 pub(super) struct Queue(VecDeque<Update>);
 
 impl Queue {
-    /// Puts a step where it belongs, over the last one about the same repo.
+    /// Puts a step where it belongs, which is not always last: two who make one
+    /// each at the same moment may say so in either order.
+    ///
+    /// Of two by one writer the first is left out once there is one that says
+    /// it follows it, which then follows what came before. Until there is,
+    /// something was lost or is still to come, and which it is cannot be seen.
     pub(super) fn add(&mut self, new: Update) {
-        let mut new = new;
-        let same = |other: &Update| other.news.did() == new.news.did();
-        if let Some(at) = self.0.iter().position(same)
-            && self.0.get(at).is_some_and(|other| other.rev < new.rev)
-            && let Some(old) = self.0.remove(at)
-        {
-            // What came after it is now to follow what came before it.
-            let next = self.0.get_mut(at).unwrap_or(&mut new);
-            if next.prev == Some(old.rev) {
-                next.prev = old.prev;
-            }
-        }
-        // Two who made a step each at the same moment may say so in either
-        // order.
         let later = self.0.iter().rev().take_while(|one| one.rev > new.rev);
         let at = self.0.len() - later.count();
+        let (news, before) = (new.news.clone(), new.prev);
         self.0.insert(at, new);
+        // It can make a difference to those by the same writer, and to the one
+        // it follows. For the others all is as it was.
+        let mut at = 0;
+        while let Some(old) = self.0.get(at) {
+            let is_touched = old.news.did() == news.did() || Some(old.rev) == before;
+            if !(is_touched && self.fold(at)) {
+                at += 1;
+            }
+        }
         if self.0.len() > MOST_WAITING {
             // The oldest, so that whoever has fallen behind sees it at once.
             self.0.pop_front();
         }
+    }
+
+    /// Leaves out the step there if its writer has made another since and the
+    /// one that follows it is here, and says whether it did.
+    fn fold(&mut self, at: usize) -> bool {
+        let Some(old) = self.0.get(at) else {
+            return false;
+        };
+        let (rev, prev) = (old.rev, old.prev);
+        let since = || self.0.iter().skip(at + 1);
+        if !since().any(|one| one.news.did() == old.news.did()) {
+            return false;
+        }
+        let Some(next) = since().position(|one| one.prev == Some(rev)) else {
+            return false;
+        };
+        if let Some(next) = self.0.get_mut(at + 1 + next) {
+            next.prev = prev;
+        }
+        self.0.remove(at).is_some()
     }
 
     /// Takes the oldest.
