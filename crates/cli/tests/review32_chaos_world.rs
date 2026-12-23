@@ -169,6 +169,10 @@ struct Room {
     members: BTreeMap<usize, (bool, bool)>,
     /// Whether it is there.
     there: bool,
+    /// Whether its host may have forgotten who wrote in it, since it was
+    /// deleted, as its store was put back. A follower who was not there then
+    /// is told of nobody who is not in it any more, by the reference too.
+    forgot: bool,
 }
 
 /// What is known of one person in one space.
@@ -515,6 +519,7 @@ impl<'t> History<'t> {
             rule,
             members: BTreeMap::new(),
             there: true,
+            forgot: false,
         });
         let room = self.rooms.len() - 1;
         for who in 0..self.world.people.len() {
@@ -791,6 +796,9 @@ impl<'t> History<'t> {
                 .world
                 .net
                 .ask_server(n, 60, "GET", &path, &headers, b"");
+            if let Ok(reply) = &said {
+                self.say(format!("  it says {} {}", reply.status, reply.text()));
+            }
             if let Ok(reply) = said
                 && reply.status == 200
             {
@@ -1000,6 +1008,7 @@ impl<'t> History<'t> {
             let input = json!({"space": self.rooms[room].uri});
             if self.does(authority, "space.deleteSpace", &input) {
                 self.rooms[room].there = false;
+                self.rooms[room].forgot = true;
                 self.rooms[room].members.clear();
                 self.strike(room, None);
             }
@@ -1160,6 +1169,7 @@ impl<'t> History<'t> {
             }
             let one = &mut self.rooms[room];
             (one.rule, one.members, one.there) = (rule, members, there);
+            one.forgot = true;
         }
     }
 
@@ -1651,6 +1661,9 @@ impl<'t> History<'t> {
             }
         }
         // Whoever was taken out of the writers is in nobody's copy.
+        if self.rooms[room].forgot {
+            return;
+        }
         let listed = self.listed(room);
         for (did, (rev, _)) in &repos {
             let struck = self
