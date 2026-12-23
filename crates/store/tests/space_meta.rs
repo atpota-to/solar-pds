@@ -391,9 +391,8 @@ fn an_archive_that_comes_again_writes_nothing_to_the_authoritys_repo() {
     assert_eq!(after[ALICE].repo_rev, before[ALICE].repo_rev);
     assert_ne!(after[ALICE].repo_rev, old.writers(&own)[ALICE].repo_rev);
     // And what was written meanwhile is judged once more.
-    assert!(
-        matches!(&w.owed()[..], [Owed::Judge { did, rev, .. }] if did == BOB && *rev == done.rev)
-    );
+    let owed = w.owed();
+    assert!(matches!(&owed[..], [Owed::Judge { did, rev, .. }] if did == BOB && *rev == done.rev));
     w.store
         .space_wrote(
             &w.hosted(&own),
@@ -405,7 +404,10 @@ fn an_archive_that_comes_again_writes_nothing_to_the_authoritys_repo() {
         )
         .unwrap()
         .unwrap();
-    assert_eq!(w.live(&own), [ALICE, BOB]);
+    w.store
+        .space_outcome(&owed[0], Outcome::Told, START + 3)
+        .unwrap();
+    assert_eq!((w.live(&own), w.owed()), (names(&[ALICE, BOB]), vec![]));
 
     // One who was taken out is not let in again by what was judged before.
     w.store
