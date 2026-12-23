@@ -183,6 +183,22 @@ pub(in crate::space) fn start(world: &Arc<World>, host: &str, people: &[&Person]
 }
 
 impl Here {
+    /// What tells other servers from this one, once it serves.
+    pub(in crate::space) fn notifier(&self) -> &crate::space::Notifier {
+        let notifier = &self.memory.spaces.notifier;
+        support::until("it does not serve", || notifier.get().is_some());
+        notifier.get().unwrap()
+    }
+
+    /// Another server over the same store, as after a restart: see
+    /// [`Server::restart`].
+    pub(in crate::space) fn restart(&mut self) {
+        let seen = Mutex::new(None);
+        let see = |app: &App| *hold(&seen) = Some(app.oauth().clone());
+        self.server.restart_seen(&see);
+        self.memory = hold(&seen).take().unwrap();
+    }
+
     /// How many credentials it has checked the signature of a request with.
     fn checks(&self) -> u64 {
         self.memory.spaces.checks.load(Ordering::SeqCst)
@@ -473,6 +489,10 @@ fn nobody_learns_from_a_forged_credential_whose_repo_is_in_a_space() {
         let note = json!({"$type": "com.example.note", "text": "hello"});
         here.server
             .write(&author, &space, "com.example.note/one", &note);
+        // The authority is told of it, and is not there. That is forgotten.
+        world.first_asked("https://two.test/");
+        world.asked();
+        *hold(&here.memory.spaces.identities) = Identities::new();
         let forged = syncer(
             &authority.with_key(Curve::K256, 5),
             &space,

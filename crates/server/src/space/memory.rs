@@ -50,6 +50,9 @@ pub(crate) struct SpaceMemory {
     /// request checked, for a test to count.
     #[cfg(test)]
     pub(super) checks: std::sync::atomic::AtomicU64,
+    /// What tells other servers from this one, for a test to look into.
+    #[cfg(test)]
+    pub(super) notifier: std::sync::OnceLock<super::Notifier>,
 }
 
 impl SpaceMemory {
@@ -67,6 +70,8 @@ impl SpaceMemory {
             clock: std::sync::atomic::AtomicU64::new(0),
             #[cfg(test)]
             checks: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(test)]
+            notifier: std::sync::OnceLock::new(),
         }
     }
 

@@ -178,13 +178,16 @@ impl Notifier {
 
     /// The same, doing this each time round.
     pub(crate) fn with(app: Arc<Mutex<App>>, memory: Arc<Memory>, round: Box<Round>) -> Notifier {
-        Notifier(Arc::new(Inner {
+        let notifier = Notifier(Arc::new(Inner {
             app,
             memory,
             round,
             state: Mutex::default(),
             changed: Condvar::new(),
-        }))
+        }));
+        #[cfg(test)]
+        let _ = notifier.0.memory.spaces.notifier.set(notifier.clone());
+        notifier
     }
 
     /// Says that there may be something to tell. It never waits, and may be

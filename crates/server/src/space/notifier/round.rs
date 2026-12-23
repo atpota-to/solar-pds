@@ -44,7 +44,7 @@ pub(super) fn round(office: Office<'_>) -> Option<Instant> {
             if let Err(why) = look(office, seen) {
                 let line = format!("looking for what other servers are to be told: {why}");
                 notifier.say(office.memory.now_ms(), &line);
-                notifier.state().desk.stop();
+                stop(notifier);
                 rest(hands);
                 return Some(Instant::now() + STORE_AGAIN);
             }
@@ -191,7 +191,8 @@ fn look(office: Office<'_>, seen: u64) -> Result<(), Error> {
     {
         let mut state = notifier.state();
         if !state.see(&power) {
-            state.desk.stop();
+            drop(state);
+            stop(notifier);
             return Ok(());
         }
         // One at a time while there is little power.
@@ -204,7 +205,7 @@ fn look(office: Office<'_>, seen: u64) -> Result<(), Error> {
         }
     }
     if !store.has_spaces()? {
-        notifier.state().desk.stop();
+        stop(notifier);
         return Ok(());
     }
     store.space_each_owed(&mut |owed: Owed| {
@@ -212,8 +213,18 @@ fn look(office: Office<'_>, seen: u64) -> Result<(), Error> {
         true
     })?;
     notifier.state().desk.end_look(seen);
+    // Whoever waits for something that there is nothing to do about has waited
+    // long enough.
+    notifier.0.changed.notify_all();
     listeners(notifier, store, (now_ms, now_micros))?;
     writers(notifier, store, (now_ms, now_micros))
+}
+
+/// Has everything stop but what is on its way, and lets go whoever waits for
+/// some of it.
+fn stop(notifier: &Notifier) {
+    notifier.state().desk.stop();
+    notifier.0.changed.notify_all();
 }
 
 /// Has those who listen to a space hear what is due.
@@ -252,3 +263,7 @@ fn writers(notifier: &Notifier, store: &Store, now: (u64, u64)) -> Result<(), Er
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "round_tests.rs"]
+mod tests;

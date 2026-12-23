@@ -78,6 +78,8 @@ pub struct Asked {
     pub at: String,
     /// The `Authorization` header.
     pub authorization: Option<String>,
+    /// The headers that came with it, but for those every request has.
+    pub headers: Vec<(String, String)>,
     /// The body, or null if there was none.
     pub json: Value,
 }
@@ -95,7 +97,7 @@ pub enum Ill {
 }
 
 /// What works out an answer from what it was asked.
-type Living = Arc<dyn Fn(&Asked) -> Told + Send + Sync>;
+pub type Living = Arc<dyn Fn(&Asked) -> Told + Send + Sync>;
 
 /// The rest of the internet, as every server of a test sees it.
 #[derive(Default)]
@@ -105,13 +107,13 @@ pub struct World {
     there: Mutex<HashMap<String, Told>>,
     /// Who works out what is said at an address, by its URL without what
     /// follows a `?`.
-    living: Mutex<HashMap<String, Living>>,
+    pub living: Mutex<HashMap<String, Living>>,
     /// Where the servers are that are real, by name.
     servers: Mutex<HashMap<String, SocketAddr>>,
     /// Who is ill, by name.
     ill: Mutex<HashMap<String, Ill>>,
     /// Everything asked, in order.
-    asked: Mutex<Vec<Asked>>,
+    pub asked: Mutex<Vec<Asked>>,
 }
 
 impl World {
@@ -230,6 +232,9 @@ impl World {
         let network = names.iter().position(|name| **name == by).unwrap_or(99);
         drop(servers);
         let mut headers = format!("X-Forwarded-For: 198.18.{network}.1\r\n");
+        for (name, value) in &ask.headers {
+            headers += &format!("{name}: {value}\r\n");
+        }
         if let Some(authorization) = authorization {
             headers += &format!("Authorization: {authorization}\r\n");
         }
@@ -293,6 +298,7 @@ impl Way {
             method: "GET",
             at: at.into(),
             authorization: None,
+            headers: Vec::new(),
             json: Value::Null,
         };
         self.world.answer(asked, b"", until)
@@ -335,6 +341,11 @@ impl Outside for Way {
             method: ask.method,
             at: ask.url.into(),
             authorization: ask.authorization.map(str::to_owned),
+            headers: ask
+                .headers
+                .iter()
+                .map(|(name, value)| ((*name).into(), (*value).into()))
+                .collect(),
             json: serde_json::from_slice(ask.json).unwrap_or(Value::Null),
         };
         self.world.answer(asked, ask.json, until)
@@ -621,9 +632,14 @@ impl Server {
     /// Another server over the same store, as after a restart. The first is
     /// still there, and is not to be used again.
     pub fn restart(&mut self) {
+        self.restart_seen(&|_| {});
+    }
+
+    /// The same, and shows what is about to be served.
+    pub fn restart_seen(&mut self, see: &dyn Fn(&App)) {
         let store = Store::open(&self.path).unwrap();
         let limits = Limits::default();
-        self.address = run(store, &self.world, &self.host, limits, &[], &|_| {});
+        self.address = run(store, &self.world, &self.host, limits, &[], see);
     }
 
     /// The store, opened a second time.
