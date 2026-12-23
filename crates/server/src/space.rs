@@ -14,7 +14,6 @@
 //! - [`moving`] takes a repo or a space in from another server, or gives it.
 //! - [`notify`] hears from other servers that something has changed, and
 //!   [`notifier`] is the thread that tells them.
-//!
 //! - [`caller`] checks what a stranger brought, a credential or a service
 //!   token, and [`mac`] makes what a repo's server answers a reader with.
 //! - [`identities`] says who other people are, and [`memory`] is what is
