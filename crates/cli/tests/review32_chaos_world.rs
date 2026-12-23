@@ -104,6 +104,51 @@ fn histories() {
     assert!(failed.is_empty(), "these went wrong: {failed:?}");
 }
 
+/// One long history in which no server is stopped, and what each takes along
+/// the way: threads and memory of its own once all is told, after each hundred
+/// steps. `CHAOS_ROUNDS` is how many of those there are.
+#[test]
+fn a_long_life() {
+    if outside("a_long_life") {
+        return;
+    }
+    let rounds = std::env::var("CHAOS_ROUNDS").map_or(3, |n| n.parse().unwrap());
+    let template = Template::new();
+    let mut history = History::new(&template, 7, std::env::var_os("CHAOS_LOUD").is_some());
+    history.steady = true;
+    let mut taken = Vec::new();
+    history.begin();
+    for round in 0..rounds {
+        history.steps(100);
+        history.heal();
+        for secs in [3, 61, 61, 125, 11 * MINUTE, HOUR + 60, 2 * HOUR] {
+            history.wait(secs);
+        }
+        let now: Vec<_> = history
+            .world
+            .servers
+            .iter()
+            .map(|one| one.taken())
+            .collect();
+        for (n, now) in now.iter().enumerate() {
+            println!(
+                "after {} steps s{n} has {} threads {:?} and {} KiB",
+                (round + 1) * 100,
+                now.threads,
+                now.names,
+                now.anon_kib
+            );
+        }
+        taken.push(now);
+    }
+    assert!(history.wrong.is_empty(), "{:?}", history.wrong);
+    for n in 0..SERVERS {
+        let (first, last) = (&taken[0][n], &taken[taken.len() - 1][n]);
+        assert!(last.threads <= first.threads + 1, "s{n} keeps threads");
+        assert!(last.anon_kib < first.anon_kib + 3072, "s{n} keeps memory");
+    }
+}
+
 /// Who may do what in a space.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Rule {
@@ -150,6 +195,16 @@ struct Moving {
     door: Pds,
 }
 
+/// A copy of a server's store, and how things stood when it was taken.
+struct Copied {
+    n: usize,
+    /// The rule, the members and whether it is there of each room.
+    rooms: Vec<(Rule, BTreeMap<usize, (bool, bool)>, bool)>,
+    active: Vec<bool>,
+    /// How many moves and wrong clocks there had been.
+    before: [usize; 2],
+}
+
 /// One history.
 struct History<'t> {
     rng: Rng,
@@ -160,6 +215,9 @@ struct History<'t> {
     /// The number of the step.
     step: usize,
     moving: Option<Moving>,
+    copied: Option<Copied>,
+    /// Whether no server is stopped and every clock is right.
+    steady: bool,
     /// Credentials that a server was told are taken back, by server.
     revoked: Vec<(usize, String)>,
     /// How far off a clock has been, in seconds.
@@ -191,6 +249,8 @@ impl<'t> History<'t> {
             readers,
             step: 0,
             moving: None,
+            copied: None,
+            steady: false,
             revoked: Vec::new(),
             most_off: 0,
             did: BTreeMap::new(),
@@ -315,7 +375,18 @@ impl<'t> History<'t> {
                 if reads {
                     standing.read = Some(now());
                 }
-                let Some(head) = head else { continue };
+                let Some(head) = head else {
+                    // What its authority wrote goes with a space.
+                    if self.rooms[room].authority == who {
+                        standing.wrote = None;
+                        standing.states.clear();
+                    } else if !standing.states.is_empty() {
+                        let what = format!("{did} has nothing in {uri} any more");
+                        standing.states.clear();
+                        self.wrong.push(what);
+                    }
+                    continue;
+                };
                 let rev = head.rev.to_string();
                 if standing.states.last().is_some_and(|(at, _)| *at == rev) {
                     continue;
@@ -351,6 +422,13 @@ impl<'t> History<'t> {
     // ── What happens ──
 
     fn run(&mut self, steps: usize) {
+        self.begin();
+        self.steps(steps);
+        self.settle();
+    }
+
+    /// Has everybody sign in and make their spaces.
+    fn begin(&mut self) {
         for who in 0..self.world.people.len() {
             self.world.sign_in(who).unwrap();
         }
@@ -370,6 +448,10 @@ impl<'t> History<'t> {
             let authority = self.rng.index(self.world.people.len());
             self.make_room(4, authority, Rule::Personal);
         }
+    }
+
+    /// So many things at random.
+    fn steps(&mut self, steps: usize) {
         for _ in 0..steps {
             self.next_step();
             self.a_step();
@@ -381,7 +463,6 @@ impl<'t> History<'t> {
             self.look();
             self.check_revoked();
         }
-        self.settle();
     }
 
     /// Goes on to the next step.
@@ -555,6 +636,7 @@ impl<'t> History<'t> {
                 self.say(format!("{} is signed out", self.name(who)));
                 self.world.sign_out(who);
             }
+            67..74 | 82..85 | 99 if self.steady => self.writes(),
             67..74 => self.starts_or_stops(),
             74..82 => self.goes_wrong(),
             82..85 => {
@@ -570,10 +652,23 @@ impl<'t> History<'t> {
             }
             85..88 => self.switches_account(),
             88..91 => self.moves(),
+            97.. if !self.steady => self.copies_or_puts_back(),
             _ => {
                 self.count("time");
-                let secs =
-                    [3, 3, 30, 61, 61, 130, 700, 700, HOUR + 5, 26 * HOUR][self.rng.index(10)];
+                let some = [
+                    3,
+                    3,
+                    30,
+                    61,
+                    61,
+                    130,
+                    700,
+                    700,
+                    HOUR + 5,
+                    26 * HOUR,
+                    96 * HOUR,
+                ];
+                let secs = some[self.rng.index(some.len())];
                 self.say(format!("{secs} s go by"));
                 self.world.pass(Duration::from_secs(secs));
             }
@@ -783,7 +878,7 @@ impl<'t> History<'t> {
             );
         }
         let mut kill = None;
-        if self.rng.chance(1, 2) {
+        if !self.steady && self.rng.chance(1, 2) {
             let n = self.rng.index(SERVERS);
             if self.world.servers[n].runs() {
                 kill = Some((n, self.rng.below(60_000)));
@@ -969,6 +1064,78 @@ impl<'t> History<'t> {
 
     /// Starts a server that does not run, and gives it the two seconds in
     /// which it takes no tokens.
+    /// Takes a copy of a store, or puts back the one there is.
+    fn copies_or_puts_back(&mut self) {
+        let done = |did: &BTreeMap<&'static str, usize>, what| did.get(what).copied().unwrap_or(0);
+        let before = [done(&self.did, "move"), done(&self.did, "clock")];
+        let Some(copied) = self.copied.take() else {
+            let n = self.rng.index(SERVERS);
+            if !self.world.servers[n].runs() || self.world.off(n) != 0 {
+                return;
+            }
+            self.say(format!("s{n}'s store is copied"));
+            self.world.copy_store(n);
+            self.world.pass(Duration::from_secs(2));
+            let rooms = self.rooms.iter();
+            self.copied = Some(Copied {
+                n,
+                rooms: rooms
+                    .map(|room| (room.rule, room.members.clone(), room.there))
+                    .collect(),
+                active: self.world.people.iter().map(|one| one.active).collect(),
+                before,
+            });
+            return;
+        };
+        // With people elsewhere by now, or revisions of an hour that has not
+        // come, there is more to put right than those commands do.
+        if copied.before != before || self.moving.is_some() {
+            return;
+        }
+        self.count("put back");
+        let n = copied.n;
+        self.say(format!("s{n}'s store is put back"));
+        self.world.quiet();
+        self.world.put_back(n);
+        self.world.pass(Duration::from_secs(2));
+        for who in 0..self.world.people.len() {
+            if self.world.people[who].home == n {
+                self.world.people[who].active = copied.active[who];
+            }
+        }
+        self.revoked.retain(|(at, _)| *at != n);
+        // What they wrote for the first time since is gone.
+        let store = self.world.store(n);
+        for ((room, who), standing) in &mut self.standing {
+            let one = &self.world.people[*who];
+            if one.home == n {
+                let account = store.account(&one.did).unwrap().unwrap();
+                let uri = SpaceRef::new(&self.rooms[*room].uri).unwrap();
+                if store.space_head(&account, uri).unwrap().is_none() {
+                    standing.wrote = None;
+                    standing.states.clear();
+                }
+            }
+        }
+        for (room, (rule, members, there)) in copied.rooms.into_iter().enumerate() {
+            if self.world.people[self.rooms[room].authority].home != n {
+                continue;
+            }
+            // Whoever is on the list is asked what they have. Of anybody else
+            // it is known only if they had written before the copy.
+            for who in 0..self.world.people.len() {
+                let is_listed = members.get(&who).is_some_and(|(_, write)| *write);
+                if self.world.people[who].home != n
+                    && !(is_listed && matches!(rule, Rule::Members { .. }))
+                {
+                    self.strike(room, Some(who));
+                }
+            }
+            let one = &mut self.rooms[room];
+            (one.rule, one.members, one.there) = (rule, members, there);
+        }
+    }
+
     fn begins(&mut self, n: usize) {
         self.say(format!("s{n} starts"));
         self.world.start(n);
@@ -986,7 +1153,7 @@ impl<'t> History<'t> {
             Mood::Well,
         ];
         let mood = moods[self.rng.index(moods.len())];
-        let what = self.rng.below(7);
+        let what = self.rng.below(8);
         let lost = 1 + self.rng.below(3) as u32;
         let mut state = self.world.net.state();
         let said = match what {
@@ -1003,6 +1170,10 @@ impl<'t> History<'t> {
             2 => {
                 state.lose[a] += lost;
                 format!("{lost} answers of s{a} are lost")
+            }
+            7 => {
+                state.slow = if state.slow == 0 { 40 } else { 0 };
+                format!("everything takes up to {} ms", state.slow)
             }
             3 => {
                 state.directory = mood;
@@ -1139,6 +1310,7 @@ impl<'t> History<'t> {
             state.cut_off.clear();
             state.apart.clear();
             state.lose = [0; SERVERS];
+            state.slow = 0;
             state.directory = Mood::Well;
             state.app = Mood::Well;
             for reader in &mut state.readers {

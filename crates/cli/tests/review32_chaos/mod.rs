@@ -281,6 +281,10 @@ pub struct World {
     pub clock: Clock,
     /// Whether everything that happens is printed.
     pub loud: bool,
+    /// Whether whoever has moved writes something in their public repo then.
+    /// Until they do it is signed by where they were before, and they cannot
+    /// move in anywhere (`review32_chaos_twice.rs`).
+    pub sign_anew: bool,
     seed: u8,
 }
 
@@ -410,6 +414,7 @@ impl World {
             people: Vec::new(),
             clock,
             loud,
+            sign_anew: true,
             seed: seed as u8,
         };
         world.clock.day = 0;
@@ -571,6 +576,46 @@ impl World {
         self.net.put_server(n, None);
     }
 
+    /// Takes a copy of a server's store as `docs/power.md` says: once it is
+    /// wound down, its file and nothing else, since nobody here has blobs.
+    pub fn copy_store(&mut self, n: usize) {
+        self.stop(n, Stop::Asleep);
+        let copy = self.servers[n].db.with_extension("copy");
+        std::fs::copy(&self.servers[n].db, copy).unwrap();
+        self.start(n);
+    }
+
+    /// Puts that copy back and does what is to be done then, in the order the
+    /// same page gives.
+    pub fn put_back(&mut self, n: usize) {
+        if self.servers[n].runs() {
+            self.stop(n, Stop::Killed);
+        }
+        self.set_clock(n, 0);
+        let db = self.servers[n].db.clone();
+        for beside in ["db-wal", "db-shm"] {
+            let _ = std::fs::remove_file(db.with_extension(beside));
+        }
+        std::fs::copy(db.with_extension("copy"), &db).unwrap();
+        self.servers[n].asleep = false;
+        let name = format!("s{n}.db");
+        for args in [
+            &["wake", &name, "--trust-clock"][..],
+            &["spaces", "check", &name],
+            &["spaces", "renew", &name, "--trust-clock"],
+        ] {
+            let said = self.command(n, args);
+            assert!(said.is_ok(), "{args:?}: {said:?}");
+        }
+        for one in &mut self.people {
+            if one.home == n {
+                one.hash.remove(&n);
+                one.login = None;
+            }
+        }
+        self.start(n);
+    }
+
     /// Runs the program on a server's machine, by its clock.
     pub fn command(&self, n: usize, args: &[&str]) -> Result<String, String> {
         let mut command = crate::mover::solarpds(&self.dir, args);
@@ -588,6 +633,19 @@ impl World {
 
     /// Signs someone in to an app of theirs where they live.
     pub fn sign_in(&mut self, who: usize) -> Result<(), NoAnswer> {
+        let mut said = self.sign_in_at(who, 0);
+        // A server whose clock was ahead goes by the latest time it knows of,
+        // and here the page is not asked, which would do the same.
+        for ahead in [405, 3605] {
+            if said.as_ref().is_err_and(|why| why.0.contains("expired")) {
+                said = self.sign_in_at(who, ahead);
+            }
+        }
+        said
+    }
+
+    /// The same, approved so many seconds from now.
+    fn sign_in_at(&mut self, who: usize, ahead: u64) -> Result<(), NoAnswer> {
         let home = self.people[who].home;
         let store = self.store(home);
         let did = self.people[who].did.clone();
@@ -595,14 +653,15 @@ impl World {
             .hash
             .entry(home)
             .or_insert_with(|| new_hash(&store, &did));
-        self.seed = self.seed.wrapping_add(1);
+        // Neither nothing but noughts nor nothing but ones is a key.
+        self.seed = self.seed % 250 + 1;
         let mut client = Client::public(self.seed);
         client.id = format!("https://app{who}.example.com/client.json");
         client.redirect_uri = format!("https://app{who}.example.com/callback");
         self.net
             .put_document(&client.id, client.document(SCOPE).to_string());
         let account = store.account(&did).unwrap().unwrap();
-        let now = store.oauth_now(now() * 1_000_000).unwrap();
+        let now = store.oauth_now((now() + ahead) * 1_000_000).unwrap();
         let new = NewSession {
             client_id: &client.id,
             client_key: None,
@@ -845,9 +904,38 @@ impl World {
         if the_rest {
             args.extend(["--token", "12345-ABCDE"]);
         }
-        let said = self.command(to, &args)?;
+        let mut said = self.command(to, &args);
+        // Whoever comes back to where they lived once has a copy there of what
+        // they had then. What they have now is to take its place.
+        let word = "--replace-space ";
+        let mut named: Vec<String> = Vec::new();
+        for more in said
+            .as_ref()
+            .err()
+            .into_iter()
+            .flat_map(|why| why.split(word).skip(1))
+        {
+            named.push(more.split_whitespace().next().unwrap().to_owned());
+        }
+        named.sort_unstable();
+        named.dedup();
+        if !named.is_empty() {
+            for space in &named {
+                args.extend(["--replace-space", space]);
+            }
+            said = self.command(to, &args);
+        }
+        let said = said?;
         if the_rest {
             self.moved(who, &did, to);
+            if self.sign_anew {
+                let note = self.dir.file("note.json");
+                let text = json!({"$type": NOTE, "text": "here I am"}).to_string();
+                std::fs::write(&note, text).unwrap();
+                let note = note.to_str().unwrap();
+                self.command(to, &["write", &db, &did, "create", NOTE, note])
+                    .unwrap();
+            }
         }
         Ok(said)
     }

@@ -149,6 +149,9 @@ pub struct State {
     pub apart: BTreeSet<(usize, usize)>,
     /// How many answers of each server to others are still to be lost.
     pub lose: [u32; SERVERS],
+    /// How many milliseconds a request may take to get somewhere, and its
+    /// answer to get back: each takes less, some much less than others.
+    pub slow: u64,
     /// How it goes with the directory.
     pub directory: Mood,
     /// How it goes with the app that manages spaces.
@@ -168,6 +171,8 @@ pub struct State {
 pub struct Net {
     state: Mutex<State>,
     going: AtomicUsize,
+    /// How many have been on their way slowly.
+    sent: AtomicUsize,
     plc: Directory,
 }
 
@@ -263,6 +268,7 @@ impl Net {
                 cut_off: BTreeSet::new(),
                 apart: BTreeSet::new(),
                 lose: [0; SERVERS],
+                slow: 0,
                 directory: Mood::Well,
                 app: Mood::Well,
                 says: BTreeMap::new(),
@@ -272,6 +278,7 @@ impl Net {
                 last: Instant::now(),
             }),
             going: AtomicUsize::new(0),
+            sent: AtomicUsize::new(0),
             plc,
         });
         for by in 0..SERVERS {
@@ -324,7 +331,9 @@ impl Net {
         self.going.fetch_add(1, Ordering::SeqCst);
         self.stir();
         if let Some(asked) = Asked::read(&mut stream) {
+            self.dawdle();
             let answer = self.answer(by, &asked);
+            self.dawdle();
             let sent = Sent {
                 by,
                 method: asked.method,
@@ -356,6 +365,16 @@ impl Net {
         drop(stream);
         self.stir();
         self.going.fetch_sub(1, Ordering::SeqCst);
+    }
+
+    /// Lets a request or an answer be on its way for a while.
+    fn dawdle(&self) {
+        let slow = self.state().slow;
+        if slow > 0 {
+            let n = self.sent.fetch_add(1, Ordering::SeqCst) as u64;
+            let luck = n.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32;
+            std::thread::sleep(Duration::from_millis(luck % slow));
+        }
     }
 
     /// What somebody in this mood answers, if it is not what they would.
