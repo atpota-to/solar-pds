@@ -179,7 +179,9 @@ name, asked for by its CID and taken in as it comes; then what the account has
 in spaces, with the blobs those records name; then the preferences, the birth
 date included. The account is here, deactivated, with a new signing key. Last,
 the old server is asked to email the account a code, and the run says how many
-blobs the records refer to are still not here. If a space could not be copied,
+blobs the records refer to are still not here, which of the DID's rotation keys
+the move will not keep, and the command that finishes it, with all that this one
+was told but for the password. If a space could not be copied,
 the run names it and asks for no code. Run again without `--token`, it carries
 on where it left off: blobs already here are not fetched again, and a repo
 older than the old server's, as an account that moved away from here and was

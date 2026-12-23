@@ -4,7 +4,7 @@ use super::arriving::{Arriving, as_it_left};
 use super::remote::{Remote, object, text_of};
 use super::{
     Sent, canonical, current, handle_free, keep_identity, password_from_stdin, send_operation,
-    space_given, writes_open,
+    space_given, typed, writes_open,
 };
 use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_kem_key, new_signing_key, now_micros, open};
 use solarpds_drisl::{Cid, Key, Map, Value};
@@ -273,22 +273,76 @@ impl MoveIn<'_> {
             return Err(left);
         }
         old.post_empty("com.atproto.identity.requestPlcOperationSignature")?;
+        if let Some(dropped) = self.dropped(&did, &state, &self.rotation_keys(&store)?) {
+            println!("{dropped}. Give one of your own with --recovery-key when you finish");
+        }
         println!(
-            "{} has been asked to email a code to the account's address. Finish with:\n  \
-             solarpds move-in {} --from {} --handle {} --password <password> --hostname {} \
-             --token <code>{}",
+            "{} has been asked to email a code to the account's address. Finish with:\n  {}",
             self.from,
-            self.store,
-            self.from,
-            self.handle,
-            self.hostname,
-            if self.without_spaces {
-                " --without-spaces"
-            } else {
-                ""
-            }
+            self.second_run()
         );
         Ok(())
+    }
+
+    /// The command that finishes the move, with all that this run was told and
+    /// the second has to be told as well: it is run as it is printed, once the
+    /// password and the code are in it. A space that `--replace-space` named is a
+    /// copy like any other by then.
+    fn second_run(&self) -> String {
+        let mut words = vec![
+            "solarpds move-in".to_owned(),
+            typed(self.store),
+            "--from".to_owned(),
+            typed(self.from),
+            "--handle".to_owned(),
+            typed(self.handle),
+            "--password <password> --hostname".to_owned(),
+            typed(self.hostname),
+        ];
+        if self.directory != plc_directory::DEFAULT {
+            words.extend(["--plc".to_owned(), typed(self.directory)]);
+        }
+        for key in &self.recovery {
+            words.extend(["--recovery-key".to_owned(), typed(key)]);
+        }
+        words.push("--token <code>".to_owned());
+        if self.leave_missing_blobs {
+            words.push("--leave-missing-blobs".to_owned());
+        }
+        if self.without_spaces {
+            words.push("--without-spaces".to_owned());
+        }
+        for space in &self.leave_space {
+            words.extend(["--leave-space".to_owned(), typed(space)]);
+        }
+        words.join(" ")
+    }
+
+    /// The rotation keys that the DID is to have, the most powerful first.
+    fn rotation_keys(&self, store: &Store) -> Result<Vec<String>, String> {
+        let ours = store.plc_rotation_key().map_err(|e| e.to_string())?;
+        let mut keys = self.recovery.clone();
+        keys.push(ours.public().to_did_key());
+        Ok(keys)
+    }
+
+    /// Says which rotation keys the DID has that are not among those it is to
+    /// have, so that an owner who had a recovery key of their own at the old
+    /// server knows to give it again. The old server's own is one of them.
+    fn dropped(&self, did: &str, state: &State, keys: &[String]) -> Option<String> {
+        let dropped: Vec<&str> = state
+            .rotation_keys
+            .iter()
+            .filter(|key| !keys.contains(key))
+            .map(String::as_str)
+            .collect();
+        (!dropped.is_empty()).then(|| {
+            format!(
+                "the operation this move sends keeps none of these rotation keys of {did}, only \
+                 this store's and any given with --recovery-key: {}",
+                dropped.join(" ")
+            )
+        })
     }
 
     /// What the account has in spaces, to be copied as this was told to.
@@ -397,23 +451,9 @@ impl MoveIn<'_> {
             .signing_key_public(&account)
             .map_err(|e| e.to_string())?
             .ok_or("the store holds no signing key for the account")?;
-        let rotation = store.plc_rotation_key().map_err(|e| e.to_string())?;
-        let mut rotation_keys = self.recovery.clone();
-        rotation_keys.push(rotation.public().to_did_key());
-        // Said, so that an owner who had a recovery key of their own at the
-        // old server knows to give it again with --recovery-key.
-        let dropped: Vec<&str> = state
-            .rotation_keys
-            .iter()
-            .filter(|k| !rotation_keys.contains(k))
-            .map(String::as_str)
-            .collect();
-        if !dropped.is_empty() {
-            println!(
-                "the operation this move sends keeps none of these rotation keys of {did}, \
-                 only this store's and any given with --recovery-key: {}",
-                dropped.join(" ")
-            );
+        let rotation_keys = self.rotation_keys(&store)?;
+        if let Some(dropped) = self.dropped(&did, &state, &rotation_keys) {
+            println!("{dropped}");
         }
         let mut without_kem = state.clone();
         without_kem.rotation_keys = rotation_keys;
@@ -450,11 +490,11 @@ impl MoveIn<'_> {
                     "the operation was sent by a version of this program from before spaces, so \
                      the identity of {did} names no key of this server's for them. One thing is \
                      left to do, to turn them on: `solarpds spaces on {} {did}{}`",
-                    self.store,
+                    typed(self.store),
                     if self.directory == plc_directory::DEFAULT {
                         String::new()
                     } else {
-                        format!(" --plc {}", self.directory)
+                        format!(" --plc {}", typed(self.directory))
                     }
                 );
             }

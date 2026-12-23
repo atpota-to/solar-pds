@@ -4,7 +4,7 @@ use super::leaving::{Leaving, LetGo, count};
 use super::remote::{Remote, json, object, text_of};
 use super::{
     Sent, Stop, a_few, current, handle_free, is_named, keep_identity, names, password_from_stdin,
-    same_address, send_operation, space_given, unended, writes_open,
+    same_address, send_operation, space_given, typed, unended, writes_open,
 };
 use crate::{USAGE, now_micros, open};
 use solarpds_drisl::{Cid, Value, json_string};
@@ -283,7 +283,7 @@ impl Going<'_> {
                 "{did} is deactivated here while it moves: writes are refused until it is done. \
                  Should this command be stopped before the end, and the PLC directory still name \
                  this server, run `solarpds activate {} {did}`",
-                self.path
+                typed(self.path)
             );
         }
         let ours = rotation.public().to_did_key();
@@ -369,7 +369,7 @@ impl Going<'_> {
     /// directory cannot have taken the operation and names no other server by
     /// now: it is never to be active here while that names the new one.
     fn stop(&self, sent: Sent) {
-        let (did, path) = (&self.account.did, self.path);
+        let (did, path) = (&self.account.did, typed(self.path));
         let to = self.named.get().map_or(self.to, String::as_str);
         match sent {
             // Nothing here was changed.
@@ -393,7 +393,7 @@ impl Going<'_> {
     /// account: the directory is asked, or, if it gives no answer, the document
     /// that whoever finishes a move keeps here.
     fn stay(&self) {
-        let (did, path) = (&self.account.did, self.path);
+        let (did, path) = (&self.account.did, typed(self.path));
         let unsure = match current(self.directory, did) {
             Ok((now, _)) if now.pds() == self.state.pds() => String::new(),
             Ok((now, _)) => {
@@ -485,7 +485,7 @@ impl Finish<'_> {
                     "{did} has moved to {place} and is active there, and here too, since it could \
                      not be deactivated: {e}. Run `solarpds deactivate {} {did}` first, and then \
                      {again}",
-                    self.path
+                    typed(self.path)
                 )
             })?;
         }

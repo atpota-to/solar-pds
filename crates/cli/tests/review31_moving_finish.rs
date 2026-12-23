@@ -19,6 +19,13 @@ use serde_json::Value as Json;
 use solarpds_repo::{Curve, SigningKey};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// The line a first run ends with, for the second.
+fn second_run(said: &str) -> String {
+    let mut lines = said.lines().map(str::trim_start);
+    let line = lines.find(|line| line.starts_with("solarpds move-in"));
+    line.expect("no command is given").to_owned()
+}
+
 /// What a server says that is ill.
 fn ill() -> Reply {
     Reply::error(500, "InternalServerError", "Internal Server Error")
@@ -31,21 +38,77 @@ fn the_second_run_as_it_is_printed_names_the_recovery_key_of_the_first() {
     let key = key.public().to_did_key();
     let said = scene.run(scene.in_args(), &["--recovery-key", &key]).done();
     // What is printed is run as it is, with the two gaps filled.
-    let line = said
-        .lines()
-        .find(|line| line.trim_start().starts_with("solarpds move-in"))
-        .unwrap();
-    let line = line
+    let line = second_run(&said)
         .replace("<password>", "the-password")
         .replace("<code>", "12345-ABCDE");
-    let mut args: Vec<&str> = line.split_whitespace().skip(1).collect();
-    args.extend(["--plc", &scene.directory.url]);
+    let args: Vec<&str> = line.split_whitespace().skip(1).collect();
     scene.run(args, &[]).done();
     let keys = scene.directory.state(&scene.did).rotation_keys;
     assert!(
         keys.contains(&key),
         "the operation is made for good, without the recovery key: {keys:?}"
     );
+}
+
+#[test]
+fn the_second_run_as_it_is_printed_has_all_that_the_first_was_told() {
+    let scene = Scene::coming("carried");
+    let (own, far) = (scene.own(), scene.far());
+    let there = scene.other.store();
+    found(&there, &scene.did, &own, &[], false);
+    write(&there, &scene.did, &far, "one", "hello", &[]);
+    drop(there);
+    // A store whose path a shell would take apart, and break off in.
+    let folder = scene.dir.file("my mother's $box");
+    std::fs::create_dir(&folder).unwrap();
+    let store = "my mother's $box/here.db";
+    let mut args = scene.in_args();
+    args[1] = store;
+    let more = ["--leave-missing-blobs", "--leave-space", &far];
+    let said = scene.run(args.clone(), &more).done();
+    let line = second_run(&said);
+    for words in [
+        &format!("--plc {}", scene.directory.url),
+        "--leave-missing-blobs",
+        &format!("--leave-space {far}"),
+    ] {
+        says(&line, words);
+    }
+    assert!(!said.contains("the-password"), "{said}");
+    // It is run by a shell, as it is but for the two gaps.
+    let line = line
+        .replace("<password>", "the-password")
+        .replace("<code>", "12345-ABCDE")
+        .replacen("solarpds", "\"$PROGRAM\"", 1);
+    let ran = std::process::Command::new("sh")
+        .args(["-c", &line])
+        .env("PROGRAM", env!("CARGO_BIN_EXE_solarpds"))
+        .current_dir(&scene.dir.0)
+        .output()
+        .unwrap();
+    let ran = Ran::of(&ran).done();
+    says(&ran, &format!("{far} is left at"));
+    let here = solarpds_store::Store::open_existing(&folder.join("here.db")).unwrap();
+    assert_eq!(active(&here, &scene.did), Some(true));
+    assert_eq!(notes(&here, &scene.did, &far), [""; 0]);
+}
+
+#[test]
+fn a_rotation_key_that_will_be_dropped_is_named_before_the_code_is_used() {
+    let scene = Scene::coming("dropped");
+    let keys = scene.directory.state(&scene.did).rotation_keys;
+    assert_eq!(keys.len(), 1);
+    let said = scene.copy().done();
+    let at = |words: &str| {
+        said.find(words)
+            .unwrap_or_else(|| panic!("no {words}: {said}"))
+    };
+    assert!(at(&keys[0]) < at("solarpds move-in"), "{said}");
+    says(&said, "with --recovery-key when you finish");
+    // Given again, it is kept, and there is nothing to say.
+    let flags = ["--recovery-key", &keys[0]];
+    let said = scene.run(scene.in_args(), &flags).done();
+    assert!(!said.contains("keeps none of these"), "{said}");
 }
 
 #[test]
