@@ -26,10 +26,12 @@ export const heard = async (host, authority, space, person, server, seconds) => 
   }, seconds)
 }
 
-// What a client asked of which server, in a form that says who is who.
+// What a client asked of which server, in a form that says who is who. It
+// asks these two alone. A server that owes word to a third, from a chapter
+// before, tries again when the clock is moved on, and that is none of it.
 const asked = (from, host, guest) =>
-  traffic.slice(from).map(({ host: at, method, nsid, status }) => {
-    const who = { [host.hostname]: 'host', [guest.hostname]: 'guest' }[at] ?? at
+  traffic.slice(from).filter(({ host: at }) => at === host.hostname || at === guest.hostname).map(({ host: at, method, nsid, status }) => {
+    const who = at === host.hostname ? 'host' : 'guest'
     return `${method} ${who} ${nsid.replace(/^\/did(:|%3A).*/, 'a document')} ${status ?? 'no answer'}`
   })
 
