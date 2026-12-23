@@ -2,8 +2,11 @@
 //! minute, also of what this server looks up of its own accord to tell a
 //! space's host something.
 
-use super::round::tests::{HOUR_MS, note, owed, rests, settle, two, writers};
+use super::round::tests::{
+    CHECK, HOUR_MS, after, managed, note, owed, rests, says, settle, two, writers,
+};
 use crate::space_support::{Ill, by_members};
+use serde_json::json;
 
 /// Ben writes a line every five seconds. The first finds nobody at the
 /// directory, and by the second it answers. The same for a server that does
@@ -69,4 +72,22 @@ fn whoever_could_not_be_looked_up_to_be_told_is_not_kept_out_for_it() {
         owed(&two.home)
     );
     rests(&two.home);
+}
+
+/// The same for the app that says who may write in a space here: its document is
+/// not there once, and by the next line it is.
+#[test]
+fn an_app_that_could_not_be_looked_up_once_is_asked_about_the_next_line() {
+    let (world, home, _, ben, space) = managed();
+    let path = "com.example.note/one";
+    world.does(CHECK, |_| says(200, json!({"read": true, "write": true})));
+    world.make("manager.test", Ill::Down);
+    home.server.write(&ben, &space, path, &note("one"));
+    settle(&home);
+    assert_eq!((writers(&home, &space), owed(&home)), (vec![], vec![1]));
+    world.heal("manager.test");
+    after(&home, 5000);
+    let rev = home.server.write(&ben, &space, path, &note("two"));
+    settle(&home);
+    assert_eq!(writers(&home, &space), [(ben.did.clone(), rev)]);
 }

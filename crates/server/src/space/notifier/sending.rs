@@ -27,7 +27,7 @@ use super::updates::{Listener, Update};
 use super::{News, asking};
 use crate::oauth::{Ask, Errand, Missing, Told, Trouble};
 use crate::respond::service_token;
-use crate::space::identities::{identity, origin};
+use crate::space::identities::{forget_failure, identity, origin};
 use crate::space::managed::{self, place};
 use crate::space::notify::{Refused, Word, accept};
 use crate::space::{Office, may_pass};
@@ -316,7 +316,12 @@ pub(super) fn whereabouts(
     did: Did<'_>,
     fresh: bool,
 ) -> Option<String> {
-    let at = identity(office, errand, did, fresh).ok()?.pds()?;
+    let Ok(who) = identity(office, errand, did, fresh) else {
+        // They may be here themselves in a moment.
+        forget_failure(office.memory, did);
+        return None;
+    };
+    let at = who.pds()?;
     (Some(&at) != origin(&office.memory.origin).as_ref()).then_some(at)
 }
 
@@ -378,6 +383,10 @@ fn judge(office: Office<'_>, job: u64, owed: &Owed) -> End {
     };
     if let Some(app) = app {
         let Ok(at) = place(office, &mut errand, &app) else {
+            // Somebody may ask to be let in by it in a moment.
+            if let Ok(did) = Did::new(app.split('#').next().unwrap_or_default()) {
+                forget_failure(office.memory, did);
+            }
             write(office, owed, Outcome::Again);
             return End::Nowhere;
         };
