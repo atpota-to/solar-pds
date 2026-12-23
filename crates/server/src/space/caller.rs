@@ -235,7 +235,7 @@ fn one_token<'h>(authorization: &'h str, scheme: &str) -> Result<Option<&'h str>
 /// What to hold while a token is taken apart, if it is a long one: ten
 /// kilobytes of JSON can come to some hundreds in small pieces, and anyone can
 /// send them from many connections at once.
-fn one_at_a_time<'m>(memory: &'m Memory, jwt: &str) -> Option<MutexGuard<'m, ()>> {
+pub(super) fn one_at_a_time<'m>(memory: &'m Memory, jwt: &str) -> Option<MutexGuard<'m, ()>> {
     (jwt.len() > 1024).then(|| hold(&memory.parsing))
 }
 
@@ -264,7 +264,11 @@ fn held<'c>(
 
 /// The account `did`, if it is here and active, in the words the public reads
 /// have for one that is not.
-fn available(app: &App, did: Did<'_>, nobody: &dyn Fn() -> Failure) -> Result<Account, Failure> {
+pub(super) fn available(
+    app: &App,
+    did: Did<'_>,
+    nobody: &dyn Fn() -> Failure,
+) -> Result<Account, Failure> {
     let store = app.store();
     let account = store.account(did.as_str())?.ok_or_else(nobody)?;
     if store.account_status(&account)?.is_some() {
