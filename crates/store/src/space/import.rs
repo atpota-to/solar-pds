@@ -268,8 +268,8 @@ impl Store {
     /// A record without a `$type` is taken, since servers have let some in.
     /// Records that only a server itself writes, of the policy and the members
     /// of a space, are left out of any repo. In that of the space's authority
-    /// they are written anew, from the policy and the members
-    /// that the space has here; so the space itself has to be here first.
+    /// they are written anew, from the policy and the members that the space
+    /// has here; so the space itself has to be here first.
     ///
     /// The host of the space is owed word of it, once the account is active.
     /// If that host is this server, and the account is active or the authority
