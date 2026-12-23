@@ -63,8 +63,9 @@ pub(super) fn set(
 }
 
 /// Notes that a record names a blob, and holds the blob. Two records may say
-/// different things of a blob that is not here yet, as after an import: the
-/// first is what it is held as, as for public records.
+/// different things of a blob that is not here yet, as after an import, and
+/// both may be wrong: the first is what it is held as, and that is only gone by
+/// if whoever brings the blob does not say what it is.
 pub(super) fn note(
     tx: &Transaction<'_>,
     account: i64,

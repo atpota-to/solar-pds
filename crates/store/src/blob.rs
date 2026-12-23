@@ -8,7 +8,9 @@
 //!
 //! Those are the public records. Something else that needs a blob says so with
 //! a hold on it, in a table of its own: the blob is then kept, and taken in,
-//! as one a record refers to is, and is not served to everybody.
+//! as one a record refers to is, and is not served to everybody. What a hold
+//! says of the blob is what somebody wrote in a space, which nobody has
+//! checked, so it never decides what an upload is.
 //!
 //! A blob can also be here before any record refers to it, as for a new
 //! post: the image goes first and the record after. One that no record has
@@ -41,8 +43,8 @@ pub const KEEP_UNUSED_MICROS: u64 = 60 * 60 * 1_000_000;
 pub struct BlobInfo {
     /// Its CID.
     pub cid: Cid,
-    /// Its MIME type: what the records that refer to it give, or, before
-    /// any does, what it was taken in as.
+    /// Its MIME type: what the public records that referred to it when it was
+    /// taken in give, or, if none did, what it was taken in as.
     pub mime: String,
     /// Its size in bytes.
     pub size: u64,
@@ -66,7 +68,7 @@ pub enum BlobError {
     Store(Error),
     /// No record in the account refers to a blob with these bytes.
     NotReferenced(Cid),
-    /// A record gives the blob a different size from the bytes offered.
+    /// A public record gives the blob a different size from the bytes offered.
     WrongSize {
         /// The blob's CID.
         cid: Cid,
@@ -377,6 +379,12 @@ fn file_holds(path: &Path, cid: &Cid, size: u64) -> bool {
     hasher.finish(Codec::Raw) == *cid
 }
 
+/// Whether an upload of this MIME type says what the bytes are. The one that a
+/// file has whose sender gave none does not, and nor does what stands for any.
+fn says_what_it_is(mime: &str) -> bool {
+    !matches!(mime, "application/octet-stream" | "*/*")
+}
+
 /// Whether `path` still names the open `file`.
 fn still_named(file: &File, path: &Path) -> bool {
     #[cfg(unix)]
@@ -501,10 +509,11 @@ impl Store {
     /// held for one in a space, as after an import.
     ///
     /// The bytes are written to a scratch file and hashed as they arrive,
-    /// and kept only if some record refers to their CID and no record gives
-    /// it a different size. The file is on disk before the store says the
-    /// blob is here, so a power cut can leave a stray file and never a
-    /// missing one.
+    /// and kept only if some record refers to their CID and no public record
+    /// gives it a different size. The MIME type is that of the first public
+    /// record, or else the one it is held as. The file is on disk before the
+    /// store says the blob is here, so a power cut can leave a stray file and
+    /// never a missing one.
     pub fn add_blob(
         &self,
         account: &Account,
@@ -516,12 +525,15 @@ impl Store {
     /// Takes in a blob for a record about to be written, as a client
     /// uploads an image before the post that shows it.
     ///
-    /// If a record already refers to the blob, this is [`Store::add_blob`],
-    /// and the record's MIME type wins over `mime`. Otherwise the blob is
-    /// kept as `mime` and not served; a record that refers to it within
-    /// [`KEEP_UNUSED_MICROS`] of `now_micros`, with the same MIME type and
-    /// size, makes it the record's. Taking the same bytes in again starts
-    /// the time again.
+    /// If a public record already refers to the blob, this is
+    /// [`Store::add_blob`], and the record's MIME type wins over `mime`. If it
+    /// is only held for a record in a space, `mime` wins, unless it says no
+    /// more than that these are bytes. Otherwise the blob is kept as `mime` and
+    /// not served; a record that refers to it within [`KEEP_UNUSED_MICROS`] of
+    /// `now_micros`, with the same MIME type and size, makes it the record's.
+    /// Taking the same bytes in again starts the time again.
+    ///
+    /// One that is here already, for a record or a hold, stays what it is.
     pub fn upload_blob(
         &self,
         account: &Account,
@@ -622,10 +634,9 @@ impl Store {
         };
 
         // What the records say about it, the public ones first and then what
-        // a module holds it for. Each reference with a size must agree with
-        // the bytes.
+        // a module holds it for.
         let mut stmt = self.conn.prepare_cached(
-            "SELECT mime, size FROM (
+            "SELECT mime, size, held FROM (
                SELECT 0 AS held, collection, rkey, mime, size FROM record_blob
                WHERE account = ?1 AND cid = ?2
                UNION ALL
@@ -633,19 +644,28 @@ impl Store {
                WHERE account = ?1 AND cid = ?2)
              ORDER BY held, collection, rkey",
         )?;
-        let refs: Vec<(String, Option<i64>)> = stmt
+        let refs: Vec<(String, Option<i64>, bool)> = stmt
             .query_map((account.id, cid.as_bytes().as_slice()), |row| {
-                Ok((row.get(0)?, row.get(1)?))
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
             })?
             .collect::<Result<_, _>>()?;
         let (mime, added) = match (refs.first(), unreferenced) {
-            (Some((mime, _)), _) => (mime.clone(), None),
+            // Any app that may write in one space can say there what it likes
+            // of a file, one that is not here included, and what another app
+            // uploads is not to depend on that.
+            (Some((_, _, true)), Some((mime, _))) if says_what_it_is(mime) => {
+                (mime.to_owned(), None)
+            }
+            (Some((mime, _, _)), _) => (mime.clone(), None),
             (None, Some((mime, now))) => (mime.to_owned(), Some(now)),
             (None, None) => return Err(BlobError::NotReferenced(cid)),
         };
+        // Each public reference with a size must agree with the bytes. That a
+        // hold does not is for the same reason nothing against them.
         if let Some(expected) = refs
             .iter()
-            .filter_map(|(_, size)| *size)
+            .filter(|(_, _, held)| !held)
+            .filter_map(|(_, size, _)| *size)
             .find(|expected| u64::try_from(*expected).ok() != Some(size))
         {
             return Err(BlobError::WrongSize {
@@ -668,8 +688,13 @@ impl Store {
             && fs::metadata(&info.path)
                 .map(|m| m.len() == size)
                 .unwrap_or(false);
-        if whole && !refs.is_empty() && self.blob_held(account, &cid)?.is_some() {
-            return Ok(BlobAdded::AlreadyHere(info));
+        if whole
+            && !refs.is_empty()
+            && let Some((mime, _)) = self.blob_held(account, &cid)?
+        {
+            // As what it is here, which the next record that shows it has to
+            // give.
+            return Ok(BlobAdded::AlreadyHere(BlobInfo { mime, ..info }));
         }
 
         let size = i64::try_from(size).map_err(|_| BlobError::TooLarge)?;
