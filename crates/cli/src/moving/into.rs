@@ -1,10 +1,10 @@
 //! The `move-in` command: an account comes here from another PDS, in two runs.
 
 use super::arriving::{Arriving, as_it_left};
-use super::remote::{Remote, object, text_of};
+use super::remote::{Failed, Remote, object, text_of};
 use super::{
-    Sent, canonical, current, handle_free, keep_identity, password_from_stdin, send_operation,
-    space_given, typed, writes_open,
+    Sent, canonical, current, handle_free, keep_identity, names, password_from_stdin, same_address,
+    send_operation, space_given, typed, unended, writes_open,
 };
 use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_kem_key, new_signing_key, now_micros, open};
 use solarpds_drisl::{Cid, Key, Map, Value};
@@ -168,9 +168,7 @@ impl MoveIn<'_> {
         }
         // The directory naming this server, the account here is the one
         // that counts, however it came to be deactivated.
-        if state.services.iter().any(|(name, s)| {
-            name == PDS_SERVICE && s.endpoint == format!("https://{}", self.hostname)
-        }) {
+        if names(&state, &self.address()) {
             return Err(format!(
                 "the PLC directory names this server for {did}, not {}: if a move here was \
                  under way, finish it by running move-in again with --token; if not, run \
@@ -432,6 +430,9 @@ impl MoveIn<'_> {
     /// code, sent; the account activated here and deactivated there.
     fn finish(&self, token: &str) -> Result<(), String> {
         let (old, did, state, log) = self.begin()?;
+        if self.is_here(&old).unwrap_or(false) {
+            return Err(self.is_itself(&did));
+        }
         let mut store = open(self.store, false)?;
         let account = store
             .account(&did)
@@ -444,6 +445,19 @@ impl MoveIn<'_> {
             .map_err(|e| e.to_string())?
             .is_none()
         {
+            // An earlier run may have been left with this alone to do. Nothing
+            // is copied any more: the account is in use here.
+            let ours = store
+                .signing_key_public(&account)
+                .map_err(|e| e.to_string())?
+                .map(|key| key.to_did_key());
+            if names(&state, &self.address())
+                && ours.is_some()
+                && state.signing_key() == ours.as_deref()
+            {
+                self.say_moved(&did);
+                return self.let_go(&old, &did);
+            }
             return Err(format!("{did} is already here, and active"));
         }
         writes_open(&store)?;
@@ -462,7 +476,7 @@ impl MoveIn<'_> {
             PDS_SERVICE.to_owned(),
             Service {
                 kind: PDS_KIND.to_owned(),
-                endpoint: format!("https://{}", self.hostname),
+                endpoint: self.address(),
             },
         ));
         let without_kem = without_kem.with_method("atproto", &signing);
@@ -660,13 +674,69 @@ impl MoveIn<'_> {
         store
             .activate(did, now_micros()?)
             .map_err(|e| e.to_string())?;
-        old.post("com.atproto.server.deactivateAccount", &object(vec![]))?;
+        // Whatever the old server says now, that is so.
+        self.say_moved(did);
+        self.let_go(old, did)
+    }
+
+    /// Says that the move is made.
+    fn say_moved(&self, did: &str) {
         println!(
-            "{did} has moved here: the PLC directory names https://{} and this store's keys, \
-             it is active here, and deactivated at {}",
-            self.hostname, self.from
+            "{did} has moved here: the PLC directory names {} and this store's keys, and it is \
+             active here",
+            self.address()
         );
-        Ok(())
+    }
+
+    /// Has the old server deactivate the account, which is active here by now.
+    fn let_go(&self, old: &Remote, did: &str) -> Result<(), String> {
+        let why = match self.is_here(old) {
+            Ok(true) => return Err(self.is_itself(did)),
+            Ok(false) => match old.post("com.atproto.server.deactivateAccount", &object(vec![])) {
+                Ok(_) => {
+                    println!("it is deactivated at {}", self.from);
+                    return Ok(());
+                }
+                Err(why) => why,
+            },
+            Err(why) => why,
+        };
+        Err(format!(
+            "{}. {did} has moved here all the same. One thing is left: {} has not said that it is \
+             deactivated there too, and goes on serving what it has until it is. Run this same \
+             command again",
+            unended(&why.words),
+            self.from
+        ))
+    }
+
+    /// The address of this server.
+    fn address(&self) -> String {
+        format!("https://{}", self.hostname)
+    }
+
+    /// Whether the old server is this one, asked for at this address or another.
+    /// It would deactivate the account that has just come.
+    fn is_here(&self, old: &Remote) -> Result<bool, Failed> {
+        if same_address(self.from, &self.address()) {
+            return Ok(true);
+        }
+        match old.get("com.atproto.server.describeServer", &[]) {
+            Ok(described) => {
+                Ok(text_of(&described, "did") == Some(&format!("did:web:{}", self.hostname)))
+            }
+            // This one has that method.
+            Err(why) if why.no_such_method() => Ok(false),
+            Err(why) => Err(why),
+        }
+    }
+
+    /// Says that the old server is this one.
+    fn is_itself(&self, did: &str) -> String {
+        format!(
+            "{} is this server itself: give the address of the one {did} comes from with --from",
+            self.from
+        )
     }
 }
 

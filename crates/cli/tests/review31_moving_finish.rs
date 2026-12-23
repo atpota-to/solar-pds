@@ -189,6 +189,9 @@ fn a_move_whose_old_server_will_not_let_go_is_said_to_be_done() {
     let ran = scene.finish();
     assert_eq!(active(&scene.here(), &scene.did), Some(true));
     assert_eq!(active(&scene.other.store(), &scene.did), Some(true));
+    let repo = "com.atproto.sync.getLatestCommit";
+    scene.other.asked(repo);
+    scene.other.asked("com.atproto.space.listSpaces");
     scene.other.straight();
     let again = scene.finish();
     assert!(
@@ -198,4 +201,58 @@ fn a_move_whose_old_server_will_not_let_go_is_said_to_be_done() {
         ran.said,
         again.said
     );
+    // It is done, and what is left is; it was not twice, as the account is in
+    // use here, and nothing was copied over it.
+    let said = ran.stopped(&["Internal Server Error", "Run this same command again"]);
+    says(&said, "and it is active here");
+    says(&again.done(), "it is deactivated at");
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
+    assert_eq!(active(&scene.other.store(), &scene.did), Some(false));
+    assert_eq!(scene.other.asked(repo), 0);
+    assert_eq!(scene.other.asked("com.atproto.space.listSpaces"), 0);
+    // Once more does no harm.
+    scene.finish().done();
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
+}
+
+#[test]
+fn a_server_is_not_asked_to_deactivate_what_has_just_come_to_it() {
+    // Whoever runs it once more gives this server's own address, by which it is
+    // the account here that would be deactivated.
+    let scene = Scene::coming("itself");
+    let deactivate = "com.atproto.server.deactivateAccount";
+    scene.copy().done();
+    scene
+        .other
+        .twist(move |req| (req.nsid == deactivate).then(ill));
+    assert!(!scene.finish().ok);
+    scene.other.asked(deactivate);
+    scene.other.twist(|req| {
+        (req.nsid == "com.atproto.server.describeServer").then(|| {
+            Reply::json(&serde_json::json!({
+                "did": "did:web:here.test", "availableUserDomains": [],
+            }))
+        })
+    });
+    scene.finish().stopped(&["is this server itself"]);
+    assert_eq!(scene.other.asked(deactivate), 0);
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
+    // One that does not say who it is, is not asked either.
+    scene
+        .other
+        .twist(|req| (req.nsid == "com.atproto.server.describeServer").then(ill));
+    scene.finish().stopped(&["Run this same command again"]);
+    assert_eq!(scene.other.asked(deactivate), 0);
+}
+
+#[test]
+fn an_account_that_is_active_here_by_mistake_is_not_deactivated_elsewhere() {
+    // It is active here, and the directory names the other server: nothing is
+    // deactivated there.
+    let scene = Scene::coming("not-named");
+    scene.copy().done();
+    scene.here().activate(&scene.did, now()).unwrap();
+    scene.finish().stopped(&["is already here, and active"]);
+    assert_eq!(scene.other.asked("com.atproto.server.deactivateAccount"), 0);
+    assert_eq!(active(&scene.other.store(), &scene.did), Some(true));
 }

@@ -179,35 +179,38 @@ name, asked for by its CID and taken in as it comes; then what the account has
 in spaces, with the blobs those records name; then the preferences, the birth
 date included. The account is here, deactivated, with a new signing key. Last,
 the old server is asked to email the account a code, and the run says how many
-blobs the records refer to are still not here, which of the DID's rotation keys
-the move will not keep, and the command that finishes it, with all that this one
-was told but for the password. If a space could not be copied,
-the run names it and asks for no code. Run again without `--token`, it carries
-on where it left off: blobs already here are not fetched again, and a repo
-older than the old server's, as an account that moved away from here and was
-written to since leaves behind, is copied again in place of the old one. A
-repo here newer than the old server's is refused rather than copied over, and
-so is a move while the directory names this server: then either a move here is
-under way, and running the second half again finishes it, or the account here
-is the one that counts and is to be activated. Bytes the old server gives back
-for a blob that are not that blob, and a blob it will not give, are said and
-passed over, and the rest still come. The second run, with `--token` and the
-code, refuses if anything has been written to the old server since the copy,
-which would be lost, or if a blob the records refer to is not here, unless
-`--leave-missing-blobs` is given for one the old server has lost for good. It
-asks the old server for its list of the account's spaces once more, and
-refuses in the same way if one has been written to, made or deleted since; who
-has been added to a space or taken out of it meanwhile is copied again and
-stops nothing. Then it has the old server sign the operation that names this
-server at `https://<hostname>`, this store's rotation key after any
-`--recovery-key`s, the new signing key and a new key for spaces, and keeps the
-rest of the DID as it was; checks that operation follows the chain and says
-what was asked; sends it to the directory and reads it back; keeps the new
-document; activates the account here; and deactivates it there. If the
-directory gives no answer, the run says to run the same command again: once
-the directory names this server with this store's keys, that finishes the move
-whatever else has happened, and says what the old server took since the copy
-and which blobs are missing.
+blobs the records refer to are still not here, which of the DID's rotation
+keys the move will not keep, and the command that finishes it, with all that
+this one was told but for the password. If a space could not be copied, the
+run names it and asks for no code. Run again without `--token`, it carries on
+where it left off: blobs already here are not fetched again, and a repo older
+than the old server's, as an account that moved away from here and was written
+to since leaves behind, is copied again in place of the old one. A repo here
+newer than the old server's is refused rather than copied over, and so is a
+move while the directory names this server: then either a move here is under
+way, and running the second half again finishes it, or the account here is the
+one that counts and is to be activated. Bytes the old server gives back for a
+blob that are not that blob, and a blob it will not give, are said and passed
+over, and the rest still come.
+
+The second run, with `--token` and the code, refuses if anything has been
+written to the old server since the copy, which would be lost, or if a blob
+the records refer to is not here, unless `--leave-missing-blobs` is given for
+one the old server has lost for good. It asks the old server for its list of
+the account's spaces once more, and refuses in the same way if one has been
+written to, made or deleted since; who has been added to a space or taken out
+of it meanwhile is copied again and stops nothing. Then it has the old server
+sign the operation that names this server at `https://<hostname>`, this
+store's rotation key after any `--recovery-key`s, the new signing key and a
+new key for spaces, and keeps the rest of the DID as it was; checks that
+operation follows the chain and says what was asked; sends it to the directory
+and reads it back; keeps the new document; activates the account here; and
+deactivates it there. If only that last cannot be done, the run says that the
+move is made and what is left, and running it again does no more than that. If
+the directory gives no answer, the run says to run the same command again:
+once the directory names this server with this store's keys, that finishes the
+move whatever else has happened, and says what the old server took since the
+copy and which blobs are missing.
 
 What an app writes at the old server after that last look, and before the
 account is deactivated there, is not brought along, in a space or in the public
