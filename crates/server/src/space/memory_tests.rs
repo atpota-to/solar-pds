@@ -109,7 +109,7 @@ fn an_hour_that_is_over_begins_a_new_count() {
 }
 
 #[test]
-fn strangers_have_so_many_for_a_space_and_so_many_in_all_and_members_have_their_own() {
+fn strangers_have_so_many_for_a_space_and_members_have_their_own() {
     let mut counts = Counts::new();
     let mut strangers = 0;
     let mut stranger = |counts: &mut Counts, space: &str| {
@@ -120,13 +120,12 @@ fn strangers_have_so_many_for_a_space_and_so_many_in_all_and_members_have_their_
         assert!(stranger(&mut counts, "one"), "{n}");
     }
     assert!(!stranger(&mut counts, "one"));
-    for space in ["two", "three", "four", "five"] {
+    // However many of them are full, the next has all of its room.
+    for space in ["two", "three", "four", "five", "six", "seven"] {
         for n in 0..SPACE_HOUR {
             assert!(stranger(&mut counts, space), "{space} {n}");
         }
     }
-    assert_eq!(5 * SPACE_HOUR, STRANGERS_HOUR);
-    assert!(!stranger(&mut counts, "six"));
     // Someone who belongs there is heard all the same.
     assert!(counts.count("did:plc:member", None, 0));
     // And strangers again when the hour is over.
@@ -163,24 +162,149 @@ fn whoever_has_sent_too_many_is_told_how_long_it_is_until_they_may_send_more() {
     ] {
         assert_eq!(counts.wait("did:plc:b", now_ms), wait, "{now_ms}");
     }
-    // Strangers go by the space, and by all spaces together once those are
-    // full, whichever of the two is over later.
-    let mut stranger = |space: &str, now_ms: u64| {
-        let who = format!("did:plc:{space}{now_ms}");
-        counts.count(&who, Some(space), now_ms)
-    };
+    // Strangers go by the space they name.
     for _ in 0..SPACE_HOUR {
-        assert!(stranger("one", 0));
+        assert!(counts.count("did:plc:c", Some("one"), 600_000));
     }
-    for space in 0..STRANGERS_HOUR / SPACE_HOUR - 1 {
-        for _ in 0..SPACE_HOUR {
-            assert!(stranger(&format!("more{space}"), 600_000));
+    assert_eq!(counts.wait_of_strangers("other", 600_000), None);
+    assert_eq!(counts.wait_of_strangers("one", 600_000), Some(3600));
+    assert_eq!(counts.wait_of_strangers("one", HOUR_MS), Some(600));
+    assert_eq!(counts.wait_of_strangers("one", HOUR_MS + 600_000), None);
+}
+
+/// Network number `n`.
+fn network(n: u32) -> Option<IpAddr> {
+    let [_, _, high, low] = n.to_be_bytes();
+    Some(std::net::Ipv4Addr::new(198, 18 + high, low, 0).into())
+}
+
+/// Word of a write by a stranger, or by someone who writes there.
+fn sent<'n>(issuer: &'n str, space: &'n str, writes: bool, from: Option<IpAddr>) -> Unlisted<'n> {
+    Unlisted {
+        issuer,
+        space,
+        writes,
+        from,
+    }
+}
+
+/// One stranger alone leaves the room of a space to others, and so do any
+/// number from one network. Each hears of the wait that is over last.
+#[test]
+fn of_what_strangers_have_for_a_space_one_of_them_has_a_tenth_and_one_network_half() {
+    let mut counts = Counts::new();
+    for n in 0..STRANGER_HOUR {
+        let one = sent("did:plc:one", "room", false, network(1));
+        assert_eq!(counts.count_unlisted(&one, 0), None, "{n}");
+    }
+    let one = |space, from| sent("did:plc:one", space, false, network(from));
+    assert_eq!(counts.count_unlisted(&one("room", 1), 0), Some(3600));
+    // Whatever they name, and wherever they send it from.
+    assert_eq!(counts.count_unlisted(&one("other", 2), 60_000), Some(3540));
+    // Others from the same network have what is left of its share.
+    for n in STRANGER_HOUR..NETWORK_HOUR {
+        let who = format!("did:plc:{n}");
+        let other = sent(&who, "room", false, network(1));
+        assert_eq!(counts.count_unlisted(&other, 600_000), None, "{n}");
+    }
+    let late = |space, from| sent("did:plc:late", space, false, from);
+    let full = counts.count_unlisted(&late("room", network(1)), 600_000);
+    assert_eq!(full, Some(3000));
+    let full = counts.count_unlisted(&late("other", network(1)), 600_000);
+    assert_eq!(full, Some(3000));
+    // From elsewhere, or from nobody knows where, there is room to the end of
+    // what the space has.
+    for n in NETWORK_HOUR..SPACE_HOUR {
+        let who = format!("did:plc:{n}");
+        let from = (n % 2 == 0).then(|| network(n)).flatten();
+        let other = sent(&who, "room", false, from);
+        assert_eq!(counts.count_unlisted(&other, 1_200_000), None, "{n}");
+    }
+    let full = counts.count_unlisted(&late("room", network(3)), 1_200_000);
+    assert_eq!(full, Some(2400));
+    // Of the space's wait and the network's it is the longer.
+    for n in 0..NETWORK_HOUR {
+        let who = format!("did:plc:{n}");
+        let other = sent(&who, "far", false, network(4));
+        assert_eq!(counts.count_unlisted(&other, 1_800_000), None, "{n}");
+    }
+    let full = counts.count_unlisted(&late("room", network(4)), 1_800_000);
+    assert_eq!(full, Some(3600));
+    // What was refused went into none of the three.
+    assert!(there(&counts.networks, short(&["198.18.3.0"])).is_none());
+    assert_eq!(
+        counts.count_unlisted(&late("far", network(3)), 1_800_000),
+        None
+    );
+}
+
+/// Those who write in a space already are not held by what strangers send, and
+/// by what they all send together only if they send a lot themselves.
+#[test]
+fn whoever_writes_there_already_is_heard_in_any_crowd_as_long_as_they_send_little() {
+    let mut counts = Counts::new();
+    for n in 0..SPACE_HOUR {
+        assert!(counts.count(&format!("did:plc:{n}"), Some("room"), 0));
+    }
+    let writer = |who, at| sent(who, "room", true, network(at));
+    // One network has all of them, and it does not matter.
+    for n in 0..WRITERS_HOUR {
+        let who = [
+            "did:plc:a",
+            "did:plc:b",
+            "did:plc:c",
+            "did:plc:d",
+            "did:plc:e",
+        ];
+        let word = writer(who[n as usize % 5], 1);
+        assert_eq!(counts.count_unlisted(&word, 5), None, "{n}");
+    }
+    assert_eq!(
+        counts.count_unlisted(&writer("did:plc:a", 1), 60_005),
+        Some(3540)
+    );
+    for n in 0..STRANGER_HOUR {
+        let quiet = writer("did:plc:quiet", 1);
+        assert_eq!(counts.count_unlisted(&quiet, 1_800_005), None, "{n}");
+    }
+    // The whole space has room again before they are quiet once more.
+    let quiet = writer("did:plc:quiet", 1);
+    assert_eq!(counts.count_unlisted(&quiet, 1_800_005), Some(1800));
+    // It is this space's count, and no other's, and is over in an hour.
+    let there = sent("did:plc:a", "other", true, network(1));
+    assert_eq!(counts.count_unlisted(&there, 60_005), None);
+    assert_eq!(
+        counts.count_unlisted(&writer("did:plc:a", 1), HOUR_MS + 5),
+        None
+    );
+    // And nothing of it is kept when nobody has come for a day.
+    assert!(counts.count("did:plc:z", None, 2 * DAY_MS));
+    assert!(counts.count("did:plc:z", Some("last"), 2 * DAY_MS));
+    assert_eq!((counts.issuers.len(), counts.spaces.len()), (1, 1));
+}
+
+/// One who names more spaces than are counted at once pushes out what was
+/// counted of some of them, and not what holds themselves.
+#[test]
+fn naming_many_spaces_gives_nobody_more_room() {
+    let mut counts = Counts::new();
+    // Every table is full of what came more than once.
+    for n in 0..MOST_COUNTED as u32 {
+        let (who, space) = (format!("did:plc:{n}"), format!("space {n}"));
+        for _ in 0..3 {
+            let word = sent(&who, &space, false, network(n + 10));
+            assert_eq!(counts.count_unlisted(&word, 0), None);
         }
     }
-    assert_eq!(counts.wait_of_strangers("other", 600_000), Some(3000));
-    assert_eq!(counts.wait_of_strangers("more0", 600_000), Some(3600));
-    assert_eq!(counts.wait_of_strangers("other", HOUR_MS), None);
-    assert_eq!(counts.wait_of_strangers("more0", HOUR_MS), Some(600));
+    let mut taken = 0;
+    for n in 0..3 * NETWORK_HOUR {
+        let (who, space) = (format!("did:web:{}", n / 30), format!("no space {n}"));
+        let word = sent(&who, &space, false, network(1));
+        taken += u32::from(counts.count_unlisted(&word, 1).is_none());
+    }
+    assert_eq!(taken, NETWORK_HOUR);
+    assert!(counts.spaces.len() <= MOST_COUNTED);
+    assert!(counts.networks.len() <= MOST_COUNTED);
 }
 
 #[test]

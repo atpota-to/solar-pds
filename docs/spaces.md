@@ -353,11 +353,17 @@ says otherwise. The times in which things are told are
 | a credential from another host: the same | an hour | `MAX_CREDENTIAL_SECS`, the same |
 | how long a managing app or a listener has to answer | 10 seconds | `PATIENCE`, [`server/src/space/managed.rs`](../crates/server/src/space/managed.rs) and [`sync.rs`](../crates/server/src/space/sync.rs) |
 | notices from one account elsewhere, in an hour; in a day | 1,500; 10,000 | `ISSUER_HOUR`, `ISSUER_DAY`, [`server/src/space/memory.rs`](../crates/server/src/space/memory.rs) |
-| notices in an hour from people on no list here, of one space; of all | 600; 3,000 | `SPACE_HOUR`, `STRANGERS_HOUR`, the same |
+| notices of one space in an hour from strangers, who are on no list and have not written there; from one of them; from one network | 600; 60; 300 | `SPACE_HOUR`, `STRANGER_HOUR`, `NETWORK_HOUR`, the same |
+| the same from all who write there and are on no list; over that, from each | 6,000; 60 | `WRITERS_HOUR`, `STRANGER_HOUR`, the same |
 | credentials of a space taken back at once; in one notice | 1,000; 100 | `MAX_REVOKED`, [`store/src/space/revoked.rs`](../crates/store/src/space/revoked.rs); `MOST_AT_ONCE`, [`server/src/space/notify.rs`](../crates/server/src/space/notify.rs) |
 | questions to other servers at once for people who ask; for one network in five minutes | 4; 30 | `FOR_SPACES`, [`server/src/oauth/outside.rs`](../crates/server/src/oauth/outside.rs) |
 | the same to the PLC directory | 4; 300 | `FOR_PLC`, the same |
 | other servers told at once | 3 | `SENDERS`, the same |
+
+No stranger alone takes all the room that strangers have. Ten of them, at two
+networks, can: then nobody new is heard of in that one space for the rest of
+the hour. Whoever is on its list, or writes there already, is heard all the
+same.
 
 How much an account's own apps write is not bounded, and the disk is the
 end of it, as for public posts.

@@ -421,6 +421,17 @@ const FAR_WRITERS: &str = "SELECT w.space, s.uri, w.did, w.repo_rev
        AND NOT EXISTS (SELECT 1 FROM account a WHERE a.did = w.did AND a.status IS NULL)
      ORDER BY w.space, w.did LIMIT ?4";
 
+impl Store {
+    /// Whether someone is in a space's set of writers, and was not taken out
+    /// of it.
+    pub fn space_is_writer(&self, space: &Hosted, did: Did<'_>) -> Result<bool, Error> {
+        let mut there = self.conn.prepare_cached(
+            "SELECT 1 FROM space_writer WHERE space = ?1 AND did = ?2 AND removed IS NULL",
+        )?;
+        Ok(there.exists((space.id, did.as_str()))?)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

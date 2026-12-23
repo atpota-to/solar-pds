@@ -19,7 +19,7 @@
 //! server.
 
 use super::identities::{Unsigned, signed};
-use super::memory::{Counts, NotOnce, Shown, Single, Used, joined};
+use super::memory::{Counts, NotOnce, Shown, Single, Unlisted, Used, joined};
 use super::{Call, Caller, Failure, Office, SpaceHeaders};
 use crate::oauth::{Memory, gate, hold};
 use crate::respond::auth::auth_failure;
@@ -478,22 +478,6 @@ fn too_many(wait: u64) -> Failure {
     .after(wait)
 }
 
-/// Counts a notice whose signature is good, or says when to come back.
-/// `stranger_in` is as for [`Counts::count`].
-fn counted(
-    counts: &Mutex<Counts>,
-    issuer: Did<'_>,
-    stranger_in: Option<&str>,
-    now_ms: u64,
-) -> Result<(), Failure> {
-    let mut counts = hold(counts);
-    if counts.count(issuer.as_str(), stranger_in, now_ms) {
-        return Ok(());
-    }
-    let wait = stranger_in.and_then(|space| counts.wait_of_strangers(space, now_ms));
-    Err(too_many(wait.unwrap_or(1)))
-}
-
 /// Checks what the service token of a request says for itself, for a notice
 /// whose body is not one: whoever has no such token hears that first.
 pub(crate) fn is_notice(office: Office<'_>, call: &Call) -> Result<(), Failure> {
@@ -576,14 +560,34 @@ pub(crate) fn repo_notice(
     let store = app.store();
     let active = store.account_status(&here)?.is_none();
     let hosted = store.hosted_space(space)?;
-    let member = match &hosted {
-        Some(hosted) => store.space_member(hosted, repo)?,
-        None => None,
+    let (member, writes) = match &hosted {
+        Some(hosted) => (
+            store.space_member(hosted, repo)?,
+            store.space_is_writer(hosted, repo)?,
+        ),
+        None => (None, false),
     };
     drop(app);
-    // A space that is not here is counted as one that is.
-    let stranger = member.is_none().then_some(space.as_str());
-    counted(counts, repo, stranger, memory.now_ms())?;
+    let (mut counts, now_ms) = (hold(counts), memory.now_ms());
+    // Whoever is on the list and may not write is a stranger to this, or they
+    // would learn from having more room that they are on it. And a space that
+    // is not here is counted as one that is.
+    let wait = if member.is_some_and(|member| member.write) {
+        counts.count(repo.as_str(), None, now_ms);
+        None
+    } else {
+        let sent = Unlisted {
+            issuer: repo.as_str(),
+            space: space.as_str(),
+            writes,
+            from: call.from,
+        };
+        counts.count_unlisted(&sent, now_ms)
+    };
+    drop(counts);
+    if let Some(wait) = wait {
+        return Err(too_many(wait));
+    }
     if !active {
         return Err(not_active());
     }
@@ -620,7 +624,11 @@ pub(crate) fn revocation_notice(
         app.store().space_head(&account, space)?.is_some()
     };
     let stranger = (!has_repo).then_some(space.as_str());
-    counted(counts, authority, stranger, memory.now_ms())?;
+    let (mut counts, now_ms) = (hold(counts), memory.now_ms());
+    if !counts.count(authority.as_str(), stranger, now_ms) {
+        let wait = counts.wait_of_strangers(space.as_str(), now_ms);
+        return Err(too_many(wait.unwrap_or(1)));
+    }
     Ok(has_repo)
 }
 

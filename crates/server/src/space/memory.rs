@@ -17,6 +17,7 @@ use crate::oauth::hold;
 use solarpds_drisl::sha256;
 use solarpds_space::{CLOCK_SKEW_SECS, MAX_DELEGATION_SECS};
 use std::collections::BTreeSet;
+use std::net::IpAddr;
 use std::sync::Mutex;
 
 /// A minute, in milliseconds.
@@ -239,12 +240,21 @@ fn least<T, K: Ord>(entries: &[T], by: impl Fn(&T) -> K) -> Option<usize> {
 const ISSUER_HOUR: u32 = 1500;
 /// Those taken in a day.
 const ISSUER_DAY: u32 = 10_000;
-/// The notices of one space taken in an hour from those nobody here has
-/// listed.
+/// The notices of one space taken in an hour from strangers: people of whom
+/// nothing here knows that they belong there.
 const SPACE_HOUR: u32 = 600;
-/// The same of all spaces together.
-const STRANGERS_HOUR: u32 = 3000;
-/// How many issuers are counted at once, and how many spaces.
+/// How much of that may come from one issuer, so that it takes a crowd to
+/// leave a space no room for newcomers.
+const STRANGER_HOUR: u32 = 60;
+/// How much of it from one network, so that a crowd behind one address is not
+/// enough either.
+const NETWORK_HOUR: u32 = 300;
+/// The notices of one space taken in an hour from those who write there and
+/// are on no list. Over that only those are heard who sent less than
+/// [`STRANGER_HOUR`].
+const WRITERS_HOUR: u32 = 6000;
+/// How many issuers are counted at once, how many spaces and how many
+/// networks.
 const MOST_COUNTED: usize = 256;
 
 /// How many there were since a count began.
@@ -281,25 +291,50 @@ impl Window {
     }
 }
 
-/// What was counted for one issuer, or for one space.
+/// What was counted for one issuer, for one space or for one network.
+#[derive(Default)]
 struct Count {
     /// Which, by [`short`].
     who: u64,
-    /// In the hour.
+    /// In the hour. Of a space and a network it is only what strangers sent.
     hour: Window,
-    /// In the day.
+    /// In the day, of an issuer.
     day: Window,
+    /// In the hour, of those who are on no list: of an issuer, what it sent
+    /// as a stranger, and of a space, what came from those who write there.
+    unlisted: Window,
+}
+
+/// Someone who sent word of a write in a space whose list they are not on, or
+/// in one that is not here.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Unlisted<'n> {
+    /// Their DID.
+    pub issuer: &'n str,
+    /// The space, there or not.
+    pub space: &'n str,
+    /// Whether they are known to write there.
+    pub writes: bool,
+    /// The network it came from, if that is known.
+    pub from: Option<IpAddr>,
 }
 
 /// How many notices came, and from whom. Only those are counted whose
 /// signature is good, so nobody can use up what someone else may send.
+///
+/// There is no count of all that strangers send together: whoever filled that
+/// would keep them out of every space here, by naming some that are not there.
+/// The three there are for each notice are looked at in the same way whether
+/// the space is here or not, and so say nothing of it.
 pub(super) struct Counts {
     /// By issuer.
     issuers: Vec<Count>,
-    /// By space, of the notices of strangers.
+    /// By space, of the notices of those who are on no list.
     spaces: Vec<Count>,
-    /// All of the notices of strangers.
-    strangers: Window,
+    /// By network, of the notices of strangers. Each has a table of its own,
+    /// so that no notice pushes out by one name what it is counted with by
+    /// another.
+    networks: Vec<Count>,
 }
 
 impl Counts {
@@ -308,7 +343,7 @@ impl Counts {
         Counts {
             issuers: Vec::new(),
             spaces: Vec::new(),
-            strangers: Window { began_ms: 0, n: 0 },
+            networks: Vec::new(),
         }
     }
 
@@ -321,22 +356,23 @@ impl Counts {
     /// In how many seconds an issuer that has sent as many as it may is to
     /// come back, an hour at the most. `None` if it may send more now.
     pub(super) fn wait(&self, issuer: &str, now_ms: u64) -> Option<u64> {
-        let who = short(&[issuer]);
-        let count = self.issuers.iter().find(|count| count.who == who)?;
+        let count = there(&self.issuers, short(&[issuer]))?;
         all_over(&[
             count.hour.wait(ISSUER_HOUR, HOUR_MS, now_ms),
             count.day.wait(ISSUER_DAY, DAY_MS, now_ms),
         ])
     }
 
-    /// The same for strangers who write in `space`, there or not.
+    /// The same for anyone of whom nothing is known but that they name this
+    /// space, there or not.
     pub(super) fn wait_of_strangers(&self, space: &str, now_ms: u64) -> Option<u64> {
-        let who = short(&[space]);
-        let count = self.spaces.iter().find(|count| count.who == who);
-        all_over(&[
-            count.and_then(|count| count.hour.wait(SPACE_HOUR, HOUR_MS, now_ms)),
-            self.strangers.wait(STRANGERS_HOUR, HOUR_MS, now_ms),
-        ])
+        all_over(&[self.space_full(space, now_ms)])
+    }
+
+    /// The same in milliseconds.
+    fn space_full(&self, space: &str, now_ms: u64) -> Option<u64> {
+        let count = there(&self.spaces, short(&[space]))?;
+        count.hour.wait(SPACE_HOUR, HOUR_MS, now_ms)
     }
 
     /// Counts a notice whose signature is good. For one of a stranger, of
@@ -351,19 +387,67 @@ impl Counts {
         let Some(space) = stranger_in else {
             return true;
         };
-        let space = entry(&mut self.spaces, short(&[space]), now_ms);
-        let full = |space: &Count| space.hour.full(SPACE_HOUR, HOUR_MS, now_ms);
-        if self.strangers.full(STRANGERS_HOUR, HOUR_MS, now_ms)
-            || space.as_deref().is_some_and(full)
-        {
+        if self.space_full(space, now_ms).is_some() {
             return false;
         }
-        self.strangers.count(HOUR_MS, now_ms);
-        if let Some(space) = space {
+        if let Some(space) = entry(&mut self.spaces, short(&[space]), now_ms) {
             space.hour.count(HOUR_MS, now_ms);
         }
         true
     }
+
+    /// Counts word of a write by someone who is on no list, once its signature
+    /// was found good. If it may not go on, returns in how many seconds they
+    /// are to come back.
+    pub(super) fn count_unlisted(&mut self, sent: &Unlisted<'_>, now_ms: u64) -> Option<u64> {
+        if sent.writes {
+            return self.count_writer(sent, now_ms);
+        }
+        let who = short(&[sent.issuer]);
+        let network = sent.from.map(|from| short(&[&from.to_string()]));
+        let wait = all_over(&[
+            self.space_full(sent.space, now_ms),
+            there(&self.issuers, who)
+                .and_then(|count| count.unlisted.wait(STRANGER_HOUR, HOUR_MS, now_ms)),
+            network
+                .and_then(|network| there(&self.networks, network))
+                .and_then(|count| count.hour.wait(NETWORK_HOUR, HOUR_MS, now_ms)),
+        ]);
+        if wait.is_some() {
+            self.count(sent.issuer, None, now_ms);
+            return wait;
+        }
+        self.count(sent.issuer, Some(sent.space), now_ms);
+        if let Some(issuer) = entry(&mut self.issuers, who, now_ms) {
+            issuer.unlisted.count(HOUR_MS, now_ms);
+        }
+        if let Some(network) = network.and_then(|who| entry(&mut self.networks, who, now_ms)) {
+            network.hour.count(HOUR_MS, now_ms);
+        }
+        None
+    }
+
+    /// The same for someone who writes in the space already. What they all
+    /// may send is a lot, and whoever sends little is heard over that too.
+    fn count_writer(&mut self, sent: &Unlisted<'_>, now_ms: u64) -> Option<u64> {
+        let theirs = there(&self.issuers, short(&[sent.issuer]))
+            .and_then(|count| count.hour.wait(STRANGER_HOUR, HOUR_MS, now_ms));
+        let all = there(&self.spaces, short(&[sent.space]))
+            .and_then(|count| count.unlisted.wait(WRITERS_HOUR, HOUR_MS, now_ms));
+        self.count(sent.issuer, None, now_ms);
+        if let (Some(theirs), Some(all)) = (theirs, all) {
+            return all_over(&[Some(theirs.min(all))]);
+        }
+        if let Some(space) = entry(&mut self.spaces, short(&[sent.space]), now_ms) {
+            space.unlisted.count(HOUR_MS, now_ms);
+        }
+        None
+    }
+}
+
+/// The count of this name, if there is one.
+fn there(counts: &[Count], who: u64) -> Option<&Count> {
+    counts.iter().find(|count| count.who == who)
 }
 
 /// When all of these waits are over, in whole seconds and never none, or an
@@ -379,25 +463,24 @@ fn all_over(waits: &[Option<u64>]) -> Option<u64> {
 /// names that each came once does not push out one that has come a lot.
 fn entry(counts: &mut Vec<Count>, who: u64, now_ms: u64) -> Option<&mut Count> {
     counts.retain(|count| {
-        let since = |window: &Window| now_ms.saturating_sub(window.began_ms);
-        since(&count.hour) < HOUR_MS || (count.day.n > 0 && since(&count.day) < DAY_MS)
+        let lasts = |window: &Window, lasts_ms: u64| {
+            window.n > 0 && now_ms.saturating_sub(window.began_ms) < lasts_ms
+        };
+        lasts(&count.hour, HOUR_MS) || lasts(&count.unlisted, HOUR_MS) || lasts(&count.day, DAY_MS)
     });
     let at = match counts.iter().position(|count| count.who == who) {
         Some(at) => at,
         None => {
+            let came = |c: &Count| c.day.n.max(c.hour.n).max(c.unlisted.n);
+            let since = |c: &Count| c.hour.began_ms.max(c.unlisted.began_ms);
             if counts.len() >= MOST_COUNTED
-                && let Some(at) = least(counts, |c| (c.day.n.max(c.hour.n), c.hour.began_ms))
+                && let Some(at) = least(counts, |c| (came(c), since(c)))
             {
                 counts.swap_remove(at);
             }
-            let new = Window {
-                began_ms: now_ms,
-                n: 0,
-            };
             counts.push(Count {
                 who,
-                hour: new,
-                day: new,
+                ..Count::default()
             });
             counts.len() - 1
         }

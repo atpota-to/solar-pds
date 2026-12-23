@@ -4,12 +4,14 @@
 //! to learn from an answer who is known here.
 
 use super::caller::tests::{Here, start};
+use super::memory::Unlisted;
+use crate::oauth::hold;
 use crate::oauth_support::{Reply, now, sign, unique};
 use crate::space_support::syncer::{Mac, Syncer};
-use crate::space_support::{Ill, Person, World, alg};
+use crate::space_support::{Ill, Person, World, alg, by_members};
 use serde_json::json;
 use solarpds_repo::Curve;
-use solarpds_syntax::Tid;
+use solarpds_syntax::{Did, SpaceRef, Tid};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -154,4 +156,129 @@ fn forged_signatures_are_answered_alike_for_whoever_is_known_here_and_whoever_is
             }
         }
     }
+}
+
+/// Has the server believe that so many notices came of writes in `space`,
+/// each from an issuer and from a network of its own unless one is given.
+fn heard(
+    here: &Here,
+    times: usize,
+    space: &str,
+    writes: bool,
+    only: (Option<&str>, Option<usize>),
+) {
+    let mut counts = hold(&here.memory.spaces.writes);
+    for n in 0..times {
+        let issuer = only.0.map_or_else(|| format!("did:plc:{n}"), str::to_owned);
+        let at = only.1.unwrap_or(1000 + n);
+        let sent = Unlisted {
+            issuer: &issuer,
+            space,
+            writes,
+            from: Some(format!("20.{}.{}.0", at / 256, at % 256).parse().unwrap()),
+        };
+        let wait = counts.count_unlisted(&sent, here.memory.now_ms());
+        assert_eq!(wait, None, "{n}");
+    }
+}
+
+/// Whichever of the counts is full that a stranger's notice goes into, the
+/// answer is the same about a space that is here and about one that is not.
+/// So it is for somebody whom the list keeps out, who does not learn by it
+/// that they are on one.
+#[test]
+fn a_stranger_who_is_told_to_wait_does_not_learn_which_spaces_are_here() {
+    let world = World::new();
+    let (here, ann, [ben, cat]) = known_and_not(&world);
+    let (kept, never) = (ann.space("kept"), ann.space("never"));
+    here.server.keep_space(
+        &ann,
+        &kept,
+        &by_members(true, false),
+        &[(&cat, false, false)],
+    );
+    for who in [&ben, &cat] {
+        let both = |from| [&kept, &never].map(|space| whole(&tell(&here, from, who, space)));
+        let [of_kept, of_never] = both(1);
+        assert_eq!(of_kept, of_never);
+        assert_eq!(of_kept.0, 400, "{}", of_kept.2);
+        // The issuer's own, with the two there were.
+        heard(&here, 58, "elsewhere", false, (Some(&who.did), None));
+        let [of_kept, of_never] = both(2);
+        assert_eq!(of_kept, of_never);
+        assert_eq!((of_kept.0, of_kept.1.as_deref()), (429, Some("3600")));
+        here.memory.skip_ms(3_600_000);
+        // The network's.
+        heard(&here, 300, "elsewhere", false, (None, Some(3)));
+        let [of_kept, of_never] = both(3);
+        assert_eq!(of_kept, of_never);
+        assert_eq!((of_kept.0, of_kept.1.as_deref()), (429, Some("3600")));
+        assert_eq!(both(4).map(|answer| answer.0), [400, 400]);
+        here.memory.skip_ms(3_600_000);
+        // And the space's.
+        for space in [&kept, &never] {
+            heard(&here, 600, space, false, (None, None));
+        }
+        let [of_kept, of_never] = both(5);
+        assert_eq!(of_kept, of_never);
+        assert_eq!((of_kept.0, of_kept.1.as_deref()), (429, Some("3600")));
+        here.memory.skip_ms(3_600_000);
+    }
+}
+
+/// Whoever writes in a space that is open to all is heard when strangers have
+/// taken all of its room, until they are taken out of it.
+#[test]
+fn a_writer_is_heard_over_a_crowd_of_strangers_for_as_long_as_they_are_one() {
+    let world = World::new();
+    let (here, ann, [ben, cat]) = known_and_not(&world);
+    let open = ann.space("open");
+    here.server
+        .keep_space(&ann, &open, &by_members(true, true), &[]);
+    let told = |who: &Person| tell(&here, 1, who, &open).status;
+    assert_eq!(told(&ben), 200);
+    heard(&here, 599, &open, false, (None, None));
+    assert_eq!((told(&ben), told(&cat)), (200, 429));
+    let store = here.server.store();
+    let hosted = store.hosted_space(SpaceRef::new(&open).unwrap());
+    let did = Did::new(&ben.did).unwrap();
+    store
+        .space_writer_remove(&hosted.unwrap().unwrap(), did, now() * 1_000_000)
+        .unwrap();
+    assert_eq!(told(&ben), 429);
+}
+
+/// A crowd of those who write in an open space may send a great deal, and
+/// then hold up only whoever sends much. Those on its list are not held up.
+#[test]
+fn a_crowd_of_writers_holds_up_neither_the_members_nor_whoever_sends_little() {
+    let world = World::new();
+    let (here, ann, [ben, cat]) = known_and_not(&world);
+    let member = Person::new("dan", "away.test");
+    member.publish(&world);
+    let open = ann.space("open");
+    here.server.keep_space(
+        &ann,
+        &open,
+        &by_members(true, true),
+        &[(&member, true, true)],
+    );
+    let told = |who: &Person| tell(&here, 1, who, &open);
+    for who in [&ben, &cat, &member] {
+        assert_eq!(told(who).status, 200);
+        let sent = if who.did == ben.did { 58 } else { 100 };
+        for _ in 0..sent {
+            hold(&here.memory.spaces.writes).count(&who.did, None, here.memory.now_ms());
+        }
+    }
+    heard(&here, 5999, &open, true, (None, None));
+    for who in [&ben, &member] {
+        let reply = told(who);
+        assert_eq!(reply.status, 200, "{}", reply.text());
+    }
+    let reply = told(&cat);
+    assert_eq!(reply.error(), (429, "RateLimitExceeded".into()));
+    let after: u64 = reply.header("retry-after").unwrap().parse().unwrap();
+    assert!((3500..=3600).contains(&after), "{after}");
+    assert_eq!(told(&ben).status, 429, "it was his sixtieth");
 }
