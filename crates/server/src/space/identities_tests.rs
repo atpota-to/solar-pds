@@ -228,7 +228,8 @@ fn a_look_that_found_no_turn_is_not_the_one_look_of_that_minute() {
     assert!(here.signed(&ben.did, &ben, None).is_ok());
     // One network has had its share of turns.
     let refused = (0..400).find_map(|n| {
-        let failure = not_now(here.who(&format!("did:plc:{n}"), false));
+        let nobody = Person::new(&format!("nobody{n}"), "none.test");
+        let failure = not_now(here.who(&nobody.did, false));
         failure.filter(|status| *status != 503)
     });
     assert_eq!(refused, Some(429));

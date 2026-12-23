@@ -1094,6 +1094,37 @@ fn a_forged_notice_is_not_counted_and_an_honest_one_is() {
 }
 
 #[test]
+fn a_crowd_of_strangers_at_a_space_does_not_keep_its_members_out() {
+    let world = World::new();
+    let ann = Person::new("ann", "one.test");
+    let here = start(&world, "one.test", &[&ann]);
+    let member = Person::new("ben", "two.test");
+    let stranger = Person::new("cat", "two.test");
+    member.publish(&world);
+    stranger.publish(&world);
+    let (kept, missing) = (ann.space("kept"), ann.space("missing"));
+    let policy = support::by_members(true, true);
+    here.server
+        .keep_space(&ann, &kept, &policy, &[(&member, true, true)]);
+    let from = |person: &Person, space: &str| {
+        let token = word(person, &ann, json!({}));
+        here.tell_of(&token, space, person)
+    };
+    for space in [&kept, &missing] {
+        let now_ms = here.memory.now_ms();
+        for n in 0..599 {
+            let mut counts = hold(&here.memory.spaces.writes);
+            assert!(counts.count(&format!("did:plc:{n}"), Some(space), now_ms));
+        }
+        // It is the same whether there is such a space or not.
+        assert_eq!(from(&stranger, space).status, 200);
+        asks_to_come_back(&from(&stranger, space), 429);
+    }
+    assert_eq!(from(&member, &kept).status, 200);
+    asks_to_come_back(&from(&member, &missing), 429);
+}
+
+#[test]
 fn word_of_credentials_taken_back_is_taken_from_the_spaces_authority_alone() {
     let world = World::new();
     let ann = Person::new("ann", "one.test");
