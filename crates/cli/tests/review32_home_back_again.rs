@@ -33,9 +33,7 @@ fn wrote_away(name: &str, words: &[&str]) -> Scene {
         &[],
     );
     scene.run(scene.in_args(), words).done();
-    scene
-        .run(scene.in_args(), &[words, &TOKEN].concat())
-        .done();
+    scene.run(scene.in_args(), &[words, &TOKEN].concat()).done();
     scene
 }
 
@@ -62,4 +60,41 @@ fn what_was_left_there_by_its_name_is_not_replaced_unasked_by_going_back() {
     let far = room(FAR, "far");
     let scene = wrote_away("one-left", &["--leave-space", &far]);
     still_there(&scene);
+}
+
+/// A space of one's own that was deleted at home once, and is in use at the other
+/// server, where it was left by its name.
+#[test]
+fn a_space_that_was_left_there_is_not_deleted_there_by_going_back() {
+    let scene = Scene::going("left-own");
+    let own = scene.own();
+    found(&scene.here(), &scene.did, &own, &[FAR], false);
+    scene.leave(&[]).done();
+    scene.copy().done();
+    scene.finish().done();
+    let here = scene.here();
+    let hosted = here.hosted_space(space(&own)).unwrap().unwrap();
+    here.space_delete(&hosted, now()).unwrap();
+    drop(here);
+    scene.leave(&["--without-spaces"]).done();
+    // It is still there, and is used for years.
+    write(
+        &scene.other.store(),
+        &scene.did,
+        &own,
+        "letters",
+        "years of them",
+        &[],
+    );
+    let left = ["--leave-space", &own];
+    scene.run(scene.in_args(), &left).done();
+    scene.run(scene.in_args(), &[left, TOKEN].concat()).done();
+    let ran = scene.leave(&[]);
+    let there = scene.other.store();
+    assert_eq!(
+        (members(&there, &own), notes(&there, &scene.did, &own)),
+        (Some(vec![FAR.to_owned()]), vec!["letters".to_owned()]),
+        "what was to be left at the other server is deleted there. All that was said is:\n{}",
+        ran.said
+    );
 }

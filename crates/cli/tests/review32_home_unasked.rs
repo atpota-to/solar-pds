@@ -39,9 +39,7 @@ fn left_out(name: &str, published: bool) -> (Scene, String) {
 #[test]
 fn a_published_space_that_a_list_leaves_out_is_asked_for_before_it_is_deleted_here() {
     let (scene, own) = left_out("published", true);
-    scene
-        .other
-        .asked("com.atproto.space.getLatestCommit");
+    scene.other.asked("com.atproto.space.getLatestCommit");
     let ran = scene.copy();
     let asked = scene.other.asked("com.atproto.space.getLatestCommit");
     assert_eq!(
@@ -64,5 +62,29 @@ fn a_space_with_no_repo_that_a_list_leaves_out_is_asked_for_before_it_is_deleted
         "the space and who is in it are deleted here, and the old server has it with its members \
          (asked for them {asked} times, the first run's one included). All that was said is:\n{}",
         ran.said
+    );
+}
+
+/// The space is taken for one that its owner deleted here, so that a later move
+/// back deletes it at the server that had it all the while.
+#[test]
+fn a_space_that_a_list_left_out_is_not_deleted_there_too_by_going_back() {
+    let (scene, own) = left_out("both-gone", false);
+    // The list leaves it out in the last run too.
+    let first = scene.copy();
+    let second = scene.finish();
+    scene.other.straight();
+    assert_eq!(
+        members(&scene.other.store(), &own).map(|all| all.len()),
+        Some(2)
+    );
+    let back = scene.leave(&[]);
+    assert_eq!(
+        members(&scene.other.store(), &own).map(|all| all.len()),
+        Some(2),
+        "nobody deleted {own}, and it is at neither server now. All that was said is:\n{}\n{}\n{}",
+        first.said,
+        second.said,
+        back.said
     );
 }

@@ -26,7 +26,14 @@ fn a_space_made_anew_at_home_does_not_have_the_records_from_before_it_left() {
     let scene = Scene::going("made-anew");
     let own = scene.own();
     found(&scene.here(), &scene.did, &own, &[FAR], false);
-    write(&scene.here(), &scene.did, &own, "secret", "not for you", &[]);
+    write(
+        &scene.here(),
+        &scene.did,
+        &own,
+        "secret",
+        "not for you",
+        &[],
+    );
     scene.leave(&[]).done();
     // It is deleted where it went, with all that was in it.
     let there = scene.other.store();

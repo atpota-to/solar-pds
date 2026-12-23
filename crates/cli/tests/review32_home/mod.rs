@@ -13,7 +13,9 @@ use crate::mover::*;
 use crate::review31_moving::Scene;
 use solarpds_repo::plc;
 use solarpds_repo::{Curve, SigningKey};
-use solarpds_store::ImportOptions;
+use solarpds_store::space::SpaceWrite;
+use solarpds_store::{ImportOptions, Store};
+use solarpds_syntax::RepoPath;
 
 /// The method a server is asked for its list with.
 pub const LIST: &str = "com.atproto.space.listSpaces";
@@ -63,7 +65,11 @@ pub fn moved_by_another_tool(scene: &Scene, from: &Pds, to: &Pds) {
     .with_method("atproto_kem", &kem);
     let log = scene.directory.log(did);
     let prev = plc::cid(log.last().unwrap()).unwrap();
-    let op = plc::sign(&state.operation(Some(&prev)), &old.plc_rotation_key().unwrap()).unwrap();
+    let op = plc::sign(
+        &state.operation(Some(&prev)),
+        &old.plc_rotation_key().unwrap(),
+    )
+    .unwrap();
     scene.directory.take(did, op);
     let mut doc = Vec::new();
     assert!(plc::document(did, &scene.directory.state(did)).encode(&mut doc));
@@ -86,4 +92,24 @@ pub fn in_from<'a>(scene: &'a Scene, from: &'a Pds) -> Vec<&'a str> {
             }
         })
         .collect()
+}
+
+/// Deletes all that somebody wrote in a space.
+pub fn wipe(store: &Store, did: &str, uri: &str) {
+    let who = store.account(did).unwrap().unwrap();
+    let paths: Vec<String> = notes(store, did, uri)
+        .iter()
+        .map(|key| format!("{NOTE}/{key}"))
+        .collect();
+    let writes: Vec<SpaceWrite<'_>> = paths
+        .iter()
+        .map(|path| SpaceWrite::Delete {
+            path: RepoPath::new(path).unwrap(),
+            or_nothing: false,
+        })
+        .collect();
+    store
+        .space_write(&who, space(uri), &writes, now())
+        .unwrap()
+        .unwrap();
 }

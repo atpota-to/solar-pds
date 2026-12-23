@@ -70,3 +70,34 @@ fn what_a_move_that_was_given_up_brought_is_not_replaced_from_another_server_una
         ran.said
     );
 }
+
+/// Somebody who left with their spaces, whose copies here have been given new
+/// revisions since, as is to be done after the store was put back from a copy, and
+/// who comes home from a third server.
+#[test]
+fn new_revisions_do_not_have_a_third_server_believed() {
+    let scene = Scene::going("renewed");
+    let (own, far) = (scene.own(), scene.far());
+    let here = scene.here();
+    found(&here, &scene.did, &own, &[FAR], false);
+    write(&here, &scene.did, &own, "letters", "years", &[]);
+    write(&here, &scene.did, &far, "letters", "years", &[]);
+    drop(here);
+    scene.leave(&[]).done();
+    let third = third(&scene, "third");
+    moved_by_another_tool(&scene, &scene.other, &third);
+    scene
+        .run(vec!["spaces", "renew", "here.db", "--trust-clock"], &[])
+        .done();
+    let ran = scene.run(in_from(&scene, &third), &[]);
+    let here = scene.here();
+    assert_eq!(
+        (
+            notes(&here, &scene.did, &own),
+            notes(&here, &scene.did, &far)
+        ),
+        (vec!["letters".to_owned()], vec!["letters".to_owned()]),
+        "{}",
+        ran.said
+    );
+}
