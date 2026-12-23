@@ -349,7 +349,7 @@ says otherwise. The times in which things are told are
 | how far ahead of the clock another server's revision may be | 5 minutes | `AHEAD_MICROS`, the same |
 | listeners of a space; those who did not say who they are; those of one account or network | 64; 48; 4 | `MAX_LISTENERS`, `MAX_LISTENERS_UNNAMED`, `MAX_LISTENERS_EACH`, [`store/src/space/listeners.rs`](../crates/store/src/space/listeners.rs) |
 | changes to a repo that a reader can catch up on without reading all of it | 4,096, or 30 days | `KEEP_OPS`, `KEEP_OPS_MICROS`, [`store/src/space/oplog.rs`](../crates/store/src/space/oplog.rs) |
-| a page of a list, which then says where the next begins; of members or writers | about 256 KiB, or one record if that is longer; 1 MiB | `PAGE_BYTES`, [`server/src/space/page.rs`](../crates/server/src/space/page.rs); `MAX_LIST_BYTES`, [`server/src/respond.rs`](../crates/server/src/respond.rs) |
+| a page of a list, of writers too, which then says where the next begins; of members | about 256 KiB, or one record if that is longer; 1 MiB | `PAGE_BYTES`, [`server/src/space/page.rs`](../crates/server/src/space/page.rs); `MAX_LIST_BYTES`, [`server/src/respond.rs`](../crates/server/src/respond.rs) |
 | an archive of a repo taken in; of a space's rule and people | 128 MiB; 4 MiB | `MAX_REPO`, `MAX_META`, [`server/src/space.rs`](../crates/server/src/space.rs) |
 | archives taken in at once; for one account | 4; 2 | `MOST`, `MOST_EACH`, [`server/src/space/moving.rs`](../crates/server/src/space/moving.rs) |
 | a token that asks to be let in: how long it may last | 10 minutes | `MAX_DELEGATION_SECS`, [`space/src/tokens.rs`](../crates/space/src/tokens.rs) |

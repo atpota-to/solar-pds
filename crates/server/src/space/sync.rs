@@ -22,13 +22,13 @@ use super::host::{json, reference, space, spaces_off, text};
 use super::identities::{Unsigned, origin, signed};
 use super::managed::{self, Access as Said};
 use super::memory::{Single, Used};
+use super::page::PAGE_BYTES;
 use super::{Call, Caller, Given, Office, passing};
 use crate::oauth::clients::{self, SURE_MS};
 use crate::oauth::{Ask, Errand, Fault, Missing, Trouble, gate, hold, random};
 use crate::respond::procedure::{json_body, new_token_id};
 use crate::respond::{
-    App, Failure, JSON, MAX_LIST_BYTES, Response, field, internal, invalid, log, named, with,
-    writes_closed,
+    App, Failure, JSON, Response, field, internal, invalid, log, named, with, writes_closed,
 };
 use solarpds_drisl::{Key, Map, Value, from_json};
 use solarpds_lexicon::formats;
@@ -725,7 +725,7 @@ pub(super) fn list_writers(
         }
         last = Some(rev);
         count += 1;
-        count < limit && body.len() < MAX_LIST_BYTES
+        count < limit && body.len() < PAGE_BYTES
     })?;
     drop(app);
     if let Some(why) = broken {

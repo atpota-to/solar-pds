@@ -1548,6 +1548,44 @@ fn reader(cast: &Cast, space: &str) -> Syncer {
     syncer
 }
 
+/// Whoever may write in a space can make the names in its list as long as a DID
+/// can be, and dozens can ask for it at once. So a page ends when it is long,
+/// whatever the reader asked for, and the next goes on from there.
+#[test]
+fn a_page_of_writers_with_long_names_ends_before_it_has_all_that_were_asked_for() {
+    for (case, fill) in [("long", 2_000), ("short", 32)] {
+        let cast = cast();
+        let space = cast.space(case, &by_members(true, true));
+        let db = rusqlite::Connection::open(&cast.home.server.path).unwrap();
+        db.execute(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000)
+             INSERT INTO space_writer (space, did, repo_rev, data, space_rev)
+             SELECT space.id, substr('did:web:' || printf('%04d', i) || printf('%.*c', ?2, 'a'), 1, ?2),
+                    1, zeroblob(32), i FROM n JOIN space ON space.uri = ?1",
+            (&space, fill),
+        )
+        .unwrap();
+        let syncer = reader(&cast, &space);
+        let (mut names, mut pages, mut cursor) = (Vec::new(), 0, String::new());
+        while names.len() < 1000 {
+            let target = format!("com.atproto.space.listWriters?space={space}&limit=1000{cursor}");
+            let reply = syncer.read_host(&cast.home.server, &cast.ann, &target);
+            let size = reply.text().len();
+            assert!(size < PAGE_BYTES + 2_500, "{size}");
+            let page = reply.json();
+            for writer in page["repos"].as_array().unwrap() {
+                names.push(writer["repo"].as_str().unwrap()[8..12].to_owned());
+            }
+            cursor = format!("&cursor={}", page["cursor"].as_str().unwrap());
+            pages += 1;
+        }
+        let all: Vec<String> = (1..=1000).map(|n| format!("{n:04}")).collect();
+        assert_eq!(names, all);
+        // A thousand ordinary ones are one page, as they are elsewhere.
+        assert_eq!(pages == 1, case == "short", "{pages}");
+    }
+}
+
 #[test]
 fn the_writers_of_a_space_come_a_page_at_a_time_those_who_were_put_out_included() {
     let cast = cast();
