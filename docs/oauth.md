@@ -101,11 +101,12 @@ names the app beside the buttons too, and says there not to copy the address
 that comes next if that is one on the person's own machine.
 
 If the account is switched off, an app that signs in to it can read what
-nobody else can any more, and can change nothing, but for one thing that a move
-needs: with leave for all of it, it can put a copy that it brings in the place
-of what the account has in a space, or of who is in one. The page says so, and
-is shown once more if it was not known whose account it would be until the
-password was typed.
+nobody else can any more, and cannot change the records, but for one thing that
+a move needs: with leave for all of it, it can put a copy that it brings in the
+place of what the account has in a space, or of who is in one. It can still set
+the account's preferences and upload files, if it was given leave for them. The
+page says so of the records, and is shown once more if it was not known whose
+account it would be until the password was typed.
 
 Every approval takes the password. Nothing in the browser says who was here
 before, so there is nothing to steal from it. An app that asks to be let in

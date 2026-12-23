@@ -1,8 +1,7 @@
 //! Second review, of the mend for app-2. docs/oauth.md says what an app can
-//! still change in an account that is switched off: "nothing, but for one thing
-//! that a move needs", which is to put an archive in the place of what is in a
-//! space. The page itself says less, that it cannot change the records. An
-//! earlier review found the difference: preferences and files can be written.
+//! still change in an account that is switched off. The page itself says that it
+//! cannot change the records, and preferences and files can be written: the
+//! docs have to say as much.
 //!
 //! With `SOLARPDS_REVIEW32_PAGES` a folder, pages with the longest lines that
 //! the mends made are written into it, to be looked at in a browser.
@@ -30,7 +29,7 @@ fn docs() -> String {
 }
 
 #[test]
-fn what_the_docs_say_an_app_cannot_change_in_an_account_that_is_off_it_cannot() {
+fn the_docs_say_what_an_app_can_change_in_an_account_that_is_off() {
     let server = start("review32-pages-docs-off");
     server.store().deactivate(DID, now() * 1_000_000).unwrap();
     let app = app();
@@ -46,16 +45,10 @@ fn what_the_docs_say_an_app_cannot_change_in_an_account_that_is_off_it_cannot() 
     let got = app.call(&server, &access, "GET", get, "", "");
     let (upload, image) = ("com.atproto.repo.uploadBlob", "Content-Type: image/png\r\n");
     let file = app.call(&server, &access, "POST", upload, image, "xxxx");
-    let says = docs().contains("and can change nothing, but for one thing that a move needs");
-    let changed = got.text().contains("adultContentPref") || file.status == 200;
-    assert!(
-        !(says && changed),
-        "docs/oauth.md says that an app can change nothing, but for what is in spaces. \
-         Preferences: {}, and now {}. A file: {}",
-        put.status,
-        got.text(),
-        file.status
-    );
+    assert_eq!((put.status, file.status), (200, 200));
+    assert!(got.text().contains("adultContentPref"), "{}", got.text());
+    let says = "It can still set the account's preferences and upload files";
+    assert!(docs().contains(says));
 }
 
 #[test]
