@@ -9,6 +9,7 @@
 //! server would give up on what it has to tell.
 
 use super::identities::{Identity, Unknown, identity};
+use super::memory::short;
 use super::{Office, passing};
 use crate::oauth::{Ask, Errand, Missing, NoTurn, Trouble, hold};
 use crate::respond::service_token;
@@ -35,12 +36,29 @@ pub(super) struct Access {
 
 /// Asks `app`, which the policy of `space` names, what `repo` may do there:
 /// the DID of whoever asks or writes, if that is known. `client_id` is the
-/// app they ask through, where that is shown.
+/// app they ask through, where that is shown. `known` says whether they are
+/// known in the space, as they have shown: strangers wait for one another and
+/// keep nobody else from being asked about.
 ///
 /// The question is signed by the space's authority, for which the store is
 /// taken: it is not to be held. What comes back is a yes or a no from the
 /// app, or why there is neither, some of which may pass.
 pub(super) fn access(
+    office: Office<'_>,
+    errand: &mut Errand<'_>,
+    space: &Hosted,
+    app: &str,
+    repo: Option<&str>,
+    client_id: Option<&str>,
+    known: bool,
+) -> Result<Access, Missing> {
+    errand.at_app(short(&[app]), known, |errand| {
+        asked(office, errand, space, app, repo, client_id)
+    })
+}
+
+/// The same, once the turns are those for asking apps.
+fn asked(
     office: Office<'_>,
     errand: &mut Errand<'_>,
     space: &Hosted,

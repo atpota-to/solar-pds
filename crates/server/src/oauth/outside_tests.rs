@@ -84,6 +84,8 @@ fn stranger(n: u8) -> Asker {
     Asker {
         from: network(n),
         signed_in: false,
+        known: false,
+        app: None,
     }
 }
 
@@ -158,6 +160,8 @@ fn a_network_has_one_turn_at_a_time_and_one_more_for_who_has_a_session() {
     let nobody = Asker {
         from: None,
         signed_in: false,
+        known: false,
+        app: None,
     };
     let _three = turns.take(nobody, 0).ok().unwrap();
     assert!(!room(&turns, nobody));
@@ -355,7 +359,10 @@ fn who_waited_for_the_end_of_a_networks_last_turn_is_given_none() {
 #[test]
 fn a_crowd_of_networks_is_counted_in_a_list_that_does_not_grow() {
     let mut asking = Asking::default();
-    let network = |n: u32| Some(IpAddr::from(Ipv4Addr::from_bits(n << 8)));
+    let network = |n: u32| Asker {
+        from: Some(IpAddr::from(Ipv4Addr::from_bits(n << 8))),
+        ..stranger(1)
+    };
     for n in 0..5_000 {
         assert!(asking.count(network(n), u64::from(n)));
         assert!(asking.counts.len() <= NETWORKS);

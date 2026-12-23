@@ -356,14 +356,21 @@ says otherwise. The times in which things are told are
 | notices of one space in an hour from strangers, who are on no list and have not written there; from one of them; from one network | 600; 60; 300 | `SPACE_HOUR`, `STRANGER_HOUR`, `NETWORK_HOUR`, the same |
 | the same from all who write there and are on no list; over that, from each | 6,000; 60 | `WRITERS_HOUR`, `STRANGER_HOUR`, the same |
 | credentials of a space taken back at once; in one notice | 1,000; 100 | `MAX_REVOKED`, [`store/src/space/revoked.rs`](../crates/store/src/space/revoked.rs); `MOST_AT_ONCE`, [`server/src/space/notify.rs`](../crates/server/src/space/notify.rs) |
-| questions to other servers at once for people who ask; for one network in five minutes | 4; 30 | `FOR_SPACES`, [`server/src/oauth/outside.rs`](../crates/server/src/oauth/outside.rs) |
-| the same to the PLC directory | 4; 300 | `FOR_PLC`, the same |
+| questions to other servers at once for people who ask; of those, for strangers; for one network in five minutes, strangers apart from people who are known in the space | 5; 4; 30 | `FOR_SPACES`, [`server/src/oauth/outside.rs`](../crates/server/src/oauth/outside.rs) |
+| the same to the PLC directory, for anybody | 4; 4; 300 | `FOR_PLC`, the same |
+| questions to the apps that manage spaces at once; to one app; for strangers; for the strangers of one network in five minutes | 4; 3; 2; 300 | `FOR_APPS`, the same |
 | other servers told at once | 3 | `SENDERS`, the same |
 
 No stranger alone takes all the room that strangers have. Ten of them, at two
 networks, can: then nobody new is heard of in that one space for the rest of
 the hour. Whoever is on its list, or writes there already, is heard all the
 same.
+
+Strangers with slow servers can hold every turn that strangers have. Whoever is
+known in a space, on its list or as one whom its app let write, has another,
+once their token was found to be theirs. To find that out for a `did:web` that
+was not looked up lately is a stranger's question still, so they may have to
+come again.
 
 How much an account's own apps write is not bounded, and the disk is the
 end of it, as for public posts.

@@ -111,7 +111,7 @@ impl Cast {
 }
 
 /// Publishes where an app that manages spaces is.
-fn manager(world: &World, host: &str) {
+pub fn manager(world: &World, host: &str) {
     let document = json!({
         "id": format!("did:web:{host}"),
         "service": [{
@@ -128,7 +128,7 @@ fn manager(world: &World, host: &str) {
 type Answer = fn(&Asked) -> Told;
 
 /// An answer.
-fn says(status: u16, body: impl ToString) -> Told {
+pub fn says(status: u16, body: impl ToString) -> Told {
     Told {
         status,
         retry_after: None,
@@ -142,7 +142,7 @@ fn may(read: bool) -> Told {
 }
 
 /// What an address says that knows of its registration.
-fn echo(asked: &Asked) -> Told {
+pub fn echo(asked: &Asked) -> Told {
     says(200, json!({"challenge": asked.json["challenge"]}))
 }
 
@@ -152,7 +152,7 @@ fn personal() -> Json {
 }
 
 /// The policy that leaves it to an app.
-fn managed(app: &str) -> Json {
+pub fn managed(app: &str) -> Json {
     json!({"$type": "com.atproto.managedspace.policy", "managingApp": app})
 }
 
@@ -165,7 +165,7 @@ fn only(mut policy: Json, apps: &[&Client]) -> Json {
 /// A delegation token: `from` sends whoever has it to read `space`. `more` is
 /// put over the claims it would have. It was made in two seconds' time, since
 /// one from the second in which a server started may have been used before.
-fn sent(from: &Person, space: &str, more: Json) -> String {
+pub fn sent(from: &Person, space: &str, more: Json) -> String {
     let authority = space.split('/').nth(1).unwrap();
     let mut claims = json!({
         "iss": from.did,
@@ -185,7 +185,7 @@ fn sent(from: &Person, space: &str, more: Json) -> String {
 }
 
 /// An app's word for who it is, to the authority of `space`.
-fn attested(app: &Client, space: &str, more: Json) -> String {
+pub fn attested(app: &Client, space: &str, more: Json) -> String {
     let authority = space.split('/').nth(1).unwrap();
     let (kid, key) = app.signs.as_ref().unwrap();
     let mut claims = json!({
@@ -202,7 +202,7 @@ fn attested(app: &Client, space: &str, more: Json) -> String {
 }
 
 /// An app that has a key, at this name.
-fn app(world: &World, host: &str, seed: u8) -> Client {
+pub fn app(world: &World, host: &str, seed: u8) -> Client {
     let mut app = Client::keyed(seed);
     app.id = format!("https://{host}/client.json");
     app.redirect_uri = format!("https://{host}/callback");
@@ -226,7 +226,7 @@ fn authorize(here: &Here, space: &str, more: Json) -> Reply {
 }
 
 /// The same from one network.
-fn authorize_from(here: &Here, network: usize, space: &str, more: Json) -> Reply {
+pub fn authorize_from(here: &Here, network: usize, space: &str, more: Json) -> Reply {
     let mut input = json!({"space": space, "credentialKey": key()});
     put_over(&mut input, more);
     ask(here, network, &input)
@@ -945,7 +945,8 @@ fn where_there_is_no_turn_to_ask_anyone_that_is_said_and_is_nobody_elses_doing()
     let cast = cast();
     let space = cast.space("managed", &managed(MANAGER));
     cast.manager_says(|_| may(true));
-    // One network may have others asked so many times and no more.
+    // The strangers of one network may have apps asked so many times and no
+    // more.
     let mut turns = 0;
     let reply = loop {
         let reply = authorize_from(&cast.home, 1, &space, json!({}));
@@ -953,8 +954,9 @@ fn where_there_is_no_turn_to_ask_anyone_that_is_said_and_is_nobody_elses_doing()
             break reply;
         }
         turns += 1;
-        assert!(turns < 100);
+        assert!(turns <= 300);
     };
+    assert_eq!(turns, 300);
     refused(&reply, 429, "RateLimitExceeded");
     assert!(reply.header("retry-after").is_some());
     given(&authorize_from(&cast.home, 2, &space, json!({})));
@@ -964,13 +966,22 @@ fn where_there_is_no_turn_to_ask_anyone_that_is_said_and_is_nobody_elses_doing()
     refused(&reply, 429, "RateLimitExceeded");
     let reply = authorize_from(&cast.home, 2, &lost, json!({}));
     refused(&reply, 502, "UpstreamFailure");
-    // It is the same where the reader's own address is to be asked.
+    // The reader's own address is asked by another count, which is less.
     let open = cast.space("open", &by_members(true, true));
     cast.willing("reader.test");
-    let more = json!({"notify": notify("secret")});
-    let reply = authorize_from(&cast.home, 1, &open, more.clone());
+    let more = |n: usize| json!({"notify": notify(&format!("secret {n}"))});
+    let mut turns = 0;
+    let reply = loop {
+        let reply = authorize_from(&cast.home, 1, &open, more(turns));
+        if reply.status == 429 {
+            break reply;
+        }
+        turns += 1;
+        assert!(turns <= 30);
+    };
+    assert_eq!(turns, 30);
     refused(&reply, 429, "RateLimitExceeded");
-    given(&authorize_from(&cast.home, 2, &open, more));
+    given(&authorize_from(&cast.home, 2, &open, more(99)));
 }
 
 #[test]

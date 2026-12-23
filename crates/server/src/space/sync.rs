@@ -78,6 +78,13 @@ pub(super) fn authorize_space_sync(
 
     let mut errand = office.errand(call);
     let who = request.who(office, &mut errand)?;
+    let known = match who.as_ref().and_then(|token| Did::new(&token.iss).ok()) {
+        Some(who) => is_known(office, request.space, who)?,
+        None => false,
+    };
+    if known {
+        errand.is_known();
+    }
     let client = request.client(office, &mut errand)?;
     // Both are good, and only now is either used up: nobody can use up
     // another's, nor does one go to waste for a fault in the other.
@@ -131,6 +138,7 @@ pub(super) fn authorize_space_sync(
                     &app,
                     reader.who.map(|who| who.as_str()),
                     reader.client,
+                    known,
                 );
                 let said = said.map_err(|missing| no_answer(&missing))?;
                 found.app = Some((policy, said));
@@ -330,6 +338,18 @@ fn not_gone(office: Office<'_>, space: SpaceRef<'_>) -> Result<(), Failure> {
         }
         _ => Ok(()),
     }
+}
+
+/// Whether whoever a good token is from is known in a space, for the turns
+/// they have when others are asked. Nothing they are told goes by it. Whoever
+/// is here is known also where there is no such space.
+fn is_known(office: Office<'_>, space: SpaceRef<'_>, who: Did<'_>) -> Result<bool, Failure> {
+    let app = office.app();
+    let store = app.store();
+    Ok(match store.hosted_space(space)? {
+        Some(hosted) => store.space_knows(&hosted, who)?,
+        None => store.account(who.as_str())?.is_some(),
+    })
 }
 
 /// The time of day by which tokens are judged here, in microseconds.
@@ -722,4 +742,4 @@ fn written(writer: Writer) -> Value {
 
 #[cfg(test)]
 #[path = "sync_tests.rs"]
-mod tests;
+pub(super) mod tests;

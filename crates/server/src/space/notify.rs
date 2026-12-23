@@ -378,16 +378,20 @@ fn may<'p>(
     let Policy::Managed { app, .. } = policy else {
         return Err(Refused::No);
     };
-    let active = {
+    let (active, known) = {
         let server = office.app();
-        server.store().account_status(&hosted.account)?.is_none()
+        let store = server.store();
+        (
+            store.account_status(&hosted.account)?.is_none(),
+            store.space_knows(hosted, word.repo)?,
+        )
     };
     if !active {
         // Nobody can ask in the name of an account that may be elsewhere.
         return Err(Refused::Here(caller::not_active()));
     }
     let writer = Some(word.repo.as_str());
-    let says = access(office, errand, hosted, app, writer, None).map_err(Refused::App)?;
+    let says = access(office, errand, hosted, app, writer, None, known).map_err(Refused::App)?;
     if says.write {
         Ok(Some(policy))
     } else {

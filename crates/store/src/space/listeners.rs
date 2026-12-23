@@ -21,7 +21,8 @@ use super::{Bound, Hosted, Listener, Outcome, Owed, SpaceError, schema};
 use crate::session::micros;
 use crate::{Error, Store, rev_column};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
-use solarpds_syntax::Tid;
+use solarpds_space::Policy;
+use solarpds_syntax::{Did, Tid};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -249,6 +250,19 @@ fn space_rev(conn: &Connection, space: i64) -> Result<Option<Tid>, Error> {
     rev.map(rev_column).transpose()
 }
 
+/// Whether somebody is known in a space that is here: see
+/// [`Store::space_knows`].
+fn is_known(conn: &Connection, space: &Hosted, who: &str) -> Result<bool, Error> {
+    let managed = matches!(space.policy(), Some(Policy::Managed { .. }));
+    let mut known = conn.prepare_cached(
+        "SELECT 1 WHERE EXISTS (SELECT 1 FROM account WHERE did = ?2)
+           OR EXISTS (SELECT 1 FROM space_member WHERE space = ?1 AND did = ?2 AND read)
+           OR (?3 AND EXISTS (SELECT 1 FROM space_writer
+                              WHERE space = ?1 AND did = ?2 AND removed IS NULL))",
+    )?;
+    Ok(known.exists((space.id, who, managed))?)
+}
+
 impl Store {
     /// The registrations of a space, at most [`MAX_LISTENERS`], as they stand
     /// with what is in memory.
@@ -426,6 +440,15 @@ impl Store {
         tx.commit()?;
         self.listening.renewed.borrow_mut().clear();
         Ok(())
+    }
+
+    /// Whether somebody is known in a space that is here: whoever has an
+    /// account here, as its authority does, who is on its list and may read
+    /// it, and, where an app says who may, who writes in it. In a space that
+    /// anybody may write in that says nothing, since a stranger is a writer
+    /// by saying so once.
+    pub fn space_knows(&self, space: &Hosted, who: Did<'_>) -> Result<bool, Error> {
+        is_known(&self.conn, space, who.as_str())
     }
 
     /// Whether a service has registered with this endpoint and this token

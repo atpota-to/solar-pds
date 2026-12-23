@@ -5,10 +5,11 @@
 
 use super::caller::tests::{Here, start};
 use super::memory::Unlisted;
-use crate::oauth::hold;
-use crate::oauth_support::{Reply, now, sign, unique};
+use super::sync::tests::{app, attested, authorize_from, echo, managed, manager, says, sent};
+use crate::oauth::{Told, hold};
+use crate::oauth_support::{Reply, now};
 use crate::space_support::syncer::{Mac, Syncer};
-use crate::space_support::{Ill, Person, World, alg, by_members};
+use crate::space_support::{Ill, Person, World, by_members, until};
 use serde_json::json;
 use solarpds_repo::Curve;
 use solarpds_syntax::{Did, SpaceRef, Tid};
@@ -29,40 +30,6 @@ fn rev() -> String {
 fn whole(reply: &Reply) -> (u16, Option<String>, String) {
     let after = reply.header("retry-after").map(str::to_owned);
     (reply.status, after, reply.text())
-}
-
-/// A delegation token: `from` sends whoever has it to read `space`. It was
-/// made in two seconds' time, since one from the second in which a server
-/// started may have been used before.
-fn sent(from: &Person, space: &str) -> String {
-    let authority = space.split('/').nth(1).unwrap();
-    let claims = json!({
-        "iss": from.did,
-        "sub": space,
-        "aud": format!("{authority}#atproto_pds"),
-        "iat": now() + 2,
-        "exp": now() + 62,
-        "jti": unique(),
-    });
-    let header = json!({
-        "typ": "atproto-space-delegation+jwt",
-        "alg": alg(&from.key),
-        "kid": "#atproto",
-    });
-    sign(&from.key, &header, &claims)
-}
-
-/// Asks from a network to be let in to `space` with this besides.
-fn authorize(here: &Here, from: usize, space: &str, more: serde_json::Value) -> Reply {
-    let mut input = json!({
-        "space": space,
-        "credentialKey": Syncer::new(7).credential_key(),
-    });
-    crate::space_support::put_over(&mut input, more);
-    let headers = format!("Content-Type: application/json\r\n{}", network(from));
-    let method = "com.atproto.space.authorizeSpaceSync";
-    here.server
-        .ask("POST", method, &headers, &input.to_string())
 }
 
 /// Sends word from a network that a repo of `who` in `space` has changed.
@@ -116,8 +83,8 @@ fn known_and_not(world: &Arc<World>) -> (Here, Person, [Person; 2]) {
 const WAYS: [fn(&Here, &Person, &Person) -> Reply; 3] = [
     |here, ann, who| {
         let space = ann.space("never");
-        let token = sent(who, &space);
-        authorize(here, 1, &space, json!({"delegationToken": token}))
+        let token = sent(who, &space, json!({}));
+        authorize_from(here, 1, &space, json!({"delegationToken": token}))
     },
     |here, ann, who| tell(here, 1, who, &ann.space("never")),
     |here, ann, who| show(here, 1, who, ann),
@@ -281,4 +248,164 @@ fn a_crowd_of_writers_holds_up_neither_the_members_nor_whoever_sends_little() {
     let after: u64 = reply.header("retry-after").unwrap().parse().unwrap();
     assert!((3500..=3600).contains(&after), "{after}");
     assert_eq!(told(&ben).status, 429, "it was his sixtieth");
+}
+
+/// Where the app is asked that manages a space.
+const CHECK: &str = "xrpc/com.atproto.managedspace.checkAccess";
+
+/// What an app says of someone who may read and write, or may not.
+fn may(is_so: bool) -> Told {
+    says(200, json!({"read": is_so, "write": is_so}))
+}
+
+/// Somebody on a server of their own, by whose name their DID goes, and which
+/// takes its time.
+fn slow(world: &World, name: &str) -> Person {
+    let host = format!("{name}.test");
+    let mut person = Person::new(name, &host);
+    person.did = format!("did:web:{host}");
+    let at = format!("https://{host}/.well-known/did.json");
+    world.put(&at, person.document().to_string());
+    world.make(&host, Ill::Slow(Duration::from_secs(12)));
+    person
+}
+
+/// One who may not write there can have an app asked as often as their network
+/// may, and then no more. Whoever writes there is asked about all the same,
+/// from the same network too.
+#[test]
+fn whoever_an_app_refuses_does_not_use_up_what_those_it_lets_in_need() {
+    let world = World::new();
+    let (here, ann, [ben, cat]) = known_and_not(&world);
+    let space = ann.space("managed");
+    let policy = managed("did:web:manager.test#access");
+    here.server.keep_space(&ann, &space, &policy, &[]);
+    manager(&world, "manager.test");
+    let friend = ben.did.replace(':', "%3A");
+    world.does(&format!("https://manager.test/{CHECK}"), move |asked| {
+        may(asked.at.contains(&friend))
+    });
+    assert_eq!(tell(&here, 1, &ben, &space).status, 200);
+    let token = |who: &Person| json!({"delegationToken": sent(who, &space, json!({}))});
+    // The first time he was a stranger too, so there are 299 left. They ask in
+    // nobody's name.
+    for n in 0..299 {
+        let reply = authorize_from(&here, 1, &space, json!({}));
+        assert_eq!(reply.status, 400, "{n}: {}", reply.text());
+    }
+    assert_eq!(authorize_from(&here, 1, &space, json!({})).status, 429);
+    assert_eq!(tell(&here, 1, &cat, &space).status, 429);
+    for _ in 0..3 {
+        assert_eq!(tell(&here, 1, &ben, &space).status, 200);
+        let reply = authorize_from(&here, 1, &space, token(&ben));
+        assert_eq!(reply.status, 200, "{}", reply.text());
+    }
+}
+
+/// An app that is down, or slow, or nowhere, keeps no turn once it has been
+/// given up on, and the next is asked.
+#[test]
+fn an_app_that_does_not_answer_keeps_no_turn_from_the_next() {
+    let world = World::new();
+    let (here, ann, [ben, _]) = known_and_not(&world);
+    let keep = |name: &str| {
+        let space = ann.space(name);
+        let policy = managed(&format!("did:web:{name}.test#access"));
+        here.server.keep_space(&ann, &space, &policy, &[]);
+        if name != "nowhere" {
+            manager(&world, &format!("{name}.test"));
+            world.does(&format!("https://{name}.test/{CHECK}"), |_| may(true));
+        }
+        space
+    };
+    let [down, idle, nowhere, well] = ["down", "idle", "nowhere", "well"].map(keep);
+    for space in [&down, &idle, &well] {
+        assert_eq!(tell(&here, 1, &ben, space).status, 200);
+    }
+    world.make("down.test", Ill::Down);
+    for _ in 0..5 {
+        for space in [&down, &nowhere] {
+            let reply = tell(&here, 1, &ben, space);
+            assert_eq!(reply.status, 503, "{}", reply.text());
+        }
+    }
+    world.make("idle.test", Ill::Slow(Duration::from_secs(11)));
+    std::thread::scope(|scope| {
+        let waits: Vec<_> = (0..3)
+            .map(|_| scope.spawn(|| tell(&here, 1, &ben, &idle).status))
+            .collect();
+        until("it is not asked", || {
+            let at = format!("https://idle.test/{CHECK}");
+            world.count_asked(&at) == 1 + 3
+        });
+        let began = std::time::Instant::now();
+        assert_eq!(tell(&here, 1, &ben, &well).status, 200);
+        assert!(began.elapsed() < Duration::from_secs(2));
+        for one in waits {
+            assert_eq!(one.join().unwrap(), 503);
+        }
+    });
+    world.heal("down.test");
+    assert_eq!(tell(&here, 1, &ben, &down).status, 200);
+}
+
+/// Strangers whose servers never answer have every turn there is for them.
+/// A member is let in meanwhile, by an app that is new to this server and to
+/// an address that is to be told. And by whose name a token goes that somebody
+/// else signed says nothing of whether they are a member.
+#[test]
+fn a_member_is_let_in_while_strangers_have_every_turn_they_can() {
+    let world = World::new();
+    let (here, ann, [ben, _]) = known_and_not(&world);
+    let own = |name: &str| {
+        let person = slow(&world, name);
+        world.heal(&format!("{name}.test"));
+        person
+    };
+    let (listed, not) = (own("listed"), own("not"));
+    let space = ann.space("room");
+    let members = [(&ben, true, true), (&listed, true, true)];
+    here.server
+        .keep_space(&ann, &space, &by_members(false, false), &members);
+    let new = app(&world, "new.example.com", 5);
+    world.does(
+        "https://reader.test/xrpc/com.atproto.space.confirmRegistration",
+        echo,
+    );
+    let crowd: Vec<Person> = (0..6).map(|n| slow(&world, &format!("slow{n}"))).collect();
+    std::thread::scope(|scope| {
+        for (n, who) in crowd.iter().enumerate() {
+            let (here, space) = (&here, &space);
+            scope.spawn(move || {
+                let token = sent(who, space, json!({}));
+                authorize_from(here, 20 + n, space, json!({"delegationToken": token}))
+            });
+        }
+        until("the turns are not taken", || {
+            let asked =
+                |n: usize| world.count_asked(&format!("https://slow{n}.test/.well-known/did.json"));
+            (0..6).map(asked).sum::<usize>() == 4
+        });
+        let began = std::time::Instant::now();
+        let input = json!({
+            "delegationToken": sent(&ben, &space, json!({})),
+            "clientAttestation": attested(&new, &space, json!({})),
+            "notify": {"endpoint": "https://reader.test", "token": "secret"},
+        });
+        let reply = authorize_from(&here, 1, &space, input);
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        assert!(began.elapsed() < Duration::from_secs(5));
+        let [of_listed, of_not] = [&listed, &not].map(|who| {
+            let forger = who.with_key(Curve::K256, 9);
+            let token = sent(&forger, &space, json!({}));
+            whole(&authorize_from(
+                &here,
+                2,
+                &space,
+                json!({"delegationToken": token}),
+            ))
+        });
+        assert_eq!(of_listed.0, 503, "{}", of_listed.2);
+        assert_eq!(of_listed, of_not);
+    });
 }
