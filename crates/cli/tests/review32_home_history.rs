@@ -78,7 +78,7 @@ enum At {
 }
 
 /// What a server has of a space.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Default)]
 struct Has {
     /// Who is in it, if it is the account's own and is there.
     live: Option<Vec<String>>,
@@ -181,6 +181,8 @@ struct World {
     guest: BTreeMap<String, Vec<String>>,
     /// Which events each server's copy of a space has seen.
     seen: BTreeMap<(At, String), BTreeSet<u32>>,
+    /// What each server's copy has been, and what it came from was before that.
+    past: BTreeMap<(At, String), BTreeSet<Has>>,
     events: u32,
     /// Those of them that made a space. They all make the same one, and as long as
     /// nobody was let in to it and nothing written, one is as good as another.
@@ -233,6 +235,7 @@ impl World {
             theirs,
             guest: BTreeMap::new(),
             seen: BTreeMap::new(),
+            past: BTreeMap::new(),
             events: 0,
             makes: BTreeSet::new(),
             told: Vec::new(),
@@ -297,6 +300,18 @@ impl World {
             .entry((self.at, uri.to_owned()))
             .or_default()
             .insert(event);
+        let is = self.has(self.at)[uri].clone();
+        self.past
+            .entry((self.at, uri.to_owned()))
+            .or_default()
+            .insert(is);
+    }
+
+    /// Whether what a server has of a space was just this at some time.
+    fn had(&self, at: At, uri: &str, what: &Has) -> bool {
+        self.past
+            .get(&(at, uri.to_owned()))
+            .is_some_and(|past| past.contains(what))
     }
 
     /// Whether nothing is lost of a copy that has seen these if one takes its place
@@ -576,9 +591,22 @@ impl World {
                         "who is in {uri} at {to:?} is neither as it was nor as at {from:?}\n{said}"
                     ));
                 }
-                // What there is nothing of cannot be lost.
-                let any = was.live.is_some() || !was.notes.is_empty();
-                if any && !self.is_in(&saw, &other) && !self.asked.contains(&uri) {
+                // What there is nothing of cannot be lost: it is not there, or nobody is
+                // in it, and nothing is written. Nor is what is there still, or what the
+                // other had just so itself, whatever was done and undone since. But what
+                // was deleted is not to come back in a space that is still there.
+                let nobody = was.live.as_ref().is_none_or(|all| all.is_empty());
+                let nothing = nobody && was.notes.is_empty();
+                let still = was.notes.is_subset(&is.notes)
+                    && was.live.as_ref().is_none_or(|all| {
+                        let now = is.live.as_deref().unwrap_or_default();
+                        is.live.is_some() && all.iter().all(|did| now.contains(did))
+                    });
+                let mut new = is.notes.difference(&was.notes);
+                let back = new.any(|path| saw.contains(&event_of(path)));
+                let kept = *was == Has::default()
+                    || (!back && (nothing || still || self.had(from, &uri, was)));
+                if !kept && !self.is_in(&saw, &other) && !self.asked.contains(&uri) {
                     let why = format!(
                         "{uri} at {to:?} had seen {saw:?} and was replaced by what had seen only \
                          {other:?} at {from:?}, unasked:\nwas {was:?}\nis {is:?}\n{said}"
@@ -623,6 +651,15 @@ impl World {
                     saw.clear();
                 }
                 saw.extend(other.into_iter().filter(|event| !yet(event)));
+                // Half of it has not been what the other was.
+                let past = self.past.get(&(from, uri.clone())).cloned();
+                let past = past.filter(|_| !half || is == theirs).unwrap_or_default();
+                let mine = self.past.entry((to, uri.clone())).or_default();
+                if was != is {
+                    mine.clear();
+                }
+                mine.extend(past);
+                mine.insert(is.clone());
             }
         }
     }
@@ -763,7 +800,8 @@ impl World {
                 }
                 if now[uri].live != here[uri].live {
                     let there = self.has(At::Other)[uri].live.is_some()
-                        && self.is_in(&self.saw(At::Here, uri), &self.saw(At::Other, uri));
+                        && (self.had(At::Other, uri, &here[uri])
+                            || self.is_in(&self.saw(At::Here, uri), &self.saw(At::Other, uri)));
                     if without
                         || leave.contains(uri)
                         || now[uri].live.is_some()

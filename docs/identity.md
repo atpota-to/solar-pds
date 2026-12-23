@@ -278,7 +278,9 @@ they change anything of the space:
   there by `move-out`. That it is gone there is such a change, so `move-in`
   deletes here what was deleted there, and says so.
 - What only this one has changed stays here with `move-in`, and is sent with
-  `move-out`. One that was deleted here stays deleted, and is deleted there.
+  `move-out`. One that was deleted here stays deleted, and is deleted there. What
+  is here is also sent where the new server has nothing of the space, for
+  whatever reason: the account is here, and so is the space.
 - If both have changed it, or it is not known that it ever was the same, nobody
   guesses. The space is named, with how to have which, nothing of it is changed,
   and the move stops before anything is final. `move-out` stops before the account
