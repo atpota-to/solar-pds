@@ -541,12 +541,9 @@ impl World {
                 if stays(&uri) {
                     self.wrong(&format!("{uri} was to stay as it is at {to:?}: {said}"));
                 }
-                // One of its own, with nothing of its own in it, that a list leaves
-                // out.
-                let quiet = is.live.is_none()
-                    && was.live.is_some()
-                    && (was.notes.is_empty() || self.asked.contains(&uri));
-                if quiet && theirs.live.is_some() && to == At::Here {
+                // One of its own that a list leaves out, which is there.
+                let gone = was.live.is_some() && is.live.is_none();
+                if gone && theirs.live.is_some() && to == At::Here {
                     self.known("unasked", &format!("{uri} is deleted here: {said}"));
                     continue;
                 }
@@ -598,11 +595,16 @@ impl World {
                 && is.live == theirs.live
                 && is.notes.is_empty();
             if is == theirs || half {
+                // Not what wrote a record that has not come yet.
+                let yet = |event: &u32| {
+                    let path = format!("{NOTE}/n{event}");
+                    theirs.notes.contains(&path) && !is.notes.contains(&path)
+                };
                 let saw = self.seen.entry((to, uri.clone())).or_default();
                 if was != is {
                     saw.clear();
                 }
-                saw.extend(other);
+                saw.extend(other.into_iter().filter(|event| !yet(event)));
             }
         }
     }
@@ -627,7 +629,7 @@ impl World {
                 }
             }
             let let_go = self.own.contains(&uri) && is[&uri].live.is_none();
-            if let_go && was[&uri] == Has::default() && !said.contains(&uri) {
+            if let_go && !same && was[&uri] == Has::default() && !said.contains(&uri) {
                 // One that was let go of here, and left out of a move since.
                 self.known("rest", &format!("{uri}: {:?}", is[&uri]));
                 continue;
@@ -912,6 +914,11 @@ impl World {
                 return true;
             }
             if killed {
+                // It may go on being used where it was.
+                let there = active(&self.store(from), &self.scene.did) == Some(true);
+                if there && self.dice.chance(40) {
+                    self.live();
+                }
                 continue;
             }
             if !named && fault != Fault::None {

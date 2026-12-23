@@ -127,3 +127,39 @@ fn what_was_brought_and_is_then_to_be_left_there_is_not_here_without_a_word() {
         ran.said
     );
 }
+
+/// The directory takes the operation, and its answer is lost. The account is
+/// still active where it was, and deletes a space of its own there before the
+/// command is run again, as it says to.
+#[test]
+fn what_was_deleted_there_before_the_move_is_finished_is_not_here_without_a_word() {
+    let scene = Scene::coming("answer-lost");
+    let (own, far) = (scene.own(), scene.far());
+    let there = scene.other.store();
+    found(&there, &scene.did, &own, &[FAR], false);
+    write(&there, &scene.did, &own, "secret", "x", &[]);
+    write(&there, &scene.did, &far, "secret", "x", &[]);
+    drop(there);
+    scene.copy().done();
+    let (taken, did) = (scene.directory.clone(), scene.did.clone());
+    scene.directory.twist(move |req| {
+        if req.method == "POST" {
+            taken.take(&did, solarpds_drisl::from_json(&req.body).unwrap());
+        }
+        (taken.log(&did).len() > 1)
+            .then(|| Reply::error(500, "InternalServerError", "Internal Server Error"))
+    });
+    assert!(!scene.finish().ok);
+    scene.directory.straight();
+    let there = scene.other.store();
+    let hosted = there.hosted_space(space(&own)).unwrap().unwrap();
+    there.space_delete(&hosted, now()).unwrap();
+    drop(there);
+    let said = scene.finish().done();
+    let here = scene.here();
+    let found = (members(&here, &own), notes(&here, &scene.did, &own));
+    assert!(
+        found == (None, vec![]) || said.contains(&own),
+        "{own} was deleted, and live here now is {found:?}. All that was said is:\n{said}"
+    );
+}
