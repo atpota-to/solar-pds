@@ -88,6 +88,14 @@ pub(super) fn note(
     Ok(())
 }
 
+/// About how many bytes the rows for one such name take, their indexes
+/// included, so that an import can count them against what it was sent.
+pub(super) fn row_len(path: &str, found: &BlobRef) -> u64 {
+    let link = 2 * path.len() + Cid::LEN + found.mime.len();
+    let hold = Cid::LEN + found.mime.len();
+    (link + hold + 16) as u64
+}
+
 /// Ends the hold on each of these blobs that no record in any of the
 /// account's repos in spaces names any more. `rows` is where to look first:
 /// where they were named until now.

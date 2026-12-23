@@ -77,6 +77,17 @@ pub(super) fn space_id(tx: &Transaction<'_>, space: SpaceRef<'_>) -> Result<Opti
         .optional()?)
 }
 
+/// The same, given one if it has none: what is kept of a space elsewhere is
+/// its reference alone.
+pub(super) fn space_number(tx: &Transaction<'_>, space: SpaceRef<'_>) -> Result<i64, Error> {
+    if let Some(id) = space_id(tx, space)? {
+        return Ok(id);
+    }
+    tx.prepare_cached("INSERT INTO space (uri) VALUES (?1)")?
+        .execute([space.as_str()])?;
+    Ok(tx.last_insert_rowid())
+}
+
 /// The set hash of the rows under a number.
 fn state(tx: &Transaction<'_>, rows: i64) -> Result<SetHash, Error> {
     let found: Option<Option<SetHash>> = tx
@@ -105,7 +116,7 @@ pub(super) fn keep_state(tx: &Transaction<'_>, rows: i64, state: &SetHash) -> Re
 }
 
 /// A set hash can only refuse a path longer than any that is a path.
-fn too_long(_: solarpds_space::TooLong) -> Error {
+pub(super) fn too_long(_: solarpds_space::TooLong) -> Error {
     Error::Corrupt("a record's path is too long for its repo's set hash")
 }
 
@@ -117,7 +128,7 @@ pub(super) fn after_collection(collection: &str) -> String {
 
 /// Whether a record is one the authority's policy or members are published
 /// as.
-fn published(path: &str) -> bool {
+pub(super) fn published(path: &str) -> bool {
     RepoPath::new(path)
         .and_then(|path| Nsid::new(path.collection()))
         .is_ok_and(reserved)
@@ -227,7 +238,7 @@ impl Store {
     /// The policy of a space the account is the authority of; `None` if it is
     /// somebody else's. An error if it is the account's own and is not there:
     /// the one case in which a write asks.
-    fn own_policy(
+    pub(super) fn own_policy(
         &self,
         account: &Account,
         space: SpaceRef<'_>,
@@ -540,23 +551,9 @@ impl Store {
         space: SpaceRef<'_>,
     ) -> Result<Row, SpaceError> {
         if !self.judged_here(tx, space)? {
-            let unheard: i64 = tx
-                .prepare_cached(
-                    "SELECT count(*) FROM space_repo WHERE account = ?1 AND told IS NULL",
-                )?
-                .query_row([account.id], |row| row.get(0))?;
-            if unheard >= MAX_UNHEARD {
-                return Err(SpaceError::TooMany(Bound::Unheard));
-            }
+            self.room_for_unheard(tx, account)?;
         }
-        let space = match space_id(tx, space)? {
-            Some(id) => id,
-            None => {
-                tx.prepare_cached("INSERT INTO space (uri) VALUES (?1)")?
-                    .execute([space.as_str()])?;
-                tx.last_insert_rowid()
-            }
-        };
+        let space = space_number(tx, space)?;
         let rows = rows::begin(tx, account.id, 0)?;
         rows::take(tx, account.id, None, rows)?;
         let data = empty_data();
@@ -574,6 +571,22 @@ impl Store {
             floor: None,
             told: None,
         })
+    }
+
+    /// Refuses one more repo in a space elsewhere if the account has
+    /// [`MAX_UNHEARD`] whose hosts have never taken word of them.
+    pub(super) fn room_for_unheard(
+        &self,
+        tx: &Transaction<'_>,
+        account: &Account,
+    ) -> Result<(), SpaceError> {
+        let unheard: i64 = tx
+            .prepare_cached("SELECT count(*) FROM space_repo WHERE account = ?1 AND told IS NULL")?
+            .query_row([account.id], |row| row.get(0))?;
+        if unheard >= MAX_UNHEARD {
+            return Err(SpaceError::TooMany(Bound::Unheard));
+        }
+        Ok(())
     }
 
     /// Gives a repo a new head. What its host was last told goes with it, and

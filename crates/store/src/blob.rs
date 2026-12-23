@@ -339,7 +339,7 @@ impl Store {
     /// begin with a dot, so it is one safe name in a directory, unless it is
     /// longer than a file name may be, as a `did:web` can be: then the name
     /// is its hash.
-    fn blob_dir(&self, account: &Account) -> PathBuf {
+    pub(crate) fn blob_dir(&self, account: &Account) -> PathBuf {
         if account.did.len() <= 200 {
             return self.blob_root().join(&account.did);
         }

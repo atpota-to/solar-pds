@@ -12,10 +12,11 @@
 use rusqlite::Connection;
 use solarpds_drisl::Cid;
 use solarpds_repo::{Curve, SigningKey, blob_refs, plc};
-use solarpds_space::SetHash;
+use solarpds_space::star;
+use solarpds_space::{Commit, SetHash};
 use solarpds_store::space::{SpaceWrite, Standing};
 use solarpds_store::{Account, Store};
-use solarpds_syntax::{RepoPath, SpaceRef, Tid};
+use solarpds_syntax::{Did, RepoPath, SpaceRef, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -110,6 +111,49 @@ pub fn make_tables(store: &Store, account: &Account) {
         )
         .unwrap()
         .unwrap();
+}
+
+/// Takes a blob in and writes a record that shows it, one after the other, as
+/// a client does.
+pub fn show(store: &Store, who: &Account, uri: &str, at: &str, pictures: &[&[u8]]) {
+    for picture in pictures {
+        store
+            .upload_blob(who, &mut &picture[..], "image/png", START)
+            .unwrap();
+    }
+    let shown: Vec<(Cid, &str, usize)> = pictures
+        .iter()
+        .map(|picture| (Cid::of_raw(picture), "image/png", picture.len()))
+        .collect();
+    let bytes = record(at.split_once('/').unwrap().0, at, &shown);
+    store
+        .space_write(who, space(uri), &[put(at, &bytes)], START)
+        .unwrap()
+        .unwrap();
+}
+
+/// Loses a blob that records still name, as if it had never been brought.
+/// Nothing in the store does: while the blob is held its row cannot be deleted.
+pub fn lose(conn: &Connection, who: &Account, cid: &Cid) {
+    let key = (who.id, cid.as_bytes().as_slice());
+    let held: (String, Option<i64>) = conn
+        .query_row(
+            "SELECT mime, size FROM blob_hold WHERE account = ?1 AND cid = ?2 AND module = 'space'",
+            key,
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    for sql in [
+        "DELETE FROM blob_hold WHERE account = ?1 AND cid = ?2",
+        "DELETE FROM blob WHERE account = ?1 AND cid = ?2",
+    ] {
+        assert_eq!(conn.execute(sql, key).unwrap(), 1);
+    }
+    conn.execute(
+        "INSERT INTO blob_hold (account, cid, module, mime, size) VALUES (?1, ?2, 'space', ?3, ?4)",
+        (key.0, key.1, held.0, held.1),
+    )
+    .unwrap();
 }
 
 /// Makes an account here the authority of a space, straight in the tables.
@@ -292,6 +336,56 @@ pub fn check_whole(conn: &Connection) {
         .query_row("PRAGMA integrity_check", [], |r| r.get(0))
         .unwrap();
     assert_eq!(sound, "ok");
+}
+
+/// An archive of these records, at this time, as anybody's server would write
+/// it.
+pub fn archive(did: &str, uri: &str, micros: u64, records: &BTreeMap<String, Vec<u8>>) -> Vec<u8> {
+    let mut hash = SetHash::empty();
+    for (at, bytes) in records {
+        hash.add(at, &Cid::of_drisl(bytes)).unwrap();
+    }
+    let commit = Commit {
+        repo: Did::new(did).unwrap(),
+        space: space(uri),
+        rev: Tid::from_parts(micros, 7).unwrap(),
+        data: hash.data(),
+    };
+    let mut out = Vec::new();
+    star::head(&commit.star_meta(), &mut out);
+    for (at, bytes) in records {
+        star::pair(at.as_bytes(), bytes, &mut out);
+    }
+    star::end(&mut out);
+    out
+}
+
+/// Everything there is in the file, to see that nothing has changed. The
+/// numbers that are never given twice are left out unless asked for.
+pub fn everything(conn: &Connection, numbers: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    for table in tables {
+        if table == "sqlite_sequence" && !numbers {
+            continue;
+        }
+        let mut stmt = conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
+        let columns = stmt.column_count();
+        let mut rows = stmt.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            let values: Vec<String> = (0..columns)
+                .map(|i| format!("{:?}", row.get_ref(i).unwrap()))
+                .collect();
+            out.push(format!("{table}: {}", values.join(" ")));
+        }
+    }
+    out
 }
 
 /// A revision as it is kept.
