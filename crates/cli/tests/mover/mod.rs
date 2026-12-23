@@ -272,16 +272,20 @@ fn serve(listener: TcpListener, handler: Handler) {
                     return;
                 };
                 let reply = handler(&req);
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 {} X\r\ncontent-type: {}\r\ncontent-length: {}\r\nconnection: \
-                     close\r\n\r\n",
-                    reply.status,
-                    reply.kind,
-                    reply.body.len()
-                );
                 let sent = reply.cut.unwrap_or(reply.body.len()).min(reply.body.len());
-                let _ = stream.write_all(&reply.body[..sent]);
+                // One that hangs before its first byte says nothing at all: the
+                // head of an answer with no body is all of it.
+                if !(reply.hang && sent == 0) {
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 {} X\r\ncontent-type: {}\r\ncontent-length: {}\r\nconnection: \
+                         close\r\n\r\n",
+                        reply.status,
+                        reply.kind,
+                        reply.body.len()
+                    );
+                    let _ = stream.write_all(&reply.body[..sent]);
+                }
                 if reply.hang {
                     // Until the one who asked is gone.
                     let _ = stream.read(&mut [0u8; 1]);

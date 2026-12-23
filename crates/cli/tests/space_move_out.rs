@@ -769,6 +769,12 @@ fn a_space_deleted_here_is_deleted_there_too() {
     assert!(!scene.leave().ok);
     scene.directory.straight();
     assert!(members(&scene.new.store(), &own).is_some());
+    // And one that was only ever there, of which nothing is known here.
+    let theirs = room(&scene.did, "only-there");
+    let new = scene.new.store();
+    while_active(&new, &scene.did, || {
+        found(&new, &scene.did, &theirs, &[], false);
+    });
     let here = scene.here();
     let hosted = here.hosted_space(space(&own)).unwrap().unwrap();
     here.space_delete(&hosted, now()).unwrap();
@@ -781,6 +787,8 @@ fn a_space_deleted_here_is_deleted_there_too() {
     );
     scene.moved();
     assert_eq!(members(&scene.new.store(), &own), None);
+    assert!(!said.contains(&theirs), "{said}");
+    assert!(members(&scene.new.store(), &theirs).is_some());
 }
 
 // ── Two accounts of one server ──
