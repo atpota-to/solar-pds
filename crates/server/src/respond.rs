@@ -286,6 +286,19 @@ const TEXT: &str = "text/plain; charset=utf-8";
 /// unbounded amount of memory.
 pub(crate) const MAX_LIST_BYTES: usize = 1024 * 1024;
 
+/// The room a listing's body is given to begin with. Only what is written to
+/// takes up memory. A body that grew into its size by doubling would leave
+/// the allocator with a spare buffer of each size on the way, 60 KiB in all;
+/// a piece as large as this one it maps by itself and gives straight back.
+const LIST_ROOM: usize = 128 * 1024;
+
+/// The body of a listing, begun with `start`.
+pub(crate) fn listing(start: &[u8]) -> Vec<u8> {
+    let mut body = Vec::with_capacity(LIST_ROOM);
+    body.extend_from_slice(start);
+    body
+}
+
 /// A request that cannot be answered, in the shape XRPC reports errors.
 #[derive(Debug, Clone)]
 pub(crate) struct Failure {
@@ -727,7 +740,7 @@ fn list_records(app: &App, params: &Params<'_>) -> Handled {
             params.required("repo")?
         )));
     };
-    let mut body = b"{\"records\":[".to_vec();
+    let mut body = listing(b"{\"records\":[");
     let mut last = String::new();
     let mut broken = None;
     // Newest first unless asked otherwise, which with record keys made
@@ -989,7 +1002,7 @@ fn list_repos(app: &App, params: &Params<'_>) -> Handled {
     let limit = params.integer("limit", 1, 1000, 500)? as usize;
     let cursor = params.optional("cursor")?;
     let accounts = app.store.accounts_page(cursor.as_deref(), limit)?;
-    let mut body = b"{\"repos\":[".to_vec();
+    let mut body = listing(b"{\"repos\":[");
     for (i, account) in accounts.iter().enumerate() {
         if i > 0 {
             body.push(b',');
