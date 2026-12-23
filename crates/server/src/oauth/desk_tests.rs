@@ -472,15 +472,18 @@ fn with_the_clock_behind_it_is_time_to_look_again_by_what_went_by_in_the_session
     assert_eq!(desk.generation(&session), None);
 }
 
-/// Review of 4f3ff35: the tokens from before a refresh are timed by it.
+/// Review of 4f3ff35 and cb3dde4: the tokens from before a refresh are timed
+/// by it, and those from before two by what is known to be new.
 #[test]
 fn when_a_session_was_last_given_what_it_brought_is_noted_at_each_refresh() {
     let mut desk = Desk::new("desk-brought");
     let session = desk.session();
+    let recall = |desk: &Desk| desk.memory.recall(&session);
     let ago = |desk: &Desk| {
-        let recall = desk.memory.recall(&session);
+        let recall = recall(desk);
         (recall.given_ago / 60_000, recall.brought_ago / 60_000)
     };
+    assert_eq!(recall(&desk).young_from, 1);
     for generation in 1..4 {
         desk.memory.pass(Duration::from_secs(10 * 60));
         let token = desk.memory.kept.refresh(&session, generation);
@@ -489,6 +492,8 @@ fn when_a_session_was_last_given_what_it_brought_is_noted_at_each_refresh() {
         // Two pages that ask at once are given the same, and it is no other.
         assert_eq!(desk.refresh(&token).0, 200);
         assert_eq!(ago(&desk), (0, 10));
+        // It has the next now, and got this one ten minutes ago.
+        assert_eq!(recall(&desk).young_from, generation);
     }
     // The answer to the last was lost. What came with the token that is
     // brought again gets no younger by what is given for it.

@@ -120,24 +120,31 @@ fn control_a_session_with_time_left_goes_on_there() {
     assert_eq!(answer, (200, String::new()));
 }
 
-/// The clock was twenty days ahead while an app signed in and refreshed
-/// twice, and is right now. All three of its tokens say that they are good for
-/// weeks. The last two are taken, and the one from before them is not.
+/// An app signs in and refreshes twice, and each of its three tokens is good:
+/// the server gave them all a moment ago. When it is started again it does not
+/// know that of the first, and only the last two are taken. So it is where the
+/// clock was twenty days ahead meanwhile and is right now, though all three
+/// say then that they are good for weeks.
 #[test]
-fn of_an_apps_tokens_from_a_clock_that_was_ahead_only_the_last_two_are_taken() {
-    let server = start("review23-truth-last-two");
+fn of_an_apps_tokens_only_the_last_two_are_taken_unless_the_others_are_known_to_be_new() {
+    let mut server = start("review23-truth-last-two");
     let app = Client::public(1);
     app.publish(&server.world, SCOPE);
     let mut tokens = app.sign_in(&server, SCOPE);
     for _ in 0..2 {
         tokens = app.refresh(&server, &tokens.refresh).tokens();
     }
-    let taken = |generation| ask(&server, &app, &access(&server, &app, generation)).0;
-    // With the clock right all along, each is good until its own end.
-    assert_eq!([taken(1), taken(2), taken(3)], [200, 200, 200]);
+    let taken = |server: &Server| {
+        [1, 2, 3].map(|generation| ask(server, &app, &access(server, &app, generation)).0)
+    };
+    assert_eq!(taken(&server), [200, 200, 200]);
     let db = rusqlite::Connection::open(&server.path).unwrap();
     let ahead = "UPDATE oauth_session SET created = created + ?1, refreshed = refreshed + ?1,
              expires = expires + ?1";
     assert_eq!(db.execute(ahead, [20 * DAY]).unwrap(), 1);
-    assert_eq!([taken(1), taken(2), taken(3)], [401, 200, 200]);
+    assert_eq!(taken(&server), [200, 200, 200]);
+    server.restart();
+    assert_eq!(taken(&server), [401, 200, 200]);
+    assert_eq!(db.execute(ahead, [-20 * DAY]).unwrap(), 1);
+    assert_eq!(taken(&server), [401, 200, 200]);
 }

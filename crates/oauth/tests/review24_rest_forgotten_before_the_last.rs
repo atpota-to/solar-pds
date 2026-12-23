@@ -31,10 +31,10 @@ fn id(n: u32) -> SessionId {
 fn after(others: u32) -> (Seen, u64) {
     let day = 24 * 60 * MINUTE;
     let mut seen = Seen::new();
-    seen.gave(id(0), 0, day - 20 * MINUTE);
-    seen.gave(id(0), 1, day);
+    seen.gave(id(0), 1, 0, day - 20 * MINUTE);
+    seen.gave(id(0), 2, 1, day);
     for n in 1..=others {
-        seen.gave(id(n), 0, day + 5 * MINUTE);
+        seen.gave(id(n), 1, 0, day + 5 * MINUTE);
     }
     (seen, day + 5 * MINUTE)
 }

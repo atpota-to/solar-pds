@@ -66,7 +66,7 @@ fn signed_in() -> (Store, Seen) {
         refreshed: BEGAN,
     };
     let mut seen = Seen::new();
-    seen.gave(ID, 0, 0);
+    seen.gave(ID, 1, 0, 0);
     seen.note(ID, 1);
     (store, seen)
 }
@@ -108,7 +108,7 @@ fn refresh(store: &mut Store, seen: &mut Seen, generation: u32, now_ms: u64) -> 
         other => panic!("{other:?}"),
     };
     store.generation = given;
-    seen.gave(ID, store.brought, now_ms);
+    seen.gave(ID, store.generation, store.brought, now_ms);
     Some(given)
 }
 
@@ -141,7 +141,7 @@ fn an_answer_that_comes_after_another_program_asked_again_is_taken_for_stolen() 
 fn of_two_answers_by_two_servers_at_once_the_first_is_taken_for_stolen() {
     let (mut store, mut one) = signed_in();
     let mut other = Seen::new();
-    other.gave(ID, 0, 0);
+    other.gave(ID, 1, 0, 0);
     let mut now = 25 * MINUTE;
     let first = refresh(&mut store, &mut one, 1, now).unwrap();
     now += 5;

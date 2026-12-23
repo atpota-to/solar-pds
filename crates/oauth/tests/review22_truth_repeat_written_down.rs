@@ -52,6 +52,7 @@ fn again(row: &Row<'_>, seen: u32, now: u64) -> Verdict<'static> {
         seen,
         given_ago: 1000,
         brought_ago: 1000,
+        young_from: u32::MAX,
     };
     judge_refresh(row, &brought, recall, true, now)
 }

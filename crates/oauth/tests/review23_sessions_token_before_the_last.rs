@@ -63,7 +63,7 @@ impl App {
     fn signed_in(ahead: u64) -> Self {
         let then = NOW + ahead - 30 * MINUTE;
         let mut seen = Seen::new();
-        seen.gave(ID, 0, up(0) - 30 * 60_000);
+        seen.gave(ID, 1, 0, up(0) - 30 * 60_000);
         let row = Row {
             client_id: "client",
             jkt: Some("key"),
@@ -105,7 +105,8 @@ impl App {
         self.row.generation = change.generation;
         self.row.brought = change.brought;
         self.row.refreshed = change.refreshed;
-        self.seen.gave(ID, change.brought, up(at));
+        self.seen
+            .gave(ID, change.generation, change.brought, up(at));
         (grant.generation, grant.issued + grant.expires_in())
     }
 
