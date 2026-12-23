@@ -165,13 +165,16 @@ fn random_writes_agree_with_a_map() {
     let accounts = [account(&store, ALICE, true), account(&store, BOB, true)];
     make_tables(&store, &accounts[0]);
     let pictures: Vec<Vec<u8>> = (0..4u8).map(|n| vec![n; 20 + usize::from(n)]).collect();
-    for who in &accounts {
-        for picture in &pictures {
-            store
-                .upload_blob(who, &mut &picture[..], "image/png", START)
-                .unwrap();
+    let take_in = |store: &Store| {
+        for who in &accounts {
+            for picture in &pictures {
+                store
+                    .upload_blob(who, &mut &picture[..], "image/png", START)
+                    .unwrap();
+            }
         }
-    }
+    };
+    take_in(&store);
     let spaces = [uri(ALICE, "own"), uri(FAR, "one"), uri(FAR, "two")];
     host(&db, &accounts[0], &spaces[0], PERSONAL);
     let conn = Connection::open(&db).unwrap();
@@ -268,6 +271,9 @@ fn random_writes_agree_with_a_map() {
             check_whole(&conn);
             drop(store);
             store = Store::open_existing(&db).unwrap();
+            // Opening lets go those that no record has just then, by the real
+            // clock.
+            take_in(&store);
         }
     }
     for ((a, s), model) in &models {
