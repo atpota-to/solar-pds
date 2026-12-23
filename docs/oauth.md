@@ -220,6 +220,9 @@ once the clock is put right, and over a restart each session goes on from
 its own last refresh. The last access token of an app, and the one before it,
 are then good for 25 minutes after each start, until the clock has caught up.
 
+A session that someone signs in to while the clock is behind is dated by the
+newest post. If that was a week old, it ends a week early.
+
 Signing in, refreshing and signing out work in every power state, as they
 do with app passwords.
 
