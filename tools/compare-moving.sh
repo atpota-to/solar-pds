@@ -13,6 +13,11 @@
 # moving out left here. At each end the PLC directory, the account's status
 # on both servers, and what each holds are checked.
 #
+# The account also keeps one space and writes in another, which is kept by
+# somebody who stays on the reference. Both go along each way. After each move
+# the digests of its repos in the two are held against each other, and its own
+# space is looked at for its policy, its members or who writes in it.
+#
 # Needs Node and Python 3. Fetches the reference packages from npm the first
 # time; one of them, better-sqlite3, builds native code if no prebuilt copy
 # can be had.
