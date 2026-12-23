@@ -711,7 +711,20 @@ fn word_that_is_owed_to_a_service_is_found_again_until_it_is_settled() {
     )
     .unwrap();
     assert_eq!(w.store.space_still_owed(&found[0]).unwrap(), None);
-    // The other is told of something else by now.
+    // The other does so at night, which is not written down.
+    let power = |state| w.store.set_power(state, None, START + HOUR).unwrap();
+    power(PowerState::Asleep);
+    w.listen(
+        &own,
+        ("https://b.test/", CAROL),
+        START + 3 * HOUR,
+        START + HOUR,
+    )
+    .unwrap();
+    power(PowerState::Awake);
+    assert_eq!(row(&w, "https://b.test/").unwrap().0, START + MINUTE);
+    assert_eq!(w.store.space_still_owed(&found[1]).unwrap(), None);
+    // Both are told of something else by now.
     w.store.space_delete(&w.hosted(&own), START + HOUR).unwrap();
     for one in &found {
         let now = w.store.space_still_owed(one).unwrap().unwrap();
