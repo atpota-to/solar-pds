@@ -390,7 +390,9 @@ On purpose, these are the ones an app or a person may notice:
    waits to be told.
 10. When an account leaves with a space, this server stops being its host at
     once and tells the new one what people here write. The reference goes on
-    taking it for its own.
+    taking it for its own. It is the same for any account that is here and not
+    active, as one half moved in: what people here write in its spaces is told
+    to the server its document names, and judged here once it is active.
 11. A space taken in from an archive keeps its authority among the writers.
 12. Most of the bounds above are this server's own.
 

@@ -420,10 +420,23 @@ fn an_account_here_waits_for_the_app_and_is_judged_like_anybody_else() {
     let w = w.restart();
     assert_eq!(w.owed(), std::slice::from_ref(&expected));
 
-    // The app cannot be asked for an authority that is not active.
+    // An authority that is not active may be anywhere: it is for the server
+    // that its document names to hear of it, and to ask the app.
     w.store.deactivate(ALICE, START).unwrap();
-    assert_eq!(w.owed(), []);
+    assert_eq!(
+        w.owed(),
+        [Owed::Repo {
+            repo: done.repo,
+            space: own.clone(),
+            did: BOB.to_owned(),
+            rev: done.rev,
+            data: done.data,
+            owed_since: None,
+            tries: 0,
+        }]
+    );
     w.store.activate(ALICE, START).unwrap();
+    assert_eq!(w.owed(), std::slice::from_ref(&expected));
 
     // It does not answer.
     w.store

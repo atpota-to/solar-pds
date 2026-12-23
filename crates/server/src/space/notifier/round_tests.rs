@@ -1393,6 +1393,49 @@ fn a_policy_that_changes_while_the_app_is_asked_is_what_counts() {
     assert_eq!((writers(&home, &space), owed(&home)), (vec![], vec![]));
 }
 
+/// Ann has an account here that is not active, with her space, as when she is
+/// on her way in. Until she is, word of it is for the server that her document
+/// names, whatever that makes of it.
+#[test]
+fn word_of_a_space_is_for_this_server_once_its_authority_is_active_and_not_before() {
+    let old = format!("https://old.test/xrpc/{REPO_UPDATE}");
+    // Her server knows no such notice, or is down, or her document names this
+    // one already.
+    for (n, there) in [Some(501), Some(530), None].into_iter().enumerate() {
+        let world = World::new();
+        let ann = Person::new("ann", "home.test");
+        let ben = Person::new("ben", "home.test");
+        let home = start(&world, "home.test", &[&ann, &ben]);
+        let space = ann.space("a");
+        home.server
+            .keep_space(&ann, &space, &by_members(true, true), &[]);
+        if there.is_some() {
+            let mut away = Person::new("ann", "home.test");
+            away.host = "old.test".into();
+            away.publish(&world);
+        }
+        let store = home.server.store();
+        store.deactivate(&ann.did, now() * 1_000_000).unwrap();
+        settle(&home);
+        world.does(&old, move |_| says(there.unwrap_or(500), ""));
+        let path = "com.example.note/a";
+        let rev = home.server.write(&ben, &space, path, &note("a"));
+        settle(&home);
+        let told = usize::from(there.is_some());
+        assert_eq!(world.count_asked(&old), told, "{n}");
+        assert_eq!(owed(&home).len(), 1, "{n}");
+        assert_eq!(writers(&home, &space), [], "{n}");
+        store.activate(&ann.did, now() * 1_000_000).unwrap();
+        until("he is not known", || {
+            writers(&home, &space) == [(ben.did.clone(), rev.clone())]
+        });
+        settle(&home);
+        assert!(owed(&home).is_empty(), "{n}");
+        assert_eq!(world.count_asked(&old), told, "{n}");
+        rests(&home);
+    }
+}
+
 /// Where Ben's server is asked where his repo is.
 pub(in crate::space) const LATEST: &str =
     "https://away.test/xrpc/com.atproto.space.getLatestCommit";

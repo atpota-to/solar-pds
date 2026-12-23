@@ -157,6 +157,22 @@ fn the_list_shows_who_is_in_what_and_what_is_owed() {
     );
     assert!(!said.contains("secret"), "{said}");
 
+    // Who may write in Alice's game is for an app to say, and this server to
+    // ask it, while she is active here. While she is not, the server she is on
+    // is its host.
+    note(&store, &bob, &own("game"), "one", START);
+    let bobs_game = || {
+        let said = fine(&dir, &["spaces", "list", "s.db", BOB]);
+        under(&said, &own("game"))[1].to_owned()
+    };
+    let game = bobs_game();
+    assert!(game.starts_with("the app that decides"), "{game}");
+    store.deactivate(ALICE, START).unwrap();
+    let game = bobs_game();
+    assert!(game.starts_with("the space's host has still"), "{game}");
+    store.activate(ALICE, START).unwrap();
+    assert!(bobs_game().starts_with("the app that decides"));
+
     // Whoever has been taken out of a space is not counted among its writers.
     store
         .space_writer_remove(&hosted("club"), Did::new(BOB).unwrap(), START + 2_000_000)

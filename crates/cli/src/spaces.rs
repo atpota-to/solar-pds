@@ -160,7 +160,15 @@ fn show_space(store: &Store, account: &Account, uri: &str) -> Result<(), String>
         head.rev,
         time(head.rev.timestamp_micros())
     );
-    if let Some(word) = how_far(word, hosted.is_some()) {
+    // A space that is here is not judged here while its authority is not active.
+    let here = match &hosted {
+        Some(hosted) => store
+            .account_status(&hosted.account)
+            .map_err(failed)?
+            .is_none(),
+        None => false,
+    };
+    if let Some(word) = how_far(word, here) {
         println!("    {word}");
     }
     Ok(())

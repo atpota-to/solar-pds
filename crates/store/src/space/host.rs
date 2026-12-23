@@ -126,7 +126,8 @@ pub(super) fn take_on(
     };
     listeners::undelete(tx, id)?;
     // Others here may have written in it while it was elsewhere, and its host
-    // there may not have answered. That is over: it is judged here now.
+    // there may not have answered. It is judged here from now on, or once the
+    // account is active.
     tx.execute(
         "UPDATE space_repo SET owed_since = NULL, tries = 0
          WHERE space = ?1 AND account IN (SELECT id FROM account)
@@ -138,21 +139,17 @@ pub(super) fn take_on(
 
 impl Store {
     /// Whether word of a repo in this space is judged in this store and sent to
-    /// nobody: its authority is an account here that has it or had it, or one
-    /// that is active here and never did.
+    /// nobody: whether its authority is an account that is active here. One
+    /// that is not lives elsewhere, or may, whatever is here of its spaces: it
+    /// is on its way in, or has left them behind.
     pub(super) fn judged_here(
         &self,
         conn: &Connection,
         space: SpaceRef<'_>,
     ) -> Result<bool, Error> {
         Ok(conn
-            .prepare_cached(
-                "SELECT EXISTS (SELECT 1 FROM space WHERE uri = ?1 AND host IS NOT NULL)
-                     OR EXISTS (SELECT 1 FROM account WHERE did = ?2 AND status IS NULL)",
-            )?
-            .query_row((space.as_str(), space.authority().as_str()), |row| {
-                row.get(0)
-            })?)
+            .prepare_cached("SELECT 1 FROM account WHERE did = ?1 AND status IS NULL")?
+            .exists([space.authority().as_str()])?)
     }
 
     /// Moves a space's own revision on. `past` is a revision the new one has to

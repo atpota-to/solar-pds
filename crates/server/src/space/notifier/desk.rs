@@ -73,13 +73,16 @@ impl Key {
 }
 
 /// What tells one state of a thing that is owed from the next: a repo's
-/// revision, or what a listener is owed and since when.
+/// revision and whether it is for this server to judge, which is another
+/// question than what the server that its space was at has said of it; or what a
+/// listener is owed and since when.
 type Stage = (Option<Tid>, bool, Option<u64>);
 
 /// The one this is at.
 fn stage(owed: &Owed) -> Stage {
     match owed {
-        Owed::Repo { rev, .. } | Owed::Judge { rev, .. } => (Some(*rev), false, None),
+        Owed::Repo { rev, .. } => (Some(*rev), false, None),
+        Owed::Judge { rev, .. } => (Some(*rev), true, None),
         Owed::Listener {
             deleted,
             owed_since,

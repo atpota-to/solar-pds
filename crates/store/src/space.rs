@@ -52,7 +52,7 @@ pub use import::{ArchiveError, ArchiveHead, archive_head, archive_whole};
 pub use keys::SpacesOff;
 pub use listeners::{MAX_LISTENERS, MAX_LISTENERS_EACH, MAX_LISTENERS_UNNAMED};
 pub use members::MAX_MEMBERS;
-pub(crate) use meta::forget_sources;
+pub(crate) use meta::{forget_sources, judge_from_now};
 pub use read::SpaceSize;
 pub use renew::Renewed;
 pub use repo::{MAX_SPACE_RECORD, MAX_SPACE_WRITES, MAX_UNHEARD};

@@ -218,8 +218,8 @@ impl Store {
     /// Tells a space's own half of a commit to a repo in it, in the commit's
     /// own transaction, if that half is here. What it did is put in `done`.
     ///
-    /// The authority is a writer whatever its policy. For anybody else the
-    /// policy says; where it says to ask a managing app, that cannot be done
+    /// The authority is a writer whatever its policy, and before its account is
+    /// active here as well. For anybody else the policy says; where it says to ask a managing app, that cannot be done
     /// here, and word stays owed: see [`Owed::Judge`](super::Owed::Judge). A
     /// writer that is refused, or there is no room for, is told nothing: the
     /// commit stands, nobody is owed word of it, and it is in no set of writers,
@@ -232,12 +232,16 @@ impl Store {
         done: &mut SpaceCommitted,
         now_micros: u64,
     ) -> Result<(), SpaceError> {
-        if !self.judged_here(tx, space)? {
+        let authority = space.authority();
+        let own = authority.as_str() == did;
+        let here = hosted_row(tx, space)?;
+        // An authority that is still on its way in is brought here with its own
+        // spaces, and is among their writers from the start.
+        let brought = own && matches!(here, Some((_, Some(_))));
+        if !brought && !self.judged_here(tx, space)? {
             return Ok(());
         }
-        let authority = space.authority();
-        if let Some((id, Some(policy))) = hosted_row(tx, space)? {
-            let own = authority.as_str() == did;
+        if let Some((id, Some(policy))) = here {
             let decision = if own {
                 Decision::Yes
             } else {

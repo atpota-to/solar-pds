@@ -194,7 +194,7 @@ export const KEPT = [
     where: 'host',
     step: 'and her new server hears of it',
     answer: 'it did',
-    why: 'the reference goes on taking the space to be its own, so that a member who stayed is not heard of at the new server. Solar PDS lets go of it, and tells the new one',
+    why: 'the reference goes on taking the space to be its own, so that a member who stayed is not heard of at the new server. Solar PDS is the host of a space only while its authority is active there. It lets go of this one, and tells the new server',
   },
   {
     chapter: 'moving',
