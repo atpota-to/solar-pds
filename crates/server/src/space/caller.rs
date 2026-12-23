@@ -170,7 +170,11 @@ fn credential(
     let good = |key: &_| token.signed_by(key).is_ok();
     signed(office, &mut errand, authority, token.iat, &good).map_err(not_signed)?;
     drop(errand);
-    still_good(office, &office.app(), space, &shown.jti)?;
+    // That may have taken a while, and the account may be gone since.
+    let app = office.app();
+    let account = available(&app, audience, nobody)?;
+    still_good(office, &app, space, &shown.jti)?;
+    drop(app);
     hold(&memory.spaces.uses).keep(hash, shown, now_ms);
     Ok(account)
 }

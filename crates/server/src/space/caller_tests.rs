@@ -770,6 +770,25 @@ fn nobody_who_cannot_be_looked_up_is_told_that_they_are_wrong() {
 }
 
 #[test]
+fn an_account_that_leaves_while_an_issuer_is_looked_up_is_not_read() {
+    let world = World::new();
+    let ann = Person::new("ann", "one.test");
+    let here = start(&world, "one.test", &[&ann]);
+    let authority = Person::new("ben", "two.test");
+    authority.publish(&world);
+    world.make("plc.directory", Ill::Slow(Duration::from_secs(1)));
+    let space = authority.space("room");
+    let reader = syncer(&authority, &space, json!({}));
+    let reply = std::thread::scope(|scope| {
+        let reading = scope.spawn(|| here.show(&reader, &space, &ann));
+        world.first_asked(&authority.at());
+        here.server.deactivate(&ann);
+        reading.join().unwrap()
+    });
+    assert_eq!(reply.error(), (400, "RepoDeactivated".into()));
+}
+
+#[test]
 fn a_directory_that_never_answers_holds_up_only_those_who_need_it() {
     let world = World::new();
     let ann = Person::new("ann", "one.test");
