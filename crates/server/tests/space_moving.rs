@@ -310,8 +310,11 @@ fn an_archive_that_is_cut_off_or_no_good_leaves_nothing_behind() {
         same(&format!("another byte at {at}"));
     }
     // The connection ends in the middle, and there is nobody to answer.
-    for part in [0, whole.len() / 3, whole.len() - 1] {
-        let mut stream = begin(&session, REPO, Some(whole.len() as u64));
+    // Also where the archive is whole and more was to come: whoever sent it did
+    // not finish, and does not hear that it was taken.
+    let all = whole.len();
+    for (part, said) in [(0, all), (all / 3, all), (all - 1, all), (all, all + 9)] {
+        let mut stream = begin(&session, REPO, Some(said as u64));
         stream.write_all(&whole[..part]).unwrap();
         stream.shutdown(std::net::Shutdown::Write).unwrap();
         let mut answer = Vec::new();
@@ -567,6 +570,39 @@ fn a_repo_that_is_written_to_all_the_time_is_not_replaced() {
     assert_eq!(staged(&server), 0);
     assert_taken(&bring(&session, REPO, &whole), "once it is quiet");
     assert_eq!(records(&server, &ann, far), Some(notes(4_000, 1_000)));
+}
+
+/// One write while the archive is taken in goes with what was there, as one a
+/// moment before it would have, and whoever moves in does not hear of it.
+#[test]
+fn a_repo_that_is_written_to_once_meanwhile_is_replaced_all_the_same() {
+    let (_world, server, ann) = alone(Limits::default());
+    let app = Client::public(1);
+    let session = server.sign_in(&ann, &app, ALL);
+    let far = "at:space/did:plc:ffffffffffffffffffffffff/com.example.room/main";
+    let whole = archive(&ann.did, far, earlier(), &notes(4_000, 1_000));
+    let note = json!({"$type": NOTE, "text": "meanwhile"});
+    let path = format!("{NOTE}/a");
+    server.write(&ann, far, &path, &note);
+    // On a machine that is busy the write may come when all is done.
+    let meanwhile = (0..9).any(|_| {
+        let done = AtomicBool::new(false);
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                until("the archive to be on its way in", || {
+                    staged(&server) != 0 || done.load(Ordering::SeqCst)
+                });
+                server.write(&ann, far, &path, &note);
+            });
+            let taken = bring(&session, REPO, &whole);
+            done.store(true, Ordering::SeqCst);
+            assert_taken(&taken, "though it was written to");
+        });
+        !records(&server, &ann, far).unwrap().contains_key(&path)
+    });
+    assert!(meanwhile, "no write came in time");
+    assert_eq!(records(&server, &ann, far), Some(notes(4_000, 1_000)));
+    assert_eq!(staged(&server), 0);
 }
 
 #[test]
