@@ -16,28 +16,41 @@
 export const TO_THE_WORD = ['ScopeMissingError']
 
 const refusal = (status, error) => ({ status, error })
-const without = (...texts) => (given) => given.map((one) => texts.reduce((rest, text) => rest.replace(text, ''), one))
-const ownAuthority = [/(?<=\?)authority=<me>&/, /\?authority=<me>$/]
+
+// A scope the reference gives, in the words it was asked for: without the
+// account's own DID, and without what a type says is in its spaces if the
+// scope only reads.
+const asAsked = (given) => {
+  const asked = given.map((scope) => {
+    const [what, said] = scope.split('?')
+    if (!what.startsWith('space:')) return scope
+    const reads = /action=read/.test(said) && !/action=(create|update|delete)/.test(said)
+    const left = said.split('&').filter((one) => !/^authority=<(me|sam)>$/.test(one) && !(reads && one.startsWith('collection=')))
+    return left.length ? `${what}?${left.join('&')}` : what
+  })
+  return asked.sort()
+}
 
 export const KEPT = [
   // ── What an app is given ──
   {
     chapter: 'what an app is given',
-    step: /^an app given (everything of mine in notes|to make notes|to change and take out notes|one space by its key|every type|another type|its own rooms, by what the type says is in them)$/,
-    answer: without(...ownAuthority),
-    why: 'the scope is given in the words it was asked for: whose account it is goes without saying, and is looked up when the scope is used',
-  },
-  {
-    chapter: 'what an app is given',
-    step: /^an app given (to read|to read only its own|to manage|to make spaces)$/,
-    answer: without(...ownAuthority, /&collection=[^&]*/g, /(?<=\?)collection=[^&]*&/g),
-    why: 'what a type says is in its spaces is asked for only where it changes what an app may do, which is where it writes: who may read a space may read all of it',
+    step: /^an app given (everything of mine in notes|to read|to read only its own|to make notes|to change and take out notes|one space by its key|to manage|to make spaces|every type|another type|its own rooms, by what the type says is in them)$/,
+    answer: asAsked,
+    why: 'a scope is given in the words it was asked for. Whose account it is goes without saying. What a type says is in its spaces is asked for only where it changes what an app may do, which is where it writes: who may read a space may read all of it',
   },
   {
     chapter: 'what an app is given',
     step: 'an app given to read a type nobody has written down',
     answer: ['atproto', 'space:test.nowhere.room?action=read'],
-    why: 'as above: nothing has to be asked about the type, so that it is not to be had is no matter',
+    why: 'for a scope that only reads nothing has to be asked about the type, so that it is not to be had is no matter',
+  },
+  {
+    chapter: 'simcluster.net',
+    where: 'guest',
+    step: /^signing in/,
+    answer: asAsked,
+    why: 'a scope is given in the words it was asked for, here in those of the set it comes from as well',
   },
 
   // ── Tokens for others ──
@@ -81,14 +94,14 @@ export const KEPT = [
     chapter: 'credentials',
     step: 'one by a DID nobody has',
     answer: refusal(503, 'ServiceUnavailable'),
-    why: 'as for a notice: a reader throws a credential away after a 401, and this one may be good',
+    why: 'a DID that cannot be looked up just now may be found later. A reader throws a credential away after a 401, and this one may be good',
   },
   {
     chapter: 'asking to be let in',
     where: 'host',
     step: 'one by a DID nobody has',
     answer: refusal(503, 'ServiceUnavailable'),
-    why: 'as for a notice',
+    why: 'a DID that cannot be looked up just now may be found later, and whoever asks may ask again after a 503',
   },
   {
     chapter: 'asking to be let in',
@@ -102,7 +115,7 @@ export const KEPT = [
     where: 'host',
     step: 'a personal space that is deleted, for nobody',
     answer: refusal(400, 'SpaceNotFound'),
-    why: 'that somebody had a personal space is nobody else\'s business, once it is gone as before',
+    why: "that somebody had a personal space is nobody else's business, once it is gone as before",
   },
 
   // ── Moving ──

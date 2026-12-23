@@ -33,6 +33,16 @@ const packed = ({ json, body, type }) => {
   return [body, body === undefined ? {} : { 'content-type': type ?? 'application/octet-stream' }]
 }
 
+// A scope for spaces with what it says in the order the reference writes it,
+// which means nothing.
+const SAYS = ['authority', 'skey', 'collection', 'action', 'manage']
+const inOrder = (scope) => {
+  const [what, said] = scope.split('?')
+  if (!what.startsWith('space:') || !said) return scope
+  const place = (one) => SAYS.indexOf(one.split('=')[0])
+  return `${what}?${said.split('&').sort((x, y) => place(x) - place(y)).join('&')}`
+}
+
 // The network whoever asks is in, as a proxy in front would name it. A server
 // may allow each only so many look-ups in five minutes, and a run is many
 // people's work done from one machine, so every chapter has one of its own.
@@ -167,7 +177,7 @@ class Server {
       throw name ? Object.assign(new Error(error.errorDescription ?? error.params?.get('error_description') ?? error.message), { name: 'Refused', error: name }) : error
     }
     const made = this.sessionOf(person, 'OAuth', (at, init) => session.fetchHandler(at, init))
-    made.granted = async () => (await session.getTokenInfo(false)).scope.split(' ').sort()
+    made.granted = async () => (await session.getTokenInfo(false)).scope.split(' ').map(inOrder).sort()
     made.client = client
     return made
   }

@@ -21,6 +21,12 @@ round, with the host of the space at A and at B. So one pair with Solar PDS in
 one place asks it as the host of a guest at the reference, and as the server
 of a guest at the reference's space.
 
+While something is being built or mended, run the chapter it is in and no
+other: most take a second or two. They are in the order of what they stand
+on, so with nothing working yet, begin at the top. A server without any
+spaces fails nearly everything within a few minutes, and says for each chapter
+at which step.
+
 ## What is asked
 
 | chapter | what is in it |
@@ -74,9 +80,14 @@ held to as well: if the two say the same after all, or Solar PDS says
 something else again, that is a fault, and so is an entry no step fits. Put a
 difference there only when it is meant, with a reason a reader can judge.
 
-The list was written before Solar PDS had spaces, from what was decided about
-them. So no entry has been seen to be true yet: if one is wrong on the first
-run, look at which of the two is right.
+The list was written on 23 December 2026, before Solar PDS had spaces, from
+what was decided about them. So no entry has been seen to be true yet: if one
+is wrong on the first run, look at which of the two is right.
+
+Two things are left out of an answer rather than listed. The order in which a
+scope says what it says means nothing, and of an answer's headers only what
+comes of them is looked at in "what a browser sees", so that a server may send
+more of them.
 
 ## When the reference changes
 

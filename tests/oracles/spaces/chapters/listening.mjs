@@ -307,9 +307,10 @@ export const away = (host, guest) => async (page) => {
     return until(what, look, 100)
   }
 
-  await page.step('the host is away while the member writes', () => host.away(() => new Response('', { status: 503 }), async () => {
+  await page.must('the host is away while the member writes', () => host.away(() => new Response('', { status: 503 }), async () => {
     const statuses = []
     for (const rkey of ['one', 'two', 'three']) statuses.push((await theirs.create(rkey, note(rkey))).status)
+    if (statuses.some((status) => status !== 200)) throw new Error(`the member may not write: ${statuses}`)
     await sleep(3000)
     return statuses
   }), (statuses) => statuses)

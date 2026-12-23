@@ -74,7 +74,7 @@ const applies = (entry, chapter, step) => {
 // held to it only when the entry gives some.
 const says = ({ answer }, actual, expected) => {
   const wanted = typeof answer === 'function' ? answer(expected) : answer
-  if (!wanted || typeof wanted !== 'object' || 'message' in wanted || !actual || typeof actual !== 'object') return partings(wanted, actual)
+  if (!wanted?.error || 'message' in wanted || !actual?.error) return partings(wanted, actual)
   const { message, ...rest } = actual
   return partings(wanted, rest)
 }
@@ -124,7 +124,9 @@ export const compare = (book, { all, words }) => {
     for (const entry of used) console.log(`  ${entry.chapter ?? 'everywhere'}: ${entry.step}: ${entry.why}`)
   }
   if (words) for (const one of worded) console.log(`IN OTHER WORDS  ${one}`)
-  const unused = all ? KEPT.filter((entry) => !used.has(entry) && book.chapters.some((chapter) => applies({ ...entry, step: /^/ }, chapter, ''))) : []
+  // Of a chapter that was left early nobody can tell.
+  const whole = book.chapters.filter(({ left }) => !left)
+  const unused = all ? KEPT.filter((entry) => !used.has(entry) && whole.some((chapter) => applies({ ...entry, step: /^/ }, chapter, ''))) : []
   for (const entry of unused) wrong.push(entry)
   for (const entry of unused) console.log(`NEVER ASKED  ${entry.chapter ?? 'everywhere'}: ${entry.step}: it is in the list of what is different on purpose, and no step is called so`)
   if (kinds.size) console.log(`what the wrong ones got: ${[...kinds].sort((x, y) => y[1] - x[1]).map(([kind, n]) => `${n} x ${kind}`).join(', ')}`)
