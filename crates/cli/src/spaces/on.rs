@@ -214,7 +214,8 @@ impl On<'_> {
         let sent = plc_directory::submit(self.directory, did, &op);
         if let Err(SubmitError::NotSent(why)) = &sent {
             return Err(format!(
-                "{why}. Nothing was changed: run this again once the directory answers"
+                "{why}. {}: run this again once the directory answers",
+                self.not_published()
             ));
         }
         // What the directory answered is not what counts. It may have taken the
@@ -238,7 +239,7 @@ impl On<'_> {
                  touched: run this again"
             ),
             Err(e @ (SubmitError::Refused(_) | SubmitError::NotSent(_))) => {
-                format!("{e}. Nothing was changed")
+                format!("{e}. {}", self.not_published())
             }
             Err(e @ SubmitError::Unknown(_)) => format!(
                 "{e}. Whether it was taken is not known: run this again in a few minutes. If it \
@@ -254,6 +255,17 @@ impl On<'_> {
                 }
             ),
         })
+    }
+
+    /// Says that the directory did not take the operation. The key was kept before
+    /// that was sent, and stays: the next run must not make another, in case this
+    /// one was taken after all.
+    fn not_published(&self) -> String {
+        format!(
+            "Nothing was published, and {} is for others as it was. The key made for its spaces is \
+             kept here, and the next run publishes that one",
+            self.account.did
+        )
     }
 
     /// What to publish, for a DID that this store's key cannot sign for.

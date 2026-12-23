@@ -242,7 +242,12 @@ fn an_operation_is_sent_once_whatever_is_answered() {
         directory.inside().post = Post::Only(status);
         let (worked, said) = run(&account.did);
         assert!(!worked, "{said}");
-        assert_eq!(said.contains("Nothing was changed"), sure, "{said}");
+        assert_eq!(said.contains("Nothing was published"), sure, "{said}");
+        assert_eq!(
+            said.contains("the next run publishes that one"),
+            sure,
+            "{said}"
+        );
         assert_eq!(
             said.contains("Whether it was taken is not known"),
             !sure,
@@ -251,6 +256,11 @@ fn an_operation_is_sent_once_whatever_is_answered() {
         assert!(!is_on(&dir, &account.did));
         let kem = kem_of(&dir, &account.did).unwrap();
         assert!(run(&account.did).0);
+        let mut published = directory
+            .state(&account.did)
+            .verification_methods
+            .into_iter();
+        assert!(published.any(|key| key == ("atproto_kem".to_owned(), kem.clone())));
         assert_eq!(kem_of(&dir, &account.did), Some(kem));
         assert_eq!(directory.log(&account.did).len(), 2);
         assert!(is_on(&dir, &account.did));
