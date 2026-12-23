@@ -156,8 +156,9 @@ const TURNS: usize = 8;
 /// strangers must not be able to keep an app from refreshing.
 const ALL_TURNS: usize = TURNS + 1;
 // Nor must names that never answer leave that one turn without a lookup. One
-// can hang for longer than the turn it was asked in, and into the next.
-const _: () = assert!(solarpds_fetch::MAX_LOOKUPS >= 2 * ALL_TURNS);
+// can hang for longer than the turn it was asked in, through the next and
+// into the one after.
+const _: () = assert!(solarpds_fetch::MAX_LOOKUPS >= 3 * ALL_TURNS);
 /// How many may wait for a turn at once, each holding a connection.
 const WAITING: usize = 8;
 /// How many of those may be from one network.

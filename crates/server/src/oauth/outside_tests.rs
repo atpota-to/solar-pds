@@ -341,8 +341,15 @@ fn who_waited_for_the_end_of_a_networks_last_turn_is_given_none() {
         assert_eq!(waits.join().unwrap(), Some(NoTurn::TooOften));
     });
     assert_eq!(state(&turns), (0, 0));
-    // Who has a session there is still given theirs.
-    assert_eq!(turns.take(guest(1), 0).err(), None);
+    // Who has a session there is still given theirs, at once or once it has
+    // waited for another.
+    let held = turns.take(guest(1), 0).ok().unwrap();
+    std::thread::scope(|scope| {
+        let waits = scope.spawn(|| turns.take(guest(1), 0).err());
+        until_waiting(&turns, 1);
+        drop(held);
+        assert_eq!(waits.join().unwrap(), None);
+    });
 }
 
 #[test]

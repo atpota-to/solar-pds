@@ -95,9 +95,10 @@ impl Write for Timed {
 
 /// The most lookups that may be running at once, those given up on
 /// included. A lookup can outlive the wait for it, so there have to be more
-/// than there are ever waits at once: twice as many, for one still hanging
-/// from the wait before.
-pub const MAX_LOOKUPS: usize = 18;
+/// than there are ever waits at once: three times as many. One that glibc
+/// takes 28 seconds over, begun as a wait of twenty ends, is still there when
+/// the wait after the next begins. With musl it is never more than two.
+pub const MAX_LOOKUPS: usize = 27;
 
 /// One of the [`MAX_LOOKUPS`] places, given back when dropped.
 struct Place(&'static AtomicUsize);
@@ -123,12 +124,13 @@ impl Drop for Place {
 ///
 /// The system's own lookup takes no time limit and cannot be stopped, so it
 /// is run on a thread of its own, and when the time is up that thread is
-/// left to finish by itself. It does finish: the C library gives up after a
-/// time of its own, measured at 5 seconds for musl, which the static builds
-/// have, and at 28 for glibc with three name servers that say nothing.
-/// Until then it keeps its place in `running`, so names that hang can hold
-/// [`MAX_LOOKUPS`] threads and never more. When all are held, a lookup
-/// fails at once.
+/// left to finish by itself. The C library gives up after a time of its own,
+/// measured at 5 seconds for musl, which the static builds have, and at 28
+/// for glibc with three name servers that say nothing. A name server that
+/// has glibc ask again over TCP, and then says nothing, can hold it for
+/// minutes. Until it ends it keeps its place in `running`, so names that
+/// hang can hold [`MAX_LOOKUPS`] threads and never more. When all are held,
+/// a lookup fails at once.
 pub(crate) fn lookup_by(
     deadline: Instant,
     lookup: Lookup,
@@ -188,8 +190,8 @@ mod tests {
             let got = lookup_by(deadline, slow, &RUNNING, "a.example.com", 443);
             assert_eq!(got.unwrap_err().kind(), io::ErrorKind::TimedOut);
         }
-        // Were the machine so slow that the first had ended, the ninth
-        // would rightly be let in.
+        // Were the machine so slow that the first had ended, one more would
+        // rightly be let in.
         if began.elapsed() < Duration::from_millis(1000) {
             let later = Instant::now() + Duration::from_secs(60);
             let got = lookup_by(later, quick, &RUNNING, "a.example.com", 443);

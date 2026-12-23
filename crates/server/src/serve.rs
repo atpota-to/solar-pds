@@ -344,9 +344,9 @@ impl Shared {
 
     /// Finds a place for a new connection: a free one, or the place of the
     /// connection that has waited longest for its next request, or whose
-    /// request has been longest arriving. A body from an app someone signed
-    /// in to goes only when there is no other to go. `None` if every place
-    /// is in use.
+    /// request has been longest arriving. While bodies from apps someone
+    /// signed in to have no more than a quarter of the places, one goes only
+    /// when there is no other to go. `None` if every place is in use.
     fn admit(self: &Arc<Self>, stream: &TcpStream) -> Option<Place> {
         let socket = stream.try_clone().ok()?;
         let mut places = self.places();

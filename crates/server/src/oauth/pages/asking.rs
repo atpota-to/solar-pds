@@ -11,7 +11,8 @@
 //! whoever asks comes first and is large, and it is the one thing an app
 //! cannot make up: the host its own document is on. The name and the picture
 //! it would like to be shown with are not on the page. What it wants is said
-//! in this server's words, and what others say is in quotation marks.
+//! in this server's words, and what a publisher says of a permission set is
+//! set apart, with a line beside it.
 
 use super::html::{Html, cut, go_to, page};
 use super::{
