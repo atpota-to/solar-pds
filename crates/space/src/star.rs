@@ -362,17 +362,27 @@ impl Reader {
 /// Whether this can be metadata: a map in canonical DRISL whose `$type` is
 /// text.
 fn check_meta(meta: &[u8]) -> Option<()> {
-    let mut all = Decoder::new(meta);
     let mut kind = None;
+    fields(meta, |key, mut value| {
+        if key == "$type" {
+            kind = value.text().ok();
+        }
+    })?;
+    kind.map(|_| ())
+}
+
+/// Hands on each field of a map, with a decoder of its value alone. `None` if
+/// this is not one map in canonical DRISL.
+///
+/// Each value is passed over whole here, so that one of the wrong kind is told
+/// from one that is not DRISL.
+pub(crate) fn fields<'a>(map: &'a [u8], mut take: impl FnMut(&'a str, Decoder<'a>)) -> Option<()> {
+    let mut all = Decoder::new(map);
     for _ in 0..all.map_len().ok()? {
         let key = all.text().ok()?;
-        let value = all.skip().ok()?;
-        if key == "$type" {
-            kind = Decoder::new(value).text().ok();
-        }
+        take(key, Decoder::new(all.skip().ok()?));
     }
-    all.finish().ok()?;
-    kind.map(|_| ())
+    all.finish().ok()
 }
 
 /// Reads a pair of a repo's archive as a record: its path, and the CID of its

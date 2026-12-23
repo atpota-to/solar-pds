@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { encode } from '@atproto/lex-cbor'
-import { AUTHORITY, USER, hex, save, verdict as judge } from './lib.mjs'
+import { readSpaceMetaStar, writeSpaceMetaStar } from '@atproto/space'
+import { AUTHORITY, REV, SPACE, USER, hex, save, unhex, verdict as judge } from './lib.mjs'
 
 const dir = process.argv[2]
 if (!dir) throw new Error('usage: node policies.mjs <node_modules/@atproto/pds, version 0.7.3>')
@@ -133,4 +135,38 @@ const reserved = []
 for (const collection of ['com.atproto.space.policy', 'com.atproto.memberspace.member', 'com.atproto.memberspace.policy', 'com.atproto.space.Policy', 'com.atproto.memberspace.memberx', 'app.bsky.feed.post'])
   reserved.push({ collection, ...(await verdict(() => { assertNotPolicyRecord(collection) })) })
 
-save('policies', 'The policies of spaces, with the functions of @atproto/pds 0.7.3: what is kept of one, who may do what under it, and the records and archive entries that it and its members are written as. Records are DRISL in hex. An answer of "ask" is the managing app\'s to give.', { policies, who, apps, members, state, reserved })
+// ---- the whole state of a space: what importSpaceMeta makes of an archive, and what exportSpaceMeta writes ----
+const archives = []
+async function m(name, bytes) {
+  const v = await verdict(async () => {
+    const { space, policy, policyState, writers } = await readSpaceMetaStar([bytes])
+    const kept = parseArchivedPolicy(policy)
+    return { space, policy: JSON.parse(JSON.stringify(kept)), members: parsePolicyState(kept, policyState).map((x) => ({ did: x.did, ...x.access })), writers: writers.map((w) => ({ ...w, data: hex(w.data) })) }
+  })
+  archives.push({ name, hex: hex(bytes), ...v })
+}
+// The cases of star.json that its reader alone was asked about.
+for (const { name, hex: whole } of JSON.parse(readFileSync(new URL('./star.json', import.meta.url), 'utf8')).space_metas) await m(name, unhex(whole))
+const write = async (policy, people = [], writers = []) => {
+  const policyState = people.map(([did, read, write]) => memberStateEntry({ did, access: { read, write } })), out = []
+  for await (const piece of writeSpaceMetaStar({ space: SPACE, policy, policyState, writers })) out.push(piece)
+  return new Uint8Array(Buffer.concat(out))
+}
+const writer = (did, n = 1) => ({ did, repoRev: REV, data: new Uint8Array(32).fill(n), spaceRev: REV })
+const all = parseArchivedPolicy({ $type: member, publicRead: true, allowedApps: [APP], publishMembers: true })
+await m('written: personal, the authority has written', await write(parseArchivedPolicy({ $type: personal }), [], [writer(AUTHORITY)]))
+await m('written: member, with members and writers', await write(all, [[USER, true, true], [AUTHORITY, true, false], ['did:web:example.com', false, false]], [writer(USER, 2), writer(AUTHORITY), writer('did:web:example.com', 3)]))
+await m('written: members in the order of their keys, which is not that of their DIDs', await write(all, [['did:web:localhost%3A1', true, true], ['did:web:localhost-a', true, true], ['did:web:localhost', true, true]], [writer('did:web:localhost%3A1'), writer('did:web:localhost-a')]))
+await m('written: managed', await write(parseArchivedPolicy({ $type: managed, managingApp: MANAGER, publishPolicy: true }), [], [writer(USER)]))
+await m('a member under a personal policy', await write({ $type: personal }, [[USER, true, true]]))
+await m('a member under a managed policy', await write({ $type: managed, managingApp: MANAGER }, [[USER, true, true]]))
+await m('a policy that is not known', await write({ $type: 'com.example.policy' }))
+await m('a policy that is not valid', await write({ $type: member, publicRead: 1 }))
+await m('a member under a key with %3A', await (async () => {
+  const { key, value } = memberStateEntry({ did: 'did:web:localhost%3A2583', access: { read: true, write: true } }), out = []
+  for await (const piece of writeSpaceMetaStar({ space: SPACE, policy: { $type: member }, policyState: [{ key: key.replace(/:(?=2583)/, '%3A'), value }], writers: [] })) out.push(piece)
+  return new Uint8Array(Buffer.concat(out))
+})())
+await m('a policy with its defaults left out', await write({ $type: member }, [[USER, true, true]]))
+
+save('policies', 'The policies of spaces, with the functions of @atproto/pds 0.7.3: what is kept of one, who may do what under it, the records that it and its members are written as, and the archives that a space\'s state moves in. Records are DRISL in hex. An answer of "ask" is the managing app\'s to give.', { policies, who, apps, members, state, reserved, archives })
