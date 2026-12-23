@@ -165,6 +165,23 @@ fn who_is_not_there_to_ask_is_passed_over() {
     assert_eq!(there.len(), 43, "nobody is out for not being there");
 }
 
+/// One that has never heard of the question is there all the same, and hears
+/// what it is owed. One that cannot answer now is not asked for the next
+/// writer it has.
+#[test]
+fn a_server_that_does_not_know_the_question_is_not_left_alone_for_it() {
+    for (status, times) in [(501, 2), (404, 2), (503, 1), (429, 1)] {
+        let mut two = two();
+        two.hears_of(&two.ben.did, 1);
+        two.hears_of(&two.bea.did, 2);
+        two.world.say(LATEST, status, None, "");
+        again(&mut two);
+        let asked = two.world.asked();
+        let asked = asked.iter().filter(|asked| asked.at.starts_with(LATEST));
+        assert_eq!(asked.count(), times, "{status}");
+    }
+}
+
 #[test]
 fn nobody_is_asked_for_an_authority_that_has_left() {
     let mut two = two();
