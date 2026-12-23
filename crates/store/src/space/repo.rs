@@ -344,7 +344,7 @@ impl Store {
             return Ok(None);
         }
 
-        let first = had.is_none();
+        let was_empty = had.as_ref().is_none_or(|had| had.data == empty_data());
         let had = match had {
             Some(had) => had,
             None => self.new_repo(tx, account, space)?,
@@ -366,7 +366,7 @@ impl Store {
             cids,
             step: None,
             told: false,
-            first,
+            first: was_empty && data != empty_data(),
         }))
     }
 

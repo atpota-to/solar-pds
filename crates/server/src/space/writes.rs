@@ -32,9 +32,10 @@ use solarpds_syntax::{Did, Nsid, RecordKey, RepoPath, SpaceRef};
 use std::sync::MutexGuard;
 use std::time::Duration;
 
-/// How long the first write to a space waits for word of it to be taken. An
-/// app asks the space's host right after someone joins whether they have,
-/// and would be told no if the word were still on its way.
+/// How long the first write to a space waits for word of it to be taken, also
+/// that of someone who has left it and comes back. An app asks the space's host
+/// right after someone joins whether they have, and would be told no if the word
+/// were still on its way.
 const FIRST_WAITS: Duration = Duration::from_secs(3);
 
 /// What the kinds of write in a batch are called, up to their last word.

@@ -414,7 +414,7 @@ impl Store {
 }
 
 /// The commit of the last of these that made one, as if all had been one: if
-/// the first of them made the repo, this did.
+/// the first of them put the first things in the repo, this did.
 pub(super) fn latest(
     before: Option<SpaceCommitted>,
     after: Option<SpaceCommitted>,

@@ -157,7 +157,9 @@ pub struct SpaceCommitted {
     /// Whether nobody has still to be told: the space's authority is here and
     /// has taken it, or refused it.
     pub told: bool,
-    /// Whether the account had no repo in the space before this.
+    /// Whether the account had nothing in the space before this and has
+    /// something now, as whoever joins a space has, also for the second time.
+    /// An import says it only of a repo that it made.
     pub first: bool,
 }
 

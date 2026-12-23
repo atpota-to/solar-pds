@@ -202,10 +202,10 @@ ends when there is nothing left to tell. That a host has heard is written
 down later, so the first start after a write may tell it once more, and the
 starts after that do not.
 
-The host of the space is told first. The first time an account writes in a
-space that is hosted elsewhere, the app waits for that, for three seconds at
-the most, because it may ask the host right after whether the account is in.
-Later writes are answered at once. The host then tells the listeners: at
+The host of the space is told first. When an account that has nothing in a
+space hosted elsewhere writes there, the app waits for that, for three seconds
+at the most, because it may ask the host right after whether the account is in.
+Other writes are answered at once. The host then tells the listeners: at
 once if the space was quiet, and otherwise together, one round in two
 seconds.
 

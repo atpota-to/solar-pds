@@ -250,7 +250,7 @@ fn random_writes_agree_with_a_map() {
             Ok((after, _)) => {
                 let done = done.unwrap().unwrap();
                 assert!(Some(done.rev) > model.rev);
-                assert_eq!(done.first, !model.made);
+                assert_eq!(done.first, model.records.is_empty() && !after.is_empty());
                 // The authority's own is taken by its space at once.
                 assert_eq!(done.told, s == 0);
                 assert_eq!(done.step.is_some(), (a, s) == (0, 0));
