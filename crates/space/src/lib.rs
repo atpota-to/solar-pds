@@ -63,8 +63,8 @@ pub use kem::KemKey;
 pub use lthash::{SetHash, TooLong};
 pub use mac::{MacError, MacHeaders, MacRequest, Profile, record_header};
 pub use policy::{
-    Access, Apps, Decision, MEMBER_COLLECTION, Member, POLICY_COLLECTION, POLICY_RKEY, Policy,
-    PolicyError, member_rkey, reserved, rkey_member,
+    Access, Apps, Decision, MAX_APPS_LEN, MEMBER_COLLECTION, Member, POLICY_COLLECTION,
+    POLICY_RKEY, Policy, PolicyError, member_rkey, reserved, rkey_member,
 };
 pub use signature::{CredentialUse, SignatureError, Verify};
 pub use tokens::{

@@ -92,6 +92,7 @@ Each test names its cases. In short:
   base64url without padding. A delegation token may live for ten minutes and no
   longer, and may not be from the future.
 - A managing app at a `did:web` has to be at a host name that a handle could be,
-  or on this machine.
+  or on this machine. The apps a policy lists have a limit, all together, so that
+  every policy fits an archive that is read back here.
 - Structured fields follow RFC 9651 where the library does not: `1.0` stays
   `1.0`, and byte strings are written with padding.

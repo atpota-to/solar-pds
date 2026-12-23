@@ -6,6 +6,7 @@
 mod common;
 
 use common::{Rng, damage, hex, unhex, value, vectors};
+use solarpds_drisl::Value;
 use solarpds_space::meta::{self, Entry, MetaError, Reader, Writer};
 use solarpds_space::star::{self, Item, LIMITS, StarError};
 use solarpds_space::{Member, Policy, PolicyError};
@@ -305,6 +306,87 @@ fn nothing_is_longer_than_a_repos_archive_may_have_it() {
     assert_eq!(read(&with(&policy, &[(&long, b"")]), 1000), too_large);
     let long = vec![0; LIMITS.value + 1];
     assert_eq!(read(&with(&policy, &[(b"k", &long)]), 65_536), too_large);
+}
+
+/// Whatever policy is taken, its space can go to another server and come here.
+#[test]
+fn the_longest_policy_there_can_be_fits_an_archive() {
+    // Each is as short as an id can be, or as long, and each takes three bytes
+    // more on the list.
+    for len in [3, 200, 8_192] {
+        let app = format!("a:{}", "b".repeat(len - 2));
+        let most = solarpds_space::MAX_APPS_LEN / (len + 3);
+        let policy = |apps: usize| {
+            let json = serde_json::json!({
+                "$type": "com.atproto.memberspace.policy",
+                "allowedApps": vec![&app; apps],
+            });
+            Policy::read(&value(&json))
+        };
+        let longest = policy(most).unwrap();
+        let ours = read(&with(&longest, &[]), 1000).unwrap();
+        assert_eq!(ours.policy, longest);
+        assert!(matches!(policy(most + 1), Err(PolicyError::Invalid(_))));
+    }
+    let policy = |len: usize| {
+        let app = "did:web:example.com#";
+        let app = format!("{app}{}", "a".repeat(len - app.len()));
+        let json = serde_json::json!({
+            "$type": "com.atproto.managedspace.policy",
+            "managingApp": app,
+        });
+        Policy::read(&value(&json))
+    };
+    let longest = policy(8_192).unwrap();
+    let ours = read(&with(&longest, &[]), 1000).unwrap();
+    assert_eq!(ours.policy, longest);
+    assert!(matches!(policy(8_193), Err(PolicyError::Invalid(_))));
+}
+
+#[test]
+fn a_policy_or_a_member_as_long_as_it_may_be_is_read_and_no_longer() {
+    let key = format!("{}/did:web:example.com", solarpds_space::MEMBER_COLLECTION);
+    let member = Member {
+        read: true,
+        write: false,
+    };
+    for (len, good) in [(meta::MAX_KEPT, true), (meta::MAX_KEPT + 1, false)] {
+        for (kept, policy) in [(full().policy.json(), true), (member.record(), false)] {
+            // One field more, which nobody knows, in the place where it goes.
+            let Value::Map(mut kept) = kept else {
+                panic!("it is an object");
+            };
+            let mut bytes = Vec::new();
+            kept.insert("\u{7f}-long-field-name".into(), Value::Bytes(Vec::new()));
+            assert!(Value::Map(kept.clone()).encode(&mut bytes));
+            let more = len - bytes.len() - 2;
+            let long = Value::Bytes(vec![0; more]);
+            kept.insert("\u{7f}-long-field-name".into(), long);
+            bytes.clear();
+            assert!(Value::Map(kept).encode(&mut bytes));
+            assert_eq!(bytes.len(), len);
+            let whole = if policy {
+                let mut out = Vec::new();
+                let empty = with(&Policy::Personal, &[]);
+                let mut reader = star::Reader::in_any_order(LIMITS);
+                reader.feed(&empty);
+                if let Ok(Some(Item::Meta(meta))) = reader.next() {
+                    star::head(meta, &mut out);
+                }
+                star::pair(b"policy", &bytes, &mut out);
+                star::end(&mut out);
+                out
+            } else {
+                with(&full().policy, &[(key.as_bytes(), &bytes)])
+            };
+            let ours = read(&whole, 1000);
+            if good {
+                assert_eq!(ours.unwrap().members.len(), usize::from(!policy));
+            } else {
+                assert_eq!(ours, Err(MetaError::Star(StarError::TooLarge)));
+            }
+        }
+    }
 }
 
 #[test]

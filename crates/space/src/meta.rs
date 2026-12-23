@@ -38,6 +38,12 @@ pub const SPACE_ARCHIVE_TYPE: &str = "atproto-space-meta";
 /// The version of the archives made and read here. There is no other.
 pub const SPACE_ARCHIVE_VERSION: i64 = 1;
 
+/// How long a policy or a member may be in an archive, in bytes. That is less
+/// than the format has as its limit. Each is taken apart in memory, where it can
+/// be dozens of times as large as it was if it is made to be, and nothing that
+/// is written here comes near.
+pub const MAX_KEPT: usize = 65_536;
+
 /// The key of the policy.
 const POLICY: &str = "policy";
 /// What the key of a writer starts with. A DID follows.
@@ -185,7 +191,7 @@ enum Section {
 /// Reads an archive of a space's state from the bytes it is fed.
 ///
 /// It is used as [`crate::star::Reader`] is, holds as little, and has the same
-/// limits. What it gives has been checked, but for two things that are not its
+/// limits and [`MAX_KEPT`]. What it gives has been checked, but for two things that are not its
 /// to judge: whose the space is, and whether a revision is in the future.
 #[derive(Debug)]
 pub struct Reader {
@@ -290,8 +296,8 @@ fn entry<'r>(
     last.extend_from_slice(key);
     if this == Section::Policy {
         let invalid = |why: &str| MetaError::Policy(PolicyError::Invalid(why.into()));
-        let policy = Value::decode(value)
-            .map_err(|_| invalid("The policy in the archive is not canonical DRISL."))?;
+        let policy = kept(value)?
+            .ok_or_else(|| invalid("The policy in the archive is not canonical DRISL."))?;
         let policy = Policy::read(&policy).map_err(MetaError::Policy)?;
         *members = matches!(policy, Policy::Member { .. });
         return Ok(Entry::Policy(policy));
@@ -304,8 +310,21 @@ fn entry<'r>(
     if !*members {
         return Err(MetaError::State);
     }
-    let (did, member) = read_member(text, value).ok_or(MetaError::State)?;
-    Ok(Entry::Member { did, member })
+    let did = member_did(text).ok_or(MetaError::State)?;
+    let member = kept(value)?.and_then(|record| Member::read(&record));
+    Ok(Entry::Member {
+        did,
+        member: member.ok_or(MetaError::State)?,
+    })
+}
+
+/// Takes apart what a policy keeps, or the policy itself. `None` if it is not
+/// canonical DRISL.
+fn kept(value: &[u8]) -> Result<Option<Value>, MetaError> {
+    if value.len() > MAX_KEPT {
+        return Err(MetaError::Star(StarError::TooLarge));
+    }
+    Ok(Value::decode(value).ok())
 }
 
 /// The space that metadata is of. Fields that are not known are let through and
@@ -321,16 +340,12 @@ fn space(meta: &[u8]) -> Option<SpaceRef<'_>> {
     space.filter(|_| kind && version)
 }
 
-/// The member under this key. There is one key for each DID, so that nobody can
-/// be there twice.
-fn read_member(key: &str, value: &[u8]) -> Option<(String, Member)> {
+/// The DID of the member under this key. There is one key for each DID, so that
+/// nobody can be there twice.
+fn member_did(key: &str) -> Option<String> {
     let rkey = key.strip_prefix(MEMBER_COLLECTION)?.strip_prefix('/')?;
     let did = rkey_member(rkey);
-    if member_rkey(Did::new(&did).ok()?) != rkey {
-        return None;
-    }
-    let member = Member::read(&Value::decode(value).ok()?)?;
-    Some((did, member))
+    (member_rkey(Did::new(&did).ok()?) == rkey).then_some(did)
 }
 
 /// The writer with this DID. Fields that are not known are let through and

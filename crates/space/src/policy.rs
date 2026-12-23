@@ -44,6 +44,12 @@ pub const POLICY_RKEY: &str = "self";
 /// The collection that members are published in, each under [`member_rkey`].
 pub const MEMBER_COLLECTION: &str = "com.atproto.memberspace.member";
 
+/// How long the client ids on a policy's list of apps may be, all together, in
+/// bytes. That is some hundreds of them. The policy is read each time that
+/// somebody asks for a credential, and it has to go into an archive when the
+/// space moves, where [`crate::meta::MAX_KEPT`] is the most it may take.
+pub const MAX_APPS_LEN: usize = 60_000;
+
 /// How many characters of what somebody sent are said back to them.
 const SAID_BACK: usize = 200;
 
@@ -360,8 +366,16 @@ fn apps(policy: &Value) -> Result<Apps, PolicyError> {
         Some(Value::Array(listed)) => listed,
         Some(_) => return Err(wrong()),
     };
+    let mut len = 0;
     let app = |app: &Value| match app {
-        Value::Text(app) if is_uri(app) => Ok(app.clone()),
+        Value::Text(app) if is_uri(app) => {
+            // Each has its length before it, too.
+            len += app.len() + 3;
+            if len > MAX_APPS_LEN {
+                return Err(PolicyError::Invalid("allowedApps is too long.".to_string()));
+            }
+            Ok(app.clone())
+        }
         _ => Err(wrong()),
     };
     listed
@@ -377,7 +391,7 @@ fn is_uri(text: &str) -> bool {
         return false;
     };
     let rest = rest.strip_prefix("//").unwrap_or(rest);
-    text.len() <= 8192
+    text.len() <= MAX_URI
         && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
         && scheme
             .bytes()
@@ -403,6 +417,10 @@ fn managing_app(policy: &Value) -> Result<String, PolicyError> {
     Ok(app.clone())
 }
 
+/// The longest URI, by the format of that name in lexicons, in bytes. A service
+/// that an app is asked at is held to it too, which has no limit of its own.
+const MAX_URI: usize = 8_192;
+
 /// Whether this names a service in the document of a DID that atproto uses. A
 /// `did:web` has to be a plain host name, or this machine, with a port or
 /// without.
@@ -423,7 +441,7 @@ fn is_service(text: &str) -> bool {
     } else {
         false
     };
-    good && !service.is_empty() && is_fragment(service)
+    good && text.len() <= MAX_URI && !service.is_empty() && is_fragment(service)
 }
 
 /// Whether RFC 3986 lets all of this follow a `#`.
