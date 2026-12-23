@@ -348,14 +348,17 @@ fn a_repos_size_is_that_of_its_records_in_an_archive() {
     let mut want = Vec::new();
     let mut count = 0;
     // Lengths on both sides of where a length takes a byte more.
-    for (i, len) in [
-        0, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 16_000, 16_383, 16_384, 300_000,
-    ]
-    .into_iter()
-    .enumerate()
+    let empty = record("com.example.note", "", &[]).len();
+    for (i, len) in [empty, 127, 128, 129, 1_000, 16_383, 16_384, 16_385, 300_000]
+        .into_iter()
+        .enumerate()
     {
-        let at = format!("com.example.note/{}", "k".repeat(1 + i * 9));
-        let bytes = record("com.example.note", &"x".repeat(len), &[]);
+        let at = format!("com.example.note/{}", "k".repeat(107 + i));
+        // The length of the text takes a few bytes too.
+        let bytes = (len.saturating_sub(empty + 5)..=len)
+            .map(|text| record("com.example.note", &"x".repeat(text), &[]))
+            .find(|bytes| bytes.len() == len)
+            .unwrap();
         w.write(&w.alice, &uri, &[put(&at, &bytes)], START);
         star::pair(at.as_bytes(), &bytes, &mut want);
         count += 1;

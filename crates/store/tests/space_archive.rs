@@ -312,6 +312,16 @@ fn an_archive_that_cannot_be_written_leaves_the_store_as_usable_as_before() {
     assert!(store.space_archive(&head, &meta, &mut Vec::new()).is_err());
 }
 
+/// Says that it is over even when a test fails half way, so that the thread
+/// that waits to hear it ends too.
+struct Over<'a>(&'a AtomicBool);
+
+impl Drop for Over<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
 /// One connection writes to the repo without a pause; another writes it out
 /// again and again. Each archive's records come to its own digest.
 #[test]
@@ -343,6 +353,7 @@ fn an_archive_is_of_one_moment_however_the_repo_is_written_to_meanwhile() {
     let other = store.another().unwrap();
     std::thread::scope(|scope| {
         let (uri, stop, commits) = (&uri, &stop, &commits);
+        let over = Over(stop);
         scope.spawn(move || {
             let mut rng = Rng::new(22);
             while !stop.load(Ordering::Relaxed) {
@@ -379,7 +390,7 @@ fn an_archive_is_of_one_moment_however_the_repo_is_written_to_meanwhile() {
             assert_eq!(hash.data(), head.data);
             revs.push(head.rev);
         }
-        stop.store(true, Ordering::Relaxed);
+        drop(over);
     });
     let first = revs[0];
     assert!(revs.iter().any(|rev| *rev != first), "nothing was written");

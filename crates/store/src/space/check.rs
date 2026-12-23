@@ -368,33 +368,57 @@ impl Store {
             }
         }
 
-        // Each blob of each repo, and with a fault only where it comes first:
-        // it is one blob, however many repos name it.
-        let mut named = self.conn.prepare(
-            "SELECT DISTINCT r.id, b.cid, s.uri,
+        let mut last = i64::MIN;
+        while let Some((space, rows)) = self
+            .conn
+            .prepare_cached(
+                "SELECT space, rows FROM space_repo WHERE account = ?1 AND space > ?2
+                 ORDER BY space LIMIT 1",
+            )?
+            .query_row((account.id, last), |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?
+        {
+            self.check_named(account, space, rows, checked, each)?;
+            last = space;
+        }
+        Ok(())
+    }
+
+    /// Looks at each blob that one repo names. A fault is told of only at the
+    /// first of the account's repos that names the blob: it is one blob.
+    fn check_named(
+        &self,
+        account: &Account,
+        space: i64,
+        rows: i64,
+        checked: &mut Checked,
+        each: &mut dyn FnMut(FaultAt<'_>, Fault),
+    ) -> Result<(), Error> {
+        let mut named = self.conn.prepare_cached(
+            "SELECT DISTINCT cid,
                     EXISTS (SELECT 1 FROM blob_hold h
                             WHERE h.account = ?1 AND h.cid = b.cid AND h.module = ?2)
-             FROM space_repo r CROSS JOIN space s ON s.id = r.space
-             CROSS JOIN space_record_blob b ON b.repo = r.rows
-             WHERE r.account = ?1 ORDER BY r.id, b.cid",
+             FROM space_record_blob b WHERE repo = ?3 ORDER BY cid",
         )?;
-        let mut before = self.conn.prepare(
-            "SELECT 1 FROM space_repo r WHERE r.account = ?1 AND r.id < ?2
+        let mut before = self.conn.prepare_cached(
+            "SELECT 1 FROM space_repo r WHERE r.account = ?1 AND r.space < ?2
                AND EXISTS (SELECT 1 FROM space_record_blob b WHERE b.repo = r.rows AND b.cid = ?3)",
         )?;
-        let mut rows = named.query((account.id, MODULE.0))?;
+        let mut rows = named.query((account.id, MODULE.0, rows))?;
         while let Some(row) = rows.next()? {
-            let cid = cid_at(row, 1)?;
-            let held: bool = row.get(3)?;
+            let cid = cid_at(row, 0)?;
+            let held: bool = row.get(1)?;
             let here = self.blob_held(account, &cid)?.is_some();
-            if (held && here)
-                || before.exists((account.id, row.get::<_, i64>(0)?, cid.as_bytes().as_slice()))?
-            {
+            if (held && here) || before.exists((account.id, space, cid.as_bytes().as_slice()))? {
                 continue;
             }
+            let uri: String = self
+                .conn
+                .prepare_cached("SELECT uri FROM space WHERE id = ?1")?
+                .query_row([space], |row| row.get(0))?;
             let at = FaultAt {
-                space: Some(text_at(row, 2)?),
-                ..no_space
+                did: Some(&account.did),
+                space: Some(&uri),
             };
             if !held {
                 checked.blobs += 1;
@@ -410,10 +434,10 @@ impl Store {
     /// Looks for rows whose number is neither a repo's nor waiting to be
     /// cleared.
     fn check_numbers(&self, each: &mut dyn FnMut(FaultAt<'_>, Fault)) -> Result<(), Error> {
-        let mut known = self.conn.prepare(
-            "SELECT EXISTS (SELECT 1 FROM space_repo WHERE rows = ?1)
-                 OR EXISTS (SELECT 1 FROM space_spare WHERE rows = ?1)",
-        )?;
+        // In order, as the tables have theirs.
+        let mut known = self
+            .conn
+            .prepare("SELECT rows FROM space_repo UNION SELECT rows FROM space_spare ORDER BY 1")?;
         let nobody = FaultAt {
             did: None,
             space: None,
@@ -421,8 +445,15 @@ impl Store {
         for (table, next) in TABLES {
             let mut next = self.conn.prepare(next)?;
             let mut last = i64::MIN;
+            let mut known = known.query([])?;
+            let mut at: Option<i64> = None;
             while let Some(number) = next.query_row([last], |row| row.get::<_, Option<i64>>(0))? {
-                if !known.query_row([number], |row| row.get::<_, bool>(0))? {
+                while at.is_none_or(|at| at < number)
+                    && let Some(row) = known.next()?
+                {
+                    at = Some(row.get(0)?);
+                }
+                if at != Some(number) {
                     each(nobody, Fault::StrayRows(table));
                     break;
                 }
