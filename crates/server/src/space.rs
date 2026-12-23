@@ -858,3 +858,6 @@ mod review32_leaks_taken_back;
 
 #[cfg(test)]
 mod review32_leaks_new_key;
+
+#[cfg(test)]
+mod review32_leaks_apps;
