@@ -382,3 +382,127 @@ pub fn events_after(dir: &TempDir, after: i64) -> Vec<String> {
         })
         .collect()
 }
+
+/// A server that runs, and is stopped when the test is over, however it ends.
+pub struct Running {
+    child: std::process::Child,
+    pub address: String,
+    out: std::io::BufReader<std::process::ChildStdout>,
+}
+
+/// Starts the server on the store in `dir`, and waits until it listens.
+pub fn serve(dir: &TempDir, more: &[&str]) -> Running {
+    use std::io::BufRead;
+    let mut child = program()
+        .current_dir(&dir.0)
+        .args(["serve", "s.db", "--hostname", "pds.example.com", "--listen"])
+        .arg("127.0.0.1:0")
+        .args(more)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut out = std::io::BufReader::new(child.stdout.take().unwrap());
+    let mut first = String::new();
+    out.read_line(&mut first).unwrap();
+    let address = first
+        .trim()
+        .strip_prefix("listening on ")
+        .unwrap()
+        .to_owned();
+    Running {
+        child,
+        address,
+        out,
+    }
+}
+
+impl Running {
+    /// The body of an answer to a GET.
+    pub fn get(&self, path: &str) -> String {
+        let mut stream = TcpStream::connect(&self.address).unwrap();
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: pds.example.com\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer.split_once("\r\n\r\n").unwrap().1.to_owned()
+    }
+
+    /// Stops it, and gives what it said after its first line: on standard
+    /// output, and on standard error.
+    pub fn stop(mut self) -> (String, String) {
+        // Whatever it says at its start has been said once it answers.
+        self.get("/xrpc/_health");
+        self.child.kill().unwrap();
+        let (mut out, mut err) = (String::new(), String::new());
+        self.out.read_to_string(&mut out).unwrap();
+        let mut stderr = self.child.stderr.take().unwrap();
+        stderr.read_to_string(&mut err).unwrap();
+        (out, err)
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// A subscriber to the firehose, from now on.
+pub struct Firehose(TcpStream);
+
+impl Running {
+    pub fn firehose(&self) -> Firehose {
+        let mut stream = TcpStream::connect(&self.address).unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(20)))
+            .unwrap();
+        write!(
+            stream,
+            "GET /xrpc/com.atproto.sync.subscribeRepos HTTP/1.1\r\nHost: pds.example.com\r\n\
+             Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+        )
+        .unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            stream.read_exact(&mut byte).unwrap();
+            head.push(byte[0]);
+        }
+        assert!(head.starts_with(b"HTTP/1.1 101"));
+        Firehose(stream)
+    }
+}
+
+impl Firehose {
+    /// The next message that is not a ping.
+    pub fn next(&mut self) -> Vec<u8> {
+        loop {
+            let mut head = [0; 2];
+            self.0.read_exact(&mut head).unwrap();
+            let length = match head[1] & 0x7f {
+                126 => {
+                    let mut length = [0; 2];
+                    self.0.read_exact(&mut length).unwrap();
+                    usize::from(u16::from_be_bytes(length))
+                }
+                127 => {
+                    let mut length = [0; 8];
+                    self.0.read_exact(&mut length).unwrap();
+                    usize::try_from(u64::from_be_bytes(length)).unwrap()
+                }
+                short => usize::from(short),
+            };
+            let mut message = vec![0; length];
+            self.0.read_exact(&mut message).unwrap();
+            if head[0] & 0x0f == 2 {
+                return message;
+            }
+        }
+    }
+}
