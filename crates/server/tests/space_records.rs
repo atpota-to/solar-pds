@@ -108,6 +108,13 @@ fn a_record_is_written_read_changed_and_taken_out() {
     assert_ne!(second["data"], first["data"]);
     assert_eq!(own.get("getRecord", &named).json()["value"], note("two"));
 
+    // The same once more is a commit all the same: it is how someone who was
+    // taken out of a space's writers comes back.
+    assert_eq!(own.put(rkey, "two"), over);
+    let same = own.commit();
+    assert!(same["rev"].as_str() > second["rev"].as_str());
+    assert_eq!(same["data"], second["data"]);
+
     // Taken out, which is nothing to do the second time.
     let there = json!({"collection": NOTE, "rkey": rkey});
     let gone = own.post("deleteRecord", there.clone());
