@@ -6,23 +6,26 @@
 //! meanwhile: a repo is staged a little at a time and put in its place by one
 //! short transaction, and what is kept of a space is small enough for one.
 //!
-//! All of this works for an account that is not active, or whose spaces are
-//! not on: when an account moves, its identity still names the other server.
+//! All of this works for an account that is not active, whether or not its
+//! spaces are on: when an account moves, its identity still names the other
+//! server. One that is active and whose spaces are not on is refused with an
+//! archive what it is refused in any other way.
 
 use super::caller::no_space;
+use super::host::spaces_off;
 use super::notifier::News;
 use super::{Call, Caller, Given, Office};
 use crate::oauth::{hold, unix_micros};
 use crate::respond::procedure::nothing;
-use crate::respond::{App, Auth, Body, Failure, Response, internal, invalid, named};
+use crate::respond::{Auth, Body, Failure, Response, internal, invalid, named};
 use solarpds_oauth::scope::{Action, ManageOp, SpaceNeed};
 use solarpds_space::meta::{Entry, MetaError, Reader};
-use solarpds_space::{PolicyError, star};
+use solarpds_space::{Policy, PolicyError, star};
 use solarpds_store::space::{
     Bound, MAX_MEMBERS, MAX_SPACES, MAX_UNHEARD, MAX_WRITERS, SpaceError, archive_head,
     archive_whole,
 };
-use solarpds_store::{Error, Store};
+use solarpds_store::{Account, Error, Store};
 use solarpds_syntax::SpaceRef;
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Seek, Write};
@@ -106,10 +109,7 @@ pub(super) fn import_repo(
     let mut file = receive(office, given)?;
     let head = archive_head(&mut file).map_err(repo_refused)?;
     let space = reference(&head.space)?;
-    // A statement of its own: in the head of the `if` the store would be had
-    // to the end of the block, while a whole archive is read.
-    let may = may_replace(&office.app(), auth, space, &head.did);
-    if let Err(refused) = may {
+    if let Err(refused) = may_replace(office, auth, space, &head.did) {
         // Whoever sends a bad archive is told that, whatever else is wrong.
         rewind(&mut file)?;
         archive_whole(&mut file).map_err(repo_refused)?;
@@ -162,21 +162,26 @@ pub(super) fn import_space_meta(
     let auth = account(caller)?;
     let _place = office.memory.spaces.intakes.begin(auth.account.id)?;
     let mut file = receive(office, given)?;
-    let (space, known) = read_meta(&mut file).map_err(meta_refused)?;
+    let (space, policy) = read_meta(&mut file).map_err(meta_refused)?;
     let space = reference(&space)?;
     auth.may_space(space, SpaceNeed::Manage(ManageOp::Create))?;
     own(auth, space)?;
     auth.may_space(space, SpaceNeed::Manage(ManageOp::Update))?;
-    if !known {
+    let Some(policy) = policy else {
         return Err(unsupported());
-    }
+    };
 
     rewind(&mut file)?;
     let store = {
         let app = office.app();
         auth.still_there(&app)?;
-        app.store().another()?
+        if nobody_could_check(app.store(), &auth.account, Some(&policy))? {
+            None
+        } else {
+            Some(app.store().another()?)
+        }
     };
+    let store = store.ok_or_else(|| spaces_off(office, &auth.account.did))?;
     let changed = store
         .space_meta_import(&auth.account, space, &mut file, unix_micros())
         .map_err(meta_refused)?;
@@ -246,8 +251,14 @@ fn own(auth: &Auth, space: SpaceRef<'_>) -> Result<(), Failure> {
 }
 
 /// Whether the caller may put an archive of the repo of `did` in the place of
-/// what they have in this space.
-fn may_replace(app: &App, auth: &Auth, space: SpaceRef<'_>, did: &str) -> Result<(), Failure> {
+/// what they have in this space. The store is let go of before this is answered:
+/// whoever is refused has all of the archive read after it.
+fn may_replace(
+    office: Office<'_>,
+    auth: &Auth,
+    space: SpaceRef<'_>,
+    did: &str,
+) -> Result<(), Failure> {
     if did != auth.account.did {
         return Err(named(
             "RepoMismatch",
@@ -258,13 +269,38 @@ fn may_replace(app: &App, auth: &Auth, space: SpaceRef<'_>, did: &str) -> Result
     for action in [Action::Create, Action::Update, Action::Delete] {
         auth.may_space(space, SpaceNeed::Record(action, "*"))?;
     }
-    if own(auth, space).is_ok() {
-        let hosted = app.store().hosted_space(space)?;
-        hosted
-            .filter(|hosted| hosted.policy().is_some())
-            .ok_or_else(no_space)?;
+    let off = {
+        let app = office.app();
+        let store = app.store();
+        let hosted = if own(auth, space).is_ok() {
+            Some(store.hosted_space(space)?.ok_or_else(no_space)?)
+        } else {
+            None
+        };
+        let policy = match &hosted {
+            Some(hosted) => Some(hosted.policy().ok_or_else(no_space)?),
+            None => None,
+        };
+        nobody_could_check(store, &auth.account, policy)?
+    };
+    if off {
+        return Err(spaces_off(office, &auth.account.did));
     }
     Ok(())
+}
+
+/// Whether others would read what an account has in a space, and could not check
+/// it: the store refuses then what is written there, and takes an archive as it
+/// is told. One that is not active is moving, and is asked nothing. `policy` is
+/// the space's, if it is one of the account's own.
+fn nobody_could_check(
+    store: &Store,
+    account: &Account,
+    policy: Option<&Policy>,
+) -> Result<bool, Failure> {
+    Ok(policy != Some(&Policy::Personal)
+        && store.account_status(account)?.is_none()
+        && !store.spaces_on(account)?)
 }
 
 /// Puts a body in a file as it comes, to its end, and gives the file at its
@@ -322,10 +358,10 @@ impl Read for WhileThere<'_> {
 }
 
 /// Reads an archive of what is kept of a space to its end, and says which space
-/// that is and whether its policy is one that is known here. Of one that is
-/// not, no more can be said than that the archive is whole.
-fn read_meta(file: &mut File) -> Result<(String, bool), SpaceError> {
-    let (mut space, mut known) = (String::new(), true);
+/// that is and what its policy is, if it is one that is known here. Of one that
+/// is not, no more can be said than that the archive is whole.
+fn read_meta(file: &mut File) -> Result<(String, Option<Policy>), SpaceError> {
+    let (mut space, mut policy, mut known) = (String::new(), None, true);
     let mut reader = Reader::new();
     let mut rest = star::Reader::in_any_order(star::LIMITS);
     let star = |e| SpaceError::Meta(MetaError::Star(e));
@@ -340,6 +376,7 @@ fn read_meta(file: &mut File) -> Result<(String, bool), SpaceError> {
         while known {
             match reader.next() {
                 Ok(Some(Entry::Space(named))) => space = named.as_str().to_owned(),
+                Ok(Some(Entry::Policy(read))) => policy = Some(read),
                 Ok(Some(_)) => {}
                 Ok(None) => break,
                 Err(MetaError::Policy(PolicyError::Unsupported)) => known = false,
@@ -353,7 +390,7 @@ fn read_meta(file: &mut File) -> Result<(String, bool), SpaceError> {
     if known {
         reader.finish().map_err(SpaceError::Meta)?;
     }
-    Ok((space, known))
+    Ok((space, policy.filter(|_| known)))
 }
 
 /// An archive on its way out: in memory while it is small, and from then on in

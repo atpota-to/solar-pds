@@ -17,7 +17,9 @@
 mod space_support;
 
 use serde_json::json;
-use space_support::mover::{ALL, META, NOTE, assert_taken, bring, kept, named};
+use space_support::mover::{
+    ALL, META, NOTE, REPO, archive, assert_taken, bring, earlier, kept, named, notes,
+};
 use space_support::oauth::{Client, now};
 use space_support::{Person, World, by_members, start};
 
@@ -71,4 +73,26 @@ fn an_archive_opens_no_space_that_is_refused_any_other_way() {
         written.status,
         written.text()
     );
+    assert!(brought.text().contains("spaces are not turned on"));
+    // And nothing is left of it.
+    let there = session.get("com.atproto.space.listSpaces?spaceType=com.example.room");
+    assert_eq!(there.status, 200, "{}", there.text());
+    assert!(!there.text().contains("/brought"), "{}", there.text());
+    assert!(there.text().contains(&own), "{}", there.text());
+
+    // A personal one is the account's own business, and what is in it can be
+    // brought as well. Nobody is refused who may bring nothing with other words
+    // than before.
+    let notes = notes(1, 3);
+    let mine = archive(&ann.did, &own, earlier(), &notes);
+    assert_taken(&bring(&session, REPO, &mine), "what is in a personal one");
+    let theirs = "at:space/did:plc:zzzzzzzzzzzzzzzzzzzzzzzz/com.example.room/main";
+    let theirs = archive(&ann.did, theirs, earlier(), &notes);
+    assert_eq!(named(&bring(&session, REPO, &theirs)).0, 400);
+    let little = Client::public(2);
+    let little = server.sign_in(&ann, &little, "atproto");
+    assert_eq!(named(&bring(&little, REPO, &theirs)).0, 403);
+    let none = archive(&ann.did, &ann.space("none"), earlier(), &notes);
+    let none = named(&bring(&session, REPO, &none));
+    assert_eq!(none, (400, "SpaceNotFound".into()));
 }

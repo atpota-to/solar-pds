@@ -130,8 +130,10 @@ when it starts, after `listening on`, with the command to run.
 
 Without the key an app can still keep a space for the account alone: make
 one, write in it and read it. What is refused is writing in anybody else's
-space, keeping a space that others can read, and letting another service
-read even a personal one. Taking out what was written always works. The app
+space, keeping a space that others can read, either of them by an archive as
+well, and letting another service read even a personal one. An account that is
+switched off can bring any archive, since a move needs that. Taking out what
+was written always works. The app
 is told `InvalidRequest`, with a sentence that names the command, and the
 log has it once for each account.
 
