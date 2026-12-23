@@ -1,5 +1,5 @@
-//! What `move-in` must not delete, which no other test holds: each of these
-//! passes, and fails if the one line it is about is taken out.
+//! What a move must not delete or leave behind, which no other test holds:
+//! each of these passes, and fails if the one line it is about is changed.
 
 #![allow(
     clippy::unwrap_used,
@@ -14,6 +14,7 @@ mod mover;
 
 use common::TempDir;
 use mover::*;
+use serde_json::json;
 use solarpds_repo::plc;
 use solarpds_store::Store;
 
@@ -146,4 +147,84 @@ fn a_space_left_here_when_the_account_went_is_not_deleted_when_it_comes_back() {
     scene.finish().done();
     assert_eq!(members(&scene.here(), &own), there);
     assert_eq!(notes(&scene.here(), &scene.did, &own), ["one"]);
+}
+
+/// What another server gives to go on by is sent back to it as it was,
+/// whatever is in it. Sent back as something else it could be refused, or
+/// name another place in the list, and what is there would be left behind.
+#[test]
+fn what_a_list_goes_on_by_is_sent_back_as_it_was() {
+    const CURSOR: &str = "a&limit=1#b?c=d+e%20f/g";
+    let scene = Scene::new("cursor");
+    let far = room(FAR, "far");
+    write(&scene.old.store(), &scene.did, &far, "one", "hello", &[]);
+    let listed = json!({"space": far});
+    scene.old.twist(move |req| {
+        (req.nsid == "com.atproto.space.listSpaces").then(|| match req.asked("cursor") {
+            "" => Reply::json(&json!({"spaces": [], "cursor": CURSOR})),
+            CURSOR if req.asked("limit") == "100" => Reply::json(&json!({"spaces": [listed]})),
+            other => Reply::error(400, "InvalidRequest", &format!("not a cursor: {other}")),
+        })
+    });
+    scene.copy().done();
+    assert_eq!(notes(&scene.here(), &scene.did, &far), ["one"]);
+}
+
+/// A server may say in either of two ways that the account has written nothing
+/// in a space it is listed for, and neither keeps it from moving.
+#[test]
+fn a_space_with_no_repo_in_it_stops_no_move_whatever_its_server_calls_that() {
+    let scene = Scene::new("no-repo");
+    let own = room(&scene.did, "own");
+    found(&scene.old.store(), &scene.did, &own, &[FAR], false);
+    let there = members(&scene.old.store(), &own);
+    for name in ["RepoNotFound", "SpaceNotFound"] {
+        let (listed, not_there) = (json!({"space": own}), Reply::error(400, name, "none"));
+        scene.old.twist(move |req| match req.nsid.as_str() {
+            "com.atproto.space.listSpaces" => Some(Reply::json(&json!({"spaces": [listed]}))),
+            "com.atproto.space.getLatestCommit" => Some(not_there.clone()),
+            _ => None,
+        });
+        scene.copy().done();
+        assert_eq!(members(&scene.here(), &own), there);
+    }
+}
+
+/// An app may write in a space for the first time after `move-out` has seen
+/// that the account is in none, and before it is deactivated. That goes along.
+#[test]
+fn a_first_space_made_just_before_the_account_stops_goes_along() {
+    let dir = TempDir::new("truth-out-first");
+    let directory = Directory::start();
+    let new = Pds::start(&dir, "new", &directory);
+    drop(Store::open(&dir.file("here.db")).unwrap());
+    let did = make_account(&dir, "here.db", "mover.test", "here.test", &directory);
+    let far = room(FAR, "far");
+    // The account is deactivated by the time its public repo is sent.
+    let (path, who, space) = (dir.file("here.db"), did.clone(), far.clone());
+    let mut written = false;
+    new.twist(move |req| {
+        if !written && req.nsid == "com.atproto.repo.importRepo" {
+            written = true;
+            let here = Store::open_existing(&path).unwrap();
+            while_active(&here, &who, || {
+                write(&here, &who, &space, "first", "hello", &[]);
+            });
+        }
+        None
+    });
+    let args = [
+        "move-out",
+        "here.db",
+        &did,
+        "--to",
+        &new.url,
+        "--password",
+        "the-password",
+        "--plc",
+        &directory.url,
+    ];
+    Ran::of(&solarpds(&dir, &args).output().unwrap()).done();
+    assert_eq!(active(&new.store(), &did), Some(true));
+    assert_eq!(notes(&new.store(), &did, &far), ["first"]);
 }
