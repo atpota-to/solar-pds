@@ -163,8 +163,9 @@ pub fn claims_unchecked(token: &str) -> Option<Vec<u8>> {
 /// service checks one, and returns its claims, as the JSON object they were
 /// signed as. The algorithm named must be the key's: ES256K for secp256k1,
 /// ES256 for P-256. A token typed as a session's access or refresh token,
-/// or as a DPoP proof, is refused, as the reference refuses them. What the
-/// claims say is for the caller to check.
+/// as a DPoP proof, or as one of the three tokens of spaces is refused, as
+/// the reference refuses them. What the claims say is for the caller to
+/// check.
 ///
 /// The signature must be the low-S one. The reference also takes the other,
 /// but every token an account signs is made by its server, and this one
@@ -179,10 +180,13 @@ pub fn verify_service_either(token: &str, key: &crate::PublicKey) -> Result<Vec<
     service_claims(token, key, crate::PublicKey::verify_either)
 }
 
+/// One of [`crate::PublicKey`]'s two ways to check a signature.
+type Check = fn(&crate::PublicKey, &[u8], &[u8]) -> Result<(), crate::BadSignature>;
+
 fn service_claims(
     token: &str,
     key: &crate::PublicKey,
-    check: fn(&crate::PublicKey, &[u8], &[u8]) -> Result<(), crate::BadSignature>,
+    check: Check,
 ) -> Result<Vec<u8>, TokenError> {
     let mut parts = token.split('.');
     let (Some(header), Some(claims), Some(signature), None) =

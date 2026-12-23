@@ -1,0 +1,918 @@
+{
+ "about": "Space references as SpaceRef.parse takes them, beside what the lexicon format space-ref lets through; space record URIs as AtUri and the format at-uri take them; and the parts.",
+ "made_by": "uris.mjs",
+ "reference": "@atproto/space 0.1.3, star 0.1.2, crypto 0.5.9, syntax 0.8.0, structured-headers 1.0.1",
+ "refs": [
+  {
+   "name": "as usual",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+   "lexicon_format_space_ref": true,
+   "accepted": true,
+   "value": {
+    "did": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+    "type": "com.example.group",
+    "skey": "3kbcq3p7ad400",
+    "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+   }
+  },
+  {
+   "name": "did:web authority",
+   "text": "at:space/did:web:example.com/com.example.group/self",
+   "lexicon_format_space_ref": true,
+   "accepted": true,
+   "value": {
+    "did": "did:web:example.com",
+    "type": "com.example.group",
+    "skey": "self",
+    "text": "at:space/did:web:example.com/com.example.group/self"
+   }
+  },
+  {
+   "name": "did:web with a port",
+   "text": "at:space/did:web:localhost%3A2583/com.example.group/self",
+   "lexicon_format_space_ref": true,
+   "accepted": true,
+   "value": {
+    "did": "did:web:localhost%3A2583",
+    "type": "com.example.group",
+    "skey": "self",
+    "text": "at:space/did:web:localhost%3A2583/com.example.group/self"
+   }
+  },
+  {
+   "name": "skey with every character",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/aZ09_~.:-",
+   "lexicon_format_space_ref": true,
+   "accepted": true,
+   "value": {
+    "did": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+    "type": "com.example.group",
+    "skey": "aZ09_~.:-",
+    "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/aZ09_~.:-"
+   }
+  },
+  {
+   "name": "skey of 512",
+   "start": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/kkkkkkkkkkkkkkkkkkkk",
+   "length": 572,
+   "lexicon_format_space_ref": true,
+   "accepted": true,
+   "value": {
+    "did": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+    "type": "com.example.group",
+    "skey": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+    "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+   }
+  },
+  {
+   "name": "skey of 513",
+   "start": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/kkkkkkkkkkkkkkkkkkkk",
+   "length": 573,
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI has invalid space key"
+  },
+  {
+   "name": "type of 317",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.bb.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc/x",
+   "lexicon_format_space_ref": true,
+   "accepted": true,
+   "value": {
+    "did": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+    "type": "a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.bb.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "skey": "x",
+    "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.bb.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc/x"
+   }
+  },
+  {
+   "name": "type of 318",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/aa.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.bb.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc/x",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI has invalid space type"
+  },
+  {
+   "name": "authority of 2048",
+   "start": "at:space/did:web:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "length": 2077,
+   "lexicon_format_space_ref": true,
+   "accepted": true,
+   "value": {
+    "did": "did:web:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "type": "com.example.group",
+    "skey": "x",
+    "text": "at:space/did:web:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/com.example.group/x"
+   }
+  },
+  {
+   "name": "authority of 2049",
+   "start": "at:space/did:web:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "length": 2078,
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "DID is too long (2048 chars max)"
+  },
+  {
+   "name": "skey .",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/.",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI has invalid space key"
+  },
+  {
+   "name": "skey ..",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/..",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI has invalid space key"
+  },
+  {
+   "name": "empty skey",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI does not match expected format"
+  },
+  {
+   "name": "no skey",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI does not match expected format"
+  },
+  {
+   "name": "slash at the end",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid space ref: at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/ at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+  },
+  {
+   "name": "two slashes",
+   "text": "at:space//did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid AT uri: at:space//did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+  },
+  {
+   "name": "a handle for the authority",
+   "text": "at:space/alice.example.com/com.example.group/3kbcq3p7ad400",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid AT uri: at:space/alice.example.com/com.example.group/3kbcq3p7ad400"
+  },
+  {
+   "name": "type is not an NSID",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/group/3kbcq3p7ad400",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI has invalid space type"
+  },
+  {
+   "name": "type in upper case",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/COM.Example.group/3kbcq3p7ad400",
+   "lexicon_format_space_ref": true,
+   "accepted": true,
+   "value": {
+    "did": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+    "type": "COM.Example.group",
+    "skey": "3kbcq3p7ad400",
+    "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/COM.Example.group/3kbcq3p7ad400"
+   }
+  },
+  {
+   "name": "skey with a space",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/a b",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid AT uri: at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/a b"
+  },
+  {
+   "name": "skey with %41",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/%41",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI has invalid space key"
+  },
+  {
+   "name": "skey with é",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/é",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Disallowed characters in ATURI (ASCII)"
+  },
+  {
+   "name": "at://space/",
+   "text": "at://space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid DID or handle"
+  },
+  {
+   "name": "AT:space",
+   "text": "AT:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid DID or handle"
+  },
+  {
+   "name": "at:Space",
+   "text": "at:Space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid DID or handle"
+  },
+  {
+   "name": "ats://",
+   "text": "ats://did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid DID or handle"
+  },
+  {
+   "name": "a query",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400?x=1",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI query part is not allowed"
+  },
+  {
+   "name": "a fragment",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400#x",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI has invalid fragment (Invalid JSON pointer)"
+  },
+  {
+   "name": "a JSON pointer fragment",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400#/x",
+   "lexicon_format_space_ref": true,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid space ref: at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400#/x at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+  },
+  {
+   "name": "an empty fragment",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400#",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid AT uri: at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400#"
+  },
+  {
+   "name": "a repo in it",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI does not match expected format"
+  },
+  {
+   "name": "a record in it",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/a",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid space ref: at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/a at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+  },
+  {
+   "name": "space in front",
+   "text": " at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid AT uri:  at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+  },
+  {
+   "name": "newline behind",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\n",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid AT uri: at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\n"
+  },
+  {
+   "name": "empty",
+   "text": "",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid AT uri: "
+  },
+  {
+   "name": "an at:// URI",
+   "text": "at://did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid space ref: at://did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+  },
+  {
+   "name": "did in upper case",
+   "text": "at:space/DID:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "DID requires \"did:\" prefix"
+  },
+  {
+   "name": "did that ends in a colon",
+   "text": "at:space/did:plc:/com.example.group/3kbcq3p7ad400",
+   "lexicon_format_space_ref": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "DID can not end with \":\" or \"%\""
+  },
+  {
+   "name": "did with a % that is no escape",
+   "text": "at:space/did:web:a%zz/com.example.group/3kbcq3p7ad400",
+   "lexicon_format_space_ref": true,
+   "accepted": true,
+   "value": {
+    "did": "did:web:a%zz",
+    "type": "com.example.group",
+    "skey": "3kbcq3p7ad400",
+    "text": "at:space/did:web:a%zz/com.example.group/3kbcq3p7ad400"
+   }
+  }
+ ],
+ "uris": [
+  {
+   "name": "a record",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/a",
+   "lexicon_format_at_uri": true,
+   "is_space_at_uri": true,
+   "accepted": true,
+   "value": {
+    "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/a",
+    "collection": "com.example.post",
+    "rkey": "a",
+    "hash": ""
+   }
+  },
+  {
+   "name": "longest",
+   "start": "at:space/did:web:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "length": 5768,
+   "lexicon_format_at_uri": true,
+   "is_space_at_uri": true,
+   "accepted": true,
+   "value": {
+    "text": "at:space/did:web:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.bb.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk/did:web:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.bb.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+    "collection": "a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.bb.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "rkey": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+    "hash": ""
+   }
+  },
+  {
+   "name": "a space",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+   "lexicon_format_at_uri": true,
+   "is_space_at_uri": true,
+   "accepted": true,
+   "value": {
+    "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "collection": "",
+    "rkey": "",
+    "hash": ""
+   }
+  },
+  {
+   "name": "a repo in a space",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff",
+   "lexicon_format_at_uri": false,
+   "is_space_at_uri": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI does not match expected format"
+  },
+  {
+   "name": "a collection in a repo",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post",
+   "lexicon_format_at_uri": false,
+   "is_space_at_uri": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI does not match expected format"
+  },
+  {
+   "name": "slash at the end",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/a/",
+   "lexicon_format_at_uri": false,
+   "is_space_at_uri": false,
+   "accepted": true,
+   "value": {
+    "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/a",
+    "collection": "com.example.post",
+    "rkey": "a",
+    "hash": ""
+   }
+  },
+  {
+   "name": "one part more",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/a/b",
+   "lexicon_format_at_uri": false,
+   "is_space_at_uri": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI does not match expected format"
+  },
+  {
+   "name": "repo is a handle",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/alice.example.com/com.example.post/a",
+   "lexicon_format_at_uri": false,
+   "is_space_at_uri": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI author must be a DID"
+  },
+  {
+   "name": "collection is not an NSID",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/post/a",
+   "lexicon_format_at_uri": false,
+   "is_space_at_uri": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI has invalid collection"
+  },
+  {
+   "name": "rkey ..",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/..",
+   "lexicon_format_at_uri": false,
+   "is_space_at_uri": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI has invalid record key"
+  },
+  {
+   "name": "rkey of 513",
+   "start": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:pl",
+   "length": 637,
+   "lexicon_format_at_uri": false,
+   "is_space_at_uri": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI has invalid record key"
+  },
+  {
+   "name": "a fragment",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/a#/text/0",
+   "lexicon_format_at_uri": true,
+   "is_space_at_uri": true,
+   "accepted": true,
+   "value": {
+    "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/a#/text/0",
+    "collection": "com.example.post",
+    "rkey": "a",
+    "hash": "#/text/0"
+   }
+  },
+  {
+   "name": "a fragment without a slash",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/a#text",
+   "lexicon_format_at_uri": false,
+   "is_space_at_uri": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI has invalid fragment (Invalid JSON pointer)"
+  },
+  {
+   "name": "a query",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/a?a=1",
+   "lexicon_format_at_uri": false,
+   "is_space_at_uri": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Space ATURI query part is not allowed"
+  },
+  {
+   "name": "upper case at",
+   "text": "AT:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/a",
+   "lexicon_format_at_uri": false,
+   "is_space_at_uri": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid DID or handle"
+  },
+  {
+   "name": "at://space",
+   "text": "at://space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/a",
+   "lexicon_format_at_uri": false,
+   "is_space_at_uri": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid DID or handle"
+  },
+  {
+   "name": "space in the rkey",
+   "text": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/a b",
+   "lexicon_format_at_uri": false,
+   "is_space_at_uri": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid AT uri: at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/a b"
+  },
+  {
+   "name": "empty",
+   "text": "",
+   "lexicon_format_at_uri": false,
+   "is_space_at_uri": false,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid AT uri: "
+  }
+ ],
+ "parts": [
+  {
+   "kind": "did",
+   "text": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+   "accepted": true
+  },
+  {
+   "kind": "did",
+   "text": "did:web:example.com",
+   "accepted": true
+  },
+  {
+   "kind": "did",
+   "text": "did:web:localhost%3A2583",
+   "accepted": true
+  },
+  {
+   "kind": "did",
+   "text": "did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa",
+   "accepted": true
+  },
+  {
+   "kind": "did",
+   "text": "did:a:b",
+   "accepted": true
+  },
+  {
+   "kind": "did",
+   "start": "did:web:aaaaaaaaaaaaaaaaaaaaaa",
+   "length": 2048,
+   "accepted": true
+  },
+  {
+   "kind": "did",
+   "start": "did:web:aaaaaaaaaaaaaaaaaaaaaa",
+   "length": 2049,
+   "accepted": false
+  },
+  {
+   "kind": "did",
+   "text": "did:plc",
+   "accepted": false
+  },
+  {
+   "kind": "did",
+   "text": "did:plc:",
+   "accepted": false
+  },
+  {
+   "kind": "did",
+   "text": "did::x",
+   "accepted": false
+  },
+  {
+   "kind": "did",
+   "text": "did:PLC:x",
+   "accepted": false
+  },
+  {
+   "kind": "did",
+   "text": "did:p1c:x",
+   "accepted": false
+  },
+  {
+   "kind": "did",
+   "text": "did:plc:x:",
+   "accepted": false
+  },
+  {
+   "kind": "did",
+   "text": "did:plc:x%",
+   "accepted": false
+  },
+  {
+   "kind": "did",
+   "text": "did:plc:x/y",
+   "accepted": false
+  },
+  {
+   "kind": "did",
+   "text": "did:plc:x#y",
+   "accepted": false
+  },
+  {
+   "kind": "did",
+   "text": "did:plc:x y",
+   "accepted": false
+  },
+  {
+   "kind": "did",
+   "text": "did:plc:%zz",
+   "accepted": true
+  },
+  {
+   "kind": "did",
+   "text": "DID:plc:x",
+   "accepted": false
+  },
+  {
+   "kind": "did",
+   "text": " did:plc:x",
+   "accepted": false
+  },
+  {
+   "kind": "did",
+   "text": "plc:x",
+   "accepted": false
+  },
+  {
+   "kind": "did",
+   "text": "",
+   "accepted": false
+  },
+  {
+   "kind": "nsid",
+   "text": "com.example.group",
+   "accepted": true
+  },
+  {
+   "kind": "nsid",
+   "text": "a.b.c",
+   "accepted": true
+  },
+  {
+   "kind": "nsid",
+   "text": "a.0.c",
+   "accepted": true
+  },
+  {
+   "kind": "nsid",
+   "text": "a-b.c-d.e",
+   "accepted": true
+  },
+  {
+   "kind": "nsid",
+   "start": "a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.",
+   "length": 317,
+   "accepted": true
+  },
+  {
+   "kind": "nsid",
+   "start": "a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.",
+   "length": 318,
+   "accepted": false
+  },
+  {
+   "kind": "nsid",
+   "text": "a.b",
+   "accepted": false
+  },
+  {
+   "kind": "nsid",
+   "text": "a",
+   "accepted": false
+  },
+  {
+   "kind": "nsid",
+   "text": "0a.b.c",
+   "accepted": false
+  },
+  {
+   "kind": "nsid",
+   "text": "a.b.0c",
+   "accepted": false
+  },
+  {
+   "kind": "nsid",
+   "text": "a.b.c-d",
+   "accepted": false
+  },
+  {
+   "kind": "nsid",
+   "text": "a..c",
+   "accepted": false
+  },
+  {
+   "kind": "nsid",
+   "text": "a.b.",
+   "accepted": false
+  },
+  {
+   "kind": "nsid",
+   "text": ".a.b",
+   "accepted": false
+  },
+  {
+   "kind": "nsid",
+   "text": "a.-b.c",
+   "accepted": false
+  },
+  {
+   "kind": "nsid",
+   "text": "a.b-.c",
+   "accepted": false
+  },
+  {
+   "kind": "nsid",
+   "text": "a.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.c",
+   "accepted": true
+  },
+  {
+   "kind": "nsid",
+   "text": "a.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.c",
+   "accepted": false
+  },
+  {
+   "kind": "nsid",
+   "text": "a.b.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "accepted": false
+  },
+  {
+   "kind": "nsid",
+   "text": "a.b.*",
+   "accepted": false
+  },
+  {
+   "kind": "nsid",
+   "text": "a.b.c_d",
+   "accepted": false
+  },
+  {
+   "kind": "nsid",
+   "text": "com.example.fooBar",
+   "accepted": true
+  },
+  {
+   "kind": "nsid",
+   "text": "",
+   "accepted": false
+  },
+  {
+   "kind": "record-key",
+   "text": "a",
+   "accepted": true
+  },
+  {
+   "kind": "record-key",
+   "text": "self",
+   "accepted": true
+  },
+  {
+   "kind": "record-key",
+   "text": "aZ09_~.:-",
+   "accepted": true
+  },
+  {
+   "kind": "record-key",
+   "text": "...",
+   "accepted": true
+  },
+  {
+   "kind": "record-key",
+   "start": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "length": 512,
+   "accepted": true
+  },
+  {
+   "kind": "record-key",
+   "start": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "length": 513,
+   "accepted": false
+  },
+  {
+   "kind": "record-key",
+   "text": ".",
+   "accepted": false
+  },
+  {
+   "kind": "record-key",
+   "text": "..",
+   "accepted": false
+  },
+  {
+   "kind": "record-key",
+   "text": "",
+   "accepted": false
+  },
+  {
+   "kind": "record-key",
+   "text": "a/b",
+   "accepted": false
+  },
+  {
+   "kind": "record-key",
+   "text": "a b",
+   "accepted": false
+  },
+  {
+   "kind": "record-key",
+   "text": "a%41",
+   "accepted": false
+  },
+  {
+   "kind": "record-key",
+   "text": "a#",
+   "accepted": false
+  },
+  {
+   "kind": "record-key",
+   "text": "a@b",
+   "accepted": false
+  },
+  {
+   "kind": "record-key",
+   "text": "é",
+   "accepted": false
+  },
+  {
+   "kind": "record-key",
+   "text": "a,b",
+   "accepted": false
+  },
+  {
+   "kind": "record-key",
+   "text": "a\n",
+   "accepted": false
+  },
+  {
+   "kind": "tid",
+   "text": "3mwcj3b6uak2f",
+   "accepted": true
+  },
+  {
+   "kind": "tid",
+   "text": "2222222222222",
+   "accepted": true
+  },
+  {
+   "kind": "tid",
+   "text": "jzzzzzzzzzzzz",
+   "accepted": true
+  },
+  {
+   "kind": "tid",
+   "text": "kzzzzzzzzzzzz",
+   "accepted": false
+  },
+  {
+   "kind": "tid",
+   "text": "3mwcj3b6uak2",
+   "accepted": false
+  },
+  {
+   "kind": "tid",
+   "text": "3mwcj3b6uak2ff",
+   "accepted": false
+  },
+  {
+   "kind": "tid",
+   "text": "3MWCJ3B6UAK2F",
+   "accepted": false
+  },
+  {
+   "kind": "tid",
+   "text": "3mwcj3b6uak21",
+   "accepted": false
+  },
+  {
+   "kind": "tid",
+   "text": "3mwcj3b6uak20",
+   "accepted": false
+  },
+  {
+   "kind": "tid",
+   "text": "3mwc-j3b6-uak-2f",
+   "accepted": false
+  },
+  {
+   "kind": "tid",
+   "text": "",
+   "accepted": false
+  }
+ ]
+}

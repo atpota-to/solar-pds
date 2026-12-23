@@ -7,31 +7,19 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use solarpds_drisl::Value;
 use solarpds_repo::PublicKey;
-use solarpds_syntax::{Did, Nsid, SpaceRef, Tid};
+use solarpds_syntax::{Did, Nsid, SpaceRef};
 
 mod blake3;
+mod commit;
+mod fields;
 mod lthash;
-pub use lthash::{SetHash, TooLong};
 
-/// A commit, which is never signed.
-#[derive(Debug, Clone, Copy)]
-pub struct Commit<'a> {
-    pub repo: Did<'a>,
-    pub space: SpaceRef<'a>,
-    pub rev: Tid,
-    pub data: [u8; 32],
-}
-impl Commit<'_> {
-    pub fn json(&self) -> Value {
-        Value::Null
-    }
-    pub fn star_meta(&self) -> Vec<u8> {
-        Vec::new()
-    }
-    pub fn header(&self) -> String {
-        String::new()
-    }
-}
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod common;
+
+pub use commit::{COMMIT_VERSION, Commit, CommitError, REPO_ARCHIVE_TYPE};
+pub use lthash::{SetHash, TooLong};
 
 pub mod star {
     use alloc::vec::Vec;
