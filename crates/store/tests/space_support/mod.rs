@@ -112,6 +112,49 @@ pub fn make_tables(store: &Store, account: &Account) {
         .unwrap();
 }
 
+/// Takes a blob in and writes a record that shows it, one after the other, as
+/// a client does.
+pub fn show(store: &Store, who: &Account, uri: &str, at: &str, pictures: &[&[u8]]) {
+    for picture in pictures {
+        store
+            .upload_blob(who, &mut &picture[..], "image/png", START)
+            .unwrap();
+    }
+    let shown: Vec<(Cid, &str, usize)> = pictures
+        .iter()
+        .map(|picture| (Cid::of_raw(picture), "image/png", picture.len()))
+        .collect();
+    let bytes = record(at.split_once('/').unwrap().0, at, &shown);
+    store
+        .space_write(who, space(uri), &[put(at, &bytes)], START)
+        .unwrap()
+        .unwrap();
+}
+
+/// Loses a blob that records still name, as if it had never been brought.
+/// Nothing in the store does: while the blob is held its row cannot be deleted.
+pub fn lose(conn: &Connection, who: &Account, cid: &Cid) {
+    let key = (who.id, cid.as_bytes().as_slice());
+    let held: (String, Option<i64>) = conn
+        .query_row(
+            "SELECT mime, size FROM blob_hold WHERE account = ?1 AND cid = ?2 AND module = 'space'",
+            key,
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    for sql in [
+        "DELETE FROM blob_hold WHERE account = ?1 AND cid = ?2",
+        "DELETE FROM blob WHERE account = ?1 AND cid = ?2",
+    ] {
+        assert_eq!(conn.execute(sql, key).unwrap(), 1);
+    }
+    conn.execute(
+        "INSERT INTO blob_hold (account, cid, module, mime, size) VALUES (?1, ?2, 'space', ?3, ?4)",
+        (key.0, key.1, held.0, held.1),
+    )
+    .unwrap();
+}
+
 /// Makes an account here the authority of a space, straight in the tables.
 pub fn host(db: &Path, account: &Account, uri: &str, policy: &str) {
     let conn = Connection::open(db).unwrap();

@@ -14,11 +14,11 @@
 //! operations, `links` which records name which blobs, `rows` the numbers a
 //! repo's rows go by, `told` what a space's host has heard, `keys` the keys
 //! and what they sign, `host` the spaces whose authority is here. `read`,
-//! `export`, `import` and `check` are for the repo's side besides, and
-//! `notices` and `meta` for the authority's.
+//! `archive`, `import`, `check` and `renew` are for the repo's side besides,
+//! and `notices` and `meta` for the authority's.
 
+mod archive;
 mod check;
-mod export;
 mod host;
 mod import;
 mod keys;
@@ -27,6 +27,7 @@ mod meta;
 mod notices;
 mod oplog;
 mod read;
+mod renew;
 mod repo;
 mod rows;
 mod schema;
@@ -36,7 +37,11 @@ pub(crate) use keys::keep_kem_key;
 pub(crate) use schema::MODULE;
 pub(crate) use told::Told;
 
+pub use check::{Checked, Fault, FaultAt};
 pub use host::{MAX_UNLISTED_WRITERS, MAX_WRITERS};
+pub use import::{ArchiveError, ArchiveHead, archive_head};
+pub use read::SpaceSize;
+pub use renew::Renewed;
 pub use repo::{MAX_SPACE_RECORD, MAX_SPACE_WRITES, MAX_UNHEARD};
 
 use crate::{Account, Error, WriteError};
@@ -201,6 +206,12 @@ pub enum SpaceError {
     Reserved(usize),
     /// There would be too many of something.
     TooMany(Bound),
+    /// An archive cannot be taken in.
+    Archive(ArchiveError),
+    /// The repo was written to here while an archive was being taken in for it,
+    /// or the archive was so long in coming that what had come was cleared
+    /// away. It may well do the next time.
+    Overtaken,
     /// A write was refused for what would refuse it in a public repo: the
     /// record is not one, a blob it names is not here, the account is not
     /// active.
@@ -256,6 +267,11 @@ impl fmt::Display for SpaceError {
             SpaceError::TooMany(Bound::Revoked) => {
                 f.write_str("the space has as many credentials taken back as are kept")
             }
+            SpaceError::Archive(e) => write!(f, "{e}"),
+            SpaceError::Overtaken => f.write_str(
+                "the repo was written to here while the archive was being taken in, or the archive \
+                 took too long to come: nothing was taken from it",
+            ),
             SpaceError::Write(e) => write!(f, "{e}"),
             SpaceError::Store(e) => write!(f, "{e}"),
         }

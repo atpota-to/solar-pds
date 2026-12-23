@@ -14,10 +14,11 @@
 
 use super::links;
 use crate::session::micros;
-use crate::{Error, Store};
+use crate::{Account, Error, Store};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_drisl::Cid;
 use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
 
 /// How long rows may be written under a number with nobody seen at it before
 /// it counts as left behind, in microseconds: an hour.
@@ -29,6 +30,10 @@ const CLEAR_BYTES: i64 = 4 * 1024 * 1024;
 
 /// How many rows are cleared in one transaction that is for nothing else.
 const CLEAR_ROWS: i64 = 500;
+
+/// The longest that whoever writes a great deal waits between two
+/// transactions, for others to get in between: see [`let_others_in`].
+const MAX_PAUSE: Duration = Duration::from_millis(200);
 
 /// How many such transactions follow one another at most. What is left waits
 /// for the next write to a space, or the next opening.
@@ -46,7 +51,6 @@ pub(super) fn begin(tx: &Transaction<'_>, account: i64, now_micros: u64) -> Resu
 /// Says that rows are still being written under a number. Says no if it has
 /// been cleared away meanwhile, as after an hour of silence: what was written
 /// under it is gone, and whoever was writing has to give up.
-#[expect(dead_code, reason = "for the import of a repo, which is not here yet")]
 pub(super) fn at_work(tx: &Transaction<'_>, rows: i64, now_micros: u64) -> Result<bool, Error> {
     Ok(tx
         .prepare_cached("UPDATE space_spare SET since = ?2 WHERE rows = ?1 AND since IS NOT NULL")?
@@ -181,7 +185,37 @@ pub(super) fn clear_some(tx: &Transaction<'_>, now_micros: u64, most: i64) -> Re
     Ok(true)
 }
 
+/// Waits as long as the last of many transactions took. Somebody else who
+/// wants to write looks every so often whether the store is free, and does not
+/// stand in a queue: without a pause they might find it taken for seconds on
+/// end.
+pub(super) fn let_others_in(took: Duration) {
+    std::thread::sleep(took.min(MAX_PAUSE));
+}
+
 impl Store {
+    /// Leaves a number, and all that is under it, to be cleared, in a
+    /// transaction of its own.
+    pub(super) fn leave_rows(&self, account: &Account, rows: i64) -> Result<(), Error> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        crate::power::open_for_writes(&tx)?;
+        leave(&tx, account.id, rows)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Clears all that is nobody's, however much, with pauses for others. For
+    /// something that has taken long already and has a connection to itself.
+    pub(super) fn clear_all_spare_rows(&self, now_micros: u64) {
+        loop {
+            let began = Instant::now();
+            if !matches!(self.clear_spare_once(now_micros), Ok(true)) {
+                break;
+            }
+            let_others_in(began.elapsed());
+        }
+    }
+
     /// Clears what is nobody's, in transactions of their own, up to a bound.
     /// This is tidying: whatever goes wrong, or has no time now, waits for
     /// the next that does it.
