@@ -903,7 +903,7 @@ fn an_app_that_gives_no_answer_has_neither_let_anyone_in_nor_put_them_out() {
 }
 
 #[test]
-fn where_there_is_no_turn_to_ask_an_app_that_is_said_and_is_not_the_apps_doing() {
+fn where_there_is_no_turn_to_ask_anyone_that_is_said_and_is_nobody_elses_doing() {
     let cast = cast();
     let space = cast.space("managed", &managed(MANAGER));
     cast.manager_says(|_| may(true));
@@ -920,6 +920,30 @@ fn where_there_is_no_turn_to_ask_an_app_that_is_said_and_is_not_the_apps_doing()
     refused(&reply, 429, "RateLimitExceeded");
     assert!(reply.header("retry-after").is_some());
     given(&authorize_from(&cast.home, 2, &space, json!({})));
+    // It is the same where the reader's own address is to be asked.
+    let open = cast.space("open", &by_members(true, true));
+    cast.willing("reader.test");
+    let more = json!({"notify": notify("secret")});
+    let reply = authorize_from(&cast.home, 1, &open, more.clone());
+    refused(&reply, 429, "RateLimitExceeded");
+    given(&authorize_from(&cast.home, 2, &open, more));
+}
+
+#[test]
+fn an_app_that_says_only_now_where_it_is_is_asked_there() {
+    let cast = cast();
+    let space = cast.space("managed", &managed(MANAGER));
+    let bare = json!({"id": "did:web:manager.test", "service": []});
+    cast.world.put(
+        "https://manager.test/.well-known/did.json",
+        bare.to_string(),
+    );
+    let ask = || authorize(&cast.home, &space, json!({}));
+    refused(&ask(), 502, "UpstreamFailure");
+    cast.manager_says(|_| may(true));
+    // What was read of it is read again once a minute at most.
+    cast.home.memory.skip_ms(61_000);
+    given(&ask());
 }
 
 #[test]
@@ -1018,7 +1042,7 @@ fn a_credential_goes_by_the_policy_there_is_once_an_app_has_answered() {
     });
     cast.world.asked();
     refused(&by_ben(), 503, "ServiceUnavailable");
-    assert_eq!(cast.world.count_asked(CHECK), MOST_LOOKS);
+    assert_eq!(cast.world.count_asked(CHECK), 4);
 }
 
 #[test]

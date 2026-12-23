@@ -6,12 +6,14 @@
 
 use super::super::caller::tests::{Here, start};
 use super::*;
-use crate::oauth_support::{Client, Reply, now};
+use crate::oauth_support::{Client, Reply, now, read_reply};
 use crate::space_support::{Person, Session, World, by_members};
 use serde_json::{Value as Json, json};
-use solarpds_store::PowerState;
 use solarpds_store::space::Listener;
+use solarpds_store::{PowerState, Store};
 use solarpds_syntax::Tid;
+use std::io::{Read as _, Write as _};
+use std::net::TcpStream;
 
 /// What an app asks for that may do all there is to do with a space of one's
 /// own, and read nothing of what is in it.
@@ -692,6 +694,71 @@ fn a_change_while_writes_are_closed_is_put_off_and_looking_is_not() {
     assert_eq!(policy_of(&ann, &space), by_members(false, false));
 }
 
+/// The headers of a request to a procedure, for whoever sends it themselves.
+fn headers(session: &Session<'_>, method: &str) -> String {
+    // The nonce for its proof comes with any answer.
+    session.get("com.atproto.space.getSpace");
+    let access = &session.access;
+    let url = format!("https://{}/xrpc/{method}", session.server.host);
+    let proof = session.app.proof("POST", &url, Some(access), json!({}));
+    format!("Content-Type: application/json\r\nDPoP: {proof}\r\nAuthorization: DPoP {access}\r\n")
+}
+
+/// Asks a procedure, and does something once the server has let the request in
+/// and waits for the rest of it.
+fn post_slowly(
+    session: &Session<'_>,
+    method: &str,
+    input: &Json,
+    meanwhile: impl FnOnce(&Store),
+) -> Reply {
+    let (headers, body) = (headers(session, method), input.to_string());
+    let mut stream = TcpStream::connect(session.server.address).unwrap();
+    write!(
+        stream,
+        "POST /xrpc/{method} HTTP/1.1\r\nHost: {}\r\n{headers}Content-Length: {}\r\n\
+         Expect: 100-continue\r\n\r\n",
+        session.server.host,
+        body.len()
+    )
+    .unwrap();
+    let mut go_on = [0; 25];
+    stream.read_exact(&mut go_on).unwrap();
+    assert_eq!(&go_on, b"HTTP/1.1 100 Continue\r\n\r\n");
+    meanwhile(&session.server.store());
+    stream.write_all(body.as_bytes()).unwrap();
+    read_reply(&mut stream, false)
+}
+
+#[test]
+fn what_happens_while_a_request_is_on_its_way_counts() {
+    let home = home();
+    let app = Client::public(1);
+    let ann = home.session(&app);
+    let space = made(&ann, "club", &by_members(false, false));
+    let input = json!({"space": space});
+    let power = |state| {
+        move |store: &Store| {
+            store
+                .set_power(state, Some(1234), now() * 1_000_000)
+                .unwrap();
+        }
+    };
+    let reply = post_slowly(&ann, DELETE, &input, power(PowerState::WindingDown));
+    assert_eq!(reply.error(), (503, "ServiceUnavailable".into()));
+    assert_eq!(reply.header("retry-after"), Some("1234"));
+    power(PowerState::Awake)(&home.here.server.store());
+    assert_eq!(policy_of(&ann, &space), by_members(false, false));
+
+    // An app that has been signed out ends nothing after that.
+    let reply = post_slowly(&ann, DELETE, &input, |store| {
+        let account = store.account(&home.ann.did).unwrap().unwrap();
+        assert_eq!(store.end_oauth_sessions(&account).unwrap().len(), 1);
+    });
+    assert_eq!(reply.status, 401, "{}", reply.text());
+    assert!(home.hosted(&space).policy().is_some());
+}
+
 #[test]
 fn of_many_who_make_one_space_at_the_same_moment_one_does() {
     let home = home();
@@ -704,14 +771,7 @@ fn of_many_who_make_one_space_at_the_same_moment_one_does() {
         let all: Vec<_> = sessions
             .into_iter()
             .map(|session| {
-                let (server, access) = (session.server, session.access.clone());
-                let url = format!("https://{}/xrpc/{CREATE}", server.host);
-                // The nonce comes with a first answer.
-                session.get("com.atproto.space.getSpace");
-                let proof = session.app.proof("POST", &url, Some(&access), json!({}));
-                let headers = format!(
-                    "Content-Type: application/json\r\nDPoP: {proof}\r\nAuthorization: DPoP {access}\r\n"
-                );
+                let (server, headers) = (session.server, headers(&session, CREATE));
                 let (ready, body) = (&ready, input.to_string());
                 scope.spawn(move || {
                     ready.wait();
