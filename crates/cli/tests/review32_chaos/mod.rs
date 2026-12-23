@@ -264,6 +264,8 @@ pub struct Someone {
     hash: BTreeMap<usize, [u8; 32]>,
     /// On which servers they have had an account.
     pub been: Vec<usize>,
+    /// How often they have moved.
+    pub moved: usize,
 }
 
 /// Why somebody was not answered.
@@ -431,6 +433,7 @@ impl World {
                 login: None,
                 hash: BTreeMap::from([(*home, *hash)]),
                 been: vec![*home],
+                moved: 0,
             });
         }
         for n in 0..SERVERS {
@@ -478,6 +481,13 @@ impl World {
         (0..SERVERS)
             .find(|n| at == format!("https://{}", host(*n)))
             .unwrap_or_else(|| panic!("{did} lives at {at}"))
+    }
+
+    /// The same, and how often they have moved: the directory has every place
+    /// they have been.
+    pub fn homes(&self, did: &str) -> (usize, usize) {
+        let moved = self.people.iter().find(|one| one.did == did);
+        (self.home(did), moved.map_or(0, |one| one.moved))
     }
 
     // ── Time ──
@@ -987,6 +997,7 @@ impl World {
         let one = &mut self.people[who];
         one.person = person;
         one.home = to;
+        one.moved += 1;
         one.login = None;
         if !one.been.contains(&to) {
             one.been.push(to);

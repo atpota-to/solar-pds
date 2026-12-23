@@ -46,7 +46,7 @@ use serde_json::{Value, json};
 use solarpds_store::space::Owed;
 use solarpds_syntax::SpaceRef;
 use solarpds_testkit::Rng;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 /// The process that is one of the servers.
@@ -185,6 +185,8 @@ struct Standing {
     read: Option<u64>,
     /// Everything their repo has been: its revisions with what was in it.
     states: Vec<(String, BTreeMap<String, String>)>,
+    /// The same from before a store was put back that had nothing of it yet.
+    before: Vec<(String, BTreeMap<String, String>)>,
 }
 
 /// Somebody who is halfway to another server.
@@ -219,7 +221,9 @@ struct History<'t> {
     /// Whether no server is stopped and every clock is right.
     steady: bool,
     /// Credentials that a server was told are taken back, by server.
-    revoked: Vec<(usize, String)>,
+    revoked: Vec<(usize, usize, String)>,
+    /// Who has been deactivated at some time.
+    been_off: BTreeSet<usize>,
     /// How far off a clock has been, in seconds.
     most_off: u64,
     did: BTreeMap<&'static str, usize>,
@@ -252,6 +256,7 @@ impl<'t> History<'t> {
             copied: None,
             steady: false,
             revoked: Vec::new(),
+            been_off: BTreeSet::new(),
             most_off: 0,
             did: BTreeMap::new(),
             wrong: Vec::new(),
@@ -756,10 +761,10 @@ impl<'t> History<'t> {
 
     /// Holds that a server that was told of a credential's end goes by it.
     fn check_revoked(&mut self) {
-        for (n, credential) in self.revoked.clone() {
+        for (n, whose, credential) in self.revoked.clone() {
             let claims = space_support::oauth::claims(&credential);
             if claims["exp"].as_u64().unwrap() <= now() {
-                self.revoked.retain(|(_, one)| *one != credential);
+                self.revoked.retain(|(_, _, one)| *one != credential);
                 continue;
             }
             let space = claims["sub"].as_str().unwrap().to_owned();
@@ -777,9 +782,9 @@ impl<'t> History<'t> {
                 continue;
             };
             self.count("held to be no good");
-            let reader = &mut self.readers[0];
-            reader.keys.credential = credential.clone();
-            let headers = reader.keys.headers(&did);
+            let keys = &mut self.readers[whose].keys;
+            keys.credential = credential.clone();
+            let headers = keys.headers(&did);
             let form = space_support::oauth::form(&[("space", &space), ("repo", &did)]);
             let path = format!("/xrpc/com.atproto.space.getLatestCommit?{form}");
             let said = self
@@ -1050,7 +1055,7 @@ impl<'t> History<'t> {
                 "s{n} is told that reader{reader}'s for {uri} is no good: {said:?}"
             ));
             match said {
-                Ok((200, _)) => self.revoked.push((n, credential.clone())),
+                Ok((200, _)) => self.revoked.push((n, reader, credential.clone())),
                 Ok((status, _)) if self.world.off(n) == 0 && status != 503 => {
                     self.wrong(format!("s{n} did not take a credential back: {said:?}"));
                 }
@@ -1116,7 +1121,7 @@ impl<'t> History<'t> {
                 self.world.people[who].active = copied.active[who];
             }
         }
-        self.revoked.retain(|(at, _)| *at != n);
+        self.revoked.retain(|(at, ..)| *at != n);
         // The new revision that everything has now is not one that anybody
         // wrote: whoever was taken out stays out.
         let step = self.step;
@@ -1135,7 +1140,7 @@ impl<'t> History<'t> {
                 let uri = SpaceRef::new(&self.rooms[*room].uri).unwrap();
                 if store.space_head(&account, uri).unwrap().is_none() {
                     standing.wrote = None;
-                    standing.states.clear();
+                    standing.before.append(&mut standing.states);
                 }
             }
         }
@@ -1241,7 +1246,10 @@ impl<'t> History<'t> {
             .command(home, &[word, &format!("s{home}.db"), &did]);
         self.say(format!("{word} {}: {said:?}", self.name(who)));
         match said {
-            Ok(_) => self.world.people[who].active = on,
+            Ok(_) => {
+                self.world.people[who].active = on;
+                self.been_off.insert(who);
+            }
             Err(why) => self.wrong(format!("{word}: {why}")),
         }
     }
@@ -1507,11 +1515,17 @@ impl<'t> History<'t> {
                         continue;
                     }
                     // Whoever stood before the host said that it was not there.
-                    // Only those are asked again of whom it knows.
-                    let is_known = at.is_some()
-                        || matches!(self.rooms[room].rule, Rule::Members { .. })
-                            && self.rooms[room].members.get(&who).is_some_and(|may| may.1);
-                    if !is_known && self.said_of(&uri, who, &rev, 404) > 0 {
+                    // Only those are asked again of whom it knows, and of a
+                    // space whose authority is active when it starts.
+                    let is_known = !self.been_off.contains(&of)
+                        && (at.is_some()
+                            || matches!(self.rooms[room].rule, Rule::Members { .. })
+                                && self.rooms[room].members.get(&who).is_some_and(|may| may.1));
+                    if !is_known
+                        && [302, 404, 501]
+                            .iter()
+                            .any(|status| self.said_of(&uri, who, &rev, *status) > 0)
+                    {
                         self.count("lost by a front");
                         continue;
                     }
@@ -1627,7 +1641,7 @@ impl<'t> History<'t> {
             let right = if is_told {
                 has.1 == last.1
             } else {
-                has.0 >= known && standing.states.contains(has)
+                has.0 >= known && (standing.states.contains(has) || standing.before.contains(has))
             };
             if !right {
                 self.wrong(format!(
@@ -1639,11 +1653,15 @@ impl<'t> History<'t> {
         // Whoever was taken out of the writers is in nobody's copy.
         let listed = self.listed(room);
         for (did, (rev, _)) in &repos {
-            let struck = self.world.people.iter().any(|one| {
-                one.did == *did && self.standing[&(room, one.n)].struck.is_some()
-            });
+            let struck = self
+                .world
+                .people
+                .iter()
+                .any(|one| one.did == *did && self.standing[&(room, one.n)].struck.is_some());
             if struck && !listed.contains_key(did) {
-                self.wrong(format!("{when} still has {did}'s, of {rev}, who was taken out"));
+                self.wrong(format!(
+                    "{when} still has {did}'s, of {rev}, who was taken out"
+                ));
             }
         }
     }

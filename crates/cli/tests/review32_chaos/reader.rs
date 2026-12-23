@@ -54,6 +54,9 @@ pub struct Copy {
     pub gate: Option<Gate>,
     /// For whom the last credential was had.
     by: Option<usize>,
+    /// The server that listed the writers last, and how often its people had
+    /// moved then.
+    host: Option<(usize, usize)>,
 }
 
 /// One thing a reader was given by a server.
@@ -344,6 +347,8 @@ impl Reader {
             }
         }
         let copy = self.copies.get_mut(space).unwrap();
+        let at = world.homes(&authority(space));
+        copy.gap |= copy.host.is_some_and(|before| before != at);
         if copy.credential.is_some() && copy.gap {
             self.list(world, space);
         }
@@ -373,6 +378,16 @@ impl Reader {
     fn list(&mut self, world: &World, space: &str) {
         let of = authority(space);
         let at = world.home(&of);
+        // At another host than before everybody begins again: who was taken
+        // out where it was is not in what a move takes along.
+        let copy = self.copies.get_mut(space).unwrap();
+        if copy
+            .host
+            .replace(world.homes(&of))
+            .is_some_and(|before| before != world.homes(&of))
+        {
+            copy.rev = None;
+        }
         let since = self.copies[space].rev.clone();
         let since = since.filter(|rev| secs(rev) + REMOVED_LASTS > now());
         let whole = since.is_none();
