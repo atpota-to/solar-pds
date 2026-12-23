@@ -26,11 +26,12 @@ solarpds password store.db "$did"
 ```
 
 It is made by the program, four groups of five letters and digits, and
-shown once. It is typed in one place only: the page at
-`https://<hostname>/oauth/authorize`, where an app sends you. An app that
-asks for a password itself is given an [app password](server.md#signing-in-and-writing),
-as before; the server refuses the account password there, and says which
-of the two is meant when it is given the wrong one.
+shown once. It is typed on this server's own pages only: at
+`https://<hostname>/oauth/authorize`, where an app sends you, and at
+`https://<hostname>/account`. An app that asks for a password itself is
+given an [app password](server.md#signing-in-and-writing), as before; the
+server refuses the account password there, and says which of the two is
+meant when it is given the wrong one.
 
 | | |
 | --- | --- |
@@ -75,13 +76,13 @@ asking.
 
 ## the page
 
-It is made by the server: one style sheet, no script, no cookie, no
-picture. Whatever comes from an app or from a publisher is escaped, has
-control and direction characters taken out, and is cut to a length. A
-permission is written out in words, with the scope as the app wrote it one
-press away. A permission set is headed by its name, with its publisher's
-title set off by a line beside it, then what it comes to. What this server
-does not know is said to be so.
+It is made by the server: one style sheet, no script, no cookie, no picture.
+Whatever comes from an app or from a publisher is escaped and has control
+and direction characters taken out. The app's id and its scopes are there
+whole, and the rest is cut to a length. A permission is written out in
+words, with the scope as the app wrote it one press away. A permission set
+is headed by its name, with its publisher's title set off by a line beside
+it, then what it comes to. What this server does not know is said to be so.
 
 The app writes the address the browser opens, and could end it so that the
 page opens at the password field, below who is asking. Chromium is told not
@@ -114,7 +115,7 @@ twice at once. After that it is a new one, and the refresh token in the
 answer that was lost is of no more use: if it comes all the same, someone
 else may have had that answer. Then, and when a refresh token comes after
 its successor has been used, it is taken as stolen and the session ends. The
-access token in that answer is good until its own end, as any is.
+access token in that answer is good until its own end at the latest.
 [What this misses, and whom it can hit](#what-is-not-done), is said below.
 
 | | lasts |
@@ -145,12 +146,13 @@ document. So the publisher's server, or anyone between, cannot make a set
 say more than its publisher signed. A set may only name collections and
 methods under its own name.
 
-A set may be 32 KB long; the longest seen in use is seven.
+A set may be 32 KB long, with 64 permissions that come to 16 KB of scopes.
+The longest seen in use is seven KB.
 
-The set is read when the app asks and again when the person allows it. If
-it changed between, the page is shown again. Afterwards the session keeps
-what was shown, whatever becomes of the set; the reference lets a session
-follow its sets.
+The set is looked at when the app asks and again when the person allows it,
+from memory for up to an hour. If it is seen to have changed between, the
+page is shown again. Afterwards the session keeps what was shown, whatever
+becomes of the set; the reference lets a session follow its sets.
 
 ## nothing is kept for a stranger
 
@@ -197,19 +199,26 @@ would be a way for a stranger to shut the owner out.
 Ages are judged by the latest of the machine's clock, the newest post or
 event in the store and, for each session by itself, its own last refresh, so
 a board that starts with its clock behind does not take an old token for a
-new one. An access token is over as well once it is 25 minutes since its
-session was last given one, and the one an app had before it refreshed once
-it is that long since it was last given that. This is counted by the time
-since the start and not by the clock. Proofs are judged by that time alone,
-through the nonce in them. While the store is [waking](power.md), a token
-refused only for its age is told 503 and not that its session is over,
-because an app told that throws the session away.
+new one.
+
+An access token is over as well once it is 25 minutes since its session was
+last given one, and the one an app had before it refreshed once it is that
+long since it was last given that. This is counted by the time since the
+start and not by the clock. One from before those two is over unless the
+server remembers giving it less than 25 minutes ago, because a date from
+when the clock was ahead comes round.
+
+Proofs are judged by the time since the start alone, through the nonce in
+them. While writes are [closed](power.md), because the box is waking,
+winding down or asleep, a refresh token or a code that is refused only for
+its age is told 503 and not that its session is over, because an app told
+that throws the session away.
 
 A clock far *ahead* is not noticed: an app that refreshes under it is
 signed out. If something was posted meanwhile, the time goes on from there
 once the clock is put right, and over a restart each session goes on from
-its own last refresh. The last access token of an app that never came again
-is then good for 25 minutes after each start, until the clock has caught up.
+its own last refresh. The last access token of an app, and the one before it,
+are then good for 25 minutes after each start, until the clock has caught up.
 
 Signing in, refreshing and signing out work in every power state, as they
 do with app passwords.
@@ -249,7 +258,9 @@ On purpose, each for the reason given:
     a client throws its session away at that.
 14. A client may sign out with its refresh token and no proof. The reference
     answers yes to that and leaves the session.
-15. An access token from before a refresh is good until its own end.
+15. An access token from before a refresh is good until its own end. One from
+    before two or more is good for ten minutes at the least, and to its end if
+    the server is sure when it gave it.
 16. An app that has changed its key since someone signed in is told to have
     them sign in again.
 17. There are limits the reference does not have, or has higher: 1,024 bytes
@@ -351,13 +362,20 @@ for TLS and takes a fifth of the time `p256` does.
   same to such an app without any lateness.
 - **A used code that seems new.** A code that comes a second time within ten
   minutes ends its session, as the first may have been a thief's. With the
-  clock before the sign-in, and nothing posted since that, only the session
-  says how old the code is, and that gets older as its app refreshes. So in
-  an app that has hardly been used since, a code from days ago can be taken
-  for new in the first ten minutes after a start. So can the code of a
-  sign-in made while the clock was ahead, in the ten minutes after a start or
-  a refresh, until that time comes. Whoever finds one in a browser's history
-  then can sign that person out of that app, and gets nothing by it.
+  clock before the sign-in only the session says how old the code is. If the
+  last post is later than the clock, the session gets older as its app
+  refreshes, so in an app that has hardly been used since, a code from days
+  ago can be taken for new in the first ten minutes after a start. If the
+  clock is past the last post, because it was ahead at the sign-in or has
+  gone back since, the session gets no older by being used, and that can
+  happen in the ten minutes after each start and each refresh, until the
+  clock comes to the sign-in. Whoever finds such a code in a browser's
+  history can sign that person out of that app, and gets nothing by it.
+- **A used code that seems old.** If the clock is put right, by more than ten
+  minutes, between the first time a code comes and the second, the second is
+  refused as old and the session goes on. A thief who came first keeps it
+  then, until it ends or is ended at `/account`. For that they need the app's
+  verifier too, and an app that asked without a proof.
 - **Second factors, passkeys, a password of one's own choosing.** The
   password is the one the program made.
 - **Email.** `transition:email` is granted and there is no address to give.
