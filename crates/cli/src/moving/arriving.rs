@@ -497,30 +497,30 @@ impl Arriving<'_> {
                 }
                 Ok(false)
             }
-            // It is not the old server that says any more what the account has.
-            Way::Theirs if moved && (seen.is_gone() || seen.is_cleared()) => {
-                if seen.here.is_live() || seen.here.is_written() {
-                    println!(
-                        "{from} has nothing of {did}'s in {space} any more: what is here is left as it is"
-                    );
+            Way::Theirs if seen.is_gone() => {
+                if !moved {
+                    self.gone(space, &seen)?;
+                } else if seen.here.is_live() || seen.here.is_written() {
+                    self.say_it_stays(space);
                 }
                 Ok(false)
             }
-            Way::Theirs if seen.is_gone() => {
-                self.gone(space, &seen)?;
-                Ok(false)
-            }
-            Way::Same | Way::Theirs => self.have(space, seen),
+            Way::Same | Way::Theirs => self.have(space, seen, moved),
         }
     }
 
     /// Has a space here as the old server has it; says whether anything of it was
-    /// copied.
-    fn have(&mut self, space: SpaceRef<'_>, mut seen: Seen) -> Result<bool, Trouble> {
+    /// copied. `moved` is as in [`Arriving::copy`].
+    fn have(&mut self, space: SpaceRef<'_>, mut seen: Seen, moved: bool) -> Result<bool, Trouble> {
         // The space first, which the authority's own repo in it needs here: some
         // of what is in that is written from the policy and the members.
-        let follows = !seen.is_same_repo();
+        let stays = moved && seen.is_cleared() && seen.here.is_written();
+        let follows = !stays && !seen.is_same_repo();
         let mut new = self.bring_settings(space, &mut seen, follows)?;
+        if stays {
+            self.say_it_stays(space);
+            return Ok(new);
+        }
         if follows {
             if seen.is_cleared() && seen.here.is_written() {
                 self.clear(space)?;
@@ -531,6 +531,16 @@ impl Arriving<'_> {
         }
         self.settle(space, &seen.there)?;
         Ok(new)
+    }
+
+    /// Says that what is here of a space stays though the old server has nothing of
+    /// it any more. Once the move is made it is not that server that says what the
+    /// account has.
+    fn say_it_stays(&self, space: SpaceRef<'_>) {
+        println!(
+            "{} has nothing of {}'s in {space} any more: what is here is left as it is",
+            self.old.base, self.account.did
+        );
     }
 
     /// Has the settings of a space of which the repo here is to stay as the old

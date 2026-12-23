@@ -13,9 +13,11 @@
 mod common;
 mod mover;
 mod review31_moving;
+mod review32_home;
 
 use mover::*;
 use review31_moving::Scene;
+use review32_home::wipe;
 use serde_json::json;
 use solarpds_store::Store;
 
@@ -277,6 +279,21 @@ fn a_space_that_is_named_wrongly_is_refused_before_anything_is_done() {
     assert_eq!(is_here(&scene), before);
 }
 
+/// Has the second run stop once the directory has taken the operation, without
+/// having heard that it did.
+fn made_and_not_known(scene: &Scene) {
+    let (taken, did) = (scene.directory.clone(), scene.did.clone());
+    let moves = scene.directory.log(&scene.did).len();
+    scene.directory.twist(move |req| {
+        if req.method == "POST" {
+            taken.take(&did, solarpds_drisl::from_json(&req.body).unwrap());
+        }
+        (taken.log(&did).len() > moves).then(ill)
+    });
+    assert!(!scene.finish().ok);
+    scene.directory.straight();
+}
+
 #[test]
 fn what_stayed_here_is_not_replaced_once_the_move_is_made() {
     // The directory took the operation and did not say so. Meanwhile an app
@@ -290,16 +307,7 @@ fn what_stayed_here_is_not_replaced_once_the_move_is_made() {
     scene.leave(&["--without-spaces"]).done();
     let before = is_here(&scene);
     scene.copy().done();
-    let (taken, did) = (scene.directory.clone(), scene.did.clone());
-    let moves = scene.directory.log(&scene.did).len();
-    scene.directory.twist(move |req| {
-        if req.method == "POST" {
-            taken.take(&did, solarpds_drisl::from_json(&req.body).unwrap());
-        }
-        (taken.log(&did).len() > moves).then(ill)
-    });
-    assert!(!scene.finish().ok);
-    scene.directory.straight();
+    made_and_not_known(&scene);
     let there = scene.other.store();
     found(&there, &scene.did, &own, &[], false);
     write(&there, &scene.did, &own, "new", "one line", &[]);
@@ -308,6 +316,32 @@ fn what_stayed_here_is_not_replaced_once_the_move_is_made() {
     says(&said, "already: finishing the move");
     says(&said, &format!("{own} was not copied"));
     assert_eq!(is_here(&scene), before);
+    is_home(&scene);
+}
+
+/// Who is in a space is brought by the run that finishes the move, also where the
+/// account has written nothing. What is written here is not deleted by it any more.
+#[test]
+fn a_space_in_which_nothing_is_written_yet_comes_once_the_move_is_made() {
+    let scene = Scene::coming("made-empty");
+    let (own, fresh) = (scene.own(), room(&scene.did, "fresh"));
+    let there = scene.other.store();
+    found(&there, &scene.did, &own, &[], false);
+    write(&there, &scene.did, &own, "letters", "years of them", &[]);
+    scene.copy().done();
+    made_and_not_known(&scene);
+    found(&there, &scene.did, &fresh, &[FAR], false);
+    enrol(&there, &own, &[FAR]);
+    wipe(&there, &scene.did, &own);
+    let said = scene.finish().done();
+    says(&said, "already: finishing the move");
+    let let_in = Some(vec![FAR.to_owned()]);
+    assert_eq!(members(&scene.here(), &fresh), let_in, "{said}");
+    assert_eq!(members(&scene.here(), &own), let_in, "{said}");
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["letters"]);
+    let of = &scene.other.url;
+    let stays = format!("{of} has nothing of {}'s in {own} any more", scene.did);
+    says(&said, &stays);
     is_home(&scene);
 }
 
