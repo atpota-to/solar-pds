@@ -806,6 +806,49 @@ fn what_was_owed_when_a_server_stopped_is_told_when_it_starts() {
 }
 
 #[test]
+fn what_a_host_has_heard_is_written_down_once_after_a_start_and_after_a_sleep() {
+    let mut two = two();
+    let db = rusqlite::Connection::open(&two.away.server.path).unwrap();
+    let ask = |sql: &str| -> i64 { db.query_row(sql, [], |row| row.get(0)).unwrap() };
+    let is_noted = || ask("SELECT told = rev FROM space_repo") == 1;
+    let hears = |two: &Two, text: &str| {
+        two.world.asked();
+        two.ben_writes(text);
+        settle(&two.away);
+        assert_eq!(two.world.count_asked(HOME), 1);
+        assert!(owed(&two.away).is_empty());
+    };
+    hears(&two, "a");
+    assert!(is_noted(), "the first time it is written down at once");
+    hears(&two, "b");
+    assert!(!is_noted(), "a sync for each notice is one too many");
+    // Whoever starts anew knows nothing of it, and says it once more.
+    two.world.asked();
+    two.away.restart();
+    settle(&two.away);
+    assert_eq!(two.world.count_asked(HOME), 1);
+    assert!(is_noted());
+    // From here on there is nothing to say and nothing to write.
+    let before = ask("PRAGMA data_version");
+    two.away.restart();
+    settle(&two.away);
+    rests(&two.away);
+    assert_eq!(two.world.count_asked(HOME), 1);
+    assert_eq!(ask("PRAGMA data_version"), before);
+    // A sleep does the same, with nothing said, and not before it is over.
+    hears(&two, "c");
+    let store = two.away.server.store();
+    let at = now() * 1_000_000;
+    store.set_power(PowerState::Asleep, None, at).unwrap();
+    settle(&two.away);
+    assert!(!is_noted());
+    store.set_power(PowerState::Awake, None, at).unwrap();
+    settle(&two.away);
+    assert!(is_noted());
+    assert_eq!(two.world.count_asked(HOME), 1);
+}
+
+#[test]
 fn going_to_sleep_in_the_middle_of_a_notice_ends_with_that_one() {
     let two = two();
     let path = two.away.server.path.clone();

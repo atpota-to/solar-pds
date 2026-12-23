@@ -6,6 +6,10 @@
 //! would double what a write costs the disk, and a failing disk would send
 //! the same notice for ever. Until then it is remembered here, so after a
 //! restart a host may be told once more what it knows, which it passes over.
+//! Once more and not at every start: a server that has said all there was to say
+//! when it started or woke has all that is remembered written down together
+//! ([`Store::space_write_told`]), or a repo that nobody writes in any more
+//! would be told of each morning.
 //!
 //! It is written at once when a repo's host has never answered before, since
 //! those are counted and bounded, and when it had failed to before.
@@ -88,7 +92,8 @@ pub enum Word {
     /// to tell it.
     Settled,
     /// It is not written down that the host has. A running server that has told
-    /// it writes that down with the next write to the repo.
+    /// it writes that down with the next write to the repo, or once it has said
+    /// all there is to say after it next starts or wakes.
     Under {
         /// The last revision the host is known to have.
         last: Tid,
@@ -201,6 +206,20 @@ impl Store {
             }
         };
         match done {
+            Err(Error::WritesClosed) => Ok(()),
+            other => other,
+        }
+    }
+
+    /// Writes down all that is remembered of what the hosts of spaces have taken
+    /// word of, in one transaction, or in none if nothing is. For a server to
+    /// call once it has said all there was to say after a start or a sleep.
+    /// While writes are closed it stays remembered.
+    pub fn space_write_told(&self) -> Result<(), Error> {
+        if self.told.0.borrow().is_empty() {
+            return Ok(());
+        }
+        match self.write_told() {
             Err(Error::WritesClosed) => Ok(()),
             other => other,
         }

@@ -52,12 +52,28 @@ pub(super) fn round(office: Office<'_>) -> Option<Instant> {
                 continue;
             }
             rest(hands);
+            note_told(office);
             let now_ms = office.memory.now_ms();
             let next_ms = notifier.state().desk.next_ms()?;
             let wait = Duration::from_millis(next_ms.saturating_sub(now_ms));
             return Some(Instant::now() + wait);
         }
     })
+}
+
+/// Once all has been told that there was to tell after a start or a sleep:
+/// writes down what the hosts of spaces have heard, or each start would tell
+/// them all of it again. Not after every round: that would be a sync for nearly
+/// every notice.
+fn note_told(office: Office<'_>) {
+    if !std::mem::take(&mut office.notifier.state().noting) {
+        return;
+    }
+    let written = office.app().store().space_write_told();
+    if let Err(why) = written {
+        let line = format!("writing down what other servers have heard: {why}");
+        office.notifier.say(office.memory.now_ms(), &line);
+    }
 }
 
 /// Waits for whoever is still there to be gone. One that a defect has ended
@@ -208,6 +224,7 @@ fn look(office: Office<'_>, seen: u64) -> Result<(), Error> {
         });
         if !std::mem::replace(&mut state.settled, true) {
             state.desk.begin_anew();
+            state.noting = true;
         }
     }
     store.space_each_owed(&mut |owed: Owed| {

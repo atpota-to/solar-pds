@@ -329,6 +329,52 @@ fn more_answers_than_are_remembered_are_written_down_together() {
     assert_eq!(w.owed(), None);
 }
 
+/// Once all has been said after a start, a server has what it remembers written
+/// down, so that the next start does not say it again.
+#[test]
+fn what_is_remembered_is_written_down_when_that_is_asked_for() {
+    let w = world("told-write");
+    let version = || -> i64 {
+        w.conn
+            .query_row("PRAGMA data_version", [], |r| r.get(0))
+            .unwrap()
+    };
+    w.store.space_write_told().unwrap();
+    let one = w.write("one");
+    w.outcome(&w.owed().unwrap(), Outcome::Told, START);
+    // With nothing remembered nothing is written, not even an empty commit.
+    let before = version();
+    w.store.space_write_told().unwrap();
+    assert_eq!(version(), before);
+
+    let two = w.write("two");
+    w.outcome(&w.owed().unwrap(), Outcome::Told, START);
+    assert_eq!(w.row().0, Some(number(one.rev)));
+    // Not while writes are closed, and that is no error: it stays remembered.
+    let power = |state| w.store.set_power(state, None, START).unwrap();
+    power(PowerState::Asleep);
+    w.store.space_write_told().unwrap();
+    power(PowerState::Awake);
+    assert_eq!(w.row().0, Some(number(one.rev)));
+    assert_eq!(w.owed(), None);
+    w.store.space_write_told().unwrap();
+    assert_eq!(w.row(), (Some(number(two.rev)), None, 0));
+    assert_eq!(w.owed(), None);
+
+    // Whatever was written meanwhile is not taken for heard.
+    let three = w.write("three");
+    w.outcome(&w.owed().unwrap(), Outcome::Told, START);
+    w.conn
+        .execute("UPDATE space_repo SET told = NULL", [])
+        .unwrap();
+    w.store.space_write_told().unwrap();
+    assert_eq!(w.row().0, None);
+    match w.owed() {
+        Some(Owed::Repo { rev, .. }) => assert_eq!(rev, three.rev),
+        other => panic!("{other:?}"),
+    }
+}
+
 /// Between finding what is owed and saying it anything can happen, and so it
 /// is asked for once more by its number.
 #[test]

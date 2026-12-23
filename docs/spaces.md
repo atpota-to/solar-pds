@@ -198,7 +198,9 @@ not come in.
 
 What a space's host has still to be told is on the disk with the write
 itself, so that stopping the server loses none of it. A thread tells it and
-ends when there is nothing left to tell.
+ends when there is nothing left to tell. That a host has heard is written
+down later, so the first start after a write may tell it once more, and the
+starts after that do not.
 
 The host of the space is told first. The first time an account writes in a
 space that is hosted elsewhere, the app waits for that, for three seconds at
