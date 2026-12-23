@@ -956,3 +956,6 @@ fn what_went_wrong_on_this_side_is_not_held_against_the_server() {
     assert!(desk.claim(12345, "https://one.test", NOW).is_none());
     assert!(desk.take(12345).is_none());
 }
+
+#[path = "review31_truth_desk.rs"]
+mod review31_truth_desk;
