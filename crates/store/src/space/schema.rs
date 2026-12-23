@@ -16,7 +16,9 @@ const V1: &str = "
 -- account here. policy is its JSON, null when the space is not hosted here or
 -- has been deleted. rev is the space's own revision, which counts what happens
 -- to its writers. deleted is when it was deleted, and was_personal whether
--- only the authority may be told so.
+-- only the authority may be told so. In a space that has a policy, deleted is
+-- when a move brought that here, until the space is let go of or the account
+-- is deactivated, and null if no move did.
 CREATE TABLE space (
     id           INTEGER PRIMARY KEY,
     uri          TEXT NOT NULL UNIQUE,
@@ -39,7 +41,10 @@ CREATE TABLE space (
 -- failed. They are in the commit's own row, so what is owed is on disk with
 -- what it is owed for.
 -- source_rev and source_data are the head of the archive the repo came from,
--- until it is first written to here or the account is deactivated.
+-- which is before rev, or once the account has moved away and the repo has gone
+-- along, the head it had then, which is rev and data themselves. Null for a
+-- repo that was made here, and from when it is first written to here or the
+-- account is deactivated.
 CREATE TABLE space_repo (
     id          INTEGER PRIMARY KEY,
     space       INTEGER NOT NULL,
