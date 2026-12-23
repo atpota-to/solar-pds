@@ -93,7 +93,7 @@ pub(in crate::space) fn after(here: &Here, ms: u64) {
 }
 
 /// Whether a server is telling anybody anything, or has a timer for it.
-fn is_running(here: &Here) -> bool {
+pub(in crate::space) fn is_running(here: &Here) -> bool {
     here.notifier().state().running
 }
 
@@ -1483,18 +1483,21 @@ fn after_a_sleep_writers_elsewhere_are_asked_what_was_missed() {
     );
     settle(&two.home);
     rests(&two.home);
-    // A nap within the hour asks nobody. The next one after it does.
+    // A nap within the hour asks nobody until that is over. The next one after
+    // it does.
     let store = two.home.server.store();
     let nap = |two: &Two| {
         let at = now() * 1_000_000;
         store.set_power(PowerState::Asleep, None, at).unwrap();
-        rests(&two.home);
         settle(&two.home);
+        rests(&two.home);
         store.set_power(PowerState::Awake, None, at).unwrap();
         settle(&two.home);
     };
     nap(&two);
     assert_eq!(two.world.count_asked(LATEST), 0);
+    let left = two.home.notifier().state().desk.next_ms().unwrap() - two.home.memory.now_ms();
+    assert!((59 * MINUTE_MS..=HOUR_MS).contains(&left), "{left}");
     two.home.set_clock(now() + 2 * 3600);
     nap(&two);
     assert_eq!(two.world.count_asked(LATEST), 1);

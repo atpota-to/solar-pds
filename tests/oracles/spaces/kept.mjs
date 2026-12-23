@@ -185,7 +185,7 @@ export const KEPT = [
     where: 'host',
     step: 'since it asked',
     answer: true,
-    why: 'once it is awake it asks those it knows to have written, each once, where their repos are',
+    why: 'once it is awake it asks those it knows to have written where their repos are, and once more only whoever it cannot reach',
   },
 
   // ── Moving ──

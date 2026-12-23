@@ -213,6 +213,13 @@ fn after_a_storm_everyone_knows_everything_and_all_is_quiet() {
             assert!(rev >= known, "a repo went back");
         }
     }
+    // The third is asked for after each nap, an hour after the last time. They
+    // have no server, and a day later that is given up.
+    let start = now();
+    for hours in 1..=26 {
+        two.home.set_clock(start + hours * 3600);
+        after(&two.home, HOUR_MS);
+    }
     rests(&two.home);
     rests(&two.away);
     until("someone still waits", || {

@@ -21,7 +21,8 @@
 //!   left alone for a while, and [`updates`], what those who listen to a space
 //!   are to hear.
 //! - [`sending`] tells somebody something and judges the answer, and
-//!   [`asking`] asks a writer's server where a repo is.
+//!   [`asking`] asks a writer's server where a repo is. [`whom`] is which
+//!   writers are asked that, and when.
 
 mod asking;
 mod desk;
@@ -29,6 +30,7 @@ mod hosts;
 mod round;
 mod sending;
 mod updates;
+mod whom;
 
 use super::Office;
 use crate::oauth::{Memory, hold};

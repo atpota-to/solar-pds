@@ -272,7 +272,7 @@ fn listeners(notifier: &Notifier, store: &Store, now: (u64, u64)) -> Result<(), 
 fn writers(notifier: &Notifier, store: &Store, now: (u64, u64)) -> Result<(), Error> {
     let (now_ms, now_micros) = now;
     let mut state = notifier.state();
-    state.desk.begin_asking(now_micros);
+    state.desk.begin_asking(now_micros, now_ms);
     while let Some(after) = state.desk.wants_writers() {
         let after = after.cloned();
         drop(state);

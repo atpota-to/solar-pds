@@ -1,0 +1,211 @@
+//! Who is to be asked where their repos are after a start or a sleep, and who
+//! of them once more: whoever could not be reached, or gave an answer that
+//! nothing could be made of yet.
+//!
+//! When a house has its power back, the box is there before the router is. So
+//! the first time round may reach nobody. Those who were missed are asked
+//! again a minute after it is over, all of them together, and then after waits
+//! that double up to an hour, until each has answered or a day has gone by.
+//! Their own servers may have given up long before that, and would say nothing
+//! until they write again.
+//!
+//! There is one time for all of them, and none once nobody is missed. The desk
+//! has one of them asked at a time. This is only the list.
+
+use super::desk::End;
+use super::hosts::{HOUR_MS, MINUTE_MS, given, growing};
+use solarpds_store::space::FarWriter;
+use std::collections::VecDeque;
+
+/// How many who were missed are remembered.
+const MOST_MISSED: usize = 128;
+
+/// How many in a row can be missed before that is taken for a sign that nobody
+/// can be reached just now, and the rest is left for the next time.
+const MOST_IN_A_ROW: u32 = 8;
+
+/// How long they are asked again and again, in milliseconds: a day.
+const GIVEN_UP_MS: u64 = 24 * HOUR_MS;
+
+/// Someone who was missed.
+#[derive(Debug)]
+struct Missed {
+    /// Who.
+    writer: FarWriter,
+    /// Not before this, since their server said so.
+    from_ms: u64,
+}
+
+/// What to do next.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Next {
+    /// To ask this one.
+    Ask(FarWriter),
+    /// To take more of them from the store: see [`Asking::more`].
+    Page,
+    /// To wait: see [`Asking::again_ms`].
+    Wait,
+    /// Nothing. Everybody has been asked.
+    Over,
+}
+
+/// Those who are asked.
+#[derive(Debug)]
+pub(super) struct Asking {
+    /// When this began, by the wall clock, in microseconds.
+    pub began_micros: u64,
+    /// The next of those that the store has.
+    page: VecDeque<FarWriter>,
+    /// The last of that page, after whom the next begins.
+    last: Option<FarWriter>,
+    /// Whether that was the last page.
+    all: bool,
+    /// Who was missed, whoever was asked last at the end.
+    missed: VecDeque<Missed>,
+    /// How many of those, from the first on, have still to be asked again this
+    /// time.
+    left: usize,
+    /// How many in a row could not be reached this time.
+    row: u32,
+    /// How many times it has been gone through them.
+    times: u32,
+    /// When it is gone through them again, if that is not going on.
+    again_ms: Option<u64>,
+    /// When those who are missed are given up on.
+    until_ms: u64,
+}
+
+impl Asking {
+    /// Begins with the first there is.
+    pub(super) fn new(now_micros: u64, now_ms: u64) -> Asking {
+        Asking {
+            began_micros: now_micros,
+            page: VecDeque::new(),
+            last: None,
+            all: false,
+            missed: VecDeque::new(),
+            left: 0,
+            row: 0,
+            times: 0,
+            again_ms: None,
+            until_ms: now_ms.saturating_add(GIVEN_UP_MS),
+        }
+    }
+
+    /// Whether the store is to be asked for more of them, and after whom.
+    pub(super) fn wants_more(&self) -> Option<Option<&FarWriter>> {
+        let wants = self.again_ms.is_none() && self.left == 0 && self.page.is_empty() && !self.all;
+        wants.then_some(self.last.as_ref())
+    }
+
+    /// Takes a page of them, or none if there are no more.
+    pub(super) fn more(&mut self, page: Vec<FarWriter>) {
+        match page.last() {
+            None => self.all = true,
+            last => self.last = last.cloned(),
+        }
+        self.page = page.into();
+    }
+
+    /// When it is gone through those who were missed again.
+    pub(super) fn again_ms(&self) -> Option<u64> {
+        self.again_ms
+    }
+
+    /// Begins with that if it is time, and gives whether it has.
+    pub(super) fn begins_again(&mut self, now_ms: u64) -> bool {
+        let is_time = self.again_ms.is_some_and(|again| again <= now_ms);
+        if is_time {
+            self.again_ms = None;
+            self.left = self.missed.len();
+            self.row = 0;
+        }
+        is_time
+    }
+
+    /// Who is next.
+    ///
+    /// The first time it is gone through everybody the store has, whoever is
+    /// missed, as long as there is room to remember them. After that, or if
+    /// there is none, some in a row who cannot be reached are enough: the next
+    /// time begins with the others.
+    pub(super) fn next(&mut self, now_ms: u64) -> Next {
+        if self.again_ms.is_some() {
+            return Next::Wait;
+        }
+        let is_first = self.times == 0 && self.missed.len() < MOST_MISSED;
+        if is_first || self.row < MOST_IN_A_ROW {
+            while self.left > 0 {
+                self.left -= 1;
+                match self.missed.pop_front() {
+                    Some(missed) if missed.from_ms > now_ms => self.missed.push_back(missed),
+                    Some(missed) => return Next::Ask(missed.writer),
+                    None => {}
+                }
+            }
+            if let Some(writer) = self.page.pop_front() {
+                return Next::Ask(writer);
+            }
+            if !self.all {
+                return Next::Page;
+            }
+        }
+        self.end(now_ms)
+    }
+
+    /// Ends going through them this time.
+    fn end(&mut self, now_ms: u64) -> Next {
+        self.left = 0;
+        self.times = self.times.saturating_add(1);
+        if now_ms >= self.until_ms {
+            // Whoever has not been asked at all for want of room is not to
+            // pay for them: it begins anew after the last who was.
+            self.missed.clear();
+            self.times = 0;
+            self.until_ms = now_ms.saturating_add(GIVEN_UP_MS);
+        }
+        if self.all && self.page.is_empty() && self.missed.is_empty() {
+            return Next::Over;
+        }
+        self.again_ms = Some(now_ms.saturating_add(growing(MINUTE_MS, self.times)));
+        Next::Wait
+    }
+
+    /// Takes what came of asking one of them.
+    pub(super) fn came(&mut self, writer: FarWriter, end: End, now_ms: u64) {
+        match end {
+            End::Failed(_) | End::Nowhere | End::Ours => {
+                self.row += 1;
+                self.miss(writer, 0);
+            }
+            End::NotNow(asked) | End::TooMuch(asked) => {
+                self.row = 0;
+                self.miss(writer, now_ms.saturating_add(given(asked)));
+            }
+            // Nobody was asked, for another at the same place had failed.
+            End::Alone => self.miss(writer, 0),
+            End::Nothing => {}
+            _ => self.row = 0,
+        }
+    }
+
+    /// Remembers that one of them was missed, and is to be asked again from
+    /// `from_ms` on. If there is no more room, whoever was asked longest ago is
+    /// let go.
+    pub(super) fn miss(&mut self, writer: FarWriter, from_ms: u64) {
+        let same =
+            |one: &Missed| (&one.writer.space, &one.writer.did) == (&writer.space, &writer.did);
+        if self.missed.iter().any(same) {
+            return;
+        }
+        if self.missed.len() >= MOST_MISSED {
+            self.missed.pop_front();
+            self.left = self.left.saturating_sub(1);
+        }
+        self.missed.push_back(Missed { writer, from_ms });
+    }
+}
+
+#[cfg(test)]
+#[path = "whom_tests.rs"]
+mod tests;
