@@ -22,6 +22,7 @@ use oauth_support::{
 };
 use publisher::{COLLECTION, Publisher, repo, stored};
 use serde_json::{Value, json};
+use solarpds_repo::{Curve, SigningKey};
 use solarpds_server::Trouble;
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -383,6 +384,86 @@ fn an_account_whose_spaces_are_not_on_is_told_before_an_app_would_write_in_anoth
     let text = page(&server, write);
     assert!(text.contains("This account is switched off on this server."));
     assert!(!text.contains("Spaces are not switched on"));
+}
+
+/// Switches an account's spaces on, as `solarpds spaces on` does: a key of its
+/// own, and a document that names it.
+fn switch_on(server: &Server, did: &str) {
+    let store = server.store();
+    let account = store.account(did).unwrap().unwrap();
+    let secret = [did.as_bytes()[8]; 32];
+    let key = SigningKey::from_bytes(Curve::P256, &secret).unwrap();
+    let doc = store.did_doc(&account).unwrap().unwrap();
+    let mut json = Vec::new();
+    solarpds_drisl::to_json(&doc, &mut json).unwrap();
+    let mut doc: Value = serde_json::from_slice(&json).unwrap();
+    let methods = doc["verificationMethod"].as_array_mut().unwrap();
+    methods.push(json!({
+        "id": format!("{did}#atproto_kem"),
+        "type": "Multikey",
+        "controller": did,
+        "publicKeyMultibase": key.public().to_multikey(),
+    }));
+    let doc = solarpds_drisl::from_json(doc.to_string().as_bytes()).unwrap();
+    let mut bytes = Vec::new();
+    assert!(doc.encode(&mut bytes));
+    let handle = account.handle.as_deref();
+    store.set_kem_key(&account, &secret).unwrap();
+    assert!(!store.spaces_on(&account).unwrap());
+    store
+        .set_identity(did, handle, &bytes, now() * 1_000_000)
+        .unwrap();
+    assert!(store.spaces_on(&account).unwrap());
+}
+
+/// With the spaces on there is nothing to say of it, and what the app asks for
+/// is said as ever. The server that was running when they were switched on goes
+/// by it from then on.
+#[test]
+fn an_account_whose_spaces_are_on_is_told_nothing_of_it() {
+    let server = start("spaces-on");
+    let write = "atproto space:net.example.album?authority=*&collection=net.example.photo";
+    assert!(page(&server, write).contains(SHUT));
+    switch_on(&server, DID);
+    let text = page(&server, write);
+    assert!(!text.contains("Spaces are not switched on"), "{text}");
+    assert!(!text.contains("solarpds spaces on"), "{text}");
+    assert!(
+        text.contains("<li>Every net.example.album space "),
+        "{text}"
+    );
+}
+
+/// Where the page could be anyone's it speaks of spaces that are not on as long
+/// as one account that can sign in has them off, and no longer.
+#[test]
+fn where_all_accounts_have_their_spaces_on_nothing_is_said_of_it() {
+    let server = start("spaces-all-on");
+    let (second, third) = (
+        "did:plc:zzzzzzzzzzzzzzzzzzzzzzzz",
+        "did:plc:yyyyyyyyyyyyyyyyyyyyyyyy",
+    );
+    add_account(&server.store(), second, "other.test");
+    add_account(&server.store(), third, "third.test");
+    let write = "atproto space:net.example.album?authority=*&collection=net.example.photo";
+    let general = "Spaces are not switched on yet for every account on this server.";
+    assert!(page(&server, write).contains(general));
+    switch_on(&server, DID);
+    switch_on(&server, second);
+    assert!(page(&server, write).contains(general));
+    // Nobody signs in as one that is switched off.
+    let at = now() * 1_000_000;
+    server.store().deactivate(third, at).unwrap();
+    assert!(!page(&server, write).contains("Spaces are not switched on"));
+    server.store().activate(third, at).unwrap();
+    assert!(page(&server, write).contains(general));
+    switch_on(&server, third);
+    let text = page(&server, write);
+    assert!(!text.contains("Spaces are not switched on"), "{text}");
+    assert!(
+        text.contains("<li>Every net.example.album space "),
+        "{text}"
+    );
 }
 
 #[test]
