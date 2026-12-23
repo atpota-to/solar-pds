@@ -106,7 +106,10 @@ pub(super) fn import_repo(
     let mut file = receive(office, given)?;
     let head = archive_head(&mut file).map_err(repo_refused)?;
     let space = reference(&head.space)?;
-    if let Err(refused) = may_replace(&office.app(), auth, space, &head.did) {
+    // A statement of its own: in the head of the `if` the store would be had
+    // to the end of the block, while a whole archive is read.
+    let may = may_replace(&office.app(), auth, space, &head.did);
+    if let Err(refused) = may {
         // Whoever sends a bad archive is told that, whatever else is wrong.
         rewind(&mut file)?;
         archive_whole(&mut file).map_err(repo_refused)?;
