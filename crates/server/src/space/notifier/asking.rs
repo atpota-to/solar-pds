@@ -83,7 +83,7 @@ pub(super) fn ask(office: Office<'_>, job: u64, writer: &FarWriter) -> End {
     let word = (told.status == 200)
         .then(|| read(&told.body, space, did))
         .flatten();
-    let Some((rev, data)) = word.filter(|(rev, _)| *rev > writer.repo_rev) else {
+    let Some((rev, data)) = word.filter(|(rev, _)| Some(*rev) > writer.repo_rev) else {
         return End::Answered;
     };
     let word = Word {

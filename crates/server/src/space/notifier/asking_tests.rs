@@ -7,7 +7,7 @@ use super::super::round::tests::{
 };
 use super::*;
 use crate::oauth_support::{claims, now};
-use crate::space_support::{Asked, Ill, send, until};
+use crate::space_support::{Asked, Ill, by_members, send, until};
 use serde_json::{Value as Json, json};
 use std::sync::{Arc, Mutex};
 
@@ -269,6 +269,41 @@ fn a_server_that_does_not_know_the_question_is_not_left_alone_for_it() {
         let asked = asked.iter().filter(|asked| asked.at.starts_with(LATEST));
         assert_eq!(asked.count(), times, "{answer:?}");
     }
+}
+
+/// A list has two hundred on it who have never written. They are on one server
+/// here, which says so of each.
+#[test]
+fn of_many_who_never_wrote_only_some_are_asked_each_time() {
+    let mut two = two();
+    let list = two.ann.space("list");
+    let people: Vec<_> = (0..200)
+        .map(|n| crate::space_support::Person::new(&format!("m{n}"), "many.test"))
+        .collect();
+    let mut members = vec![(&two.ben, true, true)];
+    for person in &people {
+        person.publish(&two.world);
+        members.push((person, true, true));
+    }
+    two.home
+        .server
+        .keep_space(&two.ann, &list, &by_members(false, false), &members);
+    settle(&two.home);
+    let latest = "https://many.test/xrpc/com.atproto.space.getLatestCommit";
+    two.world.does(latest, |_| refuses(400, "RepoNotFound"));
+    two.world.does(LATEST, |_| refuses(400, "RepoNotFound"));
+    let mut all = std::collections::BTreeSet::new();
+    for _ in 0..12 {
+        again(&mut two);
+        rests(&two.home);
+        let asked = two.world.asked();
+        let of = |asked: &&Asked| asked.at.contains("getLatestCommit");
+        let asked: Vec<String> = asked.iter().filter(of).map(|a| a.at.clone()).collect();
+        assert_eq!(asked.len(), 64);
+        all.extend(asked);
+    }
+    assert!(all.len() > 128, "others the next time: {}", all.len());
+    assert_eq!(writers(&two.home, &list), []);
 }
 
 #[test]

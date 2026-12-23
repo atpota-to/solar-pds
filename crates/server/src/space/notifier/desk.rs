@@ -11,7 +11,7 @@
 
 use super::hosts::{Hosts, MINUTE_MS, given, make_room, pause};
 use super::updates::{Listener, Queue, Quiet, Update, Updates};
-use super::whom::{Asking, Next};
+use super::whom::{Asking, More, Next};
 use crate::space::identities::origin;
 use solarpds_store::space::{FarWriter, Owed};
 use solarpds_syntax::{SpaceRef, Tid};
@@ -511,9 +511,8 @@ impl Desk {
         }
     }
 
-    /// Whether the store is to be asked for writers elsewhere, and after
-    /// whom.
-    pub(super) fn wants_writers(&self) -> Option<Option<&FarWriter>> {
+    /// Whether the store is to be asked for writers elsewhere, and for whom.
+    pub(super) fn wants_writers(&self) -> Option<More<&FarWriter>> {
         let more = self.asking.as_ref()?.wants_more()?;
         let under_way = self.jobs.iter().any(|job| matches!(job.what, What::Far(_)));
         (!under_way).then_some(more)

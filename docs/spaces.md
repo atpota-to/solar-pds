@@ -244,6 +244,13 @@ until that hour is over. A box is often there before the network is, so whoever
 could not be reached is asked again after a minute, and then after waits that
 grow to an hour, for a day.
 
+Somebody on a space's list who has not written yet may have written for the
+first time meanwhile. Of those with a repo elsewhere up to 64 are asked as well,
+others each time. Their servers, and the directory their DIDs are looked up in,
+learn by it that this server wants to know of them, and their servers also in
+which space. What anybody else on the list wrote first during a sleep is heard
+of with the next thing they write.
+
 What the [power states](power.md#the-states) mean for spaces:
 
 | | |

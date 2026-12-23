@@ -32,10 +32,13 @@ fn goes(
                 assert!(asking.missed.len() <= MOST_MISSED);
             }
             Next::Page => {
-                let after = asking.wants_more().unwrap();
-                let from = after.map_or(0, |last| {
-                    all.iter().position(|one| one == last).unwrap() + 1
-                });
+                let from = match asking.wants_more().unwrap() {
+                    More::Unheard => all.len(),
+                    More::Writers(None) => 0,
+                    More::Writers(Some(last)) => {
+                        all.iter().position(|one| one == last).unwrap() + 1
+                    }
+                };
                 asking.more(all[from..].iter().take(16).cloned().collect());
             }
             Next::Wait => return asked,
@@ -212,6 +215,51 @@ fn whoever_says_when_to_come_back_is_not_asked_before_that() {
         (363, vec![1]),
     ];
     assert_eq!(asked, want);
+}
+
+/// They come once, after all others, and are asked again like the others if
+/// they are missed.
+#[test]
+fn some_who_were_never_heard_of_are_asked_after_those_who_write() {
+    let all = crowd(6);
+    let mut asking = Asking::new(5, NOW);
+    let end = |at: usize| match at {
+        1 | 5 => End::Nowhere,
+        _ => End::Answered,
+    };
+    let mut asked = Vec::new();
+    let mut now = NOW;
+    let mut wanted = Vec::new();
+    loop {
+        match asking.next(now) {
+            Next::Ask(writer) => {
+                let at = all.iter().position(|one| *one == writer).unwrap();
+                asked.push(at);
+                asking.came(
+                    writer,
+                    if now == NOW { end(at) } else { End::Answered },
+                    now,
+                );
+            }
+            Next::Page => {
+                let more = asking.wants_more().unwrap();
+                let page = match more {
+                    More::Writers(None) => &all[..2],
+                    More::Writers(Some(_)) => &[],
+                    More::Unheard => &all[4..],
+                };
+                wanted.push(matches!(more, More::Unheard));
+                asking.more(page.to_vec());
+            }
+            Next::Wait => {
+                now = asking.again_ms().unwrap();
+                assert!(asking.begins_again(now));
+            }
+            Next::Over => break,
+        }
+    }
+    assert_eq!(asked, [0, 1, 4, 5, 1, 5]);
+    assert_eq!(wanted, [false, false, true]);
 }
 
 #[test]

@@ -10,6 +10,7 @@
 use super::desk::End;
 use super::sending::one;
 use super::updates::Listener;
+use super::whom::More;
 use super::{Notifier, STACK, State};
 use crate::oauth::{SENDERS, random};
 use crate::respond::log;
@@ -26,6 +27,11 @@ const STORE_AGAIN: Duration = Duration::from_secs(60);
 
 /// How many writers elsewhere are taken from the store at once.
 const PAGE: usize = 16;
+
+/// How many are asked, after a start or a sleep, of those who may write in the
+/// spaces here and have never been heard of. For each a stranger's server learns
+/// that they are on a list here, and most have written nothing.
+const UNHEARD: usize = 64;
 
 /// Whoever is telling somebody something, for as long as they last.
 type Hands<'s> = Vec<ScopedJoinHandle<'s, ()>>;
@@ -273,10 +279,19 @@ fn writers(notifier: &Notifier, store: &Store, now: (u64, u64)) -> Result<(), Er
     let (now_ms, now_micros) = now;
     let mut state = notifier.state();
     state.desk.begin_asking(now_micros, now_ms);
-    while let Some(after) = state.desk.wants_writers() {
-        let after = after.cloned();
+    while let Some(more) = state.desk.wants_writers() {
+        let after = match more {
+            More::Writers(after) => Some(after.cloned()),
+            More::Unheard => None,
+        };
         drop(state);
-        let page = store.space_writers_elsewhere(after.as_ref(), now_micros, PAGE)?;
+        let page = match after {
+            Some(after) => store.space_writers_elsewhere(after.as_ref(), now_micros, PAGE)?,
+            None => {
+                let luck = random::<8>().map_or(now_micros, u64::from_be_bytes);
+                store.space_members_unheard(luck, UNHEARD)?
+            }
+        };
         state = notifier.state();
         state.desk.writers(page, now_ms);
     }

@@ -108,6 +108,13 @@ impl Desk {
         self.end_look(self.look);
     }
 
+    /// A store that has no more writers elsewhere, nor anybody else to ask.
+    fn has_no_more(&mut self, now_ms: u64) {
+        while self.wants_writers().is_some() {
+            self.writers(Vec::new(), now_ms);
+        }
+    }
+
     /// What there is to start on, all at once, by the number it has in the
     /// store.
     fn starts(&mut self) -> Vec<(u64, i64)> {
@@ -1045,7 +1052,7 @@ fn writers_elsewhere_are_asked_one_at_a_time_page_by_page() {
     assert!(desk.wants_writers().is_none());
     desk.ask = true;
     desk.begin_asking(5, NOW);
-    assert_eq!(desk.wants_writers(), Some(None));
+    assert_eq!(desk.wants_writers(), Some(More::Writers(None)));
     let all = far(&["a", "b", "c", "d"]);
     // One of them is on a server that is down.
     desk.hosts.failed(&authority("b"), None, NOW, 0);
@@ -1065,12 +1072,12 @@ fn writers_elsewhere_are_asked_one_at_a_time_page_by_page() {
     assert_eq!(asked, [authority("a"), authority("c")]);
     // Then comes the next page, from after the last of this one.
     assert!(desk.wants_look(NOW));
-    assert_eq!(desk.wants_writers(), Some(Some(&all[2])));
+    assert_eq!(desk.wants_writers(), Some(More::Writers(Some(&all[2]))));
     desk.writers(all[3..].to_vec(), NOW);
     let started = desk.starts();
     desk.done(started[0].0, End::Failed(None), 0, NOW, 0);
-    assert_eq!(desk.wants_writers(), Some(Some(&all[3])));
-    desk.writers(Vec::new(), NOW);
+    assert_eq!(desk.wants_writers(), Some(More::Writers(Some(&all[3]))));
+    desk.has_no_more(NOW);
     assert!(desk.wants_writers().is_none());
     // The two who were not there are to be asked again, and nobody else.
     let later = NOW + MINUTE_MS;
@@ -1111,7 +1118,7 @@ fn a_writer_whose_server_is_left_alone_is_asked_later_and_wakes_nobody_for_it() 
     let id = desk.next().unwrap();
     assert_eq!(desk.claim(id, at, NOW), Some(End::Alone));
     desk.done(id, End::Alone, 0, NOW, 0);
-    desk.writers(Vec::new(), NOW);
+    desk.has_no_more(NOW);
     assert_eq!(desk.next_ms(), Some(NOW + MINUTE_MS));
     // By then it still is, and he is not forgotten for that.
     let mut now = NOW;
@@ -1131,7 +1138,7 @@ fn a_writer_whose_server_is_left_alone_is_asked_later_and_wakes_nobody_for_it() 
     assert!(matches!(desk.take(id), Some(Task::Owed(_))));
     desk.done(id, End::Failed(None), 0, NOW, u16::MAX);
     assert!(desk.jobs.is_empty());
-    desk.writers(Vec::new(), NOW);
+    desk.has_no_more(NOW);
     desk.begin_look(3);
     desk.begin_asking(5, NOW + MINUTE_MS);
     assert_eq!(numbers(&desk.starts()), [2000]);
@@ -1146,7 +1153,7 @@ fn nobody_is_asked_twice_within_an_hour_and_what_was_cut_short_is_made_up_for() 
         desk.begin_asking(now, NOW);
         let begins = desk.wants_writers().is_some();
         if begins {
-            desk.writers(Vec::new(), NOW);
+            desk.has_no_more(NOW);
         }
         begins
     };

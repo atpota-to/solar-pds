@@ -11,6 +11,11 @@
 //!
 //! There is one time for all of them, and none once nobody is missed. The desk
 //! has one of them asked at a time. This is only the list.
+//!
+//! After those who are known to write come some who are on the list of a space
+//! and may, and of whom nothing has been heard. Someone who wrote for the first
+//! time during the sleep is known by nothing else. There can be ten thousand of
+//! them who never will, so they are few each time, and others the next.
 
 use super::desk::End;
 use super::hosts::{HOUR_MS, MINUTE_MS, given, growing};
@@ -26,6 +31,26 @@ const MOST_IN_A_ROW: u32 = 8;
 
 /// How long they are asked again and again, in milliseconds: a day.
 const GIVEN_UP_MS: u64 = 24 * HOUR_MS;
+
+/// What is to be taken from the store next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum More<T> {
+    /// Those who write elsewhere, from after this one on.
+    Writers(Option<T>),
+    /// Some of those who may, and have not been heard of.
+    Unheard,
+}
+
+/// How much of that there still is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Left {
+    /// Writers, and what comes after them.
+    Writers,
+    /// Only those who have not been heard of.
+    Unheard,
+    /// Nothing.
+    Nothing,
+}
 
 /// Someone who was missed.
 #[derive(Debug)]
@@ -58,8 +83,8 @@ pub(super) struct Asking {
     page: VecDeque<FarWriter>,
     /// The last of that page, after whom the next begins.
     last: Option<FarWriter>,
-    /// Whether that was the last page.
-    all: bool,
+    /// What there is after that.
+    store: Left,
     /// Who was missed, whoever was asked last at the end.
     missed: VecDeque<Missed>,
     /// How many of those, from the first on, have still to be asked again this
@@ -82,7 +107,7 @@ impl Asking {
             began_micros: now_micros,
             page: VecDeque::new(),
             last: None,
-            all: false,
+            store: Left::Writers,
             missed: VecDeque::new(),
             left: 0,
             row: 0,
@@ -92,18 +117,26 @@ impl Asking {
         }
     }
 
-    /// Whether the store is to be asked for more of them, and after whom.
-    pub(super) fn wants_more(&self) -> Option<Option<&FarWriter>> {
-        let wants = self.again_ms.is_none() && self.left == 0 && self.page.is_empty() && !self.all;
-        wants.then_some(self.last.as_ref())
+    /// Whether the store is to be asked for more of them, and for whom.
+    pub(super) fn wants_more(&self) -> Option<More<&FarWriter>> {
+        if self.again_ms.is_some() || self.left > 0 || !self.page.is_empty() {
+            return None;
+        }
+        match self.store {
+            Left::Writers => Some(More::Writers(self.last.as_ref())),
+            Left::Unheard => Some(More::Unheard),
+            Left::Nothing => None,
+        }
     }
 
-    /// Takes a page of them, or none if there are no more.
+    /// Takes what the store gave for that, or nothing if there are no more.
     pub(super) fn more(&mut self, page: Vec<FarWriter>) {
-        match page.last() {
-            None => self.all = true,
-            last => self.last = last.cloned(),
-        }
+        self.store = match self.store {
+            Left::Writers if page.is_empty() => Left::Unheard,
+            Left::Writers => Left::Writers,
+            Left::Unheard | Left::Nothing => Left::Nothing,
+        };
+        self.last = page.last().cloned();
         self.page = page.into();
     }
 
@@ -125,7 +158,7 @@ impl Asking {
 
     /// Who is next.
     ///
-    /// The first time it is gone through everybody the store has, whoever is
+    /// The first time it is gone through everybody the store gives, whoever is
     /// missed, as long as there is room to remember them. After that, or if
     /// there is none, some in a row who cannot be reached are enough: the next
     /// time begins with the others.
@@ -146,7 +179,7 @@ impl Asking {
             if let Some(writer) = self.page.pop_front() {
                 return Next::Ask(writer);
             }
-            if !self.all {
+            if self.store != Left::Nothing {
                 return Next::Page;
             }
         }
@@ -164,7 +197,8 @@ impl Asking {
             self.times = 0;
             self.until_ms = now_ms.saturating_add(GIVEN_UP_MS);
         }
-        if self.all && self.page.is_empty() && self.missed.is_empty() {
+        let is_all = self.store == Left::Nothing && self.page.is_empty();
+        if is_all && self.missed.is_empty() {
             return Next::Over;
         }
         self.again_ms = Some(now_ms.saturating_add(growing(MINUTE_MS, self.times)));
