@@ -63,7 +63,7 @@ pub(super) fn get_repo(
             office.long(&app)?;
             let own = app.store().another()?;
             drop(app);
-            let mut file = own.scratch_file()?;
+            let mut file = own.scratch()?;
             let (length, covered) = write_out(&own, whose, space, &mut file)?;
             file.rewind()
                 .map_err(|e| internal(format_args!("going back to an archive's start: {e}")))?;
