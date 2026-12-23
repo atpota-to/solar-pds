@@ -213,6 +213,24 @@ fn spaces_need_to_be_on_to_write_where_others_read_and_never_to_delete() {
         }
     }
     assert_eq!(store.space_head(&bob, space(&far)).unwrap(), None);
+    // One's own that others read is no different from another's.
+    let conn = Connection::open(&db).unwrap();
+    conn.execute(
+        "UPDATE space SET policy = ?2 WHERE uri = ?1",
+        (
+            &own,
+            r#"{"$type":"com.atproto.memberspace.policy","publicWrite":false}"#,
+        ),
+    )
+    .unwrap();
+    assert!(matches!(
+        store.space_write(&bob, space(&own), &[put(at, &n)], START),
+        Err(SpaceError::SpacesOff)
+    ));
+    store
+        .space_write(&bob, space(&own), &[delete(at)], START)
+        .unwrap()
+        .unwrap();
 
     // Alice's were on, and her document has come to name another key.
     for at in ["com.example.note/a", "com.example.note/b"] {
@@ -801,4 +819,49 @@ fn two_spaces_keep_to_themselves_and_share_a_blob() {
         1
     );
     check_whole(&w.conn);
+}
+
+/// Where an import left the repo is kept so that the same archive can be sent
+/// again, which must not undo what was written since.
+#[test]
+fn a_write_or_a_clearing_ends_what_an_import_left() {
+    let dir = TempDir::new("space-source");
+    let db = dir.file("s.db");
+    let store = Store::open(&db).unwrap();
+    let alice = account(&store, ALICE, true);
+    make_tables(&store, &alice);
+    let conn = Connection::open(&db).unwrap();
+    let far = uri(FAR, "one");
+    let n = note("n");
+    let write = [create("com.example.note/a", &n)];
+    store
+        .space_write(&alice, space(&far), &write, START)
+        .unwrap()
+        .unwrap();
+    let left = || -> (Option<i64>, Option<Vec<u8>>) {
+        conn.query_row(
+            "SELECT r.source_rev, r.source_data
+             FROM space_repo r JOIN space s ON s.id = r.space WHERE s.uri = ?1",
+            [&far],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+    };
+    for clear in [false, true] {
+        conn.execute(
+            "UPDATE space_repo SET source_rev = 5, source_data = zeroblob(32)",
+            [],
+        )
+        .unwrap();
+        assert!(left().0.is_some());
+        if clear {
+            store.space_clear(&alice, space(&far), &|_| true, START)
+        } else {
+            let write = [put("com.example.note/b", &n)];
+            store.space_write(&alice, space(&far), &write, START)
+        }
+        .unwrap()
+        .unwrap();
+        assert_eq!(left(), (None, None));
+    }
 }
