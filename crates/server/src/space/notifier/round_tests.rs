@@ -968,6 +968,48 @@ fn a_store_that_takes_no_writes_does_not_have_anyone_told_twice() {
     assert_eq!(two.world.count_asked(HOME), 2);
 }
 
+/// The thread is there, for as long as the other server is not, and sleeps.
+#[test]
+fn whoever_waits_for_a_server_that_is_down_does_nothing_meanwhile() {
+    let two = two();
+    two.world.make("home.test", Ill::Down);
+    two.ben_writes("a");
+    until("nobody is told", || owed(&two.away) == [1]);
+    settle(&two.away);
+    let looks = || two.away.notifier().state().desk.looked();
+    let before = looks();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!((looks() - before, is_running(&two.away)), (0, true));
+    assert_eq!(two.world.count_asked(HOME), 1);
+}
+
+/// It says so, and has another try in a minute, or when it is told that there
+/// is something new.
+#[test]
+fn a_store_that_cannot_be_read_is_not_asked_over_and_over() {
+    let two = two();
+    let db = rusqlite::Connection::open(&two.away.server.path).unwrap();
+    two.world.make("home.test", Ill::Down);
+    let rev = two.ben_writes("a");
+    until("nobody is told", || owed(&two.away) == [1]);
+    db.execute_batch("ALTER TABLE space_repo RENAME TO lost")
+        .unwrap();
+    two.world.heal("home.test");
+    settle(&two.away);
+    after(&two.away, HOUR_MS);
+    let said = || two.away.notifier().state().lines.clone();
+    let before = said();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(said(), before);
+    assert!(is_running(&two.away));
+    assert_eq!(writers(&two.home, &two.space), []);
+    db.execute_batch("ALTER TABLE lost RENAME TO space_repo")
+        .unwrap();
+    settle(&two.away);
+    assert_eq!(writers(&two.home, &two.space), [(two.ben.did.clone(), rev)]);
+    rests(&two.away);
+}
+
 #[test]
 fn listeners_hear_of_each_step_in_order_and_can_see_that_they_missed_none() {
     let two = two();

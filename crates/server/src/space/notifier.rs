@@ -117,12 +117,41 @@ struct State {
 }
 
 /// How many lines have gone to the log lately.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Lines {
     /// When the count began, by the memory's clock.
     began_ms: u64,
     /// How many since, those not written included.
     n: u32,
+}
+
+/// What becomes of a line for the log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Room {
+    /// It is written.
+    Yes,
+    /// It is the first that is not. That is written instead.
+    NoMore,
+    /// Nothing is.
+    No,
+}
+
+impl Lines {
+    /// Counts one more, and says what becomes of it.
+    fn count(&mut self, now_ms: u64) -> Room {
+        if now_ms.saturating_sub(self.began_ms) >= LINES_MS {
+            *self = Lines {
+                began_ms: now_ms,
+                n: 0,
+            };
+        }
+        self.n = self.n.saturating_add(1);
+        match self.n {
+            ..LINES => Room::Yes,
+            LINES => Room::NoMore,
+            _ => Room::No,
+        }
+    }
 }
 
 impl State {
@@ -303,25 +332,14 @@ impl Notifier {
     /// Writes a line to the log about what another server did or did not do,
     /// unless there have been a good many lately.
     pub(super) fn say(&self, now_ms: u64, line: &str) {
-        let n = {
-            let mut state = self.state();
-            let lines = &mut state.lines;
-            if now_ms.saturating_sub(lines.began_ms) >= LINES_MS {
-                *lines = Lines {
-                    began_ms: now_ms,
-                    n: 0,
-                };
-            }
-            lines.n = lines.n.saturating_add(1);
-            lines.n
-        };
-        if n < LINES {
-            log(format_args!("{line}"));
-        } else if n == LINES {
-            log(format_args!(
+        let room = self.state().lines.count(now_ms);
+        match room {
+            Room::Yes => log(format_args!("{line}")),
+            Room::NoMore => log(format_args!(
                 "there is more to say of what other servers would not take than is written here, \
                  and the next few minutes are left out"
-            ));
+            )),
+            Room::No => {}
         }
     }
 

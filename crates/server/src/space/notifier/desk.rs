@@ -293,6 +293,12 @@ impl Desk {
         self.due_ms = None;
     }
 
+    /// How many looks there have been.
+    #[cfg(test)]
+    pub(super) fn looked(&self) -> u64 {
+        self.look
+    }
+
     /// Takes one thing that is owed, unless it has to wait or there is no
     /// room for it.
     pub(super) fn offer(&mut self, owed: Owed, now_ms: u64) {

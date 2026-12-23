@@ -294,3 +294,18 @@ fn who_waits_for_a_round_that_goes_wrong_is_let_go() {
     notifier.poke_and_wait(1, LONG);
     assert!(began.elapsed() < LONG / 2);
 }
+
+/// Whoever runs the other servers chooses how many there could be.
+#[test]
+fn the_log_has_so_many_lines_about_others_and_says_that_there_would_be_more() {
+    let mut lines = Lines::default();
+    for from_ms in [0, LINES_MS, 9 * LINES_MS] {
+        for n in 1..LINES {
+            assert_eq!(lines.count(from_ms), Room::Yes, "{n}");
+        }
+        assert_eq!(lines.count(from_ms + 1), Room::NoMore);
+        for _ in 0..1000 {
+            assert_eq!(lines.count(from_ms + LINES_MS - 1), Room::No);
+        }
+    }
+}
