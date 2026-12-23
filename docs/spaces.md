@@ -277,7 +277,10 @@ itself that a copy was put back.
 revision by the machine's clock, and everybody then reads all of it from here
 once more. If the clock is ahead, nobody takes anything from here until that
 time has come, so without the flag the command shows the time it would go by
-and changes nothing. It is one step of several:
+and changes nothing.
+
+It does not put right who is in the spaces kept here, which is as it was on the
+day of the copy. That is another of the steps, and
 [power](power.md#after-a-copy-is-put-back) has them in order.
 
 ## moving house

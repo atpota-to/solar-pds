@@ -148,8 +148,9 @@ the store has to do with it:
   in, and an account that is deactivated keeps its password and its apps.
 
 Putting back an older copy of a store brings back the password and the apps of
-its time, one signed out since among them. A new password ends them all. It is
-one of the things to do [after a copy is put
+its time, one signed out since among them. A new password ends them all. It
+brings back the spaces of that time too, and who was in them. Both are among
+the things to see to [after a copy is put
 back](power.md#after-a-copy-is-put-back).
 
 ## one write
