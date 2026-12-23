@@ -1409,6 +1409,27 @@ fn while_nothing_is_written_readers_are_let_in_and_stay_but_nobody_new_is_told()
 }
 
 #[test]
+fn a_reader_that_cannot_be_written_down_is_given_no_credential() {
+    let cast = cast();
+    let space = cast.space("open", &by_members(true, true));
+    cast.willing("reader.test");
+    let db = rusqlite::Connection::open(&cast.home.server.path).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER full BEFORE INSERT ON space_listener
+         BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;",
+    )
+    .unwrap();
+    // It would take what it has for all there is, and never hear of more.
+    let ask = |more| authorize(&cast.home, &space, more);
+    let more = json!({"notify": notify("secret")});
+    refused(&ask(more.clone()), 500, "InternalServerError");
+    given(&ask(json!({})));
+    db.execute_batch("DROP TRIGGER full").unwrap();
+    given(&ask(more));
+    assert_eq!(cast.told(&space).len(), 1);
+}
+
+#[test]
 fn a_restart_forgets_no_reader_and_lets_no_used_token_in() {
     let mut cast = cast();
     let space = cast.space("members", &by_members(false, false));

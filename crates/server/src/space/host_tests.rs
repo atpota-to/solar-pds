@@ -787,3 +787,35 @@ fn of_many_who_make_one_space_at_the_same_moment_one_does() {
     let space = home.ann.space("one");
     assert_eq!(home.records(&space).len(), 1);
 }
+
+#[test]
+fn a_change_that_cannot_be_written_down_whole_leaves_everything_as_it_was() {
+    let home = home();
+    let app = Client::public(1);
+    let ann = home.session(&app);
+    let space = made(&ann, "club", &by_members(false, false));
+    let members_of = listed(&[("did:web:a.test", true, true)]);
+    done(&ann.post(PUT, &json!({"space": space, "members": members_of})));
+    // Each change goes well up to the last thing that it writes, which is what
+    // the policy shows in the authority's own repo.
+    let db = rusqlite::Connection::open(&home.here.server.path).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER full BEFORE INSERT ON space_record
+         BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;",
+    )
+    .unwrap();
+    let making = json!({"spaceType": "com.example.room", "skey": "new", "policy": shown()});
+    let changing = json!({"space": space, "policy": shown()});
+    for (method, input) in [(CREATE, &making), (UPDATE, &changing)] {
+        let reply = ann.post(method, input);
+        assert_eq!(reply.error(), (500, "InternalServerError".into()));
+        // What went wrong here is not for others to read.
+        assert!(!reply.text().contains("disk"), "{}", reply.text());
+    }
+    db.execute_batch("DROP TRIGGER full").unwrap();
+    assert_eq!(policy_of(&ann, &space), by_members(false, false));
+    assert_eq!(members(&ann, &space, "").json()["members"], members_of);
+    assert_eq!(home.records(&space), Vec::<String>::new());
+    assert_eq!(made(&ann, "new", &shown()), home.ann.space("new"));
+    done(&ann.post(UPDATE, &changing));
+}
