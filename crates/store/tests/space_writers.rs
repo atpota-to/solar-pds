@@ -688,6 +688,24 @@ fn of_a_long_list_each_who_was_never_heard_of_is_found_some_time() {
         found.extend(some.into_iter().map(|one| one.did));
     }
     assert_eq!(found.len(), 100);
+    // Those who may only read are not among them, and take their room in what
+    // is looked at.
+    w.conn
+        .execute("UPDATE space_member SET write = 0", [])
+        .unwrap();
+    w.conn
+        .execute(
+            "UPDATE space_member SET write = 1 WHERE did = ?1",
+            [name(50)],
+        )
+        .unwrap();
+    let times = (0..60).filter(|_| {
+        luck = luck.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        let found = w.store.space_members_unheard(luck >> 8, 64).unwrap();
+        assert!(found.iter().all(|one| one.did == name(50)));
+        found.len() == 1
+    });
+    assert!((1..60).contains(&times.count()));
     // The rows are made up, and no revision of the space goes with them.
     w.conn.execute("DELETE FROM space_writer", []).unwrap();
 }

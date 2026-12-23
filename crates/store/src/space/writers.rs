@@ -40,9 +40,9 @@ pub(super) const AHEAD_MICROS: u64 = 5 * 60 * 1_000_000;
 const ASK_AFTER_MICROS: u64 = 30 * 24 * 60 * 60 * 1_000_000;
 
 /// How many who are on a list are looked at, from one place on, to find some
-/// who have never written: see
+/// who may write and never have: see
 /// [`Store::space_members_unheard`](crate::Store::space_members_unheard).
-/// Nearly all of a great many may have.
+/// There may be a great many, nearly none of whom is one.
 const LOOKED_AT: usize = 1_000;
 
 /// A writer of a space here whose repo is on another server, or somebody who may
@@ -493,13 +493,15 @@ const FAR_WRITERS: &str = "SELECT w.space, s.uri, w.did, w.repo_rev
        AND NOT EXISTS (SELECT 1 FROM account a WHERE a.did = w.did AND a.status IS NULL)
      ORDER BY w.space, w.did LIMIT ?4";
 
-/// See [`Store::space_members_unheard`]. Whoever has been taken out of the
-/// writers has been heard of, and is not to come back by being asked.
+/// See [`Store::space_members_unheard`]. Those who may only read count among
+/// the ones that are looked at, or a long list of them would be read whole.
+/// Whoever has been taken out of the writers has been heard of, and is not to
+/// come back by being asked.
 const UNHEARD: &str = "SELECT m.space, s.uri, m.did
-     FROM (SELECT space, did FROM space_member
-           WHERE (space, did) > (?1, ?2) AND write = 1
+     FROM (SELECT space, did, write FROM space_member WHERE (space, did) > (?1, ?2)
            ORDER BY space, did LIMIT ?3) m CROSS JOIN space s CROSS JOIN account h
-     WHERE s.id = m.space AND s.policy IS NOT NULL AND h.id = s.host AND h.status IS NULL
+     WHERE m.write = 1 AND s.id = m.space AND s.policy IS NOT NULL
+       AND h.id = s.host AND h.status IS NULL
        AND NOT EXISTS (SELECT 1 FROM space_writer w WHERE w.space = m.space AND w.did = m.did)
        AND NOT EXISTS (SELECT 1 FROM account a WHERE a.did = m.did AND a.status IS NULL)
      LIMIT ?4";
