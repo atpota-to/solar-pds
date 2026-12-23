@@ -5,7 +5,7 @@ import { execFile, spawn } from 'node:child_process'
 import http from 'node:http'
 import readline from 'node:readline'
 import { promisify } from 'node:util'
-import { PATIENCE, world } from './scene.mjs'
+import { PATIENCE, sleep, world } from './scene.mjs'
 import { NodeOAuthClient } from '@atproto/oauth-client-node'
 
 const run = promisify(execFile)
@@ -293,7 +293,10 @@ class Solar extends Server {
       child.once('exit', (code) => reject(new Error(`${name}: the server ended with ${code} before it listened`)))
     })
     const server = new Solar(name, hostname, `http://${line.split(' ').pop()}`)
-    return Object.assign(server, { store, directory, child, programs, clock: `${folder}/clock` })
+    // A token that is good once and was made in the second a server started
+    // in, or before, it takes to be used, since it forgets what was. Clients
+    // come by far more rarely than that; a run would begin with one.
+    return Object.assign(server, { store, directory, child, programs, clock: `${folder}/clock`, settled: sleep(2000) })
   }
 
   // The command line, as the owner runs it, with the same time of day.

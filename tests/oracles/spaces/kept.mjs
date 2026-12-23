@@ -53,6 +53,14 @@ export const KEPT = [
     why: 'a scope is given in the words it was asked for, here in those of the set it comes from as well',
   },
 
+  // ── Who may ask ──
+  {
+    chapter: 'who may ask',
+    step: /^space\.(listWriters|notifyRepoUpdate|notifyCredentialsRevoked) by an? (privileged )?app password$/,
+    answer: refusal(400, 'InvalidToken'),
+    why: 'an app password is told by every method of spaces that it has no part in them, by these too, which take no session of any kind. On a 401 an app signed in with one takes its session to have ended, gets a new one, and asks the same again',
+  },
+
   // ── Tokens for others ──
   {
     chapter: 'tokens for others',

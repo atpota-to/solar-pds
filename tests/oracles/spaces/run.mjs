@@ -51,6 +51,7 @@ await world.publishAll(LEXICONS, 'https://lexicons.test')
 const programs = { solarpds: given.solarpds, server: given.server, clock: given.clock }
 const servers = {}
 for (const [name, kind] of Object.entries(kinds)) servers[name] = await KINDS[kind].start(name, { folder, directory, standin, programs })
+await Promise.all(Object.values(servers).map((server) => server.settled))
 
 if (given.said) fs.mkdirSync(given.said, { recursive: true })
 const book = new Book()
