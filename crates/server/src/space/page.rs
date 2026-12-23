@@ -4,7 +4,7 @@
 //! as a page may get, whichever comes first. Then it says where the next one
 //! starts, and only then: a reader that is given no cursor has all there is.
 
-use crate::respond::{Failure, field};
+use crate::respond::{Failure, field, listing};
 
 /// About how many bytes a page may come to. A page has one entry at least,
 /// so one with a large record is as long as that and no longer. A listing is
@@ -32,7 +32,7 @@ impl Page {
     /// An empty page of at most `limit` entries, in the field `name` of the
     /// answer.
     pub(super) fn new(name: &str, limit: u64) -> Page {
-        let mut body = b"{\"".to_vec();
+        let mut body = listing(b"{\"");
         body.extend_from_slice(name.as_bytes());
         body.extend_from_slice(b"\":[");
         Page {

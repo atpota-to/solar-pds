@@ -21,6 +21,18 @@
 # C library it links has an allocator of its own, and under that one the
 # server's memory grew with every repo export it served, without limit.
 # Musl's own allocator holds it flat. --run on ARM also needs qemu-user.
+#
+# The 64-bit files have no unwinding tables, the maps from each instruction to
+# how its caller is found: the linker drops them (no-unwind.ld). A panic here
+# ends the program at once and unwinds nothing, and a trace of who called whom
+# has no names in it, because they are stripped. A panic still says where it
+# happened and why. The tables of 32-bit ARM are of another kind and stay.
+# Telling the compiler to make none is not the same: the standard library and
+# musl come with theirs, and on 32-bit ARM a panic with RUST_BACKTRACE set then
+# went round for ever at the first function that had none.
+#
+# SOLARPDS_STATIC_ALSO is what else Cargo is to build the same way:
+# tools/measure-spaces.sh has it make a program that is only for measuring.
 set -eu
 cd "$(dirname "$0")/.."
 tools="$(pwd)/tools"
@@ -37,12 +49,15 @@ for arch in "$@"; do
   esac
   upper="$(echo "$target" | tr 'a-z-' 'A-Z_')"
   lower="$(echo "$target" | tr '-' '_')"
+  rustflags="-C link-self-contained=yes"
+  rustflags="$rustflags -C link-arg=--no-eh-frame-hdr -C link-arg=-Ttools/no-unwind.ld"
   env SOLARPDS_ZIG_TARGET="$zig" \
       "CC_${lower}=$tools/zig-cc" \
       "AR_${lower}=$tools/zig-ar" \
       "CARGO_TARGET_${upper}_LINKER=rust-lld" \
-      "CARGO_TARGET_${upper}_RUSTFLAGS=-C link-self-contained=yes" \
-      cargo build --release --locked --target "$target" -p solarpds -p solarpds-repocheck
+      "CARGO_TARGET_${upper}_RUSTFLAGS=$rustflags" \
+      cargo build --release --locked --target "$target" -p solarpds -p solarpds-repocheck \
+      ${SOLARPDS_STATIC_ALSO:-}
   dir="target/$target/release"
   for program in solarpds repocheck; do
     echo "$target $program $(wc -c < "$dir/$program") bytes"
