@@ -1991,8 +1991,8 @@ fn a_session_ended_while_a_body_is_on_its_way_writes_nothing() {
 #[test]
 fn a_session_ended_by_another_process_while_its_body_is_parsed_writes_nothing() {
     let server = start("oauth-ended-parsing");
-    // Large enough to take a good part of a second to parse, as it would in
-    // any build on a small board.
+    // Large enough to take some 15 ms to parse where the build is optimised,
+    // and six times that where it is not.
     let many = vec![1; 300_000];
     let a_post = |n: u32| {
         let mut write = write_of(POST);
@@ -2024,7 +2024,7 @@ fn a_session_ended_by_another_process_while_its_body_is_parsed_writes_nothing() 
             (account.rev, store.preferences(&account).unwrap())
         };
         stream.write_all(body.as_bytes()).unwrap();
-        std::thread::sleep(Duration::from_millis(40));
+        std::thread::sleep(Duration::from_millis(10));
         app.sign_out();
         // Whatever is there now is all that it may have written.
         let when_ended = kept();

@@ -5,12 +5,12 @@
 //! before a record is written (`write` in `crates/server/src/respond/procedure.rs`),
 //! since the command line may have ended it meanwhile. Until 4f3ff35
 //! `a_session_ended_by_another_process_while_its_body_is_parsed_writes_nothing`
-//! in `oauth_requests.rs` held that. It tries up to four times now, and is
-//! content if one of them wrote nothing. But each tries to make a record at
-//! the same place, `one`. With the look taken out the first try writes it, and
-//! the second is refused because "a record already exists there", which is
-//! taken for the session having been looked for. So it passes, every time, and
-//! so does every other test of the server.
+//! in `oauth_requests.rs` held that. At 1383651 it tried up to four times, and
+//! was content if one of them wrote nothing. But each tried to make a record at
+//! the same place, `one`. With the look taken out the first try wrote it, and
+//! the second was refused because "a record already exists there", which was
+//! taken for the session having been looked for. So it passed, every time, and
+//! so did every other test of the server. It is mended since.
 //!
 //! Here each try has a place of its own. This passes at 1383651, and fails if
 //! `auth.still_there(app)?` is taken out of `write`.
@@ -39,9 +39,10 @@ fn newest(server: &Server) -> String {
     format!("{:?}", account.rev)
 }
 
-/// What an app is told that sends a record which takes a good part of a
-/// second to parse, and whether it was written after `meanwhile` was done,
-/// which is while it is parsed.
+/// What an app is told that sends a record which takes some 15 ms to parse
+/// where the build is optimised, and six times that where it is not, and
+/// whether it was written after `meanwhile` was done, which is while it is
+/// parsed.
 fn record(server: &Server, seed: u8, meanwhile: impl Fn()) -> (u16, bool) {
     let app = Client::public(seed);
     let access = app.sign_in(server, "atproto repo:*").access;
@@ -72,7 +73,7 @@ fn record(server: &Server, seed: u8, meanwhile: impl Fn()) -> (u16, bool) {
     stream.read_exact(&mut go_on).unwrap();
     assert_eq!(&go_on, b"HTTP/1.1 100 Continue\r\n\r\n");
     stream.write_all(body.as_bytes()).unwrap();
-    std::thread::sleep(Duration::from_millis(40));
+    std::thread::sleep(Duration::from_millis(10));
     meanwhile();
     let then = newest(server);
     let status = read_reply(&mut stream, false).status;
