@@ -83,6 +83,11 @@ impl Syncer {
     /// Makes itself a credential, signed by `authority`, as the authority's
     /// host would. `more` is put over the claims it would have, and null takes
     /// one out.
+    ///
+    /// One that a server is to refuse with 401 more than twice in a minute
+    /// needs an `iat` of some time ago, such as `now() - 60`: a server that has
+    /// just looked up its issuer, and finds that a newer credential is not
+    /// signed with the key it knows, says 503 and asks to be asked again.
     pub fn forge(&mut self, authority: &Person, space: &str, more: Value) {
         let now = super::now();
         let mut claims = json!({

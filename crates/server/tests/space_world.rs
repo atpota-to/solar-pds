@@ -17,9 +17,12 @@ use p256::ecdsa::{Signature, VerifyingKey};
 use serde_json::{Value, json};
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_server::{Ask, Outside, Trouble, Wanted};
+use solarpds_syntax::{Did, SpaceRef};
 use space_support::oauth::{Client, Reply, claims, form};
 use space_support::syncer::{Mac, Syncer, shared_secret};
-use space_support::{How, Ill, LONG, Person, Server, Session, World, start, way};
+use space_support::{
+    How, Ill, LONG, Person, Server, Session, World, by_members, other_signature, start, way,
+};
 use std::time::{Duration, Instant};
 
 /// Has a server read an app's document at `url`, as anyone can by naming it,
@@ -265,4 +268,63 @@ fn a_syncer_signs_for_one_audience_and_takes_no_mac_but_the_authors() {
     let mut changed = good;
     changed[0].1 = changed[0].1.replace("ver=1", "ver=2");
     assert!(syncer.check(&answer(changed), &ben, Mac::Commit).is_err());
+}
+
+#[test]
+fn a_space_and_a_record_are_put_where_the_store_finds_them() {
+    let world = World::new();
+    let ann = Person::new("ann", "one.test");
+    let ben = Person::new("ben", "one.test");
+    let one = start(&world, "one.test", &[&ann, &ben]);
+    let (room, elsewhere) = (ann.space("room"), Person::new("cat", "two.test").space("x"));
+    let policy = by_members(true, false);
+    one.keep_space(&ann, &room, &policy, &[(&ben, true, true)]);
+    let store = one.store();
+    let hosted = store.hosted_space(SpaceRef::new(&room).unwrap()).unwrap();
+    let hosted = hosted.unwrap();
+    assert_eq!(
+        (hosted.account.did.as_str(), hosted.rev),
+        (ann.did.as_str(), None)
+    );
+    let policy = solarpds_drisl::from_json(policy.to_string().as_bytes()).unwrap();
+    assert_eq!(hosted.policy().unwrap().json(), policy);
+    let member = |did: &str| store.space_member(&hosted, Did::new(did).unwrap()).unwrap();
+    assert!(member(&ben.did).unwrap().write);
+    assert!(member(&ann.did).is_none());
+
+    // Nobody has a repo anywhere until something is written.
+    let head = |person: &Person, space: &str| {
+        let account = one.account(person);
+        store
+            .space_head(&account, SpaceRef::new(space).unwrap())
+            .unwrap()
+    };
+    for space in [&room, &elsewhere] {
+        assert!(
+            head(&ann, space).is_none() && head(&ben, space).is_none(),
+            "{space}"
+        );
+    }
+    let note = json!({"$type": "com.example.note", "text": "hello"});
+    for space in [&room, &elsewhere] {
+        let rev = one.write(&ben, space, "com.example.note/one", &note);
+        assert_eq!(head(&ben, space).unwrap().rev.to_string(), rev);
+    }
+    assert!(head(&ann, &room).is_none());
+}
+
+#[test]
+fn a_message_has_two_signatures_and_each_is_the_others_other() {
+    for curve in [Curve::K256, Curve::P256] {
+        let key = SigningKey::from_bytes(curve, &[7; 32]).unwrap();
+        let low = key.sign(b"hello");
+        let high = other_signature(curve, &low);
+        assert_ne!(low, high);
+        assert_eq!(low[..32], high[..32]);
+        assert_eq!(other_signature(curve, &high), low);
+        // The one everyone makes is the lower half's.
+        assert!(low[32] < 0x80 && high[32] >= 0x7f, "{curve:?}");
+        assert!(key.public().verify(b"hello", &low).is_ok());
+        assert!(key.public().verify(b"hello", &high).is_err());
+    }
 }

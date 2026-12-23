@@ -5,6 +5,7 @@
 //! is held elsewhere.
 
 use super::*;
+use crate::oauth::{Ask, Outside};
 use crate::oauth_support::{Client, Reply, form, now, sign};
 use crate::respond::{Response, with};
 use crate::serve::Limits;
@@ -13,7 +14,8 @@ use crate::space::mac::mac;
 use crate::space::{Given, Method, Takes, Who};
 use crate::space_support::syncer::{Mac, Syncer};
 use crate::space_support::{
-    self as support, Ill, Person, Server, World, alg, put_over, start_seen, with_other_signature,
+    self as support, Ill, Person, Server, World, alg, put_over, start_seen, way,
+    with_other_signature,
 };
 use serde_json::{Value as Json, json};
 use solarpds_repo::{Curve, SigningKey};
@@ -567,6 +569,49 @@ fn a_use_is_forgotten_when_the_credential_ends() {
         let want = if good { (200, "") } else { (401, "JwtExpired") };
         assert_eq!(reply.error(), (want.0, want.1.into()), "after {later} s");
     }
+}
+
+#[test]
+fn two_servers_know_each_others_people() {
+    let world = World::new();
+    let ann = Person::new("ann", "one.test");
+    let ben = Person::new("ben", "two.test");
+    let one = start(&world, "one.test", &[&ann]);
+    let two = start(&world, "two.test", &[&ben]);
+    let space = ann.space("room");
+    let reader = syncer(&ann, &space, json!({}));
+    // The server of a space's authority has its key, and any other asks.
+    for (server, person, asks) in [(&one, &ann, 0), (&two, &ben, 1)] {
+        let reply = server.show(&reader, &space, person);
+        assert_eq!(reply.json()["account"], person.did, "{}", reply.text());
+        let asked = world.asked();
+        assert_eq!(asked.len(), asks, "{asked:?}");
+        assert!(asked.iter().all(|a| a.by == "two.test" && a.at == ann.at()));
+    }
+    // And the same of what one of them sends the other.
+    let token = word(&ben, &ann, json!({}));
+    let body = json!({"space": space, "repo": ben.did, "repoRev": rev(0)}).to_string();
+    let told = way(&world, "two.test")
+        .ask(
+            &Ask {
+                method: "POST",
+                url: "https://one.test/xrpc/com.atproto.space.testNotice",
+                authorization: token.trim_end().strip_prefix("Authorization: "),
+                json: body.as_bytes(),
+            },
+            Instant::now() + support::LONG,
+        )
+        .unwrap();
+    assert_eq!(told.status, 200, "{:?}", String::from_utf8(told.body));
+    let asked: Vec<_> = world.asked().into_iter().map(|a| (a.by, a.at)).collect();
+    let want = [
+        (
+            "two.test",
+            "https://one.test/xrpc/com.atproto.space.testNotice".into(),
+        ),
+        ("one.test", ben.at()),
+    ];
+    assert_eq!(asked, want.map(|(by, at)| (by.to_owned(), at)));
 }
 
 #[test]
