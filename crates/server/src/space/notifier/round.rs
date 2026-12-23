@@ -187,6 +187,12 @@ fn look(office: Office<'_>, seen: u64) -> Result<(), Error> {
     let (now_ms, now_micros) = (office.memory.now_ms(), office.memory.spaces.now_micros());
     let app = office.app();
     let store = app.store();
+    if !store.has_spaces()? {
+        // Nor was there anything to miss.
+        notifier.state().settled = true;
+        stop(notifier);
+        return Ok(());
+    }
     let power = store.power()?;
     {
         let mut state = notifier.state();
@@ -203,10 +209,6 @@ fn look(office: Office<'_>, seen: u64) -> Result<(), Error> {
         if !std::mem::replace(&mut state.settled, true) {
             state.desk.begin_anew();
         }
-    }
-    if !store.has_spaces()? {
-        stop(notifier);
-        return Ok(());
     }
     store.space_each_owed(&mut |owed: Owed| {
         notifier.state().desk.offer(owed, now_ms);
@@ -266,4 +268,4 @@ fn writers(notifier: &Notifier, store: &Store, now: (u64, u64)) -> Result<(), Er
 
 #[cfg(test)]
 #[path = "round_tests.rs"]
-mod tests;
+pub(super) mod tests;

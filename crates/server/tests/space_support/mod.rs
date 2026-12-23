@@ -30,6 +30,7 @@ use solarpds_drisl::sha256;
 use solarpds_oauth::tokens::{Kept, SessionId};
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_server::{App, Ask, Config, Limits, Outside, Told, Trouble, Wanted, serve};
+use solarpds_space::Policy;
 use solarpds_store::space::SpaceWrite;
 use solarpds_store::{Account, Approved, NewSession, Store};
 use solarpds_syntax::{RepoPath, SpaceRef};
@@ -701,8 +702,8 @@ impl Server {
         }
     }
 
-    /// Has the store make its tables for spaces, which it does at the first
-    /// write to one, and leaves nothing of that write.
+    /// Has the store make its tables for spaces, which it does with the first
+    /// space, and leaves nothing of that one. Nobody has to be told of it.
     fn have_tables(&self, db: &rusqlite::Connection, person: &Person) {
         let tables = || -> Vec<String> {
             let mut all = db
@@ -716,9 +717,12 @@ impl Server {
         if !tables().is_empty() {
             return;
         }
-        let elsewhere = Person::new("nobody", "nowhere.test").space("none");
-        let note = json!({"$type": "com.example.note"});
-        self.write(person, &elsewhere, "com.example.note/none", &note);
+        let none = person.space("none");
+        let space = SpaceRef::new(&none).unwrap();
+        let account = self.account(person);
+        self.store()
+            .space_create(&account, space, &Policy::Personal, now() * 1_000_000)
+            .unwrap();
         for table in tables() {
             db.execute(&format!("DELETE FROM {table}"), []).unwrap();
         }

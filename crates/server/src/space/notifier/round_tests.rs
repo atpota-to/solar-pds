@@ -18,35 +18,36 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The method a space's host is told with.
-const REPO_UPDATE: &str = "com.atproto.space.notifyRepoUpdate";
+pub(in crate::space) const REPO_UPDATE: &str = "com.atproto.space.notifyRepoUpdate";
 /// Where Ann's server is told.
-const HOME: &str = "https://home.test/xrpc/com.atproto.space.notifyRepoUpdate";
+pub(in crate::space) const HOME: &str = "https://home.test/xrpc/com.atproto.space.notifyRepoUpdate";
 /// Where a listener is told.
-const READER: &str = "https://reader.test/xrpc/com.atproto.space.notifySpaceUpdate";
+pub(in crate::space) const READER: &str =
+    "https://reader.test/xrpc/com.atproto.space.notifySpaceUpdate";
 /// An hour, in milliseconds.
-const HOUR_MS: u64 = 60 * MINUTE_MS;
+pub(in crate::space) const HOUR_MS: u64 = 60 * MINUTE_MS;
 
 /// Ann keeps a space on a server of her own, and Ben and Bea have theirs on
 /// another. Everybody may write.
-struct Two {
+pub(in crate::space) struct Two {
     /// The internet.
-    world: Arc<World>,
+    pub(in crate::space) world: Arc<World>,
     /// Ann's server.
-    home: Here,
+    pub(in crate::space) home: Here,
     /// Ben's and Bea's.
-    away: Here,
+    pub(in crate::space) away: Here,
     /// Who keeps the space.
-    ann: Person,
+    pub(in crate::space) ann: Person,
     /// Someone who writes in it.
-    ben: Person,
+    pub(in crate::space) ben: Person,
     /// Someone else who does.
-    bea: Person,
+    pub(in crate::space) bea: Person,
     /// The space.
-    space: String,
+    pub(in crate::space) space: String,
 }
 
 /// Starts it all. Nobody has written yet.
-fn two() -> Two {
+pub(in crate::space) fn two() -> Two {
     let world = World::new();
     let ann = Person::new("ann", "home.test");
     let home = start(&world, "home.test", &[&ann]);
@@ -58,6 +59,9 @@ fn two() -> Two {
     let space = ann.space("a");
     home.server
         .keep_space(&ann, &space, &by_members(true, true), &[]);
+    // Neither has anything left to do for having just started.
+    settle(&home);
+    settle(&away);
     Two {
         world,
         home,
@@ -70,12 +74,12 @@ fn two() -> Two {
 }
 
 /// A record.
-fn note(text: &str) -> Json {
+pub(in crate::space) fn note(text: &str) -> Json {
     json!({"$type": "com.example.note", "text": text})
 }
 
 /// Has a server do all that it can do now, and waits until it has.
-fn settle(here: &Here) {
+pub(in crate::space) fn settle(here: &Here) {
     let notifier = here.notifier();
     notifier.poke();
     let poke = notifier.state().pokes;
@@ -83,7 +87,7 @@ fn settle(here: &Here) {
 }
 
 /// The same after so long.
-fn after(here: &Here, ms: u64) {
+pub(in crate::space) fn after(here: &Here, ms: u64) {
     here.memory.skip_ms(ms);
     settle(here);
 }
@@ -94,19 +98,19 @@ fn is_running(here: &Here) -> bool {
 }
 
 /// Waits until it is not.
-fn rests(here: &Here) {
+pub(in crate::space) fn rests(here: &Here) {
     until("the thread is still there", || !is_running(here));
 }
 
 /// The space as the store has it.
-fn hosted(here: &Here, space: &str) -> Hosted {
+pub(in crate::space) fn hosted(here: &Here, space: &str) -> Hosted {
     let store = here.server.store();
     let space = SpaceRef::new(space).unwrap();
     store.hosted_space(space).unwrap().unwrap()
 }
 
 /// Who writes in a space, by what its host knows, with where they are.
-fn writers(here: &Here, space: &str) -> Vec<(String, String)> {
+pub(in crate::space) fn writers(here: &Here, space: &str) -> Vec<(String, String)> {
     let mut all = Vec::new();
     here.server
         .store()
@@ -122,7 +126,7 @@ fn writers(here: &Here, space: &str) -> Vec<(String, String)> {
 }
 
 /// What is owed by a server, and how often each has failed.
-fn owed(here: &Here) -> Vec<u32> {
+pub(in crate::space) fn owed(here: &Here) -> Vec<u32> {
     let notifier = here.notifier();
     let owed = hold(&notifier.0.app).store().space_owed(1000).unwrap();
     owed.iter()
@@ -135,7 +139,7 @@ fn owed(here: &Here) -> Vec<u32> {
 }
 
 /// An answer.
-fn says(status: u16, body: impl ToString) -> Told {
+pub(in crate::space) fn says(status: u16, body: impl ToString) -> Told {
     Told {
         status,
         retry_after: None,
@@ -144,12 +148,12 @@ fn says(status: u16, body: impl ToString) -> Told {
 }
 
 /// An answer that is an error.
-fn refuses(status: u16, error: &str) -> Told {
+pub(in crate::space) fn refuses(status: u16, error: &str) -> Told {
     says(status, json!({"error": error, "message": "no"}))
 }
 
 /// What was asked at an address since this was last called.
-fn asked_at(world: &World, at: &str) -> Vec<Asked> {
+pub(in crate::space) fn asked_at(world: &World, at: &str) -> Vec<Asked> {
     let mut asked = world.asked();
     asked.retain(|asked| asked.at.split('?').next() == Some(at));
     asked
@@ -157,24 +161,24 @@ fn asked_at(world: &World, at: &str) -> Vec<Asked> {
 
 impl Two {
     /// Ben writes, and this is the revision his repo is at.
-    fn ben_writes(&self, text: &str) -> String {
+    pub(in crate::space) fn ben_writes(&self, text: &str) -> String {
         self.write(&self.ben, text)
     }
 
     /// Somebody of the other server does.
-    fn write(&self, who: &Person, text: &str) -> String {
+    pub(in crate::space) fn write(&self, who: &Person, text: &str) -> String {
         let path = "com.example.note/one";
         self.away.server.write(who, &self.space, path, &note(text))
     }
 
     /// Has somebody at `reader.test` listen to the space, from now on for an
     /// hour.
-    fn listen(&self, token: &str) {
+    pub(in crate::space) fn listen(&self, token: &str) {
         self.listen_at("https://reader.test", token);
     }
 
     /// The same at another address.
-    fn listen_at(&self, endpoint: &str, token: &str) {
+    pub(in crate::space) fn listen_at(&self, endpoint: &str, token: &str) {
         let store = self.home.server.store();
         let listener = Registered {
             endpoint,
@@ -192,14 +196,14 @@ impl Two {
     }
 
     /// Ann's server hears of a repo in the space, without anyone telling it.
-    fn hears_of(&self, who: &str, n: u64) -> Tid {
+    pub(in crate::space) fn hears_of(&self, who: &str, n: u64) -> Tid {
         let rev = Tid::from_parts((now() - 1000) * 1_000_000 + n, 0).unwrap();
         self.hears(who, rev);
         rev
     }
 
     /// The same of one revision.
-    fn hears(&self, who: &str, rev: Tid) {
+    pub(in crate::space) fn hears(&self, who: &str, rev: Tid) {
         let did = Did::new(who).unwrap();
         let hosted = hosted(&self.home, &self.space);
         let step = self
@@ -219,7 +223,7 @@ impl Two {
 }
 
 /// The updates in what was asked of a listener.
-fn updates(asked: &[Asked]) -> Vec<Json> {
+pub(in crate::space) fn updates(asked: &[Asked]) -> Vec<Json> {
     asked
         .iter()
         .map(|asked| asked.json["update"].clone())
@@ -1118,7 +1122,7 @@ fn everyone_who_ever_listened_is_told_that_a_space_is_gone() {
 
 /// A server that has a space of Ann's which an app manages, and Ben on it
 /// too.
-fn managed() -> (Arc<World>, Here, Person, Person, String) {
+pub(in crate::space) fn managed() -> (Arc<World>, Here, Person, Person, String) {
     let world = World::new();
     let ann = Person::new("ann", "home.test");
     let ben = Person::new("ben", "home.test");
@@ -1145,7 +1149,8 @@ fn managed() -> (Arc<World>, Here, Person, Person, String) {
 }
 
 /// Where the app is asked.
-const CHECK: &str = "https://manager.test/xrpc/com.atproto.managedspace.checkAccess";
+pub(in crate::space) const CHECK: &str =
+    "https://manager.test/xrpc/com.atproto.managedspace.checkAccess";
 
 #[test]
 fn an_app_is_asked_about_someone_here_who_wrote_in_a_space_here() {
@@ -1201,10 +1206,11 @@ fn a_policy_that_changes_while_the_app_is_asked_is_what_counts() {
 }
 
 /// Where Ben's server is asked where his repo is.
-const LATEST: &str = "https://away.test/xrpc/com.atproto.space.getLatestCommit";
+pub(in crate::space) const LATEST: &str =
+    "https://away.test/xrpc/com.atproto.space.getLatestCommit";
 
 /// Has Ben's server say that his repo in a space is at this revision.
-fn is_at(two: &Two, rev: Tid) {
+pub(in crate::space) fn is_at(two: &Two, rev: Tid) {
     let commit = json!({"commit": {
         "ver": 1,
         "space": two.space,

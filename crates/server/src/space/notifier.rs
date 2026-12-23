@@ -215,6 +215,8 @@ impl Notifier {
     /// Whether there is something to do.
     fn is_news(&self, store: &Store) -> Result<bool, solarpds_store::Error> {
         if !store.has_spaces()? {
+            // Nor was there anything to miss before the server started.
+            self.state().settled = true;
             return Ok(false);
         }
         let power = store.power()?;
@@ -326,6 +328,13 @@ impl Notifier {
     /// The part of it that is shared.
     fn state(&self) -> MutexGuard<'_, State> {
         hold(&self.0.state)
+    }
+
+    /// Has everything that comes to it from now on wait for ever, as if the
+    /// process had ended.
+    #[cfg(test)]
+    pub(super) fn stops_for_good(&self) {
+        std::mem::forget(self.state());
     }
 
     /// Starts the thread. If the system has none to give, what there is to

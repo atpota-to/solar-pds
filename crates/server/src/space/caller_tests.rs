@@ -191,8 +191,11 @@ impl Here {
     }
 
     /// Another server over the same store, as after a restart: see
-    /// [`Server::restart`].
+    /// [`Server::restart`]. The first says nothing to anybody from then on, and
+    /// still has the socket on which other processes say that they have
+    /// written: the second has to be poked.
     pub(in crate::space) fn restart(&mut self) {
+        self.notifier().stops_for_good();
         let seen = Mutex::new(None);
         let see = |app: &App| *hold(&seen) = Some(app.oauth().clone());
         self.server.restart_seen(&see);
