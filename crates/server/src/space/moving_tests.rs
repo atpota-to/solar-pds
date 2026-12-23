@@ -108,3 +108,6 @@ fn whoever_tells_others_looks_after_an_archive_was_taken_in_and_only_then() {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+#[path = "review31_truth_moving.rs"]
+mod review31_truth_moving;
