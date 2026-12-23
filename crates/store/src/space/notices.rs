@@ -19,7 +19,7 @@ use solarpds_syntax::SpaceRef;
 macro_rules! owed_repos {
     ($which:literal) => {
         concat!(
-            "SELECT r.id, s.uri, a.did, r.rev, r.data, r.told, r.owed_since, r.tries
+            "SELECT r.id, s.uri, a.did, r.rev, r.data, r.owed_since, r.tries
              FROM space_repo r JOIN space s ON s.id = r.space JOIN account a ON a.id = r.account
              WHERE (r.told IS NULL OR r.told < r.rev) AND a.status IS NULL
                AND (r.tries < 8 OR r.owed_since IS NOT 0) AND ",
@@ -55,9 +55,6 @@ impl Store {
     /// The order is always the same, so whoever can take only a few passes over
     /// what is not to be tried yet, and goes on: what is stuck does not hold up
     /// the rest.
-    ///
-    /// What somebody has just taken is not on disk yet, so a row that says it is
-    /// owed is not believed alone.
     pub fn space_each_owed(&self, each: &mut dyn FnMut(Owed) -> bool) -> Result<(), Error> {
         if !schema::present(&self.conn)? {
             return Ok(());
@@ -114,9 +111,6 @@ impl Store {
         while let Some(row) = found.next()? {
             let repo = row.get(0)?;
             let number: i64 = row.get(3)?;
-            if !self.is_owed(repo, number, row.get(5)?) {
-                continue;
-            }
             let space: String = row.get(1)?;
             // A reference that is none is said to be so to whoever would send it.
             // To fail here would be to hold up everything else.
@@ -128,10 +122,10 @@ impl Store {
             let rev = rev_column(number)?;
             let data = digest_column(row.get_ref(4)?.as_blob().map_err(rusqlite::Error::from)?)?;
             let owed_since = row
-                .get::<_, Option<i64>>(6)?
+                .get::<_, Option<i64>>(5)?
                 .filter(|since| *since != GIVEN_UP)
                 .and_then(|since| u64::try_from(since).ok());
-            let tries = u32::try_from(row.get::<_, i64>(7)?).unwrap_or(u32::MAX);
+            let tries = u32::try_from(row.get::<_, i64>(6)?).unwrap_or(u32::MAX);
             let one = if here {
                 Owed::Judge {
                     repo,
@@ -160,10 +154,8 @@ impl Store {
         Ok(true)
     }
 
-    /// What came of telling somebody what was owed.
-    ///
-    /// An answer to a repo's host is only remembered, mostly, and a failure is
-    /// written at once. While writes are closed nothing is written.
+    /// What came of telling somebody what was owed. While writes are closed
+    /// nothing is written.
     pub fn space_outcome(
         &self,
         owed: &Owed,
@@ -180,13 +172,7 @@ impl Store {
                 let space = SpaceRef::new(space)
                     .map_err(|_| Error::Corrupt("the reference of a space that is owed word"))?;
                 let judged = matches!(owed, Owed::Judge { .. });
-                if self.judged_here(&self.conn, space)? == judged {
-                    self.repo_outcome(*repo, *rev, outcome, now_micros)
-                } else {
-                    // The space's authority has left since, or has come, and
-                    // whoever is its host now has heard nothing.
-                    Ok(())
-                }
+                self.repo_outcome((*repo, space, judged), *rev, outcome, now_micros)
             }
             Owed::Listener {
                 row,

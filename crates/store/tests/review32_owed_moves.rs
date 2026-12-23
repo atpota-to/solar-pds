@@ -240,7 +240,6 @@ impl World {
                     self.here.store = Store::open_existing(&self.here.db).unwrap();
                     self.say("started again".into());
                     self.tell(false);
-                    self.here.store.space_write_told().unwrap();
                 }
                 7 if self.ways.sleeps => {
                     self.power(PowerState::Asleep);

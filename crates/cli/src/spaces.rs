@@ -222,10 +222,9 @@ fn how_far(word: Word, here: bool) -> Option<String> {
     Some(match word {
         Word::Settled => return None,
         Word::New => format!("{host} has still to hear of it for the first time"),
-        // A running server has mostly told it, and will write that down.
-        Word::Under { last } => format!(
-            "{host} has heard of revision {last}, and of later ones if the server has been running"
-        ),
+        Word::Under { last } => {
+            format!("{host} has heard of revision {last}, and has still to hear of what came after")
+        }
         Word::Failing { since, tries: n } => format!(
             "{host} has still to hear of it (no answer since {}, {})",
             time(since),

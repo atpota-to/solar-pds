@@ -7,10 +7,6 @@ pub mod only {
     use solarpds_store::{Account, Store};
     use solarpds_syntax::SpaceRef;
 
-    pub fn write_told(store: &Store) -> String {
-        format!("{:?}", store.space_write_told())
-    }
-
     pub fn left(store: &Store, who: &Account, keep: &[String]) -> String {
         format!(
             "{:?}",

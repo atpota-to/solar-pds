@@ -1,6 +1,7 @@
 //! What a write to a space costs the disk, read off the write-ahead log: a
 //! frame for each page written, and one sync for each commit, since the store
-//! syncs at every one (`synchronous=FULL`).
+//! syncs at every one (`synchronous=FULL`) but those that say what a host has
+//! heard.
 
 #![allow(
     clippy::unwrap_used,
@@ -86,7 +87,8 @@ fn a_write_is_one_sync_and_a_few_pages_however_much_the_repo_holds() {
             let (pages, commits) = logged(&db);
             assert_eq!(commits, 1, "one sync");
             costs[k].push(pages);
-            // That the host has heard costs nothing until the next write.
+            // That the host has heard is a page and its index, and no sync:
+            // the next write has it on the disk.
             begin();
             if !done.told {
                 let owed = store.space_owed(1).unwrap();
@@ -94,7 +96,7 @@ fn a_write_is_one_sync_and_a_few_pages_however_much_the_repo_holds() {
                     .space_outcome(&owed[0], Outcome::Told, START + n)
                     .unwrap();
             }
-            assert_eq!(logged(&db), (0, 0));
+            assert_eq!(logged(&db), if done.told { (0, 0) } else { (2, 1) });
         }
     }
     // Elsewhere: the record and its index, the set hash, the operation, the

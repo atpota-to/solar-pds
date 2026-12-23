@@ -809,46 +809,64 @@ fn what_was_owed_when_a_server_stopped_is_told_when_it_starts() {
 }
 
 #[test]
-fn what_a_host_has_heard_is_written_down_once_after_a_start_and_after_a_sleep() {
+fn what_a_host_has_heard_is_written_down_at_once_and_not_said_again_after_a_start_or_a_sleep() {
     let mut two = two();
     let db = rusqlite::Connection::open(&two.away.server.path).unwrap();
     let ask = |sql: &str| -> i64 { db.query_row(sql, [], |row| row.get(0)).unwrap() };
-    let is_noted = || ask("SELECT told = rev FROM space_repo") == 1;
-    let hears = |two: &Two, text: &str| {
-        two.world.asked();
+    for text in ["a", "b", "c"] {
         two.ben_writes(text);
         settle(&two.away);
         assert_eq!(two.world.count_asked(HOME), 1);
-        assert!(owed(&two.away).is_empty());
-    };
-    hears(&two, "a");
-    assert!(is_noted(), "the first time it is written down at once");
-    hears(&two, "b");
-    assert!(!is_noted(), "a sync for each notice is one too many");
-    // Whoever starts anew knows nothing of it, and says it once more.
-    two.world.asked();
-    two.away.restart();
-    settle(&two.away);
-    assert_eq!(two.world.count_asked(HOME), 1);
-    assert!(is_noted());
-    // From here on there is nothing to say and nothing to write.
+        assert_eq!(ask("SELECT told = rev FROM space_repo"), 1);
+        two.world.asked();
+    }
+    // Whoever starts anew has nothing to say and nothing to write.
     let before = ask("PRAGMA data_version");
     two.away.restart();
     settle(&two.away);
     rests(&two.away);
-    assert_eq!(two.world.count_asked(HOME), 1);
     assert_eq!(ask("PRAGMA data_version"), before);
-    // A sleep does the same, with nothing said, and not before it is over.
-    hears(&two, "c");
+    // Nor has whoever wakes.
     let store = two.away.server.store();
     let at = now() * 1_000_000;
     store.set_power(PowerState::Asleep, None, at).unwrap();
     settle(&two.away);
-    assert!(!is_noted());
     store.set_power(PowerState::Awake, None, at).unwrap();
     settle(&two.away);
-    assert!(is_noted());
+    assert_eq!(two.world.count_asked(HOME), 0);
+}
+
+/// As when the disk is full: the host goes on being owed what it has just taken.
+#[test]
+fn a_host_is_not_told_for_ever_what_cannot_be_written_down() {
+    let mut two = two();
+    two.ben_writes("first");
+    settle(&two.away);
     assert_eq!(two.world.count_asked(HOME), 1);
+    two.world.asked();
+    let db = rusqlite::Connection::open(&two.away.server.path).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER full BEFORE UPDATE OF told ON space_repo
+         BEGIN SELECT RAISE(ABORT, 'the disk is full'); END",
+    )
+    .unwrap();
+    for text in ["a", "b"] {
+        two.ben_writes(text);
+        for _ in 0..3 {
+            settle(&two.away);
+        }
+        assert_eq!(owed(&two.away).len(), 1);
+        // Once for each head, however often the store is looked at.
+        assert_eq!(two.world.count_asked(HOME), 1);
+        two.world.asked();
+    }
+    // It is said once more after a start, when it can be written.
+    db.execute_batch("DROP TRIGGER full").unwrap();
+    settle(&two.away);
+    assert_eq!(two.world.count_asked(HOME), 0);
+    two.away.restart();
+    settle(&two.away);
+    assert_eq!((two.world.count_asked(HOME), owed(&two.away).len()), (1, 0));
 }
 
 #[test]

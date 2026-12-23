@@ -117,7 +117,6 @@ impl Store {
              WHERE id = ?1",
         )?
         .execute((repo.id, number))?;
-        self.told.forget(repo.id);
         let space =
             SpaceRef::new(&repo.uri).map_err(|_| Error::Corrupt("a stored space's reference"))?;
         // A writer that was taken out has not written, and stays out until it

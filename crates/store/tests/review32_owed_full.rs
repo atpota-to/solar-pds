@@ -134,7 +134,6 @@ fn a_disk_that_is_full_at_any_write_leaves_everything_whole_and_told_later() {
             }
             let left = program.store.space_owed(usize::MAX).unwrap();
             assert!(left.is_empty(), "{tail:#?}\n{left:?}");
-            program.store.space_write_told().unwrap();
             assert_eq!(every_row(&conn), Default::default(), "{tail:#?}");
         }
     }

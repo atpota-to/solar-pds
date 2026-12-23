@@ -625,8 +625,6 @@ fn what_is_written_while_an_authority_is_on_its_way_here_is_judged_once_it_is_ac
         assert!(matches!(&there, Owed::Repo { rev, .. } if *rev == done.rev));
         if let Some(outcome) = outcome {
             w.store.space_outcome(&there, outcome, START + 4).unwrap();
-            // As it is on disk, for whoever makes the account active.
-            w.store.space_write_told().unwrap();
         }
         w.store.activate(ALICE, START + 5).unwrap();
         let here = only(&w).unwrap();
@@ -710,11 +708,11 @@ fn a_writer_who_was_taken_out_is_not_told_of_when_the_authority_leaves() {
     assert_eq!(w.owed().len(), 1);
 }
 
-/// What was settled here while nothing could be written is only remembered, and
-/// the new host knows nothing of it.
+/// What is settled here while nothing can be written is judged once more after
+/// it, or is for the new host to hear.
 #[test]
-fn what_is_only_remembered_as_told_does_not_outlast_the_space() {
-    let w = world("meta-remembered");
+fn what_is_settled_while_nothing_can_be_written_is_owed_still() {
+    let w = world("meta-unwritten");
     let own = uri(ALICE, "own");
     w.create(&own, MANAGED, START);
     w.write(&w.bob, &own, START);
@@ -724,7 +722,7 @@ fn what_is_only_remembered_as_told_does_not_outlast_the_space() {
         .space_outcome(&owed[0], Outcome::Told, START)
         .unwrap();
     w.power(PowerState::Awake);
-    assert_eq!(w.owed(), []);
+    assert_eq!(w.owed(), owed);
     w.store.deactivate(ALICE, START).unwrap();
     w.store.spaces_left(&w.alice).unwrap();
     assert!(matches!(w.owed()[..], [Owed::Repo { .. }]));

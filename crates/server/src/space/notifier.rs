@@ -114,10 +114,6 @@ struct State {
     /// Whether the store has been looked at since the server started or last
     /// woke.
     settled: bool,
-    /// Whether what the hosts of spaces have heard is to be written down once
-    /// there is nothing left to tell for now, as after that first look: see
-    /// [`Store::space_write_told`].
-    noting: bool,
     /// The lines that went to the log lately.
     lines: Lines,
 }

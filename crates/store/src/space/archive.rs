@@ -30,7 +30,6 @@ impl Store {
             conn,
             path: self.path.clone(),
             cache_kib: schema::CACHE_KIB,
-            told: super::Told::default(),
             listening: super::Listening::default(),
             revoked: super::Revoked::default(),
         })

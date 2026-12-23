@@ -42,11 +42,10 @@ fn wal(db: &Path) -> PathBuf {
 
 /// What is done, by its number in [`Program::act`], and whether it ends the
 /// same however often it is begun: a revision is only given once.
-const CUT: [(u64, bool); 9] = [
+const CUT: [(u64, bool); 8] = [
     (12, false),
     (20, true),
     (21, true),
-    (24, true),
     (25, false),
     (26, true),
     (27, false),

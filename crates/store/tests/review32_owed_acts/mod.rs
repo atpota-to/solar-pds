@@ -121,7 +121,7 @@ impl Program {
                     .space_create(owner, space(uri), &policy(rng), now)
                     .map(|_| ()),
             ),
-            12..=14 => {
+            12..=14 | 24 => {
                 // The answers to some of what is owed, in some order.
                 let owed = self.store.space_owed(usize::MAX).unwrap();
                 let mut said = Vec::new();
@@ -182,7 +182,6 @@ impl Program {
                 let _ = self.store.activate(BOB, now);
                 said(self.store.activate(ALICE, now))
             }
-            24 => only::write_told(&self.store),
             25 => said(self.store.space_renew(now).map(|_| ())),
             26 => {
                 let _ = self.store.deactivate(ALICE, now);

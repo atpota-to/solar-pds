@@ -1,5 +1,5 @@
-//! What the hosts of spaces have heard: what is owed, what is remembered and
-//! what is written down.
+//! What the hosts of spaces have heard: what is owed, and what is written down of
+//! their answers.
 
 #![allow(
     clippy::unwrap_used,
@@ -13,9 +13,9 @@ mod space_support;
 
 use common::TempDir;
 use rusqlite::Connection;
-use solarpds_store::space::{Outcome, Owed, SpaceCommitted};
+use solarpds_store::space::{Outcome, Owed, SpaceCommitted, SpaceHead, Word};
 use solarpds_store::{Account, PowerState, Store};
-use space_support::{ALICE, BOB, FAR, START, account, number, put, record, space, uri};
+use space_support::{ALICE, FAR, START, account, number, put, record, space, uri};
 use std::path::PathBuf;
 
 const DAY: u64 = 24 * 60 * 60 * 1_000_000;
@@ -68,6 +68,11 @@ impl World {
             .unwrap()
     }
 
+    fn head(&self) -> SpaceHead {
+        let head = self.store.space_head(&self.alice, space(&self.far));
+        head.unwrap().unwrap()
+    }
+
     fn owed(&self) -> Option<Owed> {
         let mut owed = self.store.space_owed(10).unwrap();
         assert!(owed.len() <= 1, "{owed:?}");
@@ -101,39 +106,20 @@ fn what_is_owed_is_the_newest_head_and_is_on_disk_with_it() {
 }
 
 #[test]
-fn the_first_answer_is_written_at_once_and_later_ones_with_the_next_write() {
-    let w = world("told-memory");
-    let one = w.write("one");
-    w.outcome(&w.owed().unwrap(), Outcome::Told, START);
-    assert_eq!(w.owed(), None);
-    assert_eq!(w.row().0, Some(number(one.rev)));
-
-    // From here on an answer costs the disk nothing.
-    let two = w.write("two");
-    let pages_before: i64 = w
-        .conn
-        .query_row("PRAGMA data_version", [], |r| r.get(0))
-        .unwrap();
-    w.outcome(&w.owed().unwrap(), Outcome::Told, START);
-    assert_eq!(w.owed(), None);
-    assert_eq!(w.row().0, Some(number(one.rev)));
-    let pages_after: i64 = w
-        .conn
-        .query_row("PRAGMA data_version", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(pages_before, pages_after, "nothing was committed");
-
-    // Another process does not know yet, and would tell it once more.
+fn every_answer_is_there_for_every_process_at_once() {
+    let w = world("told-at-once");
     let other = Store::open_existing(&w.db).unwrap();
-    assert_eq!(other.space_owed(10).unwrap().len(), 1);
-    drop(other);
-
-    // The next write takes it along, and is itself owed.
-    let three = w.write("three");
-    assert_eq!(w.row().0, Some(number(two.rev)));
-    match w.owed() {
-        Some(Owed::Repo { rev, .. }) => assert_eq!(rev, three.rev),
-        other => panic!("{other:?}"),
+    let mut heard = None;
+    for text in ["one", "two", "three"] {
+        let done = w.write(text);
+        // The write leaves what the host has heard as it was.
+        assert_eq!(w.row().0, heard);
+        assert_eq!(other.space_owed(10).unwrap().len(), 1);
+        w.outcome(&w.owed().unwrap(), Outcome::Told, START);
+        heard = Some(number(done.rev));
+        assert_eq!(w.row(), (heard, None, 0));
+        assert_eq!((w.owed(), other.space_owed(10).unwrap()), (None, vec![]));
+        assert_eq!(other.space_word(&w.head()).unwrap(), Word::Settled);
     }
 }
 
@@ -160,7 +146,7 @@ fn an_answer_about_an_older_head_leaves_the_newer_one_owed() {
 
 /// As when a space moves to another server: its new host has heard nothing.
 #[test]
-fn what_is_remembered_does_not_count_once_the_row_says_otherwise() {
+fn what_the_row_says_is_all_there_is_to_go_by() {
     let w = world("told-moved");
     w.write("one");
     w.outcome(&w.owed().unwrap(), Outcome::Told, START);
@@ -241,138 +227,45 @@ fn a_host_is_given_up_on_after_a_week_and_tried_once_with_each_write_after() {
     assert_eq!(w.owed(), None);
 }
 
+/// Whoever had an answer just as the server went to sleep is told once more after
+/// it: that is all it costs.
 #[test]
-fn while_writes_are_closed_an_answer_is_remembered_and_a_failure_is_not() {
+fn nothing_is_written_down_while_writes_are_closed() {
     let w = world("told-closed");
     w.write("one");
     let owed = w.owed().unwrap();
-    w.store
-        .set_power(PowerState::WindingDown, None, START)
-        .unwrap();
-    assert_eq!(w.owed(), None);
-    w.outcome(&owed, Outcome::Again, START);
-    assert_eq!(w.row(), (None, None, 0));
+    for state in [
+        PowerState::WindingDown,
+        PowerState::Asleep,
+        PowerState::Waking,
+    ] {
+        w.store.set_power(state, None, START).unwrap();
+        assert_eq!(w.owed(), None);
+        for outcome in [Outcome::Told, Outcome::Again, Outcome::GivenUp] {
+            w.outcome(&owed, outcome, START);
+        }
+        assert_eq!(w.row(), (None, None, 0));
+    }
     w.store.set_power(PowerState::Awake, None, START).unwrap();
     assert_eq!(w.owed(), Some(owed.clone()));
-
-    w.store
-        .set_power(PowerState::WindingDown, None, START)
-        .unwrap();
     w.outcome(&owed, Outcome::Told, START);
-    w.store.set_power(PowerState::Awake, None, START).unwrap();
     assert_eq!(w.owed(), None);
 }
 
-/// A host whose word cannot be written down is not told for ever.
+/// Whoever tells is told so, or would tell the same for ever.
 #[test]
-fn a_store_that_cannot_be_written_does_not_make_the_same_notice_go_again() {
+fn an_answer_that_cannot_be_written_down_is_an_error_and_is_owed_still() {
     let w = world("told-locked");
-    w.write("one");
+    let done = w.write("one");
     let owed = w.owed().unwrap();
     // Somebody holds the write lock for longer than anybody waits.
     w.conn.execute_batch("BEGIN IMMEDIATE").unwrap();
     assert!(w.store.space_outcome(&owed, Outcome::Told, START).is_err());
     w.conn.execute_batch("ROLLBACK").unwrap();
-    assert_eq!(w.owed(), None);
-    assert_eq!(w.row().0, None);
-}
-
-#[test]
-fn more_answers_than_are_remembered_are_written_down_together() {
-    let w = world("told-many");
-    let bytes = record("com.example.note", "n", &[]);
-    let bob = account(&w.store, BOB, true);
-    let mut spaces = Vec::new();
-    for n in 0..64 {
-        spaces.push(uri(FAR, &format!("s{n}")));
-    }
-    let write = |uri: &str| {
-        w.store
-            .space_write(
-                &bob,
-                space(uri),
-                &[put("com.example.note/a", &bytes)],
-                START,
-            )
-            .unwrap()
-            .unwrap()
-    };
-    let told = || -> i64 {
-        w.conn
-            .query_row(
-                "SELECT count(*) FROM space_repo WHERE told = rev",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap()
-    };
-    // Every host answers once, so that all later answers are remembered.
-    for uri in &spaces {
-        write(uri);
-        let owed = w.store.space_owed(1).unwrap();
-        w.outcome(&owed[0], Outcome::Told, START);
-    }
-    assert_eq!(told(), 64);
-    for uri in &spaces {
-        write(uri);
-    }
-    assert_eq!(told(), 0);
-    let owed = w.store.space_owed(100).unwrap();
-    assert_eq!(owed.len(), 64);
-    for owed in &owed[..63] {
-        w.outcome(owed, Outcome::Told, START);
-    }
-    assert_eq!(told(), 0);
-    assert_eq!(w.store.space_owed(10).unwrap().len(), 1);
-    w.outcome(&owed[63], Outcome::Told, START);
-    assert_eq!(told(), 64);
-    assert_eq!(w.owed(), None);
-}
-
-/// Once all has been said after a start, a server has what it remembers written
-/// down, so that the next start does not say it again.
-#[test]
-fn what_is_remembered_is_written_down_when_that_is_asked_for() {
-    let w = world("told-write");
-    let version = || -> i64 {
-        w.conn
-            .query_row("PRAGMA data_version", [], |r| r.get(0))
-            .unwrap()
-    };
-    w.store.space_write_told().unwrap();
-    let one = w.write("one");
-    w.outcome(&w.owed().unwrap(), Outcome::Told, START);
-    // With nothing remembered nothing is written, not even an empty commit.
-    let before = version();
-    w.store.space_write_told().unwrap();
-    assert_eq!(version(), before);
-
-    let two = w.write("two");
-    w.outcome(&w.owed().unwrap(), Outcome::Told, START);
-    assert_eq!(w.row().0, Some(number(one.rev)));
-    // Not while writes are closed, and that is no error: it stays remembered.
-    let power = |state| w.store.set_power(state, None, START).unwrap();
-    power(PowerState::Asleep);
-    w.store.space_write_told().unwrap();
-    power(PowerState::Awake);
-    assert_eq!(w.row().0, Some(number(one.rev)));
-    assert_eq!(w.owed(), None);
-    w.store.space_write_told().unwrap();
-    assert_eq!(w.row(), (Some(number(two.rev)), None, 0));
-    assert_eq!(w.owed(), None);
-
-    // Whatever was written meanwhile is not taken for heard.
-    let three = w.write("three");
-    w.outcome(&w.owed().unwrap(), Outcome::Told, START);
-    w.conn
-        .execute("UPDATE space_repo SET told = NULL", [])
-        .unwrap();
-    w.store.space_write_told().unwrap();
-    assert_eq!(w.row().0, None);
-    match w.owed() {
-        Some(Owed::Repo { rev, .. }) => assert_eq!(rev, three.rev),
-        other => panic!("{other:?}"),
-    }
+    assert_eq!(w.owed(), Some(owed.clone()));
+    assert_eq!(w.row(), (None, None, 0));
+    w.outcome(&owed, Outcome::Told, START);
+    assert_eq!((w.owed(), w.row().0), (None, Some(number(done.rev))));
 }
 
 /// Between finding what is owed and saying it anything can happen, and so it
@@ -412,7 +305,7 @@ fn what_is_owed_is_found_again_as_it_stands_by_then() {
     assert_eq!(still(), None);
     w.store.activate(ALICE, START).unwrap();
     let now = still().unwrap();
-    // What has been taken is not owed, whether that is on disk yet or not.
+    // What has been taken is not owed.
     w.outcome(&now, Outcome::Told, START);
     assert_eq!(still(), None);
     w.write("three");

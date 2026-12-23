@@ -278,9 +278,7 @@ impl Store {
             }
         }
         tx.commit()?;
-        // What is remembered may be of a repo that is owed again now.
-        self.told.forget_all();
-        self.settled(repo.as_ref());
+        self.announce();
         Ok(Changed {
             repo,
             removed: Vec::new(),
@@ -298,9 +296,9 @@ impl Store {
         self.check_private()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         crate::power::open_for_writes(&tx)?;
-        let gone = self.delete_in(&tx, space, now_micros)?;
+        self.delete_in(&tx, space, now_micros)?;
         tx.commit()?;
-        self.settled(gone.repo.as_ref());
+        self.announce();
         self.clear_spare_rows(now_micros);
         Ok(())
     }
@@ -412,7 +410,7 @@ impl Store {
         )?
         .execute((account.id, space.as_str()))?;
         tx.commit()?;
-        self.settled(done.as_ref());
+        self.announce();
         self.clear_spare_rows(now_micros);
         Ok(done.is_some())
     }
@@ -471,8 +469,6 @@ impl Store {
             return Ok(());
         }
         self.check_private()?;
-        // What is remembered may be of a repo that is about to be owed again.
-        self.told.forget_all();
         let mut last = 0;
         loop {
             let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;

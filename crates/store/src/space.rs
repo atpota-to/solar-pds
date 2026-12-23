@@ -44,7 +44,6 @@ pub(crate) use keys::keep_kem_key;
 pub(crate) use listeners::Listening;
 pub(crate) use revoked::Revoked;
 pub(crate) use schema::{MODULE, complete};
-pub(crate) use told::Told;
 
 pub use check::{Checked, Fault, FaultAt};
 pub use host::{MAX_SPACES, TELL_DELETED_MICROS};

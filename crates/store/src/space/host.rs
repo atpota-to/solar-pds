@@ -192,7 +192,7 @@ impl Store {
         }
         let changed = change(&tx)?;
         tx.commit()?;
-        self.settled(changed.repo.as_ref());
+        self.announce();
         Ok(changed)
     }
 

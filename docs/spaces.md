@@ -200,9 +200,10 @@ not come in.
 
 What a space's host has still to be told is on the disk with the write
 itself, so that stopping the server loses none of it. A thread tells it and
-ends when there is nothing left to tell. That a host has heard is written
-down later, so the first start after a write may tell it once more, and the
-starts after that do not.
+ends when there is nothing left to tell. That a host has heard is written down
+at once, for the commands as well as the server to go by. It is not waited for
+until it is on the disk, which it is with the next write: only a power cut
+before that has the host told once more.
 
 The host of the space is told first. When an account that has nothing in a
 space hosted elsewhere writes there, the app waits for that, for three seconds

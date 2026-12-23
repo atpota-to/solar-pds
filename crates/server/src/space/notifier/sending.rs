@@ -172,9 +172,10 @@ fn ours(office: Office<'_>, doing: &str, why: impl std::fmt::Display) -> End {
     End::Ours
 }
 
-/// Writes down what came of telling somebody something. What cannot be, as
-/// when writes are closed or the disk is full, is told again some time.
-fn write(office: Office<'_>, owed: &Owed, outcome: Outcome) {
+/// Writes down what came of telling somebody something. Returns whether that
+/// could be done: it cannot when the disk is full, or when another program
+/// keeps the store to itself for too long.
+fn write(office: Office<'_>, owed: &Owed, outcome: Outcome) -> bool {
     let written = {
         let app = office.app();
         let now = office.memory.spaces.now_micros();
@@ -182,6 +183,20 @@ fn write(office: Office<'_>, owed: &Owed, outcome: Outcome) {
     };
     if let Err(why) = written {
         ours(office, "writing down what another server was told", why);
+        return false;
+    }
+    true
+}
+
+/// Writes down that there is nothing more to tell somebody of this, and gives
+/// what it comes to. If it cannot be written the store goes on saying that it
+/// is owed, and the same notice would go for ever. So it waits then until
+/// there is something else to say, or until the server starts or wakes.
+fn settle(office: Office<'_>, owed: &Owed, outcome: Outcome) -> End {
+    if write(office, owed, outcome) {
+        End::Answered
+    } else {
+        End::Held(None)
     }
 }
 
@@ -241,10 +256,7 @@ fn repo(office: Office<'_>, job: u64, owed: &Owed) -> End {
         let now_ms = office.memory.now_ms();
         let verdict = verdict(&told);
         match verdict {
-            Verdict::Taken => {
-                write(office, &now, Outcome::Told);
-                return End::Answered;
-            }
+            Verdict::Taken => return settle(office, &now, Outcome::Told),
             Verdict::Later(asked) => {
                 write(office, &now, Outcome::Again);
                 return End::Failed(asked);
@@ -280,8 +292,7 @@ fn repo(office: Office<'_>, job: u64, owed: &Owed) -> End {
                 if verdict == Verdict::NotThere {
                     return End::Held(None);
                 }
-                write(office, &now, Outcome::Refused);
-                return End::Answered;
+                return settle(office, &now, Outcome::Refused);
             }
         }
     }
@@ -401,13 +412,13 @@ fn judge(office: Office<'_>, job: u64, owed: &Owed) -> End {
         data: *data,
     };
     match accept(office, &mut errand, &word, None) {
-        Ok(()) => write(office, &now, Outcome::Told),
-        Err(Refused::No) => write(office, &now, Outcome::Refused),
+        Ok(()) => settle(office, &now, Outcome::Told),
+        Err(Refused::No) => settle(office, &now, Outcome::Refused),
         Err(Refused::Future) => {
             write(office, &now, Outcome::Again);
             let wait = until_past(*rev, office.memory.spaces.now_micros());
             let wait = wait.max(growing(MINUTE_MS, tries.saturating_add(1)));
-            return End::Held(Some(office.memory.now_ms().saturating_add(wait)));
+            End::Held(Some(office.memory.now_ms().saturating_add(wait)))
         }
         Err(Refused::App(why)) => {
             let end = match &why {
@@ -418,11 +429,10 @@ fn judge(office: Office<'_>, job: u64, owed: &Owed) -> End {
             if let End::Failed(_) | End::NotNow(_) = end {
                 write(office, &now, Outcome::Again);
             }
-            return end;
+            end
         }
-        Err(Refused::Here(why)) => return ours(office, "judging a write", why.message),
+        Err(Refused::Here(why)) => ours(office, "judging a write", why.message),
     }
-    End::Answered
 }
 
 /// The app that says who may write in the space something is owed to, if it
@@ -463,8 +473,7 @@ fn listener(office: Office<'_>, job: u64, owed: &Owed) -> End {
         return End::Changed;
     };
     let Some(at) = origin(endpoint) else {
-        write(office, &now, Outcome::Refused);
-        return End::Answered;
+        return settle(office, &now, Outcome::Refused);
     };
     let update = if *deleted {
         object([("$type", text(&format!("{SPACE_UPDATE}#spaceDeleted")))])
@@ -490,10 +499,7 @@ fn listener(office: Office<'_>, job: u64, owed: &Owed) -> End {
     };
     let now_ms = office.memory.now_ms();
     match verdict(&told) {
-        Verdict::Taken => {
-            write(office, &now, Outcome::Told);
-            End::Answered
-        }
+        Verdict::Taken => settle(office, &now, Outcome::Told),
         Verdict::Later(asked) => {
             write(office, &now, Outcome::Again);
             End::Failed(asked)
@@ -512,8 +518,7 @@ fn listener(office: Office<'_>, job: u64, owed: &Owed) -> End {
         Verdict::TooNew | Verdict::Unsigned | Verdict::Refused => {
             let about = format!("word about {space}");
             office.notifier.say(now_ms, &line(&at, &about, &told));
-            write(office, &now, Outcome::Refused);
-            End::Answered
+            settle(office, &now, Outcome::Refused)
         }
     }
 }

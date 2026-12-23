@@ -71,7 +71,6 @@ pub struct Store {
     conn: Connection,
     path: PathBuf,
     cache_kib: u32,
-    told: space::Told,
     listening: space::Listening,
     revoked: space::Revoked,
 }
@@ -172,7 +171,6 @@ impl Store {
             conn,
             path,
             cache_kib: schema::CACHE_KIB,
-            told: space::Told::default(),
             listening: space::Listening::default(),
             revoked: space::Revoked::default(),
         };
