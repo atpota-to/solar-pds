@@ -412,11 +412,12 @@ impl Store {
     }
 }
 
-/// See [`Store::space_writers_elsewhere`].
+/// See [`Store::space_writers_elsewhere`]. A space that has been deleted has no
+/// writers.
 const FAR_WRITERS: &str = "SELECT w.space, s.uri, w.did, w.repo_rev
      FROM space_writer w CROSS JOIN space s CROSS JOIN account h
      WHERE (w.space, w.did) > (?1, ?2) AND w.removed IS NULL AND w.repo_rev >= ?3
-       AND s.id = w.space AND s.policy IS NOT NULL AND h.id = s.host AND h.status IS NULL
+       AND s.id = w.space AND h.id = s.host AND h.status IS NULL
        AND NOT EXISTS (SELECT 1 FROM account a WHERE a.did = w.did AND a.status IS NULL)
      ORDER BY w.space, w.did LIMIT ?4";
 

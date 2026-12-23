@@ -600,11 +600,11 @@ fn word_that_was_taken_is_not_said_again_when_that_cannot_be_written() {
 fn many_renewals_are_written_down_together() {
     let w = world("listeners-many");
     let spaces: Vec<String> = (0..16).map(|n| uri(ALICE, &format!("s{n}"))).collect();
-    let each = |until: u64, take: usize| {
+    let each = |until: u64, from: usize, to: usize| {
         let all = spaces
             .iter()
             .flat_map(|uri| (0..MAX_LISTENERS).map(move |n| (uri, n)));
-        for (uri, n) in all.take(take) {
+        for (uri, n) in all.take(to).skip(from) {
             let listener = Listener {
                 endpoint: &format!("https://n{n}.test/"),
                 token: "secret",
@@ -630,11 +630,27 @@ fn many_renewals_are_written_down_together() {
     };
     let all = spaces.len() * MAX_LISTENERS;
     assert_eq!(all, 1_024);
-    each(START + HOUR, all);
-    each(START + 2 * HOUR, all - 1);
+    each(START + HOUR, 0, all);
+    each(START + 2 * HOUR, 0, all - 1);
     assert_eq!(renewed(), 0);
-    each(START + 2 * HOUR, all);
-    assert_eq!(renewed(), all as i64);
+    // What has been written meanwhile is not written over: one space was
+    // deleted, and in another a registration was renewed by somebody else.
+    w.store
+        .space_delete(&w.hosted(&spaces[0]), START + 1)
+        .unwrap();
+    w.conn
+        .execute(
+            "UPDATE space_listener SET expires = ?1 WHERE space = ?2 AND endpoint = ?3",
+            (
+                (START + 3 * HOUR) as i64,
+                w.id(&spaces[1]),
+                "https://n0.test/",
+            ),
+        )
+        .unwrap();
+    each(START + 2 * HOUR, all - 1, all);
+    assert_eq!(renewed(), (all - MAX_LISTENERS - 1) as i64);
+    assert_eq!(owed(&w).len(), MAX_LISTENERS);
 }
 
 /// What is owed to those who listen is the authority's to say.

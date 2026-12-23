@@ -265,7 +265,7 @@ fn an_archive_that_is_refused_changes_nothing() {
     w.power(PowerState::Awake);
 
     // Five minutes ahead is what a clock may be.
-    let edge = archive(&own, MEMBERS, &[(CAROL, ahead, ahead)]);
+    let edge = archive(&own, MEMBERS, &[(CAROL, ahead, ahead), (DAVE, START, 1)]);
     import(&w, &own, &edge, START).unwrap();
     assert!(w.hosted(&own).rev.unwrap() > rev(ahead));
 }
