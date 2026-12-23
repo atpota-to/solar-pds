@@ -105,6 +105,10 @@ fn a_move_to_a_server_that_goes_by_another_address_is_finished_as_is_said() {
         .leave(&[])
         .stopped(&["is not active yet", "run this same command again"]);
     let ran = scene.leave(&[]);
+    says(
+        &ran.said,
+        &format!("https://one-of-many.other.test (at {})", scene.other.url),
+    );
     assert!(
         ran.ok,
         "active at neither server, and the same command run again says: {}",

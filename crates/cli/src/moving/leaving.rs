@@ -70,33 +70,72 @@ pub(super) fn count(store: &Store, account: &Account) -> Result<usize, String> {
 }
 
 impl Leaving<'_> {
+    /// Refuses to begin if the new server says to anybody that it is from before
+    /// spaces. What else it says to whoever is not signed in tells nothing.
+    pub(super) fn can_go(&self, spaces: usize) -> Result<(), String> {
+        match self.ask() {
+            Err(why) if why.no_such_method() => Err(self.too_old(spaces)),
+            _ => Ok(()),
+        }
+    }
+
     /// Refuses to begin if the new server cannot take what the account has in
-    /// spaces, or will not from this session. Nothing has been changed by then.
+    /// spaces, or will not from this session. Nothing has been changed here by
+    /// then; an account that was made there for the session stays there.
     pub(super) fn ready(&self, spaces: usize) -> Result<(), String> {
-        let (did, to) = (self.account.did.as_str(), self.new.base.as_str());
-        let stay = format!(
-            "or give --without-spaces to move without them: what is in them then stays here, where \
-             nobody can read it once {did} is active there"
-        );
-        let why = match self
-            .new
+        match self.ask() {
+            Ok(_) => Ok(()),
+            Err(why) if why.no_such_method() => Err(self.too_old(spaces)),
+            Err(why) => Err(format!(
+                "{why}. {did} has {spaces} spaces here{as_it_was}. If the password is one made for \
+                 an app, give the account's own, which may bring spaces in, {stay}",
+                why = unended(&why.words),
+                did = self.account.did,
+                as_it_was = if self.is_active() {
+                    ", and is as it was"
+                } else {
+                    ""
+                },
+                stay = self.or_stay()
+            )),
+        }
+    }
+
+    /// Asks the new server for the first of the account's spaces there, to see
+    /// whether it has spaces at all.
+    fn ask(&self) -> Result<Value, Failed> {
+        self.new
             .get("com.atproto.space.listSpaces", &[("limit", "1")])
-        {
-            Ok(_) => return Ok(()),
-            Err(e) => e,
-        };
-        Err(if why.no_such_method() {
-            format!(
-                "{to} cannot take what {did} has in {spaces} spaces here: it is from before spaces. \
-                 {did} is as it was. Move to a server that has them, {stay}"
-            )
-        } else {
-            format!(
-                "{why}. {did} has {spaces} spaces here, and is as it was. If the password is one \
-                 made for an app, give the account's own, which may bring spaces in, {stay}",
-                why = unended(&why.words)
-            )
-        })
+    }
+
+    /// Whether the account is active here. One that an earlier run left
+    /// deactivated is not as it was.
+    fn is_active(&self) -> bool {
+        matches!(self.store.account_status(self.account), Ok(None))
+    }
+
+    /// Says that the new server is from before spaces, and so cannot take any.
+    fn too_old(&self, spaces: usize) -> String {
+        let (did, to) = (&self.account.did, &self.new.base);
+        format!(
+            "{to} cannot take what {did} has in {spaces} spaces here: it is from before \
+             spaces.{as_it_was} Move to a server that has them, {stay}",
+            as_it_was = if self.is_active() {
+                format!(" {did} is as it was.")
+            } else {
+                String::new()
+            },
+            stay = self.or_stay()
+        )
+    }
+
+    /// Says how to move without spaces.
+    fn or_stay(&self) -> String {
+        format!(
+            "or give --without-spaces to move without them: what is in them then stays here, where \
+             nobody can read it once {} is active there",
+            self.account.did
+        )
     }
 
     /// Sends all of it, and sees after each repo that the new server has what it

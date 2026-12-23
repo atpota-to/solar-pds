@@ -214,32 +214,40 @@ repo.
 `move-out` needs no code, since the store's own rotation key signs the move.
 It makes the account on the new server with a token signed by the account's
 key, which shows the account is the DID's, or signs in there if the account is
-there already, as when moving back. If the account is in a space it asks that
-server for its spaces before anything here changes, and stops if that is from
-before spaces, or if the password is one made for an app, which may not bring
-them in. An account it has made there by then stays there, deactivated, and
-the next run finds it. Then it deactivates the account here, so that a write
-made while the move runs is refused rather than left behind. It sends the
-repo, written to a file beside the store and sent from it; the blobs the new
-server says it is missing; the preferences; and then each space, with what the
-new server has of it compared with what was sent. If anything fails before the
-directory can have taken the operation, because it was never sent or the
-directory refused it, the account is made active here again. If it was sent
-and no answer says whether it was taken, the account stays deactivated here,
-so that it is never active in two places. Running the same command again once
-the directory answers finishes the move if the operation is there. It signs
-the operation the new server recommends, keeping any other rotation keys, such
-as the owner's recovery key, ahead of the new server's; checks and sends it;
-and activates the account there. Only then does this store let go of the
-account's own spaces, each once the new server says that it has it and what the
-account wrote in it. One that it does not have is named and stays here, and the
-command ends with 1; if the account has deleted it there meanwhile,
-`--let-go <space>` lets go of it all the same. Until a space is let go of, what
-others on this server write in it does not reach the new one. A space that the
-account had deleted here is deleted at the new server too if that has it from
-before, which is asked before the operation is sent. A run that only finishes a
-move cannot tell by then whether it was made again there, so it names the space
-and leaves it.
+there already, as when moving back. If the account is in a space it stops
+before anything here changes if that server is from before spaces, or if the
+password is one made for an app, which may not bring them in. A server from
+before spaces usually says so before the account is made there; if not, the
+account stays there, deactivated, the run says so, and the next one finds it.
+Then it deactivates the account here, so that a write made while the move runs
+is refused rather than left behind. It sends the repo, written to a file
+beside the store and sent from it; the blobs the new server says it is
+missing; the preferences; and then each space, with what the new server has of
+it compared with what was sent.
+
+Once all of it is there, it signs the operation the new server recommends,
+keeping any other rotation keys, such as the owner's recovery key, ahead of
+the new server's; checks and sends it; and activates the account there. Only
+then does this store let go of the account's own spaces, each once the new
+server says that it has it and what the account wrote in it. One that it does
+not have is named and stays here, and the command ends with 1; if the account
+has deleted it there meanwhile, `--let-go <space>` lets go of it all the same.
+Until a space is let go of, what others on this server write in it does not
+reach the new one. A space that the account had deleted here is deleted at the
+new server too if that has it from before, which is asked before the operation
+is sent. A run that only finishes a move cannot tell by then whether it was
+made again there, so it names the space and leaves it.
+
+If anything fails before the directory can have taken the operation, because
+it was never sent or the directory refused it, the account is made active here
+again, unless the directory names another server for it by then, as after
+another run that went past this one. An account that was deactivated before
+the run stays so, and the run says that too. If the operation was sent and no
+answer says whether it was taken, the account stays deactivated here, so that
+it is never active in two places. Running the same command again once the
+directory answers finishes the move if the operation is there. `--to` may then
+be another address than the directory names, if the server there says of the
+account what the directory does, its own address and its key.
 
 What the account wrote in spaces stays in this store after it has moved, as its
 public repo does. Nobody is served it, and no command removes it: it goes only
@@ -271,6 +279,10 @@ for no code. `--replace-space <space>` then has what the old server has take the
 place of what is here, the policy and the members too, also where that is
 nothing, and `--leave-space` keeps what is here. Once a space has been copied
 the next run needs no `--replace-space` for it.
+
+Only one move of an account may be under way at a time. Two runs at once are
+kept from making it active at both servers, but one that was held up goes on
+sending what it had begun to send, to an account that may be in use by then.
 
 A handle another account here holds is refused before anything is sent to
 the directory, by `create-account`, `move-in` and `move-out` alike: once an
