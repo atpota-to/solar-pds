@@ -574,6 +574,54 @@ fn an_attestation_that_is_not_all_it_has_to_be_is_refused_even_where_none_is_ask
     assert_eq!(cast.world.asked().len(), 0);
 }
 
+/// An app that signs in without a key is known by one that its document lists
+/// all the same, and by no other. Where the document lists none it can only
+/// be told so: an address for them is not asked.
+#[test]
+fn an_app_that_signs_in_without_a_key_is_known_by_the_one_it_lists() {
+    let cast = cast();
+    let space = cast.space("public", &by_members(true, true));
+    let show = |host: &str, change: &dyn Fn(&mut Json)| {
+        let mut app = Client::keyed(1);
+        app.id = format!("https://{host}/client.json");
+        let mut document = app.document("atproto");
+        document["token_endpoint_auth_method"] = json!("none");
+        let fields = document.as_object_mut().unwrap();
+        fields.remove("token_endpoint_auth_signing_alg");
+        change(&mut document);
+        cast.world.put(&app.id, document.to_string());
+        cast.world.asked();
+        let ask = |app: &Client| {
+            let token = attested(app, &space, json!({}));
+            authorize(&cast.home, &space, json!({"clientAttestation": token}))
+        };
+        let own = ask(&app);
+        let asked = cast.world.asked();
+        let asked: Vec<&str> = asked.iter().map(|asked| &*asked.at).collect();
+        assert_eq!(asked, [&*app.id]);
+        app.signs = Client::keyed(2).signs;
+        (own, ask(&app))
+    };
+    let (own, others) = show("has.example.com", &|_| ());
+    given(&own);
+    refused(&others, 400, "InvalidClientAttestation");
+    let says = |reply: &Reply| reply.json()["message"].as_str().unwrap().to_owned();
+    assert!(says(&others).contains("not signed with a key of the app"));
+    let elsewhere = json!("https://keys.example.org/jwks.json");
+    for (host, name, value) in [
+        ("none.example.com", "jwks", json!({"keys": []})),
+        ("broken.example.com", "jwks", json!("nonsense")),
+        ("elsewhere.example.com", "jwks_uri", elsewhere),
+    ] {
+        let (own, _) = show(host, &|document| {
+            document.as_object_mut().unwrap().remove("jwks");
+            document[name] = value.clone();
+        });
+        refused(&own, 400, "InvalidClientAttestation");
+        assert!(says(&own).contains("lists no key"), "{}", own.text());
+    }
+}
+
 #[test]
 fn an_app_that_changed_its_key_is_known_by_the_new_one() {
     let cast = cast();

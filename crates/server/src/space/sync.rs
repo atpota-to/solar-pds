@@ -283,15 +283,22 @@ impl<'r> Request<'r> {
         };
         let mut at_most_ms = u64::MAX;
         loop {
-            let app = clients::find(errand, &client, at_most_ms).map_err(no_keys)?;
-            if let Ok(attested) = check(app.app.keys.as_deref().unwrap_or_default()) {
+            let found = clients::find(errand, &client, at_most_ms).map_err(no_keys)?;
+            let app = &found.app;
+            let keys = app.keys.as_deref().unwrap_or(&app.attests_with);
+            if let Ok(attested) = check(keys) {
                 return Ok(Some(attested));
             }
             // The app may have another key since its document was read.
-            if at_most_ms == SURE_MS || app.age_ms <= SURE_MS {
-                return Err(refused(
-                    "The attestation is not signed with a key of the app that it names.".into(),
-                ));
+            if at_most_ms == SURE_MS || found.age_ms <= SURE_MS {
+                return Err(refused(if keys.is_empty() {
+                    "The app's document lists no key that this server can use for it: a public \
+                     P-256 key with a \"kid\", for ES256, in jwks, or at jwks_uri for an app that \
+                     signs in with private_key_jwt."
+                        .into()
+                } else {
+                    "The attestation is not signed with a key of the app that it names.".into()
+                }));
             }
             at_most_ms = SURE_MS;
         }

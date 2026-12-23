@@ -424,7 +424,10 @@ On purpose, these are the ones an app or a person may notice:
     once and tells the new one what people here write. The reference goes on
     taking it for its own.
 11. A space taken in from an archive keeps its authority among the writers.
-12. Most of the bounds above are this server's own.
+12. An app that signs in without a key is known by one in its document's
+    `jwks`, and not by one at its `jwks_uri`, which is asked for an app that
+    signs in with `private_key_jwt` alone.
+13. Most of the bounds above are this server's own.
 
 [`kept.mjs`](../tests/oracles/spaces/kept.mjs) has every difference that the
 comparison met, with the reason, and the comparison fails if one of them is

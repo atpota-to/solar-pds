@@ -293,6 +293,49 @@ fn an_apps_keys_can_be_in_its_document_or_elsewhere() {
     assert!(matches!(reply.status, 400 | 401), "{}", reply.text());
 }
 
+/// An app that signs in without a key may list one, for what it says to those
+/// who keep spaces. It is not asked for it, nothing it sends of one is looked
+/// at, and a list with something wrong in it keeps nobody from signing in.
+#[test]
+fn an_app_that_signs_in_without_a_key_is_not_asked_for_one_that_it_lists() {
+    let server = start("clients-keys-unasked");
+    let world = &server.world;
+    let set = key_set(&Client::keyed(2));
+    for listed in [
+        json!({"jwks": set}),
+        json!({"jwks": {"keys": []}}),
+        json!({"jwks": {"keys": {}}}),
+        json!({"jwks": {"keys": [{"kty": "RSA"}, 7, null]}}),
+        json!({"jwks": "nonsense"}),
+        json!({"jwks_uri": KEYS}),
+    ] {
+        let app = Client {
+            id: fresh(),
+            ..Client::public(1)
+        };
+        let mut document = app.document("atproto");
+        for (name, value) in listed.as_object().unwrap() {
+            document[name] = value.clone();
+        }
+        world.put(&app.id, document.to_string());
+        world.asked();
+        let assertion = [
+            (
+                "client_assertion_type",
+                "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+            ),
+            ("client_assertion", "nonsense"),
+        ];
+        for more in [&[][..], &assertion] {
+            let reply = app.push(&server, "atproto", more);
+            assert_eq!(reply.status, 201, "{listed}: {}", reply.text());
+        }
+        let tokens = app.sign_in(&server, "atproto");
+        app.refresh(&server, &tokens.refresh).tokens();
+        assert_eq!(world.asked(), [&*app.id], "{listed}");
+    }
+}
+
 #[test]
 fn keys_that_cannot_be_had_are_told_of_as_the_document_is() {
     let server = start("clients-keys-bad");

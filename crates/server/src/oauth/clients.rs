@@ -43,6 +43,10 @@ pub(crate) struct App {
     /// The keys it says who it is with, by their ids, if that is how it
     /// does. There may be none that is of use here.
     pub keys: Option<Vec<(String, Key)>>,
+    /// The keys in the document of an app that signs in without one, if it
+    /// lists any. They are for what the app says to whoever keeps a space, and
+    /// for nothing else: whoever signs in to it shows no such key.
+    pub attests_with: Vec<(String, Key)>,
 }
 
 impl App {
@@ -53,7 +57,7 @@ impl App {
         /// piece of memory is rounded up.
         const TEXT: usize = size_of::<String>() + 16;
         let uris = self.client.redirect_uris.iter().map(|uri| uri.len() + TEXT);
-        let keys = self.keys.iter().flatten();
+        let keys = self.keys.iter().flatten().chain(&self.attests_with);
         let keys = keys.map(|(id, key)| id.len() + TEXT + size_of_val(key));
         let keys_at = match &self.client.auth {
             ClientAuth::KeysAt(url) => url.len(),
@@ -87,7 +91,11 @@ pub(crate) fn find(errand: &mut Errand<'_>, id: &str, at_most_ms: u64) -> Result
     let document = match ClientId::parse(id)? {
         ClientId::Loopback(client) => {
             return Ok(Found {
-                app: Arc::new(App { client, keys: None }),
+                app: Arc::new(App {
+                    client,
+                    keys: None,
+                    attests_with: Vec::new(),
+                }),
                 age_ms: 0,
             });
         }
@@ -153,7 +161,15 @@ fn read(errand: &mut Errand<'_>, document: &DocumentUrl<'_>) -> Result<App, Faul
     // One is taken apart at a time, as with the bodies of requests: a
     // stranger's thirty-two kilobytes can come to a megabyte.
     let parsing = hold(&errand.memory().parsing);
-    let mut client = document.read(&json(&body, "the client's metadata document")?)?;
+    let said = json(&body, "the client's metadata document")?;
+    let mut client = document.read(&said)?;
+    // A key set with something wrong in it is no reason to keep anybody from
+    // signing in to an app that signs in without one.
+    let attests_with = match (&client.auth, said.get("jwks")) {
+        (ClientAuth::None, Some(set)) => read_keys(set).unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    drop(said);
     drop(parsing);
     let keys = match &mut client.auth {
         ClientAuth::None => None,
@@ -168,7 +184,11 @@ fn read(errand: &mut Errand<'_>, document: &DocumentUrl<'_>) -> Result<App, Faul
             Some(keys.ok_or_else(|| wrong("the client's key set has no list of keys"))?)
         }
     };
-    Ok(App { client, keys })
+    Ok(App {
+        client,
+        keys,
+        attests_with,
+    })
 }
 
 /// What a client is told is wrong with what it says of itself.
