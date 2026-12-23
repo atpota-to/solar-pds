@@ -89,6 +89,7 @@ fn servers_reach_each_other_by_name_and_what_they_ask_is_kept() {
         method: "POST",
         url: "https://two.test/xrpc/com.atproto.server.createSession",
         authorization: Some("Bearer nothing"),
+        headers: &[],
         json: br#"{"identifier": "nobody.two.test", "password": "x"}"#,
     };
     let told = way(&world, "one.test").ask(&ask, soon()).unwrap();
@@ -109,6 +110,7 @@ fn an_illness_is_what_the_other_server_sees_until_it_is_healed() {
             method: "GET",
             url: "https://two.test/xrpc/_health",
             authorization: None,
+            headers: &[],
             json: b"",
         };
         one.ask(&ask, until)

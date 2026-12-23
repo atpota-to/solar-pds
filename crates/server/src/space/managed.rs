@@ -69,6 +69,7 @@ pub(super) fn access(
         method: "GET",
         url: &url,
         authorization: Some(&format!("Bearer {token}")),
+        headers: &[],
         json: b"",
     };
     let told = errand.ask(&ask, PATIENCE).inspect_err(|missing| {
@@ -86,7 +87,11 @@ pub(super) fn access(
 
 /// Where the app is asked: what the document of its DID has for the service
 /// that `app` names after the `#`.
-fn place(office: Office<'_>, errand: &mut Errand<'_>, app: &str) -> Result<String, Missing> {
+pub(super) fn place(
+    office: Office<'_>,
+    errand: &mut Errand<'_>,
+    app: &str,
+) -> Result<String, Missing> {
     let did = app.split('#').next().unwrap_or_default();
     let service = app.get(did.len()..).unwrap_or_default();
     let did = Did::new(did).map_err(|_| unfit("the app has no DID"))?;
@@ -144,7 +149,7 @@ fn read(body: &[u8]) -> Option<Access> {
 
 /// Text as it stands in what follows a `?`. All that could mean anything else
 /// there is written as a percent sign and a number.
-fn in_query(text: &str) -> String {
+pub(super) fn in_query(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {

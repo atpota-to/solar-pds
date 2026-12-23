@@ -1,0 +1,842 @@
+//! What there is to tell just now, who is telling it, and what has to wait.
+//!
+//! The store has the list of what is owed, and this has a small part of it:
+//! what can be told at this moment. Each look at the store puts it here, and
+//! the threads that tell take it from here, one thing each, and say what came
+//! of it. There is never more than one on its way to one server.
+//!
+//! All of it is behind the notifier's one lock, which is never held while the
+//! store is waited for or anybody is asked. So nothing here waits, and every
+//! time is given: milliseconds by the clock of the server's memory.
+
+use super::hosts::{Hosts, MINUTE_MS, make_room};
+use super::updates::{Listener, Queue, Quiet, Update, Updates};
+use crate::space::identities::origin;
+use solarpds_store::space::{FarWriter, Owed};
+use solarpds_syntax::{SpaceRef, Tid};
+use std::collections::{BTreeMap, VecDeque};
+
+/// How many things there are here at most, but for what somebody waits for.
+/// More of what is owed stays in the store until some of it is done.
+const MOST: usize = 128;
+
+/// How many of those may be for one server, so that a crowd of them leaves
+/// room for the others.
+const MOST_AT_PLACE: usize = 16;
+
+/// How many who listen can be told something at once. Whoever there is no
+/// room for has missed it, and sees that.
+const MOST_LISTENERS: usize = 256;
+
+/// How many repos and listeners are remembered that have to wait by
+/// themselves, whatever their server does for the others.
+const MOST_HELD: usize = 1024;
+
+/// How long a refusal is waited over that may be only of the moment, in
+/// milliseconds: whoever refused may be reading the sender's new document.
+const REFUSED_MS: u64 = MINUTE_MS;
+
+/// How long nothing is tried again that this server could not do, in
+/// milliseconds.
+const OURS_MS: u64 = MINUTE_MS;
+
+/// How long an answer took that counts as slow, in milliseconds.
+const SLOW_MS: u64 = 1000;
+
+/// How many slow servers are remembered.
+const MOST_SLOW: usize = 256;
+
+/// How long it is at least from one asking of the writers elsewhere to the
+/// next, in microseconds: an hour. A server that naps does not ask everybody
+/// each time.
+const ASK_AGAIN_MICROS: u64 = 60 * 60 * 1_000_000;
+
+/// What is owed, by its number in the store.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Key {
+    /// Word of a repo's head.
+    Repo(i64),
+    /// Word to a listener, of an end.
+    Listener(i64),
+}
+
+impl Key {
+    /// Which this is.
+    fn of(owed: &Owed) -> Key {
+        match owed {
+            Owed::Repo { repo, .. } | Owed::Judge { repo, .. } => Key::Repo(*repo),
+            Owed::Listener { row, .. } => Key::Listener(*row),
+        }
+    }
+}
+
+/// What tells one state of a thing that is owed from the next: a repo's
+/// revision, or what a listener is owed and since when.
+type Stage = (Option<Tid>, bool, Option<u64>);
+
+/// The one this is at.
+fn stage(owed: &Owed) -> Stage {
+    match owed {
+        Owed::Repo { rev, .. } | Owed::Judge { rev, .. } => (Some(*rev), false, None),
+        Owed::Listener {
+            deleted,
+            owed_since,
+            ..
+        } => (None, *deleted, *owed_since),
+    }
+}
+
+/// How often something failed before.
+fn tries(owed: &Owed) -> u32 {
+    match owed {
+        Owed::Repo { tries, .. } | Owed::Judge { tries, .. } | Owed::Listener { tries, .. } => {
+            *tries
+        }
+    }
+}
+
+/// What stands for the server something is for, until it is known which that
+/// is.
+pub(super) fn name(owed: &Owed) -> String {
+    match owed {
+        Owed::Repo { space, .. } => match SpaceRef::new(space) {
+            Ok(space) => space.authority().as_str().into(),
+            Err(_) => space.clone(),
+        },
+        // Whom to ask is in the space's policy, if anybody has to be.
+        Owed::Judge { space, .. } => space.clone(),
+        Owed::Listener { endpoint, .. } => origin(endpoint).unwrap_or_else(|| endpoint.clone()),
+    }
+}
+
+/// One thing to do.
+#[derive(Debug, Clone)]
+pub(super) enum What {
+    /// To tell somebody what they are owed.
+    Owed(Owed),
+    /// To tell someone who listens the next of what happened.
+    Live(Listener, Queue),
+    /// To ask a writer's server where their repo is.
+    Far(FarWriter),
+}
+
+impl What {
+    /// What goes first: what is owed, then what listeners hear, then asking.
+    fn rank(&self) -> u8 {
+        match self {
+            What::Owed(_) => 0,
+            What::Live(..) => 1,
+            What::Far(_) => 2,
+        }
+    }
+}
+
+/// What somebody was given to do.
+#[derive(Debug, Clone)]
+pub(super) enum Task {
+    /// See [`What::Owed`]. It goes with whether it has been refused once, as it
+    /// stands.
+    Owed(Owed, bool),
+    /// See [`What::Live`]. This is the next.
+    Live(Listener, Update),
+    /// See [`What::Far`].
+    Far(FarWriter),
+}
+
+/// One thing to do, and how it stands with it.
+#[derive(Debug)]
+struct Job {
+    /// Its number.
+    id: u64,
+    /// What it is.
+    what: What,
+    /// The server it is for, or what stands for that.
+    place: String,
+    /// Whether somebody is at it.
+    going: bool,
+    /// Whether it is about something that has changed since they began.
+    stale: bool,
+    /// The last look at the store that found it.
+    look: u64,
+}
+
+impl Job {
+    /// What stands for the server it is for.
+    fn name(&self) -> String {
+        match &self.what {
+            What::Owed(owed) => name(owed),
+            What::Live(..) => self.place.clone(),
+            What::Far(writer) => writer.did.clone(),
+        }
+    }
+
+    /// What it is owed as, if it is.
+    fn key(&self) -> Option<Key> {
+        match &self.what {
+            What::Owed(owed) => Some(Key::of(owed)),
+            _ => None,
+        }
+    }
+}
+
+/// Why one thing waits though its server is there.
+#[derive(Debug, Clone, Copy)]
+struct Hold {
+    /// The state of it that this is about. In any other it does not wait.
+    stage: Stage,
+    /// Until when, or `None` for as long as nothing changes.
+    until_ms: Option<u64>,
+    /// Whether it has been refused in this state. The next refusal counts.
+    refused: bool,
+}
+
+/// Someone who waits until a repo's first word has been tried.
+#[derive(Debug)]
+struct Wait {
+    /// Their number.
+    id: u64,
+    /// The repo.
+    repo: i64,
+    /// The poke they came with. A look before that may have been too soon.
+    poke: u64,
+    /// Whether it has been.
+    over: bool,
+}
+
+/// What came of one thing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum End {
+    /// Whoever it was for has answered, and it is settled.
+    Answered,
+    /// There was nothing to do any more. Nobody was asked.
+    Nothing,
+    /// It could not be found out which server it is for.
+    Nowhere,
+    /// Whoever it was for could not be asked, or not answer. They want to be
+    /// left alone for so many seconds, if they said so.
+    Failed(Option<u64>),
+    /// They answered, and it waits until then, or until something changes.
+    Held(Option<u64>),
+    /// They refused it, which may be only of the moment.
+    Refused,
+    /// A listener said that it cannot hear anything now, and may want to be
+    /// left alone for so many seconds.
+    Unheard(Option<u64>),
+    /// Something went wrong on this side.
+    Ours,
+    /// It is not what it was, and is to be looked up again.
+    Changed,
+    /// It went back to the desk before anybody was asked: see
+    /// [`Desk::claim`].
+    Returned,
+}
+
+/// Where the asking of writers elsewhere is.
+#[derive(Debug, Default)]
+struct Asking {
+    /// Those to be asked next.
+    page: VecDeque<FarWriter>,
+    /// The last of the page, after whom the next begins.
+    last: Option<FarWriter>,
+}
+
+/// What there is to tell just now.
+#[derive(Debug, Default)]
+pub(super) struct Desk {
+    /// Everything to do.
+    jobs: Vec<Job>,
+    /// The number of the last job, or of the last who waits.
+    last_id: u64,
+    /// The number of the last look at the store.
+    look: u64,
+    /// The last poke there had been when the last look began that saw
+    /// everything.
+    seen: u64,
+    /// How many may be at something at once. None while the store gives
+    /// nothing.
+    most: usize,
+    /// Which servers are left alone, and until when.
+    hosts: Hosts,
+    /// What waits by itself.
+    held: BTreeMap<Key, Hold>,
+    /// The servers that were slow to answer when a listener was last told
+    /// something there, with how long it took. They come after the others.
+    slow: BTreeMap<String, u64>,
+    /// What happened in the spaces here.
+    pub updates: Updates,
+    /// Who does not answer.
+    quiet: Quiet,
+    /// The writers elsewhere who are being asked.
+    asking: Option<Asking>,
+    /// Whether the store is to be looked at again.
+    again: bool,
+    /// Whether something was left in the store for want of room.
+    more: bool,
+    /// Whether the writers elsewhere are to be asked once that may be done.
+    ask: bool,
+    /// When they were last begun with, by the wall clock, in microseconds.
+    asked_micros: Option<u64>,
+    /// When the first of what was passed over may be tried.
+    due_ms: Option<u64>,
+    /// Who waits for something.
+    waits: Vec<Wait>,
+}
+
+impl Desk {
+    /// Begins a look at the store. So many may be at something at once from
+    /// now on.
+    pub(super) fn begin_look(&mut self, most: usize) {
+        self.look += 1;
+        self.most = most;
+        self.again = false;
+        self.more = false;
+        self.due_ms = None;
+    }
+
+    /// How many looks there have been.
+    #[cfg(test)]
+    pub(super) fn looked(&self) -> u64 {
+        self.look
+    }
+
+    /// Takes one thing that is owed, unless it has to wait or there is no
+    /// room for it.
+    pub(super) fn offer(&mut self, owed: Owed, now_ms: u64) {
+        let key = Key::of(&owed);
+        let look = self.look;
+        if let Some(job) = self.jobs.iter_mut().find(|job| job.key() == Some(key)) {
+            job.look = look;
+            let What::Owed(there) = &mut job.what else {
+                return;
+            };
+            if !job.going {
+                *there = owed;
+            } else if stage(there) != stage(&owed) {
+                job.stale = true;
+            }
+            return;
+        }
+        let name = name(&owed);
+        let place = self.hosts.place_of(&name).to_owned();
+        if let Some(until) = self.waits_until(key, &owed, &place, now_ms) {
+            self.due(until);
+            return;
+        }
+        if !self.has_room(key, &place) {
+            self.more = true;
+            let Some(at) = self.gives_way(&place, tries(&owed)) else {
+                return;
+            };
+            self.jobs.swap_remove(at);
+        }
+        self.put(What::Owed(owed), place);
+    }
+
+    /// Whether there is room for something that is owed. For what somebody
+    /// waits for there always is.
+    fn has_room(&self, key: Key, place: &str) -> bool {
+        let at_place = || self.jobs.iter().filter(|job| job.place == place).count();
+        self.is_waited_for(key) || self.jobs.len() < MOST && at_place() < MOST_AT_PLACE
+    }
+
+    /// Which job for the same server goes back to the store for one that has
+    /// failed only so many times: the one that has failed most. So a server
+    /// that takes nothing is tried with each of them in turn, and not for ever
+    /// with those that happen to be the first.
+    fn gives_way(&self, place: &str, than: u32) -> Option<usize> {
+        let jobs = self.jobs.iter().enumerate();
+        let could = jobs.filter_map(|(at, job)| match &job.what {
+            What::Owed(owed) if !job.going && job.place == place && !self.is_urgent(job) => {
+                Some((tries(owed), at))
+            }
+            _ => None,
+        });
+        let (most, at) = could.max()?;
+        (most > than).then_some(at)
+    }
+
+    /// Whether something that is owed is news: whether it could be told now
+    /// and is not here yet.
+    pub(super) fn is_news(&self, owed: &Owed, now_ms: u64) -> bool {
+        let key = Key::of(owed);
+        let there = self.jobs.iter().find(|job| job.key() == Some(key));
+        if let Some(What::Owed(there)) = there.map(|job| &job.what) {
+            return stage(there) != stage(owed);
+        }
+        let name = name(owed);
+        let place = self.hosts.place_of(&name);
+        self.waits_until(key, owed, place, now_ms).is_none() && self.has_room(key, place)
+    }
+
+    /// Until when something has to wait, if it has to: `Some(None)` is until
+    /// something changes.
+    fn waits_until(&self, key: Key, owed: &Owed, place: &str, now_ms: u64) -> Option<Option<u64>> {
+        let held = self.held.get(&key);
+        if let Some(hold) = held.filter(|hold| hold.stage == stage(owed)) {
+            match hold.until_ms {
+                None => return Some(None),
+                Some(until) if until > now_ms => return Some(Some(until)),
+                Some(_) => {}
+            }
+        }
+        self.hosts.until(place, now_ms).map(Some)
+    }
+
+    /// Notes when something that was passed over may be tried.
+    fn due(&mut self, until: Option<u64>) {
+        self.due_ms = self.due_ms.into_iter().chain(until).min();
+    }
+
+    /// Adds something to do.
+    fn put(&mut self, what: What, place: String) {
+        self.last_id += 1;
+        self.jobs.push(Job {
+            id: self.last_id,
+            what,
+            place,
+            going: false,
+            stale: false,
+            look: self.look,
+        });
+    }
+
+    /// Ends a look that has seen everything the store has, and everything
+    /// that was there when the poke `seen` came. What it did not find is owed
+    /// no more. Whoever waits for something that is not here waits for
+    /// nothing: it has been told, or has to wait itself.
+    pub(super) fn end_look(&mut self, seen: u64) {
+        let look = self.look;
+        self.jobs
+            .retain(|job| job.going || job.key().is_none() || job.look == look);
+        self.seen = seen;
+        self.end_waits();
+    }
+
+    /// Has those who listen to a space hear what waits for them.
+    pub(super) fn spread(&mut self, space: &str, listeners: &[Listener], now_ms: u64) {
+        let steps = self.updates.take(space, !listeners.is_empty(), now_ms);
+        for listener in listeners {
+            let Some(place) = origin(&listener.endpoint) else {
+                continue;
+            };
+            if self.quiet.has(listener, now_ms) || self.hosts.until(&place, now_ms).is_some() {
+                continue;
+            }
+            let there = self.jobs.iter_mut().find_map(|job| match &mut job.what {
+                What::Live(other, queue) if other.is(listener) => Some((other, queue)),
+                _ => None,
+            });
+            if let Some((other, queue)) = there {
+                other.expires = listener.expires;
+                queue.add_all(&steps);
+                continue;
+            }
+            let live = |job: &&Job| matches!(job.what, What::Live(..));
+            if self.jobs.iter().filter(live).count() < MOST_LISTENERS {
+                self.put(What::Live(listener.clone(), steps.clone()), place);
+            }
+        }
+    }
+
+    /// Whether the store is to be asked for writers elsewhere, and after
+    /// whom.
+    pub(super) fn wants_writers(&self) -> Option<Option<&FarWriter>> {
+        let asking = self.asking.as_ref()?;
+        let under_way = self.jobs.iter().any(|job| matches!(job.what, What::Far(_)));
+        (asking.page.is_empty() && !under_way).then_some(asking.last.as_ref())
+    }
+
+    /// Has the writers elsewhere asked, from the first one on, as soon as the
+    /// last time is long enough ago.
+    pub(super) fn ask_all(&mut self) {
+        self.ask = true;
+    }
+
+    /// Begins with that if it is time. A clock that has been put back since
+    /// the last time says nothing of how long ago that was. No timer is kept
+    /// for it: if it is too soon, it is for a later look at the store.
+    pub(super) fn begin_asking(&mut self, now_micros: u64) {
+        let soon = |asked: u64| {
+            let since = now_micros.checked_sub(asked);
+            since.is_some_and(|since| since < ASK_AGAIN_MICROS)
+        };
+        if self.ask && !self.asked_micros.is_some_and(soon) {
+            self.ask = false;
+            self.asked_micros = Some(now_micros);
+            self.asking = Some(Asking::default());
+        }
+    }
+
+    /// Takes a page of them. When there are none left the asking is over.
+    pub(super) fn writers(&mut self, page: Vec<FarWriter>, now_ms: u64) {
+        match page.last().cloned() {
+            None => self.asking = None,
+            last => {
+                self.asking = Some(Asking {
+                    page: page.into(),
+                    last,
+                });
+                self.next_writer(now_ms);
+            }
+        }
+    }
+
+    /// Has the next of them asked. One whose server is left alone just now is
+    /// passed over: its own word comes when it is there again.
+    fn next_writer(&mut self, now_ms: u64) {
+        let Some(asking) = &mut self.asking else {
+            return;
+        };
+        while let Some(writer) = asking.page.pop_front() {
+            let place = self.hosts.place_of(&writer.did).to_owned();
+            if self.hosts.until(&place, now_ms).is_none() {
+                self.put(What::Far(writer), place);
+                return;
+            }
+        }
+        // The next page is in the store.
+        self.again = true;
+    }
+
+    /// Which job is to be done next, if there is one that somebody can start
+    /// on now.
+    ///
+    /// The last of those who may be at something is kept for what somebody
+    /// waits for, so that they do not wait for two slow servers first. Among
+    /// the rest the server that was quick to answer comes before one that was
+    /// not, and what has failed least before what has failed more: when a
+    /// server is tried again, another repo's word goes each time.
+    fn next_id(&self) -> Option<u64> {
+        let going: Vec<&Job> = self.jobs.iter().filter(|job| job.going).collect();
+        if going.len() >= self.most {
+            return None;
+        }
+        let ordinary = going.iter().filter(|job| !self.is_urgent(job)).count();
+        let spare = self.most > 1 && ordinary >= self.most - 1;
+        let is_busy = |place: &str| going.iter().any(|job| job.place == place);
+        let ready = self
+            .jobs
+            .iter()
+            .filter(|job| !job.going && (!spare || self.is_urgent(job)) && !is_busy(&job.place));
+        let first = ready.min_by_key(|job| {
+            let tries = match &job.what {
+                What::Owed(owed) => tries(owed),
+                _ => 0,
+            };
+            let slow = match &job.what {
+                What::Live(..) => self.slow.get(&job.place).copied().unwrap_or(0),
+                _ => 0,
+            };
+            (!self.is_urgent(job), job.what.rank(), slow, tries, job.id)
+        });
+        first.map(|job| job.id)
+    }
+
+    /// Whether there is something that somebody could start on.
+    pub(super) fn has_work(&self) -> bool {
+        self.next_id().is_some()
+    }
+
+    /// Gives somebody something to do.
+    pub(super) fn next(&mut self) -> Option<u64> {
+        let id = self.next_id()?;
+        self.job(id)?.going = true;
+        Some(id)
+    }
+
+    /// Whether somebody waits for a job.
+    fn is_urgent(&self, job: &Job) -> bool {
+        job.key().is_some_and(|key| self.is_waited_for(key))
+    }
+
+    /// Whether somebody waits for something that is owed.
+    fn is_waited_for(&self, key: Key) -> bool {
+        let mut waits = self.waits.iter();
+        waits.any(|wait| !wait.over && Key::Repo(wait.repo) == key)
+    }
+
+    /// How many are at something.
+    pub(super) fn going(&self) -> usize {
+        self.jobs.iter().filter(|job| job.going).count()
+    }
+
+    /// The job with this number.
+    fn job(&mut self, id: u64) -> Option<&mut Job> {
+        self.jobs.iter_mut().find(|job| job.id == id)
+    }
+
+    /// What a job is. Of what a listener is to hear only the next is taken
+    /// out.
+    pub(super) fn take(&mut self, id: u64) -> Option<Task> {
+        Some(match &mut self.job(id)?.what {
+            What::Owed(owed) => {
+                let owed = owed.clone();
+                let refused = self.was_refused(&owed);
+                Task::Owed(owed, refused)
+            }
+            What::Live(listener, queue) => Task::Live(listener.clone(), queue.next()?),
+            What::Far(writer) => Task::Far(writer.clone()),
+        })
+    }
+
+    /// Whether something that is owed has been refused once, as it stands.
+    fn was_refused(&self, owed: &Owed) -> bool {
+        let held = self.held.get(&Key::of(owed));
+        held.is_some_and(|hold| hold.refused && hold.stage == stage(owed))
+    }
+
+    /// Says how what a job is about stands now, which is how it is told, and
+    /// gives whether it has been refused once like that. To be called with the
+    /// store in hand, so that what a look at the store finds after this is
+    /// newer than this.
+    pub(super) fn renew(&mut self, id: u64, now: &Owed) -> bool {
+        if let Some(job) = self.job(id) {
+            job.what = What::Owed(now.clone());
+            job.stale = false;
+        }
+        self.was_refused(now)
+    }
+
+    /// Says which server a job turned out to be for, and asks for it. `None`
+    /// if it is that job's now. If somebody else is at that server, or it is
+    /// left alone, the job goes back, and this is what came of it.
+    pub(super) fn claim(&mut self, id: u64, place: &str, now_ms: u64) -> Option<End> {
+        let others = |job: &Job| job.going && job.id != id && job.place == place;
+        let busy = self.jobs.iter().any(others);
+        let alone = self.hosts.until(place, now_ms);
+        let name = self.job(id)?.name();
+        self.hosts.is_at(&name, place);
+        if name != place {
+            // Where they are is known, whatever kept it from being so before.
+            self.hosts.passed(&name);
+        }
+        // Whatever else is for the same account goes to the same server.
+        for job in &mut self.jobs {
+            if job.id == id || job.place == name && !job.going {
+                job.place = place.into();
+            }
+        }
+        if alone.is_some() {
+            self.due(alone);
+            return Some(End::Nothing);
+        }
+        if busy {
+            self.job(id)?.going = false;
+            return Some(End::Returned);
+        }
+        None
+    }
+
+    /// Says that a space's authority may be on another server than was
+    /// thought.
+    pub(super) fn may_have_moved(&mut self, name: &str) {
+        self.hosts.may_have_moved(name);
+    }
+
+    /// Says what came of a job, and how long the server took over it. `luck`
+    /// is any number, and another each time.
+    pub(super) fn done(&mut self, id: u64, end: End, took_ms: u64, now_ms: u64, luck: u16) {
+        if end == End::Returned {
+            return;
+        }
+        let Some(at) = self.jobs.iter().position(|job| job.id == id) else {
+            return;
+        };
+        let mut job = self.jobs.swap_remove(at);
+        match end {
+            End::Answered | End::Held(_) | End::Refused => self.hosts.passed(&job.place),
+            End::Failed(asked) => {
+                let place = job.place.clone();
+                self.fail(&job, &place, asked, now_ms, luck);
+            }
+            End::Nowhere => {
+                let name = job.name();
+                self.hosts.may_have_moved(&name);
+                self.fail(&job, &name, None, now_ms, luck);
+            }
+            End::Unheard(_) | End::Nothing | End::Ours | End::Changed | End::Returned => {}
+        }
+        match &mut job.what {
+            What::Owed(owed) => {
+                match end {
+                    End::Answered => {
+                        self.held.remove(&Key::of(owed));
+                    }
+                    End::Held(until_ms) => self.hold(owed, until_ms, false),
+                    End::Refused => {
+                        self.hold(owed, Some(now_ms.saturating_add(REFUSED_MS)), true);
+                    }
+                    End::Ours => self.hold(owed, Some(now_ms.saturating_add(OURS_MS)), false),
+                    _ => {}
+                }
+                job.stale |= end == End::Changed;
+                self.settle(&job);
+            }
+            What::Live(listener, queue) => {
+                self.note_slow(&job.place, took_ms);
+                match end {
+                    End::Failed(asked) | End::Unheard(asked) => {
+                        self.quiet.add(listener, asked, now_ms);
+                    }
+                    End::Answered => {
+                        self.quiet.remove(listener);
+                        if !queue.is_empty() {
+                            // Behind the others who are to hear something.
+                            self.last_id += 1;
+                            job.id = self.last_id;
+                            job.going = false;
+                            self.jobs.push(job);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            What::Far(_) => self.next_writer(now_ms),
+        }
+    }
+
+    /// Notes that a server could not be asked, by a job that is off the desk
+    /// already. All else that is for it waits as well, or is let go if it
+    /// cannot.
+    fn fail(&mut self, failed: &Job, place: &str, asked: Option<u64>, now_ms: u64, luck: u16) {
+        self.hosts.failed(place, asked, now_ms, luck);
+        let is_for_it = |job: &Job| !job.going && job.place == place;
+        let with_it = self
+            .jobs
+            .iter()
+            .filter(|job| is_for_it(job))
+            .chain([failed]);
+        // No timer is kept for what cannot wait.
+        if with_it.into_iter().any(|job| job.key().is_some()) {
+            self.due(self.hosts.until(place, now_ms));
+        }
+        let mut others = self.jobs.iter().filter(|job| is_for_it(job));
+        let far = others.any(|job| matches!(job.what, What::Far(_)));
+        self.jobs.retain(|job| !is_for_it(job));
+        // There may be room now for what is for others.
+        self.again |= self.more;
+        self.end_waits();
+        if far {
+            self.next_writer(now_ms);
+        }
+    }
+
+    /// Remembers that something has to wait by itself.
+    fn hold(&mut self, owed: &Owed, until_ms: Option<u64>, refused: bool) {
+        let key = Key::of(owed);
+        self.due(until_ms);
+        if !self.held.contains_key(&key) {
+            make_room(&mut self.held, MOST_HELD, |hold| {
+                hold.until_ms.unwrap_or(u64::MAX)
+            });
+        }
+        let hold = Hold {
+            stage: stage(owed),
+            until_ms,
+            refused,
+        };
+        self.held.insert(key, hold);
+    }
+
+    /// After something that was owed has been tried: sees whether the store
+    /// has more, and lets those go who waited for this.
+    fn settle(&mut self, job: &Job) {
+        let mut waiting = self.jobs.iter().filter(|other| !other.going);
+        // Not at every single one, if there are thousands for one server.
+        let last = !waiting.any(|other| other.place == job.place);
+        self.again |= job.stale || (self.more && last);
+        if job.stale {
+            // It has not been looked at as it stands now, so whoever waits for
+            // it waits on, and for that it is as if nothing had been looked at.
+            self.seen = 0;
+        }
+        self.end_waits();
+    }
+
+    /// Lets those go who wait for something that is not here any more, if they
+    /// came before the last look.
+    fn end_waits(&mut self) {
+        for wait in &mut self.waits {
+            let key = Some(Key::Repo(wait.repo));
+            if wait.poke <= self.seen && !self.jobs.iter().any(|job| job.key() == key) {
+                wait.over = true;
+            }
+        }
+    }
+
+    /// Remembers whether a server was slow to answer.
+    fn note_slow(&mut self, place: &str, took_ms: u64) {
+        if took_ms < SLOW_MS {
+            self.slow.remove(place);
+            return;
+        }
+        if !self.slow.contains_key(place) {
+            make_room(&mut self.slow, MOST_SLOW, |took| *took);
+        }
+        self.slow.insert(place.into(), took_ms);
+    }
+
+    /// Says that somebody waits until word of a repo has been tried, who came
+    /// with this poke. Gives their number.
+    pub(super) fn wait_for(&mut self, repo: i64, poke: u64) -> u64 {
+        self.last_id += 1;
+        self.waits.push(Wait {
+            id: self.last_id,
+            repo,
+            poke,
+            over: false,
+        });
+        self.last_id
+    }
+
+    /// Whether what they wait for is over.
+    pub(super) fn is_over(&self, wait: u64) -> bool {
+        let waits = self.waits.iter().find(|other| other.id == wait);
+        waits.is_none_or(|wait| wait.over)
+    }
+
+    /// Says that they wait no longer.
+    pub(super) fn stops_waiting(&mut self, wait: u64) {
+        self.waits.retain(|other| other.id != wait);
+    }
+
+    /// Whether the store is to be looked at now.
+    pub(super) fn wants_look(&self, now_ms: u64) -> bool {
+        self.most > 0 && (self.again || self.next_ms().is_some_and(|due| due <= now_ms))
+    }
+
+    /// When the store is to be looked at next, if nobody pokes.
+    pub(super) fn next_ms(&self) -> Option<u64> {
+        if self.most == 0 {
+            return None;
+        }
+        self.due_ms.into_iter().chain(self.updates.next_ms()).min()
+    }
+
+    /// Lets go of what nobody is at, as while the store gives nothing. What is
+    /// owed is still on its list.
+    pub(super) fn stop(&mut self) {
+        self.most = 0;
+        self.jobs.retain(|job| job.going);
+        self.updates.clear();
+        // Those who were not asked yet are to be, some other time.
+        self.ask |= self.asking.take().is_some();
+        self.again = false;
+        self.more = false;
+        self.due_ms = None;
+        self.waits.iter_mut().for_each(|wait| wait.over = true);
+    }
+
+    /// Leaves nobody alone any more, as after a sleep.
+    pub(super) fn begin_anew(&mut self) {
+        self.hosts.begin_anew();
+        self.held.clear();
+        self.quiet.clear();
+        self.slow.clear();
+        self.ask = true;
+    }
+}
+
+#[cfg(test)]
+#[path = "desk_tests.rs"]
+mod tests;

@@ -106,6 +106,9 @@ pub struct Ask<'a> {
     pub url: &'a str,
     /// The `Authorization` header.
     pub authorization: Option<&'a str>,
+    /// More headers, as a request to a repo's server with a credential for a
+    /// space has. Their names are in small letters.
+    pub headers: &'a [(&'a str, &'a str)],
     /// The body, which is JSON. None is sent if it is empty.
     pub json: &'a [u8],
 }
@@ -255,6 +258,7 @@ impl Outside for Network {
         if let Some(authorization) = ask.authorization {
             headers.push(("authorization", authorization));
         }
+        headers.extend_from_slice(ask.headers);
         solarpds_fetch::request_for_spaces(ask.method, ask.url, &headers, ask.json, &limits)
             .map_err(|e| trouble(&e))
             .and_then(told)
@@ -372,7 +376,7 @@ pub(crate) const FOR_PLC: Bounds = Bounds {
 };
 
 /// How many of this server's own notices are on their way at once.
-pub(crate) const SENDERS: usize = 4;
+pub(crate) const SENDERS: usize = 3;
 
 /// Who is asking other servers, and who asked lately.
 pub(crate) struct Turns {
@@ -679,8 +683,6 @@ impl<'a> Errand<'a> {
     /// One of the server's own, which nobody asked for: a notice. It takes
     /// no turn, since how many run at once is for the notifier to say, and
     /// is over at `until`.
-    // Until there is something for the notifier to send.
-    #[allow(dead_code)]
     pub(crate) fn own(memory: &'a Memory, until: Instant) -> Errand<'a> {
         Errand {
             way: Way::Own(until),
@@ -768,7 +770,6 @@ impl<'a> Errand<'a> {
 
     /// Asks with a head and a body, for no longer than `most` and what is
     /// left of the turn. See [`Outside::ask`].
-    #[allow(dead_code)]
     pub(crate) fn ask(&mut self, ask: &Ask<'_>, most: Duration) -> Result<Told, Missing> {
         let (until, _turn) = self.begin_at(ask.url)?;
         let until = until.min(Instant::now() + most);

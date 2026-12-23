@@ -1,56 +1,132 @@
 //! When the thread that tells other servers is woken: at the start, and at
-//! every word from another process. What it does then is made up here.
+//! every word from another process, as long as there is something in the store
+//! for it. What it does then is made up here.
 #![cfg(unix)]
 
 use super::*;
 use crate::oauth_support::TempDir;
 use crate::respond::Config;
+use crate::space_support::{Person, add, until};
 use solarpds_store::Store;
+use solarpds_store::space::SpaceWrite;
+use solarpds_syntax::{RepoPath, SpaceRef};
 use std::os::unix::net::UnixDatagram;
+use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
 
-/// Waits until something is so.
-fn until(what: &str, so: impl Fn() -> bool) {
-    let began = Instant::now();
-    while !so() {
-        assert!(began.elapsed() < Duration::from_secs(20), "{what}");
-        std::thread::sleep(Duration::from_millis(5));
+/// When everything here is written.
+const MADE: u64 = 1_790_000_000_000_000;
+
+/// A server whose notifier does nothing but count how often it looks.
+struct Counted {
+    /// Its folder.
+    _dir: TempDir,
+    /// Its store.
+    path: PathBuf,
+    /// Who lives on it.
+    ann: Person,
+    /// How often it has looked.
+    rounds: Arc<AtomicUsize>,
+}
+
+impl Counted {
+    /// One for the test of this name, with a repo in a space elsewhere if it
+    /// is to have one.
+    fn start(name: &str, with_space: bool) -> Counted {
+        let dir = TempDir::new(&format!("news-{name}"));
+        let path = dir.file("s.db");
+        let store = Store::open(&path).unwrap();
+        let ann = Person::new("ann", "pds.test");
+        add(&store, &ann);
+        let counted = Counted {
+            _dir: dir,
+            path,
+            ann,
+            rounds: Arc::default(),
+        };
+        if with_space {
+            counted.write("first");
+        }
+        let hostname = "pds.test".into();
+        let app = App::new(store, Config { hostname }).unwrap();
+        let own = counted.rounds.clone();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        std::thread::spawn(move || {
+            serve_with(listener, app, Limits::default(), |app, memory| {
+                let round = move |_: space::Office<'_>| {
+                    own.fetch_add(1, Ordering::SeqCst);
+                    None
+                };
+                Notifier::with(app, memory, Box::new(round))
+            })
+        });
+        let poke_path = counted.store().poke_path();
+        until("it does not listen", || poke_path.exists());
+        counted
+    }
+
+    /// The store, as another process has it.
+    fn store(&self) -> Store {
+        Store::open(&self.path).unwrap()
+    }
+
+    /// Writes to a space elsewhere from another process.
+    fn write(&self, rkey: &str) {
+        let store = self.store();
+        let account = store.account(&self.ann.did).unwrap().unwrap();
+        let space = SpaceRef::new("at:space/did:web:else.test/com.example.room/a").unwrap();
+        let path = format!("com.example.note/{rkey}");
+        let write = SpaceWrite::Put {
+            path: RepoPath::new(&path).unwrap(),
+            record: b"\xa1e$typepcom.example.note",
+        };
+        let made = store.space_write(&account, space, &[write], MADE).unwrap();
+        assert!(!made.unwrap().told);
+    }
+
+    /// Says something to the server that nothing goes with, as when it is
+    /// woken.
+    fn word(&self) {
+        let word = UnixDatagram::unbound().unwrap();
+        word.send_to(b"x", self.store().poke_path()).unwrap();
+    }
+
+    /// How often it has looked.
+    fn rounds(&self) -> usize {
+        self.rounds.load(Ordering::SeqCst)
     }
 }
 
 #[test]
 fn what_is_owed_is_looked_at_when_the_server_starts_and_at_every_word_from_outside() {
-    let dir = TempDir::new("news");
-    let path = dir.file("s.db");
-    let store = Store::open(&path).unwrap();
-    let poke_path = store.poke_path();
-    let hostname = "pds.test".into();
-    let app = App::new(store, Config { hostname }).unwrap();
-    let rounds = Arc::new(AtomicUsize::new(0));
-    let own = rounds.clone();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    std::thread::spawn(move || {
-        serve_with(listener, app, Limits::default(), |app, memory| {
-            let round = move |_: space::Office<'_>| {
-                own.fetch_add(1, Ordering::SeqCst);
-                None
-            };
-            Notifier::with(app, memory, Box::new(round))
-        })
-    });
-    let rounds = |n: usize| rounds.load(Ordering::SeqCst) == n;
-    until("nothing is looked at when it starts", || rounds(1));
-    until("it does not listen", || poke_path.exists());
-    // Nothing is written with these, as when a server is woken. Each is
-    // heard all the same.
-    let word = UnixDatagram::unbound().unwrap();
+    let here = Counted::start("words", true);
+    until("nothing is looked at when it starts", || here.rounds() == 1);
+    // Nothing is written with these. Each is heard all the same.
     for n in 2..5 {
-        word.send_to(b"x", &poke_path).unwrap();
-        until("a word is not heard", || rounds(n));
+        here.word();
+        until("a word is not heard", || here.rounds() == n);
     }
     // So is `wake`, which is a process of its own.
-    let made = 1_790_000_000_000_000;
-    let woken = Store::open(&path).unwrap();
-    woken.set_power(PowerState::Awake, None, made).unwrap();
-    until("the server is woken and does not hear of it", || rounds(5));
+    let woken = here.store();
+    woken.set_power(PowerState::Awake, None, MADE).unwrap();
+    until("the server is woken and does not hear of it", || {
+        here.rounds() == 5
+    });
+}
+
+#[test]
+fn a_store_that_no_space_was_ever_in_wakes_nobody() {
+    let here = Counted::start("none", false);
+    for _ in 0..3 {
+        here.word();
+    }
+    here.store()
+        .set_power(PowerState::Awake, None, MADE)
+        .unwrap();
+    // All of that was heard before this, which comes after it in line.
+    here.write("first");
+    until("the first write to a space is not heard of", || {
+        here.rounds() > 0
+    });
+    assert_eq!(here.rounds(), 1);
 }

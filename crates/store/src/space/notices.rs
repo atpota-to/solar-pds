@@ -13,6 +13,26 @@ use crate::{Error, Store, rev_column};
 use solarpds_space::Policy;
 use solarpds_syntax::SpaceRef;
 
+/// The repos whose heads are owed, by what their rows say.
+macro_rules! owed_repos {
+    ($which:literal) => {
+        concat!(
+            "SELECT r.id, s.uri, a.did, r.rev, r.data, r.told, r.owed_since, r.tries,
+                    s.host, s.policy
+             FROM space_repo r JOIN space s ON s.id = r.space JOIN account a ON a.id = r.account
+             WHERE (r.told IS NULL OR r.told < r.rev) AND a.status IS NULL
+               AND (r.tries < ?1 OR r.owed_since IS NOT ?2) AND ",
+            $which,
+            " ORDER BY r.id"
+        )
+    };
+}
+
+/// All of them.
+const OWED_REPOS: &str = owed_repos!("?3 IS NULL");
+/// One of them, found by its number and not among all.
+const OWED_REPO: &str = owed_repos!("r.id = ?3");
+
 /// Who it is for to take a repo's head.
 enum Judge {
     /// The host of a space elsewhere.
@@ -55,23 +75,51 @@ impl Store {
             Err(Error::WritesClosed) => return Ok(()),
             other => other?,
         }
-        if self.each_owed_repo(each)? {
-            self.each_owed_listener(each)?;
+        if self.each_owed_repo(None, each)? {
+            self.each_owed_listener(None, each)?;
         }
         Ok(())
     }
 
-    /// The repos' half. Returns whether `each` wants more.
-    fn each_owed_repo(&self, each: &mut dyn FnMut(Owed) -> bool) -> Result<bool, Error> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT r.id, s.uri, a.did, r.rev, r.data, r.told, r.owed_since, r.tries,
-                    s.host, s.policy
-             FROM space_repo r JOIN space s ON s.id = r.space JOIN account a ON a.id = r.account
-             WHERE (r.told IS NULL OR r.told < r.rev) AND a.status IS NULL
-               AND (r.tries < ?1 OR r.owed_since IS NOT ?2)
-             ORDER BY r.id",
-        )?;
-        let mut found = stmt.query((GIVE_UP_TRIES, GIVEN_UP))?;
+    /// What is owed now where `owed` was: the same, or the repo's newer head, or
+    /// `None` if that has been settled, may not be sent any more, or cannot be
+    /// while the power state lets nothing be. To be asked just before it is
+    /// told, as much can have happened since it was found.
+    pub fn space_still_owed(&self, owed: &Owed) -> Result<Option<Owed>, Error> {
+        if !schema::present(&self.conn)? {
+            return Ok(None);
+        }
+        match crate::power::open_for_writes(&self.conn) {
+            Err(Error::WritesClosed) => return Ok(None),
+            other => other?,
+        }
+        let mut still = None;
+        let mut each = |one| {
+            still = Some(one);
+            false
+        };
+        match owed {
+            Owed::Repo { repo, .. } | Owed::Judge { repo, .. } => {
+                self.each_owed_repo(Some(*repo), &mut each)?;
+            }
+            Owed::Listener { row, .. } => {
+                self.each_owed_listener(Some(*row), &mut each)?;
+            }
+        }
+        Ok(still)
+    }
+
+    /// The repos' half, or one repo of it. Returns whether `each` wants more.
+    fn each_owed_repo(
+        &self,
+        only: Option<i64>,
+        each: &mut dyn FnMut(Owed) -> bool,
+    ) -> Result<bool, Error> {
+        let mut stmt = self.conn.prepare_cached(match only {
+            None => OWED_REPOS,
+            Some(_) => OWED_REPO,
+        })?;
+        let mut found = stmt.query((GIVE_UP_TRIES, GIVEN_UP, only))?;
         while let Some(row) = found.next()? {
             let repo = row.get(0)?;
             let number: i64 = row.get(3)?;

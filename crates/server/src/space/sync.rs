@@ -578,6 +578,7 @@ fn confirm(
         method: "POST",
         url: &url,
         authorization: None,
+        headers: &[],
         json: &body,
     };
     let told = match errand.ask(&ask, PATIENCE) {

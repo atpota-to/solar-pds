@@ -266,7 +266,7 @@ fn who_waits_for_the_first_try_waits_for_one_that_began_after_the_poke() {
     notifier.poke();
     until("it does not start", || inside() == 1);
     std::thread::scope(|scope| {
-        let waits = scope.spawn(|| notifier.poke_and_wait(LONG));
+        let waits = scope.spawn(|| notifier.poke_and_wait(1, LONG));
         until("it does not poke", || notifier.state().pokes == 2);
         // The one under way may have looked before there was anything.
         go.store(1, Ordering::SeqCst);
@@ -280,7 +280,7 @@ fn who_waits_for_the_first_try_waits_for_one_that_began_after_the_poke() {
     // It is not waited for longer than was said.
     let most = Duration::from_millis(50);
     let began = Instant::now();
-    notifier.poke_and_wait(most);
+    notifier.poke_and_wait(1, most);
     assert!(began.elapsed() >= most && began.elapsed() < LONG / 2);
     go.store(usize::MAX, Ordering::SeqCst);
     gone(&notifier);
@@ -291,6 +291,21 @@ fn who_waits_for_a_round_that_goes_wrong_is_let_go() {
     let here = Here::new("wait-panic");
     let notifier = here.notifier(|_| panic!("as a defect would"));
     let began = Instant::now();
-    notifier.poke_and_wait(LONG);
+    notifier.poke_and_wait(1, LONG);
     assert!(began.elapsed() < LONG / 2);
+}
+
+/// Whoever runs the other servers chooses how many there could be.
+#[test]
+fn the_log_has_so_many_lines_about_others_and_says_that_there_would_be_more() {
+    let mut lines = Lines::default();
+    for from_ms in [0, LINES_MS, 9 * LINES_MS] {
+        for n in 1..LINES {
+            assert_eq!(lines.count(from_ms), Room::Yes, "{n}");
+        }
+        assert_eq!(lines.count(from_ms + 1), Room::NoMore);
+        for _ in 0..1000 {
+            assert_eq!(lines.count(from_ms + LINES_MS - 1), Room::No);
+        }
+    }
 }

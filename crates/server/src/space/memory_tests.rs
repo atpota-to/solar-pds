@@ -133,6 +133,56 @@ fn strangers_have_so_many_for_a_space_and_so_many_in_all_and_members_have_their_
     assert!(counts.count("did:plc:late", Some("one"), HOUR_MS));
 }
 
+/// How long it takes is told to the second, and never that it is over when it
+/// is not: whoever comes back a moment too soon is counted on.
+#[test]
+fn whoever_has_sent_too_many_is_told_how_long_it_is_until_they_may_send_more() {
+    let mut counts = Counts::new();
+    for _ in 0..ISSUER_HOUR {
+        assert_eq!(counts.wait("did:plc:a", 5), None);
+        counts.count("did:plc:a", None, 5);
+    }
+    for (now_ms, wait) in [
+        (5, Some(3600)),
+        (6, Some(3600)),
+        (1_005, Some(3599)),
+        (HOUR_MS + 4, Some(1)),
+        (HOUR_MS + 5, None),
+    ] {
+        assert_eq!(counts.wait("did:plc:a", now_ms), wait, "{now_ms}");
+    }
+    // Over the day it is an hour, until there is less than one left of it.
+    for _ in 0..ISSUER_DAY {
+        counts.count("did:plc:b", None, 0);
+    }
+    for (now_ms, wait) in [
+        (0, Some(3600)),
+        (2 * HOUR_MS, Some(3600)),
+        (DAY_MS - 60_000, Some(60)),
+        (DAY_MS, None),
+    ] {
+        assert_eq!(counts.wait("did:plc:b", now_ms), wait, "{now_ms}");
+    }
+    // Strangers go by the space, and by all spaces together once those are
+    // full, whichever of the two is over later.
+    let mut stranger = |space: &str, now_ms: u64| {
+        let who = format!("did:plc:{space}{now_ms}");
+        counts.count(&who, Some(space), now_ms)
+    };
+    for _ in 0..SPACE_HOUR {
+        assert!(stranger("one", 0));
+    }
+    for space in 0..STRANGERS_HOUR / SPACE_HOUR - 1 {
+        for _ in 0..SPACE_HOUR {
+            assert!(stranger(&format!("more{space}"), 600_000));
+        }
+    }
+    assert_eq!(counts.wait_of_strangers("other", 600_000), Some(3000));
+    assert_eq!(counts.wait_of_strangers("more0", 600_000), Some(3600));
+    assert_eq!(counts.wait_of_strangers("other", HOUR_MS), None);
+    assert_eq!(counts.wait_of_strangers("more0", HOUR_MS), Some(600));
+}
+
 #[test]
 fn a_crowd_of_issuers_does_not_push_out_one_that_has_sent_a_lot() {
     let mut counts = Counts::new();

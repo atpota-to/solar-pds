@@ -50,6 +50,9 @@ pub(crate) struct SpaceMemory {
     /// request checked, for a test to count.
     #[cfg(test)]
     pub(super) checks: std::sync::atomic::AtomicU64,
+    /// What tells other servers from this one, for a test to look into.
+    #[cfg(test)]
+    pub(super) notifier: std::sync::OnceLock<super::Notifier>,
 }
 
 impl SpaceMemory {
@@ -67,6 +70,8 @@ impl SpaceMemory {
             clock: std::sync::atomic::AtomicU64::new(0),
             #[cfg(test)]
             checks: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(test)]
+            notifier: std::sync::OnceLock::new(),
         }
     }
 
@@ -81,6 +86,15 @@ impl SpaceMemory {
             }
         }
         crate::oauth::unix_secs()
+    }
+
+    /// The same in microseconds, for what is written down.
+    pub(super) fn now_micros(&self) -> u64 {
+        #[cfg(test)]
+        if self.clock.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+            return self.now_secs().saturating_mul(1_000_000);
+        }
+        crate::oauth::unix_micros()
     }
 
     /// Remembers that a token which is good once was used, or says why it is
@@ -237,6 +251,13 @@ impl Window {
         self.n >= most && now_ms.saturating_sub(self.began_ms) < lasts_ms
     }
 
+    /// The same, as how many milliseconds it is until there may be more.
+    fn wait(&self, most: u32, lasts_ms: u64, now_ms: u64) -> Option<u64> {
+        let since = now_ms.saturating_sub(self.began_ms);
+        self.full(most, lasts_ms, now_ms)
+            .then(|| lasts_ms.saturating_sub(since))
+    }
+
     /// Counts one more, from the beginning if the last count is over.
     fn count(&mut self, lasts_ms: u64, now_ms: u64) {
         if self.n == 0 || now_ms.saturating_sub(self.began_ms) >= lasts_ms {
@@ -281,13 +302,30 @@ impl Counts {
     }
 
     /// Whether an issuer has sent as many as it may for now.
+    #[cfg(test)]
     pub(super) fn is_over(&self, issuer: &str, now_ms: u64) -> bool {
+        self.wait(issuer, now_ms).is_some()
+    }
+
+    /// In how many seconds an issuer that has sent as many as it may is to
+    /// come back, an hour at the most. `None` if it may send more now.
+    pub(super) fn wait(&self, issuer: &str, now_ms: u64) -> Option<u64> {
         let who = short(&[issuer]);
-        let count = self.issuers.iter().find(|count| count.who == who);
-        count.is_some_and(|count| {
-            count.hour.full(ISSUER_HOUR, HOUR_MS, now_ms)
-                || count.day.full(ISSUER_DAY, DAY_MS, now_ms)
-        })
+        let count = self.issuers.iter().find(|count| count.who == who)?;
+        all_over(&[
+            count.hour.wait(ISSUER_HOUR, HOUR_MS, now_ms),
+            count.day.wait(ISSUER_DAY, DAY_MS, now_ms),
+        ])
+    }
+
+    /// The same for strangers who write in `space`, there or not.
+    pub(super) fn wait_of_strangers(&self, space: &str, now_ms: u64) -> Option<u64> {
+        let who = short(&[space]);
+        let count = self.spaces.iter().find(|count| count.who == who);
+        all_over(&[
+            count.and_then(|count| count.hour.wait(SPACE_HOUR, HOUR_MS, now_ms)),
+            self.strangers.wait(STRANGERS_HOUR, HOUR_MS, now_ms),
+        ])
     }
 
     /// Counts a notice whose signature is good. For one of a stranger, of
@@ -315,6 +353,14 @@ impl Counts {
         }
         true
     }
+}
+
+/// When all of these waits are over, in whole seconds and never none, or an
+/// hour if that is longer: by then somebody who is told to come back tomorrow
+/// may have been forgotten here.
+fn all_over(waits: &[Option<u64>]) -> Option<u64> {
+    let longest = waits.iter().flatten().max()?;
+    Some(longest.div_ceil(1000).clamp(1, HOUR_MS / 1000))
 }
 
 /// The count of this name, which is a new one if there is none. When there are

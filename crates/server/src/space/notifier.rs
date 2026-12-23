@@ -12,11 +12,30 @@
 //! hands, and looks again if the count has moved by the time it is done. It
 //! says that it has gone in the same breath as it looks at the count for the
 //! last time, and whoever pokes after that starts another.
+//!
+//! What it does while it is there is in the parts of this:
+//!
+//! - [`round`] looks at the store and hands out what there is to do to a few
+//!   threads that last as long as there is something.
+//! - [`desk`] is what there is to do, with [`hosts`], the servers that are
+//!   left alone for a while, and [`updates`], what those who listen to a space
+//!   are to hear.
+//! - [`sending`] tells somebody something and judges the answer, and
+//!   [`asking`] asks a writer's server where a repo is.
+
+mod asking;
+mod desk;
+mod hosts;
+mod round;
+mod sending;
+mod updates;
 
 use super::Office;
-use crate::oauth::{Memory, SENDERS, hold};
+use crate::oauth::{Memory, hold};
 use crate::respond::{App, log};
+use desk::Desk;
 use solarpds_store::space::{Changed, SpaceStep};
+use solarpds_store::{Power, PowerState, Store};
 use solarpds_syntax::Tid;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -24,9 +43,12 @@ use std::time::{Duration, Instant};
 /// How much stack its thread has, in bytes: as much as a connection's.
 const STACK: usize = 256 * 1024;
 
-/// How long to wait before the store is asked again if it could not say what
-/// there is to tell.
-const STORE_AGAIN: Duration = Duration::from_secs(60);
+/// How many lines about what other servers would not take go to the log in
+/// [`LINES_MS`]. Whoever runs them chooses how many there could be, and the
+/// log is on the SD card.
+const LINES: u32 = 10;
+/// Five minutes, in milliseconds.
+const LINES_MS: u64 = 5 * 60 * 1000;
 
 /// One look at what there is to tell, and the telling of what is due. It
 /// says when something is due that is not yet, or `None` if there is nothing
@@ -69,7 +91,8 @@ struct Inner {
     /// Someone who has the store may take this. Nobody who has this takes
     /// the store.
     state: Mutex<State>,
-    /// Rung at every poke, and whenever a round is over.
+    /// Rung at every poke, whenever something has been told or could not be,
+    /// and whenever a round is over.
     changed: Condvar,
 }
 
@@ -82,6 +105,67 @@ struct State {
     seen: u64,
     /// Whether the thread is there.
     running: bool,
+    /// What there is to do.
+    desk: Desk,
+    /// The power state when the store was last asked, or `None` before that.
+    power: Option<PowerState>,
+    /// Whether the store has been looked at since the server started or last
+    /// woke.
+    settled: bool,
+    /// The lines that went to the log lately.
+    lines: Lines,
+}
+
+/// How many lines have gone to the log lately.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Lines {
+    /// When the count began, by the memory's clock.
+    began_ms: u64,
+    /// How many since, those not written included.
+    n: u32,
+}
+
+/// What becomes of a line for the log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Room {
+    /// It is written.
+    Yes,
+    /// It is the first that is not. That is written instead.
+    NoMore,
+    /// Nothing is.
+    No,
+}
+
+impl Lines {
+    /// Counts one more, and says what becomes of it.
+    fn count(&mut self, now_ms: u64) -> Room {
+        if now_ms.saturating_sub(self.began_ms) >= LINES_MS {
+            *self = Lines {
+                began_ms: now_ms,
+                n: 0,
+            };
+        }
+        self.n = self.n.saturating_add(1);
+        match self.n {
+            ..LINES => Room::Yes,
+            LINES => Room::NoMore,
+            _ => Room::No,
+        }
+    }
+}
+
+impl State {
+    /// Notes the power state, which the store has just given, and that the
+    /// server has woken if it has. Returns whether the store lets anything be
+    /// told.
+    fn see(&mut self, power: &Power) -> bool {
+        let open = power.state.writes_open();
+        let before = self.power.replace(power.state);
+        if open && before.is_some_and(|before| !before.writes_open()) {
+            self.settled = false;
+        }
+        open
+    }
 }
 
 /// Held by the thread for as long as it is there. If a defect ends it in the
@@ -118,33 +202,80 @@ impl Notifier {
     /// server starts and not before: from then on `App::set_outside` has no
     /// memory to change that nobody else has.
     pub(crate) fn new(app: Arc<Mutex<App>>, memory: Arc<Memory>) -> Notifier {
-        Notifier::with(app, memory, Box::new(round))
+        Notifier::with(app, memory, Box::new(round::round))
     }
 
     /// The same, doing this each time round.
     pub(crate) fn with(app: Arc<Mutex<App>>, memory: Arc<Memory>, round: Box<Round>) -> Notifier {
-        Notifier(Arc::new(Inner {
+        let notifier = Notifier(Arc::new(Inner {
             app,
             memory,
             round,
             state: Mutex::default(),
             changed: Condvar::new(),
-        }))
+        }));
+        #[cfg(test)]
+        let _ = notifier.0.memory.spaces.notifier.set(notifier.clone());
+        notifier
     }
 
     /// Says that there may be something to tell. It never waits, and may be
     /// called with the store in hand, after the commit or before it: the
     /// thread looks at the store once that is free.
     pub(crate) fn poke(&self) {
-        self.count();
+        let mut state = self.state();
+        self.count(&mut state);
+    }
+
+    /// Hears that somebody has written to the store, or said that they have,
+    /// and pokes only if there is something to do about it: something to tell
+    /// that could be told now, a server that has just started or woken, or one
+    /// that is to stop telling. `store` is in hand already.
+    ///
+    /// Every commit to a public repo is heard of like this, and in a store
+    /// that no space has ever been in it costs one small question.
+    pub(crate) fn heard(&self, store: &Store) {
+        // What the store cannot say, the thread will hear from it too.
+        if self.is_news(store).unwrap_or(true) {
+            self.poke();
+        }
+    }
+
+    /// Whether there is something to do.
+    fn is_news(&self, store: &Store) -> Result<bool, solarpds_store::Error> {
+        if !store.has_spaces()? {
+            // Nor was there anything to miss before the server started.
+            self.state().settled = true;
+            return Ok(false);
+        }
+        let power = store.power()?;
+        {
+            let mut state = self.state();
+            if !state.see(&power) {
+                return Ok(state.running);
+            }
+            if !state.settled {
+                return Ok(true);
+            }
+        }
+        let now_ms = self.0.memory.now_ms();
+        let mut news = false;
+        store.space_each_owed(&mut |owed| {
+            news = self.state().desk.is_news(&owed, now_ms);
+            !news
+        })?;
+        Ok(news)
     }
 
     /// Says that `space`, whose authority is here, has taken this step, for
     /// those who listen to it. It is told once and not kept on any list: a
     /// listener that missed one sees that by the revision before. It never
     /// waits, and may be called with the store in hand, after the commit.
-    pub(crate) fn changed(&self, _space: &str, _news: News, _step: SpaceStep) {
-        self.count();
+    pub(crate) fn changed(&self, space: &str, news: News, step: SpaceStep) {
+        let now_ms = self.0.memory.now_ms();
+        let mut state = self.state();
+        state.desk.updates.add(space, news, step, now_ms);
+        self.count(&mut state);
     }
 
     /// The same for all that a change by the authority of `space` did, in the
@@ -165,34 +296,63 @@ impl Notifier {
         }
     }
 
-    /// The same, and then waits until all there was to tell has been tried
-    /// once, or for `most` if that takes longer. Not to be called with the
-    /// store in hand, which would be waiting for something that waits for it.
-    pub(crate) fn poke_and_wait(&self, most: Duration) {
-        let poke = self.count();
-        let state = self.state();
+    /// Pokes, and then waits until word of `repo` has been tried once, which
+    /// is the number a commit has for it. It is over as soon as that one try
+    /// is, however it went, whoever else is still being told something, and at
+    /// once if there is nothing to try now: the server it is for may have been
+    /// down a moment ago. After `most` it is over in any case.
+    ///
+    /// Not to be called with the store in hand, which would be waiting for
+    /// something that waits for it.
+    pub(crate) fn poke_and_wait(&self, repo: i64, most: Duration) {
+        let mut state = self.state();
+        // They are known to wait before anything can be done about it.
+        let poke = state.pokes + 1;
+        let wait = state.desk.wait_for(repo, poke);
+        self.count(&mut state);
         // A round that began before the poke may have looked too soon. If the
         // thread could not be started there is nothing to wait for.
-        let waited = |state: &mut State| state.running && state.seen < poke;
-        drop(self.0.changed.wait_timeout_while(state, most, waited));
+        let waited =
+            |state: &mut State| state.running && state.seen < poke && !state.desk.is_over(wait);
+        let waited = self.0.changed.wait_timeout_while(state, most, waited);
+        let (mut state, _) = waited.unwrap_or_else(PoisonError::into_inner);
+        state.desk.stops_waiting(wait);
     }
 
-    /// Counts a poke, and starts the thread if it is not there. Returns the
-    /// number of the poke.
-    fn count(&self) -> u64 {
-        let mut state = self.state();
+    /// Counts a poke, and starts the thread if it is not there.
+    fn count(&self, state: &mut State) {
         state.pokes += 1;
         if state.running {
             self.0.changed.notify_all();
         } else {
-            self.start(&mut state);
+            self.start(state);
         }
-        state.pokes
+    }
+
+    /// Writes a line to the log about what another server did or did not do,
+    /// unless there have been a good many lately.
+    pub(super) fn say(&self, now_ms: u64, line: &str) {
+        let room = self.state().lines.count(now_ms);
+        match room {
+            Room::Yes => log(format_args!("{line}")),
+            Room::NoMore => log(format_args!(
+                "there is more to say of what other servers would not take than is written here, \
+                 and the next few minutes are left out"
+            )),
+            Room::No => {}
+        }
     }
 
     /// The part of it that is shared.
     fn state(&self) -> MutexGuard<'_, State> {
         hold(&self.0.state)
+    }
+
+    /// Has everything that comes to it from now on wait for ever, as if the
+    /// process had ended.
+    #[cfg(test)]
+    pub(super) fn stops_for_good(&self) {
+        std::mem::forget(self.state());
     }
 
     /// Starts the thread. If the system has none to give, what there is to
@@ -243,23 +403,6 @@ impl Notifier {
 impl std::fmt::Debug for Notifier {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Notifier").finish_non_exhaustive()
-    }
-}
-
-/// Looks at what there is to tell. The store gives nothing while the server
-/// winds down, sleeps or wakes, so the thread ends then and does not keep
-/// the board from being switched off.
-///
-/// Nothing is sent yet, and what is on the list stays there.
-fn round(office: Office<'_>) -> Option<Instant> {
-    match office.app().store().space_owed(SENDERS) {
-        Ok(_) => None,
-        Err(e) => {
-            log(format_args!(
-                "looking for what other servers are to be told: {e}"
-            ));
-            Some(Instant::now() + STORE_AGAIN)
-        }
     }
 }
 
