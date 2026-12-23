@@ -314,7 +314,7 @@ class Solar extends Server {
 
   async appPassword(person, name, privileged = false) {
     const said = await this.command('app-password', this.store, person.did, 'create', name, ...(privileged ? ['--privileged'] : []))
-    return /^app password\b.*: (\S+)$/m.exec(said)[1]
+    return /^(?:privileged )?app password\b.*: (\S+)$/m.exec(said)[1]
   }
 
   deactivate(person) {
