@@ -520,8 +520,8 @@ For whoever changes it. Each file's own first lines say more.
 - [`tools/compare-oauth.sh`](../tools/compare-oauth.sh) has an app in Chromium
   ask for spaces, be approved on the page, make one, write in it and read it
   back. [`tools/compare-moving.sh`](../tools/compare-moving.sh) takes an
-  account with two spaces from the reference PDS to here, back, and here
-  again.
+  account with two spaces from the reference PDS to here, back, here again,
+  and once more each way.
 
 The comparison on 23 December 2026, in answers:
 

@@ -11,7 +11,8 @@
 # post is written here. `solarpds move-out` moves it back. Then a post is
 # written on the reference and the account moves in again, over the copy
 # moving out left here. At each end the PLC directory, the account's status
-# on both servers, and what each holds are checked.
+# on both servers, and what each holds are checked. It goes back and comes here
+# once more, with something of its spaces at both ends each time.
 #
 # The account also keeps one space and writes in another, which is kept by
 # somebody who stays on the reference. Both go along each way. After each move
@@ -220,4 +221,38 @@ for where in (own, theirs):
     assert here_in(where) == head(mover, where)[1], where
 assert kept_here(own)[0] == 1 and kept_here(own)[2] == 2, kept_here(own)
 print("moved in again: the copy left here is replaced by the reference's, with all four posts, and so are its repos in the two spaces")
+
+# Back once more. The reference has all of it from before, and is the same or
+# older, so nothing is asked: a run that asks ends with 1.
+stood = {where: here_in(where) for where in (own, theirs)}
+solarpds("move-out", store, did, "--to", pds, "--password", "mover-pass", "--plc", plc)
+token = xrpc("POST", "com.atproto.server.createSession",
+             {"identifier": "mover.test", "password": "mover-pass"})["accessJwt"]
+mover["accessJwt"] = token
+for where in (own, theirs):
+    assert head(mover, where)[1] == stood[where], where
+assert friend["did"] in members(mover, own), members(mover, own)
+assert kept_here(own) == (0, 0, 0), kept_here(own)
+
+# What is deleted there is deleted here when it comes: its own space, and what it
+# wrote in a friend's, both of which are here from when it left.
+xrpc("POST", "com.atproto.space.deleteSpace", {"space": own}, token)
+for key in ("one", "two"):
+    xrpc("POST", "com.atproto.space.deleteRecord", {
+        "space": theirs, "repo": did, "collection": "com.example.note", "rkey": key}, token)
+post("written on the reference before the last move")
+said = solarpds("move-in", store, *moving)
+code = sqlite3.connect(f"{work}/reference/account.sqlite").execute(
+    "SELECT token FROM email_token WHERE purpose = 'plc_operation' AND did = ?", (did,)).fetchone()[0]
+solarpds("move-in", store, *moving, "--token", code)
+assert plc_data(did)["services"]["atproto_pds"]["endpoint"] == "https://pds.solar.test"
+assert status_here(did) is None
+def written_here(where):
+    return sqlite3.connect(store).execute(
+        "SELECT count(*) FROM space_record c JOIN space_repo r ON r.rows = c.repo JOIN space s ON s.id = r.space "
+        "JOIN account a ON a.id = r.account WHERE s.uri = ? AND a.did = ?", (where, did)).fetchone()[0]
+assert kept_here(own)[0] == 0 and written_here(own) == 0, (kept_here(own), written_here(own), said)
+assert written_here(theirs) == 0, (written_here(theirs), said)
+print("moved back and in once more, with nothing asked: what was deleted on the reference meanwhile, "
+      "a space and the records in another, is deleted here")
 PY

@@ -14,8 +14,8 @@
 //! - what somebody else keeps here is never touched.
 //!
 //! `REVIEW32_SEED` and `REVIEW32_HISTORIES` say where to begin and how many.
-//! What the other tests of this review hold by themselves is passed over here,
-//! unless `REVIEW32_STRICT` is set.
+//! What is not said, though nothing is lost by it, is counted and passed over: see
+//! `PASSED_OVER`. With `REVIEW32_STRICT` set that is a fault as well.
 
 #![allow(
     clippy::unwrap_used,
@@ -182,6 +182,9 @@ struct World {
     /// Which events each server's copy of a space has seen.
     seen: BTreeMap<(At, String), BTreeSet<u32>>,
     events: u32,
+    /// Those of them that made a space. They all make the same one, and as long as
+    /// nobody was let in to it and nothing written, one is as good as another.
+    makes: BTreeSet<u32>,
     /// What has been done, for whoever reads a failure.
     told: Vec<String>,
     /// The spaces of which what is here was given up by name since the last move.
@@ -200,6 +203,11 @@ struct World {
 fn event_of(path: &str) -> u32 {
     path.rsplit_once("/n").unwrap().1.parse().unwrap()
 }
+
+/// What is passed over unless `REVIEW32_STRICT` is set. An account that leaves is
+/// not told that the other server has something from before of a space of which
+/// nothing is here: nothing of that is touched.
+const PASSED_OVER: [&str; 1] = ["still-there"];
 
 const PICTURES: [&[u8]; 3] = [b"picture one", b"picture two", b"picture three"];
 
@@ -226,6 +234,7 @@ impl World {
             guest: BTreeMap::new(),
             seen: BTreeMap::new(),
             events: 0,
+            makes: BTreeSet::new(),
             told: Vec::new(),
             asked: BTreeSet::new(),
             begun: BTreeSet::new(),
@@ -290,15 +299,24 @@ impl World {
             .insert(event);
     }
 
+    /// Whether nothing is lost of a copy that has seen these if one takes its place
+    /// that has seen those.
+    fn is_in(&self, these: &BTreeSet<u32>, those: &BTreeSet<u32>) -> bool {
+        these
+            .difference(those)
+            .all(|event| self.makes.contains(event))
+    }
+
     #[track_caller]
     fn wrong(&self, why: &str) -> ! {
         panic!("{why}\n\nThe history:\n{}", self.told.join("\n"));
     }
 
-    /// A fault that another test holds, or is one all the same.
+    /// A fault of one of these kinds. Those in [`PASSED_OVER`] are counted, and
+    /// any other is one.
     #[track_caller]
     fn known(&mut self, id: &'static str, why: &str) {
-        if self.strict {
+        if self.strict || !PASSED_OVER.contains(&id) {
             self.wrong(&format!("{id}: {why}"));
         }
         self.told.push(format!("({id}: {why})"));
@@ -344,13 +362,13 @@ impl World {
             store
                 .space_create(&who, space(&uri), &Policy::read(&policy).unwrap(), now())
                 .unwrap();
-            if !has.notes.is_empty() {
-                self.known(
-                    "made-again",
-                    &format!("{uri} is made and has records from before it left"),
-                );
+            if !self.has(self.at)[&uri].notes.is_empty() {
+                self.wrong(&format!(
+                    "made-again: {uri} is made and has records from before it left"
+                ));
             }
             self.event(&uri, "makes".into());
+            self.makes.insert(self.events);
             return;
         }
         match self.dice.below(if own { 12 } else { 7 }) {
@@ -560,7 +578,7 @@ impl World {
                 }
                 // What there is nothing of cannot be lost.
                 let any = was.live.is_some() || !was.notes.is_empty();
-                if any && !saw.is_subset(&other) && !self.asked.contains(&uri) {
+                if any && !self.is_in(&saw, &other) && !self.asked.contains(&uri) {
                     let why = format!(
                         "{uri} at {to:?} had seen {saw:?} and was replaced by what had seen only \
                          {other:?} at {from:?}, unasked:\nwas {was:?}\nis {is:?}\n{said}"
@@ -623,7 +641,8 @@ impl World {
                     self.known("still-there", &uri);
                     continue;
                 }
-                if was[&uri].live == is[&uri].live && was[&uri].notes.is_empty() {
+                let nothing = was[&uri].live == is[&uri].live && was[&uri].notes.is_empty();
+                if nothing && !said.contains(&uri) {
                     self.known("mixed", &format!("{uri}: {:?}", is[&uri]));
                     continue;
                 }
@@ -638,11 +657,8 @@ impl World {
             if !self.own.contains(&uri) && was[&uri].notes.is_empty() && !said.contains(&uri) {
                 // Nothing is lost by what is here staying, but what was deleted
                 // there may be among it.
-                if is[&uri]
-                    .notes
-                    .iter()
-                    .any(|path| from_there.contains(&event_of(path)))
-                {
+                let mut left = is[&uri].notes.iter();
+                if !all_left && left.any(|path| from_there.contains(&event_of(path))) {
                     self.known("deleted-there", &format!("{uri}: {:?}", is[&uri]));
                 }
                 continue;
@@ -693,11 +709,10 @@ impl World {
     /// Goes from here to the other server.
     fn leave(&mut self) {
         let without = self.dice.chance(20);
-        let mut flags: Vec<String> = Vec::new();
-        if without {
-            flags.push("--without-spaces".into());
-        }
-        self.told.push(format!("LEAVES for Other {flags:?}"));
+        let (mut leave, mut replace) = (BTreeSet::<String>::new(), BTreeSet::<String>::new());
+        let mut let_go = BTreeSet::<String>::new();
+        self.told
+            .push(format!("LEAVES for Other, without spaces: {without}"));
         let mut all_said = String::new();
         let first = self.has(At::Here);
         for round in 0.. {
@@ -708,11 +723,23 @@ impl World {
             let (before, here) = (self.has(At::Other), self.has(At::Here));
             let named = self.is_named_here();
             let mut command = solarpds(&self.scene.dir, &self.scene.out_args());
-            command.args(&flags);
+            if without {
+                command.arg("--without-spaces");
+            }
+            for uri in &leave {
+                command.args(["--leave-space", uri]);
+            }
+            for uri in &replace {
+                command.args(["--replace-space", uri]);
+            }
+            for uri in &let_go {
+                command.args(["--let-go", uri]);
+            }
+            self.asked.extend(replace.iter().cloned());
             let (ran, killed) = self.run(command, kill);
             all_said += &ran.said;
             self.told.push(format!(
-                "  move-out {flags:?} {} {}",
+                "  move-out leave {leave:?} replace {replace:?} let go {let_go:?} {} {}",
                 if killed {
                     format!("killed at {kill:?}")
                 } else {
@@ -720,22 +747,28 @@ impl World {
                 },
                 if named { "" } else { "(finishing)" }
             ));
-            let to_go = |uri: &str| flags.iter().any(|flag| flag == uri);
+            let left = leave.clone();
             self.hold(
                 (At::Here, At::Other),
                 (&here, &before),
-                &|_| without,
+                &move |uri| without || left.contains(uri),
                 &ran.said,
             );
-            // What is here stays, but that its own spaces are let go of.
+            // What is here stays, but that its own spaces are let go of once the
+            // other server has seen all that was done here.
             let now = self.has(At::Here);
             for uri in &self.all {
                 if now[uri].notes != here[uri].notes {
                     self.wrong(&format!("{uri} has other records here after move-out"));
                 }
                 if now[uri].live != here[uri].live {
-                    let there = self.has(At::Other)[uri].live == here[uri].live;
-                    if without || now[uri].live.is_some() || (!there && !to_go(uri)) {
+                    let there = self.has(At::Other)[uri].live.is_some()
+                        && self.is_in(&self.saw(At::Here, uri), &self.saw(At::Other, uri));
+                    if without
+                        || leave.contains(uri)
+                        || now[uri].live.is_some()
+                        || (!there && !let_go.contains(uri))
+                    {
                         self.wrong(&format!("{uri} was let go of here:\n{}", ran.said));
                     }
                 }
@@ -746,18 +779,28 @@ impl World {
             if killed {
                 continue;
             }
-            if ran.said.contains("--let-go") {
-                let uri = self.all.iter().find(|uri| {
-                    ran.said.contains(&format!("{uri} is not let go of here"))
-                        && !flags.contains(uri)
-                });
-                let Some(uri) = uri else {
-                    self.wrong(&format!("no space is named: {}", ran.said));
-                };
-                flags.extend(["--let-go".into(), uri.clone()]);
-                continue;
+            let mut any = false;
+            for uri in self.all.clone() {
+                if ran.said.contains(&format!("--replace-space {uri} to have")) {
+                    // Nothing was changed at either server by a run that asks.
+                    if self.has(At::Other) != before || now != here {
+                        self.wrong(&format!("something was changed first:\n{}", ran.said));
+                    }
+                    self.told.push(format!("    asks of {uri}"));
+                    if self.dice.chance(50) {
+                        leave.insert(uri);
+                    } else {
+                        replace.insert(uri);
+                    }
+                    any = true;
+                } else if ran.said.contains(&format!("{uri} is not let go of here")) {
+                    self.told.push(format!("    does not let go of {uri}"));
+                    any |= let_go.insert(uri);
+                }
             }
-            self.wrong(&format!("move-out stopped: {}", ran.said));
+            if !any {
+                self.wrong(&format!("move-out stopped: {}", ran.said));
+            }
         }
         self.done((At::Here, At::Other), &first, &all_said);
     }

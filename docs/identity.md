@@ -375,7 +375,10 @@ its own domain's document.
   over the copy moving out left behind, with all four posts. At each end
   the directory names the right server and keys, the account is active
   on one side and deactivated on the other, and its repos in the two spaces
-  have the digests they had where they came from.
+  have the digests they had where they came from. Then it goes back and comes
+  here once more, with something of both spaces at both ends and nothing asked;
+  its own space and its records in the other, deleted on the reference in
+  between, are deleted here.
 - [`crates/cli/tests/moving_safely.rs`](../crates/cli/tests/moving_safely.rs)
   and the `review11_move_*` tests run the moves against stand-ins for the
   directory and the other PDS: a first run cut short in the blobs, bytes
