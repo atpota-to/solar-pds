@@ -17,7 +17,7 @@ built="${CARGO_TARGET_DIR:-$PWD/target}/release"
 before="${1:-1000}"
 during="${2:-100}"
 oracle=tests/oracles/reference-ts
-[ -d "$oracle/node_modules/@atproto/sync" ] || (cd "$oracle" && npm ci)
+tools/oracle-packages.sh reference-ts
 cargo build --release --locked -p solarpds
 work="$(mktemp -d)"
 server=

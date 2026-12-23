@@ -31,8 +31,7 @@ pictures="${1:-}"
 [ -z "$pictures" ] || { mkdir -p "$pictures" && pictures="$(cd "$pictures" && pwd)"; }
 oracle=tests/oracles/reference-oauth
 reference=tests/oracles/reference-pds
-[ -d "$oracle/node_modules/@atproto/oauth-client-node" ] || (cd "$oracle" && npm ci)
-[ -d "$reference/node_modules/@atproto/pds" ] || (cd "$reference" && npm ci)
+tools/oracle-packages.sh reference-oauth reference-pds
 cargo build --release --locked -p solarpds
 cargo build --release --locked -p solarpds-server --example oauth-standin
 bin="$built/solarpds"

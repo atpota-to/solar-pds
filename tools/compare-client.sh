@@ -16,7 +16,7 @@ set -eu
 cd "$(dirname "$0")/.."
 built="${CARGO_TARGET_DIR:-$PWD/target}/release"
 oracle=tests/oracles/reference-ts
-[ -d "$oracle/node_modules/@atproto/api" ] || (cd "$oracle" && npm ci)
+tools/oracle-packages.sh reference-ts
 cargo build --release --locked -p solarpds
 bin="$built/solarpds"
 work="$(mktemp -d)"

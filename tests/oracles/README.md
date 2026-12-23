@@ -17,6 +17,11 @@ ours, runs it through the oracle, and compares the root hash at every
 checkpoint. It needs Node and a network connection the first time, to fetch
 the package, so it is not part of `cargo test`.
 
+What is fetched from npm goes into `node_modules` beside each `package.json`.
+Every script here first has `tools/oracle-packages.sh` hold what is there
+against the lock file, and fetch it again if it is not that: a checkout from
+before a pin was moved would otherwise go on asking the old version.
+
 `tools/compare-server.sh` and `tools/compare-firehose.sh` have the reference
 check what a running server sends. The firehose is checked by both: the
 reference consumer, and the relay's own check, which is the one that decides

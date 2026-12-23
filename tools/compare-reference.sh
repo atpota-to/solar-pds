@@ -13,7 +13,7 @@ operations="${1:-20000}"
 [ $# -gt 0 ] || set -- 1 2 3
 
 oracle=tests/oracles/reference-ts
-[ -d "$oracle/node_modules" ] || (cd "$oracle" && npm ci)
+tools/oracle-packages.sh reference-ts
 cargo build --release --locked -p solarpds-repocheck
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
