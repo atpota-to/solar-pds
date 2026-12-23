@@ -160,10 +160,11 @@ fn one_server_is_told_one_thing_at_a_time_and_others_meanwhile() {
     assert_eq!(numbers(&started), [1, 3]);
     assert_eq!(desk.going(), 2);
     assert!(!desk.has_work());
+    // The next is for the one that has had nothing yet.
     desk.done(started[0].0, End::Answered, 0, NOW, 0);
-    assert_eq!(numbers(&desk.starts()), [2]);
-    desk.done(started[1].0, End::Answered, 0, NOW, 0);
     assert_eq!(numbers(&desk.starts()), [4]);
+    desk.done(started[1].0, End::Answered, 0, NOW, 0);
+    assert_eq!(numbers(&desk.starts()), [2]);
     // With little power there is one at a time altogether.
     let mut desk = Desk::default();
     desk.begin_look(1);
@@ -175,7 +176,7 @@ fn one_server_is_told_one_thing_at_a_time_and_others_meanwhile() {
 }
 
 #[test]
-fn what_is_owed_goes_first_then_what_listeners_hear_and_then_the_asking() {
+fn what_people_wrote_goes_first_then_what_listeners_hear_then_the_asking_and_ends_last() {
     let mut desk = Desk::default();
     desk.ask_all();
     desk.begin_asking(5);
@@ -183,7 +184,145 @@ fn what_is_owed_goes_first_then_what_listeners_hear_and_then_the_asking() {
     happens(&mut desk, "a", 1, NOW);
     desk.spread("a", &[listener("a", "two")], NOW);
     desk.looks(&[ended(7, "three", true), owed(1, "four", 1, 0)], NOW);
-    assert_eq!(desk.goes(End::Answered, NOW), [-7, 1, 1000, 2000]);
+    assert_eq!(desk.goes(End::Answered, NOW), [1, 1000, 2000, -7]);
+    assert!(
+        desk.turns.is_empty(),
+        "nothing is left of whose turn it was"
+    );
+}
+
+/// Has these servers remembered as slow.
+fn are_slow(desk: &mut Desk, names: &[&str]) {
+    for name in names {
+        desk.note_slow(&authority(name), SLOW_MS);
+        desk.note_slow(&format!("https://{name}.test"), SLOW_MS);
+    }
+}
+
+#[test]
+fn no_more_than_one_slow_server_is_told_something_while_a_quick_one_could_be() {
+    let mut desk = Desk::default();
+    are_slow(&mut desk, &["one", "two"]);
+    let all = [
+        owed(1, "one", 1, 0),
+        owed(2, "two", 1, 0),
+        owed(3, "one", 1, 0),
+    ];
+    desk.looks(&all, NOW);
+    let slow = desk.starts();
+    assert_eq!(numbers(&slow), [1]);
+    assert!(!desk.has_work());
+    // What is written meanwhile for a quick one goes at once, each time.
+    let mut all = all.to_vec();
+    all.push(ended(5, "five", true));
+    all.push(owed(4, "four", 1, 0));
+    desk.looks(&all, NOW);
+    let quick = desk.starts();
+    assert_eq!(numbers(&quick), [4]);
+    desk.done(quick[0].0, End::Answered, 3, NOW, 0);
+    all.pop();
+    desk.looks(&all, NOW);
+    assert!(!desk.has_work());
+    // The slow ones take turns with each other, and with whatever else may
+    // take long.
+    let mut next = slow;
+    let mut told = Vec::new();
+    while let Some((id, number)) = next.pop() {
+        told.push(number);
+        desk.done(id, End::Answered, 2000, NOW, 0);
+        next = desk.starts();
+        assert!(next.len() <= 1);
+    }
+    assert_eq!(told, [1, -5, 2, 3]);
+    // One that has been quick since is a quick one.
+    let mut desk = Desk::default();
+    are_slow(&mut desk, &["one", "two"]);
+    desk.looks(&[owed(1, "one", 1, 0)], NOW);
+    assert_eq!(desk.goes(End::Answered, NOW), [1]);
+    desk.looks(&[owed(1, "one", 2, 0), owed(2, "two", 1, 0)], NOW);
+    assert_eq!(numbers(&desk.starts()), [1, 2]);
+}
+
+/// There is always more of each kind of thing, for servers that are slow and
+/// for others.
+#[test]
+fn however_much_there_is_of_one_kind_every_other_gets_done_too() {
+    for slow_ms in [0, 2000] {
+        let mut desk = Desk::default();
+        are_slow(&mut desk, &["one", "two"]);
+        desk.asking = Some(Asking::default());
+        let writers = far(&["w1", "w2", "w3"]);
+        let mut under_way: Vec<(u64, i64)> = Vec::new();
+        let mut done = BTreeMap::new();
+        for n in 1..=200u64 {
+            let now = NOW + n * 2000;
+            happens(&mut desk, "a", n, now);
+            desk.spread("a", &[listener("a", "two"), listener("a", "six")], now);
+            if desk.wants_writers().is_some() {
+                desk.writers(writers.clone(), now);
+            }
+            let mut all: Vec<Owed> = (0..20).map(|at| owed(at, "one", n, 0)).collect();
+            all.extend((20..40).map(|at| owed(at, "five", n, 0)));
+            all.extend((1..=100).map(|at| ended(at, &format!("e{at}"), true)));
+            desk.looks(&all, now);
+            under_way.extend(desk.starts());
+            assert!(under_way.len() <= 2);
+            if !under_way.is_empty() {
+                let (id, number) = under_way.remove(0);
+                let kind = match number {
+                    0..20 => "slow",
+                    20..40 => "quick",
+                    1000 => "live",
+                    2000 => "far",
+                    _ => "end",
+                };
+                *done.entry(kind).or_insert(0) += 1;
+                let took = if kind == "slow" { 2000 } else { slow_ms };
+                desk.done(id, End::Answered, took, now, 0);
+            }
+        }
+        assert_eq!(done.len(), 5, "{done:?}");
+        assert!(done.values().all(|n| *n >= 10), "{done:?}");
+    }
+}
+
+#[test]
+fn what_people_write_has_room_however_many_ends_there_are_to_tell() {
+    let mut desk = Desk::default();
+    let mut all: Vec<Owed> = (0..500).map(|n| ended(n, &format!("e{n}"), true)).collect();
+    desk.looks(&all, NOW);
+    assert_eq!(desk.jobs.len(), MOST_ENDS);
+    all.extend((1..=100).map(|n| owed(n, &format!("s{n}"), 1, 0)));
+    desk.looks(&all, NOW);
+    assert_eq!(desk.jobs.len(), MOST);
+    // All of them are told in the end.
+    let mut told = 0;
+    while !all.is_empty() {
+        let round = desk.goes(End::Answered, NOW);
+        assert!(!round.is_empty(), "it stops with {} left", all.len());
+        told += round.len();
+        all.retain(|one| {
+            let number = match Key::of(one) {
+                Key::Repo(repo) => repo + 10_000,
+                Key::Listener(row) => row,
+            };
+            !round
+                .iter()
+                .any(|n| number == if *n > 0 { n + 10_000 } else { -n })
+        });
+        desk.looks(&all, NOW);
+    }
+    assert_eq!(told, 600);
+    // Nor do those who listen keep what people write from being told.
+    let mut desk = Desk::default();
+    desk.begin_look(3);
+    let crowd: Vec<Listener> = (0..1000).map(|n| listener("a", &format!("l{n}"))).collect();
+    happens(&mut desk, "a", 1, NOW);
+    desk.spread("a", &crowd, NOW);
+    assert_eq!(desk.jobs.len(), MOST_LISTENERS);
+    assert!(desk.is_news(&owed(1, "one", 1, 0), NOW));
+    desk.looks(&[owed(1, "one", 1, 0)], NOW);
+    assert_eq!(numbers(&desk.starts())[0], 1);
 }
 
 #[test]

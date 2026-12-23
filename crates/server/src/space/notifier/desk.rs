@@ -16,9 +16,14 @@ use solarpds_store::space::{FarWriter, Owed};
 use solarpds_syntax::{SpaceRef, Tid};
 use std::collections::{BTreeMap, VecDeque};
 
-/// How many things there are here at most, but for what somebody waits for.
-/// More of what is owed stays in the store until some of it is done.
+/// How many things that are owed there are here at most, but for what somebody
+/// waits for. More of it stays in the store until some of it is done.
 const MOST: usize = 128;
+
+/// How many of those may be the ends of registrations and of spaces. There can
+/// be as many of them as ever listened, most of whom may be gone, and what
+/// people write is not to stay in the store for them.
+const MOST_ENDS: usize = 64;
 
 /// How many of those may be for one server, so that a crowd of them leaves
 /// room for the others.
@@ -45,8 +50,12 @@ const OURS_MS: u64 = MINUTE_MS;
 /// How long an answer took that counts as slow, in milliseconds.
 const SLOW_MS: u64 = 1000;
 
-/// How many slow servers are remembered.
+/// How many slow servers are remembered, and how many that were given
+/// something lately.
 const MOST_SLOW: usize = 256;
+
+/// How many kinds of things to do there are: see [`Desk::kind`].
+const KINDS: usize = 8;
 
 /// How long it is at least from one asking of the writers elsewhere to the
 /// next, in microseconds: an hour. A server that naps does not ask everybody
@@ -126,12 +135,16 @@ pub(super) enum What {
 }
 
 impl What {
-    /// What goes first: what is owed, then what listeners hear, then asking.
-    fn rank(&self) -> u8 {
+    /// What goes first of the kinds of things to do, if there are several whose
+    /// turn it is: what people here wrote, then what listeners hear, then
+    /// asking. Last come the ends that listeners are owed. Those keep for days,
+    /// and are often for somebody who is gone.
+    fn rank(&self) -> usize {
         match self {
-            What::Owed(_) => 0,
+            What::Owed(Owed::Repo { .. } | Owed::Judge { .. }) => 0,
             What::Live(..) => 1,
             What::Far(_) => 2,
+            What::Owed(Owed::Listener { .. }) => 3,
         }
     }
 }
@@ -298,9 +311,17 @@ pub(super) struct Desk {
     hosts: Hosts,
     /// What waits by itself.
     held: BTreeMap<Key, Hold>,
-    /// The servers that were slow to answer when a listener was last told
-    /// something there, with how long it took. They come after the others.
+    /// The servers that were slow to answer the last time, or to be found not
+    /// to answer, with how long it took. They come after the others.
     slow: BTreeMap<String, u64>,
+    /// The number of the last job that was given to somebody.
+    turn: u64,
+    /// By the server, the number of the last that was given out for it. The one
+    /// whose turn was longest ago comes first, or one server that is owed a
+    /// great deal would be told all of it before the next hears anything.
+    turns: BTreeMap<String, u64>,
+    /// The same by the kind of thing: see [`Desk::kind`].
+    kinds: [u64; KINDS],
     /// What happened in the spaces here.
     pub updates: Updates,
     /// Who does not answer.
@@ -377,8 +398,18 @@ impl Desk {
     /// Whether there is room for something that is owed. For what somebody
     /// waits for there always is.
     fn has_room(&self, key: Key, place: &str) -> bool {
-        let at_place = || self.jobs.iter().filter(|job| job.place == place).count();
-        self.is_waited_for(key) || self.jobs.len() < MOST && at_place() < MOST_AT_PLACE
+        let is_end = |key: &Key| matches!(key, Key::Listener(_));
+        let (mut all, mut ends, mut at_place) = (0, 0, 0);
+        for job in &self.jobs {
+            // Those who listen have a bound of their own.
+            if let Some(key) = job.key() {
+                all += 1;
+                ends += usize::from(is_end(&key));
+            }
+            at_place += usize::from(job.place == place);
+        }
+        let ends_fit = !is_end(&key) || ends < MOST_ENDS;
+        self.is_waited_for(key) || all < MOST && ends_fit && at_place < MOST_AT_PLACE
     }
 
     /// Which job for the same server goes back to the store for one that has
@@ -449,6 +480,7 @@ impl Desk {
         self.jobs
             .retain(|job| job.going || job.key().is_none() || job.look == look);
         self.held.retain(|_, hold| hold.look == look);
+        self.forget_turns();
         self.seen = seen;
         self.end_waits();
     }
@@ -544,34 +576,69 @@ impl Desk {
     /// on now.
     ///
     /// The last of those who may be at something is kept for what somebody
-    /// waits for, so that they do not wait for two slow servers first. Among
-    /// the rest the server that was quick to answer comes before one that was
-    /// not, and what has failed least before what has failed more: when a
-    /// server is tried again, another repo's word goes each time.
+    /// waits for, so that they do not wait for two slow servers first. Of the
+    /// others no more than one is at something that may take long, so that a
+    /// server that is quick to answer is told at once whatever the slow ones are
+    /// owed. And one is, as soon as there is anything like that, so that it gets
+    /// done as well, however much there is for the others.
+    ///
+    /// Each kind of thing has its turn, and within it each server, so that
+    /// however much there is of one or for one, the next is not kept waiting
+    /// for all of it. Where there is one at a time altogether, no kind has its
+    /// turn before all of the one before it is done. What has failed least goes
+    /// before what has failed more: when a server is tried again, another repo's
+    /// word goes each time.
     fn next_id(&self) -> Option<u64> {
         let going: Vec<&Job> = self.jobs.iter().filter(|job| job.going).collect();
         if going.len() >= self.most {
             return None;
         }
-        let ordinary = going.iter().filter(|job| !self.is_urgent(job)).count();
+        // Where there is only one at a time there is nothing to share out.
+        let is_long = |job: &Job| self.most > 1 && self.is_long(job);
+        let ordinary = going.iter().filter(|job| !self.is_urgent(job));
+        let (ordinary, long) = ordinary.fold((0, false), |(count, long), job| {
+            (count + 1, long || is_long(job))
+        });
         let spare = self.most > 1 && ordinary >= self.most - 1;
         let is_busy = |place: &str| going.iter().any(|job| job.place == place);
-        let ready = self
-            .jobs
-            .iter()
-            .filter(|job| !job.going && (!spare || self.is_urgent(job)) && !is_busy(&job.place));
+        let ready = self.jobs.iter().filter(|job| {
+            let fits = !spare && !(long && is_long(job));
+            !job.going && (fits || self.is_urgent(job)) && !is_busy(&job.place)
+        });
         let first = ready.min_by_key(|job| {
+            let kind = self.kinds.get(self.kind(job)).filter(|_| self.most > 1);
             let tries = match &job.what {
                 What::Owed(owed) => tries(owed),
                 _ => 0,
             };
-            let slow = match &job.what {
-                What::Live(..) => self.slow.get(&job.place).copied().unwrap_or(0),
-                _ => 0,
-            };
-            (!self.is_urgent(job), job.what.rank(), slow, tries, job.id)
+            (
+                !self.is_urgent(job),
+                // The first of them takes what is quick, if there is any, and
+                // the next what may take long.
+                is_long(job) == (ordinary == 0),
+                kind.copied().unwrap_or(0),
+                job.what.rank(),
+                self.slow.contains_key(&job.place),
+                self.turns.get(&job.place).copied().unwrap_or(0),
+                tries,
+                job.id,
+            )
         });
         first.map(|job| job.id)
+    }
+
+    /// Whether a job may take long. Its server was slow the last time, or it is
+    /// of a kind of which there can be very many for servers that are gone,
+    /// which is known of each only once it has not answered.
+    fn is_long(&self, job: &Job) -> bool {
+        let is_kind = matches!(job.what, What::Far(_) | What::Owed(Owed::Listener { .. }));
+        is_kind || self.slow.contains_key(&job.place)
+    }
+
+    /// Which kind of thing a job is, by its number: what may take long is
+    /// another kind than what is quick.
+    fn kind(&self, job: &Job) -> usize {
+        2 * job.what.rank() + usize::from(self.is_long(job))
     }
 
     /// Whether there is something that somebody could start on.
@@ -582,8 +649,23 @@ impl Desk {
     /// Gives somebody something to do.
     pub(super) fn next(&mut self) -> Option<u64> {
         let id = self.next_id()?;
+        let job = self.jobs.iter().find(|job| job.id == id)?;
+        let (place, kind) = (job.place.clone(), self.kind(job));
+        self.turn += 1;
+        if let Some(kind) = self.kinds.get_mut(kind) {
+            *kind = self.turn;
+        }
+        self.has_turn(&place);
         self.job(id)?.going = true;
         Some(id)
+    }
+
+    /// Notes that something was given out for a server just now.
+    fn has_turn(&mut self, place: &str) {
+        if !self.turns.contains_key(place) {
+            make_room(&mut self.turns, MOST_SLOW, |turn| *turn);
+        }
+        self.turns.insert(place.into(), self.turn);
     }
 
     /// Whether somebody waits for a job.
@@ -663,6 +745,7 @@ impl Desk {
             self.job(id)?.going = false;
             return Some(End::Returned);
         }
+        self.has_turn(place);
         None
     }
 
@@ -682,6 +765,12 @@ impl Desk {
             return;
         };
         let mut job = self.jobs.swap_remove(at);
+        if !matches!(
+            end,
+            End::Nothing | End::Nowhere | End::Ours | End::Changed | End::Returned
+        ) {
+            self.note_slow(&job.place, took_ms);
+        }
         let end = match end {
             End::NotNow(asked) | End::TooMuch(asked) if self.is_crowded(&job) => End::Failed(asked),
             End::Held(_) | End::Refused | End::Ours if self.is_crowded(&job) => End::Failed(None),
@@ -753,7 +842,6 @@ impl Desk {
                 self.settle(&job);
             }
             What::Live(listener, queue) => {
-                self.note_slow(&job.place, took_ms);
                 match end {
                     End::Failed(asked) | End::Unheard(asked) => {
                         self.quiet.add(listener, asked, now_ms);
@@ -773,6 +861,7 @@ impl Desk {
             }
             What::Far(_) => self.next_writer(now_ms),
         }
+        self.forget_turns();
     }
 
     /// Notes that a server could not be asked, by a job that is off the desk
@@ -841,7 +930,14 @@ impl Desk {
         }
     }
 
-    /// Remembers whether a server was slow to answer.
+    /// Forgets whose turn it was when there is nothing to do any more.
+    fn forget_turns(&mut self) {
+        if self.jobs.is_empty() {
+            self.turns = BTreeMap::new();
+        }
+    }
+
+    /// Remembers whether a server was slow to answer, or to be found not to.
     fn note_slow(&mut self, place: &str, took_ms: u64) {
         if took_ms < SLOW_MS {
             self.slow.remove(place);
@@ -895,6 +991,7 @@ impl Desk {
     pub(super) fn stop(&mut self) {
         self.most = 0;
         self.jobs.retain(|job| job.going);
+        self.forget_turns();
         self.updates.clear();
         // Those who were not asked yet are to be, some other time.
         self.ask |= self.asking.take().is_some();
