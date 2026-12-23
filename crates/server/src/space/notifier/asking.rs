@@ -13,7 +13,7 @@
 //! writer's own document names, as a notice of theirs would.
 
 use super::desk::End;
-use super::sending::{PATIENCE, WHOLE, claim, whereabouts};
+use super::sending::{PATIENCE, WHOLE, claim, is_there, whereabouts};
 use crate::oauth::{Ask, Errand, Missing, Told, random};
 use crate::respond::procedure::new_token_id;
 use crate::space::managed::in_query;
@@ -60,7 +60,13 @@ pub(super) fn ask(office: Office<'_>, job: u64, writer: &FarWriter) -> End {
         Err(Missing::NoTurn(_)) => return End::Ours,
     };
     if may_pass(told.status) {
-        return End::Failed(told.retry_after);
+        // What it cannot say of this repo it may say of the next, unless it
+        // has been asked too much already.
+        return if is_there(&told) && told.status != 429 {
+            End::NotNow(told.retry_after)
+        } else {
+            End::Failed(told.retry_after)
+        };
     }
     let word = (told.status == 200)
         .then(|| read(&told.body, space, did))

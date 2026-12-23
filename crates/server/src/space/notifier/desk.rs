@@ -9,7 +9,7 @@
 //! store is waited for or anybody is asked. So nothing here waits, and every
 //! time is given: milliseconds by the clock of the server's memory.
 
-use super::hosts::{Hosts, MINUTE_MS, make_room};
+use super::hosts::{Hosts, MINUTE_MS, given, make_room, pause};
 use super::updates::{Listener, Queue, Quiet, Update, Updates};
 use crate::space::identities::origin;
 use solarpds_store::space::{FarWriter, Owed};
@@ -29,7 +29,9 @@ const MOST_AT_PLACE: usize = 16;
 const MOST_LISTENERS: usize = 256;
 
 /// How many repos and listeners are remembered that have to wait by
-/// themselves, whatever their server does for the others.
+/// themselves, whatever their server does for the others. If there are more,
+/// it is their server that waits, or they would be tried again and again for
+/// want of anything that says not to.
 const MOST_HELD: usize = 1024;
 
 /// How long a refusal is waited over that may be only of the moment, in
@@ -176,17 +178,45 @@ impl Job {
             _ => None,
         }
     }
+
+    /// The revision it is about, if it is word of a repo here.
+    fn rev(&self) -> Option<Tid> {
+        match &self.what {
+            What::Owed(owed) => stage(owed).0,
+            _ => None,
+        }
+    }
 }
 
 /// Why one thing waits though its server is there.
 #[derive(Debug, Clone, Copy)]
 struct Hold {
-    /// The state of it that this is about. In any other it does not wait.
+    /// The state of it that this is about.
     stage: Stage,
-    /// Until when, or `None` for as long as nothing changes.
+    /// Until when it waits in that state, or `None` for as long as nothing
+    /// changes.
     until_ms: Option<u64>,
+    /// Until when it waits in any other state, which is long over but for
+    /// what there has been too much of.
+    others_ms: u64,
     /// Whether it has been refused in this state. The next refusal counts.
     refused: bool,
+    /// How often in a row it could not be taken in this state.
+    fails: u32,
+    /// The last look at the store that found it.
+    look: u64,
+}
+
+impl Hold {
+    /// Until when something waits as it stands, or `None` for as long as
+    /// nothing changes.
+    fn until_ms(&self, owed: &Owed) -> Option<u64> {
+        if self.stage == stage(owed) {
+            self.until_ms
+        } else {
+            Some(self.others_ms)
+        }
+    }
 }
 
 /// Someone who waits until a repo's first word has been tried.
@@ -216,6 +246,13 @@ pub(super) enum End {
     Failed(Option<u64>),
     /// They answered, and it waits until then, or until something changes.
     Held(Option<u64>),
+    /// They answered that they cannot take it now, and want to be asked again
+    /// in so many seconds, if they said so. That is about this one thing: they
+    /// are there, and what stands in its way may be nowhere else.
+    NotNow(Option<u64>),
+    /// They answered that there has been too much of this one, and it may be
+    /// told again in so many seconds, if they said so.
+    TooMuch(Option<u64>),
     /// They refused it, which may be only of the moment.
     Refused,
     /// A listener said that it cannot hear anything now, and may want to be
@@ -303,6 +340,9 @@ impl Desk {
     pub(super) fn offer(&mut self, owed: Owed, now_ms: u64) {
         let key = Key::of(&owed);
         let look = self.look;
+        if let Some(hold) = self.held.get_mut(&key) {
+            hold.look = look;
+        }
         if let Some(job) = self.jobs.iter_mut().find(|job| job.key() == Some(key)) {
             job.look = look;
             let What::Owed(there) = &mut job.what else {
@@ -370,15 +410,13 @@ impl Desk {
     /// Until when something has to wait, if it has to: `Some(None)` is until
     /// something changes.
     fn waits_until(&self, key: Key, owed: &Owed, place: &str, now_ms: u64) -> Option<Option<u64>> {
-        let held = self.held.get(&key);
-        if let Some(hold) = held.filter(|hold| hold.stage == stage(owed)) {
-            match hold.until_ms {
-                None => return Some(None),
-                Some(until) if until > now_ms => return Some(Some(until)),
-                Some(_) => {}
-            }
+        match self.held.get(&key).map(|hold| hold.until_ms(owed)) {
+            Some(None) => return Some(None),
+            Some(Some(until)) if until > now_ms => return Some(Some(until)),
+            _ => {}
         }
-        self.hosts.until(place, now_ms).map(Some)
+        let until = self.hosts.until_with(place, stage(owed).0, now_ms);
+        until.map(Some)
     }
 
     /// Notes when something that was passed over may be tried.
@@ -407,6 +445,7 @@ impl Desk {
         let look = self.look;
         self.jobs
             .retain(|job| job.going || job.key().is_none() || job.look == look);
+        self.held.retain(|_, hold| hold.look == look);
         self.seen = seen;
         self.end_waits();
     }
@@ -598,12 +637,13 @@ impl Desk {
     pub(super) fn claim(&mut self, id: u64, place: &str, now_ms: u64) -> Option<End> {
         let others = |job: &Job| job.going && job.id != id && job.place == place;
         let busy = self.jobs.iter().any(others);
-        let alone = self.hosts.until(place, now_ms);
-        let name = self.job(id)?.name();
+        let job = self.job(id)?;
+        let (name, rev) = (job.name(), job.rev());
+        let alone = self.hosts.until_with(place, rev, now_ms);
         self.hosts.is_at(&name, place);
         if name != place {
             // Where they are is known, whatever kept it from being so before.
-            self.hosts.passed(&name);
+            self.again |= self.hosts.passed(&name);
         }
         // Whatever else is for the same account goes to the same server.
         for job in &mut self.jobs {
@@ -638,8 +678,15 @@ impl Desk {
             return;
         };
         let mut job = self.jobs.swap_remove(at);
+        let end = match end {
+            End::NotNow(asked) | End::TooMuch(asked) if self.is_crowded(&job) => End::Failed(asked),
+            End::Held(_) | End::Refused | End::Ours if self.is_crowded(&job) => End::Failed(None),
+            end => end,
+        };
         match end {
-            End::Answered | End::Held(_) | End::Refused => self.hosts.passed(&job.place),
+            End::Answered | End::Held(_) | End::NotNow(_) | End::TooMuch(_) | End::Refused => {
+                self.again |= self.hosts.passed(&job.place)
+            }
             End::Failed(asked) => {
                 let place = job.place.clone();
                 self.fail(&job, &place, asked, now_ms, luck);
@@ -653,15 +700,49 @@ impl Desk {
         }
         match &mut job.what {
             What::Owed(owed) => {
+                let hold = Hold {
+                    stage: stage(owed),
+                    until_ms: None,
+                    others_ms: 0,
+                    refused: false,
+                    fails: 0,
+                    look: self.look,
+                };
+                let until = |wait_ms: u64| Some(now_ms.saturating_add(wait_ms));
                 match end {
                     End::Answered => {
                         self.held.remove(&Key::of(owed));
                     }
-                    End::Held(until_ms) => self.hold(owed, until_ms, false),
-                    End::Refused => {
-                        self.hold(owed, Some(now_ms.saturating_add(REFUSED_MS)), true);
+                    End::Held(until_ms) => self.hold(owed, Hold { until_ms, ..hold }),
+                    End::NotNow(asked) | End::TooMuch(asked) => {
+                        let before = self.held.get(&Key::of(owed));
+                        let before = before.filter(|before| before.stage == stage(owed));
+                        let fails = before.map_or(0, |before| before.fails).saturating_add(1);
+                        let others_ms = match end {
+                            End::TooMuch(_) => now_ms.saturating_add(given(asked)),
+                            _ => 0,
+                        };
+                        let hold = Hold {
+                            until_ms: until(pause(fails, asked, luck)),
+                            others_ms,
+                            refused: self.was_refused(owed),
+                            fails,
+                            ..hold
+                        };
+                        self.hold(owed, hold);
                     }
-                    End::Ours => self.hold(owed, Some(now_ms.saturating_add(OURS_MS)), false),
+                    End::Refused => {
+                        let hold = Hold {
+                            until_ms: until(REFUSED_MS),
+                            refused: true,
+                            ..hold
+                        };
+                        self.hold(owed, hold);
+                    }
+                    End::Ours => {
+                        let until_ms = until(OURS_MS);
+                        self.hold(owed, Hold { until_ms, ..hold });
+                    }
                     _ => {}
                 }
                 job.stale |= end == End::Changed;
@@ -696,13 +777,14 @@ impl Desk {
     fn fail(&mut self, failed: &Job, place: &str, asked: Option<u64>, now_ms: u64, luck: u16) {
         self.hosts.failed(place, asked, now_ms, luck);
         let is_for_it = |job: &Job| !job.going && job.place == place;
-        let with_it = self
-            .jobs
-            .iter()
-            .filter(|job| is_for_it(job))
-            .chain([failed]);
+        let with_it = || {
+            let others = self.jobs.iter().filter(|job| is_for_it(job));
+            others.chain([failed])
+        };
+        self.hosts
+            .missed(place, with_it().filter_map(Job::rev).max());
         // No timer is kept for what cannot wait.
-        if with_it.into_iter().any(|job| job.key().is_some()) {
+        if with_it().any(|job| job.key().is_some()) {
             self.due(self.hosts.until(place, now_ms));
         }
         let mut others = self.jobs.iter().filter(|job| is_for_it(job));
@@ -717,20 +799,16 @@ impl Desk {
     }
 
     /// Remembers that something has to wait by itself.
-    fn hold(&mut self, owed: &Owed, until_ms: Option<u64>, refused: bool) {
-        let key = Key::of(owed);
-        self.due(until_ms);
-        if !self.held.contains_key(&key) {
-            make_room(&mut self.held, MOST_HELD, |hold| {
-                hold.until_ms.unwrap_or(u64::MAX)
-            });
-        }
-        let hold = Hold {
-            stage: stage(owed),
-            until_ms,
-            refused,
-        };
-        self.held.insert(key, hold);
+    fn hold(&mut self, owed: &Owed, hold: Hold) {
+        self.due(hold.until_ms);
+        self.held.insert(Key::of(owed), hold);
+    }
+
+    /// Whether too much waits by itself already for this to be remembered as
+    /// well.
+    fn is_crowded(&self, job: &Job) -> bool {
+        let is_new = |key| !self.held.contains_key(&key);
+        self.held.len() >= MOST_HELD && job.key().is_some_and(is_new)
     }
 
     /// After something that was owed has been tried: sees whether the store

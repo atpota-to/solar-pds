@@ -12,7 +12,7 @@ use serde_json::json;
 
 #[test]
 fn an_answer_is_a_yes_or_a_no_or_none_yet() {
-    use Verdict::{Later, NotThere, Refused, Taken, TooNew, Unsigned};
+    use Verdict::{Later, NotNow, NotThere, Refused, Taken, TooMuch, TooNew, Unsigned};
     for (status, want) in [
         (100, Later(None)),
         (200, Taken),
@@ -45,11 +45,22 @@ fn an_answer_is_a_yes_or_a_no_or_none_yet() {
     ] {
         assert_eq!(verdict(&says(status, "")), want, "{status}");
     }
-    let busy = Told {
+    let in_7 = |told: Told| Told {
         retry_after: Some(7),
-        ..says(503, "")
+        ..told
     };
-    assert_eq!(verdict(&busy), Later(Some(7)));
+    assert_eq!(verdict(&in_7(says(503, ""))), Later(Some(7)));
+    // One that has a name for it is there, and it is about this.
+    for status in [408, 425, 500, 502, 503, 504, 530, 599] {
+        let named = refuses(status, "UpstreamFailure");
+        assert_eq!(verdict(&named), NotNow(None), "{status}");
+        assert_eq!(verdict(&in_7(named)), NotNow(Some(7)), "{status}");
+    }
+    let named = refuses(429, "RateLimitExceeded");
+    assert_eq!(verdict(&in_7(named)), TooMuch(Some(7)));
+    for body in ["{\"error\":{\"code\":502}}", "{\"message\":\"no\"}", "<p>"] {
+        assert_eq!(verdict(&says(502, body)), Later(None), "{body}");
+    }
     // Only one error of a 400 is another, and only of a 400.
     assert_eq!(verdict(&refuses(400, "FutureRev")), TooNew);
     assert_eq!(verdict(&refuses(400, "futurerev")), Refused);

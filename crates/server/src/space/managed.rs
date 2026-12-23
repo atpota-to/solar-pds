@@ -22,7 +22,7 @@ use std::time::Duration;
 const CHECK_ACCESS: &str = "com.atproto.managedspace.checkAccess";
 
 /// How long the app has to answer, as long as the reference gives it.
-const PATIENCE: Duration = Duration::from_secs(10);
+pub(super) const PATIENCE: Duration = Duration::from_secs(10);
 
 /// What the app says that someone may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
