@@ -670,3 +670,58 @@ fn an_authority_that_is_not_active_tells_nobody_anything() {
         .unwrap();
     assert_eq!(owed(&w).len(), 1);
 }
+
+/// Whoever left a service alone goes by this to see that it is there again.
+#[test]
+fn when_a_registration_ends_says_whether_it_has_been_renewed() {
+    let (w, own) = room("listeners-ends");
+    let ends = || -> Vec<u64> {
+        let listening = w.store.space_listening(&own, START).unwrap();
+        listening.into_iter().map(|(_, _, ends)| ends).collect()
+    };
+    let one = ("https://a.test/", CAROL);
+    w.listen(&own, one, START + HOUR, START).unwrap();
+    assert_eq!(ends(), [START + HOUR]);
+    // It shows before it is written down.
+    w.listen(&own, one, START + 2 * HOUR, START).unwrap();
+    assert_eq!(row(&w, "https://a.test/").unwrap().0, START + HOUR);
+    assert_eq!(ends(), [START + 2 * HOUR]);
+}
+
+/// What is owed to a listener is found again by its number, as it stands.
+#[test]
+fn word_that_is_owed_to_a_service_is_found_again_until_it_is_settled() {
+    let (w, own) = room("listeners-still");
+    for endpoint in ["https://a.test/", "https://b.test/"] {
+        w.listen(&own, (endpoint, CAROL), START + MINUTE, START)
+            .unwrap();
+    }
+    w.wrote(&own, CAROL, START + HOUR).unwrap();
+    let found = w.owed();
+    assert_eq!(found.len(), 2);
+    for one in &found {
+        assert_eq!(w.store.space_still_owed(one).unwrap().as_ref(), Some(one));
+    }
+    // It asks to go on hearing, so there is nothing to tell it.
+    w.listen(
+        &own,
+        ("https://a.test/", CAROL),
+        START + 3 * HOUR,
+        START + HOUR,
+    )
+    .unwrap();
+    assert_eq!(w.store.space_still_owed(&found[0]).unwrap(), None);
+    // The other is told of something else by now.
+    w.store.space_delete(&w.hosted(&own), START + HOUR).unwrap();
+    for one in &found {
+        let now = w.store.space_still_owed(one).unwrap().unwrap();
+        assert!(
+            matches!(now, Owed::Listener { deleted: true, .. }),
+            "{now:?}"
+        );
+        w.store
+            .space_outcome(&now, Outcome::Told, START + HOUR)
+            .unwrap();
+        assert_eq!(w.store.space_still_owed(one).unwrap(), None);
+    }
+}

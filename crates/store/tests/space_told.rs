@@ -328,3 +328,54 @@ fn more_answers_than_are_remembered_are_written_down_together() {
     assert_eq!(told(), 1_024);
     assert_eq!(w.owed(), None);
 }
+
+/// Between finding what is owed and saying it anything can happen, and so it
+/// is asked for once more by its number.
+#[test]
+fn what_is_owed_is_found_again_as_it_stands_by_then() {
+    let w = world("told-still");
+    let first = w.write("one");
+    let found = w.owed().unwrap();
+    let still = || w.store.space_still_owed(&found).unwrap();
+    assert_eq!(still(), Some(found.clone()));
+    // Another repo is another.
+    let other = uri(FAR, "two");
+    let bytes = record("com.example.note", "else", &[]);
+    w.store
+        .space_write(
+            &w.alice,
+            space(&other),
+            &[put("com.example.note/a", &bytes)],
+            START,
+        )
+        .unwrap();
+    assert_eq!(still(), Some(found.clone()));
+    // It is told as it is now.
+    let second = w.write("two");
+    let Some(Owed::Repo { repo, rev, .. }) = still() else {
+        panic!("it is not owed");
+    };
+    assert_eq!((repo, rev), (first.repo, second.rev));
+    // Nothing is said while that is not to be, nor for somebody who has gone.
+    w.store
+        .set_power(PowerState::WindingDown, None, START)
+        .unwrap();
+    assert_eq!(still(), None);
+    w.store.set_power(PowerState::Awake, None, START).unwrap();
+    w.store.deactivate(ALICE, START).unwrap();
+    assert_eq!(still(), None);
+    w.store.activate(ALICE, START).unwrap();
+    let now = still().unwrap();
+    // What has been taken is not owed, whether that is on disk yet or not.
+    w.outcome(&now, Outcome::Told, START);
+    assert_eq!(still(), None);
+    w.write("three");
+    let now = still().unwrap();
+    w.outcome(&now, Outcome::Told, START);
+    assert_eq!(still(), None);
+    // The other still is.
+    assert_eq!(w.store.space_owed(10).unwrap().len(), 1);
+    // A store with nothing in it owes nothing.
+    let empty = world("told-still-empty");
+    assert_eq!(empty.store.space_still_owed(&found).unwrap(), None);
+}

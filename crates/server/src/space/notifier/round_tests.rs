@@ -504,14 +504,18 @@ fn a_revision_that_is_too_new_for_the_host_waits_by_itself() {
     assert!(owed(&two.away).is_empty());
 }
 
-#[test]
-fn a_host_is_told_one_thing_at_a_time_and_no_more_than_two_hosts_at_once() {
+/// Six people here write in the spaces of four others, each on a server of its
+/// own, which takes its time. Gives how many were told something at once, of
+/// four and twenty notices.
+fn at_once(power: PowerState) -> usize {
     let world = World::new();
     let people: Vec<Person> = (0..6)
         .map(|n| Person::new(&format!("w{n}"), "away.test"))
         .collect();
     let all: Vec<&Person> = people.iter().collect();
     let away = start(&world, "away.test", &all);
+    let store = away.server.store();
+    store.set_power(power, None, now() * 1_000_000).unwrap();
     let (at_all, most_at_all) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     for host in ["one", "two", "three", "four"] {
         let keeper = Person::new(host, &format!("{host}.test"));
@@ -540,8 +544,14 @@ fn a_host_is_told_one_thing_at_a_time_and_no_more_than_two_hosts_at_once() {
     let all = world.asked();
     let told = all.iter().filter(|asked| asked.at.ends_with(REPO_UPDATE));
     assert_eq!(told.count(), 24);
+    most_at_all.load(Ordering::SeqCst)
+}
+
+#[test]
+fn a_host_is_told_one_thing_at_a_time_and_few_hosts_at_once() {
     // The third is kept for whoever waits.
-    assert_eq!(most_at_all.load(Ordering::SeqCst), 2);
+    assert_eq!(at_once(PowerState::Awake), 2);
+    assert_eq!(at_once(PowerState::Thrifty), 1);
 }
 
 #[test]
