@@ -11,6 +11,7 @@ use crate::oauth_support::{Client, Reply, claims, now, sign, unique};
 use crate::space_support::syncer::Syncer;
 use crate::space_support::{Asked, How, Ill, Person, World, alg, by_members, put_over, until};
 use serde_json::{Value as Json, json};
+use solarpds_space::MAX_TOKEN_LEN;
 use solarpds_store::PowerState;
 use solarpds_syntax::RecordKey;
 use std::sync::Arc;
@@ -733,11 +734,25 @@ fn an_authority_that_is_not_here_or_not_active_keeps_no_space_here() {
     let cast = cast();
     let space = cast.space("public", &by_members(true, true));
     let elsewhere = cast.cat.space("public");
-    let reply = authorize(&cast.home, &elsewhere, json!({}));
-    refused(&reply, 400, "SpaceNotFound");
-    cast.home.server.deactivate(&cast.ann);
-    let reply = authorize(&cast.home, &space, json!({}));
+    // Whatever is brought is not looked at.
+    for more in [json!({}), json!({"delegationToken": "nonsense"})] {
+        let reply = authorize(&cast.home, &elsewhere, more);
+        refused(&reply, 400, "SpaceNotFound");
+    }
+    // It may be deactivated while someone else is asked.
+    cast.willing("reader.test");
+    let (kept, ann) = (cast.home.server.store(), cast.ann.did.clone());
+    let kept = std::sync::Mutex::new(kept);
+    cast.world.does(CONFIRM_AT, move |asked| {
+        hold(&kept).deactivate(&ann, now() * 1_000_000).unwrap();
+        echo(asked)
+    });
+    let reply = authorize(&cast.home, &space, json!({"notify": notify("secret")}));
     refused(&reply, 400, "RepoDeactivated");
+    for more in [json!({}), json!({"delegationToken": "nonsense"})] {
+        let reply = authorize(&cast.home, &space, more);
+        refused(&reply, 400, "RepoDeactivated");
+    }
 }
 
 #[test]
@@ -943,6 +958,12 @@ fn where_there_is_no_turn_to_ask_anyone_that_is_said_and_is_nobody_elses_doing()
     refused(&reply, 429, "RateLimitExceeded");
     assert!(reply.header("retry-after").is_some());
     given(&authorize_from(&cast.home, 2, &space, json!({})));
+    // Nor can it be found out then where an app is that nobody knows of yet.
+    let lost = cast.space("lost", &managed("did:web:nowhere.test#access"));
+    let reply = authorize_from(&cast.home, 1, &lost, json!({}));
+    refused(&reply, 429, "RateLimitExceeded");
+    let reply = authorize_from(&cast.home, 2, &lost, json!({}));
+    refused(&reply, 502, "UpstreamFailure");
     // It is the same where the reader's own address is to be asked.
     let open = cast.space("open", &by_members(true, true));
     cast.willing("reader.test");
@@ -1385,6 +1406,32 @@ fn while_nothing_is_written_readers_are_let_in_and_stay_but_nobody_new_is_told()
     let reply = ask("newer");
     refused(&reply, 503, "ServiceUnavailable");
     assert_eq!(reply.header("retry-after"), Some("77"));
+}
+
+#[test]
+fn a_restart_forgets_no_reader_and_lets_no_used_token_in() {
+    let mut cast = cast();
+    let space = cast.space("members", &by_members(false, false));
+    cast.willing("reader.test");
+    // A token from the second the server started in would be refused by it.
+    std::thread::sleep(Duration::from_millis(1100));
+    let fresh = || sent(&cast.ben, &space, json!({"iat": now()}));
+    let with = |home: &Here, token: &str| {
+        let more = json!({"delegationToken": token, "notify": notify("secret")});
+        authorize(home, &space, more)
+    };
+    let used = fresh();
+    let mut syncer = Syncer::new(7);
+    syncer.credential = given(&with(&cast.home, &used));
+    cast.home.server.restart();
+    refused(&with(&cast.home, &used), 400, "InvalidDelegationToken");
+    // What was given before is good, and who is told of changes still is.
+    let target = format!("com.atproto.space.listWriters?space={space}");
+    let reply = syncer.read_host(&cast.home.server, &cast.ann, &target);
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    cast.world.make("reader.test", Ill::Down);
+    given(&with(&cast.home, &sent(&cast.ben, &space, json!({}))));
+    assert_eq!(cast.told(&space).len(), 1);
 }
 
 #[test]

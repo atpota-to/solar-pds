@@ -34,9 +34,7 @@ use solarpds_drisl::{Key, Map, Value, from_json};
 use solarpds_lexicon::formats;
 use solarpds_oauth::assertion::{AssertionError, Attested, check_attestation, read_attestation};
 use solarpds_repo::{Curve, PublicKey};
-use solarpds_space::{
-    Access, CREDENTIAL_SECS, Decision, Kind, MAX_TOKEN_LEN, Policy, Token, credential_claims,
-};
+use solarpds_space::{Access, CREDENTIAL_SECS, Decision, Kind, Policy, Token, credential_claims};
 use solarpds_store::Error;
 use solarpds_store::space::{Bound, Hosted, Listener, SpaceError, Writer};
 use solarpds_syntax::{Did, SpaceRef, Tid};
@@ -258,9 +256,6 @@ impl<'r> Request<'r> {
         let malformed = || refused("The attestation is not one, or not a whole one.".into());
         let client = {
             let _parsing = one_at_a_time(memory, jwt);
-            if jwt.len() > MAX_TOKEN_LEN {
-                return Err(malformed());
-            }
             let client = read_attestation(jwt).map_err(|_| malformed())?.client_id;
             // With no keys at all, a key is what has to be missing. Whatever
             // else is wrong is found before anybody is asked for one.
