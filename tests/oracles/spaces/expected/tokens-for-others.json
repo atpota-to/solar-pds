@@ -1,0 +1,66 @@
+{
+ "a token for space.notifyRepoUpdate, for an app password": {
+  "status": 200,
+  "token": "string"
+ },
+ "a token for space.notifyRepoUpdate, for an app that may call every method": {
+  "status": 200,
+  "token": "string"
+ },
+ "a token for space.notifyRepoUpdate, for an app that may call checkAccess": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"rpc:com.atproto.space.notifyRepoUpdate?aud=did:web:other.test%23other\"",
+  "status": 403
+ },
+ "a token for space.notifyCredentialsRevoked, for an app password": {
+  "status": 200,
+  "token": "string"
+ },
+ "a token for space.notifyCredentialsRevoked, for an app that may call every method": {
+  "status": 200,
+  "token": "string"
+ },
+ "a token for space.notifyCredentialsRevoked, for an app that may call checkAccess": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"rpc:com.atproto.space.notifyCredentialsRevoked?aud=did:web:other.test%23other\"",
+  "status": 403
+ },
+ "a token for space.notifySpaceUpdate, for an app password": {
+  "status": 200,
+  "token": "string"
+ },
+ "a token for space.notifySpaceUpdate, for an app that may call every method": {
+  "status": 200,
+  "token": "string"
+ },
+ "a token for space.notifySpaceUpdate, for an app that may call checkAccess": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"rpc:com.atproto.space.notifySpaceUpdate?aud=did:web:other.test%23other\"",
+  "status": 403
+ },
+ "a token for managedspace.checkAccess, for an app password": {
+  "status": 200,
+  "token": "string"
+ },
+ "a token for managedspace.checkAccess, for an app that may call every method": {
+  "status": 200,
+  "token": "string"
+ },
+ "a token for managedspace.checkAccess, for an app that may call checkAccess": {
+  "status": 200,
+  "token": "string"
+ },
+ "a token for space.getRecord, for an app password": {
+  "status": 200,
+  "token": "string"
+ },
+ "a token for space.getRecord, for an app that may call every method": {
+  "status": 200,
+  "token": "string"
+ },
+ "a token for space.getRecord, for an app that may call checkAccess": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"rpc:com.atproto.space.getRecord?aud=did:web:other.test%23other\"",
+  "status": 403
+ }
+}

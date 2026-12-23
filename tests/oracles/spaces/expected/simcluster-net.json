@@ -1,0 +1,330 @@
+{
+ "signing in for all it can ever ask": [
+  "atproto",
+  "blob:image/*",
+  "repo:app.bsky.feed.like?action=create&action=delete",
+  "repo:app.bsky.feed.post",
+  "repo:app.bsky.feed.repost?action=create&action=delete",
+  "repo:app.bsky.graph.block?action=create&action=delete",
+  "repo:app.bsky.graph.follow?action=create&action=delete",
+  "repo:net.simcluster.announcement?action=create&action=delete",
+  "repo:net.simcluster.optout?action=create&action=delete",
+  "repo:org.tangled.graph.attestation?action=create",
+  "repo:to.aturi.client.declaration?action=create&action=update",
+  "rpc:app.bsky.actor.getPreferences?aud=did%3Aweb%3Aapi.bsky.app%23bsky_appview",
+  "rpc:app.bsky.actor.getProfile?aud=did%3Aweb%3Aapi.bsky.app%23bsky_appview",
+  "rpc:app.bsky.feed.getPostThread?aud=did%3Aweb%3Aapi.bsky.app%23bsky_appview",
+  "rpc:app.bsky.feed.getPosts?aud=did%3Aweb%3Aapi.bsky.app%23bsky_appview",
+  "rpc:app.bsky.graph.getListMutes?aud=did%3Aweb%3Aapi.bsky.app%23bsky_appview",
+  "rpc:app.bsky.graph.getMutes?aud=did%3Aweb%3Aapi.bsky.app%23bsky_appview",
+  "rpc:app.bsky.notification.listNotifications?aud=did%3Aweb%3Aapi.bsky.app%23bsky_appview",
+  "rpc:com.atproto.repo.createRecord?aud=*",
+  "rpc:net.simcluster.push.register?aud=did%3Aweb%3Asimcluster.net%23simcluster_push",
+  "rpc:net.simcluster.push.relay?aud=did%3Aweb%3Asimcluster.net%23simcluster_push",
+  "rpc:org.atgrp.internal.declineInvite?aud=did%3Aweb%3Acanopy.site%23atgrp",
+  "rpc:org.atgrp.internal.getActorInvites?aud=did%3Aweb%3Acanopy.site%23atgrp",
+  "rpc:org.atgrp.internal.getGroup?aud=did%3Aweb%3Acanopy.site%23atgrp",
+  "rpc:org.atgrp.internal.listMembers?aud=did%3Aweb%3Acanopy.site%23atgrp",
+  "rpc:org.atgrp.internal.listSpaceRecords?aud=did%3Aweb%3Acanopy.site%23atgrp",
+  "rpc?lxm=org.atgrp.cancelJoinRequest&lxm=org.atgrp.leaveGroup&lxm=org.atgrp.mod.querySelfHistory&lxm=org.atgrp.mod.submitAppeal&lxm=org.atgrp.mod.submitReport&lxm=org.atgrp.requestJoin&aud=*",
+  "rpc?lxm=org.atgrp.mod.querySubjectHistory&lxm=org.atgrp.mod.querySubjects&lxm=org.atgrp.mod.updateSubject&aud=*",
+  "space:at.redth.forum?authority=<the group>&skey=self&collection=at.redth.forum.post&collection=at.redth.forum.comment&collection=at.redth.forum.vote",
+  "space:at.redth.forum?authority=<the group>&skey=self&collection=com.atproto.label.record",
+  "space:dev.rainshare.board?authority=<the group>&skey=self&collection=dev.rainshare.seed&collection=dev.rainshare.take&collection=dev.rainshare.delivery&collection=dev.rainshare.comment&collection=dev.rainshare.profile",
+  "space:net.simcluster.rooms?authority=<the group>&skey=self&collection=com.atproto.label.record",
+  "space:net.simcluster.rooms?authority=<the group>&skey=self&collection=net.simcluster.message&collection=net.simcluster.thread&collection=net.simcluster.reply&collection=net.simcluster.experiment&collection=net.simcluster.vote&collection=net.simcluster.score&collection=net.simcluster.answer&collection=net.simcluster.presence&collection=net.simcluster.drawing&collection=net.simcluster.note&collection=net.simcluster.poll&collection=net.simcluster.ballot&collection=net.simcluster.question",
+  "space:net.simcluster.settings?authority=<sam>&skey=self&collection=net.simcluster.preferences&manage=create",
+  "space:org.atgrp.inbox?authority=<sam>&skey=self&collection=org.atgrp.invite&action=read&manage=create",
+  "space:org.atgrp.members?authority=*&skey=self&collection=org.atgrp.confirmation",
+  "space:org.atgrp.members?authority=<sam>&skey=self&collection=com.atproto.label.record",
+  "space:org.atgrp.members?authority=<sam>&skey=self&collection=org.atgrp.membership&action=read&action=delete",
+  "space:org.atgrp.meta?authority=*&skey=self&collection=org.atgrp.group&action=read",
+  "space:org.atgrp.meta?authority=<sam>&skey=self&collection=com.atproto.label.record",
+  "space:social.grain.group.pool?authority=<the group>&skey=self&collection=social.grain.gallery&collection=social.grain.gallery.item&collection=social.grain.photo&collection=social.grain.photo.exif&collection=social.grain.favorite&collection=social.grain.comment"
+ ],
+ "signing in": [
+  "atproto",
+  "blob:image/*",
+  "rpc:org.atgrp.internal.declineInvite?aud=did%3Aweb%3Acanopy.site%23atgrp",
+  "rpc:org.atgrp.internal.getActorInvites?aud=did%3Aweb%3Acanopy.site%23atgrp",
+  "rpc:org.atgrp.internal.getGroup?aud=did%3Aweb%3Acanopy.site%23atgrp",
+  "rpc:org.atgrp.internal.listMembers?aud=did%3Aweb%3Acanopy.site%23atgrp",
+  "rpc:org.atgrp.internal.listSpaceRecords?aud=did%3Aweb%3Acanopy.site%23atgrp",
+  "rpc?lxm=org.atgrp.cancelJoinRequest&lxm=org.atgrp.leaveGroup&lxm=org.atgrp.mod.querySelfHistory&lxm=org.atgrp.mod.submitAppeal&lxm=org.atgrp.mod.submitReport&lxm=org.atgrp.requestJoin&aud=*",
+  "space:at.redth.forum?authority=<the group>&skey=self&collection=at.redth.forum.post&collection=at.redth.forum.comment&collection=at.redth.forum.vote",
+  "space:dev.rainshare.board?authority=<the group>&skey=self&collection=dev.rainshare.seed&collection=dev.rainshare.take&collection=dev.rainshare.delivery&collection=dev.rainshare.comment&collection=dev.rainshare.profile",
+  "space:net.simcluster.rooms?authority=<the group>&skey=self&collection=net.simcluster.message&collection=net.simcluster.thread&collection=net.simcluster.reply&collection=net.simcluster.experiment&collection=net.simcluster.vote&collection=net.simcluster.score&collection=net.simcluster.answer&collection=net.simcluster.presence&collection=net.simcluster.drawing&collection=net.simcluster.note&collection=net.simcluster.poll&collection=net.simcluster.ballot&collection=net.simcluster.question",
+  "space:net.simcluster.settings?authority=<sam>&skey=self&collection=net.simcluster.preferences&manage=create",
+  "space:org.atgrp.inbox?authority=<sam>&skey=self&collection=org.atgrp.invite&action=read&manage=create",
+  "space:org.atgrp.members?authority=*&skey=self&collection=org.atgrp.confirmation",
+  "space:org.atgrp.meta?authority=*&skey=self&collection=org.atgrp.group&action=read"
+ ],
+ "settings, before there are any": {
+  "error": "RecordNotFound",
+  "message": "Could not locate record: at:space/<sam>/net.simcluster.settings/self/<sam>/net.simcluster.preferences/self",
+  "status": 400
+ },
+ "saving them, before there is a place": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "making the place": {
+  "body": {
+   "space": "at:space/<sam>/net.simcluster.settings/self"
+  },
+  "status": 200
+ },
+ "making it from another device": {
+  "error": "SpaceAlreadyExists",
+  "message": "Space already exists",
+  "status": 400
+ },
+ "settings, before any are saved": {
+  "error": "RecordNotFound",
+  "message": "Could not locate record: at:space/<sam>/net.simcluster.settings/self/<sam>/net.simcluster.preferences/self",
+  "status": 400
+ },
+ "saving them": {
+  "body": {
+   "cid": "bafyreibj5i6yjnyrhtem7epxx767l5hdqscn53xdzllelu4lwzdbzsqjbi",
+   "uri": "at:space/<sam>/net.simcluster.settings/self/<sam>/net.simcluster.preferences/self",
+   "validationStatus": "unknown"
+  },
+  "status": 200
+ },
+ "reading them": {
+  "body": {
+   "cid": "bafyreibj5i6yjnyrhtem7epxx767l5hdqscn53xdzllelu4lwzdbzsqjbi",
+   "uri": "at:space/<sam>/net.simcluster.settings/self/<sam>/net.simcluster.preferences/self",
+   "value": {
+    "$type": "net.simcluster.preferences",
+    "palette": "dusk",
+    "updatedAt": "2026-12-01T00:00:00.000Z"
+   }
+  },
+  "status": 200
+ },
+ "the group's org.atgrp.meta": {
+  "body": {
+   "space": "at:space/<the group>/org.atgrp.meta/self"
+  },
+  "status": 200
+ },
+ "the group's org.atgrp.members": {
+  "body": {
+   "space": "at:space/<the group>/org.atgrp.members/self"
+  },
+  "status": 200
+ },
+ "the group's net.simcluster.rooms": {
+  "body": {
+   "space": "at:space/<the group>/net.simcluster.rooms/self"
+  },
+  "status": 200
+ },
+ "the group's dev.rainshare.board": {
+  "body": {
+   "space": "at:space/<the group>/dev.rainshare.board/self"
+  },
+  "status": 200
+ },
+ "the group's at.redth.forum": {
+  "body": {
+   "space": "at:space/<the group>/at.redth.forum/self"
+  },
+  "status": 200
+ },
+ "the group's social.grain.group.pool": {
+  "body": {
+   "space": "at:space/<the group>/social.grain.group.pool/self"
+  },
+  "status": 200
+ },
+ "joining": {
+  "cid": "bafyreibt4whieziqik5wgrpdvptibopuehqckenni4izd4xayayc35kfvm",
+  "known": [
+   "<sam>"
+  ],
+  "status": 200
+ },
+ "a token to ask the group with": {
+  "begins": "now",
+  "header": {
+   "alg": "ES256K",
+   "typ": "JWT"
+  },
+  "lasts": 60,
+  "payload": {
+   "aud": "did:web:canopy.site#atgrp",
+   "iss": "<sam>",
+   "jti": "string",
+   "lxm": "org.atgrp.internal.listSpaceRecords"
+  }
+ },
+ "a token for something it did not ask for": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"rpc:org.atgrp.internal.deleteGroup?aud=did:web:canopy.site%23atgrp\"",
+  "status": 403
+ },
+ "being there": {
+  "body": {
+   "cid": "bafyreihpgu3kn6nttx76emj32maiqnbynzvwhh72qsjuucvedjjr7r3t7e",
+   "uri": "at:space/<the group>/net.simcluster.rooms/self/<sam>/net.simcluster.presence/self",
+   "validationStatus": "unknown"
+  },
+  "status": 200
+ },
+ "a message": {
+  "body": {
+   "cid": "bafyreifkcii53oeleqrjmqjn4lqrwpcjkni77ntkjy6edtpofxf4puso2a",
+   "uri": "at:space/<the group>/net.simcluster.rooms/self/<sam>/net.simcluster.message/<a key of its own>",
+   "validationStatus": "unknown"
+  },
+  "status": 200
+ },
+ "a vote on it, whose key has a DID in it": {
+  "status": 200,
+  "uri": "at:space/<the group>/net.simcluster.rooms/self/<max>/net.simcluster.vote/<sam>:<a key of its own>"
+ },
+ "looking whether a write landed": {
+  "body": {
+   "cid": "bafyreifkcii53oeleqrjmqjn4lqrwpcjkni77ntkjy6edtpofxf4puso2a",
+   "uri": "at:space/<the group>/net.simcluster.rooms/self/<sam>/net.simcluster.message/<a key of its own>",
+   "value": {
+    "$type": "net.simcluster.message",
+    "createdAt": "2026-12-01T00:00:01.000Z",
+    "text": "hello"
+   }
+  },
+  "status": 200
+ },
+ "taking a message back": {
+  "body": {},
+  "status": 200
+ },
+ "looking whether that landed": {
+  "error": "RecordNotFound",
+  "message": "Could not locate record: at:space/<the group>/net.simcluster.rooms/self/<sam>/net.simcluster.message/<a key of its own>",
+  "status": 400
+ },
+ "something no room is for": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:net.simcluster.rooms?authority=<the group>&skey=self&collection=net.simcluster.secret&action=create\"",
+  "status": 403
+ },
+ "looking at how the rooms are run": {
+  "error": "NotAuthorized",
+  "message": "Not the space authority",
+  "status": 400
+ },
+ "a first round": {
+  "max": [
+   "snapshot: <max>/net.simcluster.vote/<sam>:<a key of its own> is there",
+   "snapshot: <sam>/net.simcluster.message/<a key of its own> is there",
+   "snapshot: <sam>/net.simcluster.presence/self is there"
+  ],
+  "sam": [
+   "snapshot: <max>/net.simcluster.vote/<sam>:<a key of its own> is there",
+   "snapshot: <sam>/net.simcluster.message/<a key of its own> is there",
+   "snapshot: <sam>/net.simcluster.presence/self is there"
+  ]
+ },
+ "a round with nothing new": {
+  "max": [],
+  "sam": []
+ },
+ "a round after each wrote": {
+  "max": [
+   "changes: <max>/net.simcluster.message/<a key of its own> is there",
+   "changes: <sam>/net.simcluster.message/<a key of its own> is gone"
+  ],
+  "sam": [
+   "changes: <max>/net.simcluster.message/<a key of its own> is there",
+   "changes: <sam>/net.simcluster.message/<a key of its own> is gone"
+  ]
+ },
+ "a round after the credentials ended": {
+  "max": [
+   "changes: <sam>/net.simcluster.message/<a key of its own> is there"
+  ],
+  "sam": [
+   "changes: <sam>/net.simcluster.message/<a key of its own> is there"
+  ]
+ },
+ "a seed on the board": {
+  "body": {
+   "cid": "bafyreigwwe3qm2m4qeflzgs2zn6vlui56ohnk2njujpbaeampfacnl7a4y",
+   "uri": "at:space/<the group>/dev.rainshare.board/self/<sam>/dev.rainshare.seed/one"
+  },
+  "status": 200
+ },
+ "a post in the forum": {
+  "body": {
+   "cid": "bafyreifowqkdnibryyvyhknnfjm6locis76l44shpq7cw3kjticnk5jl5m",
+   "uri": "at:space/<the group>/at.redth.forum/self/<sam>/at.redth.forum.post/one"
+  },
+  "status": 200
+ },
+ "a picture": {
+  "body": {
+   "blob": {
+    "$type": "blob",
+    "mimeType": "image/jpeg",
+    "ref": {
+     "$link": "bafkreighgyescvvkpojwb3mmueyj42zzwxbe4yxprj4agfvozw2ijalqcm"
+    },
+    "size": 22
+   }
+  },
+  "status": 200
+ },
+ "what is no picture": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"blob:video/mp4\"",
+  "status": 403
+ },
+ "an album, before it has asked for the photos": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:social.grain.group.pool?authority=<the group>&skey=self&collection=social.grain.photo&action=create\"",
+  "status": 403
+ },
+ "what it is given for the photos": [
+  "blob:image/*",
+  "space:social.grain.group.pool?authority=<the group>&skey=self&collection=social.grain.gallery&collection=social.grain.gallery.item&collection=social.grain.photo&collection=social.grain.photo.exif&collection=social.grain.favorite&collection=social.grain.comment"
+ ],
+ "an album": {
+  "body": {
+   "results": [
+    {
+     "$type": "com.atproto.space.applyWrites#createResult",
+     "cid": "bafyreiftn6mr7453cc4ohvbsllxebrlr6c56s5dtbgmufefv4kezgm3k74",
+     "uri": "at:space/<the group>/social.grain.group.pool/self/<sam>/social.grain.photo/one"
+    },
+    {
+     "$type": "com.atproto.space.applyWrites#createResult",
+     "cid": "bafyreifzxx5no73el4fgxa657mtvuyuxtapvfyipuwbt2ptpd4rr4aucgi",
+     "uri": "at:space/<the group>/social.grain.group.pool/self/<sam>/social.grain.gallery/one"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "the picture, as another member sees it": {
+  "encoding": "image/jpeg",
+  "words": "a picture of the rooms"
+ },
+ "the picture, in the open": {
+  "error": "BlobNotFound",
+  "message": "Blob not found",
+  "status": 400
+ },
+ "leaving": {
+  "body": {},
+  "status": 200
+ },
+ "and all of it cleared": {
+  "body": {},
+  "status": 200
+ }
+}

@@ -9,6 +9,7 @@ ship.
 | `reference-ts` | The tree from Bluesky's reference implementation, `@atproto/repo` from npm, pinned in `package.json`; its firehose consumer, `@atproto/sync`; its client library, `@atproto/api`, which the Bluesky app is built on; and the `did:plc` library, `@did-plc/lib` | MIT or Apache-2.0 |
 | `reference-pds` | Bluesky's reference PDS, `@atproto/pds`, and its PLC directory, `@did-plc/server`, pinned in `package.json`, run on this machine for accounts to move to and from, and for the same OAuth questions to be put to both; and scripts that write down what its OAuth packages answer, for `tests/vectors/oauth` | MIT or Apache-2.0 |
 | `reference-oauth` | Bluesky's OAuth clients for Node and for browsers, `@atproto/oauth-client-node` and `@atproto/oauth-client-browser`, pinned in `package.json`, the second in Chromium through `playwright-core` | MIT or Apache-2.0 |
+| `spaces` | Bluesky's client for spaces, `@atproto/lex-space`, in the two versions people use, with the packages it stands on, pinned in `package.json`, against the servers of `reference-pds` and ours in every pairing | MIT or Apache-2.0 |
 | `indigo-go` | Bluesky's relay code, `github.com/bluesky-social/indigo`, pinned in `go.mod`: the check a relay makes of each firehose commit, inverting it against the tree it says it follows; and its OAuth client for Go, in `oauthcheck` | MIT or Apache-2.0 |
 
 `tools/compare-reference.sh` generates a script of random tree operations with
@@ -58,6 +59,13 @@ set among it, is a stand-in on the same machine
 reference PDS and Solar PDS are asked the same OAuth questions
 (`reference-pds/oauth-oracle.mjs`), and every answer has to be the same or
 be listed there with the reason it is not.
+
+`tools/compare-spaces.sh` asks two servers about spaces, each by itself and
+one about the spaces of the other, and each can be the reference PDS or Solar
+PDS (`spaces/run.mjs`). What the reference says to itself is kept in
+`spaces/expected`, and every answer has to be the same or be listed in
+`spaces/kept.mjs` with the reason it is not. `spaces/README.md` has what is
+asked and how to read a difference.
 
 `reference-pds/client-vectors.mjs` and `scope-vectors.mjs` are run by hand,
 when the reference changes: they write what it answers into

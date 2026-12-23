@@ -14,10 +14,11 @@
 # the relay code from the Go module proxy the first time.
 set -eu
 cd "$(dirname "$0")/.."
+built="${CARGO_TARGET_DIR:-$PWD/target}/release"
 oracle=tests/oracles/reference-ts
 [ -d "$oracle/node_modules/@atproto/api" ] || (cd "$oracle" && npm ci)
 cargo build --release --locked -p solarpds
-bin=target/release/solarpds
+bin="$built/solarpds"
 work="$(mktemp -d)"
 server=
 standin=

@@ -1,0 +1,45 @@
+{
+ "a first write": 200,
+ "is told before it is answered": 1,
+ "what is told": {
+  "body": {
+   "data": {
+    "$bytes": "a133aTQHOSfKoHMMgNgzSiqwSpk1j6HrlKnl/C8pHsc"
+   },
+   "repo": "<bob>",
+   "repoRev": "the head",
+   "space": "at:space/<the authority>/test.solar.room/club"
+  },
+  "method": "POST",
+  "nsid": "com.atproto.space.notifyRepoUpdate",
+  "scheme": "Bearer",
+  "token": {
+   "begins": "now",
+   "header": {
+    "alg": "ES256K",
+    "typ": "JWT"
+   },
+   "lasts": 60,
+   "payload": {
+    "aud": "<the authority>#atproto_pds",
+    "iss": "<bob>",
+    "jti": "string",
+    "lxm": "com.atproto.space.notifyRepoUpdate"
+   }
+  },
+  "type": "application/json"
+ },
+ "a second write": {
+  "data": {
+   "$bytes": "b4cjwE3syhBHUQEJ07BgRX2BcTgmImbdHsxqnCm7dWs"
+  },
+  "repo": "<bob>",
+  "repoRev": "the head",
+  "space": "at:space/<the authority>/test.solar.room/club"
+ },
+ "what changes nothing tells nothing": 0,
+ "the host knows no such space: the write": 200,
+ "the host knows no such space: an hour on": 0,
+ "the host says no: the write": 200,
+ "the host says no: an hour on": 0
+}

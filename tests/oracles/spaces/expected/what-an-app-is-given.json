@@ -1,0 +1,300 @@
+{
+ "the space main": {
+  "body": {
+   "space": "at:space/<me>/test.solar.room/main"
+  },
+  "status": 200
+ },
+ "the space other": {
+  "body": {
+   "space": "at:space/<me>/test.solar.room/other"
+  },
+  "status": 200
+ },
+ "an app given everything of mine in notes": [
+  "atproto",
+  "space:test.solar.room?authority=<me>&collection=test.solar.note"
+ ],
+ "what an app given everything of mine in notes may": {
+  "changes the policy": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self&manage=update\"",
+  "deletes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=none&action=read_self&manage=delete\"",
+  "gets a delegation token": "200",
+  "lists all spaces": "Missing required scope \"space:*?authority=*&action=read_self\"",
+  "lists my rooms": "200",
+  "looks at the policy": "200",
+  "makes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=<tid 1>&action=read_self&manage=create\"",
+  "puts over what is there": "200",
+  "puts what is not there": "200",
+  "reads its own repo": "200",
+  "takes out what is not there": "200",
+  "writes a note": "200",
+  "writes in the other space": "200",
+  "writes in the space of another": "Missing required scope \"space:test.solar.room?authority=did:web:other.test&skey=main&collection=test.solar.note&action=create\"",
+  "writes something else": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.other&action=create\""
+ },
+ "an app given to read": [
+  "atproto",
+  "space:test.solar.room?authority=<me>&collection=test.solar.note&collection=test.solar.photo&action=read"
+ ],
+ "what an app given to read may": {
+  "changes the policy": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self&manage=update\"",
+  "deletes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=none&action=read_self&manage=delete\"",
+  "gets a delegation token": "200",
+  "lists all spaces": "Missing required scope \"space:*?authority=*&action=read_self\"",
+  "lists my rooms": "200",
+  "looks at the policy": "200",
+  "makes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=<tid 1>&action=read_self&manage=create\"",
+  "puts over what is there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=update\"",
+  "puts what is not there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=create\"",
+  "reads its own repo": "200",
+  "takes out what is not there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=delete\"",
+  "writes a note": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=create\"",
+  "writes in the other space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=other&collection=test.solar.note&action=create\"",
+  "writes in the space of another": "Missing required scope \"space:test.solar.room?authority=did:web:other.test&skey=main&collection=test.solar.note&action=create\"",
+  "writes something else": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.other&action=create\""
+ },
+ "an app given to read only its own": [
+  "atproto",
+  "space:test.solar.room?authority=<me>&collection=test.solar.note&collection=test.solar.photo&action=read_self"
+ ],
+ "what an app given to read only its own may": {
+  "changes the policy": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self&manage=update\"",
+  "deletes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=none&action=read_self&manage=delete\"",
+  "gets a delegation token": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read\"",
+  "lists all spaces": "Missing required scope \"space:*?authority=*&action=read_self\"",
+  "lists my rooms": "200",
+  "looks at the policy": "200",
+  "makes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=<tid 1>&action=read_self&manage=create\"",
+  "puts over what is there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=update\"",
+  "puts what is not there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=create\"",
+  "reads its own repo": "200",
+  "takes out what is not there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=delete\"",
+  "writes a note": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=create\"",
+  "writes in the other space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=other&collection=test.solar.note&action=create\"",
+  "writes in the space of another": "Missing required scope \"space:test.solar.room?authority=did:web:other.test&skey=main&collection=test.solar.note&action=create\"",
+  "writes something else": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.other&action=create\""
+ },
+ "an app given to make notes": [
+  "atproto",
+  "space:test.solar.room?authority=<me>&collection=test.solar.note&action=create"
+ ],
+ "what an app given to make notes may": {
+  "changes the policy": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self&manage=update\"",
+  "deletes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=none&action=read_self&manage=delete\"",
+  "gets a delegation token": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read\"",
+  "lists all spaces": "Missing required scope \"space:*?authority=*&action=read_self\"",
+  "lists my rooms": "Missing required scope \"space:test.solar.room?authority=<me>&action=read_self\"",
+  "looks at the policy": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self\"",
+  "makes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=<tid 1>&action=read_self&manage=create\"",
+  "puts over what is there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=update\"",
+  "puts what is not there": "200",
+  "reads its own repo": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self\"",
+  "takes out what is not there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=delete\"",
+  "writes a note": "200",
+  "writes in the other space": "200",
+  "writes in the space of another": "Missing required scope \"space:test.solar.room?authority=did:web:other.test&skey=main&collection=test.solar.note&action=create\"",
+  "writes something else": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.other&action=create\""
+ },
+ "an app given to change and take out notes": [
+  "atproto",
+  "space:test.solar.room?authority=<me>&collection=test.solar.note&action=update&action=delete"
+ ],
+ "what an app given to change and take out notes may": {
+  "changes the policy": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self&manage=update\"",
+  "deletes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=none&action=read_self&manage=delete\"",
+  "gets a delegation token": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read\"",
+  "lists all spaces": "Missing required scope \"space:*?authority=*&action=read_self\"",
+  "lists my rooms": "Missing required scope \"space:test.solar.room?authority=<me>&action=read_self\"",
+  "looks at the policy": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self\"",
+  "makes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=<tid 1>&action=read_self&manage=create\"",
+  "puts over what is there": "200",
+  "puts what is not there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=create\"",
+  "reads its own repo": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self\"",
+  "takes out what is not there": "200",
+  "writes a note": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=create\"",
+  "writes in the other space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=other&collection=test.solar.note&action=create\"",
+  "writes in the space of another": "Missing required scope \"space:test.solar.room?authority=did:web:other.test&skey=main&collection=test.solar.note&action=create\"",
+  "writes something else": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.other&action=create\""
+ },
+ "an app given one space by its key": [
+  "atproto",
+  "space:test.solar.room?authority=<me>&skey=other&collection=*"
+ ],
+ "what an app given one space by its key may": {
+  "changes the policy": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self&manage=update\"",
+  "deletes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=none&action=read_self&manage=delete\"",
+  "gets a delegation token": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read\"",
+  "lists all spaces": "Missing required scope \"space:*?authority=*&action=read_self\"",
+  "lists my rooms": "Missing required scope \"space:test.solar.room?authority=<me>&action=read_self\"",
+  "looks at the policy": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self\"",
+  "makes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=<tid 1>&action=read_self&manage=create\"",
+  "puts over what is there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=update\"",
+  "puts what is not there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=create\"",
+  "reads its own repo": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self\"",
+  "takes out what is not there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=delete\"",
+  "writes a note": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=create\"",
+  "writes in the other space": "200",
+  "writes in the space of another": "Missing required scope \"space:test.solar.room?authority=did:web:other.test&skey=main&collection=test.solar.note&action=create\"",
+  "writes something else": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.other&action=create\""
+ },
+ "an app given every authority": [
+  "atproto",
+  "space:test.solar.room?authority=*&collection=*"
+ ],
+ "what an app given every authority may": {
+  "changes the policy": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self&manage=update\"",
+  "deletes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=none&action=read_self&manage=delete\"",
+  "gets a delegation token": "200",
+  "lists all spaces": "Missing required scope \"space:*?authority=*&action=read_self\"",
+  "lists my rooms": "200",
+  "looks at the policy": "200",
+  "makes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=<tid 1>&action=read_self&manage=create\"",
+  "puts over what is there": "200",
+  "puts what is not there": "200",
+  "reads its own repo": "200",
+  "takes out what is not there": "200",
+  "writes a note": "200",
+  "writes in the other space": "200",
+  "writes in the space of another": "200",
+  "writes something else": "200"
+ },
+ "an app given one authority by its DID": [
+  "atproto",
+  "space:test.solar.room?authority=<me>&collection=*"
+ ],
+ "what an app given one authority by its DID may": {
+  "changes the policy": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self&manage=update\"",
+  "deletes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=none&action=read_self&manage=delete\"",
+  "gets a delegation token": "200",
+  "lists all spaces": "Missing required scope \"space:*?authority=*&action=read_self\"",
+  "lists my rooms": "200",
+  "looks at the policy": "200",
+  "makes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=<tid 1>&action=read_self&manage=create\"",
+  "puts over what is there": "200",
+  "puts what is not there": "200",
+  "reads its own repo": "200",
+  "takes out what is not there": "200",
+  "writes a note": "200",
+  "writes in the other space": "200",
+  "writes in the space of another": "Missing required scope \"space:test.solar.room?authority=did:web:other.test&skey=main&collection=test.solar.note&action=create\"",
+  "writes something else": "200"
+ },
+ "an app given to manage": [
+  "atproto",
+  "space:test.solar.room?authority=<me>&collection=test.solar.note&collection=test.solar.photo&action=read_self&manage=create&manage=update&manage=delete"
+ ],
+ "what an app given to manage may": {
+  "changes the policy": "200",
+  "deletes a space": "400 SpaceNotFound",
+  "gets a delegation token": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read\"",
+  "lists all spaces": "Missing required scope \"space:*?authority=*&action=read_self\"",
+  "lists my rooms": "200",
+  "looks at the policy": "200",
+  "makes a space": "200",
+  "puts over what is there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=update\"",
+  "puts what is not there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=create\"",
+  "reads its own repo": "200",
+  "takes out what is not there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=delete\"",
+  "writes a note": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=create\"",
+  "writes in the other space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=other&collection=test.solar.note&action=create\"",
+  "writes in the space of another": "Missing required scope \"space:test.solar.room?authority=did:web:other.test&skey=main&collection=test.solar.note&action=create\"",
+  "writes something else": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.other&action=create\""
+ },
+ "an app given to make spaces": [
+  "atproto",
+  "space:test.solar.room?authority=<me>&collection=test.solar.note&collection=test.solar.photo&action=read_self&manage=create"
+ ],
+ "what an app given to make spaces may": {
+  "changes the policy": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self&manage=update\"",
+  "deletes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=none&action=read_self&manage=delete\"",
+  "gets a delegation token": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read\"",
+  "lists all spaces": "Missing required scope \"space:*?authority=*&action=read_self\"",
+  "lists my rooms": "200",
+  "looks at the policy": "200",
+  "makes a space": "200",
+  "puts over what is there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=update\"",
+  "puts what is not there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=create\"",
+  "reads its own repo": "200",
+  "takes out what is not there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=delete\"",
+  "writes a note": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=create\"",
+  "writes in the other space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=other&collection=test.solar.note&action=create\"",
+  "writes in the space of another": "Missing required scope \"space:test.solar.room?authority=did:web:other.test&skey=main&collection=test.solar.note&action=create\"",
+  "writes something else": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.other&action=create\""
+ },
+ "an app given every type": [
+  "atproto",
+  "space:*?authority=<me>&collection=*"
+ ],
+ "what an app given every type may": {
+  "changes the policy": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self&manage=update\"",
+  "deletes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=none&action=read_self&manage=delete\"",
+  "gets a delegation token": "200",
+  "lists all spaces": "Missing required scope \"space:*?authority=*&action=read_self\"",
+  "lists my rooms": "200",
+  "looks at the policy": "200",
+  "makes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=<tid 1>&action=read_self&manage=create\"",
+  "puts over what is there": "200",
+  "puts what is not there": "200",
+  "reads its own repo": "200",
+  "takes out what is not there": "200",
+  "writes a note": "200",
+  "writes in the other space": "200",
+  "writes in the space of another": "Missing required scope \"space:test.solar.room?authority=did:web:other.test&skey=main&collection=test.solar.note&action=create\"",
+  "writes something else": "200"
+ },
+ "an app given another type": [
+  "atproto",
+  "space:test.solar.rooms?authority=<me>&collection=*"
+ ],
+ "what an app given another type may": {
+  "changes the policy": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self&manage=update\"",
+  "deletes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=none&action=read_self&manage=delete\"",
+  "gets a delegation token": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read\"",
+  "lists all spaces": "Missing required scope \"space:*?authority=*&action=read_self\"",
+  "lists my rooms": "Missing required scope \"space:test.solar.room?authority=<me>&action=read_self\"",
+  "looks at the policy": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self\"",
+  "makes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=<tid 1>&action=read_self&manage=create\"",
+  "puts over what is there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=update\"",
+  "puts what is not there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=create\"",
+  "reads its own repo": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self\"",
+  "takes out what is not there": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=delete\"",
+  "writes a note": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=create\"",
+  "writes in the other space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=other&collection=test.solar.note&action=create\"",
+  "writes in the space of another": "Missing required scope \"space:test.solar.room?authority=did:web:other.test&skey=main&collection=test.solar.note&action=create\"",
+  "writes something else": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.other&action=create\""
+ },
+ "an app given its own rooms, by what the type says is in them": [
+  "atproto",
+  "space:test.solar.room?authority=<me>&collection=test.solar.note&collection=test.solar.photo"
+ ],
+ "what an app given its own rooms, by what the type says is in them may": {
+  "changes the policy": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self&manage=update\"",
+  "deletes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=none&action=read_self&manage=delete\"",
+  "gets a delegation token": "200",
+  "lists all spaces": "Missing required scope \"space:*?authority=*&action=read_self\"",
+  "lists my rooms": "200",
+  "looks at the policy": "200",
+  "makes a space": "Missing required scope \"space:test.solar.room?authority=<me>&skey=<tid 1>&action=read_self&manage=create\"",
+  "puts over what is there": "200",
+  "puts what is not there": "200",
+  "reads its own repo": "200",
+  "takes out what is not there": "200",
+  "writes a note": "200",
+  "writes in the other space": "200",
+  "writes in the space of another": "Missing required scope \"space:test.solar.room?authority=did:web:other.test&skey=main&collection=test.solar.note&action=create\"",
+  "writes something else": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.other&action=create\""
+ },
+ "an app given to read a type nobody has written down": {
+  "error": "invalid_scope",
+  "message": "Unable to retrieve space declarations",
+  "threw": "Refused"
+ },
+ "an app given to write in a type nobody has written down": {
+  "error": "invalid_scope",
+  "message": "Unable to retrieve space declarations",
+  "threw": "Refused"
+ },
+ "an app given a scope that is none": [
+  "atproto"
+ ]
+}

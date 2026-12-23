@@ -1,0 +1,872 @@
+{
+ "a blob": {
+  "body": {
+   "blob": {
+    "$type": "blob",
+    "mimeType": "image/png",
+    "ref": {
+     "$link": "bafkreichr2cejdopqz4jvmbmctaz3v2orcjwavzykgxmohgab7zrt4kqta"
+    },
+    "size": 33
+   }
+  },
+  "status": 200
+ },
+ "a room": {
+  "body": {
+   "space": "at:space/<me>/test.solar.room/main"
+  },
+  "status": 200
+ },
+ "a note in it": {
+  "body": {
+   "cid": "bafyreifnyhem5auaaj4f2tshy3fimskgguanmvqpfftxybq7kpjdxt6m2a",
+   "uri": "at:space/<me>/test.solar.room/main/<me>/test.solar.note/one",
+   "validationStatus": "unknown"
+  },
+  "status": 200
+ },
+ "space.listSpaces by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.createSpace by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.getSpace by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.updateSpace by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.getDelegationToken by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.createRecord by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.putRecord by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.applyWrites by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.deleteRecord by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.getRecord by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.listRecords by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.getLatestCommit by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.listRepoOps by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.getRepo by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.listBlobs by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.getBlob by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.listWriters by nobody": {
+  "error": "MissingJwt",
+  "message": "missing space credential",
+  "status": 401
+ },
+ "space.authorizeSpaceSync by nobody": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "space.notifyRepoUpdate by nobody": {
+  "error": "MissingJwt",
+  "message": "missing jwt",
+  "status": 401
+ },
+ "space.notifyCredentialsRevoked by nobody": {
+  "error": "MissingJwt",
+  "message": "missing jwt",
+  "status": 401
+ },
+ "memberspace.putMembers by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "memberspace.listMembers by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "memberspace.removeMembers by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.exportSpaceMeta by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.importSpaceMeta by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.importRepo by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.removeWriter by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.clearRecords by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.deleteSpace by nobody": {
+  "error": "AuthMissing",
+  "message": "Authentication Required",
+  "status": 401
+ },
+ "space.listSpaces by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.createSpace by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.getSpace by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.updateSpace by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.getDelegationToken by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.createRecord by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.putRecord by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.applyWrites by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.deleteRecord by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.getRecord by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.listRecords by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.getLatestCommit by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.listRepoOps by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.getRepo by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.listBlobs by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.getBlob by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.listWriters by an app password": {
+  "error": "MissingJwt",
+  "message": "missing space credential",
+  "status": 401
+ },
+ "space.authorizeSpaceSync by an app password": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "space.notifyRepoUpdate by an app password": {
+  "error": "BadJwtType",
+  "message": "Invalid jwt type \"at+jwt\"",
+  "status": 401
+ },
+ "space.notifyCredentialsRevoked by an app password": {
+  "error": "BadJwtType",
+  "message": "Invalid jwt type \"at+jwt\"",
+  "status": 401
+ },
+ "memberspace.putMembers by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "memberspace.listMembers by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "memberspace.removeMembers by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.exportSpaceMeta by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.importSpaceMeta by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.importRepo by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.removeWriter by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.clearRecords by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.deleteSpace by an app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.listSpaces by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.createSpace by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.getSpace by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.updateSpace by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.getDelegationToken by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.createRecord by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.putRecord by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.applyWrites by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.deleteRecord by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.getRecord by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.listRecords by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.getLatestCommit by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.listRepoOps by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.getRepo by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.listBlobs by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.getBlob by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.listWriters by a privileged app password": {
+  "error": "MissingJwt",
+  "message": "missing space credential",
+  "status": 401
+ },
+ "space.authorizeSpaceSync by a privileged app password": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "space.notifyRepoUpdate by a privileged app password": {
+  "error": "BadJwtType",
+  "message": "Invalid jwt type \"at+jwt\"",
+  "status": 401
+ },
+ "space.notifyCredentialsRevoked by a privileged app password": {
+  "error": "BadJwtType",
+  "message": "Invalid jwt type \"at+jwt\"",
+  "status": 401
+ },
+ "memberspace.putMembers by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "memberspace.listMembers by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "memberspace.removeMembers by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.exportSpaceMeta by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.importSpaceMeta by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.importRepo by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.removeWriter by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.clearRecords by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.deleteSpace by a privileged app password": {
+  "error": "InvalidToken",
+  "message": "Bad token scope",
+  "status": 400
+ },
+ "space.listSpaces by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:*?authority=*&action=read_self\"",
+  "status": 403
+ },
+ "space.createSpace by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=another&action=read_self&manage=create\"",
+  "status": 403
+ },
+ "space.getSpace by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self\"",
+  "status": 403
+ },
+ "space.updateSpace by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self&manage=update\"",
+  "status": 403
+ },
+ "space.getDelegationToken by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read\"",
+  "status": 403
+ },
+ "space.createRecord by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=create\"",
+  "status": 403
+ },
+ "space.putRecord by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=update\"",
+  "status": 403
+ },
+ "space.applyWrites by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=create\"",
+  "status": 403
+ },
+ "space.deleteRecord by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=delete\"",
+  "status": 403
+ },
+ "space.getRecord by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self\"",
+  "status": 403
+ },
+ "space.listRecords by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self\"",
+  "status": 403
+ },
+ "space.getLatestCommit by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self\"",
+  "status": 403
+ },
+ "space.listRepoOps by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self\"",
+  "status": 403
+ },
+ "space.getRepo by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self\"",
+  "status": 403
+ },
+ "space.listBlobs by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self\"",
+  "status": 403
+ },
+ "space.getBlob by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self\"",
+  "status": 403
+ },
+ "space.listWriters by an app let in without a word of spaces": {
+  "error": "MissingJwt",
+  "message": "missing space credential",
+  "status": 401
+ },
+ "space.authorizeSpaceSync by an app let in without a word of spaces": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "space.notifyRepoUpdate by an app let in without a word of spaces": {
+  "error": "MissingJwt",
+  "message": "missing jwt",
+  "status": 401
+ },
+ "space.notifyCredentialsRevoked by an app let in without a word of spaces": {
+  "error": "MissingJwt",
+  "message": "missing jwt",
+  "status": 401
+ },
+ "memberspace.putMembers by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self&manage=update\"",
+  "status": 403
+ },
+ "memberspace.listMembers by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self\"",
+  "status": 403
+ },
+ "memberspace.removeMembers by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self&manage=update\"",
+  "status": 403
+ },
+ "space.exportSpaceMeta by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self\"",
+  "status": 403
+ },
+ "space.importSpaceMeta by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self&manage=create\"",
+  "status": 403
+ },
+ "space.importRepo by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read\"",
+  "status": 403
+ },
+ "space.removeWriter by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self&manage=update\"",
+  "status": 403
+ },
+ "space.clearRecords by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&collection=test.solar.note&action=delete\"",
+  "status": 403
+ },
+ "space.deleteSpace by an app let in without a word of spaces": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"space:test.solar.room?authority=<me>&skey=main&action=read_self&manage=delete\"",
+  "status": 403
+ },
+ "space.listSpaces by an app that may": {
+  "body": {
+   "spaces": [
+    {
+     "data": {
+      "$bytes": "1h7UO+VUb1codVwzUmwzgAfuTmgLbx63MOPIsdp7lGU"
+     },
+     "repoRev": "<tid 1>",
+     "space": "at:space/<me>/test.solar.room/main",
+     "spaceRev": "<tid 2>"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "space.createSpace by an app that may": {
+  "body": {
+   "space": "at:space/<me>/test.solar.room/another"
+  },
+  "status": 200
+ },
+ "space.getSpace by an app that may": {
+  "body": {
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": false,
+    "publicWrite": false,
+    "publishMembers": false,
+    "publishPolicy": false
+   },
+   "space": "at:space/<me>/test.solar.room/main"
+  },
+  "status": 200
+ },
+ "space.updateSpace by an app that may": {
+  "status": 200
+ },
+ "space.getDelegationToken by an app that may": {
+  "body": {
+   "token": "<token>"
+  },
+  "status": 200
+ },
+ "space.createRecord by an app that may": {
+  "body": {
+   "cid": "bafyreidfty5akyo5bvjjqoaitxk62fi3fa7quc6cjxhy24csdj4rns5fhi",
+   "uri": "at:space/<me>/test.solar.room/main/<me>/test.solar.note/two",
+   "validationStatus": "unknown"
+  },
+  "status": 200
+ },
+ "space.putRecord by an app that may": {
+  "body": {
+   "cid": "bafyreifmrlujcxtdhbn7e5b2xruh5dtefxqk3prwnt7gdfxecv3qigeojy",
+   "uri": "at:space/<me>/test.solar.room/main/<me>/test.solar.note/one",
+   "validationStatus": "unknown"
+  },
+  "status": 200
+ },
+ "space.applyWrites by an app that may": {
+  "body": {
+   "results": [
+    {
+     "$type": "com.atproto.space.applyWrites#createResult",
+     "cid": "bafyreihlmeq3ppd6quaxlfzswlm5bt2ju7zmvfuut2gglz3lw4jqexvxhq",
+     "uri": "at:space/<me>/test.solar.room/main/<me>/test.solar.note/three",
+     "validationStatus": "unknown"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "space.deleteRecord by an app that may": {
+  "body": {},
+  "status": 200
+ },
+ "space.getRecord by an app that may": {
+  "body": {
+   "cid": "bafyreifmrlujcxtdhbn7e5b2xruh5dtefxqk3prwnt7gdfxecv3qigeojy",
+   "uri": "at:space/<me>/test.solar.room/main/<me>/test.solar.note/one",
+   "value": {
+    "$type": "test.solar.note",
+    "text": "one again"
+   }
+  },
+  "status": 200
+ },
+ "space.listRecords by an app that may": {
+  "body": {
+   "records": [
+    {
+     "cid": "bafyreihlmeq3ppd6quaxlfzswlm5bt2ju7zmvfuut2gglz3lw4jqexvxhq",
+     "collection": "test.solar.note",
+     "rkey": "three",
+     "value": {
+      "$type": "test.solar.note",
+      "text": "three"
+     }
+    },
+    {
+     "cid": "bafyreifmrlujcxtdhbn7e5b2xruh5dtefxqk3prwnt7gdfxecv3qigeojy",
+     "collection": "test.solar.note",
+     "rkey": "one",
+     "value": {
+      "$type": "test.solar.note",
+      "text": "one again"
+     }
+    }
+   ]
+  },
+  "status": 200
+ },
+ "space.getLatestCommit by an app that may": {
+  "body": {
+   "commit": {
+    "data": {
+     "$bytes": "zL65LVYirjUartySoWtIHHLVwEpzr4zIH88kKtsPfhY"
+    },
+    "repo": "<me>",
+    "rev": "<tid 1>",
+    "space": "at:space/<me>/test.solar.room/main",
+    "ver": 1
+   }
+  },
+  "status": 200
+ },
+ "space.listRepoOps by an app that may": {
+  "body": {
+   "commit": {
+    "data": {
+     "$bytes": "zL65LVYirjUartySoWtIHHLVwEpzr4zIH88kKtsPfhY"
+    },
+    "repo": "<me>",
+    "rev": "<tid 1>",
+    "space": "at:space/<me>/test.solar.room/main",
+    "ver": 1
+   },
+   "ops": [
+    {
+     "cid": "bafyreifnyhem5auaaj4f2tshy3fimskgguanmvqpfftxybq7kpjdxt6m2a",
+     "collection": "test.solar.note",
+     "prev": null,
+     "rev": "<tid 2>",
+     "rkey": "one"
+    },
+    {
+     "cid": "bafyreidfty5akyo5bvjjqoaitxk62fi3fa7quc6cjxhy24csdj4rns5fhi",
+     "collection": "test.solar.note",
+     "prev": null,
+     "rev": "<tid 3>",
+     "rkey": "two"
+    },
+    {
+     "cid": "bafyreifmrlujcxtdhbn7e5b2xruh5dtefxqk3prwnt7gdfxecv3qigeojy",
+     "collection": "test.solar.note",
+     "prev": "bafyreifnyhem5auaaj4f2tshy3fimskgguanmvqpfftxybq7kpjdxt6m2a",
+     "rev": "<tid 4>",
+     "rkey": "one",
+     "value": {
+      "$type": "test.solar.note",
+      "text": "one again"
+     }
+    },
+    {
+     "cid": "bafyreihlmeq3ppd6quaxlfzswlm5bt2ju7zmvfuut2gglz3lw4jqexvxhq",
+     "collection": "test.solar.note",
+     "prev": null,
+     "rev": "<tid 5>",
+     "rkey": "three",
+     "value": {
+      "$type": "test.solar.note",
+      "text": "three"
+     }
+    },
+    {
+     "cid": null,
+     "collection": "test.solar.note",
+     "prev": "bafyreidfty5akyo5bvjjqoaitxk62fi3fa7quc6cjxhy24csdj4rns5fhi",
+     "rev": "<tid 1>",
+     "rkey": "two"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "space.getRepo by an app that may": {
+  "bytes": "322 of them",
+  "status": 200,
+  "type": "application/vnd.dasl.star"
+ },
+ "space.listBlobs by an app that may": {
+  "body": {
+   "cids": []
+  },
+  "status": 200
+ },
+ "space.getBlob by an app that may": {
+  "error": "BlobNotFound",
+  "message": "Blob not found",
+  "status": 400
+ },
+ "space.listWriters by an app that may": {
+  "error": "MissingJwt",
+  "message": "missing space credential",
+  "status": 401
+ },
+ "space.authorizeSpaceSync by an app that may": {
+  "body": {
+   "credential": "<token>",
+   "spaceRev": "<tid 1>"
+  },
+  "status": 200
+ },
+ "space.notifyRepoUpdate by an app that may": {
+  "error": "MissingJwt",
+  "message": "missing jwt",
+  "status": 401
+ },
+ "space.notifyCredentialsRevoked by an app that may": {
+  "error": "MissingJwt",
+  "message": "missing jwt",
+  "status": 401
+ },
+ "memberspace.putMembers by an app that may": {
+  "status": 200
+ },
+ "memberspace.listMembers by an app that may": {
+  "body": {
+   "cursor": "did:web:friend.test",
+   "members": [
+    {
+     "did": "did:web:friend.test",
+     "read": true,
+     "write": true
+    }
+   ]
+  },
+  "status": 200
+ },
+ "memberspace.removeMembers by an app that may": {
+  "status": 200
+ },
+ "space.exportSpaceMeta by an app that may": {
+  "bytes": "338 of them",
+  "status": 200,
+  "type": "application/vnd.dasl.star"
+ },
+ "space.importSpaceMeta by an app that may": {
+  "status": 200
+ },
+ "space.importRepo by an app that may": {
+  "status": 200
+ },
+ "space.removeWriter by an app that may": {
+  "status": 200
+ },
+ "space.clearRecords by an app that may": {
+  "body": {},
+  "status": 200
+ },
+ "space.deleteSpace by an app that may": {
+  "status": 200
+ }
+}

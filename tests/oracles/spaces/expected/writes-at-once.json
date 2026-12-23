@@ -1,0 +1,38 @@
+{
+ "a space": {
+  "body": {
+   "space": "at:space/<me>/test.solar.room/mine"
+  },
+  "status": 200
+ },
+ "twenty writes at once": [
+  200,
+  200,
+  200,
+  200,
+  200,
+  200,
+  200,
+  200,
+  200,
+  200,
+  200,
+  200,
+  200,
+  200,
+  200,
+  200,
+  200,
+  200,
+  200,
+  200
+ ],
+ "each has its own rev": {
+  "data": {
+   "$bytes": "0YbtHRKHaxexCQCNGYlOX30mrkhvEjTwX/GIU6KTEwY"
+  },
+  "ops": 20,
+  "revs": 20,
+  "rising": true
+ }
+}

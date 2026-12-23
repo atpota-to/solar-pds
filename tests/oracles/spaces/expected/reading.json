@@ -1,0 +1,844 @@
+{
+ "a space": {
+  "body": {
+   "space": "at:space/<me>/test.solar.room/mine"
+  },
+  "status": 200
+ },
+ "a record where nothing is written": {
+  "error": "RecordNotFound",
+  "message": "Could not locate record: at:space/<me>/test.solar.room/mine/<me>/test.solar.note/one",
+  "status": 400
+ },
+ "the records where nothing is written": {
+  "body": {
+   "records": []
+  },
+  "status": 200
+ },
+ "the commit where nothing is written": {
+  "error": "RepoNotFound",
+  "message": "Could not find repo for space: at:space/<me>/test.solar.room/mine",
+  "status": 400
+ },
+ "the log where nothing is written": {
+  "error": "RepoNotFound",
+  "message": "Could not find repo for space: at:space/<me>/test.solar.room/mine",
+  "status": 400
+ },
+ "the archive where nothing is written": {
+  "error": "RepoNotFound",
+  "message": "Could not find repo for space: at:space/<me>/test.solar.room/mine",
+  "status": 400
+ },
+ "the blobs where nothing is written": {
+  "body": {
+   "cids": []
+  },
+  "status": 200
+ },
+ "a blob where nothing is written": {
+  "error": "BlobNotFound",
+  "message": "Blob not found",
+  "status": 400
+ },
+ "a record where there is no space": {
+  "error": "RecordNotFound",
+  "message": "Could not locate record: at:space/<me>/test.solar.room/nowhere/<me>/test.solar.note/one",
+  "status": 400
+ },
+ "the records where there is no space": {
+  "body": {
+   "records": []
+  },
+  "status": 200
+ },
+ "the commit where there is no space": {
+  "error": "RepoNotFound",
+  "message": "Could not find repo for space: at:space/<me>/test.solar.room/nowhere",
+  "status": 400
+ },
+ "the log where there is no space": {
+  "error": "RepoNotFound",
+  "message": "Could not find repo for space: at:space/<me>/test.solar.room/nowhere",
+  "status": 400
+ },
+ "the archive where there is no space": {
+  "error": "RepoNotFound",
+  "message": "Could not find repo for space: at:space/<me>/test.solar.room/nowhere",
+  "status": 400
+ },
+ "the blobs where there is no space": {
+  "body": {
+   "cids": []
+  },
+  "status": 200
+ },
+ "a blob where there is no space": {
+  "error": "BlobNotFound",
+  "message": "Blob not found",
+  "status": 400
+ },
+ "getRecord of another's repo here": {
+  "error": "RepoNotFound",
+  "message": "Could not find repo for DID: <neighbour>",
+  "status": 400
+ },
+ "listRecords of another's repo here": {
+  "error": "RepoNotFound",
+  "message": "Could not find repo for DID: <neighbour>",
+  "status": 400
+ },
+ "getLatestCommit of another's repo here": {
+  "error": "RepoNotFound",
+  "message": "Could not find repo for DID: <neighbour>",
+  "status": 400
+ },
+ "listRepoOps of another's repo here": {
+  "error": "RepoNotFound",
+  "message": "Could not find repo for DID: <neighbour>",
+  "status": 400
+ },
+ "getRepo of another's repo here": {
+  "error": "RepoNotFound",
+  "message": "Could not find repo for DID: <neighbour>",
+  "status": 400
+ },
+ "listBlobs of another's repo here": {
+  "error": "RepoNotFound",
+  "message": "Could not find repo for DID: <neighbour>",
+  "status": 400
+ },
+ "getBlob of another's repo here": {
+  "error": "RepoNotFound",
+  "message": "Could not find repo for DID: <neighbour>",
+  "status": 400
+ },
+ "getRecord of another's repo elsewhere": {
+  "error": "RepoNotFound",
+  "message": "Could not find repo for DID: did:web:other.test",
+  "status": 400
+ },
+ "five notes": {
+  "body": {
+   "results": [
+    {
+     "$type": "com.atproto.space.applyWrites#createResult",
+     "cid": "bafyreiegcay7svzd654s6xeip47a3ediepjyjs3lcs7rqoeeshn5o7gg5a",
+     "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/a",
+     "validationStatus": "unknown"
+    },
+    {
+     "$type": "com.atproto.space.applyWrites#createResult",
+     "cid": "bafyreida6zlwlkxe4h4myvgsbbbpmjp73hk5pmgumseefbf7iwmsmdyiou",
+     "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/b",
+     "validationStatus": "unknown"
+    },
+    {
+     "$type": "com.atproto.space.applyWrites#createResult",
+     "cid": "bafyreib4iy2poyhu3n5pnhvfurg4ea34nutuzu7kdqvdbnigfyjrabas3e",
+     "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/c",
+     "validationStatus": "unknown"
+    },
+    {
+     "$type": "com.atproto.space.applyWrites#createResult",
+     "cid": "bafyreicyn325l5sfituwwblemvbzuaklamioqvkkyp772nycl3p6ihmeey",
+     "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/d",
+     "validationStatus": "unknown"
+    },
+    {
+     "$type": "com.atproto.space.applyWrites#createResult",
+     "cid": "bafyreib65774rmn63tkidqhbwh6cllzuw2l6wxtnjw4qqycljaq7vxkhwu",
+     "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/e",
+     "validationStatus": "unknown"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "two photos": {
+  "body": {
+   "results": [
+    {
+     "$type": "com.atproto.space.applyWrites#createResult",
+     "cid": "bafyreidzvbbmixb6knodeetvvcp233khzosrcftoo4zszgicuugki7s4xa",
+     "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.photo/a",
+     "validationStatus": "unknown"
+    },
+    {
+     "$type": "com.atproto.space.applyWrites#createResult",
+     "cid": "bafyreidzvbbmixb6knodeetvvcp233khzosrcftoo4zszgicuugki7s4xa",
+     "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.photo/b",
+     "validationStatus": "unknown"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "a record": {
+  "body": {
+   "cid": "bafyreiegcay7svzd654s6xeip47a3ediepjyjs3lcs7rqoeeshn5o7gg5a",
+   "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/a",
+   "value": {
+    "$type": "test.solar.note",
+    "picture": {
+     "$type": "blob",
+     "mimeType": "image/png",
+     "ref": {
+      "$link": "bafkreigpmchvcrv3m6wesl23uvqv2sh2c24jcnmnegpov4z3mq4o5spi2m"
+     },
+     "size": 11
+    },
+    "text": "a"
+   }
+  },
+  "status": 200
+ },
+ "a record that is not there": {
+  "error": "RecordNotFound",
+  "message": "Could not locate record: at:space/<me>/test.solar.room/mine/<me>/test.solar.note/none",
+  "status": 400
+ },
+ "all records": {
+  "records": [
+   {
+    "cid": "bafyreidzvbbmixb6knodeetvvcp233khzosrcftoo4zszgicuugki7s4xa",
+    "collection": "test.solar.photo",
+    "rkey": "b",
+    "value": {
+     "$type": "test.solar.photo",
+     "picture": {
+      "$type": "blob",
+      "mimeType": "image/png",
+      "ref": {
+       "$link": "bafkreigpmchvcrv3m6wesl23uvqv2sh2c24jcnmnegpov4z3mq4o5spi2m"
+      },
+      "size": 11
+     }
+    }
+   },
+   {
+    "cid": "bafyreidzvbbmixb6knodeetvvcp233khzosrcftoo4zszgicuugki7s4xa",
+    "collection": "test.solar.photo",
+    "rkey": "a",
+    "value": {
+     "$type": "test.solar.photo",
+     "picture": {
+      "$type": "blob",
+      "mimeType": "image/png",
+      "ref": {
+       "$link": "bafkreigpmchvcrv3m6wesl23uvqv2sh2c24jcnmnegpov4z3mq4o5spi2m"
+      },
+      "size": 11
+     }
+    }
+   },
+   {
+    "cid": "bafyreib65774rmn63tkidqhbwh6cllzuw2l6wxtnjw4qqycljaq7vxkhwu",
+    "collection": "test.solar.note",
+    "rkey": "e",
+    "value": {
+     "$type": "test.solar.note",
+     "text": "e"
+    }
+   },
+   {
+    "cid": "bafyreicyn325l5sfituwwblemvbzuaklamioqvkkyp772nycl3p6ihmeey",
+    "collection": "test.solar.note",
+    "rkey": "d",
+    "value": {
+     "$type": "test.solar.note",
+     "text": "d"
+    }
+   },
+   {
+    "cid": "bafyreib4iy2poyhu3n5pnhvfurg4ea34nutuzu7kdqvdbnigfyjrabas3e",
+    "collection": "test.solar.note",
+    "rkey": "c",
+    "value": {
+     "$type": "test.solar.note",
+     "picture": {
+      "$type": "blob",
+      "mimeType": "image/png",
+      "ref": {
+       "$link": "bafkreic5anzmjxcixtyne4jqfaphkzmxs7z552m572he4ktrlgxdmfg55u"
+      },
+      "size": 14
+     },
+     "text": "c"
+    }
+   },
+   {
+    "cid": "bafyreida6zlwlkxe4h4myvgsbbbpmjp73hk5pmgumseefbf7iwmsmdyiou",
+    "collection": "test.solar.note",
+    "rkey": "b",
+    "value": {
+     "$type": "test.solar.note",
+     "picture": {
+      "$type": "blob",
+      "mimeType": "image/png",
+      "ref": {
+       "$link": "bafkreidwzomgiboafs5spakf3gykx4ly75usbapmc7ww4hygyuyy3a52by"
+      },
+      "size": 12
+     },
+     "text": "b"
+    }
+   },
+   {
+    "cid": "bafyreiegcay7svzd654s6xeip47a3ediepjyjs3lcs7rqoeeshn5o7gg5a",
+    "collection": "test.solar.note",
+    "rkey": "a",
+    "value": {
+     "$type": "test.solar.note",
+     "picture": {
+      "$type": "blob",
+      "mimeType": "image/png",
+      "ref": {
+       "$link": "bafkreigpmchvcrv3m6wesl23uvqv2sh2c24jcnmnegpov4z3mq4o5spi2m"
+      },
+      "size": 11
+     },
+     "text": "a"
+    }
+   }
+  ]
+ },
+ "all records without what is in them": {
+  "records": [
+   {
+    "cid": "bafyreidzvbbmixb6knodeetvvcp233khzosrcftoo4zszgicuugki7s4xa",
+    "collection": "test.solar.photo",
+    "rkey": "b"
+   },
+   {
+    "cid": "bafyreidzvbbmixb6knodeetvvcp233khzosrcftoo4zszgicuugki7s4xa",
+    "collection": "test.solar.photo",
+    "rkey": "a"
+   },
+   {
+    "cid": "bafyreib65774rmn63tkidqhbwh6cllzuw2l6wxtnjw4qqycljaq7vxkhwu",
+    "collection": "test.solar.note",
+    "rkey": "e"
+   },
+   {
+    "cid": "bafyreicyn325l5sfituwwblemvbzuaklamioqvkkyp772nycl3p6ihmeey",
+    "collection": "test.solar.note",
+    "rkey": "d"
+   },
+   {
+    "cid": "bafyreib4iy2poyhu3n5pnhvfurg4ea34nutuzu7kdqvdbnigfyjrabas3e",
+    "collection": "test.solar.note",
+    "rkey": "c"
+   },
+   {
+    "cid": "bafyreida6zlwlkxe4h4myvgsbbbpmjp73hk5pmgumseefbf7iwmsmdyiou",
+    "collection": "test.solar.note",
+    "rkey": "b"
+   },
+   {
+    "cid": "bafyreiegcay7svzd654s6xeip47a3ediepjyjs3lcs7rqoeeshn5o7gg5a",
+    "collection": "test.solar.note",
+    "rkey": "a"
+   }
+  ]
+ },
+ "the records of one collection": {
+  "records": [
+   {
+    "cid": "bafyreidzvbbmixb6knodeetvvcp233khzosrcftoo4zszgicuugki7s4xa",
+    "collection": "test.solar.photo",
+    "rkey": "b"
+   },
+   {
+    "cid": "bafyreidzvbbmixb6knodeetvvcp233khzosrcftoo4zszgicuugki7s4xa",
+    "collection": "test.solar.photo",
+    "rkey": "a"
+   }
+  ]
+ },
+ "the records of a collection whose name begins like one there is": {
+  "records": []
+ },
+ "records, three to a page": [
+  {
+   "cursor": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/e",
+   "records": [
+    "test.solar.photo/b",
+    "test.solar.photo/a",
+    "test.solar.note/e"
+   ]
+  },
+  {
+   "cursor": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/b",
+   "records": [
+    "test.solar.note/d",
+    "test.solar.note/c",
+    "test.solar.note/b"
+   ]
+  },
+  {
+   "cursor": null,
+   "records": [
+    "test.solar.note/a"
+   ]
+  }
+ ],
+ "records, seven to a page, which is all of them": [
+  {
+   "cursor": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/a",
+   "records": [
+    "test.solar.photo/b",
+    "test.solar.photo/a",
+    "test.solar.note/e",
+    "test.solar.note/d",
+    "test.solar.note/c",
+    "test.solar.note/b",
+    "test.solar.note/a"
+   ]
+  },
+  {
+   "cursor": null,
+   "records": []
+  }
+ ],
+ "records from a cursor that is none": {
+  "error": "InvalidCursor",
+  "message": "Malformed cursor",
+  "status": 400
+ },
+ "blobs": {
+  "cids": [
+   "bafkreic5anzmjxcixtyne4jqfaphkzmxs7z552m572he4ktrlgxdmfg55u",
+   "bafkreidwzomgiboafs5spakf3gykx4ly75usbapmc7ww4hygyuyy3a52by",
+   "bafkreigpmchvcrv3m6wesl23uvqv2sh2c24jcnmnegpov4z3mq4o5spi2m"
+  ]
+ },
+ "blobs, two to a page": [
+  {
+   "cids": [
+    "bafkreic5anzmjxcixtyne4jqfaphkzmxs7z552m572he4ktrlgxdmfg55u",
+    "bafkreidwzomgiboafs5spakf3gykx4ly75usbapmc7ww4hygyuyy3a52by"
+   ],
+   "cursor": "bafkreidwzomgiboafs5spakf3gykx4ly75usbapmc7ww4hygyuyy3a52by"
+  },
+  {
+   "cids": [
+    "bafkreigpmchvcrv3m6wesl23uvqv2sh2c24jcnmnegpov4z3mq4o5spi2m"
+   ]
+  }
+ ],
+ "a blob": {
+  "content-disposition": "attachment; filename=\"bafkreigpmchvcrv3m6wesl23uvqv2sh2c24jcnmnegpov4z3mq4o5spi2m\"",
+  "content-length": "11",
+  "content-type": "image/png",
+  "words": "one picture"
+ },
+ "a blob I have, but that nothing in this space has": {
+  "error": "BlobNotFound",
+  "message": "Blob not found",
+  "status": 400
+ },
+ "a blob that is no CID": {
+  "error": "InvalidRequest",
+  "message": "Invalid com.atproto.space.getBlob params: Invalid CID string (got \"nonsense\")",
+  "status": 400
+ },
+ "a change, a removal and a new one": [
+  200,
+  200,
+  200
+ ],
+ "the log": {
+  "commit": {
+   "data": {
+    "$bytes": "1RSf72dWriHtWplIYvh0qTABWfC0r+GEGE/6VqbVOww"
+   },
+   "repo": "<me>",
+   "rev": "<tid 1>",
+   "space": "at:space/<me>/test.solar.room/mine",
+   "ver": 1
+  },
+  "ops": [
+   {
+    "cid": "bafyreiegcay7svzd654s6xeip47a3ediepjyjs3lcs7rqoeeshn5o7gg5a",
+    "collection": "test.solar.note",
+    "prev": null,
+    "rev": "<tid 2>",
+    "rkey": "a"
+   },
+   {
+    "cid": "bafyreida6zlwlkxe4h4myvgsbbbpmjp73hk5pmgumseefbf7iwmsmdyiou",
+    "collection": "test.solar.note",
+    "prev": null,
+    "rev": "<tid 2>",
+    "rkey": "b"
+   },
+   {
+    "cid": "bafyreib4iy2poyhu3n5pnhvfurg4ea34nutuzu7kdqvdbnigfyjrabas3e",
+    "collection": "test.solar.note",
+    "prev": null,
+    "rev": "<tid 2>",
+    "rkey": "c",
+    "value": {
+     "$type": "test.solar.note",
+     "picture": {
+      "$type": "blob",
+      "mimeType": "image/png",
+      "ref": {
+       "$link": "bafkreic5anzmjxcixtyne4jqfaphkzmxs7z552m572he4ktrlgxdmfg55u"
+      },
+      "size": 14
+     },
+     "text": "c"
+    }
+   },
+   {
+    "cid": "bafyreicyn325l5sfituwwblemvbzuaklamioqvkkyp772nycl3p6ihmeey",
+    "collection": "test.solar.note",
+    "prev": null,
+    "rev": "<tid 2>",
+    "rkey": "d",
+    "value": {
+     "$type": "test.solar.note",
+     "text": "d"
+    }
+   },
+   {
+    "cid": "bafyreib65774rmn63tkidqhbwh6cllzuw2l6wxtnjw4qqycljaq7vxkhwu",
+    "collection": "test.solar.note",
+    "prev": null,
+    "rev": "<tid 2>",
+    "rkey": "e",
+    "value": {
+     "$type": "test.solar.note",
+     "text": "e"
+    }
+   },
+   {
+    "cid": "bafyreidzvbbmixb6knodeetvvcp233khzosrcftoo4zszgicuugki7s4xa",
+    "collection": "test.solar.photo",
+    "prev": null,
+    "rev": "<tid 3>",
+    "rkey": "a",
+    "value": {
+     "$type": "test.solar.photo",
+     "picture": {
+      "$type": "blob",
+      "mimeType": "image/png",
+      "ref": {
+       "$link": "bafkreigpmchvcrv3m6wesl23uvqv2sh2c24jcnmnegpov4z3mq4o5spi2m"
+      },
+      "size": 11
+     }
+    }
+   },
+   {
+    "cid": "bafyreidzvbbmixb6knodeetvvcp233khzosrcftoo4zszgicuugki7s4xa",
+    "collection": "test.solar.photo",
+    "prev": null,
+    "rev": "<tid 3>",
+    "rkey": "b",
+    "value": {
+     "$type": "test.solar.photo",
+     "picture": {
+      "$type": "blob",
+      "mimeType": "image/png",
+      "ref": {
+       "$link": "bafkreigpmchvcrv3m6wesl23uvqv2sh2c24jcnmnegpov4z3mq4o5spi2m"
+      },
+      "size": 11
+     }
+    }
+   },
+   {
+    "cid": "bafyreibnuffvsthvqyibykp65slfb2grqjdhyabj5vzhab4wqcwrk54ctm",
+    "collection": "test.solar.note",
+    "prev": "bafyreiegcay7svzd654s6xeip47a3ediepjyjs3lcs7rqoeeshn5o7gg5a",
+    "rev": "<tid 4>",
+    "rkey": "a",
+    "value": {
+     "$type": "test.solar.note",
+     "text": "a, changed"
+    }
+   },
+   {
+    "cid": null,
+    "collection": "test.solar.note",
+    "prev": "bafyreida6zlwlkxe4h4myvgsbbbpmjp73hk5pmgumseefbf7iwmsmdyiou",
+    "rev": "<tid 5>",
+    "rkey": "b"
+   },
+   {
+    "cid": "bafyreigpg2altcleejlivbhozfrdra6lrxg5f4jnvct3bivbmrebffboim",
+    "collection": "test.solar.note",
+    "prev": null,
+    "rev": "<tid 1>",
+    "rkey": "f",
+    "value": {
+     "$type": "test.solar.note",
+     "text": "f"
+    }
+   }
+  ]
+ },
+ "the log without what was written": {
+  "commit": {
+   "data": {
+    "$bytes": "1RSf72dWriHtWplIYvh0qTABWfC0r+GEGE/6VqbVOww"
+   },
+   "repo": "<me>",
+   "rev": "<tid 1>",
+   "space": "at:space/<me>/test.solar.room/mine",
+   "ver": 1
+  },
+  "ops": [
+   {
+    "cid": "bafyreiegcay7svzd654s6xeip47a3ediepjyjs3lcs7rqoeeshn5o7gg5a",
+    "collection": "test.solar.note",
+    "prev": null,
+    "rev": "<tid 2>",
+    "rkey": "a"
+   },
+   {
+    "cid": "bafyreida6zlwlkxe4h4myvgsbbbpmjp73hk5pmgumseefbf7iwmsmdyiou",
+    "collection": "test.solar.note",
+    "prev": null,
+    "rev": "<tid 2>",
+    "rkey": "b"
+   },
+   {
+    "cid": "bafyreib4iy2poyhu3n5pnhvfurg4ea34nutuzu7kdqvdbnigfyjrabas3e",
+    "collection": "test.solar.note",
+    "prev": null,
+    "rev": "<tid 2>",
+    "rkey": "c"
+   },
+   {
+    "cid": "bafyreicyn325l5sfituwwblemvbzuaklamioqvkkyp772nycl3p6ihmeey",
+    "collection": "test.solar.note",
+    "prev": null,
+    "rev": "<tid 2>",
+    "rkey": "d"
+   },
+   {
+    "cid": "bafyreib65774rmn63tkidqhbwh6cllzuw2l6wxtnjw4qqycljaq7vxkhwu",
+    "collection": "test.solar.note",
+    "prev": null,
+    "rev": "<tid 2>",
+    "rkey": "e"
+   },
+   {
+    "cid": "bafyreidzvbbmixb6knodeetvvcp233khzosrcftoo4zszgicuugki7s4xa",
+    "collection": "test.solar.photo",
+    "prev": null,
+    "rev": "<tid 3>",
+    "rkey": "a"
+   },
+   {
+    "cid": "bafyreidzvbbmixb6knodeetvvcp233khzosrcftoo4zszgicuugki7s4xa",
+    "collection": "test.solar.photo",
+    "prev": null,
+    "rev": "<tid 3>",
+    "rkey": "b"
+   },
+   {
+    "cid": "bafyreibnuffvsthvqyibykp65slfb2grqjdhyabj5vzhab4wqcwrk54ctm",
+    "collection": "test.solar.note",
+    "prev": "bafyreiegcay7svzd654s6xeip47a3ediepjyjs3lcs7rqoeeshn5o7gg5a",
+    "rev": "<tid 4>",
+    "rkey": "a"
+   },
+   {
+    "cid": null,
+    "collection": "test.solar.note",
+    "prev": "bafyreida6zlwlkxe4h4myvgsbbbpmjp73hk5pmgumseefbf7iwmsmdyiou",
+    "rev": "<tid 5>",
+    "rkey": "b"
+   },
+   {
+    "cid": "bafyreigpg2altcleejlivbhozfrdra6lrxg5f4jnvct3bivbmrebffboim",
+    "collection": "test.solar.note",
+    "prev": null,
+    "rev": "<tid 1>",
+    "rkey": "f"
+   }
+  ]
+ },
+ "the log, four to a page": [
+  {
+   "cursor": "<tid 1>/3",
+   "ops": [
+    "<tid 1> a",
+    "<tid 1> b",
+    "<tid 1> c",
+    "<tid 1> d"
+   ]
+  },
+  {
+   "cursor": "<tid 2>/0",
+   "ops": [
+    "<tid 1> e",
+    "<tid 3> a",
+    "<tid 3> b",
+    "<tid 2> a"
+   ]
+  },
+  {
+   "cursor": null,
+   "ops": [
+    "<tid 4> b",
+    "<tid 5> f"
+   ]
+  }
+ ],
+ "the log, ten to a page, which is all of it": [
+  {
+   "cursor": "<tid 1>/0",
+   "ops": [
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "a",
+    "b",
+    "a",
+    "b",
+    "f"
+   ]
+  },
+  {
+   "cursor": null,
+   "ops": []
+  }
+ ],
+ "the log since the first rev": [
+  "a",
+  "b",
+  "a",
+  "b",
+  "f"
+ ],
+ "the log since the last": {
+  "head": true,
+  "ops": []
+ },
+ "the log since a rev to come": {
+  "head": true,
+  "ops": []
+ },
+ "the log since what is no rev": {
+  "error": "InvalidRequest",
+  "message": "Invalid com.atproto.space.listRepoOps params: Invalid TID string (got \"nonsense\")",
+  "status": 400
+ },
+ "the log from a cursor that is none": {
+  "error": "InvalidCursor",
+  "message": "Malformed cursor",
+  "status": 400
+ },
+ "the log from a cursor and since a later rev": [
+  "a",
+  "b",
+  "f"
+ ],
+ "the log from a cursor and since an earlier rev": [
+  "b",
+  "a",
+  "b",
+  "f"
+ ],
+ "the archive": {
+  "commit": {
+   "$type": "atproto-space-repo",
+   "data": {
+    "$bytes": "1RSf72dWriHtWplIYvh0qTABWfC0r+GEGE/6VqbVOww"
+   },
+   "repo": "<me>",
+   "rev": "<tid 1>",
+   "space": "at:space/<me>/test.solar.room/mine",
+   "ver": 1
+  },
+  "records": [
+   "test.solar.note/a bafyreibnuffvsthvqyibykp65slfb2grqjdhyabj5vzhab4wqcwrk54ctm",
+   "test.solar.note/c bafyreib4iy2poyhu3n5pnhvfurg4ea34nutuzu7kdqvdbnigfyjrabas3e",
+   "test.solar.note/d bafyreicyn325l5sfituwwblemvbzuaklamioqvkkyp772nycl3p6ihmeey",
+   "test.solar.note/e bafyreib65774rmn63tkidqhbwh6cllzuw2l6wxtnjw4qqycljaq7vxkhwu",
+   "test.solar.note/f bafyreigpg2altcleejlivbhozfrdra6lrxg5f4jnvct3bivbmrebffboim",
+   "test.solar.photo/a bafyreidzvbbmixb6knodeetvvcp233khzosrcftoo4zszgicuugki7s4xa",
+   "test.solar.photo/b bafyreidzvbbmixb6knodeetvvcp233khzosrcftoo4zszgicuugki7s4xa"
+  ],
+  "type": "application/vnd.dasl.star"
+ },
+ "the commit is the same everywhere": {
+  "archive": true,
+  "log": true
+ },
+ "the commit with a MAC": {
+  "atproto-space-commit": "ver=1, repo=\"<me>\", space=\"at:space/<me>/test.solar.room/mine\", rev=\"<tid 1>\", data=:1RSf72dWriHtWplIYvh0qTABWfC0r+GEGE/6VqbVOww=:",
+  "good": true,
+  "input": "mac=(\"atproto-space-commit\";sf);keyid=\"<key 1>\";tag=\"atproto-space-commit\""
+ },
+ "the log with a MAC": {
+  "atproto-space-commit": "ver=1, repo=\"<me>\", space=\"at:space/<me>/test.solar.room/mine\", rev=\"<tid 1>\", data=:1RSf72dWriHtWplIYvh0qTABWfC0r+GEGE/6VqbVOww=:",
+  "good": true,
+  "input": "mac=(\"atproto-space-commit\";sf);keyid=\"<key 1>\";tag=\"atproto-space-commit\""
+ },
+ "the archive with a MAC": {
+  "atproto-space-commit": "ver=1, repo=\"<me>\", space=\"at:space/<me>/test.solar.room/mine\", rev=\"<tid 1>\", data=:1RSf72dWriHtWplIYvh0qTABWfC0r+GEGE/6VqbVOww=:",
+  "good": true
+ },
+ "a record with a MAC": {
+  "atproto-space-record": "uri=\"at:space/<me>/test.solar.room/mine/<me>/test.solar.note/c\", cid=\"bafyreib4iy2poyhu3n5pnhvfurg4ea34nutuzu7kdqvdbnigfyjrabas3e\"",
+  "good": true
+ },
+ "a MAC under another label, with its algorithm named": {
+  "input": "one=(\"atproto-space-commit\";sf);keyid=\"<key 1>\";alg=\"hmac-sha256\";tag=\"atproto-space-commit\"",
+  "under": "one"
+ },
+ "a MAC of another kind is not looked at": {
+  "atproto-space-record": null,
+  "signature": null
+ },
+ "a MAC without its key": {
+  "error": "InvalidSpaceMac",
+  "message": "missing or malformed keyid",
+  "status": 400
+ },
+ "a MAC with a key of the other curve": {
+  "error": "InvalidSpaceMac",
+  "message": "KEM key must be a P-256 did:key",
+  "status": 400
+ },
+ "a MAC over something else": {
+  "error": "InvalidSpaceMac",
+  "message": "MAC must cover exactly (\"atproto-space-commit\";sf)",
+  "status": 400
+ },
+ "a MAC over the field as it stands": {
+  "error": "InvalidSpaceMac",
+  "message": "MAC must cover exactly (\"atproto-space-commit\";sf)",
+  "status": 400
+ },
+ "a MAC by another algorithm": {
+  "error": "InvalidSpaceMac",
+  "message": "MAC algorithm must be hmac-sha256",
+  "status": 400
+ },
+ "a MAC with more asked of it": {
+  "error": "InvalidSpaceMac",
+  "message": "unsupported MAC parameter: created",
+  "status": 400
+ },
+ "two MACs asked for": {
+  "error": "InvalidSpaceMac",
+  "message": "more than one MAC requested with tag \"atproto-space-commit\"",
+  "status": 400
+ },
+ "a MAC asked for in no such form": {
+  "error": "InvalidSpaceMac",
+  "message": "malformed Accept-Signature header",
+  "status": 400
+ }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "solarpds-spaces-oracle",
+  "private": true,
+  "description": "Asks two servers, each of them the reference PDS or Solar PDS, everything there is to ask about spaces, with the published clients. Test use only.",
+  "type": "module",
+  "dependencies": {
+    "@atproto/common-web": "0.5.23",
+    "@atproto/crypto": "0.5.9",
+    "@atproto/lex-data": "0.1.13",
+    "@atproto/lex-json": "0.2.1",
+    "@atproto/lex-schema": "0.4.3",
+    "@atproto/lex-space": "0.2.0",
+    "@atproto/oauth-client-node": "0.7.0",
+    "@atproto/space": "0.1.3",
+    "lex-space-0.1.3": "npm:@atproto/lex-space@0.1.3"
+  }
+}

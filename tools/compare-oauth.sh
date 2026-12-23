@@ -21,6 +21,7 @@
 # proxy the first time.
 set -eu
 cd "$(dirname "$0")/.."
+built="${CARGO_TARGET_DIR:-$PWD/target}/release"
 browser=yes
 if [ "${1:-}" = --no-browser ]; then
   browser=
@@ -34,8 +35,8 @@ reference=tests/oracles/reference-pds
 [ -d "$reference/node_modules/@atproto/pds" ] || (cd "$reference" && npm ci)
 cargo build --release --locked -p solarpds
 cargo build --release --locked -p solarpds-server --example oauth-standin
-bin=target/release/solarpds
-standin=target/release/examples/oauth-standin
+bin="$built/solarpds"
+standin="$built/examples/oauth-standin"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

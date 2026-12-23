@@ -1,0 +1,258 @@
+{
+ "a space": {
+  "body": {
+   "space": "at:space/<alice>/test.solar.room/club"
+  },
+  "status": 200
+ },
+ "a member": {
+  "status": 200
+ },
+ "one that does not know the challenge": {
+  "error": "RegistrationNotConfirmed",
+  "message": "Notify endpoint did not confirm the registration",
+  "status": 400
+ },
+ "one that says no": {
+  "error": "RegistrationNotConfirmed",
+  "message": "Notify endpoint did not confirm the registration",
+  "status": 400
+ },
+ "one that answers with nothing": {
+  "error": "RegistrationNotConfirmed",
+  "message": "Notify endpoint did not confirm the registration",
+  "status": 400
+ },
+ "one that is not there": {
+  "error": "RegistrationNotConfirmed",
+  "message": "Notify endpoint did not confirm the registration",
+  "status": 400
+ },
+ "one without TLS": {
+  "error": "RegistrationNotConfirmed",
+  "message": "Notify endpoint did not confirm the registration",
+  "status": 400
+ },
+ "one on this machine": {
+  "error": "RegistrationNotConfirmed",
+  "message": "Notify endpoint did not confirm the registration",
+  "status": 400
+ },
+ "what is no address": {
+  "error": "InvalidRequest",
+  "message": "Invalid uri (got \"nonsense\") at $.notify.endpoint",
+  "status": 400
+ },
+ "one whose token is too long": {
+  "error": "InvalidRequest",
+  "message": "string too big (maximum 512, got 513) at $.notify.token",
+  "status": 400
+ },
+ "nobody may register one": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "one that does": [
+  "credential"
+ ],
+ "how it is asked": {
+  "body": {
+   "challenge": 26,
+   "space": "at:space/<alice>/test.solar.room/club",
+   "token": "ours"
+  },
+  "method": "POST",
+  "nsid": "com.atproto.space.confirmRegistration",
+  "type": "application/json",
+  "who": "nobody"
+ },
+ "the authority writes": {
+  "follows": "nothing",
+  "later": true,
+  "repoRev": "string",
+  "space": "at:space/<alice>/test.solar.room/club",
+  "update": {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "data": {
+    "$bytes": "a133aTQHOSfKoHMMgNgzSiqwSpk1j6HrlKnl/C8pHsc"
+   },
+   "repo": "<alice>"
+  }
+ },
+ "the authority writes again": {
+  "follows": "the one before",
+  "later": true,
+  "repoRev": "string",
+  "space": "at:space/<alice>/test.solar.room/club",
+  "update": {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "data": {
+    "$bytes": "b4cjwE3syhBHUQEJ07BgRX2BcTgmImbdHsxqnCm7dWs"
+   },
+   "repo": "<alice>"
+  }
+ },
+ "the member writes": {
+  "follows": "the one before",
+  "later": true,
+  "repoRev": "string",
+  "space": "at:space/<alice>/test.solar.room/club",
+  "update": {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "data": {
+    "$bytes": "a133aTQHOSfKoHMMgNgzSiqwSpk1j6HrlKnl/C8pHsc"
+   },
+   "repo": "<bob>"
+  }
+ },
+ "the member writes again": {
+  "follows": "the one before",
+  "later": true,
+  "repoRev": "string",
+  "space": "at:space/<alice>/test.solar.room/club",
+  "update": {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "data": {
+    "$bytes": "EpweqToOi0gQqelvGPeYAw7z6ZgJPLxOI5R2oq+Hix0"
+   },
+   "repo": "<bob>"
+  }
+ },
+ "the member writes many at once": {
+  "follows": "the one before",
+  "later": true,
+  "repoRev": "string",
+  "space": "at:space/<alice>/test.solar.room/club",
+  "update": {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "data": {
+    "$bytes": "1wm4cZpV1x/89RA8qcyDEzOsatSyRhqjD1vYZIv++bY"
+   },
+   "repo": "<bob>"
+  }
+ },
+ "the member takes one out": {
+  "follows": "the one before",
+  "later": true,
+  "repoRev": "string",
+  "space": "at:space/<alice>/test.solar.room/club",
+  "update": {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "data": {
+    "$bytes": "qqp/0W04v2A3/egcepJ2BlZwyvinQse/Nxu0fZCEte4"
+   },
+   "repo": "<bob>"
+  }
+ },
+ "the member is taken out of those who wrote": {
+  "follows": "the one before",
+  "later": true,
+  "repoRev": "undefined",
+  "space": "at:space/<alice>/test.solar.room/club",
+  "update": {
+   "$type": "com.atproto.space.defs#repoRemoved",
+   "repo": "<bob>"
+  }
+ },
+ "the member writes and is back": {
+  "follows": "the one before",
+  "later": true,
+  "repoRev": "string",
+  "space": "at:space/<alice>/test.solar.room/club",
+  "update": {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "data": {
+    "$bytes": "3BdufX6IeifzYWTIf/hNuiVgd/upFUR/ZdAI/z8k4sc"
+   },
+   "repo": "<bob>"
+  }
+ },
+ "how it is told": {
+  "method": "POST",
+  "nsid": "com.atproto.space.notifySpaceUpdate",
+  "type": "application/json",
+  "who": "nobody"
+ },
+ "ten writes in a row": {
+  "unbroken": true
+ },
+ "the same address with another token": {
+  "asked": 2,
+  "status": 200
+ },
+ "is told as well": {
+  "another": 1,
+  "ours": 1
+ },
+ "renewing asks nothing": {
+  "asked": 2,
+  "status": 200
+ },
+ "renewed before it ends": 200,
+ "and told after the first would have ended": {
+  "follows": "the one before",
+  "later": true,
+  "repoRev": "string",
+  "space": "at:space/<alice>/test.solar.room/club",
+  "update": {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "data": {
+    "$bytes": "p4Br71T8m6o0ccn+noVuAXZTX8jcyPQdA8oJk0b7Qos"
+   },
+   "repo": "<alice>"
+  }
+ },
+ "the one that was not renewed is told that it ended": {
+  "$type": "com.atproto.space.notifySpaceUpdate#registrationExpired",
+  "spaceRev": true
+ },
+ "and then nothing more": 0,
+ "a write after it ended": {
+  "follows": "nothing",
+  "later": true,
+  "repoRev": "undefined",
+  "space": "at:space/<alice>/test.solar.room/club",
+  "update": {
+   "$type": "com.atproto.space.notifySpaceUpdate#registrationExpired"
+  }
+ },
+ "and another": 0,
+ "registering again": {
+  "asked": 2,
+  "status": 200
+ },
+ "a write after that": {
+  "follows": "something else",
+  "later": true,
+  "repoRev": "string",
+  "space": "at:space/<alice>/test.solar.room/club",
+  "update": {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "data": {
+    "$bytes": "lQ+WbaBkOO8yrXeqzAr9FZHor48YfXVhixgFiPyNfZ8"
+   },
+   "repo": "<alice>"
+  }
+ },
+ "the member is taken off and asks again": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "and is told nothing more": 0,
+ "the authority registers one": 200,
+ "the space is deleted": {
+  "space": "at:space/<alice>/test.solar.room/club",
+  "token": "hers",
+  "update": {
+   "$type": "com.atproto.space.notifySpaceUpdate#spaceDeleted"
+  }
+ },
+ "the one that ended before is told as well": true,
+ "asking again": {
+  "error": "SpaceDeleted",
+  "message": "Space has been deleted",
+  "status": 400
+ }
+}

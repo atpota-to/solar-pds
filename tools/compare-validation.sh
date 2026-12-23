@@ -10,10 +10,11 @@
 # time, as tools/compare-moving.sh does.
 set -eu
 cd "$(dirname "$0")/.."
+built="${CARGO_TARGET_DIR:-$PWD/target}/release"
 oracle=tests/oracles/reference-pds
 [ -d "$oracle/node_modules/@atproto/pds" ] || (cd "$oracle" && npm ci)
 cargo build --release --locked -p solarpds
-bin="$(pwd)/target/release/solarpds"
+bin="$built/solarpds"
 work="$(mktemp -d)"
 runner=
 server=
@@ -136,9 +137,6 @@ cases = [
 EXPECTED = {
     "a type the reference knows only compiled":
         "the reference holds this lexicon as compiled code, and no document of it is here",
-    "a facet byteEnd of 2^53":
-        "the reference fails with an error of its own (500) on an integer a JavaScript number "
-        "cannot hold; both refuse it, and here it is the 400 its record check would give",
 }
 
 def answer(got):
@@ -157,7 +155,10 @@ for name, collection, record, extra, messages in cases:
         same = (got["reference"][1] or {}).get("message") == (got["solar"][1] or {}).get("message")
     mark = "same" if same else "expected" if name in EXPECTED else "DIFFERENT"
     print(f"{mark:9} {name}: {answer(got['reference'])}")
-    if not same and name in EXPECTED:
+    if same and name in EXPECTED:
+        differ += 1
+        print("            listed as different, and is not")
+    elif not same and name in EXPECTED:
         print(f"            solar: {answer(got['solar'])}, as {EXPECTED[name]}")
     elif not same:
         differ += 1
