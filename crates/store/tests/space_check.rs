@@ -54,21 +54,29 @@ fn world(name: &str) -> World {
 /// A fault with where it is said to be.
 type Found = (Option<String>, Option<String>, Fault);
 
+/// What the check looked at in a store, and what it found.
+fn look(store: &Store) -> (Checked, Vec<Found>) {
+    let mut found = Vec::new();
+    let checked = store
+        .space_check(&mut |at, fault| {
+            assert!(fault.to_string().ends_with('.'), "{fault}");
+            found.push((
+                at.did.map(str::to_owned),
+                at.space.map(str::to_owned),
+                fault,
+            ));
+        })
+        .unwrap();
+    (checked, found)
+}
+
+fn faults(store: &Store) -> Vec<Found> {
+    look(store).1
+}
+
 impl World {
     fn check(&self) -> (Checked, Vec<Found>) {
-        let mut found = Vec::new();
-        let checked = self
-            .store
-            .space_check(&mut |at, fault| {
-                assert!(fault.to_string().ends_with('.'), "{fault}");
-                found.push((
-                    at.did.map(str::to_owned),
-                    at.space.map(str::to_owned),
-                    fault,
-                ));
-            })
-            .unwrap();
-        (checked, found)
+        look(&self.store)
     }
 
     fn rows(&self, did: &str, uri: &str) -> i64 {
@@ -423,6 +431,80 @@ fn restore(conn: &Connection, copy: &[String]) {
         .unwrap();
 }
 
+/// Without its policy nobody is let in to a space, and what is asked about it is
+/// an error, so that it is no store of which everything can be said to be whole.
+#[test]
+fn a_policy_that_cannot_be_read_is_found() {
+    let w = space_world::world("check-policy");
+    let (own, other) = (uri(ALICE, "own"), uri(ALICE, "other"));
+    w.create(&own, space_world::ANYONE, START);
+    let deleted = w.create(&other, space_world::ANYONE, START);
+    let good = "SELECT policy FROM space WHERE uri = ?1";
+    let good: String = w.conn.query_row(good, [&own], |row| row.get(0)).unwrap();
+    for policy in [
+        "'{'",
+        "''",
+        "'{}'",
+        "'[]'",
+        r#"'{"$type":"com.example.nobody.policy"}'"#,
+        // Not text at all, which only a damaged file can have.
+        "CAST(x'ff' AS TEXT)",
+    ] {
+        let set = format!("UPDATE space SET policy = {policy} WHERE uri = ?1");
+        assert_eq!(w.conn.execute(&set, [&own]).unwrap(), 1);
+        let want = [(Some(ALICE.to_owned()), Some(own.clone()), Fault::Policy)];
+        assert_eq!(faults(&w.store), want, "{policy}");
+    }
+    let set = "UPDATE space SET policy = ?2 WHERE uri = ?1";
+    w.conn.execute(set, [&own, &good]).unwrap();
+    assert_eq!(faults(&w.store), []);
+    // One that has been deleted has none to be read.
+    w.store.space_delete(&deleted, START + 1_000_000).unwrap();
+    assert_eq!(faults(&w.store), []);
+}
+
+#[test]
+fn rows_of_a_space_that_is_not_there_are_found_and_those_of_a_deleted_one_are_none() {
+    let w = space_world::world("check-numbers");
+    let own = uri(ALICE, "own");
+    let hosted = w.create(&own, space_world::ANYONE, START);
+    w.write(&w.alice, &own, START + 1_000_000);
+    let listener = |space: &str| {
+        format!(
+            "INSERT INTO space_listener (space, endpoint, token, who, expires)
+             SELECT {space}, 'https://far.test', 'token', '{FAR}', 4000000000000000"
+        )
+    };
+    w.conn
+        .execute(&listener("(SELECT id FROM space)"), [])
+        .unwrap();
+    assert_eq!(faults(&w.store), []);
+    let member = format!("INSERT INTO space_member VALUES (900, '{FAR}', 1, 1)");
+    let writer =
+        format!("INSERT INTO space_writer VALUES (900, '{FAR}', 1, zeroblob(32), 1, NULL)");
+    for (table, add) in [
+        ("space_member", member),
+        ("space_writer", writer),
+        ("space_listener", listener("900")),
+    ] {
+        // More rows of the same number say no more than one.
+        assert_eq!(w.conn.execute(&add, []).unwrap(), 1);
+        let more = add.replace(FAR, BOB).replace("'token'", "'another'");
+        assert_eq!(w.conn.execute(&more, []).unwrap(), 1);
+        let want = [(None, None, Fault::StrayRows(table))];
+        assert_eq!(faults(&w.store), want);
+        let take = format!("DELETE FROM {table} WHERE space = 900");
+        assert_eq!(w.conn.execute(&take, []).unwrap(), 2);
+        assert_eq!(faults(&w.store), []);
+    }
+    // Whoever listened stays until it has been told that the space is gone.
+    w.store.space_delete(&hosted, START + 9_000_000).unwrap();
+    let left = "SELECT count(*) FROM space_listener";
+    let left: i64 = w.conn.query_row(left, [], |row| row.get(0)).unwrap();
+    assert_eq!(left, 1);
+    assert_eq!(faults(&w.store), []);
+}
+
 /// Rows that wait to be cleared, or that an import is still writing, are not
 /// damage, and nor is the hold on what they name.
 #[test]
@@ -476,19 +558,7 @@ fn a_spaces_writers_are_held_against_the_repos_that_are_here() {
     w.write(&w.alice, &own, START + 1_000_000);
     w.write(&w.bob, &own, START + 2_000_000);
     w.wrote(&own, FAR, START + 3_000_000).unwrap();
-    let faults = || {
-        let mut found = Vec::new();
-        w.store
-            .space_check(&mut |at, fault| {
-                found.push((
-                    at.did.map(str::to_owned),
-                    at.space.map(str::to_owned),
-                    fault,
-                ));
-            })
-            .unwrap();
-        found
-    };
+    let faults = || faults(&w.store);
     assert_eq!(faults(), []);
     let of = |who: &str| vec![(Some(who.to_owned()), Some(own.clone()), Fault::Writer)];
     let minute = 60_000_000i64 << 10;

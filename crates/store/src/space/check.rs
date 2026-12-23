@@ -4,11 +4,14 @@
 //! kept beside them, is worked out once more from nothing: the set hash, what
 //! blobs they name and what holds those. The log of operations is held against
 //! the records it should lead to. And where a space's own half is here as well,
-//! what its set of writers says of a repo here is held against the repo.
+//! what its set of writers says of a repo here is held against the repo, and its
+//! policy is read. Rows that go by the number of a repo or a space that is not
+//! there are looked for in every table.
 //!
 //! What does not agree is told one at a time, since after a bad disk there may
 //! be as much of it as there are records. Nothing is changed.
 
+use super::host::policy_column;
 use super::read::{cid_at, maybe_cid_at, text_at};
 use super::repo::too_long;
 use super::{MODULE, schema};
@@ -61,6 +64,9 @@ pub enum Fault {
     /// The space's own revision is earlier than one that its set of writers has
     /// for it. Somebody who follows the space misses what comes next.
     SpaceRev,
+    /// The space's policy is not one. Nobody is let in to the space, and whatever
+    /// is asked about it is an error.
+    Policy,
     /// There are rows in this table that are nobody's: they take up room for
     /// nothing.
     StrayRows(&'static str),
@@ -111,6 +117,7 @@ impl fmt::Display for Fault {
             Fault::SpaceRev => {
                 f.write_str("The space's revision is behind that of its list of writers.")
             }
+            Fault::Policy => f.write_str("The space's rule cannot be read."),
             Fault::StrayRows(table) => {
                 write!(f, "The table {table} has rows that are nobody's.")
             }
@@ -153,22 +160,50 @@ struct Head {
     floor: Option<i64>,
 }
 
-/// The tables whose rows go by a number that has to be somebody's.
-const TABLES: [(&str, &str); 4] = [
-    (
-        "space_record",
-        "SELECT min(repo) FROM space_record WHERE repo > ?1",
-    ),
-    ("space_op", "SELECT min(repo) FROM space_op WHERE repo > ?1"),
-    (
-        "space_record_blob",
-        "SELECT min(repo) FROM space_record_blob WHERE repo > ?1",
-    ),
-    (
-        "space_state",
-        "SELECT min(repo) FROM space_state WHERE repo > ?1",
-    ),
-];
+/// A table, and how to get from one number that its rows go by to the next: a
+/// step down an index, however many rows have the number.
+type Numbered = (&'static str, &'static str);
+
+/// The numbers of rows that are a repo's or wait to be cleared, and the tables
+/// that go by them.
+const BY_REPO: (&str, [Numbered; 4]) = (
+    "SELECT rows FROM space_repo UNION SELECT rows FROM space_spare ORDER BY 1",
+    [
+        (
+            "space_record",
+            "SELECT min(repo) FROM space_record WHERE repo > ?1",
+        ),
+        ("space_op", "SELECT min(repo) FROM space_op WHERE repo > ?1"),
+        (
+            "space_record_blob",
+            "SELECT min(repo) FROM space_record_blob WHERE repo > ?1",
+        ),
+        (
+            "space_state",
+            "SELECT min(repo) FROM space_state WHERE repo > ?1",
+        ),
+    ],
+);
+
+/// The numbers of spaces, and the tables that go by them. A space that was
+/// deleted keeps its own: those who listen to it have still to be told.
+const BY_SPACE: (&str, [Numbered; 3]) = (
+    "SELECT id FROM space ORDER BY 1",
+    [
+        (
+            "space_member",
+            "SELECT min(space) FROM space_member WHERE space > ?1",
+        ),
+        (
+            "space_writer",
+            "SELECT min(space) FROM space_writer WHERE space > ?1",
+        ),
+        (
+            "space_listener",
+            "SELECT min(space) FROM space_listener WHERE space > ?1",
+        ),
+    ],
+);
 
 impl Store {
     /// Looks through every repo in a space, of every account, and all that
@@ -195,7 +230,10 @@ impl Store {
             last.clone_from(&account.did);
         }
         self.snapshot(|store| store.check_spaces(each))?;
-        self.snapshot(|store| store.check_numbers(each))?;
+        self.snapshot(|store| store.check_policies(each))?;
+        for (known, tables) in [(BY_REPO.0, &BY_REPO.1[..]), (BY_SPACE.0, &BY_SPACE.1[..])] {
+            self.snapshot(|store| store.check_numbers(known, tables, each))?;
+        }
         Ok(checked)
     }
 
@@ -305,6 +343,26 @@ impl Store {
                 space: Some(text_at(row, 0)?),
             };
             each(at, Fault::SpaceRev);
+        }
+        Ok(())
+    }
+
+    /// Reads the policy of each space that has one.
+    fn check_policies(&self, each: &mut dyn FnMut(FaultAt<'_>, Fault)) -> Result<(), Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.uri, a.did, s.policy FROM space s LEFT JOIN account a ON a.id = s.host
+             WHERE s.policy IS NOT NULL",
+        )?;
+        let mut found = stmt.query([])?;
+        while let Some(row) = found.next()? {
+            if text_at(row, 2).and_then(policy_column).is_err() {
+                let did: Option<String> = row.get(1)?;
+                let at = FaultAt {
+                    did: did.as_deref(),
+                    space: Some(text_at(row, 0)?),
+                };
+                each(at, Fault::Policy);
+            }
         }
         Ok(())
     }
@@ -550,18 +608,21 @@ impl Store {
         Ok(())
     }
 
-    /// Looks for rows whose number is neither a repo's nor waiting to be
-    /// cleared.
-    fn check_numbers(&self, each: &mut dyn FnMut(FaultAt<'_>, Fault)) -> Result<(), Error> {
+    /// Looks for rows in these tables whose number is none of those that `known`
+    /// asks for.
+    fn check_numbers(
+        &self,
+        known: &str,
+        tables: &[Numbered],
+        each: &mut dyn FnMut(FaultAt<'_>, Fault),
+    ) -> Result<(), Error> {
         // In order, as the tables have theirs.
-        let mut known = self
-            .conn
-            .prepare("SELECT rows FROM space_repo UNION SELECT rows FROM space_spare ORDER BY 1")?;
+        let mut known = self.conn.prepare(known)?;
         let nobody = FaultAt {
             did: None,
             space: None,
         };
-        for (table, next) in TABLES {
+        for (table, next) in tables {
             let mut next = self.conn.prepare(next)?;
             let mut last = i64::MIN;
             let mut known = known.query([])?;
