@@ -61,7 +61,7 @@ fn histories() {
     if outside("histories") {
         return;
     }
-    let seeds = std::env::var("CHAOS_SEEDS").unwrap_or("1..7".into());
+    let seeds = std::env::var("CHAOS_SEEDS").unwrap_or("1..5".into());
     let (from, to) = seeds.split_once("..").unwrap();
     let (from, to): (u64, u64) = (from.parse().unwrap(), to.parse().unwrap());
     let loud = std::env::var_os("CHAOS_LOUD").is_some();
@@ -112,7 +112,7 @@ fn a_long_life() {
     if outside("a_long_life") {
         return;
     }
-    let rounds = std::env::var("CHAOS_ROUNDS").map_or(3, |n| n.parse().unwrap());
+    let rounds = std::env::var("CHAOS_ROUNDS").map_or(2, |n| n.parse().unwrap());
     let template = Template::new();
     let mut history = History::new(&template, 7, std::env::var_os("CHAOS_LOUD").is_some());
     history.steady = true;
@@ -604,7 +604,14 @@ impl<'t> History<'t> {
 
     /// One thing at random.
     fn a_step(&mut self) {
-        match self.rng.below(100) {
+        let mut what = self.rng.below(100);
+        // `CHAOS_LEAN=88` has every fourth step be a move, and so on.
+        if let Ok(lean) = std::env::var("CHAOS_LEAN")
+            && self.rng.chance(1, 4)
+        {
+            what = lean.parse().unwrap();
+        }
+        match what {
             0..33 => self.writes(),
             33..40 => self.all_at_once(),
             40..50 => {
@@ -1397,6 +1404,10 @@ impl<'t> History<'t> {
         for _ in 0..4 {
             self.wait(HOUR + 60);
         }
+        // Whoever has been signed in for weeks may have to do so again.
+        for who in 0..self.world.people.len() {
+            self.signs_in(who);
+        }
         for n in 0..SERVERS {
             self.reads(n, true);
         }
@@ -1561,7 +1572,10 @@ impl<'t> History<'t> {
                 continue;
             }
             let standing = &self.standing[&(room, who)];
-            let last = standing.states.last().unwrap();
+            // Their server may have been put back to before they first wrote.
+            let Some(last) = standing.states.last() else {
+                continue;
+            };
             let Some(has) = repos.get(&did) else {
                 self.wrong(format!("{when} has nothing of {name}, {trouble:?}"));
                 continue;

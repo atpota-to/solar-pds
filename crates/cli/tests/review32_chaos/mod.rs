@@ -928,14 +928,6 @@ impl World {
         let said = said?;
         if the_rest {
             self.moved(who, &did, to);
-            if self.sign_anew {
-                let note = self.dir.file("note.json");
-                let text = json!({"$type": NOTE, "text": "here I am"}).to_string();
-                std::fs::write(&note, text).unwrap();
-                let note = note.to_str().unwrap();
-                self.command(to, &["write", &db, &did, "create", NOTE, note])
-                    .unwrap();
-            }
         }
         Ok(said)
     }
@@ -998,6 +990,14 @@ impl World {
         one.login = None;
         if !one.been.contains(&to) {
             one.been.push(to);
+        }
+        if self.sign_anew {
+            let note = self.dir.file("note.json");
+            let text = json!({"$type": NOTE, "text": "here I am"}).to_string();
+            std::fs::write(&note, text).unwrap();
+            let (db, note) = (format!("s{to}.db"), note.to_str().unwrap());
+            self.command(to, &["write", &db, did, "create", NOTE, note])
+                .unwrap();
         }
     }
 }
