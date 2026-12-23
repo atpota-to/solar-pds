@@ -176,7 +176,7 @@ fn a_real_apps_spaces_are_on_the_page_in_plain_words() {
         ),
         "<li>Your own net.simcluster.settings space called &quot;self&quot;: read everything its \
          members put there; create, change and delete your own records there \
-         (net.simcluster.preferences); make it</li>"
+         (net.simcluster.preferences); make it; see its settings and who is in it</li>"
             .into(),
     ] {
         assert!(page.contains(&line), "{line}\n{page}");
@@ -298,7 +298,8 @@ fn a_type_that_lists_nothing_is_said_to_give_nothing_to_write() {
     publish_type(&server, ALBUM, "Albums", json!([]));
     let text = page(&server, &format!("atproto space:{ALBUM}"));
     assert!(text.contains(
-        "<li>Your own net.example.album spaces: read everything their members put there</li>"
+        "<li>Your own net.example.album spaces: read everything their members put there; see \
+         their settings and who is in them</li>"
     ));
     assert!(text.contains("there is nothing on it, so that lets it write nothing."));
 }
@@ -313,7 +314,10 @@ fn every_space_there_is_is_a_warning_set_apart() {
     let at = every.find("<h3>Reach every space you are in</h3>").unwrap();
     let rest = &every[at..];
     assert!(rest.contains("All of them, in any app, and those you join later: read everything"));
-    assert!(rest.contains("for those you keep yourself, delete them for everyone in them"));
+    assert!(rest.contains(
+        "for those you keep yourself, see their settings and who is in them; delete them for \
+         everyone in them"
+    ));
     let note = rest.find("</ul><p class=\"care\">").unwrap();
     assert!(rest[note..].contains("Few apps need it.</p>"));
     // Your own, whatever their type, are not everyone's.
@@ -351,7 +355,10 @@ fn what_strangers_wrote_of_spaces_is_text_and_is_cut_short() {
         "~".repeat(40)
     )));
     assert!(
-        line.ends_with("net.example.n006, net.example.n007 and 192 more)"),
+        line.ends_with(
+            "net.example.n006, net.example.n007 and 192 more); for those you keep yourself, see \
+             their settings and who is in them"
+        ),
         "{line}"
     );
     // The one with a key no space can have is not given, and is said not to
@@ -528,7 +535,8 @@ fn a_set_can_give_spaces_and_the_page_says_so_under_its_name() {
         set.contains(
             "<h4>Reach your own spaces</h4><ul><li>Your own net.example.album spaces: read \
              everything their members put there; create, change and delete your own records \
-             there (net.example.photo); make new ones</li></ul>"
+             there (net.example.photo); make new ones; see their settings and who is in \
+             them</li></ul>"
         ),
         "{set}"
     );

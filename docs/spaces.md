@@ -49,7 +49,7 @@ confidentiality".
 
 | who | what they can read |
 | --- | --- |
-| an app you approved for it | what the page said when you approved it: what you wrote in the space, or what everybody did |
+| an app you approved for it | what the page said when you approved it: what you wrote in the space, or what everybody did, and, of a space you keep, who is in it |
 | whoever the authority lets in | everything everybody wrote there, through an app |
 | whoever has this machine, its SD card or a copy of the store | everything its accounts wrote in spaces, and who is in the spaces they keep. Nothing is encrypted on the disk |
 | whoever runs the server that hosts a space | everything in it, if they want to: the key that signs people in to the space is on that server |
