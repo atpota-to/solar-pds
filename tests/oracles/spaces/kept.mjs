@@ -90,7 +90,7 @@ export const KEPT = [
         },
       ],
     }),
-    why: 'the archive does not have the authority among the writers, and her repo is here with a record in it. Solar PDS leaves her in the list, or a reader who goes by it would drop what she wrote. The reference takes her out until she writes again',
+    why: 'the archive does not have the authority among the writers, and her repo is here with a record in it. The proposal has an authority among them without saying so, and a reader who goes by the list would drop what she wrote. Solar PDS leaves her in it, and the reference has her out until she writes again',
   },
 
   // ── Names that are not served ──
