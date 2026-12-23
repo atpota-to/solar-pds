@@ -14,6 +14,11 @@
 //! something is about to go by that. If the server stops before, a service may
 //! be told that it has lapsed though it had renewed: it asks again, as it would
 //! have to have done some minutes later.
+//!
+//! Whoever made a registration answers for it, and it counts as theirs. An app
+//! renews one for whichever of its people it asks with, so the first of them who
+//! is known in the space takes it over from somebody who is not, once and for
+//! good. That is written at once.
 
 use super::host::policy_now;
 use super::told::GIVE_UP_TRIES;
@@ -113,8 +118,8 @@ impl Listening {
             .map(|renewed| renewed.until)
     }
 
-    /// Forgets what there is of a row that is no more, before its number can
-    /// be another's.
+    /// Forgets what there is of a row that was written or deleted. A new one
+    /// may have its number by then, of which nothing is remembered yet.
     fn forget(&self, id: i64) {
         self.renewed.borrow_mut().remove(&id);
         self.heard.borrow_mut().remove(&id);
@@ -201,6 +206,14 @@ pub(super) fn owe_deletion(tx: &Transaction<'_>, space: i64, now_micros: u64) ->
     Ok(())
 }
 
+/// Deletes a registration. What is remembered of it is forgotten once that is
+/// done for good: see [`Listening::forget`].
+fn drop_listener(tx: &Transaction<'_>, id: i64) -> Result<(), Error> {
+    tx.prepare_cached("DELETE FROM space_listener WHERE id = ?1")?
+        .execute([id])?;
+    Ok(())
+}
+
 /// Whether anybody is still owed word that the space was deleted.
 pub(super) fn deletion_owed(conn: &Connection, space: i64) -> Result<bool, Error> {
     Ok(conn
@@ -267,6 +280,28 @@ fn is_known(conn: &Connection, space: &Hosted, who: &str) -> Result<bool, Error>
                               WHERE space = ?1 AND did = ?2 AND removed IS NULL))",
     )?;
     Ok(known.exists((space.id, who, managed))?)
+}
+
+/// Whether `who`, for whom this registration is renewed, answers for it from now
+/// on: if they are known in the space and whoever has answered for it is not,
+/// unless they have as many as they may.
+fn takes_over(
+    conn: &Connection,
+    space: &Hosted,
+    rows: &[Row],
+    id: i64,
+    who: &str,
+    now: i64,
+) -> Result<bool, Error> {
+    let had = rows.iter().find(|row| row.id == id);
+    Ok(match had.filter(|row| row.who != who) {
+        Some(row) => {
+            !has_enough(rows, who, Some(id), now)
+                && !is_known(conn, space, &row.who)?
+                && is_known(conn, space, who)?
+        }
+        None => false,
+    })
 }
 
 /// Which registration gives way to a new one of `who` when all there can be
@@ -358,8 +393,8 @@ impl Store {
     /// have missed.
     ///
     /// A renewal is only remembered, unless the service was owed word or had
-    /// been told that it had lapsed. While writes are closed every renewal is,
-    /// and a new registration is refused.
+    /// been told that it had lapsed, or `who` takes the registration over. While
+    /// writes are closed every renewal is, and a new registration is refused.
     ///
     /// Whether the service is there and knows the token is for the caller to
     /// have asked, unless [`Store::space_has_listener`].
@@ -372,9 +407,13 @@ impl Store {
         let Listener {
             endpoint, token, ..
         } = listener;
-        let until = micros(listener.expires_micros)?;
+        let who = listener.who;
+        let (until, now) = (micros(listener.expires_micros)?, micros(now_micros)?);
         if let Some((id, expires, NOTHING)) = known(&self.conn, space.id, endpoint, token)? {
-            return self.renew(space, id, (until, expires), now_micros);
+            let rows = self.registrations(&self.conn, space.id)?;
+            if !takes_over(&self.conn, space, &rows, id, who, now)? {
+                return self.renew(space, id, (until, expires), &rows, now);
+            }
         }
         self.check_private()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
@@ -385,66 +424,74 @@ impl Store {
         not_deleted(&tx, space)?;
         // Again, now that nobody else can write.
         let row = known(&tx, space.id, endpoint, token)?;
+        let rows = self.registrations(&tx, space.id)?;
         if closed {
             drop(tx);
             return match row {
-                Some((id, expires, _)) => self.renew(space, id, (until, expires), now_micros),
+                Some((id, expires, _)) => self.renew(space, id, (until, expires), &rows, now),
                 None => Err(SpaceError::Store(Error::WritesClosed)),
             };
         }
-        let now = micros(now_micros)?;
-        let rows = self.registrations(&tx, space.id)?;
-        match row {
+        // The row that is not what is remembered of it any more.
+        let written = match row {
             Some((id, _, _)) => {
-                let who = rows.iter().find(|row| row.id == id).map(|row| &*row.who);
-                if has_enough(&rows, who.unwrap_or_default(), Some(id), now) {
+                let had = rows.iter().find(|row| row.id == id);
+                let had = had.ok_or(Error::Corrupt("a registration is not among its space's"))?;
+                let who = if takes_over(&tx, space, &rows, id, who, now)? {
+                    who
+                } else {
+                    &had.who
+                };
+                if !had.is_live(now) && has_enough(&rows, who, Some(id), now) {
                     return Err(SpaceError::TooMany(Bound::Listeners));
                 }
                 tx.prepare_cached(
                     "UPDATE space_listener SET expires = ?2, owed = ?3, owed_since = NULL,
-                       tries = 0
+                       tries = 0, who = ?4
                      WHERE id = ?1",
                 )?
-                .execute((id, until, NOTHING))?;
+                .execute((id, until.max(had.expires), NOTHING, who))?;
+                Some(id)
             }
             None => {
-                let goes = match has_to_go(&rows, listener.who, now) {
-                    Err(SpaceError::TooMany(_)) => {
-                        Some(gives_way(&tx, space, &rows, listener.who, now)?)
-                    }
+                let goes = match has_to_go(&rows, who, now) {
+                    Err(SpaceError::TooMany(_)) => Some(gives_way(&tx, space, &rows, who, now)?),
                     other => other?,
                 };
                 if let Some(id) = goes {
-                    self.drop_listener(&tx, id)?;
+                    drop_listener(&tx, id)?;
                 }
                 tx.prepare_cached(
                     "INSERT INTO space_listener (space, endpoint, token, who, expires)
                      VALUES (?1, ?2, ?3, ?4, ?5)",
                 )?
-                .execute((space.id, endpoint, token, listener.who, until))?;
+                .execute((space.id, endpoint, token, who, until))?;
+                goes
             }
-        }
+        };
         // Read once the registration stands, so that nothing falls between.
         let rev = space_rev(&tx, space.id)?;
         tx.commit()?;
+        if let Some(id) = written {
+            self.listening.forget(id);
+        }
         Ok(rev)
     }
 
     /// Remembers that a registration has been renewed until later than it was,
-    /// over what its row says.
+    /// over what its row says. `rows` are all of its space's.
     fn renew(
         &self,
         space: &Hosted,
         id: i64,
         (until, over): (i64, i64),
-        now_micros: u64,
+        rows: &[Row],
+        now: i64,
     ) -> Result<Option<Tid>, SpaceError> {
         not_deleted(&self.conn, space)?;
-        let now = micros(now_micros)?;
-        let rows = self.registrations(&self.conn, space.id)?;
         let row = rows.iter().find(|row| row.id == id);
         if let Some(row) = row {
-            if !row.is_live(now) && has_enough(&rows, &row.who, Some(id), now) {
+            if !row.is_live(now) && has_enough(rows, &row.who, Some(id), now) {
                 return Err(SpaceError::TooMany(Bound::Listeners));
             }
             if until > row.expires || row.owed != NOTHING {
@@ -528,21 +575,14 @@ impl Store {
     }
 
     /// Forgets what is remembered of a space's registrations, before all of
-    /// them are deleted.
+    /// them are deleted. If that comes to nothing in the end, what is lost is
+    /// that some were renewed in a space that was to be let go of.
     pub(super) fn forget_listeners(&self, tx: &Transaction<'_>, space: i64) -> Result<(), Error> {
         let mut stmt = tx.prepare_cached("SELECT id FROM space_listener WHERE space = ?1")?;
         let mut found = stmt.query([space])?;
         while let Some(row) = found.next()? {
             self.listening.forget(row.get(0)?);
         }
-        Ok(())
-    }
-
-    /// Deletes a registration.
-    fn drop_listener(&self, tx: &Transaction<'_>, id: i64) -> Result<(), Error> {
-        self.listening.forget(id);
-        tx.prepare_cached("DELETE FROM space_listener WHERE id = ?1")?
-            .execute([id])?;
         Ok(())
     }
 
@@ -691,10 +731,10 @@ impl Store {
                 tx.prepare_cached("UPDATE space_listener SET tries = ?2 WHERE id = ?1")?
                     .execute((id, tries))?;
             }
-            _ => self.drop_listener(&tx, id)?,
+            _ => drop_listener(&tx, id)?,
         }
         tx.commit()?;
-        self.listening.heard.borrow_mut().remove(&id);
+        self.listening.forget(id);
         Ok(())
     }
 }

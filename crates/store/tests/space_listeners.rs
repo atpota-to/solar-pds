@@ -241,10 +241,70 @@ fn one_account_has_so_many_that_have_not_lapsed() {
             )
             .unwrap();
         assert!(full(w.listen(&own, (&name(0), who), START + HOUR, now)));
-        // It is the one who registered first who counts, whoever renews it.
-        assert!(full(w.listen(&own, (&name(0), BOB), START + HOUR, now)));
-        w.listen(&own, (&name(1), BOB), START + HOUR, now).unwrap();
+        // It is the one who registered first who counts, also when another
+        // renews it who is no better known.
+        let other = "did:web:other.test";
+        assert!(full(w.listen(&own, (&name(0), other), START + HOUR, now)));
+        w.listen(&own, (&name(1), other), START + HOUR, now)
+            .unwrap();
+        assert_eq!(answers(&w, &name(1)), who);
+        // Bob has an account here. What he renews is his, lapsed or not.
+        w.listen(&own, (&name(0), BOB), START + HOUR, now).unwrap();
+        assert_eq!(answers(&w, &name(0)), BOB);
     }
+}
+
+/// Who answers for a registration.
+fn answers(w: &World, endpoint: &str) -> String {
+    let who = "SELECT who FROM space_listener WHERE endpoint = ?1";
+    w.conn.query_row(who, [endpoint], |row| row.get(0)).unwrap()
+}
+
+/// Whoever is known takes over what they renew from somebody who is not, up to
+/// as many as anybody may have. What is over that is renewed as before, for
+/// whoever made it, and what is somebody's who is known stays theirs.
+#[test]
+fn whoever_is_known_takes_over_what_they_renew() {
+    let (w, own) = room("listeners-taken-over");
+    let name = |n: usize| format!("https://{n}.app.test/");
+    let ask =
+        |w: &World, n: usize, who: &str, until, now| w.listen(&own, (&name(n), who), until, now);
+    let (first, last) = (START + MINUTE, MAX_LISTENERS_EACH);
+    for n in 0..last {
+        ask(&w, n, CAROL, first + n as u64, START).unwrap();
+    }
+    ask(&w, last, "192.0.2.1", first, START).unwrap();
+    // While writes are closed it is renewed, and stays whose it was.
+    w.power(PowerState::WindingDown);
+    ask(&w, 0, BOB, START + HOUR, START).unwrap();
+    w.power(PowerState::Awake);
+    assert_eq!(answers(&w, &name(0)), CAROL);
+    // An earlier end than was remembered does not shorten it.
+    for n in 0..last {
+        ask(&w, n, BOB, first, START + 1).unwrap();
+        assert_eq!(answers(&w, &name(n)), BOB);
+    }
+    assert_eq!(row(&w, &name(0)).unwrap().0, START + HOUR);
+    assert_eq!(row(&w, &name(3)).unwrap().0, first + 3);
+    // Bob has four. The fifth is renewed, and nothing is written for it.
+    let version = || -> i64 {
+        let read = "PRAGMA data_version";
+        w.conn.query_row(read, [], |row| row.get(0)).unwrap()
+    };
+    let before = version();
+    for n in 0..20 {
+        ask(&w, last, BOB, START + HOUR + n, START + 2).unwrap();
+    }
+    assert_eq!(version(), before);
+    assert_eq!(answers(&w, &name(last)), "192.0.2.1");
+    // Alice, whose space it is, takes nothing from Bob, and nor does Carol.
+    for who in [ALICE, CAROL] {
+        ask(&w, 0, who, START + HOUR, START + 3).unwrap();
+        assert_eq!(answers(&w, &name(0)), BOB, "{who}");
+    }
+    // The next of them to renew the fifth has it.
+    ask(&w, last, ALICE, START + HOUR, START + 3).unwrap();
+    assert_eq!(answers(&w, &name(last)), ALICE);
 }
 
 /// Gives all the places there are to strangers, who have four each.

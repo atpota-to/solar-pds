@@ -414,7 +414,9 @@ another, and is told to come back for the rest.
 
 While all 64 listeners of a space are live, no stranger's is added. One of
 somebody known in the space takes the place of a stranger's: of whoever has
-the most, the one that ends first.
+the most, the one that ends first. An app renews its listener for whichever of
+its people it asks with, so one that was made for a stranger is taken over by
+the first who is known that it is renewed for, up to four for each.
 
 When 1,000 credentials are remembered that were taken back for spaces nobody
 here has a repo in, and another authority takes one back, the oldest is forgotten
