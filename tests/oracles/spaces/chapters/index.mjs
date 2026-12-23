@@ -2,6 +2,7 @@
 // there are in it: one server by itself, or the host of a space and the
 // server of a guest in it.
 import * as asking from './asking.mjs'
+import { asleep } from './asleep.mjs'
 import * as doors from './doors.mjs'
 import * as hosting from './hosting.mjs'
 import * as listening from './listening.mjs'
@@ -42,6 +43,7 @@ export const CHAPTERS = [
   between('a syncer', listening.listening),
   between('a managed space', listening.managedSpaces),
   between('away and back', listening.away),
+  between('a night asleep', asleep),
   between('moving', moving.moving, cannot),
   between('simcluster.net', simcluster),
 ]

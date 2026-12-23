@@ -17,13 +17,13 @@ const photoType = l.record('any', PHOTO, l.object({ picture: l.blob({ allowLegac
 const roomType = l.space('any', ROOM, [l.typedRef(() => noteType), l.typedRef(() => photoType)])
 
 // Waits until the host has heard of a repo as it is now.
-export const heard = async (host, authority, space, person, server) => {
+export const heard = async (host, authority, space, person, server, seconds) => {
   const { json } = await server.sessionOf(person, 'any', person.app.fetchHandler).get(`${S}getLatestCommit`, { space, repo: person.did })
   const credential = await credentialFor(host, space, authority)
   return until(`the host to hear of ${person.name}`, async () => {
     const { json: said } = await writers(host, credential)
     return said?.repos?.find(({ repo, repoRev }) => repo === person.did && repoRev >= json.commit.rev)
-  })
+  }, seconds)
 }
 
 // What a client asked of which server, in a form that says who is who.

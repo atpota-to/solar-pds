@@ -11,9 +11,9 @@
 //! - `GET <stand-in>/get?<url>` for what is at a URL,
 //! - `GET <stand-in>/txt?<name>` for TXT records, one to a line,
 //! - `<method> <stand-in>/ask?<url>` for a request with a head and a body.
-//!   Its `Authorization` and its JSON go along, and the status, the body and
-//!   the `Retry-After` come back, all as they are. For a name that leads
-//!   nowhere the stand-in hangs up.
+//!   Its headers and its JSON go along, and the status, the body and the
+//!   `Retry-After` come back, all as they are. For a name that leads nowhere
+//!   the stand-in hangs up.
 //!
 //! Everything else is the server as it is.
 //!
@@ -72,6 +72,7 @@ impl Outside for StandIn {
         if let Some(authorization) = ask.authorization {
             headers.push(("authorization", authorization));
         }
+        headers.extend_from_slice(ask.headers);
         let url = format!("{}/ask?{}", self.0, ask.url);
         let answer = request(ask.method, &url, &headers, ask.json, &limits)
             .map_err(|e| Trouble::Unreachable(e.to_string()))?;

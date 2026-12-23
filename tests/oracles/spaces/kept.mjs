@@ -140,6 +140,22 @@ export const KEPT = [
     why: "that somebody had a personal space is nobody else's business, once it is gone as before",
   },
 
+  // ── A night asleep ──
+  {
+    chapter: 'a night asleep',
+    where: 'host',
+    step: 'the host is awake, and hears of it soon',
+    answer: 'it did',
+    why: 'a server whose machine sleeps cannot leave it to the others to say everything again: the reference does not, after what a tunnel answers for a machine that is off',
+  },
+  {
+    chapter: 'a night asleep',
+    where: 'host',
+    step: 'since it asked',
+    answer: true,
+    why: 'once it is awake it asks those it knows to have written, each once, where their repos are',
+  },
+
   // ── Moving ──
   {
     chapter: 'moving',

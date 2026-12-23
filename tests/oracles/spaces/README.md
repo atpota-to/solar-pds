@@ -12,7 +12,7 @@ tools/compare-spaces.sh solar solar --only 'a syncer'
 tools/compare-spaces.sh reference reference  # nothing of ours: has the reference changed?
 ```
 
-A pair takes five to seven minutes, most of it spent waiting: for a notice
+A pair takes six to nine minutes, most of it spent waiting: for a notice
 that must not come, for a host that is away. `--only` takes part of a
 chapter's title and leaves the others out.
 
@@ -42,6 +42,7 @@ at which step.
 | a syncer | registers, is told, renews, lapses, comes back, is shut out, and hears that the space is deleted |
 | a managed space | a small managing app, which answers `checkAccess` well, badly and not at all |
 | away and back | a server that is down while others write, and a syncer that is down while a space is deleted |
+| a night asleep | a host whose machine is off while a member elsewhere goes on writing, and a member's server that falls asleep with something still to say |
 | moving | an account with its spaces goes from one server to the other, and those who stayed go on writing |
 | simcluster.net | its own client document, scopes and order of requests |
 
@@ -115,6 +116,13 @@ managing app. Solar PDS is a program beside it: `solarpds` for its command
 line, and in the place of `solarpds serve` the example
 `crates/server/examples/oauth-standin.rs`, which is built of the same parts
 but has a stand-in ask the internet for it.
+
+In "a night asleep" the machine under a server is off. Solar PDS is told by
+`solarpds wind-down` that it will be, is killed, starts again on its store and
+is told by `solarpds wake` that the power is back, as whatever watches the
+battery does it. The reference is closed and started again on its folder, in the same
+process. Meanwhile its name answers 530, which is what a tunnel answers for a
+machine that is off.
 
 Credentials last ten minutes and sessions two hours, so time is moved on:
 `Date` in Node, and `clock.c` before the C library for Solar PDS. That moves
