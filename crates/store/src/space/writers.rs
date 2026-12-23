@@ -114,6 +114,15 @@ fn has_room(tx: &Transaction<'_>, space: i64, did: &str) -> Result<bool, Error> 
     Ok(unlisted < MAX_UNLISTED_WRITERS)
 }
 
+/// The revision a writer's repo had when it was last heard of, whether the
+/// writer has been taken out since or not.
+fn repo_rev(conn: &Connection, space: i64, did: &str) -> Result<Option<i64>, Error> {
+    Ok(conn
+        .prepare_cached("SELECT repo_rev FROM space_writer WHERE space = ?1 AND did = ?2")?
+        .query_row((space, did), |row| row.get(0))
+        .optional()?)
+}
+
 /// Whether a writer has been taken out since the space was at a revision. If
 /// so, puts down the head that has come of its repo all the same, so that only
 /// a later one brings it back.
@@ -158,13 +167,10 @@ fn hosted_row(
 
 impl Store {
     /// Puts a writer's new head in a space's set of writers, and moves the
-    /// space's own revision on. `None`, and no change, if the set has that head
-    /// or a newer one already, also if the writer has been taken out since: a
-    /// notice that was long on its way does not bring it back, and a newer one
-    /// does.
+    /// space's own revision on. One that had been taken out is in it again.
     ///
-    /// Whether the writer may is for the caller. `kept` is for one there is
-    /// always room for: the authority itself.
+    /// Whether the writer may, and whether the head is new, is for the caller.
+    /// `kept` is for one there is always room for: the authority itself.
     fn put_writer(
         &self,
         tx: &Transaction<'_>,
@@ -173,22 +179,15 @@ impl Store {
         kept: bool,
         (rev, data): (Tid, &[u8; 32]),
         now_micros: u64,
-    ) -> Result<Option<SpaceStep>, SpaceError> {
+    ) -> Result<SpaceStep, SpaceError> {
         let rev = rev_value(rev).ok_or(Error::Corrupt("a revision out of range"))?;
-        let had: Option<i64> = tx
-            .prepare_cached("SELECT repo_rev FROM space_writer WHERE space = ?1 AND did = ?2")?
-            .query_row((space, did), |row| row.get(0))
-            .optional()?;
-        match had {
-            Some(had) if had >= rev => return Ok(None),
-            Some(_) => {}
-            None if kept => {}
-            None => make_room(tx, space, did, now_micros)?,
+        if !kept && repo_rev(tx, space, did)?.is_none() {
+            make_room(tx, space, did, now_micros)?;
         }
         let step = self.next_step(tx, space, None, now_micros)?;
         let space_rev = rev_value(step.rev).ok_or(Error::Corrupt("a revision out of range"))?;
         keep_writer(tx, space, did, (rev, data), space_rev)?;
-        Ok(Some(step))
+        Ok(step)
     }
 
     /// Takes a writer out of the set, inside the caller's transaction. `None`,
@@ -250,9 +249,11 @@ impl Store {
                 Decision::No => {}
                 Decision::Yes => {
                     let head = (done.rev, &done.data);
+                    // The head is new whatever the set says: it was made here
+                    // this moment.
                     done.step = match self.put_writer(tx, id, did, own, head, now_micros) {
                         Err(SpaceError::TooMany(_)) => None,
-                        other => other?,
+                        other => Some(other?),
                     };
                 }
             }
@@ -267,8 +268,8 @@ impl Store {
 
     /// Takes the word of another host of a repo's new head, or that of a repo
     /// here which its commit could not settle: see
-    /// [`Owed::Judge`](super::Owed::Judge). `None` if it was known, or is older
-    /// than what is.
+    /// [`Owed::Judge`](super::Owed::Judge). `None`, and no change, if it was
+    /// known, or is older than what is.
     ///
     /// `judged` is the policy a managing app has been asked under and has said
     /// yes to. It must still be the space's ([`SpaceError::NotJudged`]); under
@@ -304,11 +305,13 @@ impl Store {
             Decision::AskManagingApp | Decision::Yes => {}
         }
         let head = (rev, data);
-        let step = if out_since(&tx, space.id, did.as_str(), head, space.rev)? {
+        let step = if out_since(&tx, space.id, did.as_str(), head, space.rev)?
+            || repo_rev(&tx, space.id, did.as_str())? >= rev_value(rev)
+        {
             None
         } else {
             let own = did == authority;
-            self.put_writer(&tx, space.id, did.as_str(), own, head, now_micros)?
+            Some(self.put_writer(&tx, space.id, did.as_str(), own, head, now_micros)?)
         };
         tx.commit()?;
         Ok(step)
