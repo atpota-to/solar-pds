@@ -21,7 +21,7 @@ use crate::now_micros;
 use solarpds_drisl::Cid;
 use solarpds_repo::plc::State;
 use solarpds_space::SetHash;
-use solarpds_store::space::{SpaceError, SpaceHead};
+use solarpds_store::space::{ArchiveError, SpaceError, SpaceHead};
 use solarpds_store::{Account, Store};
 use solarpds_syntax::SpaceRef;
 use std::cell::OnceCell;
@@ -529,6 +529,14 @@ impl Arriving<'_> {
             (Err(_), Some(failure)) => Err(Trouble::This(format!(
                 "the repo did not come whole: {failure}"
             ))),
+            // It is a record where it comes from, and can be had there.
+            (Err(e @ SpaceError::Archive(ArchiveError::TooDeep(_))), None) => {
+                Err(Trouble::This(format!(
+                    "{e} Take that record out at {}, or give --leave-space {}",
+                    self.old.base,
+                    typed(space.as_str())
+                )))
+            }
             (Err(e), None) => Err(trouble(&e)),
         }
     }

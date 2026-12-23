@@ -88,9 +88,12 @@ fn an_archive_is_to_the_byte_what_the_reference_writes() {
         let import = store.space_import_repo(&theirs, space(THEIR_SPACE), &mut &whole[..], THEN);
         match import {
             // What the reference's reader takes and is not in the data model,
-            // or names no space: the tests of the format have each by name.
+            // is nested more deeply than is taken here, or names no space: the
+            // tests of the format have each by name.
             Err(SpaceError::Archive(
-                ArchiveError::NotARecord(_) | ArchiveError::Commit(CommitError::Field("space")),
+                ArchiveError::NotARecord(_)
+                | ArchiveError::TooDeep(_)
+                | ArchiveError::Commit(CommitError::Field("space")),
             )) => {
                 stricter += 1;
                 continue;

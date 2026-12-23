@@ -289,10 +289,11 @@ If a space cannot be brought, the move stops before anything is final and
 names it. It stops as well if an account that has spaces is to go to a server
 that knows of none. `--without-spaces` moves without them and leaves them
 where they are, where nobody can read them once the account has moved.
-`move-in` can leave a single one there with `--leave-space`, and changes
-nothing of a space that stayed here once, unless `--replace-space` says so.
-After `move-out` a copy of what the account wrote stays in the store. The
-commands, and what a move can lose, are in
+`move-in` can leave a single one there with `--leave-space`, such as one with
+a record nested more than 32 deep, which is more than is taken here, and
+changes nothing of a space that stayed here once, unless `--replace-space`
+says so. After `move-out` a copy of what the account wrote stays in the store.
+The commands, and what a move can lose, are in
 [identity](identity.md#moving-in-and-out).
 
 ## what it answers

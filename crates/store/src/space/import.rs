@@ -18,7 +18,7 @@ use super::repo::{next_rev, published, space_number, too_long};
 use super::{SpaceCommitted, SpaceError, links, repo, rows, schema};
 use crate::{Account, Error, Store, rev_value};
 use rusqlite::{Transaction, TransactionBehavior};
-use solarpds_drisl::{Cid, Value};
+use solarpds_drisl::{Cid, MAX_DEPTH, Value};
 use solarpds_repo::{blob_refs, record_type};
 use solarpds_space::star::{self, Item, LIMITS, Reader, StarError};
 use solarpds_space::{
@@ -91,6 +91,8 @@ pub enum ArchiveError {
     /// What it has under this name is not a record, or no record can have the
     /// name.
     NotARecord(String),
+    /// The record of this name is nested more than [`MAX_DEPTH`] deep.
+    TooDeep(String),
     /// The record of this name says that it is of another collection's type.
     WrongType(String),
     /// Its records are not those its commit is of: one is missing, or changed,
@@ -117,6 +119,11 @@ impl fmt::Display for ArchiveError {
                 f,
                 "What the archive has under {path:?} is not a record, or no record can have that \
                  name."
+            ),
+            ArchiveError::TooDeep(path) => write!(
+                f,
+                "The archive's record {path} is nested more than {MAX_DEPTH} deep, which is more \
+                 than is taken here."
             ),
             ArchiveError::WrongType(path) => write!(
                 f,
@@ -224,9 +231,13 @@ pub fn archive_whole(input: &mut dyn Read) -> Result<[u8; 32], SpaceError> {
 
 /// What an archive has under a key, if it is a record and has a record's name.
 fn record_at<'a>(key: &'a [u8], value: &[u8]) -> Result<(RepoPath<'a>, Cid), ArchiveError> {
-    star::record(key, value).map_err(|_| {
+    star::record(key, value).map_err(|e| {
         let name = String::from_utf8_lossy(key);
-        ArchiveError::NotARecord(name.chars().take(SAID_BACK).collect())
+        let name = name.chars().take(SAID_BACK).collect();
+        match e {
+            StarError::TooDeep => ArchiveError::TooDeep(name),
+            _ => ArchiveError::NotARecord(name),
+        }
     })
 }
 
