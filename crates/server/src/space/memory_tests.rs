@@ -339,6 +339,20 @@ const NOW: u64 = 1_800_000_000;
 /// it started, in milliseconds.
 const LONG_UP: u64 = (ONCE_LASTS_SECS + CLOCK_SKEW_SECS) * 1000;
 
+impl Once {
+    /// Uses a token up, if it can be, for somebody who is known or is not.
+    fn uses(&mut self, used: &Used<'_>, known: bool, up_ms: u64, now: u64) -> Result<(), NotOnce> {
+        self.is_unused(used, known, up_ms, now)?;
+        self.keep(used, known);
+        Ok(())
+    }
+
+    /// The same for a stranger.
+    fn first_use(&mut self, used: &Used<'_>, up_ms: u64, now: u64) -> Result<(), NotOnce> {
+        self.uses(used, false, up_ms, now)
+    }
+}
+
 #[test]
 fn a_token_is_good_once_for_each_kind_and_issuer() {
     use Single::{Attestation, Delegation};
@@ -422,20 +436,69 @@ fn when_there_is_no_room_the_oldest_of_whoever_has_most_makes_way() {
             assert_eq!(take(&mut once, &format!("crowd {issuer}"), n), Ok(()));
         }
     }
-    assert_eq!(once.entries.len(), MOST_ONCE);
+    assert_eq!(once.others.len(), MOST_ONCE);
     for n in 0..100 {
         assert_eq!(take(&mut once, "someone", n), Ok(()), "{n}");
         assert_eq!(take(&mut once, "someone", n), Err(NotOnce::Again), "{n}");
     }
-    assert_eq!(once.entries.len(), MOST_ONCE);
-    // Where nobody has many, there is nobody to make way.
+    assert_eq!(once.others.len(), MOST_ONCE);
+    // Also where nobody has many: whoever comes next is not refused.
     let mut once = Once::new();
-    for issuer in 0..MOST_ONCE / FEW {
-        for n in 0..FEW {
-            assert_eq!(take(&mut once, &format!("crowd {issuer}"), n), Ok(()));
-        }
+    for issuer in 0..MOST_ONCE {
+        assert_eq!(take(&mut once, &format!("crowd {issuer}"), 0), Ok(()));
     }
-    assert_eq!(take(&mut once, "someone", 1), Err(NotOnce::TooMany));
+    assert_eq!(take(&mut once, "someone", 1), Ok(()));
+    assert_eq!(once.others.len(), MOST_ONCE);
+    assert_eq!(take(&mut once, "someone", 1), Err(NotOnce::Again));
+    assert_eq!(take(&mut once, "crowd 1", 0), Err(NotOnce::Again));
+    assert_eq!(take(&mut once, "crowd 0", 0), Ok(()), "it was the oldest");
+}
+
+/// What anybody uses makes way for those who are known, and never the other
+/// way round. However many of the others there are, no token of theirs is
+/// good twice, and what others use of an app leaves them its share.
+#[test]
+fn no_crowd_pushes_out_the_token_of_somebody_who_is_known() {
+    let mut once = Once::new();
+    let take = |once: &mut Once, kind, issuer: &str, n: usize, known| {
+        let jti = n.to_string();
+        once.uses(&used(kind, issuer, &jti, NOW + 60), known, LONG_UP, NOW)
+    };
+    let (word, app) = (Single::Delegation, Single::Attestation);
+    assert_eq!(take(&mut once, word, "member", 1, true), Ok(()));
+    for n in 0..MOST_OF_APP {
+        assert_eq!(take(&mut once, app, "app", n, false), Ok(()));
+    }
+    let more = MOST_OF_APP;
+    assert_eq!(
+        take(&mut once, app, "app", more, false),
+        Err(NotOnce::TooMany)
+    );
+    assert_eq!(take(&mut once, app, "app", more, true), Ok(()));
+    for n in 0..2 * MOST_ONCE {
+        assert_eq!(take(&mut once, word, &format!("one {n}"), 1, false), Ok(()));
+    }
+    assert_eq!(once.known.len() + once.others.len(), MOST_ONCE);
+    for known in [true, false] {
+        let again = Err(NotOnce::Again);
+        assert_eq!(take(&mut once, word, "member", 1, known), again);
+        assert_eq!(take(&mut once, app, "app", more, known), again);
+    }
+    // Those who are known can have all the room. Then others have to wait,
+    // and among themselves the oldest of whoever has the most goes.
+    for n in 2..MOST_ONCE {
+        let who = format!("member {}", n / 100);
+        assert_eq!(take(&mut once, word, &who, n, true), Ok(()));
+    }
+    assert_eq!((once.known.len(), once.others.len()), (MOST_ONCE, 0));
+    let refused = take(&mut once, word, "stranger", 1, false);
+    assert_eq!(refused, Err(NotOnce::TooMany));
+    assert_eq!(take(&mut once, word, "last", 1, true), Ok(()));
+    assert_eq!(once.known.len(), MOST_ONCE);
+    assert_eq!(
+        take(&mut once, word, "member", 1, true),
+        Err(NotOnce::Again)
+    );
 }
 
 #[test]

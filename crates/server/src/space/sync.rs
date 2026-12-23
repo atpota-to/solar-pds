@@ -17,7 +17,7 @@
 //! the space is looked at again from the start, until nothing is left to ask:
 //! a credential is only ever given by the policy there is at that moment.
 
-use super::caller::{available, host_reader, no_space, one_at_a_time, use_once};
+use super::caller::{available, host_reader, no_space, one_at_a_time, unused};
 use super::host::{json, reference, space, spaces_off, text};
 use super::identities::{Unsigned, origin, signed};
 use super::managed::{self, Access as Said};
@@ -86,35 +86,36 @@ pub(super) fn authorize_space_sync(
         errand.is_known();
     }
     let client = request.client(office, &mut errand)?;
-    // Both are good, and only now is either used up: nobody can use up
-    // another's, nor does one go to waste for a fault in the other.
-    if let Some(token) = &who {
-        let used = Used {
-            kind: Single::Delegation,
-            issuer: &token.iss,
-            jti: &token.jti,
-            iat: token.iat,
-            exp: token.exp,
-        };
-        use_once(office, &used)?;
-    }
-    if let Some(client) = &client {
-        let used = Used {
-            kind: Single::Attestation,
-            issuer: &client.client_id,
-            jti: &client.jti,
-            iat: client.iat.and_then(|iat| u64::try_from(iat).ok()),
-            exp: u64::try_from(client.exp).unwrap_or(0),
-        };
-        use_once(office, &used)?;
+    // Both are good. Neither is used up before a credential is given for it,
+    // so nobody can use up another's, nor does one go to waste for a fault in
+    // the other, or for an app that does not answer.
+    let delegation = who.as_ref().map(|token| Used {
+        kind: Single::Delegation,
+        issuer: &token.iss,
+        jti: &token.jti,
+        iat: token.iat,
+        exp: token.exp,
+    });
+    let attestation = client.as_ref().map(|client| Used {
+        kind: Single::Attestation,
+        issuer: &client.client_id,
+        jti: &client.jti,
+        iat: client.iat.and_then(|iat| u64::try_from(iat).ok()),
+        exp: u64::try_from(client.exp).unwrap_or(0),
+    });
+    let shown = [delegation, attestation];
+    for token in shown.iter().flatten() {
+        unused(office, token, known)?;
     }
 
     let reader = Reader {
         space: request.space,
         key: &request.key,
         who: who.as_ref().and_then(|token| Did::new(&token.iss).ok()),
+        known,
         client: client.as_ref().map(|client| client.client_id.as_str()),
         notify: request.notify.as_ref(),
+        shown,
     };
     let mut found = Found::default();
     for _ in 0..MOST_LOOKS {
@@ -138,7 +139,7 @@ pub(super) fn authorize_space_sync(
                     &app,
                     reader.who.map(|who| who.as_str()),
                     reader.client,
-                    known,
+                    reader.known,
                 );
                 let said = said.map_err(|missing| no_answer(&missing))?;
                 found.app = Some((policy, said));
@@ -365,10 +366,14 @@ struct Reader<'r> {
     key: &'r PublicKey,
     /// For whom they ask, if they have shown it.
     who: Option<Did<'r>>,
+    /// Whether that is somebody known in the space: see [`is_known`].
+    known: bool,
     /// The app they are, if they have shown it.
     client: Option<&'r str>,
     /// Where they want to be told of changes.
     notify: Option<&'r Notify<'r>>,
+    /// The tokens they have shown it with, each good once.
+    shown: [Option<Used<'r>>; 2],
 }
 
 /// What others have said, for as long as a request lasts.
@@ -464,7 +469,9 @@ impl<'r> Reader<'r> {
 
     /// Gives the credential, if a last look finds nothing in its way, and puts
     /// the reader on the list of those who are told of changes for as long as
-    /// the credential lasts.
+    /// the credential lasts. That uses up what they have shown. All of it is
+    /// done with the store in hand, so of many who show one token one is let
+    /// in.
     fn give(&self, office: Office<'_>, call: &Call, found: &Found) -> Result<Response, Failure> {
         let app = office.app();
         let (hosted, next) = self.look(office, &app, found)?;
@@ -476,6 +483,9 @@ impl<'r> Reader<'r> {
                 return Err(failure);
             }
             Next::AskApp(..) | Next::AskReader(_) => return Err(changed_meanwhile()),
+        }
+        for token in self.shown.iter().flatten() {
+            unused(office, token, self.known)?;
         }
         let store = app.store();
         let now_secs = office.memory.spaces.now_secs();
@@ -523,6 +533,9 @@ impl<'r> Reader<'r> {
             }
             _ => hosted.rev,
         };
+        for token in self.shown.iter().flatten() {
+            office.memory.spaces.use_up(token, self.known);
+        }
         drop(app);
         let mut body = b"{".to_vec();
         field(&mut body, "credential", &credential);

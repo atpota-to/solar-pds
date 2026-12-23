@@ -145,19 +145,18 @@ fn revoked(
 /// Uses a token that is good once.
 fn once(office: Office<'_>, _: &Call, _: &Caller, given: Given<'_>) -> Result<Response, Failure> {
     let input = input(given);
-    use_once(
-        office,
-        &Used {
-            kind: match input["kind"].as_str() {
-                Some("attestation") => Single::Attestation,
-                _ => Single::Delegation,
-            },
-            issuer: input["issuer"].as_str().unwrap(),
-            jti: input["jti"].as_str().unwrap(),
-            iat: input["iat"].as_u64(),
-            exp: input["exp"].as_u64().unwrap(),
+    let used = Used {
+        kind: match input["kind"].as_str() {
+            Some("attestation") => Single::Attestation,
+            _ => Single::Delegation,
         },
-    )?;
+        issuer: input["issuer"].as_str().unwrap(),
+        jti: input["jti"].as_str().unwrap(),
+        iat: input["iat"].as_u64(),
+        exp: input["exp"].as_u64().unwrap(),
+    };
+    unused(office, &used, false)?;
+    office.memory.spaces.use_up(&used, false);
     Ok(say(&json!({})))
 }
 

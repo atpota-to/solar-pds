@@ -351,6 +351,7 @@ says otherwise. The times in which things are told are
 | archives taken in at once; for one account | 4; 2 | `MOST`, `MOST_EACH`, [`server/src/space/moving.rs`](../crates/server/src/space/moving.rs) |
 | a token that asks to be let in: how long it may last | 10 minutes | `MAX_DELEGATION_SECS`, [`space/src/tokens.rs`](../crates/space/src/tokens.rs) |
 | a credential from another host: the same | an hour | `MAX_CREDENTIAL_SECS`, the same |
+| tokens of those who asked to be let in, remembered as used; of one account; of one app | 4,096; 128; 1,024 | `MOST_ONCE`, `MOST_OF_ACCOUNT`, `MOST_OF_APP`, [`server/src/space/memory.rs`](../crates/server/src/space/memory.rs) |
 | how long a managing app or a listener has to answer | 10 seconds | `PATIENCE`, [`server/src/space/managed.rs`](../crates/server/src/space/managed.rs) and [`sync.rs`](../crates/server/src/space/sync.rs) |
 | notices from one account elsewhere, in an hour; in a day | 1,500; 10,000 | `ISSUER_HOUR`, `ISSUER_DAY`, [`server/src/space/memory.rs`](../crates/server/src/space/memory.rs) |
 | notices of one space in an hour from strangers, who are on no list and have not written there; from one of them; from one network | 600; 60; 300 | `SPACE_HOUR`, `STRANGER_HOUR`, `NETWORK_HOUR`, the same |
@@ -371,6 +372,11 @@ known in a space, on its list or as one whom its app let write, has another,
 once their token was found to be theirs. To find that out for a `did:web` that
 was not looked up lately is a stranger's question still, so they may have to
 come again.
+
+A token that asks to be let in is used up when somebody is let in by it, and
+not when they are refused. When more are used than are remembered, the oldest
+of strangers' are forgotten first, and one of those could be used again until
+it ends.
 
 How much an account's own apps write is not bounded, and the disk is the
 end of it, as for public posts.

@@ -7,7 +7,9 @@
 //!
 //! Each part has a lock of its own, held for as long as it takes to look
 //! something up, and never while another is taken, the store is waited for
-//! or another server is asked. Times in milliseconds are by the clock of
+//! or another server is asked. Whoever has the store may take one: that a
+//! token is used up is put down with the store in hand, so that nobody else
+//! uses it meanwhile. Times in milliseconds are by the clock of
 //! [`crate::oauth::Memory::now_ms`], which nobody sets. Times in seconds are
 //! the time of day, which is what a token has.
 
@@ -104,13 +106,24 @@ impl SpaceMemory {
         crate::oauth::unix_micros()
     }
 
-    /// Remembers that a token which is good once was used, or says why it is
-    /// not to be used. `up_ms` is how long this server has been up. It is
-    /// asked last, when the token is known to be good: until then anyone
-    /// could have made it.
-    pub(crate) fn use_once(&self, used: &Used<'_>, up_ms: u64) -> Result<(), NotOnce> {
+    /// Says why a token which is good once is not to be used, if it is not.
+    /// `up_ms` is how long this server has been up. It is asked when the token
+    /// is known to be good: until then anyone could have made it. `known` says
+    /// whether it was shown for somebody who is known in the space.
+    pub(super) fn is_unused(
+        &self,
+        used: &Used<'_>,
+        known: bool,
+        up_ms: u64,
+    ) -> Result<(), NotOnce> {
         let now_secs = self.now_secs();
-        hold(&self.once).first_use(used, up_ms, now_secs)
+        hold(&self.once).is_unused(used, known, up_ms, now_secs)
+    }
+
+    /// Remembers that a token was used. Whoever does so has the store, and
+    /// has had it since they asked whether it was.
+    pub(super) fn use_up(&self, used: &Used<'_>, known: bool) {
+        hold(&self.once).keep(used, known);
     }
 
     /// Remembers that credentials for a space were taken back, for when that
@@ -512,6 +525,17 @@ pub(crate) struct Used<'t> {
     pub exp: u64,
 }
 
+impl Used<'_> {
+    /// Whose it is and what it is called, as they are kept.
+    fn short(&self) -> (u64, u64) {
+        let kind = match self.kind {
+            Single::Delegation => "delegation",
+            Single::Attestation => "attestation",
+        };
+        (short(&[kind, self.issuer]), short(&[self.jti]))
+    }
+}
+
 /// Why a token that is good once is not taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NotOnce {
@@ -522,7 +546,7 @@ pub(crate) enum NotOnce {
     Perhaps,
     /// It lasts for longer than it could be remembered.
     TooLong,
-    /// Too many have come, from whoever made it or from everyone.
+    /// Too many have been used, of whoever made it or of people who are known.
     TooMany,
 }
 
@@ -535,32 +559,48 @@ const MOST_ONCE: usize = 4096;
 const MOST_OF_ACCOUNT: usize = 128;
 /// The most of one app's, which has those of all who use it.
 const MOST_OF_APP: usize = 1024;
-/// How many any issuer may keep when there is no more room, whoever has the
-/// most of them.
-const FEW: usize = 32;
 
 /// The tokens that are good once and were used, each until it would not be
-/// good any more. What anybody may add to is filled by somebody sooner or
-/// later. So each issuer has a share, and one that has had it is refused and
-/// pushes nobody else's out. When all the room is taken, the oldest of
-/// whoever has the most makes way: they could use that one again, and had no
-/// need of so many.
+/// good any more. A token is used when its reader is given a credential, and
+/// by nothing else. So whoever may not read a space adds nothing here, and one
+/// that was refused is looked at anew when it is shown again, which may have
+/// the space's app asked again.
+///
+/// What anybody may add to is filled by somebody sooner or later, as this can
+/// be where a space is open to all. So each issuer has a share. And those of
+/// people who are known in the space are kept apart: while there is one of
+/// anybody else, that one makes way when there is no more room, the oldest of
+/// whoever has the most. A stranger could then use it a second time, if more
+/// than four thousand were given a credential in the few minutes it is good
+/// for. That is less than what it would come to to refuse whoever comes next.
 struct Once {
-    /// The kind and the issuer of each, what it is called, and when it goes,
-    /// in the order they came.
-    entries: Vec<(u64, u64, u64)>,
+    /// Those of people who are known, and of the apps they came with.
+    known: Vec<UsedUp>,
+    /// Those of everybody else.
+    others: Vec<UsedUp>,
 }
+
+/// One that was used: its kind and its issuer, what it is called, and when it
+/// goes. They are kept in the order they came.
+type UsedUp = (u64, u64, u64);
 
 impl Once {
     /// None.
     const fn new() -> Once {
         Once {
-            entries: Vec::new(),
+            known: Vec::new(),
+            others: Vec::new(),
         }
     }
 
-    /// See [`SpaceMemory::use_once`].
-    fn first_use(&mut self, used: &Used<'_>, up_ms: u64, now_secs: u64) -> Result<(), NotOnce> {
+    /// See [`SpaceMemory::is_unused`].
+    fn is_unused(
+        &mut self,
+        used: &Used<'_>,
+        known: bool,
+        up_ms: u64,
+        now_secs: u64,
+    ) -> Result<(), NotOnce> {
         let longest = ONCE_LASTS_SECS + CLOCK_SKEW_SECS;
         if used.exp > now_secs.saturating_add(longest) {
             return Err(NotOnce::TooLong);
@@ -572,42 +612,58 @@ impl Once {
                 return Err(NotOnce::Perhaps);
             }
         }
-        self.entries.retain(|(.., until)| *until >= now_secs);
-        let (kind, share) = match used.kind {
-            Single::Delegation => ("delegation", MOST_OF_ACCOUNT),
-            Single::Attestation => ("attestation", MOST_OF_APP),
-        };
-        let (who, what) = (short(&[kind, used.issuer]), short(&[used.jti]));
-        let theirs = self.entries.iter().filter(|(there, ..)| *there == who);
-        if theirs.clone().any(|(_, there, _)| *there == what) {
+        for list in [&mut self.known, &mut self.others] {
+            list.retain(|(.., until)| *until >= now_secs);
+        }
+        let named = used.short();
+        let mut all = self.known.iter().chain(&self.others);
+        if all.any(|(who, what, _)| (*who, *what) == named) {
             return Err(NotOnce::Again);
         }
-        if theirs.count() >= share || self.entries.len() >= MOST_ONCE && !self.make_room() {
+        let share = match used.kind {
+            Single::Delegation => MOST_OF_ACCOUNT,
+            Single::Attestation => MOST_OF_APP,
+        };
+        let list = if known { &self.known } else { &self.others };
+        let theirs = list.iter().filter(|(who, ..)| *who == named.0).count();
+        if theirs >= share || !known && self.known.len() >= MOST_ONCE {
             return Err(NotOnce::TooMany);
         }
-        let until = used.exp.saturating_add(CLOCK_SKEW_SECS);
-        self.entries.push((who, what, until));
         Ok(())
     }
 
-    /// Lets go of the oldest of whoever has the most, if that is more than a
-    /// few. Returns whether there was one.
-    fn make_room(&mut self) -> bool {
-        let mut all: Vec<u64> = self.entries.iter().map(|(who, ..)| *who).collect();
-        all.sort_unstable();
-        let runs = all.chunk_by(|one, next| one == next);
-        let most = runs.max_by_key(|run| run.len());
-        let Some(&who) = most
-            .filter(|run| run.len() > FEW)
-            .and_then(|run| run.first())
-        else {
-            return false;
+    /// See [`SpaceMemory::use_up`].
+    fn keep(&mut self, used: &Used<'_>, known: bool) {
+        if self.known.len() + self.others.len() >= MOST_ONCE {
+            make_way(if self.others.is_empty() {
+                &mut self.known
+            } else {
+                &mut self.others
+            });
+        }
+        let (who, what) = used.short();
+        let list = if known {
+            &mut self.known
+        } else {
+            &mut self.others
         };
-        let oldest = self.entries.iter().position(|(there, ..)| *there == who);
-        oldest.is_some_and(|at| {
-            self.entries.remove(at);
-            true
-        })
+        list.push((who, what, used.exp.saturating_add(CLOCK_SKEW_SECS)));
+    }
+}
+
+/// Lets go of the oldest of whoever has the most, or of all of them if they
+/// have as many.
+fn make_way(list: &mut Vec<UsedUp>) {
+    let mut all: Vec<u64> = list.iter().map(|(who, ..)| *who).collect();
+    all.sort_unstable();
+    let has = |who: u64| {
+        let upto = all.partition_point(|other| *other <= who);
+        upto - all.partition_point(|other| *other < who)
+    };
+    let runs = all.chunk_by(|one, next| one == next);
+    let most = runs.map(<[u64]>::len).max();
+    if let Some(at) = list.iter().position(|(who, ..)| Some(has(*who)) == most) {
+        list.remove(at);
     }
 }
 

@@ -12,6 +12,7 @@ use crate::space_support::syncer::{Mac, Syncer};
 use crate::space_support::{Ill, Person, World, by_members, until};
 use serde_json::json;
 use solarpds_repo::Curve;
+use solarpds_store::{PowerState, Store};
 use solarpds_syntax::{Did, SpaceRef, Tid};
 use std::sync::Arc;
 use std::time::Duration;
@@ -408,4 +409,85 @@ fn a_member_is_let_in_while_strangers_have_every_turn_they_can() {
         assert_eq!(of_listed.0, 503, "{}", of_listed.2);
         assert_eq!(of_listed, of_not);
     });
+}
+
+/// A token that got its reader nothing is not used up. It is refused a second
+/// time in the words of the first, whether there is such a space or not, and
+/// is good once when its owner may read the space.
+#[test]
+fn a_token_that_was_refused_is_good_once_when_its_owner_may_read_the_space() {
+    let world = World::new();
+    let (here, ann, [ben, _]) = known_and_not(&world);
+    let (kept, never) = (ann.space("kept"), ann.space("never"));
+    let policy = by_members(false, false);
+    here.server.keep_space(&ann, &kept, &policy, &[]);
+    let tokens = [&kept, &never].map(|space| sent(&ben, space, json!({})));
+    let show = |at: usize| {
+        let input = json!({"delegationToken": tokens[at]});
+        whole(&authorize_from(&here, 1, [&kept, &never][at], input))
+    };
+    let (of_kept, of_never) = ([show(0), show(0)], [show(1), show(1)]);
+    assert_eq!(of_kept, of_never);
+    assert_eq!(of_kept[0], of_kept[1]);
+    assert_eq!(of_kept[0].0, 400, "{}", of_kept[0].2);
+    let store = here.server.store();
+    let hosted = store.hosted_space(SpaceRef::new(&kept).unwrap());
+    let member = solarpds_space::Member {
+        read: true,
+        write: true,
+    };
+    let did = Did::new(&ben.did).unwrap();
+    store
+        .space_members_put(
+            &hosted.unwrap().unwrap(),
+            &[(did, member)],
+            now() * 1_000_000,
+        )
+        .unwrap();
+    assert_eq!(show(0).0, 200);
+    let again = show(0);
+    assert_eq!(again.0, 400);
+    assert!(again.2.contains("good once"), "{}", again.2);
+}
+
+/// What goes wrong before a credential is given uses up no token: an app that
+/// is silent, an address that does not confirm, a list that cannot be written.
+#[test]
+fn a_token_is_as_good_as_new_after_anything_that_went_wrong() {
+    let world = World::new();
+    let (here, ann, [ben, _]) = known_and_not(&world);
+    let space = ann.space("managed");
+    let policy = managed("did:web:manager.test#access");
+    here.server.keep_space(&ann, &space, &policy, &[]);
+    manager(&world, "manager.test");
+    let ask = format!("https://manager.test/{CHECK}");
+    world.does(&ask, |_| says(500, "{}"));
+    let new = app(&world, "new.example.com", 5);
+    let input = json!({
+        "delegationToken": sent(&ben, &space, json!({})),
+        "clientAttestation": attested(&new, &space, json!({})),
+        "notify": {"endpoint": "https://reader.test", "token": "secret"},
+    });
+    let show = || authorize_from(&here, 1, &space, input.clone());
+    assert_eq!(show().error(), (502, "UpstreamFailure".into()));
+    world.does(&ask, |_| may(true));
+    assert_eq!(show().error(), (400, "RegistrationNotConfirmed".into()));
+    // Writes are closed as the address says yes, after all has been looked at.
+    let confirm = "https://reader.test/xrpc/com.atproto.space.confirmRegistration";
+    let path = here.server.path.clone();
+    let power = move |state| {
+        let store = Store::open(&path).unwrap();
+        store.set_power(state, None, now() * 1_000_000).unwrap();
+    };
+    let closes = power.clone();
+    world.does(confirm, move |asked| {
+        closes(PowerState::WindingDown);
+        echo(asked)
+    });
+    let closed = show();
+    assert_eq!(closed.status, 503, "{}", closed.text());
+    power(PowerState::Awake);
+    world.does(confirm, echo);
+    assert_eq!(show().status, 200);
+    assert_eq!(show().error(), (400, "InvalidDelegationToken".into()));
 }

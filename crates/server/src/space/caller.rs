@@ -319,9 +319,11 @@ fn not_signed(why: Unsigned, nobody: &'static str) -> Failure {
     }
 }
 
-/// Takes a token that is good once, or refuses it: one that was used, or may
-/// have been. It is asked last, once the token is known to be good.
-pub(crate) fn use_once(office: Office<'_>, used: &Used<'_>) -> Result<(), Failure> {
+/// Refuses a token that is good once if it was used, or may have been, or if
+/// too many are remembered of whoever made it. It is asked once the token is
+/// known to be good, and uses nothing up: that is for when it has got its
+/// reader something. `known` says whether they are known in the space.
+pub(super) fn unused(office: Office<'_>, used: &Used<'_>, known: bool) -> Result<(), Failure> {
     let memory = office.memory;
     let name = match used.kind {
         Single::Delegation => "InvalidDelegationToken",
@@ -329,7 +331,7 @@ pub(crate) fn use_once(office: Office<'_>, used: &Used<'_>) -> Result<(), Failur
     };
     memory
         .spaces
-        .use_once(used, memory.now_ms())
+        .is_unused(used, known, memory.now_ms())
         .map_err(|why| match why {
             NotOnce::Again => named(name, "The token has been used, and is good once.".into()),
             NotOnce::Perhaps => named(
