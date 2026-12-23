@@ -1,0 +1,2858 @@
+{
+ "about": "The policies of spaces, with the functions of @atproto/pds 0.7.3: what is kept of one, who may do what under it, the records that it and its members are written as, and the archives that a space's state moves in. Records are DRISL in hex. An answer of \"ask\" is the managing app's to give.",
+ "made_by": "policies.mjs",
+ "reference": "@atproto/space 0.1.3, star 0.1.2, crypto 0.5.9, syntax 0.8.0, structured-headers 1.0.1",
+ "policies": [
+  {
+   "name": "personal",
+   "policy": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "accepted": true,
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "publishes_policy": false,
+   "publishes_members": false,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a16524747970657820636f6d2e617470726f746f2e706572736f6e616c73706163652e706f6c696379"
+  },
+  {
+   "name": "personal with a field more",
+   "policy": {
+    "$type": "com.atproto.personalspace.policy",
+    "publishPolicy": true
+   },
+   "accepted": true,
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "publishes_policy": false,
+   "publishes_members": false,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a16524747970657820636f6d2e617470726f746f2e706572736f6e616c73706163652e706f6c696379"
+  },
+  {
+   "name": "member",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "accepted": true,
+   "value": {
+    "publicRead": false,
+    "publicWrite": false,
+    "publishPolicy": false,
+    "publishMembers": false,
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "publishes_policy": false,
+   "publishes_members": false,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f46b7075626c69635772697465f46d7075626c697368506f6c696379f46e7075626c6973684d656d62657273f4"
+  },
+  {
+   "name": "member, all of it",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true,
+    "publicWrite": true,
+    "allowedApps": [
+     "https://app.example.com/client-metadata.json",
+     "http://localhost"
+    ],
+    "publishPolicy": true,
+    "publishMembers": true
+   },
+   "accepted": true,
+   "value": {
+    "publicRead": true,
+    "publicWrite": true,
+    "allowedApps": [
+     "https://app.example.com/client-metadata.json",
+     "http://localhost"
+    ],
+    "publishPolicy": true,
+    "publishMembers": true,
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "publishes_policy": true,
+   "publishes_members": true,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a6652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f56b616c6c6f7765644170707382782c68747470733a2f2f6170702e6578616d706c652e636f6d2f636c69656e742d6d657461646174612e6a736f6e70687474703a2f2f6c6f63616c686f73746b7075626c69635772697465f56d7075626c697368506f6c696379f56e7075626c6973684d656d62657273f5"
+  },
+  {
+   "name": "member, all of it said to be the default",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": false,
+    "publicWrite": false,
+    "publishPolicy": false,
+    "publishMembers": false
+   },
+   "accepted": true,
+   "value": {
+    "publicRead": false,
+    "publicWrite": false,
+    "publishPolicy": false,
+    "publishMembers": false,
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "publishes_policy": false,
+   "publishes_members": false,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f46b7075626c69635772697465f46d7075626c697368506f6c696379f46e7075626c6973684d656d62657273f4"
+  },
+  {
+   "name": "member, open to read",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true
+   },
+   "accepted": true,
+   "value": {
+    "publicRead": true,
+    "publicWrite": false,
+    "publishPolicy": false,
+    "publishMembers": false,
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "publishes_policy": false,
+   "publishes_members": false,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f56b7075626c69635772697465f46d7075626c697368506f6c696379f46e7075626c6973684d656d62657273f4"
+  },
+  {
+   "name": "member, open to write",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicWrite": true
+   },
+   "accepted": true,
+   "value": {
+    "publicRead": false,
+    "publicWrite": true,
+    "publishPolicy": false,
+    "publishMembers": false,
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "publishes_policy": false,
+   "publishes_members": false,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f46b7075626c69635772697465f56d7075626c697368506f6c696379f46e7075626c6973684d656d62657273f4"
+  },
+  {
+   "name": "member, publishes the policy",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "publishPolicy": true
+   },
+   "accepted": true,
+   "value": {
+    "publicRead": false,
+    "publicWrite": false,
+    "publishPolicy": true,
+    "publishMembers": false,
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "publishes_policy": true,
+   "publishes_members": false,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f46b7075626c69635772697465f46d7075626c697368506f6c696379f56e7075626c6973684d656d62657273f4"
+  },
+  {
+   "name": "member, publishes the members",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "publishMembers": true
+   },
+   "accepted": true,
+   "value": {
+    "publicRead": false,
+    "publicWrite": false,
+    "publishPolicy": false,
+    "publishMembers": true,
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "publishes_policy": false,
+   "publishes_members": true,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f46b7075626c69635772697465f46d7075626c697368506f6c696379f46e7075626c6973684d656d62657273f5"
+  },
+  {
+   "name": "member, no app at all",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "allowedApps": []
+   },
+   "accepted": true,
+   "value": {
+    "publicRead": false,
+    "publicWrite": false,
+    "allowedApps": [],
+    "publishPolicy": false,
+    "publishMembers": false,
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "publishes_policy": false,
+   "publishes_members": false,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a6652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f46b616c6c6f77656441707073806b7075626c69635772697465f46d7075626c697368506f6c696379f46e7075626c6973684d656d62657273f4"
+  },
+  {
+   "name": "member, an app twice",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "allowedApps": [
+     "https://app.example.com/client-metadata.json",
+     "https://app.example.com/client-metadata.json"
+    ]
+   },
+   "accepted": true,
+   "value": {
+    "publicRead": false,
+    "publicWrite": false,
+    "allowedApps": [
+     "https://app.example.com/client-metadata.json",
+     "https://app.example.com/client-metadata.json"
+    ],
+    "publishPolicy": false,
+    "publishMembers": false,
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "publishes_policy": false,
+   "publishes_members": false,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a6652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f46b616c6c6f7765644170707382782c68747470733a2f2f6170702e6578616d706c652e636f6d2f636c69656e742d6d657461646174612e6a736f6e782c68747470733a2f2f6170702e6578616d706c652e636f6d2f636c69656e742d6d657461646174612e6a736f6e6b7075626c69635772697465f46d7075626c697368506f6c696379f46e7075626c6973684d656d62657273f4"
+  },
+  {
+   "name": "member with a field more",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRaed": true
+   },
+   "accepted": true,
+   "value": {
+    "publicRead": false,
+    "publicWrite": false,
+    "publishPolicy": false,
+    "publishMembers": false,
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "publishes_policy": false,
+   "publishes_members": false,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f46b7075626c69635772697465f46d7075626c697368506f6c696379f46e7075626c6973684d656d62657273f4"
+  },
+  {
+   "name": "member, publicRead is null",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": null
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Expected boolean value type (got null) at $.publicRead",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "member, publicRead is text",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": "true"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Expected boolean value type (got \"true\") at $.publicRead",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "member, publicWrite is 1",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicWrite": 1
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Expected boolean value type (got 1) at $.publicWrite",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "member, publishPolicy is an array",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "publishPolicy": []
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Expected boolean value type (got []) at $.publishPolicy",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "member, publishMembers is null",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "publishMembers": null
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Expected boolean value type (got null) at $.publishMembers",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "member, allowedApps is null",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "allowedApps": null
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Expected array value type (got null) at $.allowedApps",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "member, allowedApps is text",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "allowedApps": "https://app.example.com/client-metadata.json"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Expected array value type (got \"https://app.example.com/client-metadata.json\") at $.allowedApps",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "member, an app is a number",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "allowedApps": [
+     1
+    ]
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Expected string value type (got 1) at $.allowedApps[0]",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "member, an app is empty",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "allowedApps": [
+     ""
+    ]
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Invalid uri (got \"\") at $.allowedApps[0]",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "member, an app is no URI",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "allowedApps": [
+     "app.example.com"
+    ]
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Invalid uri (got \"app.example.com\") at $.allowedApps[0]",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "member, an app has a space in it",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "allowedApps": [
+     "https://app.example.com/a b"
+    ]
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Invalid uri (got \"https://app.example.com/a b\") at $.allowedApps[0]",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "managed",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "accepted": true,
+   "value": {
+    "managingApp": "did:web:groups.example.com#space_manager",
+    "publishPolicy": false,
+    "$type": "com.atproto.managedspace.policy"
+   },
+   "publishes_policy": false,
+   "publishes_members": false,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a3652474797065781f636f6d2e617470726f746f2e6d616e6167656473706163652e706f6c6963796b6d616e6167696e6741707078286469643a7765623a67726f7570732e6578616d706c652e636f6d2373706163655f6d616e616765726d7075626c697368506f6c696379f4"
+  },
+  {
+   "name": "managed, publishes the policy",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager",
+    "publishPolicy": true
+   },
+   "accepted": true,
+   "value": {
+    "managingApp": "did:web:groups.example.com#space_manager",
+    "publishPolicy": true,
+    "$type": "com.atproto.managedspace.policy"
+   },
+   "publishes_policy": true,
+   "publishes_members": false,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a3652474797065781f636f6d2e617470726f746f2e6d616e6167656473706163652e706f6c6963796b6d616e6167696e6741707078286469643a7765623a67726f7570732e6578616d706c652e636f6d2373706163655f6d616e616765726d7075626c697368506f6c696379f5"
+  },
+  {
+   "name": "managed with a field more",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager",
+    "allowedApps": []
+   },
+   "accepted": true,
+   "value": {
+    "managingApp": "did:web:groups.example.com#space_manager",
+    "publishPolicy": false,
+    "$type": "com.atproto.managedspace.policy"
+   },
+   "publishes_policy": false,
+   "publishes_members": false,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a3652474797065781f636f6d2e617470726f746f2e6d616e6167656473706163652e706f6c6963796b6d616e6167696e6741707078286469643a7765623a67726f7570732e6578616d706c652e636f6d2373706163655f6d616e616765726d7075626c697368506f6c696379f4"
+  },
+  {
+   "name": "managed by a did:plc",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:plc:aaaabbbbccccddddeeeeffff#manager"
+   },
+   "accepted": true,
+   "value": {
+    "managingApp": "did:plc:aaaabbbbccccddddeeeeffff#manager",
+    "publishPolicy": false,
+    "$type": "com.atproto.managedspace.policy"
+   },
+   "publishes_policy": false,
+   "publishes_members": false,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a3652474797065781f636f6d2e617470726f746f2e6d616e6167656473706163652e706f6c6963796b6d616e6167696e6741707078286469643a706c633a616161616262626263636363646464646565656566666666236d616e616765726d7075626c697368506f6c696379f4"
+  },
+  {
+   "name": "managed, nobody named",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Missing required key \"managingApp\" at $",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "managed, the app is null",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": null
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Expected string value type (got null) at $.managingApp",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "managed, publishPolicy is text",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager",
+    "publishPolicy": "false"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Expected boolean value type (got \"false\") at $.publishPolicy",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "managed, the app is empty",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": ""
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "managingApp must be a did#serviceId reference, got: "
+  },
+  {
+   "name": "managed, the app is a DID alone",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:plc:aaaabbbbccccddddeeeeffff"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "managingApp must be a did#serviceId reference, got: did:plc:aaaabbbbccccddddeeeeffff"
+  },
+  {
+   "name": "managed, the app has an empty service",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:plc:aaaabbbbccccddddeeeeffff#"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "managingApp must be a did#serviceId reference, got: did:plc:aaaabbbbccccddddeeeeffff#"
+  },
+  {
+   "name": "managed, the app has two services",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:plc:aaaabbbbccccddddeeeeffff#a#b"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "managingApp must be a did#serviceId reference, got: did:plc:aaaabbbbccccddddeeeeffff#a#b"
+  },
+  {
+   "name": "managed, the app is a service alone",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "#manager"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "managingApp must be a did#serviceId reference, got: #manager"
+  },
+  {
+   "name": "managed, the app is a handle",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "groups.example.com#manager"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "managingApp must be a did#serviceId reference, got: groups.example.com#manager"
+  },
+  {
+   "name": "managed, the app is an address",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "https://groups.example.com"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "managingApp must be a did#serviceId reference, got: https://groups.example.com"
+  },
+  {
+   "name": "managed, the app is another kind of DID",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:key:zQ3shWvyijpsQ2cCo7d4u9e3jdMgZM8Ry8bxNMSDt8vr7mm66#manager"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "managingApp must be a did#serviceId reference, got: did:key:zQ3shWvyijpsQ2cCo7d4u9e3jdMgZM8Ry8bxNMSDt8vr7mm66#manager"
+  },
+  {
+   "name": "managed, the app is a did:plc cut short",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:plc:aaaabbbb#manager"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "managingApp must be a did#serviceId reference, got: did:plc:aaaabbbb#manager"
+  },
+  {
+   "name": "managed, the app is a did:web with a path",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:example.com:groups#manager"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "managingApp must be a did#serviceId reference, got: did:web:example.com:groups#manager"
+  },
+  {
+   "name": "managed, the app is a did:web with a port",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:example.com%3A3000#manager"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "managingApp must be a did#serviceId reference, got: did:web:example.com%3A3000#manager"
+  },
+  {
+   "name": "managed, the app is on this machine",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:localhost%3A3000#manager"
+   },
+   "accepted": true,
+   "value": {
+    "managingApp": "did:web:localhost%3A3000#manager",
+    "publishPolicy": false,
+    "$type": "com.atproto.managedspace.policy"
+   },
+   "publishes_policy": false,
+   "publishes_members": false,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a3652474797065781f636f6d2e617470726f746f2e6d616e6167656473706163652e706f6c6963796b6d616e6167696e6741707078206469643a7765623a6c6f63616c686f737425334133303030236d616e616765726d7075626c697368506f6c696379f4"
+  },
+  {
+   "name": "managed, the app is on this machine, no port",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:localhost#manager"
+   },
+   "accepted": true,
+   "value": {
+    "managingApp": "did:web:localhost#manager",
+    "publishPolicy": false,
+    "$type": "com.atproto.managedspace.policy"
+   },
+   "publishes_policy": false,
+   "publishes_members": false,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a3652474797065781f636f6d2e617470726f746f2e6d616e6167656473706163652e706f6c6963796b6d616e6167696e6741707078196469643a7765623a6c6f63616c686f7374236d616e616765726d7075626c697368506f6c696379f4"
+  },
+  {
+   "name": "managed, the app has a space in the service",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:plc:aaaabbbbccccddddeeeeffff#man ager"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "managingApp must be a did#serviceId reference, got: did:plc:aaaabbbbccccddddeeeeffff#man ager"
+  },
+  {
+   "name": "managed, the app has a % in the service",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:plc:aaaabbbbccccddddeeeeffff#man%ager"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "managingApp must be a did#serviceId reference, got: did:plc:aaaabbbbccccddddeeeeffff#man%ager"
+  },
+  {
+   "name": "managed, the app has an escape in the service",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:plc:aaaabbbbccccddddeeeeffff#man%20ager"
+   },
+   "accepted": true,
+   "value": {
+    "managingApp": "did:plc:aaaabbbbccccddddeeeeffff#man%20ager",
+    "publishPolicy": false,
+    "$type": "com.atproto.managedspace.policy"
+   },
+   "publishes_policy": false,
+   "publishes_members": false,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a3652474797065781f636f6d2e617470726f746f2e6d616e6167656473706163652e706f6c6963796b6d616e6167696e67417070782b6469643a706c633a616161616262626263636363646464646565656566666666236d616e253230616765726d7075626c697368506f6c696379f4"
+  },
+  {
+   "name": "managed, the app has other signs in the service",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:plc:aaaabbbbccccddddeeeeffff#a-._~!$&'()*+,;=:@/?b"
+   },
+   "accepted": true,
+   "value": {
+    "managingApp": "did:plc:aaaabbbbccccddddeeeeffff#a-._~!$&'()*+,;=:@/?b",
+    "publishPolicy": false,
+    "$type": "com.atproto.managedspace.policy"
+   },
+   "publishes_policy": false,
+   "publishes_members": false,
+   "record": "a26524747970657818636f6d2e617470726f746f2e73706163652e706f6c69637966706f6c696379a3652474797065781f636f6d2e617470726f746f2e6d616e6167656473706163652e706f6c6963796b6d616e6167696e6741707078366469643a706c633a61616161626262626363636364646464656565656666666623612d2e5f7e2124262728292a2b2c3b3d3a402f3f626d7075626c697368506f6c696379f4"
+  },
+  {
+   "name": "managed, the app has letters outside ASCII in the service",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:plc:aaaabbbbccccddddeeeeffff#mänager"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "managingApp must be a did#serviceId reference, got: did:plc:aaaabbbbccccddddeeeeffff#mänager"
+  },
+  {
+   "name": "another policy",
+   "policy": {
+    "$type": "com.example.space.policy",
+    "publicRead": true
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Unsupported policy: com.example.space.policy",
+   "code": "UnsupportedPolicy"
+  },
+  {
+   "name": "a record type",
+   "policy": {
+    "$type": "com.atproto.space.policy"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Unsupported policy: com.atproto.space.policy",
+   "code": "UnsupportedPolicy"
+  },
+  {
+   "name": "the type with #main",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy#main"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Unsupported policy: com.atproto.memberspace.policy#main",
+   "code": "UnsupportedPolicy"
+  },
+  {
+   "name": "the type in capitals",
+   "policy": {
+    "$type": "COM.ATPROTO.MEMBERSPACE.POLICY"
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Unsupported policy: COM.ATPROTO.MEMBERSPACE.POLICY",
+   "code": "UnsupportedPolicy"
+  },
+  {
+   "name": "no type",
+   "policy": {
+    "publicRead": true
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Expected an object which includes the \"$type\" property value type (got {\"publicRead\": ...}) at $",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "an empty type",
+   "policy": {
+    "$type": ""
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Unsupported policy: ",
+   "code": "UnsupportedPolicy"
+  },
+  {
+   "name": "the type is a number",
+   "policy": {
+    "$type": 1
+   },
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Expected string value type (got 1) at $.$type",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "text",
+   "policy": "com.atproto.memberspace.policy",
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Expected an object which includes the \"$type\" property value type (got \"com.atproto.memberspace.policy\") at $",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "null",
+   "policy": null,
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Expected an object which includes the \"$type\" property value type (got null) at $",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "an array",
+   "policy": [
+    {
+     "$type": "com.atproto.memberspace.policy"
+    }
+   ],
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Expected an object which includes the \"$type\" property value type (got [{\"$type\": ...}]) at $",
+   "code": "InvalidSpaceMeta"
+  }
+ ],
+ "who": [
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "access": "read",
+   "answer": "no"
+  },
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "repo": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "repo": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+   "access": "write",
+   "answer": "yes"
+  },
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "access": "read",
+   "answer": "no"
+  },
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": false
+   },
+   "access": "read",
+   "answer": "no"
+  },
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": false
+   },
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": false
+   },
+   "access": "read",
+   "answer": "no"
+  },
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": false
+   },
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": true
+   },
+   "access": "read",
+   "answer": "no"
+  },
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": true
+   },
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": true
+   },
+   "access": "read",
+   "answer": "no"
+  },
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": true
+   },
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "member",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "access": "read",
+   "answer": "no"
+  },
+  {
+   "policy": "member",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "member",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "repo": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "repo": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+   "access": "write",
+   "answer": "yes"
+  },
+  {
+   "policy": "member",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "access": "read",
+   "answer": "no"
+  },
+  {
+   "policy": "member",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "member",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": false
+   },
+   "access": "read",
+   "answer": "no"
+  },
+  {
+   "policy": "member",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": false
+   },
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "member",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": false
+   },
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": false
+   },
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "member",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": true
+   },
+   "access": "read",
+   "answer": "no"
+  },
+  {
+   "policy": "member",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": true
+   },
+   "access": "write",
+   "answer": "yes"
+  },
+  {
+   "policy": "member",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": true
+   },
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": true
+   },
+   "access": "write",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to read",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true
+   },
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to read",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true
+   },
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "member, open to read",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true
+   },
+   "repo": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to read",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true
+   },
+   "repo": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+   "access": "write",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to read",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to read",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "member, open to read",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": false
+   },
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to read",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": false
+   },
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "member, open to read",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": false
+   },
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to read",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": false
+   },
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "member, open to read",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": true
+   },
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to read",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": true
+   },
+   "access": "write",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to read",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": true
+   },
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to read",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": true
+   },
+   "access": "write",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to write",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicWrite": true
+   },
+   "access": "read",
+   "answer": "no"
+  },
+  {
+   "policy": "member, open to write",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicWrite": true
+   },
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "member, open to write",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicWrite": true
+   },
+   "repo": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to write",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicWrite": true
+   },
+   "repo": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+   "access": "write",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to write",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "access": "read",
+   "answer": "no"
+  },
+  {
+   "policy": "member, open to write",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "access": "write",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to write",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": false
+   },
+   "access": "read",
+   "answer": "no"
+  },
+  {
+   "policy": "member, open to write",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": false
+   },
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "member, open to write",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": false
+   },
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to write",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": false
+   },
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "member, open to write",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": true
+   },
+   "access": "read",
+   "answer": "no"
+  },
+  {
+   "policy": "member, open to write",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": true
+   },
+   "access": "write",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to write",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": true
+   },
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to write",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": true
+   },
+   "access": "write",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to both",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true,
+    "publicWrite": true
+   },
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to both",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true,
+    "publicWrite": true
+   },
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "member, open to both",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true,
+    "publicWrite": true
+   },
+   "repo": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to both",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true,
+    "publicWrite": true
+   },
+   "repo": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+   "access": "write",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to both",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true,
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to both",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true,
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "access": "write",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to both",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true,
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": false
+   },
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to both",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true,
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": false
+   },
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "member, open to both",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true,
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": false
+   },
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to both",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true,
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": false
+   },
+   "access": "write",
+   "answer": "no"
+  },
+  {
+   "policy": "member, open to both",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true,
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": true
+   },
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to both",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true,
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": true
+   },
+   "access": "write",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to both",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true,
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": true
+   },
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "member, open to both",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true,
+    "publicWrite": true
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": true
+   },
+   "access": "write",
+   "answer": "yes"
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "access": "read",
+   "answer": "ask"
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "access": "write",
+   "answer": "ask"
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "repo": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+   "access": "read",
+   "answer": "yes"
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "repo": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+   "access": "write",
+   "answer": "yes"
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "access": "read",
+   "answer": "ask"
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "access": "write",
+   "answer": "ask"
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": false
+   },
+   "access": "read",
+   "answer": "ask"
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": false
+   },
+   "access": "write",
+   "answer": "ask"
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": false
+   },
+   "access": "read",
+   "answer": "ask"
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": false
+   },
+   "access": "write",
+   "answer": "ask"
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": true
+   },
+   "access": "read",
+   "answer": "ask"
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": false,
+    "write": true
+   },
+   "access": "write",
+   "answer": "ask"
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": true
+   },
+   "access": "read",
+   "answer": "ask"
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "repo": "did:plc:zzzzyyyyxxxxwwwwvvvvuuuu",
+   "listed": {
+    "read": true,
+    "write": true
+   },
+   "access": "write",
+   "answer": "ask"
+  }
+ ],
+ "apps": [
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "may": true
+  },
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "client": "https://app.example.com/client-metadata.json",
+   "may": true
+  },
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "client": "https://app.example.com/client-metadata.json/",
+   "may": true
+  },
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "client": "HTTPS://APP.EXAMPLE.COM/CLIENT-METADATA.JSON",
+   "may": true
+  },
+  {
+   "policy": "personal",
+   "value": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "client": "https://app.example.com",
+   "may": true
+  },
+  {
+   "policy": "member, any app",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "may": true
+  },
+  {
+   "policy": "member, any app",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "client": "https://app.example.com/client-metadata.json",
+   "may": true
+  },
+  {
+   "policy": "member, any app",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "client": "https://app.example.com/client-metadata.json/",
+   "may": true
+  },
+  {
+   "policy": "member, any app",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "client": "HTTPS://APP.EXAMPLE.COM/CLIENT-METADATA.JSON",
+   "may": true
+  },
+  {
+   "policy": "member, any app",
+   "value": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "client": "https://app.example.com",
+   "may": true
+  },
+  {
+   "policy": "member, one app",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "allowedApps": [
+     "https://app.example.com/client-metadata.json"
+    ]
+   },
+   "may": false
+  },
+  {
+   "policy": "member, one app",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "allowedApps": [
+     "https://app.example.com/client-metadata.json"
+    ]
+   },
+   "client": "https://app.example.com/client-metadata.json",
+   "may": true
+  },
+  {
+   "policy": "member, one app",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "allowedApps": [
+     "https://app.example.com/client-metadata.json"
+    ]
+   },
+   "client": "https://app.example.com/client-metadata.json/",
+   "may": false
+  },
+  {
+   "policy": "member, one app",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "allowedApps": [
+     "https://app.example.com/client-metadata.json"
+    ]
+   },
+   "client": "HTTPS://APP.EXAMPLE.COM/CLIENT-METADATA.JSON",
+   "may": false
+  },
+  {
+   "policy": "member, one app",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "allowedApps": [
+     "https://app.example.com/client-metadata.json"
+    ]
+   },
+   "client": "https://app.example.com",
+   "may": false
+  },
+  {
+   "policy": "member, no app",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "allowedApps": []
+   },
+   "may": false
+  },
+  {
+   "policy": "member, no app",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "allowedApps": []
+   },
+   "client": "https://app.example.com/client-metadata.json",
+   "may": false
+  },
+  {
+   "policy": "member, no app",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "allowedApps": []
+   },
+   "client": "https://app.example.com/client-metadata.json/",
+   "may": false
+  },
+  {
+   "policy": "member, no app",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "allowedApps": []
+   },
+   "client": "HTTPS://APP.EXAMPLE.COM/CLIENT-METADATA.JSON",
+   "may": false
+  },
+  {
+   "policy": "member, no app",
+   "value": {
+    "$type": "com.atproto.memberspace.policy",
+    "allowedApps": []
+   },
+   "client": "https://app.example.com",
+   "may": false
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "may": true
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "client": "https://app.example.com/client-metadata.json",
+   "may": true
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "client": "https://app.example.com/client-metadata.json/",
+   "may": true
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "client": "HTTPS://APP.EXAMPLE.COM/CLIENT-METADATA.JSON",
+   "may": true
+  },
+  {
+   "policy": "managed",
+   "value": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "client": "https://app.example.com",
+   "may": true
+  }
+ ],
+ "members": [
+  {
+   "did": "did:plc:aaaabbbbccccddddeeeeffff",
+   "read": true,
+   "write": false,
+   "key": "com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff",
+   "record": "a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f4",
+   "back": "did:plc:aaaabbbbccccddddeeeeffff"
+  },
+  {
+   "did": "did:web:example.com",
+   "read": true,
+   "write": false,
+   "key": "com.atproto.memberspace.member/did:web:example.com",
+   "record": "a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f4",
+   "back": "did:web:example.com"
+  },
+  {
+   "did": "did:web:localhost%3A2583",
+   "read": true,
+   "write": false,
+   "key": "com.atproto.memberspace.member/did:web:localhost:2583",
+   "record": "a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f4",
+   "back": "did:web:localhost%3A2583"
+  },
+  {
+   "did": "did:web:localhost%3a2583",
+   "read": true,
+   "write": false,
+   "key": "com.atproto.memberspace.member/did:web:localhost%3a2583",
+   "record": "a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f4",
+   "back": "did:web:localhost%3a2583"
+  },
+  {
+   "did": "did:web:example.com%3A8443",
+   "read": true,
+   "write": false,
+   "key": "com.atproto.memberspace.member/did:web:example.com:8443",
+   "record": "a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f4",
+   "back": "did:web:example.com%3A8443"
+  },
+  {
+   "did": "did:web:example.com%3Aab",
+   "read": true,
+   "write": false,
+   "key": "com.atproto.memberspace.member/did:web:example.com:ab",
+   "record": "a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f4",
+   "back": "did:web:example.com:ab"
+  }
+ ],
+ "state": [
+  {
+   "name": "good",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "key": "com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff",
+   "state": "a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f4",
+   "accepted": true,
+   "value": {
+    "did": "did:plc:aaaabbbbccccddddeeeeffff",
+    "access": {
+     "read": true,
+     "write": false
+    }
+   }
+  },
+  {
+   "name": "a port left as it is",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "key": "com.atproto.memberspace.member/did:web:localhost:2583",
+   "state": "a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f4",
+   "accepted": true,
+   "value": {
+    "did": "did:web:localhost%3A2583",
+    "access": {
+     "read": true,
+     "write": false
+    }
+   }
+  },
+  {
+   "name": "a path that is no port",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "key": "com.atproto.memberspace.member/did:web:example.com:groups",
+   "state": "a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f4",
+   "accepted": true,
+   "value": {
+    "did": "did:web:example.com:groups",
+    "access": {
+     "read": true,
+     "write": false
+    }
+   }
+  },
+  {
+   "name": "a field more",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "key": "com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff",
+   "state": "a46472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265726561646d696ef5657772697465f4",
+   "accepted": true,
+   "value": {
+    "did": "did:plc:aaaabbbbccccddddeeeeffff",
+    "access": {
+     "read": true,
+     "write": false
+    }
+   }
+  },
+  {
+   "name": "no type",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "key": "com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff",
+   "state": "a26472656164f5657772697465f4",
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid member at com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff: Expected \"com.atproto.memberspace.member\" (got undefined) at $.$type",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "another type",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "key": "com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff",
+   "state": "a36472656164f565247479706572636f6d2e6578616d706c652e6d656d626572657772697465f4",
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid member at com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff: Expected \"com.atproto.memberspace.member\" (got \"com.example.member\") at $.$type",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "no write",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "key": "com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff",
+   "state": "a26472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572",
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid member at com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff: Missing required key \"write\" at $",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "read is 1",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "key": "com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff",
+   "state": "a3647265616401652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f4",
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid member at com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff: Expected boolean value type (got 1) at $.read",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "no DID",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "key": "com.atproto.memberspace.member/",
+   "state": "a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f4",
+   "accepted": false,
+   "error": "Error",
+   "message": "Unrecognized policy state: com.atproto.memberspace.member/",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "a handle",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "key": "com.atproto.memberspace.member/alice.example.com",
+   "state": "a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f4",
+   "accepted": false,
+   "error": "Error",
+   "message": "Unrecognized policy state: com.atproto.memberspace.member/alice.example.com",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "another collection",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "key": "com.example.member/did:plc:aaaabbbbccccddddeeeeffff",
+   "state": "a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f4",
+   "accepted": false,
+   "error": "Error",
+   "message": "Unrecognized policy state: com.example.member/did:plc:aaaabbbbccccddddeeeeffff",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "no slash",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "key": "com.atproto.memberspace.member",
+   "state": "a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f4",
+   "accepted": false,
+   "error": "Error",
+   "message": "Unrecognized policy state: com.atproto.memberspace.member",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "nothing",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "key": "",
+   "state": "a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f4",
+   "accepted": false,
+   "error": "Error",
+   "message": "Unrecognized policy state: ",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "a slash more",
+   "policy": {
+    "$type": "com.atproto.memberspace.policy"
+   },
+   "key": "com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff/x",
+   "state": "a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f4",
+   "accepted": false,
+   "error": "Error",
+   "message": "Unrecognized policy state: com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff/x",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "under a personal policy",
+   "policy": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "key": "com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff",
+   "state": "a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f4",
+   "accepted": false,
+   "error": "Error",
+   "message": "Unrecognized policy state: com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "under a managed policy",
+   "policy": {
+    "$type": "com.atproto.managedspace.policy",
+    "managingApp": "did:web:groups.example.com#space_manager"
+   },
+   "key": "com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff",
+   "state": "a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f4",
+   "accepted": false,
+   "error": "Error",
+   "message": "Unrecognized policy state: com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff",
+   "code": "InvalidSpaceMeta"
+  }
+ ],
+ "reserved": [
+  {
+   "collection": "com.atproto.space.policy",
+   "accepted": false,
+   "error": "Error",
+   "message": "com.atproto.space.policy records are published by the PDS from a space's configuration and cannot be written directly"
+  },
+  {
+   "collection": "com.atproto.memberspace.member",
+   "accepted": false,
+   "error": "Error",
+   "message": "com.atproto.memberspace.member records are published by the PDS from a space's configuration and cannot be written directly"
+  },
+  {
+   "collection": "com.atproto.memberspace.policy",
+   "accepted": true
+  },
+  {
+   "collection": "com.atproto.space.Policy",
+   "accepted": true
+  },
+  {
+   "collection": "com.atproto.memberspace.memberx",
+   "accepted": true
+  },
+  {
+   "collection": "app.bsky.feed.post",
+   "accepted": true
+  }
+ ],
+ "archives": [
+  {
+   "name": "policy alone",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": {
+     "publicRead": false,
+     "publicWrite": false,
+     "publishPolicy": false,
+     "publishMembers": false,
+     "$type": "com.atproto.memberspace.policy"
+    },
+    "members": [],
+    "writers": []
+   }
+  },
+  {
+   "name": "all three sections",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4012a636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6469643a706c633a61616104a1616101012a636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6469643a706c633a62626204a161610101277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666655a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326601277772697465722f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a55a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid member at com.atproto.memberspace.member/did:plc:aaa: Missing required key \"read\" at $",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "two writers in order",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666655a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326601277772697465722f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a55a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": {
+     "publicRead": false,
+     "publicWrite": false,
+     "publishPolicy": false,
+     "publishMembers": false,
+     "$type": "com.atproto.memberspace.policy"
+    },
+    "members": [],
+    "writers": [
+     {
+      "did": "did:plc:aaaabbbbccccddddeeeeffff",
+      "repoRev": "3mwcj3b6uak2f",
+      "data": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+      "spaceRev": "3mwcj3b6uak2f"
+     },
+     {
+      "did": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+      "repoRev": "3mwcj3b6uak2f",
+      "data": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+      "spaceRev": "3mwcj3b6uak2f"
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing at all",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303000",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "missing policy",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "no policy, but a writer",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303001277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666655a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "missing policy",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "policy twice",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f40106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "duplicate or out-of-order key: policy",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "policy after its state",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300120636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6104a16161010106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "section out of order at policy",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "policy last",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303001277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666655a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b32660106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "section out of order at policy",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "state after the writers",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666655a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b32660120636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6104a161610100",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "section out of order at com.atproto.memberspace.member/a",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "state out of order",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f40120636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6204a16161010120636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6104a161610100",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "duplicate or out-of-order key: com.atproto.memberspace.member/a",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "state key twice",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f40120636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6104a16161010120636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6104a161610100",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "duplicate or out-of-order key: com.atproto.memberspace.member/a",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "writers out of order",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401277772697465722f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a55a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326601277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666655a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "duplicate or out-of-order key: writer/did:plc:aaaabbbbccccddddeeeeffff",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "state key that sorts after writer/ but comes before it",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401057a7a7a2f6104a161610101277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666655a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": false,
+   "error": "Error",
+   "message": "Unrecognized policy state: zzz/a",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "state key with no slash",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f40108776861746576657204a161610100",
+   "accepted": false,
+   "error": "Error",
+   "message": "Unrecognized policy state: whatever",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "empty state key",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4010004a161610100",
+   "accepted": false,
+   "error": "Error",
+   "message": "Unrecognized policy state: ",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "writer alone is a state key",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4010677726974657204a161610100",
+   "accepted": false,
+   "error": "Error",
+   "message": "Unrecognized policy state: writer",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "writer/ with no DID",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401077772697465722f55a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid DID in writer key: writer/",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "writer/ with a handle",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401187772697465722f616c6963652e6578616d706c652e636f6d55a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid DID in writer key: writer/alice.example.com",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "writer with %3A for the colons",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4012b7772697465722f646964253341706c6325334161616161626262626363636364646464656565656666666655a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid DID in writer key: writer/did%3Aplc%3Aaaaabbbbccccddddeeeeffff",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "writer has a field more",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666658a461780164646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": {
+     "publicRead": false,
+     "publicWrite": false,
+     "publishPolicy": false,
+     "publishMembers": false,
+     "$type": "com.atproto.memberspace.policy"
+    },
+    "members": [],
+    "writers": [
+     {
+      "did": "did:plc:aaaabbbbccccddddeeeeffff",
+      "repoRev": "3mwcj3b6uak2f",
+      "data": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+      "spaceRev": "3mwcj3b6uak2f"
+     }
+    ]
+   }
+  },
+  {
+   "name": "writer has no data",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401277772697465722f6469643a706c633a6161616162626262636363636464646465656565666666662ea2677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid writer: Missing required key \"data\" at $",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "writer repoRev is not a TID",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666649a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f52657661786873706163655265766d336d77636a33623675616b326600",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid writer: Invalid TID string (got \"x\") at $.repoRev",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "writer has empty data",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666634a3646461746140677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": {
+     "publicRead": false,
+     "publicWrite": false,
+     "publishPolicy": false,
+     "publishMembers": false,
+     "$type": "com.atproto.memberspace.policy"
+    },
+    "members": [],
+    "writers": [
+     {
+      "did": "did:plc:aaaabbbbccccddddeeeeffff",
+      "repoRev": "3mwcj3b6uak2f",
+      "data": "",
+      "spaceRev": "3mwcj3b6uak2f"
+     }
+    ]
+   }
+  },
+  {
+   "name": "policy is not a map",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c696379010100",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "value at policy is not a map",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "policy is not CBOR",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637901ff00",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid cbor at policy",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "policy is empty",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c6963790000",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid cbor at policy",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "policy with its keys out of order",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637907a261620161610100",
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Expected an object which includes the \"$type\" property value type (got {\"b\": ..., \"a\": ...}) at $",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "ver 2",
+   "hex": "2a6c010070a3637665720265247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid space meta archive metadata: Expected 1 (got 2) at $.ver",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "no ver",
+   "hex": "2a6c01006ba265247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid space meta archive metadata: Missing required key \"ver\" at $",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "no space",
+   "hex": "2a6c01001fa2637665720165247479706572617470726f746f2d73706163652d6d6574610106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid space meta archive metadata: Missing required key \"space\" at $",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "space has a fragment",
+   "hex": "2a6c010073a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784c61743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b6263713370376164343030232f780106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400#/x",
+    "policy": {
+     "publicRead": false,
+     "publicWrite": false,
+     "publishPolicy": false,
+     "publishMembers": false,
+     "$type": "com.atproto.memberspace.policy"
+    },
+    "members": [],
+    "writers": []
+   }
+  },
+  {
+   "name": "a field more in the metadata",
+   "hex": "2a6c010073a4617801637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": {
+     "publicRead": false,
+     "publicWrite": false,
+     "publishPolicy": false,
+     "publishMembers": false,
+     "$type": "com.atproto.memberspace.policy"
+    },
+    "members": [],
+    "writers": []
+   }
+  },
+  {
+   "name": "$type of a repo",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid space meta archive metadata: Expected \"atproto-space-meta\" (got \"atproto-space-repo\") at $.$type",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "written: personal, the authority has written",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637929a16524747970657820636f6d2e617470726f746f2e706572736f6e616c73706163652e706f6c69637901277772697465722f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a55a3646461746158200101010101010101010101010101010101010101010101010101010101010101677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": {
+     "$type": "com.atproto.personalspace.policy"
+    },
+    "members": [],
+    "writers": [
+     {
+      "did": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+      "repoRev": "3mwcj3b6uak2f",
+      "data": "0101010101010101010101010101010101010101010101010101010101010101",
+      "spaceRev": "3mwcj3b6uak2f"
+     }
+    ]
+   }
+  },
+  {
+   "name": "written: member, with members and writers",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c6963799a01a6652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f56b616c6c6f7765644170707381782c68747470733a2f2f6170702e6578616d706c652e636f6d2f636c69656e742d6d657461646174612e6a736f6e6b7075626c69635772697465f46d7075626c697368506f6c696379f46e7075626c6973684d656d62657273f5013f636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6469643a706c633a61616161626262626363636364646464656565656666666634a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f5013f636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a34a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f40132636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6469643a7765623a6578616d706c652e636f6d34a36472656164f4652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f401277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666655a3646461746158200202020202020202020202020202020202020202020202020202020202020202677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326601277772697465722f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a55a3646461746158200101010101010101010101010101010101010101010101010101010101010101677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b3266011a7772697465722f6469643a7765623a6578616d706c652e636f6d55a3646461746158200303030303030303030303030303030303030303030303030303030303030303677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": {
+     "publicRead": true,
+     "publicWrite": false,
+     "allowedApps": [
+      "https://app.example.com/client-metadata.json"
+     ],
+     "publishPolicy": false,
+     "publishMembers": true,
+     "$type": "com.atproto.memberspace.policy"
+    },
+    "members": [
+     {
+      "did": "did:plc:aaaabbbbccccddddeeeeffff",
+      "read": true,
+      "write": true
+     },
+     {
+      "did": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+      "read": true,
+      "write": false
+     },
+     {
+      "did": "did:web:example.com",
+      "read": false,
+      "write": false
+     }
+    ],
+    "writers": [
+     {
+      "did": "did:plc:aaaabbbbccccddddeeeeffff",
+      "repoRev": "3mwcj3b6uak2f",
+      "data": "0202020202020202020202020202020202020202020202020202020202020202",
+      "spaceRev": "3mwcj3b6uak2f"
+     },
+     {
+      "did": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+      "repoRev": "3mwcj3b6uak2f",
+      "data": "0101010101010101010101010101010101010101010101010101010101010101",
+      "spaceRev": "3mwcj3b6uak2f"
+     },
+     {
+      "did": "did:web:example.com",
+      "repoRev": "3mwcj3b6uak2f",
+      "data": "0303030303030303030303030303030303030303030303030303030303030303",
+      "spaceRev": "3mwcj3b6uak2f"
+     }
+    ]
+   }
+  },
+  {
+   "name": "written: members in the order of their keys, which is not that of their DIDs",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c6963799a01a6652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f56b616c6c6f7765644170707381782c68747470733a2f2f6170702e6578616d706c652e636f6d2f636c69656e742d6d657461646174612e6a736f6e6b7075626c69635772697465f46d7075626c697368506f6c696379f46e7075626c6973684d656d62657273f50130636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6469643a7765623a6c6f63616c686f737434a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f50132636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6469643a7765623a6c6f63616c686f73742d6134a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f50132636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6469643a7765623a6c6f63616c686f73743a3134a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f5011c7772697465722f6469643a7765623a6c6f63616c686f73742533413155a3646461746158200101010101010101010101010101010101010101010101010101010101010101677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b3266011a7772697465722f6469643a7765623a6c6f63616c686f73742d6155a3646461746158200101010101010101010101010101010101010101010101010101010101010101677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": {
+     "publicRead": true,
+     "publicWrite": false,
+     "allowedApps": [
+      "https://app.example.com/client-metadata.json"
+     ],
+     "publishPolicy": false,
+     "publishMembers": true,
+     "$type": "com.atproto.memberspace.policy"
+    },
+    "members": [
+     {
+      "did": "did:web:localhost",
+      "read": true,
+      "write": true
+     },
+     {
+      "did": "did:web:localhost-a",
+      "read": true,
+      "write": true
+     },
+     {
+      "did": "did:web:localhost%3A1",
+      "read": true,
+      "write": true
+     }
+    ],
+    "writers": [
+     {
+      "did": "did:web:localhost%3A1",
+      "repoRev": "3mwcj3b6uak2f",
+      "data": "0101010101010101010101010101010101010101010101010101010101010101",
+      "spaceRev": "3mwcj3b6uak2f"
+     },
+     {
+      "did": "did:web:localhost-a",
+      "repoRev": "3mwcj3b6uak2f",
+      "data": "0101010101010101010101010101010101010101010101010101010101010101",
+      "spaceRev": "3mwcj3b6uak2f"
+     }
+    ]
+   }
+  },
+  {
+   "name": "written: managed",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c6963796da3652474797065781f636f6d2e617470726f746f2e6d616e6167656473706163652e706f6c6963796b6d616e6167696e6741707078286469643a7765623a67726f7570732e6578616d706c652e636f6d2373706163655f6d616e616765726d7075626c697368506f6c696379f501277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666655a3646461746158200101010101010101010101010101010101010101010101010101010101010101677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": {
+     "managingApp": "did:web:groups.example.com#space_manager",
+     "publishPolicy": true,
+     "$type": "com.atproto.managedspace.policy"
+    },
+    "members": [],
+    "writers": [
+     {
+      "did": "did:plc:aaaabbbbccccddddeeeeffff",
+      "repoRev": "3mwcj3b6uak2f",
+      "data": "0101010101010101010101010101010101010101010101010101010101010101",
+      "spaceRev": "3mwcj3b6uak2f"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a member under a personal policy",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637929a16524747970657820636f6d2e617470726f746f2e706572736f6e616c73706163652e706f6c696379013f636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6469643a706c633a61616161626262626363636364646464656565656666666634a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f500",
+   "accepted": false,
+   "error": "Error",
+   "message": "Unrecognized policy state: com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "a member under a managed policy",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c6963795ea2652474797065781f636f6d2e617470726f746f2e6d616e6167656473706163652e706f6c6963796b6d616e6167696e6741707078286469643a7765623a67726f7570732e6578616d706c652e636f6d2373706163655f6d616e61676572013f636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6469643a706c633a61616161626262626363636364646464656565656666666634a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f500",
+   "accepted": false,
+   "error": "Error",
+   "message": "Unrecognized policy state: com.atproto.memberspace.member/did:plc:aaaabbbbccccddddeeeeffff",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "a policy that is not known",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c6963791aa165247479706572636f6d2e6578616d706c652e706f6c69637900",
+   "accepted": false,
+   "error": "Error",
+   "message": "Unsupported policy: com.example.policy",
+   "code": "UnsupportedPolicy"
+  },
+  {
+   "name": "a policy that is not valid",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c6963526561640100",
+   "accepted": false,
+   "error": "Error",
+   "message": "Invalid policy: Expected boolean value type (got 1) at $.publicRead",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "a member under a key with %3A",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637927a1652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963790137636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6469643a7765623a6c6f63616c686f73742533413235383334a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f500",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": {
+     "publicRead": false,
+     "publicWrite": false,
+     "publishPolicy": false,
+     "publishMembers": false,
+     "$type": "com.atproto.memberspace.policy"
+    },
+    "members": [
+     {
+      "did": "did:web:localhost%3A2583",
+      "read": true,
+      "write": true
+     }
+    ],
+    "writers": []
+   }
+  },
+  {
+   "name": "a policy with its defaults left out",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637927a1652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c696379013f636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6469643a706c633a61616161626262626363636364646464656565656666666634a36472656164f5652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e6d656d626572657772697465f500",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": {
+     "publicRead": false,
+     "publicWrite": false,
+     "publishPolicy": false,
+     "publishMembers": false,
+     "$type": "com.atproto.memberspace.policy"
+    },
+    "members": [
+     {
+      "did": "did:plc:aaaabbbbccccddddeeeeffff",
+      "read": true,
+      "write": true
+     }
+    ],
+    "writers": []
+   }
+  }
+ ]
+}

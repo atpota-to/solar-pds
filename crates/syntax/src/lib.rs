@@ -1,14 +1,16 @@
-//! Identifier syntax for atproto: DIDs, handles, NSIDs, record keys, TIDs and
-//! repo paths.
+//! Identifier syntax for atproto: DIDs, handles, NSIDs, record keys, TIDs,
+//! repo paths, and the names of spaces and of records in them.
 //!
 //! Every type here is a checked view over a string the caller already holds.
 //! Nothing allocates, and nothing needs an operating system.
 //!
 //! The rules come from the atproto specifications at
 //! <https://atproto.com/specs/atp> and are tested against the official
-//! interop files in `tests/vectors/atproto-interop-tests/syntax`.
+//! interop files in `tests/vectors/atproto-interop-tests/syntax`. The names of
+//! spaces are held to what the reference makes of them, in
+//! `tests/vectors/spaces/uris.json`.
 //!
-//! Not covered here, because the base server never parses them: AT URIs,
+//! Not covered here, because the base server never parses them: `at://` URIs,
 //! datetimes, language tags, generic URIs and the loose `cid` string format.
 //! Those belong with Lexicon validation.
 #![no_std]
@@ -16,7 +18,7 @@
 mod space;
 mod tid;
 
-pub use space::{SpaceRef, space_record_uri};
+pub use space::{MAX_SPACE_REF_LEN, SpaceRef, space_record_uri};
 pub use tid::Tid;
 
 use core::fmt;

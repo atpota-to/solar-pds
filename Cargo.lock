@@ -643,6 +643,7 @@ dependencies = [
  "solarpds-drisl",
  "solarpds-repo",
  "solarpds-syntax",
+ "solarpds-testkit",
 ]
 
 [[package]]
@@ -661,6 +662,9 @@ dependencies = [
 [[package]]
 name = "solarpds-syntax"
 version = "0.0.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "solarpds-testkit"

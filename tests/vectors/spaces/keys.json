@@ -1,0 +1,44 @@
+{
+ "about": "The fixed keys, names and time the other files use.",
+ "made_by": "keys.mjs",
+ "reference": "@atproto/space 0.1.3, star 0.1.2, crypto 0.5.9, syntax 0.8.0, structured-headers 1.0.1",
+ "now": 1798000000,
+ "authority": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+ "user": "did:plc:aaaabbbbccccddddeeeeffff",
+ "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+ "rev": "3mwcj3b6uak2f",
+ "keys": {
+  "authorityK256": {
+   "private": "1111111111111111111111111111111111111111111111111111111111111111",
+   "did": "did:key:zQ3shjyJXUaRJC2GC43mX8aPrUhoTdoiongXhZjsdTzPKYZUM"
+  },
+  "authorityP256": {
+   "private": "1212121212121212121212121212121212121212121212121212121212121212",
+   "did": "did:key:zDnaekDwzUAo23r7v69HvtWJk5Xqbunj1eKGhDn54Lio36eqZ"
+  },
+  "userK256": {
+   "private": "2121212121212121212121212121212121212121212121212121212121212121",
+   "did": "did:key:zQ3shWvyijpsQ2cCo7d4u9e3jdMgZM8Ry8bxNMSDt8vr7mm66"
+  },
+  "userP256": {
+   "private": "2222222222222222222222222222222222222222222222222222222222222222",
+   "did": "did:key:zDnaex62me84JZnkEzmeYRa8FCLNe7y1asoSwBMK26GBYpL7c"
+  },
+  "holderP256": {
+   "private": "3131313131313131313131313131313131313131313131313131313131313131",
+   "did": "did:key:zDnaeqUrfBAawsQSp9qhimokjT1UuvQ8g19vEUHkmVjtZgR6X"
+  },
+  "otherP256": {
+   "private": "3232323232323232323232323232323232323232323232323232323232323232",
+   "did": "did:key:zDnaemu5viSrXFCjxg3KigUcZ57xLDhgQBHMCJTZtatnsZjM6"
+  },
+  "kemP256": {
+   "private": "4141414141414141414141414141414141414141414141414141414141414141",
+   "did": "did:key:zDnaeXLMwoPhHeHbUy4abVWHwieyVhQqijJz4P72UGFoSnitv"
+  },
+  "ephemeralP256": {
+   "private": "5151515151515151515151515151515151515151515151515151515151515151",
+   "did": "did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa"
+  }
+ }
+}

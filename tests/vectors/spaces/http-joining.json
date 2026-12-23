@@ -1,0 +1,122 @@
+{
+ "about": "Node v22.24.0 http: request lines sent raw, and the value the reference then reads.",
+ "made_by": "http-joining.mjs",
+ "reference": "@atproto/space 0.1.3, star 0.1.2, crypto 0.5.9, syntax 0.8.0, structured-headers 1.0.1",
+ "cases": [
+  {
+   "name": "authorization twice: the first is kept",
+   "lines": [
+    "Authorization: A 1",
+    "Authorization: A 2"
+   ],
+   "status": "200",
+   "reaches_handler": true,
+   "value": "A 1"
+  },
+  {
+   "name": "atproto-space-audience twice: joined",
+   "lines": [
+    "Atproto-Space-Audience: did:plc:a",
+    "Atproto-Space-Audience: did:plc:b"
+   ],
+   "status": "200",
+   "reaches_handler": true,
+   "value": "did:plc:a, did:plc:b"
+  },
+  {
+   "name": "signature-input twice: joined",
+   "lines": [
+    "Signature-Input: a=1",
+    "signature-input: b=2"
+   ],
+   "status": "200",
+   "reaches_handler": true,
+   "value": "a=1, b=2"
+  },
+  {
+   "name": "signature twice: joined",
+   "lines": [
+    "Signature: a=:AAAA:",
+    "SIGNATURE: b=:AAAA:"
+   ],
+   "status": "200",
+   "reaches_handler": true,
+   "value": "a=:AAAA:, b=:AAAA:"
+  },
+  {
+   "name": "accept-signature twice: joined",
+   "lines": [
+    "Accept-Signature: a=()",
+    "Accept-Signature: b=()"
+   ],
+   "status": "200",
+   "reaches_handler": true,
+   "value": "a=(), b=()"
+  },
+  {
+   "name": "the second is empty",
+   "lines": [
+    "Signature-Input: a=1",
+    "Signature-Input:"
+   ],
+   "status": "200",
+   "reaches_handler": true,
+   "value": "a=1, "
+  },
+  {
+   "name": "the first is empty",
+   "lines": [
+    "Signature-Input:",
+    "Signature-Input: a=1"
+   ],
+   "status": "200",
+   "reaches_handler": true,
+   "value": ", a=1"
+  },
+  {
+   "name": "white space around a value",
+   "lines": [
+    "Signature-Input: \t a=1 \t "
+   ],
+   "status": "200",
+   "reaches_handler": true,
+   "value": "a=1"
+  },
+  {
+   "name": "authorization with two spaces inside",
+   "lines": [
+    "Authorization: A  1"
+   ],
+   "status": "200",
+   "reaches_handler": true,
+   "value": "A  1"
+  },
+  {
+   "name": "a line folded",
+   "lines": [
+    "Signature-Input: a=1,",
+    "  b=2"
+   ],
+   "status": "400",
+   "reaches_handler": false
+  },
+  {
+   "name": "bytes over ASCII, UTF-8",
+   "lines": [
+    "Signature-Input: a=\"Ã©\""
+   ],
+   "status": "200",
+   "reaches_handler": true,
+   "value": "a=\"Ã©\""
+  },
+  {
+   "name": "empty",
+   "lines": [
+    "Accept-Signature:"
+   ],
+   "status": "200",
+   "reaches_handler": true,
+   "value": ""
+  }
+ ]
+}
