@@ -87,7 +87,7 @@ pub(crate) fn host_reader(
 
 /// The refusal of a repo that is not here, whether its account is not or it
 /// has none.
-fn no_repo(did: Did<'_>) -> Failure {
+pub(super) fn no_repo(did: Did<'_>) -> Failure {
     named(
         "RepoNotFound",
         format!("Could not find repo for DID: {did}"),

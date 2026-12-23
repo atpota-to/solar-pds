@@ -19,6 +19,7 @@ use super::procedure::{self, GET_PREFERENCES, PUT_PREFERENCES};
 use super::{App, Failure, Response, field, internal, invalid};
 use crate::oauth::unix_secs;
 use solarpds_http::{Request, single};
+use solarpds_store::Account;
 use solarpds_syntax::{AtIdentifier, Did, Nsid, RecordKey};
 use std::borrow::Cow;
 
@@ -408,7 +409,7 @@ pub(crate) fn sign(app: &App, prepared: &mut Prepared) -> Result<(), Failure> {
     if prepared.unsigned {
         return Ok(());
     }
-    let token = service_token(app, &prepared.auth, &prepared.aud, &prepared.lxm)?;
+    let token = service_token(app, &prepared.auth.account, &prepared.aud, &prepared.lxm)?;
     prepared
         .headers
         .push(("authorization".into(), format!("Bearer {token}")));
@@ -420,11 +421,16 @@ pub(crate) const FEED_SKELETON: &str = "app.bsky.feed.getFeedSkeleton";
 
 /// A service token for one method of one service, signed with the account's
 /// key: the audience is the service's DID alone, as the reference makes it.
-fn service_token(app: &App, auth: &Auth, aud: &str, lxm: &str) -> Result<String, Failure> {
+pub(crate) fn service_token(
+    app: &App,
+    account: &Account,
+    aud: &str,
+    lxm: &str,
+) -> Result<String, Failure> {
     let now = unix_secs();
     let jti: String = procedure::new_token_id()?.chars().take(32).collect();
     let mut claims = format!("{{\"iat\":{now},").into_bytes();
-    field(&mut claims, "iss", &auth.account.did);
+    field(&mut claims, "iss", &account.did);
     claims.push(b',');
     field(&mut claims, "aud", aud);
     claims.extend_from_slice(format!(",\"exp\":{}", now + SERVICE_TOKEN_SECS).as_bytes());
@@ -434,8 +440,8 @@ fn service_token(app: &App, auth: &Auth, aud: &str, lxm: &str) -> Result<String,
     field(&mut claims, "jti", &jti);
     claims.push(b'}');
     app.store
-        .sign_service_token(&auth.account, &claims)?
-        .ok_or_else(|| internal("the store holds no key for a signed-in account"))
+        .sign_service_token(account, &claims)?
+        .ok_or_else(|| internal("the store holds no key for the account"))
 }
 
 /// The answer a service gave, to send back as it is.

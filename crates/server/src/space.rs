@@ -10,7 +10,7 @@
 //!
 //! - [`writes`] and [`reads`] are the home's: a repo written to, and read.
 //! - [`host`] and [`sync`] are the host's: a space made and looked after, and
-//!   readers let in.
+//!   readers let in. [`managed`] asks the app that a space may leave that to.
 //! - [`moving`] takes a repo or a space in from another server, or gives it.
 //! - [`notify`] hears from other servers that something has changed, and
 //!   [`notifier`] is the thread that tells them.
@@ -36,6 +36,7 @@ mod caller;
 mod host;
 mod identities;
 mod mac;
+mod managed;
 mod memory;
 mod moving;
 mod notifier;

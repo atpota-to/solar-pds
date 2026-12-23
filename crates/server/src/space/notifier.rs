@@ -16,6 +16,8 @@
 use super::Office;
 use crate::oauth::{Memory, SENDERS, hold};
 use crate::respond::{App, log};
+use solarpds_store::space::{Changed, SpaceStep};
+use solarpds_syntax::Tid;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -30,6 +32,25 @@ const STORE_AGAIN: Duration = Duration::from_secs(60);
 /// says when something is due that is not yet, or `None` if there is nothing
 /// more.
 type Round = dyn Fn(Office<'_>) -> Option<Instant> + Send + Sync;
+
+/// What a step of a space's own revision was, for those who listen to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum News {
+    /// Someone wrote in it.
+    Wrote {
+        /// Who.
+        did: String,
+        /// The revision their repo is at.
+        rev: Tid,
+        /// The digest of the repo at that revision.
+        data: [u8; 32],
+    },
+    /// Someone was taken out of its writers.
+    Removed {
+        /// Who.
+        did: String,
+    },
+}
 
 /// Tells other servers that a space has changed. Every copy is the same one.
 #[derive(Clone)]
@@ -116,6 +137,32 @@ impl Notifier {
     /// thread looks at the store once that is free.
     pub(crate) fn poke(&self) {
         self.count();
+    }
+
+    /// Says that `space`, whose authority is here, has taken this step, for
+    /// those who listen to it. It is told once and not kept on any list: a
+    /// listener that missed one sees that by the revision before. It never
+    /// waits, and may be called with the store in hand, after the commit.
+    pub(crate) fn changed(&self, _space: &str, _news: News, _step: SpaceStep) {
+        self.count();
+    }
+
+    /// The same for all that a change by the authority of `space` did, in the
+    /// order it was done in.
+    pub(crate) fn all_changed(&self, space: &str, authority: &str, changed: &Changed) {
+        for (did, step) in &changed.removed {
+            self.changed(space, News::Removed { did: did.clone() }, *step);
+        }
+        if let Some(repo) = &changed.repo
+            && let Some(step) = repo.step
+        {
+            let news = News::Wrote {
+                did: authority.to_owned(),
+                rev: repo.rev,
+                data: repo.data,
+            };
+            self.changed(space, news, step);
+        }
     }
 
     /// The same, and then waits until all there was to tell has been tried
