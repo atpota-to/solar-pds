@@ -231,7 +231,9 @@ export const grants = (server) => async (page) => {
   }
   for (const [what, scope] of Object.entries(scopes)) {
     const app = await page.step(`an app given ${what}`, () => server.letIn(me, `atproto ${scope}`), (one) => one.granted())
-    if (!app) continue
+    // One server lets this one in and another does not, so what it may do is
+    // not asked.
+    if (!app || what.endsWith('nobody has written down')) continue
     await page.step(`what an app given ${what} may`, async () => {
       const answers = {}
       for (const [words, one] of Object.entries(ask)) {

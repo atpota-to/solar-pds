@@ -1,0 +1,341 @@
+{
+ "alice's space": {
+  "body": {
+   "space": "at:space/<alice>/test.solar.room/club"
+  },
+  "status": 200
+ },
+ "the members of alice's space": {
+  "status": 200
+ },
+ "bob's space": {
+  "body": {
+   "space": "at:space/<bob>/test.solar.room/club"
+  },
+  "status": 200
+ },
+ "the members of bob's space": {
+  "status": 200
+ },
+ "an empty space": {
+  "body": {
+   "space": "at:space/<alice>/test.solar.room/empty"
+  },
+  "status": 200
+ },
+ "a space that shows its members": {
+  "body": {
+   "space": "at:space/<alice>/test.solar.room/open"
+  },
+  "status": 200
+ },
+ "a record with a picture": "bafyreianj6kkm5wvw3bp4a6mu5zu3jhetg3pufclbb5kxjykqoycatssye",
+ "all there is before": {
+  "blobs": [
+   "bafkreianc2mfodc7gccj3hsqk3xma455gmnv4wc7sny5w77cqh7f5gsj3i"
+  ],
+  "elsewhere": {
+   "commit": {
+    "$type": "atproto-space-repo",
+    "data": {
+     "$bytes": "6200P4ERcXxQ2LUEgXiw5AIl2PectwU1L10hp0oD5ws"
+    },
+    "repo": "<alice>",
+    "rev": "<tid 1>",
+    "space": "at:space/<bob>/test.solar.room/club",
+    "ver": 1
+   },
+   "records": [
+    "test.solar.note/one bafyreihkon5pnxvxejrmslqdpxorkv42wz5gykr7ipulhcdmlsbmfvtjxe"
+   ]
+  },
+  "kept": {
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": false,
+    "publicWrite": false,
+    "publishMembers": false,
+    "publishPolicy": true
+   },
+   "space": "at:space/<alice>/test.solar.room/club",
+   "state": [
+    {
+     "key": "com.atproto.memberspace.member/<bob>",
+     "value": {
+      "$type": "com.atproto.memberspace.member",
+      "read": true,
+      "write": true
+     }
+    },
+    {
+     "key": "com.atproto.memberspace.member/<dora>",
+     "value": {
+      "$type": "com.atproto.memberspace.member",
+      "read": true,
+      "write": true
+     }
+    }
+   ],
+   "writers": [
+    {
+     "data": {
+      "$bytes": "lFVBWbetYzZAXJg4M88Ec1o11jFbQ2EGfh+s8LpUNiA"
+     },
+     "did": "<alice>",
+     "repoRev": "<tid 2>",
+     "spaceRev": "<tid 3>"
+    },
+    {
+     "data": {
+      "$bytes": "VTg/uxqQ5iBwBATXFYphbSr2Z/VbVxkSqS1CVK2v4JI"
+     },
+     "did": "<bob>",
+     "repoRev": "<tid 4>",
+     "spaceRev": "<tid 5>"
+    },
+    {
+     "data": {
+      "$bytes": "njAaNpxMsjmiVzmtyewm7JuISarPEoKfQMDowgJg2jQ"
+     },
+     "did": "<dora>",
+     "repoRev": "<tid 6>",
+     "spaceRev": "<tid 7>"
+    }
+   ]
+  },
+  "members": [
+   {
+    "did": "<bob>",
+    "read": true,
+    "write": true
+   },
+   {
+    "did": "<dora>",
+    "read": true,
+    "write": true
+   }
+  ],
+  "picture": "a picture of the club",
+  "policy": {
+   "$type": "com.atproto.memberspace.policy",
+   "publicRead": false,
+   "publicWrite": false,
+   "publishMembers": false,
+   "publishPolicy": true
+  },
+  "repo": {
+   "commit": {
+    "$type": "atproto-space-repo",
+    "data": {
+     "$bytes": "lFVBWbetYzZAXJg4M88Ec1o11jFbQ2EGfh+s8LpUNiA"
+    },
+    "repo": "<alice>",
+    "rev": "<tid 2>",
+    "space": "at:space/<alice>/test.solar.room/club",
+    "ver": 1
+   },
+   "records": [
+    "com.atproto.space.policy/self bafyreie6zyq5s6kqk6vg52q4hepllkzz5medookbarcuyjzobycrjriega",
+    "test.solar.note/one bafyreianj6kkm5wvw3bp4a6mu5zu3jhetg3pufclbb5kxjykqoycatssye",
+    "test.solar.note/three bafyreihlmeq3ppd6quaxlfzswlm5bt2ju7zmvfuut2gglz3lw4jqexvxhq"
+   ]
+  },
+  "spaces": [
+   {
+    "data": {
+     "$bytes": "lFVBWbetYzZAXJg4M88Ec1o11jFbQ2EGfh+s8LpUNiA"
+    },
+    "space": "at:space/<alice>/test.solar.room/club"
+   },
+   {
+    "data": null,
+    "space": "at:space/<alice>/test.solar.room/empty"
+   },
+   {
+    "data": {
+     "$bytes": "<the digest with the members in it>"
+    },
+    "space": "at:space/<alice>/test.solar.room/open"
+   },
+   {
+    "data": {
+     "$bytes": "6200P4ERcXxQ2LUEgXiw5AIl2PectwU1L10hp0oD5ws"
+    },
+    "space": "at:space/<bob>/test.solar.room/club"
+   }
+  ]
+ },
+ "the move": "done",
+ "where the directory says she is": "at her new server",
+ "all there is after": {
+  "blobs": [
+   "bafkreianc2mfodc7gccj3hsqk3xma455gmnv4wc7sny5w77cqh7f5gsj3i"
+  ],
+  "elsewhere": {
+   "commit": {
+    "$type": "atproto-space-repo",
+    "data": {
+     "$bytes": "6200P4ERcXxQ2LUEgXiw5AIl2PectwU1L10hp0oD5ws"
+    },
+    "repo": "<alice>",
+    "rev": "<tid 1>",
+    "space": "at:space/<bob>/test.solar.room/club",
+    "ver": 1
+   },
+   "records": [
+    "test.solar.note/one bafyreihkon5pnxvxejrmslqdpxorkv42wz5gykr7ipulhcdmlsbmfvtjxe"
+   ]
+  },
+  "kept": {
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": false,
+    "publicWrite": false,
+    "publishMembers": false,
+    "publishPolicy": true
+   },
+   "space": "at:space/<alice>/test.solar.room/club",
+   "state": [
+    {
+     "key": "com.atproto.memberspace.member/<bob>",
+     "value": {
+      "$type": "com.atproto.memberspace.member",
+      "read": true,
+      "write": true
+     }
+    },
+    {
+     "key": "com.atproto.memberspace.member/<dora>",
+     "value": {
+      "$type": "com.atproto.memberspace.member",
+      "read": true,
+      "write": true
+     }
+    }
+   ],
+   "writers": [
+    {
+     "data": {
+      "$bytes": "lFVBWbetYzZAXJg4M88Ec1o11jFbQ2EGfh+s8LpUNiA"
+     },
+     "did": "<alice>",
+     "repoRev": "<tid 2>",
+     "spaceRev": "<tid 3>"
+    },
+    {
+     "data": {
+      "$bytes": "VTg/uxqQ5iBwBATXFYphbSr2Z/VbVxkSqS1CVK2v4JI"
+     },
+     "did": "<bob>",
+     "repoRev": "<tid 4>",
+     "spaceRev": "<tid 5>"
+    },
+    {
+     "data": {
+      "$bytes": "njAaNpxMsjmiVzmtyewm7JuISarPEoKfQMDowgJg2jQ"
+     },
+     "did": "<dora>",
+     "repoRev": "<tid 6>",
+     "spaceRev": "<tid 7>"
+    }
+   ]
+  },
+  "members": [
+   {
+    "did": "<bob>",
+    "read": true,
+    "write": true
+   },
+   {
+    "did": "<dora>",
+    "read": true,
+    "write": true
+   }
+  ],
+  "picture": "a picture of the club",
+  "policy": {
+   "$type": "com.atproto.memberspace.policy",
+   "publicRead": false,
+   "publicWrite": false,
+   "publishMembers": false,
+   "publishPolicy": true
+  },
+  "repo": {
+   "commit": {
+    "$type": "atproto-space-repo",
+    "data": {
+     "$bytes": "lFVBWbetYzZAXJg4M88Ec1o11jFbQ2EGfh+s8LpUNiA"
+    },
+    "repo": "<alice>",
+    "rev": "<tid 8>",
+    "space": "at:space/<alice>/test.solar.room/club",
+    "ver": 1
+   },
+   "records": [
+    "com.atproto.space.policy/self bafyreie6zyq5s6kqk6vg52q4hepllkzz5medookbarcuyjzobycrjriega",
+    "test.solar.note/one bafyreianj6kkm5wvw3bp4a6mu5zu3jhetg3pufclbb5kxjykqoycatssye",
+    "test.solar.note/three bafyreihlmeq3ppd6quaxlfzswlm5bt2ju7zmvfuut2gglz3lw4jqexvxhq"
+   ]
+  },
+  "spaces": [
+   {
+    "data": {
+     "$bytes": "lFVBWbetYzZAXJg4M88Ec1o11jFbQ2EGfh+s8LpUNiA"
+    },
+    "space": "at:space/<alice>/test.solar.room/club"
+   },
+   {
+    "data": null,
+    "space": "at:space/<alice>/test.solar.room/empty"
+   },
+   {
+    "data": {
+     "$bytes": "<the digest with the members in it>"
+    },
+    "space": "at:space/<alice>/test.solar.room/open"
+   },
+   {
+    "data": {
+     "$bytes": "6200P4ERcXxQ2LUEgXiw5AIl2PectwU1L10hp0oD5ws"
+    },
+    "space": "at:space/<bob>/test.solar.room/club"
+   }
+  ]
+ },
+ "the rev of her repo is later": true,
+ "the space is at the revision it was, or later": true,
+ "the old server, asked to let somebody in": {
+  "error": "RepoDeactivated",
+  "message": "Repo has been deactivated: <alice>",
+  "status": 400
+ },
+ "the old server, asked for her repo": {
+  "error": "RepoDeactivated",
+  "message": "Repo has been deactivated: <alice>",
+  "status": 400
+ },
+ "the old server, asked for the repo of one who stayed": 200,
+ "a member is let in at the new server": 200,
+ "and reads her repo there": {
+  "data": {
+   "$bytes": "lFVBWbetYzZAXJg4M88Ec1o11jFbQ2EGfh+s8LpUNiA"
+  },
+  "good": true
+ },
+ "she writes": {
+  "$bytes": "7EtyiKYL4JwH0iOao7D9sbWGtIuBik50FeOtnWZ9dN0"
+ },
+ "a member at her new server writes": {
+  "$bytes": "ngyUDIrT3sWa61zOqSIxTghHvyZtCM23E/oFcpp9zvg"
+ },
+ "she writes in his space": {
+  "$bytes": "9BrowQKRbIw39aRctJK75MjPOnOabEe8SSJefEyqwi0"
+ },
+ "a member who stayed at the old one writes": 200,
+ "and her new server hears of it": {
+  "message": "waited 15 seconds for it to hear",
+  "threw": "Error"
+ },
+ "one who stayed is let in": 200,
+ "a new member": 200
+}

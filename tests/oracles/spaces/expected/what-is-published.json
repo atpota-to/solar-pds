@@ -1,0 +1,118 @@
+{
+ "a space that publishes its policy": {
+  "body": {
+   "space": "at:space/<me>/test.solar.room/open"
+  },
+  "status": 200
+ },
+ "it is written at once": {
+  "records": [
+   {
+    "cid": "bafyreie6zyq5s6kqk6vg52q4hepllkzz5medookbarcuyjzobycrjriega",
+    "collection": "com.atproto.space.policy",
+    "rkey": "self",
+    "value": {
+     "$type": "com.atproto.space.policy",
+     "policy": {
+      "$type": "com.atproto.memberspace.policy",
+      "publicRead": false,
+      "publicWrite": false,
+      "publishMembers": false,
+      "publishPolicy": true
+     }
+    }
+   }
+  ]
+ },
+ "and who wrote it is a writer": [
+  "<me>"
+ ],
+ "members are not, unless asked for": [
+  "com.atproto.space.policy/self bafyreie6zyq5s6kqk6vg52q4hepllkzz5medookbarcuyjzobycrjriega"
+ ],
+ "asked for": {
+  "records": [
+   {
+    "cid": "bafyreifov3toaen6phrdukkj2hdtolxs7x4ucij2ishztx3p6cnt2fv6ne",
+    "collection": "com.atproto.space.policy",
+    "rkey": "self",
+    "value": {
+     "$type": "com.atproto.space.policy",
+     "policy": {
+      "$type": "com.atproto.memberspace.policy",
+      "publicRead": false,
+      "publicWrite": false,
+      "publishMembers": true,
+      "publishPolicy": true
+     }
+    }
+   },
+   {
+    "cid": "bafyreiamuup7apqammdpk27smbjhw6fhpza6karg5gwsxyjsx6ffqhmy5e",
+    "collection": "com.atproto.memberspace.member",
+    "rkey": "did:web:b.test",
+    "value": {
+     "$type": "com.atproto.memberspace.member",
+     "read": true,
+     "write": false
+    }
+   },
+   {
+    "cid": "bafyreid4u6fj5zhcje5vqnazohfm7ezbdrononwnfgvqa2s7kj6wf2kghe",
+    "collection": "com.atproto.memberspace.member",
+    "rkey": "did:web:a.test",
+    "value": {
+     "$type": "com.atproto.memberspace.member",
+     "read": true,
+     "write": true
+    }
+   }
+  ]
+ },
+ "one more and one less": [
+  {
+   "cid": "bafyreid4u6fj5zhcje5vqnazohfm7ezbdrononwnfgvqa2s7kj6wf2kghe",
+   "prev": null,
+   "rkey": "did:web:c.test",
+   "value": {
+    "$type": "com.atproto.memberspace.member",
+    "read": true,
+    "write": true
+   }
+  },
+  {
+   "cid": "bafyreid4u6fj5zhcje5vqnazohfm7ezbdrononwnfgvqa2s7kj6wf2kghe",
+   "prev": "bafyreiamuup7apqammdpk27smbjhw6fhpza6karg5gwsxyjsx6ffqhmy5e",
+   "rkey": "did:web:b.test",
+   "value": {
+    "$type": "com.atproto.memberspace.member",
+    "read": true,
+    "write": true
+   }
+  },
+  {
+   "cid": null,
+   "prev": "bafyreid4u6fj5zhcje5vqnazohfm7ezbdrononwnfgvqa2s7kj6wf2kghe",
+   "rkey": "did:web:a.test",
+   "value": null
+  }
+ ],
+ "clearing leaves them": [
+  "com.atproto.memberspace.member/did:web:b.test bafyreid4u6fj5zhcje5vqnazohfm7ezbdrononwnfgvqa2s7kj6wf2kghe",
+  "com.atproto.memberspace.member/did:web:c.test bafyreid4u6fj5zhcje5vqnazohfm7ezbdrononwnfgvqa2s7kj6wf2kghe",
+  "com.atproto.space.policy/self bafyreifov3toaen6phrdukkj2hdtolxs7x4ucij2ishztx3p6cnt2fv6ne"
+ ],
+ "an archive cannot bring others": [
+  "com.atproto.memberspace.member/did:web:b.test bafyreid4u6fj5zhcje5vqnazohfm7ezbdrononwnfgvqa2s7kj6wf2kghe",
+  "com.atproto.memberspace.member/did:web:c.test bafyreid4u6fj5zhcje5vqnazohfm7ezbdrononwnfgvqa2s7kj6wf2kghe",
+  "com.atproto.space.policy/self bafyreifov3toaen6phrdukkj2hdtolxs7x4ucij2ishztx3p6cnt2fv6ne",
+  "test.solar.note/one bafyreig27uqjmsacd3evaref5ko3ifjjwwc2no4xhw5g7x34wnknyahluy"
+ ],
+ "members asked for no more": [
+  "com.atproto.space.policy/self bafyreie6zyq5s6kqk6vg52q4hepllkzz5medookbarcuyjzobycrjriega",
+  "test.solar.note/one bafyreig27uqjmsacd3evaref5ko3ifjjwwc2no4xhw5g7x34wnknyahluy"
+ ],
+ "nor the policy": [
+  "test.solar.note/one bafyreig27uqjmsacd3evaref5ko3ifjjwwc2no4xhw5g7x34wnknyahluy"
+ ]
+}

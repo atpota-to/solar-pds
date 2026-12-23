@@ -1,0 +1,114 @@
+{
+ "a space": {
+  "body": {
+   "space": "at:space/<me>/test.solar.room/club"
+  },
+  "status": 200
+ },
+ "put to sleep": "done",
+ "reading a record": {
+  "body": {
+   "cid": "bafyreig27uqjmsacd3evaref5ko3ifjjwwc2no4xhw5g7x34wnknyahluy",
+   "uri": "at:space/<me>/test.solar.room/club/<me>/test.solar.note/one",
+   "value": {
+    "$type": "test.solar.note",
+    "text": "one"
+   }
+  },
+  "status": 200
+ },
+ "reading the archive": 200,
+ "listing spaces": {
+  "body": {
+   "spaces": [
+    {
+     "data": {
+      "$bytes": "a133aTQHOSfKoHMMgNgzSiqwSpk1j6HrlKnl/C8pHsc"
+     },
+     "repoRev": "<tid 1>",
+     "space": "at:space/<me>/test.solar.room/club",
+     "spaceRev": "<tid 2>"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "looking at the policy": {
+  "body": {
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": true,
+    "publicWrite": false,
+    "publishMembers": false,
+    "publishPolicy": false
+   },
+   "space": "at:space/<me>/test.solar.room/club"
+  },
+  "status": 200
+ },
+ "giving what is kept": 200,
+ "the list of members": {
+  "body": {
+   "members": []
+  },
+  "status": 200
+ },
+ "a delegation token": {
+  "error": "AccountDeactivated",
+  "message": "Account is deactivated",
+  "status": 401
+ },
+ "writing": {
+  "error": "AccountDeactivated",
+  "message": "Account is deactivated",
+  "status": 401
+ },
+ "clearing": {
+  "error": "AccountDeactivated",
+  "message": "Account is deactivated",
+  "status": 401
+ },
+ "making a space": {
+  "error": "AccountDeactivated",
+  "message": "Account is deactivated",
+  "status": 401
+ },
+ "changing a policy": {
+  "error": "AccountDeactivated",
+  "message": "Account is deactivated",
+  "status": 401
+ },
+ "deleting a space": {
+  "error": "AccountDeactivated",
+  "message": "Account is deactivated",
+  "status": 401
+ },
+ "members": {
+  "error": "AccountDeactivated",
+  "message": "Account is deactivated",
+  "status": 401
+ },
+ "taking in what is kept": {
+  "status": 200
+ },
+ "taking in an archive": {
+  "status": 200
+ },
+ "a credential for its space": {
+  "error": "RepoDeactivated",
+  "message": "Repo has been deactivated: <me>",
+  "status": 400
+ },
+ "the writers of its space": {
+  "error": "RepoDeactivated",
+  "message": "Repo has been deactivated: <me>",
+  "status": 400
+ },
+ "reading it with a credential": {
+  "error": "RepoDeactivated",
+  "message": "Repo has been deactivated: <me>",
+  "status": 400
+ },
+ "awake again": "done",
+ "writing again": 200
+}

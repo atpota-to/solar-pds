@@ -1,0 +1,222 @@
+{
+ "a space": {
+  "body": {
+   "space": "at:space/<me>/test.solar.room/club"
+  },
+  "status": 200
+ },
+ "what is kept of it": {
+  "policy": {
+   "$type": "com.atproto.memberspace.policy",
+   "publicRead": true,
+   "publicWrite": false,
+   "publishMembers": false,
+   "publishPolicy": false
+  },
+  "space": "at:space/<me>/test.solar.room/club",
+  "state": [
+   {
+    "key": "com.atproto.memberspace.member/did:web:a.test",
+    "value": {
+     "$type": "com.atproto.memberspace.member",
+     "read": true,
+     "write": true
+    }
+   },
+   {
+    "key": "com.atproto.memberspace.member/did:web:b.test",
+    "value": {
+     "$type": "com.atproto.memberspace.member",
+     "read": true,
+     "write": false
+    }
+   }
+  ],
+  "writers": [
+   {
+    "data": {
+     "$bytes": "a133aTQHOSfKoHMMgNgzSiqwSpk1j6HrlKnl/C8pHsc"
+    },
+    "did": "<me>",
+    "repoRev": "<tid 1>",
+    "spaceRev": "<tid 2>"
+   }
+  ]
+ },
+ "of one that is not there": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "of another's": {
+  "error": "NotAuthorized",
+  "message": "Not the space authority",
+  "status": 400
+ },
+ "what is no archive": {
+  "error": "InvalidSpaceMeta",
+  "message": "invalid magic bytes",
+  "status": 400
+ },
+ "one cut short": {
+  "error": "InvalidSpaceMeta",
+  "message": "unexpected end of archive",
+  "status": 400
+ },
+ "another's": {
+  "error": "NotAuthorized",
+  "message": "Not the space authority",
+  "status": 400
+ },
+ "one with a policy nobody has": {
+  "error": "UnsupportedPolicy",
+  "message": "Unsupported policy: test.solar.policy",
+  "status": 400
+ },
+ "one with a policy that does not keep to its lexicon": {
+  "error": "InvalidSpaceMeta",
+  "message": "Invalid policy: Expected boolean value type (got \"yes\") at $.publicRead",
+  "status": 400
+ },
+ "one with something kept that nobody knows": {
+  "error": "InvalidSpaceMeta",
+  "message": "Unrecognized policy state: test.solar.thing/one",
+  "status": 400
+ },
+ "one with a member under a name that is no DID": {
+  "error": "InvalidSpaceMeta",
+  "message": "Unrecognized policy state: com.atproto.memberspace.member/nobody",
+  "status": 400
+ },
+ "members in a personal space": {
+  "error": "InvalidSpaceMeta",
+  "message": "Unrecognized policy state: com.atproto.memberspace.member/did:web:a.test",
+  "status": 400
+ },
+ "nothing of those is taken": {
+  "members": [
+   {
+    "did": "did:web:a.test",
+    "read": true,
+    "write": true
+   },
+   {
+    "did": "did:web:b.test",
+    "read": true,
+    "write": false
+   }
+  ],
+  "policy": {
+   "$type": "com.atproto.memberspace.policy",
+   "publicRead": true,
+   "publicWrite": false,
+   "publishMembers": false,
+   "publishPolicy": false
+  },
+  "writers": [
+   {
+    "$type": "com.atproto.space.defs#repoWrite",
+    "data": {
+     "$bytes": "a133aTQHOSfKoHMMgNgzSiqwSpk1j6HrlKnl/C8pHsc"
+    },
+    "repo": "<me>",
+    "repoRev": "<tid 1>",
+    "spaceRev": "<tid 2>"
+   }
+  ]
+ },
+ "a good one, in the place of what there is": {
+  "members": [
+   {
+    "did": "did:web:c.test",
+    "read": true,
+    "write": true
+   }
+  ],
+  "policy": {
+   "$type": "com.atproto.memberspace.policy",
+   "publicRead": false,
+   "publicWrite": true,
+   "publishMembers": false,
+   "publishPolicy": false
+  },
+  "status": 200,
+  "writers": [
+   {
+    "$type": "com.atproto.space.defs#repoWrite",
+    "data": {
+     "$bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    "repo": "did:web:c.test",
+    "repoRev": "<tid 1>",
+    "spaceRev": "<tid 2>"
+   }
+  ]
+ },
+ "the one from before, back again": {
+  "members": [
+   {
+    "did": "did:web:a.test",
+    "read": true,
+    "write": true
+   },
+   {
+    "did": "did:web:b.test",
+    "read": true,
+    "write": false
+   }
+  ],
+  "policy": {
+   "$type": "com.atproto.memberspace.policy",
+   "publicRead": true,
+   "publicWrite": false,
+   "publishMembers": false,
+   "publishPolicy": false
+  },
+  "status": 200,
+  "writers": [
+   {
+    "$type": "com.atproto.space.defs#repoWrite",
+    "data": {
+     "$bytes": "a133aTQHOSfKoHMMgNgzSiqwSpk1j6HrlKnl/C8pHsc"
+    },
+    "repo": "<me>",
+    "repoRev": "<tid 1>",
+    "spaceRev": "<tid 2>"
+   }
+  ]
+ },
+ "and given again, it is the same": true,
+ "it brings back a space that was deleted": {
+  "members": [
+   {
+    "did": "did:web:a.test",
+    "read": true,
+    "write": true
+   },
+   {
+    "did": "did:web:b.test",
+    "read": true,
+    "write": false
+   }
+  ],
+  "policy": {
+   "$type": "com.atproto.memberspace.policy",
+   "publicRead": true,
+   "publicWrite": false,
+   "publishMembers": false,
+   "publishPolicy": false
+  },
+  "records": []
+ },
+ "and one that never was": {
+  "policy": {
+   "$type": "com.atproto.memberspace.policy",
+   "publicRead": false,
+   "publicWrite": false,
+   "publishMembers": false,
+   "publishPolicy": false
+  },
+  "space": "at:space/<me>/test.solar.room/new"
+ }
+}

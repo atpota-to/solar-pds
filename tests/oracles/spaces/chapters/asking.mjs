@@ -1,5 +1,6 @@
 // Who may ask for what, and what is said to a request that is not one: all
 // 29 methods, by the account's own session of each kind and by nobody.
+import { clock } from '../scene.mjs'
 import { headers } from '../book.mjs'
 import { NOTE, ROOM, arrive, credentialFor, keyPair, member, note, signed, spaceOf } from '../people.mjs'
 import { archiveOf, metaOf } from '../archives.mjs'
@@ -111,9 +112,16 @@ export const wrongWords = (server) => async (page) => {
   await page.step('a page of a word', () => app.get('com.atproto.space.listRecords', { ...mine, limit: 'many' }))
   await page.step('a body that is no JSON', () => app.ask('POST', 'com.atproto.space.deleteSpace', { body: '{', type: 'application/json' }), ({ status, json }) => ({ status, error: json?.error }))
   await page.step('a body without what it must have', () => app.post('com.atproto.space.createRecord', { space, repo: me.did, collection: NOTE }))
+  await page.step('a body packed in a way nobody knows', () => app.ask('POST', 'com.atproto.space.deleteSpace', { json: { space }, headers: { 'content-encoding': 'nonsense' } }))
+  await page.step('no body', () => app.ask('POST', 'com.atproto.space.deleteSpace', {}))
   await page.step('an archive said to be JSON', () => app.ask('POST', 'com.atproto.space.importRepo', { body: '{}', type: 'application/json' }))
   await page.step('a method with another service named, which is answered here all the same', () =>
     app.get('com.atproto.space.getSpace', { space }, { 'atproto-proxy': 'did:web:other.test#other' }))
+
+  // An access token lasts two hours, and is then of no use by itself.
+  const session = await server.signIn(me, await server.appPassword(me, 'old'), 'app password')
+  clock.moveOn(3 * 3600)
+  await page.step('a session that has ended', () => session.get('com.atproto.space.getSpace', { space }))
 }
 
 // Tokens another service would take as the account's word on spaces.
@@ -130,17 +138,32 @@ export const tokensForOthers = (server) => async (page) => {
   }
 }
 
-// What a script in a browser may see of an answer.
-const SEEN = ['content-type', 'cache-control', 'vary', 'access-control-allow-origin', 'access-control-expose-headers', 'x-content-type-options', 'content-disposition', 'content-security-policy', 'www-authenticate']
+// The headers a client in a browser reads if they are there, and those an
+// answer may depend on.
+const WANTED = ['atproto-space-commit', 'atproto-space-record', 'signature-input', 'signature', 'dpop-nonce', 'www-authenticate', 'retry-after']
+const VARIES = ['authorization', 'accept-signature']
 export const forBrowsers = (server) => async (page) => {
   const me = await arrive(page, server, 'me')
   const { space, blob } = await furnish(page, me)
   const mine = { space, repo: me.did }
   const mac = { 'accept-signature': `mac=("atproto-space-commit";sf);keyid="${(await keyPair()).did()}";tag="atproto-space-commit"` }
   const list = (value) => value?.split(',').map((one) => one.trim().toLowerCase()).sort() ?? null
-  const look = (answer) => {
-    const all = headers(answer, ...SEEN)
-    return { status: answer.status, ...all, vary: list(all.vary), 'access-control-expose-headers': list(all['access-control-expose-headers']) }
+  // Not the headers themselves, of which a server may send more, but what
+  // comes of them for a page and for what lies between it and the server.
+  const look = ({ status, headers: sent }) => {
+    const [open, shown, vary] = ['access-control-allow-origin', 'access-control-expose-headers', 'vary'].map((name) => list(sent[name]) ?? [])
+    return {
+      status,
+      open: open.includes('*') || open.includes(origin.origin),
+      hidden: WANTED.filter((name) => name in sent && !shown.includes(name)),
+      private: list(sent['cache-control'])?.includes('private') ?? false,
+      varies: VARIES.filter((name) => vary.includes(name)),
+      type: sent['content-type']?.split(';')[0] ?? null,
+      challenge: sent['www-authenticate'] ?? null,
+      file: sent['content-disposition'] ?? null,
+      policy: sent['content-security-policy'] ?? null,
+      sniff: sent['x-content-type-options'] ?? null,
+    }
   }
   const origin = { origin: 'https://app.test' }
   const { token, key } = await credentialFor(server, space, me)

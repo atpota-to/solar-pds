@@ -1,0 +1,134 @@
+{
+ "an archive for a space of mine that is not there": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "a space": {
+  "body": {
+   "space": "at:space/<me>/test.solar.room/mine"
+  },
+  "status": 200
+ },
+ "a record that will go": {
+  "body": {
+   "cid": "bafyreiff6fn6h64ezfbk4mloxmiwrjrw5arhqbnpziggqbgstw6l4smoam",
+   "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/gone",
+   "validationStatus": "unknown"
+  },
+  "status": 200
+ },
+ "what is no archive": {
+  "error": "InvalidRepoFile",
+  "message": "invalid magic bytes",
+  "status": 400
+ },
+ "an archive cut short": {
+  "error": "InvalidRepoFile",
+  "message": "unexpected end of archive",
+  "status": 400
+ },
+ "an archive with a byte changed": {
+  "error": "InvalidRepoFile",
+  "message": "records do not match the commit data",
+  "status": 400
+ },
+ "another's archive": {
+  "error": "RepoMismatch",
+  "message": "Repo does not match the authenticated account",
+  "status": 400
+ },
+ "an archive whose digest is of something else": {
+  "error": "InvalidRepoFile",
+  "message": "records do not match the commit data",
+  "status": 400
+ },
+ "an archive of another version": {
+  "error": "InvalidRepoFile",
+  "message": "unsupported commit version: 2",
+  "status": 400
+ },
+ "nothing of those is kept": {
+  "records": [
+   {
+    "cid": "bafyreiff6fn6h64ezfbk4mloxmiwrjrw5arhqbnpziggqbgstw6l4smoam",
+    "collection": "test.solar.note",
+    "rkey": "gone"
+   }
+  ]
+ },
+ "a good one": {
+  "status": 200
+ },
+ "what it held": {
+  "commit": {
+   "$type": "atproto-space-repo",
+   "data": {
+    "$bytes": "GD6FUfsRl7IzFMJpHNw7xjpEeVgmJoC7FpyYiaVXv2k"
+   },
+   "repo": "<me>",
+   "rev": "<tid 1>",
+   "space": "at:space/<me>/test.solar.room/mine",
+   "ver": 1
+  },
+  "records": [
+   "test.solar.note/one bafyreig27uqjmsacd3evaref5ko3ifjjwwc2no4xhw5g7x34wnknyahluy",
+   "test.solar.note/two bafyreifmjh6tyl3vo4bf6vha5ja623mkbub7ils55rek42l7qkyfshjvim",
+   "test.solar.photo/one bafyreifwa5yh7ppf2msyqyeax4j4ydtwiriaaya6tuplvu6ngql4pr7fyu"
+  ]
+ },
+ "its rev is a new one": true,
+ "its log is empty": {
+  "commit": {
+   "data": {
+    "$bytes": "GD6FUfsRl7IzFMJpHNw7xjpEeVgmJoC7FpyYiaVXv2k"
+   },
+   "repo": "<me>",
+   "rev": "<tid 1>",
+   "space": "at:space/<me>/test.solar.room/mine",
+   "ver": 1
+  },
+  "ops": []
+ },
+ "its blobs are listed though nobody has sent them": {
+  "cids": [
+   "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy"
+  ]
+ },
+ "one of them, before it is sent": {
+  "error": "InvalidRequest",
+  "message": "Blob not found",
+  "status": 400
+ },
+ "writing on after it": {
+  "ops": [
+   "after"
+  ],
+  "status": 200
+ },
+ "the archive the server gives is one it takes": [
+  "test.solar.note/after bafyreibq2hwd7wirbvdzx5ffqc464ptdjcgheknwif4zlrefc4m2t35qyq",
+  "test.solar.note/one bafyreig27uqjmsacd3evaref5ko3ifjjwwc2no4xhw5g7x34wnknyahluy",
+  "test.solar.note/two bafyreifmjh6tyl3vo4bf6vha5ja623mkbub7ils55rek42l7qkyfshjvim",
+  "test.solar.photo/one bafyreifwa5yh7ppf2msyqyeax4j4ydtwiriaaya6tuplvu6ngql4pr7fyu"
+ ],
+ "an archive of nothing": {
+  "commit": {
+   "$type": "atproto-space-repo",
+   "data": {
+    "$bytes": "5aAKqZkayKXuMQmETYSlVYO9IFcq0//NQnkvPDaxg60"
+   },
+   "repo": "<me>",
+   "rev": "<tid 1>",
+   "space": "at:space/<me>/test.solar.room/mine",
+   "ver": 1
+  },
+  "records": []
+ },
+ "an archive for another authority's space, of which nothing is known here": {
+  "answer": 200,
+  "held": [
+   "test.solar.note/one bafyreig27uqjmsacd3evaref5ko3ifjjwwc2no4xhw5g7x34wnknyahluy"
+  ]
+ }
+}

@@ -33,6 +33,14 @@ const packed = ({ json, body, type }) => {
   return [body, body === undefined ? {} : { 'content-type': type ?? 'application/octet-stream' }]
 }
 
+// The network whoever asks is in, as a proxy in front would name it. A server
+// may allow each only so many look-ups in five minutes, and a run is many
+// people's work done from one machine, so every chapter has one of its own.
+let network = 0
+export const elsewhere = () => {
+  network += 1
+}
+
 class Server {
   constructor(name, hostname, address) {
     Object.assign(this, { name, hostname, address: new URL(address), origin: `https://${hostname}` })
@@ -44,7 +52,7 @@ class Server {
   request(method, at, { headers = {}, body } = {}) {
     return new Promise((resolve, reject) => {
       const { hostname, port } = this.address
-      const sent = { host: this.hostname, ...headers }
+      const sent = { host: this.hostname, 'x-forwarded-for': `2001:db8:${network.toString(16)}::1`, ...headers }
       if (body !== undefined) sent['content-length'] = Buffer.byteLength(body)
       const request = http.request({ hostname, port, method, path: at, headers: sent, agent: false }, (answer) => {
         const pieces = []
@@ -142,13 +150,22 @@ class Server {
       fetch: world.fetch,
       safeFetch: world.fetch,
       handleResolver: { resolve: async () => null },
+      requestLock: async (_, work) => work(),
       stateStore: kept(),
       sessionStore: kept(),
       ...more,
     })
-    const asking = new URL(await client.authorize(person.did, { scope }))
-    const back = await this.approve(person, metadata.client_id, asking.searchParams.get('request_uri'))
-    const { session } = await client.callback(back.hash ? new URLSearchParams(back.hash.slice(1)) : back.searchParams)
+    // Whether an app is refused where it asks, or by the page, which sends
+    // it back with the reason, is one to it.
+    let session
+    try {
+      const asking = new URL(await client.authorize(person.did, { scope }))
+      const back = await this.approve(person, metadata.client_id, asking.searchParams.get('request_uri'))
+      ;({ session } = await client.callback(back.hash ? new URLSearchParams(back.hash.slice(1)) : back.searchParams))
+    } catch (error) {
+      const name = error.error ?? error.params?.get('error')
+      throw name ? Object.assign(new Error(error.errorDescription ?? error.params?.get('error_description') ?? error.message), { name: 'Refused', error: name }) : error
+    }
     const made = this.sessionOf(person, 'OAuth', (at, init) => session.fetchHandler(at, init))
     made.granted = async () => (await session.getTokenInfo(false)).scope.split(' ').sort()
     made.client = client
@@ -213,7 +230,7 @@ class Reference extends Server {
     }
     const opening = { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }
     const first = await ask('GET', page, opening)
-    if (!jar['csrf-token']) throw new Error(`the page lets nobody in: ${first.headers.location ? new URL(first.headers.location).searchParams.get('error_description') : first.status}`)
+    if (first.headers.location) return new URL(first.headers.location)
     const api = async (name, body, more = {}) => {
       const answer = await ask(
         'POST',
@@ -302,6 +319,7 @@ class Solar extends Server {
   async approve(person, client, uri) {
     const asked = { client_id: client, request_uri: uri }
     const page = await this.request('GET', `/oauth/authorize?${new URLSearchParams(asked)}`)
+    if (page.headers.location) return new URL(page.headers.location)
     assert.equal(page.status, 200, page.text)
     const plain = (text) =>
       text.replace(/&(amp|lt|gt|quot|#39|#x27);/g, (_, name) => ({ amp: '&', lt: '<', gt: '>', quot: '"' })[name] ?? "'")

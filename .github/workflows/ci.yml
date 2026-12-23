@@ -91,7 +91,7 @@ jobs:
   # operations with the root compared at every checkpoint, then the server.
   reference:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 
@@ -151,3 +151,11 @@ jobs:
 
       - name: Have the reference's OAuth clients sign in
         run: tools/compare-oauth.sh
+
+      # The client for spaces and requests made by hand, to this server with
+      # the reference beside it and then to two of this one: every answer is
+      # held against what the reference says to itself. A quarter of an hour,
+      # most of it waiting for what must not come and for servers that are
+      # away.
+      - name: Ask both about spaces
+        run: tools/compare-spaces.sh

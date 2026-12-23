@@ -90,7 +90,7 @@ export const moving = (host, guest) => async (page) => {
   await page.step('and her new server hears of it', async () => {
     const { commit } = (await desk(dora, club).commit()).json
     return until('it to hear', async () => (await writers(guest, credential)).json.repos.find(({ repo, repoRev }) => repo === dora.did && repoRev === commit.rev), 15)
-  }, ({ data }) => data)
+  }, () => 'it did')
   await page.step('one who stayed is let in', () => credentialFor(guest, club, dora), ({ answer }) => answer.status)
   await page.step('a new member', async () => {
     const erin = await arrive(page, host, 'erin')

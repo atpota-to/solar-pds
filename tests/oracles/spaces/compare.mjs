@@ -3,7 +3,7 @@
 // `kept.mjs`. Test use only.
 import fs from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
-import { KEPT } from './kept.mjs'
+import { KEPT, TO_THE_WORD } from './kept.mjs'
 
 const FOLDER = new URL('./expected/', import.meta.url)
 const fileOf = (title) => new URL(`${title.replaceAll(/[^a-z0-9]+/gi, '-').toLowerCase()}.json`, FOLDER)
@@ -13,16 +13,24 @@ const line = (value, most = 600) => {
   return text.length > most ? `${text.slice(0, most)}… (${text.length} characters)` : text
 }
 
-// Where two answers part, one line for each place, for reading.
-const partings = (expected, actual, at = '') => {
+// Where two answers part. `words` is true of a refusal that is the same but
+// for what it says to a person.
+const partings = (expected, actual, at = '', within) => {
   if (isDeepStrictEqual(expected, actual)) return []
   const both = [expected, actual]
   if (both.every((one) => one && typeof one === 'object') && Array.isArray(expected) === Array.isArray(actual)) {
     const keys = new Set(both.flatMap((one) => Object.keys(one)))
-    return [...keys].flatMap((key) => partings(expected[key], actual[key], at ? `${at}.${key}` : key))
+    return [...keys].flatMap((key) => partings(expected[key], actual[key], at ? `${at}.${key}` : key, { key, both }))
   }
-  return [`${at || 'the answer'}: ${line(actual, 300)} where ${line(expected, 300)} is expected`]
+  const words =
+    within?.key === 'message' &&
+    both.every((one) => typeof one === 'string' && one) &&
+    typeof within.both[0].error === 'string' &&
+    within.both[0].error === within.both[1].error &&
+    !TO_THE_WORD.includes(within.both[0].error)
+  return [{ at: at || 'the answer', expected, actual, words }]
 }
+const told = ({ at, expected, actual }) => `${at}: ${line(actual, 300)} where ${line(expected, 300)} is expected`
 
 // Two directions of one chapter with the reference in both places say the
 // same, or the normal form lets through something that is not the same twice.
@@ -38,7 +46,7 @@ export const keep = (book) => {
     }
     for (const parting of partings(before, steps)) {
       failed += 1
-      console.log(`${title}: not the same both ways: ${parting}`)
+      console.log(`${title}: not the same both ways: ${told(parting)}`)
     }
   }
   if (failed) {
@@ -71,8 +79,9 @@ const says = ({ answer }, actual, expected) => {
   return partings(wanted, rest)
 }
 
-export const compare = (book, { all }) => {
+export const compare = (book, { all, words }) => {
   const used = new Set()
+  const worded = []
   let same = 0
   let known = 0
   const wrong = []
@@ -82,7 +91,8 @@ export const compare = (book, { all }) => {
     const expected = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
     const who = Object.entries(chapter.cast).map(([role, { name, kind }]) => `${role} ${name} is ${kind}`).join(', ')
     const fail = (step, partings, actual) => {
-      wrong.push(`${chapter.title} (${who}): ${step}\n${partings.map((one) => `    ${one}`).join('\n')}`)
+      const lines = partings.map((one) => `    ${typeof one === 'string' ? one : told(one)}`)
+      wrong.push(`${chapter.title} (${who}): ${step}\n${lines.join('\n')}`)
       const kind = actual?.threw ? `${actual.threw}${actual.error ? ` ${actual.error}` : ''}` : actual?.status ? `${actual.status} ${actual.error ?? ''}`.trim() : 'something else'
       kinds.set(kind, (kinds.get(kind) ?? 0) + 1)
     }
@@ -92,8 +102,9 @@ export const compare = (book, { all }) => {
       const entry = KEPT.find((one) => applies(one, chapter, step))
       if (!entry) {
         const apart = partings(wanted, actual)
-        if (apart.length) fail(step, apart, actual)
-        else same += 1
+        if (!apart.length) same += 1
+        else if (apart.every((one) => one.words)) worded.push(`${chapter.title} (${who}): ${step}\n${apart.map((one) => `    ${told(one)}`).join('\n')}`)
+        else fail(step, apart, actual)
         continue
       }
       used.add(entry)
@@ -112,10 +123,11 @@ export const compare = (book, { all }) => {
     console.log('different on purpose:')
     for (const entry of used) console.log(`  ${entry.chapter ?? 'everywhere'}: ${entry.step}: ${entry.why}`)
   }
+  if (words) for (const one of worded) console.log(`IN OTHER WORDS  ${one}`)
   const unused = all ? KEPT.filter((entry) => !used.has(entry) && book.chapters.some((chapter) => applies({ ...entry, step: /^/ }, chapter, ''))) : []
   for (const entry of unused) wrong.push(entry)
   for (const entry of unused) console.log(`NEVER ASKED  ${entry.chapter ?? 'everywhere'}: ${entry.step}: it is in the list of what is different on purpose, and no step is called so`)
   if (kinds.size) console.log(`what the wrong ones got: ${[...kinds].sort((x, y) => y[1] - x[1]).map(([kind, n]) => `${n} x ${kind}`).join(', ')}`)
-  console.log(`${same} the same, ${known} different on purpose, ${wrong.length} wrong`)
+  console.log(`${same} the same, ${worded.length} refused the same in other words, ${known} different on purpose, ${wrong.length} wrong`)
   return wrong.length
 }

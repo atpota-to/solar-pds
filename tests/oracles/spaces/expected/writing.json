@@ -1,0 +1,450 @@
+{
+ "a record in a space of my own that is not there": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "putting one in it": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "taking one out of it": {
+  "body": {},
+  "status": 200
+ },
+ "a batch in it": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "clearing it": {
+  "body": {},
+  "status": 200
+ },
+ "making it": {
+  "body": {
+   "space": "at:space/<me>/test.solar.room/mine"
+  },
+  "status": 200
+ },
+ "its commit before anything is written": {
+  "error": "RepoNotFound",
+  "message": "Could not find repo for space: at:space/<me>/test.solar.room/mine",
+  "status": 400
+ },
+ "a record": {
+  "body": {
+   "cid": "bafyreig27uqjmsacd3evaref5ko3ifjjwwc2no4xhw5g7x34wnknyahluy",
+   "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/one",
+   "validationStatus": "unknown"
+  },
+  "status": 200
+ },
+ "the commit after it": {
+  "body": {
+   "commit": {
+    "data": {
+     "$bytes": "a133aTQHOSfKoHMMgNgzSiqwSpk1j6HrlKnl/C8pHsc"
+    },
+    "repo": "<me>",
+    "rev": "<tid 1>",
+    "space": "at:space/<me>/test.solar.room/mine",
+    "ver": 1
+   }
+  },
+  "status": 200
+ },
+ "the same key again": {
+  "error": "RecordAlreadyExists",
+  "message": "Record already exists: test.solar.note/one",
+  "status": 400
+ },
+ "putting over it": {
+  "body": {
+   "cid": "bafyreigg5oser24skmps3gvs5acc6tzqwdyaz636uhj5dyzgvdn2nd37ea",
+   "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/one",
+   "validationStatus": "unknown"
+  },
+  "status": 200
+ },
+ "putting the same again": {
+  "body": {
+   "cid": "bafyreigg5oser24skmps3gvs5acc6tzqwdyaz636uhj5dyzgvdn2nd37ea",
+   "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/one",
+   "validationStatus": "unknown"
+  },
+  "status": 200
+ },
+ "putting what was not there": {
+  "body": {
+   "cid": "bafyreidfty5akyo5bvjjqoaitxk62fi3fa7quc6cjxhy24csdj4rns5fhi",
+   "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/two",
+   "validationStatus": "unknown"
+  },
+  "status": 200
+ },
+ "a record without a key": {
+  "cid": "bafyreihlmeq3ppd6quaxlfzswlm5bt2ju7zmvfuut2gglz3lw4jqexvxhq",
+  "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/<tid 1>",
+  "validationStatus": "unknown"
+ },
+ "taking one out": {
+  "body": {},
+  "status": 200
+ },
+ "taking it out again": {
+  "body": {},
+  "status": 200
+ },
+ "every step of that, in the log": [
+  {
+   "cid": "bafyreig27uqjmsacd3evaref5ko3ifjjwwc2no4xhw5g7x34wnknyahluy",
+   "collection": "test.solar.note",
+   "prev": null,
+   "value": null
+  },
+  {
+   "cid": "bafyreigg5oser24skmps3gvs5acc6tzqwdyaz636uhj5dyzgvdn2nd37ea",
+   "collection": "test.solar.note",
+   "prev": "bafyreig27uqjmsacd3evaref5ko3ifjjwwc2no4xhw5g7x34wnknyahluy",
+   "value": {
+    "$type": "test.solar.note",
+    "text": "one, changed"
+   }
+  },
+  {
+   "cid": "bafyreigg5oser24skmps3gvs5acc6tzqwdyaz636uhj5dyzgvdn2nd37ea",
+   "collection": "test.solar.note",
+   "prev": "bafyreigg5oser24skmps3gvs5acc6tzqwdyaz636uhj5dyzgvdn2nd37ea",
+   "value": {
+    "$type": "test.solar.note",
+    "text": "one, changed"
+   }
+  },
+  {
+   "cid": "bafyreidfty5akyo5bvjjqoaitxk62fi3fa7quc6cjxhy24csdj4rns5fhi",
+   "collection": "test.solar.note",
+   "prev": null,
+   "value": null
+  },
+  {
+   "cid": "bafyreihlmeq3ppd6quaxlfzswlm5bt2ju7zmvfuut2gglz3lw4jqexvxhq",
+   "collection": "test.solar.note",
+   "prev": null,
+   "value": {
+    "$type": "test.solar.note",
+    "text": "three"
+   }
+  },
+  {
+   "cid": null,
+   "collection": "test.solar.note",
+   "prev": "bafyreidfty5akyo5bvjjqoaitxk62fi3fa7quc6cjxhy24csdj4rns5fhi",
+   "value": null
+  }
+ ],
+ "a record without its type": {
+  "$type": "test.solar.note",
+  "text": "no type"
+ },
+ "a record of another type": {
+  "error": "InvalidRequest",
+  "message": "Invalid $type: expected test.solar.note, got test.solar.photo",
+  "status": 400
+ },
+ "a record that is no object": {
+  "error": "InvalidRequest",
+  "message": "Expected object value type (got \"words\") at $.record",
+  "status": 400
+ },
+ "a key that is none": {
+  "error": "InvalidRequest",
+  "message": "Invalid record key (got \"no/key\") at $.rkey",
+  "status": 400
+ },
+ "a key of dots": {
+  "error": "InvalidRequest",
+  "message": "Invalid record key (got \"..\") at $.rkey",
+  "status": 400
+ },
+ "a key with a DID in it": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/did:plc:abc:<tid 1>",
+ "a collection that is none": {
+  "error": "InvalidRequest",
+  "message": "Invalid NSID (got \"notes\") at $.collection",
+  "status": 400
+ },
+ "a number that is no integer": {
+  "error": "InvalidRequest",
+  "message": "Invalid number (got 1.5)",
+  "status": 400
+ },
+ "a record nobody knows the lexicon of, to be checked": {
+  "error": "InvalidRequest",
+  "message": "Unknown lexicon type: test.solar.note",
+  "status": 400
+ },
+ "a record nobody knows the lexicon of, not to be checked": {
+  "body": {
+   "cid": "bafyreiafwc4h3lszuweouec7diawhgxq23zu7yzr2gzea5aeb6p5rmnlpq",
+   "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/unchecked"
+  },
+  "status": 200
+ },
+ "a record whose lexicon is known": "valid",
+ "one that does not keep to it": {
+  "error": "InvalidRequest",
+  "message": "Invalid app.bsky.feed.post record: Invalid datetime (got \"yesterday\") at $.record.createdAt",
+  "status": 400
+ },
+ "one that does not keep to it, not to be checked": {
+  "body": {
+   "cid": "bafyreictcgswouoavmsskane6hoqy6ftcanswv4u7fsdvwkdlfbnwpn5sq",
+   "uri": "at:space/<me>/test.solar.room/mine/<me>/app.bsky.feed.post/<tid 1>"
+  },
+  "status": 200
+ },
+ "a large record": 900000,
+ "a record past what a request may hold": {
+  "error": "PayloadTooLargeError",
+  "message": "request entity too large",
+  "status": 413
+ },
+ "taking the large one out": {
+  "body": {},
+  "status": 200
+ },
+ "a repo that is not mine": {
+  "error": "Forbidden",
+  "message": "repo must match authenticated user",
+  "status": 403
+ },
+ "taking a record out of a repo that is not mine": {
+  "error": "Forbidden",
+  "message": "repo must match authenticated user",
+  "status": 403
+ },
+ "a batch in a repo that is not mine": {
+  "error": "Forbidden",
+  "message": "repo must match authenticated user",
+  "status": 403
+ },
+ "clearing a repo that is not mine": {
+  "error": "Forbidden",
+  "message": "repo must match authenticated user",
+  "status": 403
+ },
+ "writing com.atproto.space.policy": {
+  "error": "InvalidRequest",
+  "message": "com.atproto.space.policy records are published by the PDS from a space's configuration and cannot be written directly",
+  "status": 400
+ },
+ "putting com.atproto.space.policy": {
+  "error": "InvalidRequest",
+  "message": "com.atproto.space.policy records are published by the PDS from a space's configuration and cannot be written directly",
+  "status": 400
+ },
+ "taking out com.atproto.space.policy": {
+  "error": "InvalidRequest",
+  "message": "com.atproto.space.policy records are published by the PDS from a space's configuration and cannot be written directly",
+  "status": 400
+ },
+ "com.atproto.space.policy in a batch": {
+  "error": "InvalidRequest",
+  "message": "com.atproto.space.policy records are published by the PDS from a space's configuration and cannot be written directly",
+  "status": 400
+ },
+ "writing com.atproto.memberspace.member": {
+  "error": "InvalidRequest",
+  "message": "com.atproto.memberspace.member records are published by the PDS from a space's configuration and cannot be written directly",
+  "status": 400
+ },
+ "putting com.atproto.memberspace.member": {
+  "error": "InvalidRequest",
+  "message": "com.atproto.memberspace.member records are published by the PDS from a space's configuration and cannot be written directly",
+  "status": 400
+ },
+ "taking out com.atproto.memberspace.member": {
+  "error": "InvalidRequest",
+  "message": "com.atproto.memberspace.member records are published by the PDS from a space's configuration and cannot be written directly",
+  "status": 400
+ },
+ "com.atproto.memberspace.member in a batch": {
+  "error": "InvalidRequest",
+  "message": "com.atproto.memberspace.member records are published by the PDS from a space's configuration and cannot be written directly",
+  "status": 400
+ },
+ "a batch that sees itself": {
+  "body": {
+   "results": [
+    {
+     "$type": "com.atproto.space.applyWrites#createResult",
+     "cid": "bafyreifo37qdskd3t6nja4l4g46pebkl7c3d2t3ti3yjaecsqde7kmxco4",
+     "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/b1",
+     "validationStatus": "unknown"
+    },
+    {
+     "$type": "com.atproto.space.applyWrites#updateResult",
+     "cid": "bafyreiei76ml2peso2vkb5hlrum374xisghy6po77lezkmwp4c32qnegvm",
+     "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/b1",
+     "validationStatus": "unknown"
+    },
+    {
+     "$type": "com.atproto.space.applyWrites#createResult",
+     "cid": "bafyreibd3lovmgklgida24w5kak2irlrd67stilnmuwmi3dyytopiocdba",
+     "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/b2",
+     "validationStatus": "unknown"
+    },
+    {
+     "$type": "com.atproto.space.applyWrites#deleteResult"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "its log, under one rev": {
+  "head": true,
+  "ops": [
+   {
+    "cid": "bafyreifo37qdskd3t6nja4l4g46pebkl7c3d2t3ti3yjaecsqde7kmxco4",
+    "prev": null,
+    "rkey": "b1"
+   },
+   {
+    "cid": "bafyreiei76ml2peso2vkb5hlrum374xisghy6po77lezkmwp4c32qnegvm",
+    "prev": "bafyreifo37qdskd3t6nja4l4g46pebkl7c3d2t3ti3yjaecsqde7kmxco4",
+    "rkey": "b1"
+   },
+   {
+    "cid": "bafyreibd3lovmgklgida24w5kak2irlrd67stilnmuwmi3dyytopiocdba",
+    "prev": null,
+    "rkey": "b2"
+   },
+   {
+    "cid": null,
+    "prev": "bafyreibd3lovmgklgida24w5kak2irlrd67stilnmuwmi3dyytopiocdba",
+    "rkey": "b2"
+   }
+  ]
+ },
+ "a batch of nothing": {
+  "body": {
+   "results": []
+  },
+  "status": 200
+ },
+ "a batch that takes out what is not there": {
+  "error": "RecordNotFound",
+  "message": "Record not found: test.solar.note/none",
+  "status": 400
+ },
+ "a batch that changes what is not there": {
+  "error": "RecordNotFound",
+  "message": "Record not found: test.solar.note/none",
+  "status": 400
+ },
+ "a batch that makes what is there": {
+  "error": "RecordAlreadyExists",
+  "message": "Record already exists: test.solar.note/b1",
+  "status": 400
+ },
+ "nothing of a batch refused is kept": {
+  "error": "RecordNotFound",
+  "message": "Could not locate record: at:space/<me>/test.solar.room/mine/<me>/test.solar.note/b3",
+  "status": 400
+ },
+ "a batch without a key": {
+  "results": [
+   {
+    "$type": "com.atproto.space.applyWrites#createResult",
+    "cid": "bafyreiafwc4h3lszuweouec7diawhgxq23zu7yzr2gzea5aeb6p5rmnlpq",
+    "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/<tid 1>",
+    "validationStatus": "unknown"
+   }
+  ]
+ },
+ "a batch of 200": 200,
+ "a batch of 201": {
+  "error": "InvalidRequest",
+  "message": "Too many writes. Max: 200",
+  "status": 400
+ },
+ "a batch with a write that is none": {
+  "error": "InvalidRequest",
+  "message": "Expected one of \"com.atproto.space.applyWrites#create\", \"com.atproto.space.applyWrites#update\" or \"com.atproto.space.applyWrites#delete\" (got \"com.atproto.space.applyWrites#move\") at $.writes[0].$type",
+  "status": 400
+ },
+ "a record with a blob": {
+  "body": {
+   "cid": "bafyreihrianuqwlugrsct2rx5demlkil7frc2r7w2f2mleoepvvajnvfqy",
+   "uri": "at:space/<me>/test.solar.room/mine/<me>/test.solar.note/pictured",
+   "validationStatus": "unknown"
+  },
+  "status": 200
+ },
+ "a record with a blob nobody sent": {
+  "error": "BlobNotFound",
+  "message": "Could not find blob: bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy",
+  "status": 400
+ },
+ "a record with a blob said to be of another type": {
+  "error": "InvalidMimeType",
+  "message": "Referenced Mimetype does not match stored blob. Expected: image/png, Got: image/jpeg",
+  "status": 400
+ },
+ "a record with a blob said to be of another size": {
+  "error": "InvalidSize",
+  "message": "Referenced Size does not match stored blob. Expected: 15, Got: 3",
+  "status": 400
+ },
+ "a public record with the same blob makes it public": {
+  "after": 200,
+  "before": {
+   "error": "BlobNotFound",
+   "status": 400
+  },
+  "listed": {
+   "cids": []
+  },
+  "made": 200
+ },
+ "clearing": {
+  "body": {},
+  "status": 200
+ },
+ "the commit of what was cleared": {
+  "body": {
+   "commit": {
+    "data": {
+     "$bytes": "5aAKqZkayKXuMQmETYSlVYO9IFcq0//NQnkvPDaxg60"
+    },
+    "repo": "<me>",
+    "rev": "<tid 1>",
+    "space": "at:space/<me>/test.solar.room/mine",
+    "ver": 1
+   }
+  },
+  "status": 200
+ },
+ "the log of what was cleared": {
+  "body": {
+   "commit": {
+    "data": {
+     "$bytes": "5aAKqZkayKXuMQmETYSlVYO9IFcq0//NQnkvPDaxg60"
+    },
+    "repo": "<me>",
+    "rev": "<tid 1>",
+    "space": "at:space/<me>/test.solar.room/mine",
+    "ver": 1
+   },
+   "ops": []
+  },
+  "status": 200
+ },
+ "clearing again": {
+  "body": {},
+  "status": 200
+ },
+ "which makes no new rev": true,
+ "writing on after it goes on from the last rev": true
+}

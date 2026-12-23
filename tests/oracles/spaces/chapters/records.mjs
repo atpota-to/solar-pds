@@ -85,12 +85,15 @@ export const writing = (server) => async (page) => {
   await page.step('clearing a repo that is not mine', () => own.app.post(`${S}clearRecords`, { ...own.mine, repo: 'did:web:other.test' }))
 
   // What only the server writes.
-  for (const collection of ['com.atproto.space.policy', 'com.atproto.memberspace.member']) {
-    const record = { $type: collection }
-    await page.step(`writing ${collection}`, () => own.create('self', record))
-    await page.step(`putting ${collection}`, () => own.put('self', record))
-    await page.step(`taking out ${collection}`, () => own.remove('self', collection))
-    await page.step(`${collection} in a batch`, () => own.apply([op('create', collection, 'self', record)]))
+  const published = {
+    'com.atproto.space.policy': ['self', { $type: 'com.atproto.space.policy', policy: PERSONAL }],
+    'com.atproto.memberspace.member': ['did:web:other.test', { $type: 'com.atproto.memberspace.member', read: true, write: true }],
+  }
+  for (const [collection, [rkey, record]] of Object.entries(published)) {
+    await page.step(`writing ${collection}`, () => own.create(rkey, record))
+    await page.step(`putting ${collection}`, () => own.put(rkey, record))
+    await page.step(`taking out ${collection}`, () => own.remove(rkey, collection))
+    await page.step(`${collection} in a batch`, () => own.apply([op('create', collection, rkey, record)]))
   }
 
   // Batches.

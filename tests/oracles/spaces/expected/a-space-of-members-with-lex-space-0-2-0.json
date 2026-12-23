@@ -1,0 +1,387 @@
+{
+ "making a space": "at:space/<alice>/test.solar.room/club",
+ "its manager": "MemberspacePolicyManager",
+ "members": "put",
+ "who they are": [
+  {
+   "did": "<bob>",
+   "read": true,
+   "write": true
+  }
+ ],
+ "the authority's note": {
+  "cid": "bafyreicaltoh5b7jqo2twoxzwf2adem5ko4p3dupq7dkxfetlrnvar7gy4",
+  "uri": "at:space/<alice>/test.solar.room/club/<alice>/test.solar.note/a1"
+ },
+ "the member's note": {
+  "cid": "bafyreifmsjj7crs2tivaofn2ab2vdqtcogn3zqy6hd34jj5hk5qcud3y4e",
+  "uri": "at:space/<alice>/test.solar.room/club/<bob>/test.solar.note/b1"
+ },
+ "the member's batch": [
+  "at:space/<alice>/test.solar.room/club/<bob>/test.solar.note/b2",
+  "at:space/<alice>/test.solar.room/club/<bob>/test.solar.photo/p1"
+ ],
+ "the member's change": {
+  "cid": "bafyreif6oxpgjny6zx3jvw6mmvcokkbk4ecglnvgc5zltacaskou5d2ab4",
+  "uri": "at:space/<alice>/test.solar.room/club/<bob>/test.solar.note/b2"
+ },
+ "the host hears of the member": {
+  "$bytes": "5wnbqV6Cc/CLWhpWP0iQBNArrishke/AuF1ZqoXE1XA"
+ },
+ "everybody who wrote": [
+  {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "data": {
+    "bytes": "hnj+HD0QbFqROd/ETMyotdHNuEkDmnE9Hww56lXZGd4"
+   },
+   "repo": "<alice>"
+  },
+  {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "data": {
+    "bytes": "5wnbqV6Cc/CLWhpWP0iQBNArrishke/AuF1ZqoXE1XA"
+   },
+   "repo": "<bob>"
+  }
+ ],
+ "the authority reads the member: a record": {
+  "cid": "bafyreifmsjj7crs2tivaofn2ab2vdqtcogn3zqy6hd34jj5hk5qcud3y4e",
+  "text": "from Bob"
+ },
+ "the authority reads the member: a record that is not there": {
+  "error": "RecordNotFound",
+  "message": "Could not locate record: at:space/<alice>/test.solar.room/club/<bob>/test.solar.note/none",
+  "status": 400,
+  "threw": "XrpcResponseError"
+ },
+ "the authority reads the member: a page of a collection": [
+  {
+   "rkey": "b2",
+   "text": "second from Bob, changed",
+   "valid": true
+  },
+  {
+   "rkey": "b1",
+   "text": "from Bob",
+   "valid": true
+  }
+ ],
+ "the authority reads the member: every record of a collection, one to a page": [
+  "b2",
+  "b1"
+ ],
+ "the authority reads the member: every record": [
+  {
+   "collection": "test.solar.photo",
+   "rkey": "p1",
+   "valid": true
+  },
+  {
+   "collection": "test.solar.note",
+   "rkey": "b2",
+   "valid": true
+  },
+  {
+   "collection": "test.solar.note",
+   "rkey": "b1",
+   "valid": true
+  }
+ ],
+ "the authority reads the member: the commit": {
+  "bytes": "5wnbqV6Cc/CLWhpWP0iQBNArrishke/AuF1ZqoXE1XA"
+ },
+ "the authority reads the member: the log": [
+  "test.solar.note/b1",
+  "test.solar.note/b2",
+  "test.solar.photo/p1",
+  "test.solar.note/b2"
+ ],
+ "the authority reads the member: the archive": [
+  "test.solar.note/b1 bafyreifmsjj7crs2tivaofn2ab2vdqtcogn3zqy6hd34jj5hk5qcud3y4e",
+  "test.solar.note/b2 bafyreif6oxpgjny6zx3jvw6mmvcokkbk4ecglnvgc5zltacaskou5d2ab4",
+  "test.solar.photo/p1 bafyreihnrqnxltbvp4bw52x6k4w6gpgwd2wrdrcvq5gzupukgr2nhdal2m"
+ ],
+ "the authority reads the member: the blobs": [
+  "bafkreiedvuepiwjy7bmtan2kzjsir6lzyrqt6q4t73zysnksocjqyuak7q"
+ ],
+ "the member reads the authority: a record": {
+  "cid": "bafyreicaltoh5b7jqo2twoxzwf2adem5ko4p3dupq7dkxfetlrnvar7gy4",
+  "text": "from Alice"
+ },
+ "the member reads the authority: a record that is not there": {
+  "error": "RecordNotFound",
+  "message": "Could not locate record: at:space/<alice>/test.solar.room/club/<alice>/test.solar.note/none",
+  "status": 400,
+  "threw": "XrpcResponseError"
+ },
+ "the member reads the authority: a page of a collection": [
+  {
+   "rkey": "a1",
+   "text": "from Alice",
+   "valid": true
+  }
+ ],
+ "the member reads the authority: every record of a collection, one to a page": [
+  "a1"
+ ],
+ "the member reads the authority: every record": [
+  {
+   "collection": "test.solar.note",
+   "rkey": "a1",
+   "valid": true
+  }
+ ],
+ "the member reads the authority: the commit": {
+  "bytes": "hnj+HD0QbFqROd/ETMyotdHNuEkDmnE9Hww56lXZGd4"
+ },
+ "the member reads the authority: the log": [
+  "test.solar.note/a1"
+ ],
+ "the member reads the authority: the archive": [
+  "test.solar.note/a1 bafyreicaltoh5b7jqo2twoxzwf2adem5ko4p3dupq7dkxfetlrnvar7gy4"
+ ],
+ "the member reads the authority: the blobs": [],
+ "the member reads himself: a record": {
+  "cid": "bafyreifmsjj7crs2tivaofn2ab2vdqtcogn3zqy6hd34jj5hk5qcud3y4e",
+  "text": "from Bob"
+ },
+ "the member reads himself: a record that is not there": {
+  "error": "RecordNotFound",
+  "message": "Could not locate record: at:space/<alice>/test.solar.room/club/<bob>/test.solar.note/none",
+  "status": 400,
+  "threw": "XrpcResponseError"
+ },
+ "the member reads himself: a page of a collection": [
+  {
+   "rkey": "b2",
+   "text": "second from Bob, changed",
+   "valid": true
+  },
+  {
+   "rkey": "b1",
+   "text": "from Bob",
+   "valid": true
+  }
+ ],
+ "the member reads himself: every record of a collection, one to a page": [
+  "b2",
+  "b1"
+ ],
+ "the member reads himself: every record": [
+  {
+   "collection": "test.solar.photo",
+   "rkey": "p1",
+   "valid": true
+  },
+  {
+   "collection": "test.solar.note",
+   "rkey": "b2",
+   "valid": true
+  },
+  {
+   "collection": "test.solar.note",
+   "rkey": "b1",
+   "valid": true
+  }
+ ],
+ "the member reads himself: the commit": {
+  "bytes": "5wnbqV6Cc/CLWhpWP0iQBNArrishke/AuF1ZqoXE1XA"
+ },
+ "the member reads himself: the log": [
+  "test.solar.note/b1",
+  "test.solar.note/b2",
+  "test.solar.photo/p1",
+  "test.solar.note/b2"
+ ],
+ "the member reads himself: the archive": [
+  "test.solar.note/b1 bafyreifmsjj7crs2tivaofn2ab2vdqtcogn3zqy6hd34jj5hk5qcud3y4e",
+  "test.solar.note/b2 bafyreif6oxpgjny6zx3jvw6mmvcokkbk4ecglnvgc5zltacaskou5d2ab4",
+  "test.solar.photo/p1 bafyreihnrqnxltbvp4bw52x6k4w6gpgwd2wrdrcvq5gzupukgr2nhdal2m"
+ ],
+ "the member reads himself: the blobs": [
+  "bafkreiedvuepiwjy7bmtan2kzjsir6lzyrqt6q4t73zysnksocjqyuak7q"
+ ],
+ "the member's picture": {
+  "encoding": "image/png",
+  "words": "a picture of Bob"
+ },
+ "a picture that is not there": {
+  "error": "BlobNotFound",
+  "message": "Blob not found",
+  "status": 400,
+  "threw": "XrpcResponseError"
+ },
+ "the whole space": [
+  {
+   "collection": "test.solar.note",
+   "repo": "<alice>",
+   "rkey": "a1",
+   "valid": true
+  },
+  {
+   "collection": "test.solar.note",
+   "repo": "<bob>",
+   "rkey": "b1",
+   "valid": true
+  },
+  {
+   "collection": "test.solar.note",
+   "repo": "<bob>",
+   "rkey": "b2",
+   "valid": true
+  },
+  {
+   "collection": "test.solar.photo",
+   "repo": "<bob>",
+   "rkey": "p1",
+   "valid": true
+  }
+ ],
+ "taking the repo the first time": {
+  "type": "snapshot",
+  "what": [
+   "test.solar.note/b1 bafyreifmsjj7crs2tivaofn2ab2vdqtcogn3zqy6hd34jj5hk5qcud3y4e",
+   "test.solar.note/b2 bafyreif6oxpgjny6zx3jvw6mmvcokkbk4ecglnvgc5zltacaskou5d2ab4",
+   "test.solar.photo/p1 bafyreihnrqnxltbvp4bw52x6k4w6gpgwd2wrdrcvq5gzupukgr2nhdal2m"
+  ]
+ },
+ "taking it again, with nothing new": {
+  "type": "changes",
+  "what": []
+ },
+ "taking what is new": {
+  "type": "changes",
+  "what": [
+   "test.solar.note/b3 bafyreiexawfzbgask7mao5bughlhtbxc7lap7a22zpve5prndpex4tpfdm",
+   "test.solar.note/b1 gone"
+  ]
+ },
+ "taking it after it was cleared and written in": {
+  "type": "snapshot",
+  "what": [
+   "test.solar.note/b4 bafyreihdcgvvdqhfgd3upuqcai77pmehn65n5fjs6yuljeouiylsgbuhbe"
+  ]
+ },
+ "a reader with no account": [
+  "a1",
+  "b4"
+ ],
+ "a read with the credential there is": [
+  "GET host com.atproto.space.getLatestCommit 200"
+ ],
+ "a read when it is about to end": [
+  "GET guest com.atproto.space.getDelegationToken 200",
+  "GET host com.atproto.space.getLatestCommit 200",
+  "POST host com.atproto.space.authorizeSpaceSync 200"
+ ],
+ "a read long after it ended": [
+  "GET guest com.atproto.space.getDelegationToken 200",
+  "GET host com.atproto.space.getLatestCommit 200",
+  "POST host com.atproto.space.authorizeSpaceSync 200"
+ ],
+ "a stranger asks to be let in": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400,
+  "threw": "XrpcResponseError"
+ },
+ "a stranger writes": "at:space/<alice>/test.solar.room/club/<carol>/test.solar.note/c1",
+ "and is not among those who wrote": [
+  "<alice>",
+  "<bob>"
+ ],
+ "open for all to read": {
+  "nobody": "from Alice",
+  "stranger": "from Alice"
+ },
+ "open for all to write": [
+  "<alice>",
+  "<bob>",
+  "<carol>"
+ ],
+ "a member who may not write, in a space all may write in": [
+  {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "repo": "<alice>"
+  },
+  {
+   "$type": "com.atproto.space.defs#repoRemoved",
+   "repo": "<carol>"
+  },
+  {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "repo": "<bob>"
+  }
+ ],
+ "only for one app": "done",
+ "that app": "let in",
+ "another app": {
+  "error": "AppNotAuthorized",
+  "message": "Application not authorized for this space",
+  "status": 400,
+  "threw": "XrpcResponseError"
+ },
+ "an app that does not say": {
+  "error": "AppNotAuthorized",
+  "message": "Application not authorized for this space",
+  "status": 400,
+  "threw": "XrpcResponseError"
+ },
+ "the authority, by an app that does not say": {
+  "error": "AppNotAuthorized",
+  "message": "Application not authorized for this space",
+  "status": 400,
+  "threw": "XrpcResponseError"
+ },
+ "for members alone, by any app": "done",
+ "one writer taken out": [
+  {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "repo": "<alice>"
+  },
+  {
+   "$type": "com.atproto.space.defs#repoRemoved",
+   "repo": "<carol>"
+  },
+  {
+   "$type": "com.atproto.space.defs#repoRemoved",
+   "repo": "<bob>"
+  }
+ ],
+ "who writes again and is back": "<bob>",
+ "one member taken off": [
+  {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "repo": "<alice>"
+  },
+  {
+   "$type": "com.atproto.space.defs#repoRemoved",
+   "repo": "<carol>"
+  },
+  {
+   "$type": "com.atproto.space.defs#repoRemoved",
+   "repo": "<bob>"
+  }
+ ],
+ "asks to be let in": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400,
+  "threw": "XrpcResponseError"
+ },
+ "and still writes at home": "at:space/<alice>/test.solar.room/club/<bob>/test.solar.note/b5",
+ "the space is deleted": "done",
+ "the authority asks for it": {
+  "error": "SpaceDeleted",
+  "message": "Space has been deleted",
+  "status": 400,
+  "threw": "XrpcResponseError"
+ },
+ "the member asks for it": {
+  "error": "SpaceDeleted",
+  "message": "Space has been deleted",
+  "status": 400,
+  "threw": "XrpcResponseError"
+ },
+ "the member's own repo in it": "to myself"
+}

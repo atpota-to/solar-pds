@@ -1,0 +1,173 @@
+{
+ "a blob": {
+  "body": {
+   "blob": {
+    "$type": "blob",
+    "mimeType": "image/png",
+    "ref": {
+     "$link": "bafkreichr2cejdopqz4jvmbmctaz3v2orcjwavzykgxmohgab7zrt4kqta"
+    },
+    "size": 33
+   }
+  },
+  "status": 200
+ },
+ "a room": {
+  "body": {
+   "space": "at:space/<me>/test.solar.room/main"
+  },
+  "status": 200
+ },
+ "a note in it": {
+  "body": {
+   "cid": "bafyreifnyhem5auaaj4f2tshy3fimskgguanmvqpfftxybq7kpjdxt6m2a",
+   "uri": "at:space/<me>/test.solar.room/main/<me>/test.solar.note/one",
+   "validationStatus": "unknown"
+  },
+  "status": 200
+ },
+ "a record, for a session": {
+  "challenge": null,
+  "file": null,
+  "hidden": [],
+  "open": true,
+  "policy": null,
+  "private": true,
+  "sniff": null,
+  "status": 200,
+  "type": "application/json",
+  "varies": [
+   "authorization",
+   "accept-signature"
+  ]
+ },
+ "a commit with a MAC, for a session": {
+  "challenge": null,
+  "file": null,
+  "hidden": [],
+  "open": true,
+  "policy": null,
+  "private": true,
+  "sniff": null,
+  "status": 200,
+  "type": "application/json",
+  "varies": [
+   "authorization",
+   "accept-signature"
+  ]
+ },
+ "an archive, for a session": {
+  "challenge": null,
+  "file": null,
+  "hidden": [],
+  "open": true,
+  "policy": null,
+  "private": true,
+  "sniff": null,
+  "status": 200,
+  "type": "application/vnd.dasl.star",
+  "varies": [
+   "authorization",
+   "accept-signature"
+  ]
+ },
+ "a blob, for a session": {
+  "challenge": null,
+  "file": "attachment; filename=\"bafkreichr2cejdopqz4jvmbmctaz3v2orcjwavzykgxmohgab7zrt4kqta\"",
+  "hidden": [],
+  "open": true,
+  "policy": "default-src 'none'; sandbox",
+  "private": true,
+  "sniff": "nosniff",
+  "status": 200,
+  "type": "image/png",
+  "varies": [
+   "authorization"
+  ]
+ },
+ "a commit with a MAC, for a credential": {
+  "challenge": null,
+  "file": null,
+  "hidden": [],
+  "open": true,
+  "policy": null,
+  "private": true,
+  "sniff": null,
+  "status": 200,
+  "type": "application/json",
+  "varies": [
+   "authorization",
+   "accept-signature"
+  ]
+ },
+ "a page of records, for a credential": {
+  "challenge": null,
+  "file": null,
+  "hidden": [],
+  "open": true,
+  "policy": null,
+  "private": true,
+  "sniff": null,
+  "status": 200,
+  "type": "application/json",
+  "varies": [
+   "authorization"
+  ]
+ },
+ "a refusal, for a session": {
+  "challenge": null,
+  "file": null,
+  "hidden": [],
+  "open": true,
+  "policy": null,
+  "private": true,
+  "sniff": null,
+  "status": 400,
+  "type": "application/json",
+  "varies": [
+   "authorization",
+   "accept-signature"
+  ]
+ },
+ "a refusal, for a credential": {
+  "challenge": null,
+  "file": null,
+  "hidden": [],
+  "open": true,
+  "policy": null,
+  "private": true,
+  "sniff": null,
+  "status": 401,
+  "type": "application/json",
+  "varies": [
+   "authorization"
+  ]
+ },
+ "a refusal, for nobody": {
+  "challenge": null,
+  "file": null,
+  "hidden": [],
+  "open": true,
+  "policy": null,
+  "private": true,
+  "sniff": null,
+  "status": 401,
+  "type": "application/json",
+  "varies": [
+   "authorization"
+  ]
+ },
+ "what may be sent, asked beforehand": {
+  "access-control-allow-origin": "*",
+  "access-control-max-age": "86400",
+  "headers": [
+   "accept-signature",
+   "atproto-space-audience",
+   "authorization",
+   "dpop",
+   "signature",
+   "signature-input"
+  ],
+  "status": 204
+ }
+}

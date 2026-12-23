@@ -3,12 +3,13 @@
 // `tools/compare-spaces.sh`, which builds what is needed and starts this.
 //
 //   node run.mjs --a reference|solar --b reference|solar [--only <words>]
-//                [--keep] [--said <folder>]
+//                [--keep] [--said <folder>] [--words]
 //                [--solarpds <program>] [--server <program>] [--clock <library>]
 //
 // --keep writes down what is said as what is expected, and is only for a run
 // with the reference in both places. --said writes all that was said, right
-// or wrong, into a folder. Test use only.
+// or wrong, into a folder, and --words lists the refusals that differ only in
+// what they say to a person. Test use only.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -17,7 +18,7 @@ import { clock, startFront, world } from './scene.mjs'
 import { Book } from './book.mjs'
 import { compare, keep } from './compare.mjs'
 import { CHAPTERS } from './chapters/index.mjs'
-import { KINDS } from './servers.mjs'
+import { KINDS, elsewhere } from './servers.mjs'
 import { LEXICONS } from './lexicons.mjs'
 import { plc, startDirectory } from '../reference-pds/pds.mjs'
 
@@ -28,6 +29,7 @@ const { values: given } = parseArgs({
     only: { type: 'string' },
     keep: { type: 'boolean', default: false },
     said: { type: 'string' },
+    words: { type: 'boolean', default: false },
     solarpds: { type: 'string' },
     server: { type: 'string' },
     clock: { type: 'string' },
@@ -63,6 +65,7 @@ for (const { title, roles, tell, not } of CHAPTERS) {
       console.log(`${title}: not told, since ${why}`)
       continue
     }
+    elsewhere()
     const chapter = await book.chapter(title, Object.fromEntries(roles.map((role, i) => [role, { name: cast[i], kind: kinds[cast[i]] }])), tell(played))
     const who = roles.map((role, i) => `${roles.length > 1 ? `${role} ` : ''}${cast[i]}, ${kinds[cast[i]]}`).join('; ')
     console.log(`${title} (${who}): ${Object.keys(chapter.steps).length} steps in ${chapter.took.toFixed(1)} s`)
@@ -74,6 +77,6 @@ for (const { title, roles, tell, not } of CHAPTERS) {
     }
   }
 }
-const failed = given.keep ? keep(book) : compare(book, { all: !given.only })
+const failed = given.keep ? keep(book) : compare(book, { all: !given.only, words: given.words })
 await Promise.all(Object.values(servers).map((server) => server.stop()))
 process.exit(failed ? 1 : 0)

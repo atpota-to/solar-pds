@@ -1,0 +1,73 @@
+{
+ "a personal space": {
+  "body": {
+   "space": "at:space/<alice>/test.solar.room/mine"
+  },
+  "status": 200
+ },
+ "a note in it": {
+  "body": {
+   "cid": "bafyreighq7fvtciybck5rymwjxidiubn2pbjrfakvb65htnjallejaw3vu",
+   "uri": "at:space/<alice>/test.solar.room/mine/<alice>/test.solar.note/one",
+   "validationStatus": "unknown"
+  },
+  "status": 200
+ },
+ "a credential for herself": {
+  "keys": [
+   "credential",
+   "spaceRev"
+  ],
+  "status": 200
+ },
+ "which reads it": {
+  "body": {
+   "records": [
+    {
+     "cid": "bafyreighq7fvtciybck5rymwjxidiubn2pbjrfakvb65htnjallejaw3vu",
+     "collection": "test.solar.note",
+     "rkey": "one",
+     "value": {
+      "$type": "test.solar.note",
+      "text": "for me"
+     }
+    }
+   ]
+  },
+  "status": 200
+ },
+ "a credential for somebody elsewhere": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "a credential for a neighbour": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "a credential for nobody": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "a neighbour writes in it": {
+  "body": {
+   "cid": "bafyreihs5d24gsrosulatjm53b3pgdbaybhd324woyv437o3khacl4atpa",
+   "uri": "at:space/<alice>/test.solar.room/mine/<dora>/test.solar.note/one",
+   "validationStatus": "unknown"
+  },
+  "status": 200
+ },
+ "somebody elsewhere writes in it": {
+  "body": {
+   "cid": "bafyreidkxid7m7afmfhx6hocp6nt2xdwrqy54xiwl2hlreiyo5fpttbemu",
+   "uri": "at:space/<alice>/test.solar.room/mine/<bob>/test.solar.note/one",
+   "validationStatus": "unknown"
+  },
+  "status": 200
+ },
+ "neither is among those who wrote": [
+  "<alice>"
+ ]
+}

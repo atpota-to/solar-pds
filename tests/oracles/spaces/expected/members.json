@@ -1,0 +1,143 @@
+{
+ "a space for members": {
+  "body": {
+   "space": "at:space/<me>/test.solar.room/club"
+  },
+  "status": 200
+ },
+ "a personal one": {
+  "body": {
+   "space": "at:space/<me>/test.solar.room/mine"
+  },
+  "status": 200
+ },
+ "nobody in it": {
+  "body": {
+   "members": []
+  },
+  "status": 200
+ },
+ "three of them": {
+  "status": 200
+ },
+ "who they are": {
+  "cursor": "did:web:c.test",
+  "members": [
+   {
+    "did": "did:web:a.test",
+    "read": true,
+    "write": true
+   },
+   {
+    "did": "did:web:b.test",
+    "read": true,
+    "write": true
+   },
+   {
+    "did": "did:web:c.test",
+    "read": true,
+    "write": true
+   }
+  ]
+ },
+ "two to a page": {
+  "cursor": "did:web:b.test",
+  "members": [
+   {
+    "did": "did:web:a.test",
+    "read": true,
+    "write": true
+   },
+   {
+    "did": "did:web:b.test",
+    "read": true,
+    "write": true
+   }
+  ]
+ },
+ "the page after": {
+  "cursor": "did:web:c.test",
+  "members": [
+   {
+    "did": "did:web:c.test",
+    "read": true,
+    "write": true
+   }
+  ]
+ },
+ "the page after the last": {
+  "members": []
+ },
+ "from a cursor that is none": {
+  "error": "InvalidCursor",
+  "message": "Malformed cursor",
+  "status": 400
+ },
+ "one of them changed": {
+  "did": "did:web:a.test",
+  "read": true,
+  "write": false
+ },
+ "the same twice, of which the last counts": {
+  "did": "did:web:a.test",
+  "read": false,
+  "write": true
+ },
+ "one taken off, and one who was not on it": [
+  "did:web:a.test",
+  "did:web:c.test"
+ ],
+ "a hundred": 102,
+ "a hundred and one": {
+  "error": "InvalidRequest",
+  "message": "array too big (maximum 100, got 101) at $.members",
+  "status": 400
+ },
+ "nobody": {
+  "status": 200
+ },
+ "one who is no DID": {
+  "error": "InvalidRequest",
+  "message": "Invalid DID (got \"a.test\") at $.members[0].did",
+  "status": 400
+ },
+ "one of whom it is not said whether they may write": {
+  "error": "InvalidRequest",
+  "message": "Missing required key \"write\" at $.members[0]",
+  "status": 400
+ },
+ "in a personal space": {
+  "error": "PolicyMismatch",
+  "message": "Space is not governed by the memberspace policy",
+  "status": 400
+ },
+ "taken off a personal space": {
+  "error": "PolicyMismatch",
+  "message": "Space is not governed by the memberspace policy",
+  "status": 400
+ },
+ "the list of a personal space": {
+  "error": "PolicyMismatch",
+  "message": "Space is not governed by the memberspace policy",
+  "status": 400
+ },
+ "the list of a personal space from a cursor that is none": {
+  "error": "PolicyMismatch",
+  "message": "Space is not governed by the memberspace policy",
+  "status": 400
+ },
+ "in a space that is not there": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "in another's space": {
+  "error": "NotAuthorized",
+  "message": "Not the space authority",
+  "status": 400
+ },
+ "another policy of the same kind keeps them": 102,
+ "one of another kind does not": {
+  "members": []
+ }
+}

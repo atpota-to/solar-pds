@@ -150,6 +150,9 @@ export const credentials = (server) => async (page) => {
 
 // ── Asking to be let in ──
 export const lettingIn = (host, guest) => async (page) => {
+  // A server that has just started may take a token from before for one that
+  // was used already. So it is past that time, whatever was run before this.
+  clock.moveOn(900)
   const alice = await arrive(page, host, 'alice')
   const bob = await arrive(page, guest, 'bob')
   const space = spaceOf(alice, 'club')
@@ -261,6 +264,13 @@ export const lettingIn = (host, guest) => async (page) => {
   await page.step('a space that is deleted, for a member', () => as(bob))
   await page.step('a space that is deleted, for nobody', () => ask())
   await page.step('a space that is deleted, with a token that is none', () => ask({ delegationToken: 'nonsense' }))
+
+  // A personal one, of which nobody else ever heard.
+  const mine = spaceOf(alice, 'mine')
+  await alice.app.post(`${S}createSpace`, { spaceType: ROOM, skey: 'mine', policy: PERSONAL })
+  await alice.app.post(`${S}deleteSpace`, { space: mine })
+  await page.step('a personal space that is deleted, for its owner', async () => ask({ space: mine, delegationToken: await delegation(alice, mine) }))
+  await page.step('a personal space that is deleted, for nobody', () => ask({ space: mine }))
 }
 
 // The writers of a space, for whoever has a credential.
@@ -429,8 +439,8 @@ export const sending = (server) => async (page) => {
   // Refused, or not answered, a write stands.
   const head = async () => (await mine.commit()).json.commit.rev
   const refusals = {
-    'the host says no': [403, { error: 'Forbidden', message: 'no' }],
     'the host knows no such space': [400, { error: 'SpaceNotFound', message: 'none' }],
+    'the host says no': [403, { error: 'Forbidden', message: 'no' }],
   }
   for (const [name, said] of Object.entries(refusals)) {
     answer = () => said

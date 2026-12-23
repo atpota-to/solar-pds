@@ -1,0 +1,155 @@
+{
+ "a policy that names no app": {
+  "error": "InvalidRequest",
+  "message": "Missing required key \"managingApp\" at $.policy",
+  "status": 400
+ },
+ "a policy that names an app without its service": {
+  "error": "InvalidRequest",
+  "message": "managingApp must be a did#serviceId reference, got: <the app>",
+  "status": 400
+ },
+ "a policy that names what is no DID": {
+  "error": "InvalidRequest",
+  "message": "managingApp must be a did#serviceId reference, got: the app#club",
+  "status": 400
+ },
+ "a managed space": {
+  "body": {
+   "space": "at:space/<alice>/test.solar.room/club"
+  },
+  "status": 200
+ },
+ "one the app lets in": {
+  "answer": 200,
+  "asked": 1
+ },
+ "how it is asked": {
+  "method": "GET",
+  "nsid": "com.atproto.managedspace.checkAccess",
+  "query": {
+   "repo": "<bob>",
+   "space": "at:space/<alice>/test.solar.room/club"
+  },
+  "scheme": "Bearer",
+  "token": {
+   "begins": "now",
+   "header": {
+    "alg": "ES256K",
+    "typ": "JWT"
+   },
+   "lasts": 60,
+   "payload": {
+    "aud": "<the app>#club",
+    "iss": "<alice>",
+    "jti": "string",
+    "lxm": "com.atproto.managedspace.checkAccess"
+   }
+  }
+ },
+ "one it does not": {
+  "answer": {
+   "error": "SpaceNotFound",
+   "message": "Space not found",
+   "status": 400
+  },
+  "asked": 1
+ },
+ "one who may read alone": {
+  "answer": 200,
+  "asked": 1
+ },
+ "the authority, of whom nobody is asked": {
+  "answer": 200,
+  "asked": 0
+ },
+ "nobody": {
+  "answer": {
+   "error": "SpaceNotFound",
+   "message": "Space not found",
+   "status": 400
+  },
+  "asked": 1
+ },
+ "nobody, where the app lets anybody in": {
+  "answer": 200,
+  "asked": 1
+ },
+ "by an app that says what it is": {
+  "query": {
+   "clientId": "<known-app>",
+   "repo": "<bob>",
+   "space": "at:space/<alice>/test.solar.room/club"
+  },
+  "status": 200
+ },
+ "one who may read alone writes, and is not among those who wrote": {
+  "list": [],
+  "status": 200
+ },
+ "one who may write is": {
+  "data": {
+   "$bytes": "b4cjwE3syhBHUQEJ07BgRX2BcTgmImbdHsxqnCm7dWs"
+  },
+  "repo": "<bob>"
+ },
+ "a neighbour of the authority writes": {
+  "data": {
+   "$bytes": "a133aTQHOSfKoHMMgNgzSiqwSpk1j6HrlKnl/C8pHsc"
+  },
+  "repo": "<dora>"
+ },
+ "the authority writes, of whom nobody is asked": 0,
+ "one who may no longer write writes, and stays in the list as he was": true,
+ "one that answers with half an answer": {
+  "error": "UpstreamFailure",
+  "message": "Managing app did not answer",
+  "status": 502
+ },
+ "one that answers with something else": {
+  "error": "UpstreamFailure",
+  "message": "Managing app did not answer",
+  "status": 502
+ },
+ "one that answers with nothing": {
+  "error": "UpstreamFailure",
+  "message": "Managing app did not answer",
+  "status": 502
+ },
+ "one that answers that nothing is there": {
+  "error": "UpstreamFailure",
+  "message": "Managing app did not answer",
+  "status": 502
+ },
+ "one that answers that it may not be asked": {
+  "error": "UpstreamFailure",
+  "message": "Managing app did not answer",
+  "status": 502
+ },
+ "one that answers that it is busy": {
+  "error": "UpstreamFailure",
+  "message": "Managing app did not answer",
+  "status": 502
+ },
+ "one that answers by sending elsewhere": {
+  "error": "UpstreamFailure",
+  "message": "Managing app did not answer",
+  "status": 502
+ },
+ "one that does not answer": {
+  "error": "UpstreamFailure",
+  "message": "Managing app did not answer",
+  "status": 502
+ },
+ "and the authority all the same": 200,
+ "an app that is not there": {
+  "error": "UpstreamFailure",
+  "message": "Managing app did not answer",
+  "status": 502
+ },
+ "a service it does not have": {
+  "error": "UpstreamFailure",
+  "message": "Managing app did not answer",
+  "status": 502
+ }
+}
