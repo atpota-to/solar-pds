@@ -185,14 +185,18 @@ pub(super) fn way(
     let with_it =
         known.filter(|known| !server.is_empty() && known.server == server && !back(known));
 
+    // What was about to be sent need not have got there.
+    let half = with_it.filter(|known| known.went && known.there.is_none());
+    let was_there = with_it.filter(|_| half.is_none());
+
     let settings = here.settings == there.settings;
     let repo = here.has_written_as(there, known);
     // What the other server has seen of what is here, settings and repo.
     let seen_there = (
         settings
             || here.settings == Settings::Not
-            || with_it.is_some_and(|known| here.settings == known.settings),
-        repo || here.repo.is_none() || with_it.is_some_and(|known| here.digest() == known.here),
+            || was_there.is_some_and(|known| here.settings == known.settings),
+        repo || here.repo.is_none() || was_there.is_some_and(|known| here.digest() == known.here),
     );
     // And what has been here of what is there.
     let been_here = (
@@ -223,8 +227,15 @@ pub(super) fn way(
         }
         // Where there is nothing, nothing is lost by sending it.
         _ if going == Going::Out && there.is_nothing() => Way::Ours,
-        // A move that was stopped had sent the settings, and not the repo yet.
-        _ if going == Going::Out && here.is_live() && settings && !there.is_written() => Way::Ours,
+        // A move that was stopped had sent the settings, and not the repo yet. That is
+        // known only from `half_sent`: a repo with nothing in it may be one that the
+        // account has emptied there.
+        _ if going == Going::Out
+            && !there.is_written()
+            && half.is_some_and(|known| there.settings == known.settings) =>
+        {
+            Way::Ours
+        }
         // What went along to one server is not deleted because it is not at
         // another. It may be, on the one it went to.
         (false, _) if going == Going::In && there.is_nothing() => {
@@ -250,6 +261,15 @@ pub(super) fn same_now(here: &Side, there: &Side, server: &str, went: bool) -> S
         settings: here.settings,
         here: here.digest(),
         there: there.repo.map(|repo| (repo.rev, repo.all)).or(nowhere),
+    }
+}
+
+/// What is known of a space of the account's own from before its settings are sent
+/// to a server that has no such space, until the repo is there as well.
+pub(super) fn half_sent(here: &Side, server: &str) -> SameAt {
+    SameAt {
+        there: None,
+        ..same_now(here, here, server, true)
     }
 }
 
@@ -480,19 +500,38 @@ mod tests {
         is("sb", "sc", Some(&half), [Ask, Ask]);
     }
 
-    /// A move out that was stopped after the settings were sent: there is a repo
-    /// there, of what that server writes itself.
+    /// A move out that was stopped after the settings were sent: there is no repo
+    /// there, or one of what that server writes itself.
     #[test]
     fn a_space_that_was_made_there_and_not_filled_yet_is_filled() {
         let here = side("sa", 9, true);
-        let mut there = side("sp", 7, false);
-        assert_eq!(way(Out, &here, &there, None, THIS), Ask);
-        there.repo.as_mut().unwrap().written = Some(nothing_written());
-        assert_eq!(way(Out, &here, &there, None, THIS), Ours);
-        assert_eq!(way(In, &here, &there, None, THIS), Ask);
-        // Who is in it is another there: that is not of this move.
-        there.settings = settings(b't');
-        assert_eq!(way(Out, &here, &there, None, THIS), Ask);
+        let half = half_sent(&here, THIS);
+        assert_eq!(half, known(THIS, true, "sa?"));
+        let mut own = side("sp", 7, false);
+        assert_eq!(way(Out, &here, &own, Some(&half), THIS), Ask);
+        own.repo.as_mut().unwrap().written = Some(nothing_written());
+        for mut there in [side("s.", 7, false), side("s-", 7, false), own] {
+            assert_eq!(way(Out, &here, &there, Some(&half), THIS), Ours);
+            // What was changed here since goes along, also that it was deleted.
+            for since in ["sb", "tb", "x."] {
+                let since = side(since, 9, true);
+                assert_eq!(way(Out, &since, &there, Some(&half), THIS), Ours);
+            }
+            // Without that it may have been emptied there.
+            let filled = known(THIS, true, "saA");
+            assert_eq!(way(Out, &here, &there, Some(&filled), THIS), Theirs);
+            if there.repo.is_some() {
+                assert_eq!(way(Out, &here, &there, None, THIS), Ask);
+            }
+            // Who is in it is another there: that is not of this move.
+            there.settings = settings(b't');
+            assert_eq!(way(Out, &here, &there, Some(&half), THIS), Ask);
+        }
+        // Nothing of it need have got there, so what is here is not known there.
+        is("sa", "sb", Some(&half), [Ask, Ask]);
+        is("sa", "tb", Some(&half), [Ask, Ask]);
+        is("sa", "..", Some(&half), [Ours, Ours]);
+        is("sa", "sa", Some(&half), [Same, Same]);
     }
 
     /// Each server writes some of a repo itself, and need not write it alike.

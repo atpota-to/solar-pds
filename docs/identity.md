@@ -282,7 +282,9 @@ they change anything of the space:
 - If both have changed it, or it is not known that it ever was the same, nobody
   guesses. The space is named, with how to have which, nothing of it is changed,
   and the move stops before anything is final. `move-out` stops before the account
-  is deactivated here, and changes nothing at either server.
+  is deactivated here, and changes nothing at either server. Only one that has the
+  same policy and members as the other, and no repo of the account's in it, gives
+  way to that without a question.
 
 Whether something was changed is told by the digest of what the account wrote,
 and by one of the policy and the members. A revision tells nothing: two servers

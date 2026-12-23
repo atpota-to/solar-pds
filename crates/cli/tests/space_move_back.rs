@@ -241,10 +241,7 @@ fn what_only_the_other_server_has_changed_since_is_left_there_by_name() {
     let said = scene.leave(&[]).done();
     says(
         &said,
-        &format!(
-            "{far} has been changed at {} since it was the same here",
-            scene.other.url
-        ),
+        &format!("{far} is left as it is at {}", scene.other.url),
     );
     assert_eq!(has(&scene, &scene.other.store(), &far), there);
     assert_eq!(has(&scene, &scene.other.store(), &own), own_here);
@@ -372,4 +369,101 @@ fn words_for_going_that_contradict_each_other_are_refused() {
     scene
         .leave(&["--without-spaces", "--leave-space", &own])
         .done();
+}
+
+/// Deletes all that the account wrote in a space, which stays.
+fn empty(scene: &Scene, store: &solarpds_store::Store, uri: &str) {
+    let who = store.account(&scene.did).unwrap().unwrap();
+    store
+        .space_clear(&who, space(uri), &|_| true, now())
+        .unwrap()
+        .unwrap();
+}
+
+/// A space with nothing in it looks as one does whose settings alone have been
+/// sent. One that the account emptied there is not filled again.
+#[test]
+fn a_space_that_was_emptied_there_is_not_taken_for_one_that_is_half_sent() {
+    let scene = Scene::going("emptied-there");
+    let own = scene.own();
+    found(&scene.here(), &scene.did, &own, &[FAR], false);
+    write(&scene.here(), &scene.did, &own, "first", "x", &[]);
+    scene.leave(&[]).done();
+    // The copy that a first run makes is the same as there, and is old by the time
+    // that the move is made without it.
+    scene.copy().done();
+    empty(&scene, &scene.other.store(), &own);
+    let last = [&["--without-spaces"], &TOKEN[..]].concat();
+    scene.run(scene.in_args(), &last).done();
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["first"]);
+    let said = scene.leave(&[]).done();
+    assert!(
+        said.contains(&format!("{own} is left as it is at")),
+        "{said}"
+    );
+    let there = scene.other.store();
+    assert_eq!(notes(&there, &scene.did, &own), [""; 0]);
+    assert_eq!(members(&there, &own), Some(vec![FAR.to_owned()]));
+}
+
+/// One whose settings have been sent, and then the move was cut off, goes along
+/// without a question, whatever was done with it here before the next run.
+#[test]
+fn a_space_that_is_half_sent_is_sent_whole_by_the_next_run() {
+    for (shown, then) in [
+        (false, ""),
+        (true, ""),
+        (false, "writes"),
+        (true, "deletes"),
+    ] {
+        let scene = Scene::going(&format!("half-sent-{shown}-{then}"));
+        let own = scene.own();
+        found(&scene.here(), &scene.did, &own, &[FAR], shown);
+        write(&scene.here(), &scene.did, &own, "first", "x", &[]);
+        scene.other.twist(|req| {
+            (req.nsid == "com.atproto.space.importRepo").then(|| Reply::error(503, "NotNow", "no"))
+        });
+        scene.leave(&[]).stopped(&[&own, "is active here again"]);
+        scene.other.straight();
+        assert!(members(&scene.other.store(), &own).is_some());
+        assert_eq!(notes(&scene.other.store(), &scene.did, &own), [""; 0]);
+        let here = scene.here();
+        match then {
+            "writes" => write(&here, &scene.did, &own, "second", "x", &[]),
+            "deletes" => {
+                let hosted = here.hosted_space(space(&own)).unwrap().unwrap();
+                here.space_delete(&hosted, now()).unwrap();
+            }
+            _ => {}
+        }
+        let expected = (members(&here, &own), notes(&here, &scene.did, &own));
+        drop(here);
+        scene.leave(&[]).done();
+        let there = scene.other.store();
+        let found = (members(&there, &own), notes(&there, &scene.did, &own));
+        assert_eq!(found, expected, "{shown} {then}");
+    }
+}
+
+/// Nor is it let go of here, for what was written in it is nowhere else.
+#[test]
+fn a_space_that_is_half_sent_and_then_left_is_not_let_go_of() {
+    let scene = Scene::going("half-sent-left");
+    let own = scene.own();
+    found(&scene.here(), &scene.did, &own, &[FAR], false);
+    write(&scene.here(), &scene.did, &own, "first", "x", &[]);
+    scene.other.twist(|req| {
+        (req.nsid == "com.atproto.space.importRepo").then(|| Reply::error(503, "NotNow", "no"))
+    });
+    scene.leave(&[]).stopped(&[&own]);
+    scene.other.straight();
+    scene.leave(&["--leave-space", &own]).done();
+    // The same command without that has only the end of the move to do.
+    let lacks = format!("does not have {}'s repo in it", scene.did);
+    scene
+        .leave(&[])
+        .stopped(&["have not been let go of", &own, &lacks]);
+    let here = scene.here();
+    assert_eq!(members(&here, &own), Some(vec![FAR.to_owned()]));
+    assert_eq!(notes(&here, &scene.did, &own), ["first"]);
 }

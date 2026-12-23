@@ -537,7 +537,8 @@ impl Finish<'_> {
             if count(self.store, self.account)? != 0 {
                 println!(
                     "what {did} has in spaces is still here, as --without-spaces asks, and this \
-                     run did not send it to {to}. Nobody is served it while {did} is not active \
+                     run did not send it to {to}: what that has in them from before is served \
+                     there as it was. Nobody is served what is here while {did} is not active \
                      here, and no command removes it: it goes only with {path}, {path}.blobs and \
                      every copy made of them",
                     path = self.path

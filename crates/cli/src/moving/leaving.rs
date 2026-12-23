@@ -16,13 +16,15 @@
 
 use super::listed::{Head, each_space, head_there, settings_there};
 use super::remote::{Failed, Remote, object};
-use super::same::{Going, Side, Way, same_now, way};
+use super::same::{Going, Side, Way, half_sent, same_now, way};
 use super::{Few, address, recommended, space_of, typed, unended};
 use crate::now_micros;
 use solarpds_drisl::{Cid, Value};
 use solarpds_repo::plc::State;
 use solarpds_space::{Commit, star};
-use solarpds_store::space::{Settings, SpaceError, SpaceHead, archive_whole, nothing_written};
+use solarpds_store::space::{
+    SameAt, Settings, SpaceError, SpaceHead, archive_whole, nothing_written,
+};
 use solarpds_store::{Account, Store};
 use solarpds_syntax::{Did, SpaceRef, Tid};
 use std::cell::OnceCell;
@@ -67,6 +69,8 @@ pub(super) struct Looked {
     empty: BTreeSet<String>,
     /// Those that the account has deleted here, and that are to be deleted there.
     pub(super) delete: BTreeSet<String>,
+    /// Those of the account's own that are there.
+    live: BTreeSet<String>,
 }
 
 /// How many spaces are told of at length when it is not clear what is to be done
@@ -326,6 +330,9 @@ impl Leaving<'_> {
         }
         let deleted = here.settings == Settings::Deleted;
         let found = self.way(space, &here, head)?;
+        if found.as_ref().is_ok_and(|(there, _)| there.is_live()) {
+            looked.live.insert(name.clone());
+        }
         let way = match &found {
             _ if self.replace.contains(&name) => Way::Ours,
             Ok((_, way)) => *way,
@@ -344,8 +351,8 @@ impl Leaving<'_> {
             }
             Way::Theirs => {
                 println!(
-                    "{space} has been changed at {to} since it was the same here, and has not been \
-                     here: it is left there as it is"
+                    "{space} is left as it is at {to}, which has another of it: nothing is here of \
+                     it that has not been there"
                 );
                 looked.stay.insert(name);
             }
@@ -397,7 +404,8 @@ impl Leaving<'_> {
                 .and_then(|known| known.there)
                 .is_some_and(|(_, then)| then == all)
         };
-        if let (true, Way::Ask | Way::Theirs, Some(repo)) = (here.is_live(), found, &mut there.repo)
+        if let (true, Way::Ask | Way::Theirs, Some(repo)) =
+            (self.is_own(space), found, &mut there.repo)
             && !as_known(repo.all)
         {
             match self.written_there(space) {
@@ -516,9 +524,24 @@ impl Leaving<'_> {
             // As it was before it was sent: what is changed here meanwhile is not
             // there.
             let (here, _) = Side::here(self.store, self.account, space)?;
+            let server = self.server().map_err(|e| failed(e.words))?;
+            let keep = |same: &SameAt| {
+                self.store
+                    .space_same_keep(self.account, space, same)
+                    .map_err(|e| match e {
+                        SpaceError::Overtaken => "it has been changed here meanwhile".into(),
+                        e => e.to_string(),
+                    })
+                    .map_err(failed)
+            };
             // The space first: the new server writes some of the authority's
             // own repo in it from the policy and the members.
             if self.is_own(space) {
+                // Until the repo has gone too it looks as if it had been emptied
+                // there.
+                if !looked.live.contains(space.as_str()) {
+                    keep(&half_sent(&here, &server))?;
+                }
                 let rev = self.send_meta(space).map_err(failed)?;
                 sent.own.insert(space.as_str().to_owned(), rev);
             }
@@ -526,14 +549,7 @@ impl Leaving<'_> {
             let there = self.send_repo(space, empty).map_err(failed)?;
             sent.blobs += self.send_blobs(space, &mut blobs).map_err(failed)?;
             let there = Side::there(here.settings, there);
-            let server = self.server().map_err(|e| failed(e.words))?;
-            self.store
-                .space_same_keep(self.account, space, &same_now(&here, &there, &server, true))
-                .map_err(|e| match e {
-                    SpaceError::Overtaken => "it has been changed here meanwhile".into(),
-                    e => e.to_string(),
-                })
-                .map_err(failed)?;
+            keep(&same_now(&here, &there, &server, true))?;
             sent.spaces += 1;
             Ok(())
         })?;
@@ -688,7 +704,9 @@ impl Leaving<'_> {
             .store
             .space_same(self.account, space)
             .map_err(|e| e.to_string())?;
-        let Some(known) = known.filter(|known| here.is_as(known)) else {
+        // One of which only the settings were sent has not been there.
+        let whole = |known: &SameAt| known.there.is_some() && here.is_as(known);
+        let Some(known) = known.filter(whole) else {
             return Ok(false);
         };
         Ok(!known.server.is_empty() && known.server == self.server()?)
