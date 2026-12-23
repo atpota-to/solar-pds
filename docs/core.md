@@ -5,6 +5,13 @@
 > server yet. Nothing here has run on ARM or been measured for power. The
 > numbers below come from one x86-64 container and are counts, not timings,
 > unless they say otherwise.
+>
+> *Since:* this page is as it was that day, and [the server](server.md) has
+> been built on it. Three more crates are made the same way, with no operating
+> system: `lexicon`, `oauth` and `space`, the last with the rules of
+> [spaces](spaces.md). The continuous integration builds `repo`, `http`, `oauth`
+> and `space` for a bare 32-bit RISC-V, and the image whose size is measured
+> has the core and `http` in it and none of the others.
 
 ## what is there
 

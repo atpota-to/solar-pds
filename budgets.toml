@@ -26,7 +26,7 @@ store_crates = 38
 # rustls, ring, rustls-webpki, rustls-pki-types, webpki-roots, untrusted,
 # getrandom and once_cell. Reading the system's roots instead of compiling
 # Mozilla's in would have been 48. The plan's target for the base is under
-# 60. Measured: 48.
+# 60. OAuth and spaces added none. Measured: 48.
 server_crates = 48
 
 [footprint]
@@ -42,14 +42,15 @@ riscv32_flash_bytes = 160000
 # writing a response in chunks, and a record as JSON. That is everything
 # between the network stack and the store that a microcontroller would run
 # unchanged. With step 3 the probe also answers a WebSocket handshake and
-# writes and reads a frame, which brings SHA-1. Measured: 174,044.
+# writes and reads a frame, which brings SHA-1. Measured: 174,060.
 riscv32_with_http_flash_bytes = 183000
 
 # The `solarpds` program as it is copied onto a board: one static file for
 # 64-bit ARM Linux, with SQLite, musl, TLS and the server inside. The plan's
 # ceiling for the finished server is 6 MB. This one sits just above what was
 # measured, so that each thing added has to raise it on purpose. The 32-bit
-# ARM build is a little smaller.
+# ARM build is larger, 3,395,360 bytes at 5e56bf4: its unwinding tables stay
+# (tools/build-static.sh).
 # Handles, blobs and the JSON reader added 53,888 bytes. Writes, the
 # firehose, WebSocket and the commands that write added 119,040, which is
 # what this ceiling was set low to make visible. The fixes from the reviews
@@ -78,8 +79,16 @@ riscv32_with_http_flash_bytes = 183000
 # pages, what is asked of other servers and the TXT lookups, and the tables
 # in the store. It is spread over all of them, with no crate added; about
 # 245 KB is code, 33 KB text and tables, and 29 KB what unwinding would
-# need. Measured: 3,443,840.
-aarch64_static_bytes = 3470000
+# need. Measured: 3,443,840. Spaces added 734,464: the rules (crates/space),
+# the methods, the thread that tells other servers, moving, and the tables in
+# the store. It is spread over all of them, with no crate added; about 602 KB
+# is code, 61 KB text and tables, and 58 KB what unwinding would need.
+# Measured: 4,178,304. Three things then took off more than that: leaving out
+# the parts of SQLite nothing here uses 417,864, leaving out the unwinding
+# tables 338,800, and compiling what is not a loop over a repo for size alone
+# 351,616. Measured: 3,070,024, and 3,076,040 at 5e56bf4 with the last of that
+# day's work in it. With that the ceiling came down from 3,470,000.
+aarch64_static_bytes = 3110000
 
 [walk]
 # A full strict check of a 20,001-record repo. The peak must stay a matter of
@@ -113,18 +122,19 @@ peak_heap_bytes_max = 64000
 # On real repos from 1,906 to 220,262 records, import peaked between 6.8 and
 # 8.6 MiB and export between 4.5 and 6.1 MiB.
 #
-# Measured: 8,392.
+# Measured: 9,952. With the program as it was just before spaces, the same day,
+# 9,004 to 9,264.
 import_peak_kib = 14000
-# Measured: 6,008.
+# Measured: 7,072, and 6,736 to 6,768 just before spaces.
 export_peak_kib = 9000
 # Bytes the store takes on disk for each byte of the export it holds. The
 # indexes on revision, which let a diff read only what it holds, took this
-# from 1.44 to 1.66. Measured: 1.67.
+# from 1.44 to 1.66. Measured: 1.68.
 store_bytes_per_file_byte = 1.8
 # Bytes sent to storage during an import, for each byte of the export. Most of
 # it is the write-ahead log and then the same pages again in the database.
 # This is the number to bring down before imports run from an SD card.
-# The indexes on revision took it from 4.22. Measured: 4.69.
+# The indexes on revision took it from 4.22. Measured: 4.72.
 import_written_per_file_byte = 5.5
 
 [server]
@@ -155,9 +165,18 @@ import_written_per_file_byte = 5.5
 # totals follow the program's size and layout, which aarch64_static_bytes
 # budgets, and the *_anon_kib budgets follow what the server allocates.
 # The totals are given 300 KiB of room for the layout.
+# Spaces took this from about 3,120 to about 4,660 when both were measured side
+# by side, some 30 KiB of it the server's own memory and the rest the program's
+# pages.
+# With the smaller file it is 3,624 at 5e56bf4. The store here has no space in
+# it. How many of the program's pages are mapped also depends on how the file
+# got into the kernel's page cache: a copy of it, or a file the linker has just
+# written, has moved this by up to 500 KiB, and the server's own memory not at
+# all. Compare two versions only if both were measured the same way.
 settled_kib = 3750
 # The same moment, the server's own memory alone: RssAnon, what it
-# allocated, without the program's pages. Measured: 344 at 5799f60.
+# allocated, without the program's pages. Measured: 344 at 5799f60, 356 to 368
+# just before spaces, 372 at 5e56bf4.
 settled_anon_kib = 400
 # With 16 connections open and idle, after each has taken a page of 100
 # records and a whole export. Each has a thread, and a thread that is
@@ -168,21 +187,24 @@ settled_anon_kib = 400
 # 5,744 then. Outbound HTTPS added the same 532 KiB of the program's own
 # pages here as above; what the server allocated went from 2,840 to 2,864.
 # Measured: 5,440; 5,644 at e712020; 5,712 at 7669e03 and 5,832 at
-# 5799f60, the difference the program's pages, as above; 5,976 at 9bce856.
+# 5799f60, the difference the program's pages, as above; 5,976 at 9bce856;
+# 6,224 at 5e56bf4, with spaces.
 held_16_kib = 6300
 # The same moment, the server's own memory alone. Measured: 2,880 at
-# 5799f60.
+# 5799f60; 2,964 to 2,976 just before spaces, and 2,972 at 5e56bf4.
 held_16_anon_kib = 3100
 # Times any thread of the process was run during 20 seconds with those 16
 # connections open and nothing asked of them. A timer or a poll anywhere in
-# the server would show here. There is none, and the budget is none.
+# the server would show here. There is none, and the budget is none. The thread
+# that tells other servers what was written in a space is there only while
+# somebody has still to hear (tools/measure-spaces.sh).
 # A firehose subscriber that says nothing is connected through the same
 # window. Measured: 0.
 idle_switches = 0
 # The most memory ever resident, after 50 whole-repo exports, two at a
 # time. Measured: 4,648; 5,636 at e712020; at 9bce856, 6,040, and 5,988 and
 # 6,116 measured again, against 5,772 for 7669e03, the program's pages as
-# above with 128 KiB from one run to the next.
+# above with 128 KiB from one run to the next; 6,320 at 5e56bf4.
 peak_kib = 6450
 # How much the server's own memory grew between the fifth round of exports
 # and the twenty-fifth. This is here because of a real failure: built with
@@ -202,13 +224,15 @@ export_growth_kib = 128
 # are all still to come on top.
 #
 # Reading one record. Nearly all of it is what SQLite sets up when it opens
-# a database, before any question is asked. Measured: 199,032.
+# a database, before any question is asked. Spaces took it from 206,320 to
+# 211,344, and leaving out what SQLite is not asked for took off more than
+# that. Measured: 205,096.
 read_bytes = 215000
-# Exporting the 20,001-record repo. Measured: 199,992.
+# Exporting the 20,001-record repo. Measured: 205,008.
 export_bytes = 215000
-# Importing it. Measured: 486,200.
+# Importing it. Measured: 491,792.
 import_bytes = 520000
 # The deepest the stack got in any of them, signature checks included.
 # Import now reads each record a second time to find the blobs it refers
-# to, which goes as deep as the record nests. Measured: 7,592.
+# to, which goes as deep as the record nests. Measured: 8,128.
 stack_bytes = 12000

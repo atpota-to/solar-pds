@@ -111,11 +111,25 @@ it asks for; the password and Allow bring the browser back to the app.
 `https://pds.example.com/account` lists the apps let in and signs them out.
 [OAuth](oauth.md) says what is known to be missing.
 
+If the app keeps things in [spaces](spaces.md), such as an album for a few or
+a room for members, the same page says which and what it may do there. An
+account made as above has what that takes. One from before this server had
+spaces does not: `serve` says so when it starts, and
+`solarpds spaces on store.db "$did"` sees to it. An app that somebody signed in
+to before that has to be signed in to again. To see what is there afterwards:
+
+```sh
+solarpds spaces list store.db "$did"
+```
+
 ## what is most likely to go wrong
 
 - **OAuth.** No app on the internet has signed in here. The server has to
   fetch what the app says about itself, over TLS 1.3 only, and an app whose
   host speaks nothing newer than 1.2 cannot be let in.
+- **Spaces.** No app that people use has kept anything in one here. Where
+  others are in the space, this server and theirs have to reach each other over
+  the internet, and that has been done only on one machine.
 - **The relay.** Nothing here has been read by a running relay, only by
   Bluesky's relay code run as a program. If posts do not reach the AppView,
   the relay may say why: try

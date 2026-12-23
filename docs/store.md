@@ -1,9 +1,10 @@
 # the store: repos on disk
 
-> **Status, 1 December 2026.** A repo export can be imported into a SQLite
+> **Status, 23 December 2026.** A repo export can be imported into a SQLite
 > file, read back record by record, exported again, and written to, one
 > commit to a transaction with its firehose event, with memory use that does
-> not grow with the repo. The [server](server.md) sits on top of it. It has
+> not grow with the repo. What accounts keep in [spaces](spaces.md) is in the
+> same file. The [server](server.md) sits on top of it. It has
 > run on ARM only under emulation ([targets.md](targets.md)) and never on an
 > SD card, and those are the conditions it is meant for.
 
@@ -16,7 +17,8 @@
 | `CarStream` in [`crates/repo`](../crates/repo) | A CAR reader that takes its input in pieces, so a file never has to be in memory whole |
 | [`tools/measure-store.py`](../tools/measure-store.py) | Imports and exports real repos and reports what each step cost |
 
-The tables follow the build plan, and so far there are fourteen:
+The tables follow the build plan. There are seventeen, and eleven more once
+something is written in a space:
 
 | table | holds | key |
 | --- | --- | --- |
@@ -34,22 +36,47 @@ The tables follow the build plan, and so far there are fourteen:
 | `account_password` | the one password an account approves apps with on this server's own page, as a SHA-256 of the DID and the password, and when it was made | account |
 | `oauth_session` | each app the owner has approved: whose it is, what it asked for and was given, the key its proofs are signed with, and its times | sixteen random bytes |
 | `oauth_challenge` | what each approval of the last day was asked with, so that a request is approved once | the challenge |
+| `module` | which of the parts that bring tables of their own have theirs here, and in which version. Spaces are the only one so far | its name |
+| `blob_hold` | the blobs that something other than a public record needs, with the type and size it gives | account, blob CID, module |
+| `account_key` | an account's keys besides the one its repo is signed with: so far [the one for spaces](identity.md#the-key-for-spaces) | account, name |
+
+The eleven for spaces are in
+[`space/schema.rs`](../crates/store/src/space/schema.rs), with a word on each
+column. They have a version of their own and are made in the same transaction
+as the first thing that is written in a space, so a store nobody uses them in
+never has them. Most have what one account wrote in one space: `space` and
+`space_repo` say which there are, `space_record` has each record whole,
+`space_state` what their digest is worked out from, `space_op` what changed of
+late, and `space_record_blob` the pictures they name. `space_spare` is for
+tidying: the rows of a repo that is taken in or let go a piece at a time are
+found by it. The rest is for spaces an account here keeps: `space_member`,
+`space_writer`, `space_listener` and `space_revoked`, the last being
+credentials that were taken back. There is no tree, no signed commit and no
+event in any of them: [spaces.md](spaces.md) has how a repo in a space differs
+from a public one.
 
 Reading or listing records uses the `record` table alone and never touches
 the tree. An export is the commit and two table scans. Both tables of
 blocks are also indexed by revision, so that an export of what changed since
 a revision reads only that.
 
-A blob's bytes are a file, `<store>.blobs/<did>/<cid>`, beside the store,
-so a backup is still a copy of files. The file is on disk before the store
-says the blob is there: a power cut can leave a stray file, never a row
-without one. A blob comes in one of two ways. One that a record already
-refers to, as after an import, takes its MIME type from the record. One for
-a record about to be written, as the image of a new post, comes first with
-the MIME type the caller gives, and is not served until a record refers to
-it; that record must give it the same type and size. A blob no record
-refers to is removed, file and all, the next time the store is opened an
-hour or more after it came. So is one whose last record has gone.
+A blob's bytes are a file, `<store>.blobs/<did>/<cid>`, beside the store, so a
+backup is still a copy of files: the store file and the folder
+`<store>.blobs`, both, taken after [`solarpds
+wind-down`](power.md#the-commands) has moved the write-ahead log into the
+file. Copied while the server runs, the file alone lacks what is still in the
+log. What to do once such a copy is put back is in
+[power](power.md#after-a-copy-is-put-back). The file is on disk before the
+store says the blob is there: a power cut can leave a stray file, never a row
+without one. A blob comes in one of two ways. One that a record already refers
+to, as after an import, takes its MIME type from the record. One for a record
+about to be written, as the image of a new post, comes first with the MIME
+type the caller gives, and is not served until a record refers to it; that
+record must give it the same type and size. A blob no record refers to is
+removed, file and all, the next time the store is opened an hour or more after
+it came. So is one whose last record has gone. A record in a space keeps a
+blob as a public one does, through `blob_hold`, and such a blob is not served
+to everybody.
 
 The store file is made readable and writable by its owner alone, and SQLite
 gives its `-wal` and `-shm` files the same mode. A signing key is refused in
@@ -66,16 +93,20 @@ so the two cannot cross. A crash part way through removing one can leave a
 row whose file is gone; such a row counts as a blob that is not here, so no
 record can take it up, and it goes at the next opening.
 
-The schema has a version, and a store made by older code is brought up to
-date when it is opened, a step at a time, each in a transaction of its own.
-Version 2 added the indexes on revision; version 3 the handle, the DID
-document and the two blob tables, and its upgrade reads every record once to
-find the blobs it refers to; version 4 the signing key and the event log;
-version 5 when each blob came; version 6 what signing in needs; version 7
-the key each app password's access tokens carry; version 8 whether an
-account is active; version 9 which session a refresh token belongs to;
-version 10 the power state; version 11 what [OAuth](oauth.md) needs, which
-is its last three tables and nothing in the others.
+The schema has a version, and a store made by older code is brought up to date
+when it is opened, a step at a time, each in a transaction of its own. Version
+2 added the indexes on revision; version 3 the handle, the DID document and
+the two blob tables, and its upgrade reads every record once to find the blobs
+it refers to; version 4 the signing key and the event log; version 5 when each
+blob came; version 6 what signing in needs; version 7 the key each app
+password's access tokens carry; version 8 whether an account is active;
+version 9 which session a refresh token belongs to; version 10 the power
+state; version 11 what [OAuth](oauth.md) needs, which is three tables and
+nothing in the others; version 12 the last three in the table, which is all
+that spaces need of the rest of the store. A store of a newer version, or with
+the tables of a part this program does not know, is refused. An older program
+that has the store open while a newer one brings it up to date goes on as it
+was, and a trigger on `blob` sees to it that it removes no blob a space needs.
 
 ## apps signed in with OAuth
 
@@ -105,8 +136,10 @@ the store has to do with it:
 - **They are not refused while writes are closed**, like the rest of signing
   in, and an account that is deactivated keeps its password and its apps.
 
-Putting back an older copy of a store brings back the password and the apps
-of its time, one signed out since among them. A new password ends them all.
+Putting back an older copy of a store brings back the password and the apps of
+its time, one signed out since among them. A new password ends them all. It is
+one of the things to do [after a copy is put
+back](power.md#after-a-copy-is-put-back).
 
 ## one write
 
@@ -313,7 +346,7 @@ its export 0.3.
   cache the same pages would be written to the log many times over.
 - **SQLite's statement cache is worth its two crates.** Without it every
   lookup of a tree node would parse its SQL again. With it, storage brings
-  the dependency count from 27 to 36.
+  the dependency count from 27 to 36. Spaces added none.
 - **Real records do not all have a `$type`.** The data model says every
   record has one. Of 180,594 records in one long-lived repo, 40 have none,
   written by apps through a server that did not insist. Across all seven
@@ -369,10 +402,10 @@ there. And a record without a `$type` is accepted, for the reason given above.
 
 - **Writes have not met an SD card.** Each commit is one transaction and
   one sync. What that costs on a card, in time and wear, is not known.
-- **Blobs come in by hand.** A CAR file does not carry them, so an import
-  knows which blobs its records need and holds none. `solarpds blobs` takes
-  them in from files. Nothing yet fetches them from the account's old
-  server.
+- **Blobs come in by hand after an import.** A CAR file does not carry them, so
+  an import knows which blobs its records need and holds none. `solarpds blobs`
+  takes them in from files. Only [`move-in`](identity.md#moving-in-and-out)
+  fetches them from the account's old server.
 - **An unused blob's hour is by the clock.** A blob taken in while the clock
   was days behind, and not yet used when the clock is put right, is removed
   at the next opening. Taking it in again puts it back.
@@ -391,10 +424,9 @@ there. And a record without a `$type` is accepted, for the reason given above.
   from its bytes when asked, would take about 50 of the 83 bytes off each
   record row. Rebuilding the node table in key order after an import would
   fill its pages.
-- **SQLite is built with everything on.** The bundled build includes
-  full-text search, JSON and other features the store never uses. The
-  `solarpds` binary is 1.6 MB on x86-64 as a result. Trimming it is a build
-  setting, not yet set.
+- **SQLite's grammar is whole.** Full-text search, JSON and other parts the
+  store never uses are [left out](targets.md#arm-linux). The ones that need
+  its grammar made again are not.
 - **One connection.** The plan calls for a second, read-only connection so a
   long export never holds up a write. Now that there are writes, a long
   export is stopped by the first one to the same account.
@@ -404,7 +436,10 @@ there. And a record without a `$type` is accepted, for the reason given above.
   that does no harm, since an open file stays usable. It would on Windows.
 - **The sequence floor.** The plan asks that event numbers never go back,
   even after a restore from backup. They never go back in one store; a
-  restored copy carries on from wherever the copy was taken.
+  restored copy carries on from wherever the copy was taken. Repos in spaces
+  have [a command](spaces.md#after-a-copy-was-put-back) that takes them past
+  what was lost, and the public repo and its events have none. What a relay
+  makes of an account put back from a copy has not been tried.
 - **A clock once far ahead makes OAuth's time jump.** Ages are judged by the
   later of the clock and the newest commit or event. One made with the clock
   a year ahead ends every session approved before it, and those apps have to

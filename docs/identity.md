@@ -1,13 +1,14 @@
 # identity
 
-> **Status, 1 December 2026.** Step 5 of the [build plan](build-plan.md)
-> has met its check on this machine: an account moved from the reference
-> PDS to Solar PDS and back, with the reference PLC directory between them
-> (`tools/compare-moving.sh`). The core makes, signs and checks the
-> operations of a `did:plc`; the store keeps a rotation key of its own;
-> `create-account` makes an account with a new `did:plc`; accounts can be
-> deactivated and activated; and `move-in` and `move-out` move an account.
-> None of it has met the real PLC directory or a real PDS over the
+> **Status, 23 December 2026.** Step 5 of the [build plan](build-plan.md)
+> has met its check on this machine: an account that is in two
+> [spaces](spaces.md) moved from the reference PDS to Solar PDS and back, with
+> the reference PLC directory between them (`tools/compare-moving.sh`). The core
+> makes, signs and checks the operations of a `did:plc`; the store keeps a
+> rotation key of its own; `create-account` makes an account with a new
+> `did:plc`; `spaces on` gives an older account the key it needs for spaces;
+> accounts can be deactivated and activated; and `move-in` and `move-out` move
+> an account. None of it has met the real PLC directory or a real PDS over the
 > internet.
 
 ## what a did:plc is
@@ -19,11 +20,12 @@ the lowercase base32 SHA-256 of its DRISL encoding, signature included.
 Each later operation names the one before by its CID and is signed by one of
 the rotation keys the one before lists, the most powerful first. An
 operation says the DID's rotation keys, its other keys (`atproto` signs its
-repo), its other names (`at://` and its handle, first) and its services
+repo, and `atproto_kem` is [for spaces](#the-key-for-spaces)), its other
+names (`at://` and its handle, first) and its services
 (`atproto_pds` is where it is hosted). A tombstone ends the chain.
 
 This is what moving an account between servers comes down to: an operation
-that names the new server and the new server's signing key, signed by a
+that names the new server and the account's new keys there, signed by a
 rotation key.
 
 ## what is built
@@ -59,27 +61,68 @@ The command line:
 ```text
 solarpds create-account <store> --handle <handle> --hostname <name> [--plc <url>]
                         [--recovery-key <did:key>]...
+solarpds create-account <store> <did> [--key <key-file>] [--spaces-key <key-file>]
+solarpds spaces on <store> <did> [--plc <url>]
 solarpds plc check <did> <log.json|->
 solarpds plc genesis <key-file> --handle <handle> --pds <url>
                      [--signing-key <did:key>] [--rotation-key <did:key>]...
+                     [--spaces-key <key-file>]
 ```
 
-`create-account` with a handle and this server's host name makes an
-account with a new `did:plc`. Its first operation names the handle, the
-server at `https://<hostname>` and a new key for the repo, which is not
-the rotation key; lists any `--recovery-key`s, the owner's own, ahead of
+`create-account` with a handle and this server's host name makes an account
+with a new `did:plc`. Its first operation names the handle, the server at
+`https://<hostname>`, a new key for the repo, which is not the rotation key,
+and another for spaces; lists any `--recovery-key`s, the owner's own, ahead of
 the store's rotation key, which signs it; and goes to the directory, `--plc`
-or `https://plc.directory`. The account is made only once the directory
-gives the operation back and it checks. With a recovery key, the owner can
-take the account back from this server without it; with none, only the
-store's key can move it.
+or `https://plc.directory`. The account is made only once the directory gives
+the operation back and it checks. With a recovery key, the owner can take the
+account back from this server without it; with none, only the store's key can
+move it.
+
+Given a DID instead, `create-account` makes an account for one that is there
+already or that somebody else will publish, such as a `did:web`. It makes both
+keys, or takes them from files, and prints the public half of each, which the
+DID document has to name.
 
 `plc check` checks a DID's chain from a file or standard input and prints
 the document. With network access to the directory,
 `curl https://plc.directory/<did>/log | solarpds plc check <did> -` checks a
 DID's whole history before its document is believed. `plc genesis` makes a
 new DID's first operation and prints the DID and the operation; it sends
-nothing.
+nothing. With `--spaces-key` it names a key for spaces as well. The file is
+made if it is not there, readable by its owner alone, and is then the one to
+give to `create-account`. Without it the operation names none, and the
+command says so.
+
+## the key for spaces
+
+An account that shares what it writes in [spaces](spaces.md) needs one more key
+in its DID document, `#atproto_kem`. It is a P-256 key and never the one the
+repo is signed with, and the store keeps the secret half. What it is for, what
+works without it, which accounts lack it and what to do about that are under
+[turning it on](spaces.md#turning-it-on).
+
+`solarpds spaces on` asks the directory what the DID is, makes the key and
+keeps it before anybody hears of it, sends one operation that adds the key and
+changes nothing else, and reads that back. Then it keeps the new document, and
+an `#identity` event on the firehose tells relays to look again. After a run
+that was cut short the next one goes on from there.
+
+For a `did:web` it prints what to add to `verificationMethod` in the document,
+and then how to give that to the store:
+
+```json
+{
+  "id": "did:web:example.com#atproto_kem",
+  "type": "Multikey",
+  "controller": "did:web:example.com",
+  "publicKeyMultibase": "z…"
+}
+```
+
+`solarpds identity`, which takes that document, says whether the account's
+spaces are on. The key printed is the same each time, so what was published
+once stays right.
 
 ## account status
 
@@ -108,14 +151,17 @@ PDS answered when the review of 53edacf ran it.
 ## moving in and out
 
 Moving an account is the migration the reference describes, done by the
-command line on both ends that are this server's own.
+command line on both ends that are this server's own. What the account has in
+[spaces](spaces.md) goes with it: the policy, the members and the writers of
+those it keeps, its own repo in each it is in, and the pictures and files those
+name.
 
 ```text
 solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
                  --hostname <name> [--plc <url>] [--recovery-key <did:key>]...
-                 [--token <code>] [--leave-missing-blobs]
+                 [--token <code>] [--leave-missing-blobs] [--without-spaces]
 solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
-                  [--email <email>] [--invite <code>] [--plc <url>]
+                  [--email <email>] [--invite <code>] [--plc <url>] [--without-spaces]
 ```
 
 A password given as `-` is read from the first line of standard input,
@@ -124,53 +170,73 @@ instance with `read -rs pw; printf '%s\n' "$pw" | solarpds move-in ...
 --password -`.
 
 `move-in` runs twice. The first run signs in to the old server with the
-account's password; a full password, since an app password may not change
-an identity. It copies the repo straight from the connection into the
-store, checked whole and against the key the DID names; then each blob
-the records name, asked for by its CID and taken in as it comes; then the preferences, the birth date
-included. The account is here, deactivated, with a new signing key. Last,
-the old server is asked to email the account a code, and the run says how
-many blobs the records refer to are still not here. Run again without
-`--token`, it carries on where it left off: blobs already here are not
-fetched again, and a repo older than the old server's, as an account that
-moved away from here and was written to since leaves behind, is copied
-again in place of the old one. A repo here newer than the old server's is
-refused rather than copied over, and so is a move while the directory
-names this server: then either a move here is under way, and running the
-second half again finishes it, or the account here is the one that counts
-and is to be activated. Bytes the old server gives back for a blob that
-are not that blob, and a blob it will not give, are said and passed over,
-and the rest still come. The second run, with
-`--token` and the code, refuses if anything has been written to the old
-server since the copy, which would be lost, or if a blob the records refer
-to is not here, unless `--leave-missing-blobs` is given for one the old
-server has lost for good; has the old server sign the
-operation that names this server at `https://<hostname>`, this store's
-rotation key after any `--recovery-key`s, and the new signing key, and
-keeps the rest of the DID as it was; checks that operation follows the
-chain and says what was asked; sends it to the directory and reads it back;
-keeps the new document; activates the account here; and deactivates it
-there. If the directory gives no answer, the run says to run the same
-command again: once the directory names this server with this store's
-keys, that finishes the move whatever else has happened, and says what the
-old server took since the copy and which blobs are missing.
+account's password; a full password, since an app password may not change an
+identity. It copies the repo straight from the connection into the store,
+checked whole and against the key the DID names; then each blob the records
+name, asked for by its CID and taken in as it comes; then what the account has
+in spaces, with the blobs those records name; then the preferences, the birth
+date included. The account is here, deactivated, with a new signing key. Last,
+the old server is asked to email the account a code, and the run says how many
+blobs the records refer to are still not here. If a space could not be copied,
+the run names it and asks for no code. Run again without `--token`, it carries
+on where it left off: blobs already here are not fetched again, and a repo
+older than the old server's, as an account that moved away from here and was
+written to since leaves behind, is copied again in place of the old one. A
+repo here newer than the old server's is refused rather than copied over, and
+so is a move while the directory names this server: then either a move here is
+under way, and running the second half again finishes it, or the account here
+is the one that counts and is to be activated. Bytes the old server gives back
+for a blob that are not that blob, and a blob it will not give, are said and
+passed over, and the rest still come. The second run, with `--token` and the
+code, refuses if anything has been written to the old server since the copy,
+which would be lost, or if a blob the records refer to is not here, unless
+`--leave-missing-blobs` is given for one the old server has lost for good. It
+asks the old server for its list of the account's spaces once more, and
+refuses in the same way if one has been written to, made or deleted since; who
+has been added to a space or taken out of it meanwhile is copied again and
+stops nothing. Then it has the old server sign the operation that names this
+server at `https://<hostname>`, this store's rotation key after any
+`--recovery-key`s, the new signing key and a new key for spaces, and keeps the
+rest of the DID as it was; checks that operation follows the chain and says
+what was asked; sends it to the directory and reads it back; keeps the new
+document; activates the account here; and deactivates it there. If the
+directory gives no answer, the run says to run the same command again: once
+the directory names this server with this store's keys, that finishes the move
+whatever else has happened, and says what the old server took since the copy
+and which blobs are missing.
 
-`move-out` needs no code, since the store's own rotation key signs the
-move. It makes the account on the new server with a token signed by the
-account's key, which shows the account is the DID's, or signs in there if
-the account is there already, as when moving back. Then it deactivates the
-account here, so that a write made while the move runs is refused rather
-than left behind. It sends the repo, written to a file beside the store
-and sent from it; the blobs the new server says it is missing; and the
-preferences. If anything fails before the directory can have taken the
-operation, because it was never sent or the directory refused it, the
-account is made active here again. If it was sent and no answer says
-whether it was taken, the account stays deactivated here, so that it is
-never active in two places, and the command says what to look at in the
-directory and what to run. It signs the operation the new
-server recommends, keeping any other rotation keys, such as the owner's
-recovery key, ahead of the new server's; checks and sends it; and
-activates the account there.
+What an app writes at the old server after that last look, and before the
+account is deactivated there, is not brought along, in a space or in the public
+repo.
+
+`move-out` needs no code, since the store's own rotation key signs the move.
+It makes the account on the new server with a token signed by the account's
+key, which shows the account is the DID's, or signs in there if the account is
+there already, as when moving back. If the account is in a space it asks that
+server for its spaces before anything here changes, and stops if that is from
+before spaces, or if the password is one made for an app, which may not bring
+them in. An account it has made there by then stays there, deactivated, and
+the next run finds it. Then it deactivates the account here, so that a write
+made while the move runs is refused rather than left behind. It sends the
+repo, written to a file beside the store and sent from it; the blobs the new
+server says it is missing; the preferences; and then each space, with what the
+new server has of it compared with what was sent. If anything fails before the
+directory can have taken the operation, because it was never sent or the
+directory refused it, the account is made active here again. If it was sent
+and no answer says whether it was taken, the account stays deactivated here,
+so that it is never active in two places. Running the same command again once
+the directory answers finishes the move if the operation is there. It signs
+the operation the new server recommends, keeping any other rotation keys, such
+as the owner's recovery key, ahead of the new server's; checks and sends it;
+and activates the account there. Only then, and once the new server says that
+it has each space the account keeps, is what this store has of those let go
+of.
+
+With `--without-spaces` either command leaves what is in spaces where it is.
+After `move-in` that is at the old server, where nobody can read it once the
+account is deactivated there. After `move-out` it is still in this store. It is
+also the way to move to a server from before spaces. Coming from one needs
+nothing: `move-in` says that there are none to bring.
 
 A handle another account here holds is refused before anything is sent to
 the directory, by `create-account`, `move-in` and `move-out` alike: once an
@@ -204,21 +270,30 @@ its own domain's document.
   chains, their shorter beginnings, the same chains named for the wrong DID
   or reordered, and chains made here, changed, ended and tampered with.
 - **Moving, against the reference PDS.** [`tools/compare-moving.sh`](../tools/compare-moving.sh)
-  runs `@atproto/pds` 0.6.1 and `@did-plc/server` 0.0.1 on this machine.
+  runs `@atproto/pds` 0.7.3 and `@did-plc/server` 0.0.1 on this machine.
   The reference PDS makes an account and writes two posts, one with an
-  image, and preferences; `move-in` brings it here, with the code the
+  image, and preferences, and the account keeps one space and writes in
+  another; `move-in` brings it here, with the code the
   reference would have emailed read from its database, and the commit
   arrives unchanged, with its image; a post is written here; `move-out`
   takes it back, and the reference then holds all three posts. A post is
   written on the reference and `move-in` brings the account here again,
   over the copy moving out left behind, with all four posts. At each end
-  the directory names the right server and keys, and the account is active
-  on one side and deactivated on the other.
+  the directory names the right server and keys, the account is active
+  on one side and deactivated on the other, and its repos in the two spaces
+  have the digests they had where they came from.
 - [`crates/cli/tests/moving_safely.rs`](../crates/cli/tests/moving_safely.rs)
   and the `review11_move_*` tests run the moves against stand-ins for the
   directory and the other PDS: a first run cut short in the blobs, bytes
   that are not the blob asked for, an account moved back in, a write while
   `move-out` runs, and a `move-out` the new server stops.
+  [`space_move_in.rs`](../crates/cli/tests/space_move_in.rs) and
+  [`space_move_out.rs`](../crates/cli/tests/space_move_out.rs) do the same for
+  spaces: runs killed at several points and started again, an old server that
+  lies about what is in them, and one from before spaces.
+- [`crates/cli/tests/spaces_on.rs`](../crates/cli/tests/spaces_on.rs) switches
+  spaces on against a stand-in directory that fails, lies, loses its answer or
+  has been written to by somebody else meanwhile.
 - **Against the reference directory.** `tools/compare-plc.sh` also runs
   `@did-plc/server` 0.0.1, the reference directory, with its in-memory
   database, and makes two accounts with new DIDs against it, one with a
@@ -234,8 +309,8 @@ its own domain's document.
   the program does not trust; the reference directory has been reached on
   this machine over plain HTTP.
 - **Changing a DID** in place: a new handle, a new signing key. The core
-  makes such operations and `move-out` sends one; there is no command for
-  them alone yet.
+  makes such operations and `move-out` sends one; the only change with a
+  command of its own is `spaces on`.
 - **Moving to or from a real server.** Only the reference PDS on this
   machine has been tried. A real move goes over HTTPS to a real PDS and
   the real directory, with a real email code.
@@ -243,8 +318,10 @@ its own domain's document.
   ask the old and new servers' XRPC methods (`createAccount` with a service
   token, `importRepo`, `getRecommendedDidCredentials`, `signPlcOperation`,
   `activateAccount`, `deactivateAccount`); this server does not answer
-  those yet, so only its own command line can move an account in or out.
-- **A move interrupted** half way, after the operation is sent and before
-  the account is activated, is finished by running `activate` and
-  `deactivate` by hand.
-- **Looking up `did:web`** documents.
+  those yet, so only its own command line can move an account in or out. For
+  the same reason an account cannot move from one Solar PDS to another.
+- **Looking up the documents of the accounts here** by itself.
+  `create-account`, `spaces on` and the moves keep what the directory gives
+  them, and any other change is given to the store with `solarpds identity`.
+  The documents of other people are looked up where spaces and
+  [OAuth](oauth.md) need them, `did:web` among them.

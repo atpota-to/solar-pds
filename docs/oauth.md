@@ -8,13 +8,12 @@ accounts: the authorization server, which has the page and gives out
 tokens, and the resource server, which checks them on every request, are
 one program with one address.
 
-> **Status, 22 December 2026.** Built, and checked on one machine: Bluesky's own
+> **Status, 23 December 2026.** Built, and checked on one machine: Bluesky's own
 > OAuth clients for Node, for browsers (in Chromium) and for Go sign in to
-> it, write, refresh and sign out. No app on the internet has signed in to
-> it, no client's document or permission set has been fetched from a real
-> host, and no board has run it. `space:` permissions are not here, so an
-> app that needs them, simcluster.net among them, cannot use what it asks
-> for; see [what is not done](#what-is-not-done).
+> it, write, refresh and sign out, and an app in Chromium asks for
+> [spaces](spaces.md) and uses them. No app on the internet has signed in to
+> it, no client's document, permission set or type of space has been fetched
+> from a real host, and no board has run it.
 
 ## using it
 
@@ -40,9 +39,8 @@ meant when it is given the wrong one.
 | `solarpds password <store> <did>` again | a new password, and every app signed out; `--keep-sessions` leaves them |
 | `solarpds password <store> <did> remove` | no app can be approved, and those that were are signed out |
 
-After putting back an older copy of a store, make a new password: the copy
-holds the password and the apps of its own time, one you had signed out
-among them.
+After putting back an older copy of a store, make a new password. It is one of
+the things to do [then](power.md#after-a-copy-is-put-back).
 
 The proxy in front has to pass on request lines of up to 8,020 bytes, since
 a request travels in the page's address (see
@@ -83,6 +81,15 @@ whole, and the rest is cut to a length. A permission is written out in
 words, with the scope as the app wrote it one press away. A permission set
 is headed by its name, with its publisher's title set off by a line beside
 it, then what it comes to. What this server does not know is said to be so.
+
+What an app could do in [spaces](spaces.md) comes under headings of its own:
+every space you are in, spaces you share with others, your own. The first is
+marked as a warning. A line names the spaces and says what the app could do
+there: read everything their members put there or only what you did, write your
+own records and of which kinds, make spaces, change who is in them, delete them.
+If an app asks to write in spaces that others keep and the account
+[has no key for that yet](spaces.md#turning-it-on), the page says so,
+because it would seem to be the app that does not work.
 
 The app writes the address the browser opens, and could end it so that the
 page opens at the password field, below who is asking. Chromium is told not
@@ -143,8 +150,9 @@ DNS and the DID, asks their server for the record with its proof, and
 checks the proof itself: every block against its hash, the path through the
 tree, and the commit's signature against the key in the publisher's DID
 document. So the publisher's server, or anyone between, cannot make a set
-say more than its publisher signed. A set may only name collections and
-methods under its own name.
+say more than its publisher signed. A set may only name collections, methods
+and types of space under its own name. What is written in a space of such a type
+may be anyone's kind of record.
 
 A set may be 32 KB long, with 64 permissions that come to 16 KB of scopes.
 The longest seen in use is seven KB.
@@ -153,6 +161,27 @@ The set is looked at when the app asks and again when the person allows it,
 from memory for up to an hour. If it is seen to have changed between, the
 page is shown again. Afterwards the session keeps what was shown, whatever
 becomes of the set; the reference lets a session follow its sets.
+
+### permissions for spaces
+
+`space:com.example.album?authority=*` asks to read and write in every album the
+person is in. Only a permission that begins with `space:` gives an app anything
+in a space here: `repo:`, `rpc:` and the `transition:` ones do not reach there,
+and neither does an [app password](server.md#signing-in-and-writing).
+
+An app can ask to write in spaces of a type without saying which kinds of
+record. It then means the ones the type is for, which whoever made up the type
+has published in a declaration, a record in their own repo. The server finds and
+checks that as it does a permission set, when the app asks and again when the
+person allows it. The kinds are on the page under the type's name and are
+written into what the app is given, so what the publisher lists later changes
+nothing for an app that was let in before. If the declaration cannot be read the
+app is told `invalid_scope`. An app that only reads, that says which kinds of
+record it means, or that asks for every type needs no declaration, and none is
+looked for.
+
+An app that was let in before this server had spaces was given none, and has to
+be signed in to again.
 
 ## nothing is kept for a stranger
 
@@ -166,9 +195,9 @@ SD card and a battery. So a request leaves nothing behind:
 - **Nonces** are worked out from the time since the start and another such
   key.
 - **What is read from elsewhere** (clients' documents, keys, permission
-  sets) is kept in memory for ten minutes to an hour, up to a fixed number
-  and size. If reading one again fails, the copy that was good stays in use
-  until its time is up.
+  sets, types of space) is kept in memory for ten minutes to an hour, up to a
+  fixed number and size. If reading one again fails, the copy that was good
+  stays in use until its time is up.
 - **The log** has the first nine lines in five minutes about servers that
   could not be reached, and then says that it leaves the rest out.
 - **Asking elsewhere takes a turn.** A stranger can make the server fetch an
@@ -181,7 +210,9 @@ SD card and a battery. So a request leaves nothing behind:
   seconds, which comes to two minutes at the most.
   Past that, 429 or 503 with `Retry-After`. If the proxy in front does not
   write `X-Forwarded-For`, everyone looks like one network and shares its
-  one turn. [What that leaves](#what-is-not-done) is said below.
+  one turn. [What that leaves](#what-is-not-done) is said below. What spaces
+  ask of other servers has turns of its own, so a crowd at the one does not keep
+  anyone out of the other.
 - **What an app signed with its key** is remembered for a minute or two, so
   that nobody can use it again: 64 for one app and 512 in all. When that is
   full, whoever has the most there loses their oldest, so one stranger with
@@ -245,7 +276,7 @@ On purpose, each for the reason given:
    one whose answer was lost gets another. One from another key is refused
    and the session stays.
 5. A session keeps the permissions it was approved with, whatever becomes
-   of its permission sets.
+   of its permission sets and of the types of space it was given.
 6. The password is asked for each time.
 7. An access token lasts 25 minutes, not an hour. The specification says
    under 30.
@@ -253,8 +284,9 @@ On purpose, each for the reason given:
 9. A request that is over is a page that says so, not a trip back to the
    app.
 10. `transition:generic` does not reach `com.atproto.server.createAccount`,
-    nor give a token for every method at once of the service that has
-    Bluesky's private messages. `transition:chat.bsky` gives that one.
+    nor anything about spaces, here or on another server, nor give a token for
+    every method at once of the service that has Bluesky's private messages.
+    `transition:chat.bsky` gives that one.
 11. JSON with a fraction or a repeated name anywhere in it is refused, in
     clients' documents too, as this project's reader refuses it everywhere.
 12. Hosts of clients and publishers have to speak TLS 1.3.
@@ -270,14 +302,20 @@ On purpose, each for the reason given:
 16. An app that has changed its key since someone signed in is told to have
     them sign in again.
 17. There are limits the reference does not have, or has higher: 1,024 bytes
-    of `state`, 100 scopes and eight permission sets in one request, and
-    32 KB for a client's document.
+    of `state`, 100 scopes in one request, eight permission sets and types of
+    space to read for it, and 32 KB for a client's document.
 18. Whoever has a session's token may end the session: what a client with a
     key signs to say who it is, is not looked at when it signs out.
 19. A `client_id` and a `jwks_uri` may have no port, and the host is written
     in lower case, as DNS has it.
 20. `redirect_uri` has to be sent, even by an app that has only one. The port
     of one on the app's own machine is never compared.
+21. A type of space is only asked about if that changes what the app may do,
+    which is when it would write there. What an app is given for spaces is in
+    the words it asked in.
+22. Nobody gets a token to tell another server that something has changed in a
+    space (`notifyRepoUpdate` and the like). The server says that itself when it
+    is so.
 
 And like the reference, looser than the specification:
 
@@ -298,7 +336,8 @@ And like the reference, looser than the specification:
   They are held to what the reference's own code said to about 1,200
   made-up cases: scopes, permission sets, clients' documents, requests,
   proofs and assertions. They are kept in
-  [`tests/vectors/oauth`](../tests/vectors/oauth), and each case where the
+  [`tests/vectors/oauth`](../tests/vectors/oauth), with those about spaces in
+  [`tests/vectors/spaces`](../tests/vectors/spaces), and each case where the
   two differ is listed with the reason.
 - **The server**, over real connections, in `crates/server/tests/oauth*.rs`,
   with a client written for the tests and a stand-in for the rest of the
@@ -325,9 +364,11 @@ And like the reference, looser than the specification:
 
 ## what it costs
 
-Measured on 23 December 2026 with [`tools/budget.py`](../tools/budget.py), on
-x86-64 but for the size. The memory varies by a few pages from run to run. No
-board has run it.
+What OAuth added when it came in, measured on 23 December 2026 with
+[`tools/budget.py`](../tools/budget.py), on x86-64 but for the size. The memory
+varies by a few pages from run to run. The program has changed since: what the
+whole of it comes to is in [server.md](server.md#what-it-costs). No board has
+run it.
 
 | | before | with OAuth |
 | --- | --- | --- |
@@ -341,7 +382,8 @@ The 310 KB are spread over all of it: the pages, the reading of scopes and
 clients' documents, permission sets and name servers, and the desk each
 have a part, and no crate was added. What is kept in memory is
 fetched when somebody signs in, up to 256 KB of clients' documents and as
-much of permission sets, and goes with a restart. Every request with a
+much each of permission sets and types of space, and goes with a restart. Every
+request with a
 token costs one more signature check, by `ring`, which was in the program
 for TLS and takes a fifth of the time `p256` does.
 
@@ -357,9 +399,8 @@ for TLS and takes a fifth of the time `p256` does.
   its router's public IPv4 address, so a stranger can have it connect there
   on port 443. It gets as far as the TLS handshake, which fails unless the
   router has a certificate for that name.
-- **`space:` permissions.** Spaces are not in this server. An app that asks
-  for one is let through the page, which says that it asked for something
-  this server does not know, and gets the rest.
+- **Types of space from a real publisher.** The declarations read so far were
+  made up for the tests and served on the same machine.
 - **A thief with both the refresh token and its key** who refreshes in the
   same minute as the app, every time, is not noticed at once. Browsers do not
   let the key out; an app that keeps both in a file can lose both. In a model
