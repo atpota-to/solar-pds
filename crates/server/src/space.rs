@@ -846,3 +846,24 @@ mod review31_reader_stale_key;
 
 #[cfg(test)]
 mod doors_tests;
+
+#[cfg(test)]
+mod review32_leaks_forged;
+
+#[cfg(test)]
+mod review32_leaks_answers;
+
+#[cfg(test)]
+mod review32_leaks_taken_back;
+
+#[cfg(test)]
+mod review32_leaks_new_key;
+
+#[cfg(test)]
+mod review32_leaks_apps;
+
+#[cfg(test)]
+mod review32_leaks_room;
+
+#[cfg(test)]
+mod review32_leaks_asked;
