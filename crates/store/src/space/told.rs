@@ -65,10 +65,6 @@ impl Told {
     }
 
     /// Forgets every repo.
-    #[expect(
-        dead_code,
-        reason = "for a space that moves away, which is not here yet"
-    )]
     pub(super) fn forget_all(&self) {
         self.0.borrow_mut().clear();
     }

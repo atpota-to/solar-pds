@@ -6,7 +6,6 @@
 //! has take nothing from this server until its revisions have passed what they
 //! saw, which nobody here knows. The clock has passed it.
 
-use super::host::next_step;
 use super::repo::{digest_column, next_rev};
 use super::{SpaceCommitted, SpaceError, schema};
 use crate::{Error, Store};
@@ -66,7 +65,7 @@ impl Store {
                 let Some(space) = next else {
                     return Ok(false);
                 };
-                next_step(tx, space, now_micros)?;
+                self.next_step(tx, space, None, now_micros)?;
                 renewed.spaces += 1;
                 last = space;
             }

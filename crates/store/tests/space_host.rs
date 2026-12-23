@@ -116,9 +116,10 @@ impl World {
 
     /// Whether word of the account's repo in the space is owed.
     fn owed(&self, who: &Account, uri: &str) -> bool {
-        self.store.space_owed(100).unwrap().iter().any(
-            |owed| matches!(owed, Owed::Repo { space, did, .. } if space == uri && *did == who.did),
-        )
+        self.store.space_owed(100).unwrap().iter().any(|owed| {
+            matches!(owed, Owed::Repo { space, did, .. } | Owed::Judge { space, did, .. }
+                if space == uri && *did == who.did)
+        })
     }
 }
 

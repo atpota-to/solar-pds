@@ -1,39 +1,309 @@
 //! A space's own half as an archive, for a move: its policy, its members and
-//! its writers.
+//! its writers. And what is left here of one that has moved away.
 //!
-//! The bodies are not here yet.
+//! The records are not in it. They are in repos, and move with whoever wrote
+//! them: the authority's own with the authority.
 
-use super::{Changed, Hosted, SpaceError};
-use crate::{Account, Store};
-use solarpds_syntax::SpaceRef;
+use super::host::{live, stored_space, take_on};
+use super::members::{MAX_MEMBERS, put_member};
+use super::repo::digest_column;
+use super::writers::{AHEAD_MICROS, MAX_WRITERS, keep_writer};
+use super::{Bound, Changed, Hosted, SpaceCommitted, SpaceError, schema};
+use crate::{Account, Error, Store, rev_column, rev_value};
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
+use solarpds_space::Member;
+use solarpds_space::meta::{self, Entry, MetaError, Reader};
+use solarpds_syntax::{Did, SpaceRef, Tid};
+use std::io::{ErrorKind, Read, Write};
 
-impl Store {
-    /// A space's policy, members and writers as an archive.
-    pub fn space_meta_export(&self, space: &Hosted) -> Result<Vec<u8>, SpaceError> {
-        let _ = space;
-        Err(SpaceError::NoSpace)
+/// How much of an archive is held at once, in bytes.
+const PIECE: usize = 16 * 1024;
+
+/// An archive on its way into the tables.
+struct Importing<'t> {
+    tx: &'t Transaction<'t>,
+    account: &'t Account,
+    space: SpaceRef<'t>,
+    now_micros: u64,
+    /// The store's number for the space, once its policy has been read.
+    id: Option<i64>,
+    /// How many members there have been.
+    members: i64,
+    /// How many writers.
+    writers: i64,
+    /// The highest of the space's revisions that a writer had.
+    newest: Option<i64>,
+}
+
+impl Importing<'_> {
+    /// Takes one part of the archive.
+    fn take(&mut self, entry: Entry<'_>) -> Result<(), SpaceError> {
+        let at = |id: Option<i64>| id.ok_or(SpaceError::Meta(MetaError::NoPolicy));
+        match entry {
+            Entry::Space(space) if space != self.space => return Err(SpaceError::OtherSpace),
+            Entry::Space(_) | Entry::End => {}
+            Entry::Policy(policy) => {
+                let id = take_on(self.tx, self.account, self.space, &policy)?;
+                judge_again(self.tx, id, self.account.id)?;
+                for table in ["space_member", "space_writer"] {
+                    self.tx
+                        .execute(&format!("DELETE FROM {table} WHERE space = ?1"), [id])?;
+                }
+                self.id = Some(id);
+            }
+            Entry::Member { did, member } => {
+                self.members += 1;
+                if self.members > MAX_MEMBERS {
+                    return Err(SpaceError::TooMany(Bound::Members));
+                }
+                put_member(self.tx, at(self.id)?, &did, member)?;
+            }
+            Entry::Writer(writer) => {
+                self.writers += 1;
+                if self.writers > MAX_WRITERS {
+                    return Err(SpaceError::TooMany(Bound::Writers));
+                }
+                let repo_rev = self.known(writer.repo_rev)?;
+                let space_rev = self.known(writer.space_rev)?;
+                self.newest = self.newest.max(Some(space_rev));
+                keep_writer(
+                    self.tx,
+                    at(self.id)?,
+                    writer.did.as_str(),
+                    (repo_rev, &writer.data),
+                    space_rev,
+                )?;
+            }
+        }
+        Ok(())
     }
 
-    /// Takes one in, making the space the account's here. Its revision then is
-    /// later than any in the archive, than the one it had here and than the
-    /// clock. Services that asked to be told stay as they are.
+    /// A revision as it is kept, if it is not from the future: nothing would
+    /// come after it for as long.
+    fn known(&self, rev: Tid) -> Result<i64, SpaceError> {
+        if rev.timestamp_micros() > self.now_micros.saturating_add(AHEAD_MICROS) {
+            return Err(SpaceError::FutureRev);
+        }
+        rev_value(rev).ok_or(SpaceError::FutureRev)
+    }
+}
+
+impl Store {
+    /// Writes a space's policy, members and writers as an archive. Those taken
+    /// out of the set of writers are not in it, and nor are the services that
+    /// asked to be told: they ask the space's new host.
+    pub fn space_meta_export(&self, space: &Hosted, out: &mut dyn Write) -> Result<(), SpaceError> {
+        self.snapshot(|_| {
+            let policy = live(&self.conn, space)?;
+            let mut bytes = Vec::with_capacity(PIECE);
+            meta::head(stored_space(&space.uri)?, &policy, &mut bytes);
+
+            // By the key each has in the archive: see `solarpds_space::meta`.
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT did, read, write FROM space_member WHERE space = ?1
+                 ORDER BY replace(did, '%3A', ':')",
+            )?;
+            let mut found = stmt.query([space.id])?;
+            while let Some(row) = found.next()? {
+                let did = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+                let did = Did::new(did).map_err(|_| Error::Corrupt("a member's DID is not one"))?;
+                let member = Member {
+                    read: row.get(1)?,
+                    write: row.get(2)?,
+                };
+                meta::member(did, member, &mut bytes);
+                pass_on(&mut bytes, PIECE, out)?;
+            }
+
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT did, repo_rev, data, space_rev FROM space_writer
+                 WHERE space = ?1 AND removed IS NULL ORDER BY did",
+            )?;
+            let mut found = stmt.query([space.id])?;
+            while let Some(row) = found.next()? {
+                let did = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+                let writer = meta::Writer {
+                    did: Did::new(did).map_err(|_| Error::Corrupt("a writer's DID is not one"))?,
+                    repo_rev: rev_column(row.get(1)?)?,
+                    data: digest_column(row.get_ref(2)?.as_blob().map_err(rusqlite::Error::from)?)?,
+                    space_rev: rev_column(row.get(3)?)?,
+                };
+                meta::writer(&writer, &mut bytes);
+                pass_on(&mut bytes, PIECE, out)?;
+            }
+            meta::end(&mut bytes);
+            pass_on(&mut bytes, 0, out)
+        })
+    }
+
+    /// Takes such an archive in, making the space the account's here, or giving
+    /// the one that is here the archive's policy, members and writers in the
+    /// place of its own. All or nothing.
+    ///
+    /// Others here who had written in the space since it came are judged again, by
+    /// what the archive says of its policy and its members.
+    ///
+    /// The space's revision is then later than any in the archive, than the one
+    /// it had here, and than the clock. Services that asked to be told stay as
+    /// they are. What of the space's state is published is written to the
+    /// account's repo in it, whether or not that has been brought here yet.
+    ///
+    /// The account need not be active, nor its spaces on: this is how they come
+    /// here, before it is. `archive` is read with the store locked for others'
+    /// writes, so it has to be a file and not a connection.
     pub fn space_meta_import(
         &self,
         account: &Account,
         space: SpaceRef<'_>,
-        archive: &[u8],
+        archive: &mut dyn Read,
         now_micros: u64,
     ) -> Result<Changed, SpaceError> {
-        let _ = (account, space, archive, now_micros);
-        Err(SpaceError::NoSpace)
+        if space.authority().as_str() != account.did {
+            return Err(SpaceError::NotTheAuthority);
+        }
+        self.check_private()?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        crate::power::open_for_writes(&tx)?;
+        schema::ensure(&tx)?;
+        let mut importing = Importing {
+            tx: &tx,
+            account,
+            space,
+            now_micros,
+            id: None,
+            members: 0,
+            writers: 0,
+            newest: None,
+        };
+        let mut reader = Reader::new();
+        let mut piece = vec![0; PIECE];
+        loop {
+            let read = match archive.read(&mut piece) {
+                Ok(read) => read,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => return Err(SpaceError::Store(Error::Io(e))),
+            };
+            if read == 0 {
+                break;
+            }
+            reader.feed(piece.get(..read).unwrap_or_default());
+            while let Some(entry) = reader.next().map_err(SpaceError::Meta)? {
+                importing.take(entry)?;
+            }
+        }
+        reader.finish().map_err(SpaceError::Meta)?;
+        let Importing { id, newest, .. } = importing;
+        let id = id.ok_or(SpaceError::Meta(MetaError::NoPolicy))?;
+        let had: Option<i64> =
+            tx.query_row("SELECT rev FROM space WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })?;
+        if had.max(newest).is_some() {
+            self.next_step(&tx, id, newest, now_micros)?;
+        }
+        let repo = self.publish_all(&tx, account, space, now_micros)?;
+        if repo.is_none()
+            && let Some(head) = self.space_head(account, space)?
+        {
+            // The archive says where the account's repo stood elsewhere, and
+            // here it stands somewhere else.
+            let mut now = SpaceCommitted {
+                repo: head.repo,
+                rev: head.rev,
+                data: head.data,
+                cids: Vec::new(),
+                step: None,
+                told: false,
+                first: false,
+            };
+            self.note_writer(&tx, space, &account.did, &mut now, now_micros)?;
+        }
+        tx.commit()?;
+        // What is remembered may be of a repo that is owed again now.
+        self.told.forget_all();
+        self.settled(repo.as_ref());
+        Ok(Changed {
+            repo,
+            removed: Vec::new(),
+        })
     }
 
     /// Lets go of the authority's half of every space the account is the
-    /// authority of, once it has moved away: what hangs on `space.host`, and
-    /// the word that others' repos here have been told of, since their new host
-    /// has heard nothing.
-    pub fn spaces_left(&self, account: &Account, now_micros: u64) -> Result<(), SpaceError> {
-        let _ = (account, now_micros);
+    /// authority of, once the account has moved away: the policy, the members,
+    /// the writers, and the services that asked to be told. What is written in
+    /// them by others here is told to their new host from now on, from the
+    /// start, since that has heard nothing.
+    ///
+    /// Not told of is a repo whose writer was taken out of the space after what
+    /// it wrote last: at the new host too it would come back by that.
+    ///
+    /// The spaces' own revisions stay, so that they do not go back if the
+    /// account comes home. If this is cut short, it goes on when it is called
+    /// again.
+    pub fn spaces_left(&self, account: &Account) -> Result<(), SpaceError> {
+        if !schema::present(&self.conn)? {
+            return Ok(());
+        }
+        self.check_private()?;
+        // What is remembered may be of a repo that is about to be owed again.
+        self.told.forget_all();
+        loop {
+            let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+            crate::power::open_for_writes(&tx)?;
+            let next: Option<(i64, bool)> = tx
+                .prepare_cached("SELECT id, policy IS NOT NULL FROM space WHERE host = ?1 LIMIT 1")?
+                .query_row([account.id], |row| Ok((row.get(0)?, row.get(1)?)))
+                .optional()?;
+            let Some((id, live)) = next else {
+                break;
+            };
+            if live {
+                tx.prepare_cached(
+                    "UPDATE space_repo AS r SET told = NULL, owed_since = NULL, tries = 0
+                     WHERE r.space = ?1 AND r.account IN (SELECT id FROM account WHERE id != ?2)
+                       AND NOT EXISTS (
+                         SELECT 1 FROM space_writer w JOIN account a ON a.did = w.did
+                         WHERE w.space = r.space AND a.id = r.account
+                           AND w.removed IS NOT NULL AND w.repo_rev >= r.rev)",
+                )?
+                .execute((id, account.id))?;
+            }
+            self.forget_listeners(&tx, id)?;
+            for table in ["space_member", "space_writer", "space_listener"] {
+                tx.execute(&format!("DELETE FROM {table} WHERE space = ?1"), [id])?;
+            }
+            tx.prepare_cached(
+                "UPDATE space SET host = NULL, policy = NULL, deleted = NULL, was_personal = 0
+                 WHERE id = ?1",
+            )?
+            .execute([id])?;
+            tx.commit()?;
+        }
+        self.announce();
         Ok(())
     }
+}
+
+/// Has every writer of a space who is an account here, but for its authority,
+/// judged again, before the set of writers is replaced with another that may
+/// not know of what they wrote last.
+fn judge_again(tx: &Transaction<'_>, space: i64, authority: i64) -> Result<(), Error> {
+    tx.execute(
+        "UPDATE space_repo AS r SET told = NULL, owed_since = NULL, tries = 0
+         WHERE r.space = ?1 AND r.account IN (SELECT id FROM account WHERE id != ?2)
+           AND EXISTS (
+             SELECT 1 FROM space_writer w JOIN account a ON a.did = w.did
+             WHERE w.space = r.space AND a.id = r.account AND w.removed IS NULL)",
+        (space, authority),
+    )?;
+    Ok(())
+}
+
+/// Writes out what there is of an archive once it is more than `least` bytes.
+fn pass_on(bytes: &mut Vec<u8>, least: usize, out: &mut dyn Write) -> Result<(), SpaceError> {
+    if bytes.len() > least {
+        out.write_all(bytes).map_err(Error::Io)?;
+        bytes.clear();
+    }
+    Ok(())
 }

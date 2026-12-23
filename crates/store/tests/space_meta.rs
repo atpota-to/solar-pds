@@ -1,0 +1,626 @@
+//! A space's own half on the move: its archive out and in, what is left here
+//! when its authority goes, and what happens when it comes back.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+mod common;
+mod space_support;
+mod space_world;
+
+use solarpds_space::meta::{self, MetaError};
+use solarpds_store::space::{
+    Bound, Changed, MAX_MEMBERS, MAX_SPACES, MAX_WRITERS, Outcome, Owed, SpaceError,
+};
+use solarpds_store::{Error, PowerState};
+use space_support::{ALICE, BOB, FAR, START, space, uri};
+use space_world::{
+    ANYONE, CAROL, DAVE, DAY, HOUR, LISTED, MANAGED, MEMBERS, MINUTE, OPEN, PERSONAL, READS,
+    WRITES, World, did, policy, rev, world,
+};
+use std::io::{Cursor, Read};
+
+fn export(w: &World, uri: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    w.store.space_meta_export(&w.hosted(uri), &mut out).unwrap();
+    out
+}
+
+fn import(w: &World, uri: &str, archive: &[u8], now: u64) -> Result<Changed, SpaceError> {
+    w.store
+        .space_meta_import(&w.alice, space(uri), &mut Cursor::new(archive), now)
+}
+
+/// An archive of a space with these writers, each with the revision of their
+/// repo and of the space.
+fn archive(uri: &str, json: &str, writers: &[(&str, u64, u64)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    meta::head(space(uri), &policy(json), &mut out);
+    for (who, repo_rev, space_rev) in writers {
+        let writer = meta::Writer {
+            did: did(who),
+            repo_rev: rev(*repo_rev),
+            data: [3; 32],
+            space_rev: rev(*space_rev),
+        };
+        meta::writer(&writer, &mut out);
+    }
+    meta::end(&mut out);
+    out
+}
+
+/// A reader that gives a few bytes at a time and is interrupted in between.
+struct Slow<'a>(&'a [u8], bool);
+
+impl Read for Slow<'_> {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        self.1 = !self.1;
+        if self.1 {
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
+        let n = self.0.len().min(out.len()).min(7);
+        out[..n].copy_from_slice(&self.0[..n]);
+        self.0 = &self.0[n..];
+        Ok(n)
+    }
+}
+
+/// The authority moves to another server, with its list, and those who write.
+#[test]
+fn a_space_arrives_as_it_left() {
+    let (old, new) = (world("meta-old"), world("meta-new"));
+    let own = uri(ALICE, "own");
+    old.create(&own, LISTED, START);
+    // In an order that is not that of the archive: the port's colon is written
+    // plain in the key.
+    let (local, longer) = ("did:web:a.test%3A2583", "did:web:a.test-b.test");
+    old.put_members(
+        &own,
+        &[
+            (local, WRITES),
+            (longer, READS),
+            (BOB, WRITES),
+            (CAROL, WRITES),
+        ],
+        START,
+    );
+    old.write(&old.bob, &own, START + 1);
+    old.wrote(&own, CAROL, START + 2).unwrap();
+    old.wrote(&own, local, START + 2).unwrap();
+    old.store
+        .space_writer_remove(&old.hosted(&own), did(CAROL), START + 3)
+        .unwrap();
+    let archive = export(&old, &own);
+
+    // The new server's clock is a little behind.
+    new.store.deactivate(ALICE, START).unwrap();
+    let changed = new
+        .store
+        .space_meta_import(
+            &new.alice,
+            space(&own),
+            &mut Slow(&archive, false),
+            START - MINUTE,
+        )
+        .unwrap();
+    let hosted = new.hosted(&own);
+    assert_eq!(hosted.policy(), Some(&policy(LISTED)));
+    assert_eq!(new.members(&own), old.members(&own));
+    // One that had been taken out is not taken along.
+    let mut writers = old.writers(&own);
+    writers.remove(CAROL).unwrap();
+    let mut arrived = new.writers(&own);
+    let authority = arrived.remove(ALICE).unwrap();
+    writers.remove(ALICE).unwrap();
+    assert_eq!(arrived, writers);
+
+    // Its list and its policy are published here at once, and its revision is
+    // later than what those who follow it have seen.
+    let done = changed.repo.unwrap();
+    assert_eq!(new.paths(ALICE, &own), old.paths(ALICE, &own));
+    assert_eq!(
+        (authority.repo_rev, &*authority.data),
+        (done.rev, &done.data[..])
+    );
+    let step = done.step.unwrap();
+    assert!(step.prev.unwrap() > writers[BOB].space_rev);
+    assert!(step.prev.unwrap() > rev(START));
+    assert_eq!(hosted.rev, Some(step.rev));
+
+    // And could go on from here to the next, with nothing lost.
+    let again = export(&new, &own);
+    let third = world("meta-third");
+    import(&third, &own, &again, START).unwrap();
+    assert_eq!(third.members(&own), old.members(&own));
+}
+
+/// The archive is made and read in pieces, and there are more members and
+/// writers than one has.
+#[test]
+fn a_large_space_goes_through_in_pieces() {
+    let w = world("meta-large");
+    let own = uri(ALICE, "own");
+    w.create(&own, MEMBERS, START);
+    w.strangers(&own, 1, 3_000);
+    w.conn
+        .execute(
+            "INSERT INTO space_member (space, did, read, write)
+             SELECT space, did, 1, 0 FROM space_writer",
+            [],
+        )
+        .unwrap();
+    struct Pieces(Vec<usize>, Vec<u8>);
+    impl std::io::Write for Pieces {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.push(bytes.len());
+            self.1.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut out = Pieces(Vec::new(), Vec::new());
+    w.store
+        .space_meta_export(&w.hosted(&own), &mut out)
+        .unwrap();
+    assert!(out.1.len() > 500_000);
+    assert!(out.0.iter().all(|size| *size < 20_000), "{:?}", out.0);
+
+    let to = world("meta-large-to");
+    import(&to, &own, &out.1, START).unwrap();
+    assert_eq!(to.members(&own), w.members(&own));
+    assert_eq!(to.writers(&own), w.writers(&own));
+    assert_eq!(export(&to, &own), out.1);
+}
+
+#[test]
+fn an_archive_that_is_refused_changes_nothing() {
+    let w = world("meta-refused");
+    let own = uri(ALICE, "own");
+    // Before there is anything: not even the tables are made.
+    let good = archive(&own, MEMBERS, &[(CAROL, START, START)]);
+    assert!(matches!(
+        import(&w, &own, &good[..good.len() - 1], START),
+        Err(SpaceError::Meta(MetaError::Star(_)))
+    ));
+    assert!(w.store.hosted_space(space(&own)).unwrap().is_none());
+
+    w.create(&own, LISTED, START);
+    w.put_members(&own, &[(BOB, WRITES)], START);
+    w.write(&w.bob, &own, START);
+    let before = (w.hosted(&own), w.members(&own), w.writers(&own));
+    let ahead = START + 5 * MINUTE;
+    let mut longer = good.clone();
+    longer.push(0);
+    let mut bare = Vec::new();
+    meta::head(space(&own), &policy(PERSONAL), &mut bare);
+    meta::member(did(BOB), WRITES, &mut bare);
+    meta::end(&mut bare);
+    type Is = fn(&SpaceError) -> bool;
+    let cases: [(&str, Vec<u8>, Is); 8] = [
+        ("cut short", good[..good.len() - 1].to_vec(), |e| {
+            matches!(e, SpaceError::Meta(MetaError::Star(_)))
+        }),
+        ("with something after it", longer, |e| {
+            matches!(e, SpaceError::Meta(MetaError::Star(_)))
+        }),
+        ("nothing", Vec::new(), |e| {
+            matches!(e, SpaceError::Meta(MetaError::Star(_)))
+        }),
+        ("a list the policy has not", bare, |e| {
+            matches!(e, SpaceError::Meta(MetaError::State))
+        }),
+        (
+            "another space",
+            archive(&uri(ALICE, "other"), MEMBERS, &[]),
+            |e| matches!(e, SpaceError::OtherSpace),
+        ),
+        (
+            "a repo from the future",
+            archive(&own, MEMBERS, &[(CAROL, ahead + 1, START)]),
+            |e| matches!(e, SpaceError::FutureRev),
+        ),
+        (
+            "a space from the future",
+            archive(&own, MEMBERS, &[(CAROL, START, ahead + 1)]),
+            |e| matches!(e, SpaceError::FutureRev),
+        ),
+        ("a repo's archive", b"CAR".to_vec(), |e| {
+            matches!(e, SpaceError::Meta(MetaError::Star(_)))
+        }),
+    ];
+    for (name, bytes, is) in cases {
+        let result = import(&w, &own, &bytes, START);
+        assert!(matches!(&result, Err(e) if is(e)), "{name}: {result:?}");
+        let after = (w.hosted(&own), w.members(&own), w.writers(&own));
+        assert_eq!(after, before, "{name}");
+    }
+    // A file that cannot be read to its end.
+    struct Broken;
+    impl Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("gone"))
+        }
+    }
+    let result = w
+        .store
+        .space_meta_import(&w.alice, space(&own), &mut Broken, START);
+    assert!(matches!(result, Err(SpaceError::Store(Error::Io(_)))));
+    // Somebody else's space, and closed writes.
+    let result = w
+        .store
+        .space_meta_import(&w.bob, space(&own), &mut Cursor::new(&good), START);
+    assert!(matches!(result, Err(SpaceError::NotTheAuthority)));
+    w.power(PowerState::WindingDown);
+    let result = import(&w, &own, &good, START);
+    assert!(matches!(
+        result,
+        Err(SpaceError::Store(Error::WritesClosed))
+    ));
+    w.power(PowerState::Awake);
+
+    // Five minutes ahead is what a clock may be.
+    let edge = archive(&own, MEMBERS, &[(CAROL, ahead, ahead), (DAVE, START, 1)]);
+    import(&w, &own, &edge, START).unwrap();
+    assert!(w.hosted(&own).rev.unwrap() > rev(ahead));
+}
+
+#[test]
+fn an_archive_can_have_as_much_as_a_space_can() {
+    let w = world("meta-bounds");
+    let own = uri(ALICE, "own");
+    let build = |members: i64, writers: i64| {
+        let mut out = Vec::new();
+        meta::head(space(&own), &policy(MEMBERS), &mut out);
+        for n in 0..members {
+            meta::member(did(&format!("did:web:n{n:05}.test")), READS, &mut out);
+        }
+        for n in 0..writers {
+            let who = format!("did:web:n{n:05}.test");
+            let writer = meta::Writer {
+                did: did(&who),
+                repo_rev: rev(START),
+                data: [3; 32],
+                space_rev: rev(START),
+            };
+            meta::writer(&writer, &mut out);
+        }
+        meta::end(&mut out);
+        out
+    };
+    assert!(matches!(
+        import(&w, &own, &build(MAX_MEMBERS + 1, 0), START),
+        Err(SpaceError::TooMany(Bound::Members))
+    ));
+    assert!(matches!(
+        import(&w, &own, &build(0, MAX_WRITERS + 1), START),
+        Err(SpaceError::TooMany(Bound::Writers))
+    ));
+    import(&w, &own, &build(MAX_MEMBERS, MAX_WRITERS), START).unwrap();
+    assert_eq!(w.count("space_member"), MAX_MEMBERS);
+    assert_eq!(w.count("space_writer"), MAX_WRITERS);
+
+    // As many spaces as an account can have, too.
+    for n in 1..MAX_SPACES {
+        w.create(&uri(ALICE, &format!("s{n}")), PERSONAL, START);
+    }
+    let extra = uri(ALICE, "extra");
+    assert!(matches!(
+        import(&w, &extra, &archive(&extra, PERSONAL, &[]), START),
+        Err(SpaceError::TooMany(Bound::Spaces))
+    ));
+    import(&w, &own, &archive(&own, PERSONAL, &[]), START).unwrap();
+}
+
+/// An archive for a space that is here takes the place of what it had, and
+/// those who listen stay.
+#[test]
+fn an_archive_takes_the_place_of_what_is_here() {
+    let w = world("meta-over");
+    let own = uri(ALICE, "own");
+    w.create(&own, LISTED, START);
+    w.put_members(&own, &[(BOB, WRITES)], START);
+    w.write(&w.bob, &own, START + DAY);
+    w.listen(&own, ("https://a.test/", FAR), START + 2 * DAY, START)
+        .unwrap();
+    let last = w.hosted(&own).rev;
+    let mut out = Vec::new();
+    let listed = r#"{"$type":"com.atproto.memberspace.policy","publishMembers":true}"#;
+    meta::head(space(&own), &policy(listed), &mut out);
+    meta::member(did(CAROL), READS, &mut out);
+    meta::writer(
+        &meta::Writer {
+            did: did(DAVE),
+            repo_rev: rev(START),
+            data: [3; 32],
+            space_rev: rev(START),
+        },
+        &mut out,
+    );
+    meta::end(&mut out);
+    import(&w, &own, &out, START).unwrap();
+    assert_eq!(w.members(&own), [(CAROL.to_owned(), READS)].into());
+    assert_eq!(w.live(&own), [ALICE, DAVE]);
+    assert_eq!(
+        w.paths(ALICE, &own),
+        [format!("com.atproto.memberspace.member/{CAROL}")]
+    );
+    assert!(w.hosted(&own).rev > last);
+    assert_eq!(w.told(&own, START), ["https://a.test/"]);
+
+    // Of one that was deleted too, and then nobody is told of the deletion.
+    let to_tell = || {
+        let owed = w.owed().into_iter();
+        owed.filter(|owed| matches!(owed, Owed::Listener { .. }))
+            .count()
+    };
+    w.store.space_delete(&w.hosted(&own), START).unwrap();
+    assert_eq!(to_tell(), 1);
+    import(&w, &own, &archive(&own, OPEN, &[]), START).unwrap();
+    assert_eq!(w.hosted(&own).policy(), Some(&policy(OPEN)));
+    assert_eq!(to_tell(), 0);
+    assert_eq!(w.told(&own, START), ["https://a.test/"]);
+}
+
+/// A move is made in two runs, and between them somebody compares the repo with
+/// the one it came from: it is not to be another by the second alone.
+#[test]
+fn an_archive_that_comes_again_writes_nothing_to_the_authoritys_repo() {
+    let (old, w) = (world("meta-twice-old"), world("meta-twice"));
+    let own = uri(ALICE, "own");
+    old.create(&own, LISTED, START);
+    old.put_members(&own, &[(BOB, WRITES)], START);
+    let archive = export(&old, &own);
+    assert!(import(&w, &own, &archive, START).unwrap().repo.is_some());
+    // In between somebody here writes, which the archive does not know of.
+    let done = w.write(&w.bob, &own, START + 1);
+    assert_eq!((w.live(&own), w.owed()), (names(&[ALICE, BOB]), vec![]));
+    let (before, last) = (w.writers(&own), w.hosted(&own).rev);
+    let changed = import(&w, &own, &archive, START + 2).unwrap();
+    assert_eq!(changed, Changed::default());
+    assert_eq!(w.paths(ALICE, &own), old.paths(ALICE, &own));
+    assert!(w.hosted(&own).rev > last);
+    // The authority stands where its repo here does, and not where the one it
+    // came from did.
+    let after = w.writers(&own);
+    assert_eq!(after[ALICE].repo_rev, before[ALICE].repo_rev);
+    assert_ne!(after[ALICE].repo_rev, old.writers(&own)[ALICE].repo_rev);
+    // And what was written meanwhile is judged once more.
+    let owed = w.owed();
+    assert!(matches!(&owed[..], [Owed::Judge { did, rev, .. }] if did == BOB && *rev == done.rev));
+    w.store
+        .space_wrote(
+            &w.hosted(&own),
+            None,
+            did(BOB),
+            done.rev,
+            &done.data,
+            START + 3,
+        )
+        .unwrap()
+        .unwrap();
+    w.store
+        .space_outcome(&owed[0], Outcome::Told, START + 3)
+        .unwrap();
+    assert_eq!((w.live(&own), w.owed()), (names(&[ALICE, BOB]), vec![]));
+
+    // One who was taken out is not let in again by what was judged before.
+    w.store
+        .space_writer_remove(&w.hosted(&own), did(BOB), START + 4)
+        .unwrap();
+    import(&w, &own, &archive, START + 5).unwrap();
+    assert_eq!((w.live(&own), w.owed()), (names(&[ALICE]), vec![]));
+}
+
+fn names(all: &[&str]) -> Vec<String> {
+    all.iter().map(|name| (*name).to_owned()).collect()
+}
+
+/// A space nobody has written in has no revision, and an archive of it brings
+/// none.
+#[test]
+fn an_archive_without_writers_makes_no_step() {
+    let w = world("meta-quiet");
+    let own = uri(ALICE, "own");
+    let changed = import(&w, &own, &archive(&own, MEMBERS, &[]), START).unwrap();
+    assert_eq!((changed, w.hosted(&own).rev), (Changed::default(), None));
+}
+
+#[test]
+fn nothing_is_exported_of_a_space_that_is_not_there_any_more() {
+    let w = world("meta-gone");
+    let own = uri(ALICE, "own");
+    let read = w.create(&own, MEMBERS, START);
+    w.store.space_delete(&read, START).unwrap();
+    let mut out = Vec::new();
+    let result = w.store.space_meta_export(&read, &mut out);
+    assert!(matches!(result, Err(SpaceError::NoSpace)));
+    assert_eq!(out, b"");
+    // One whose authority is not active can still be moved away.
+    let own = uri(ALICE, "other");
+    w.create(&own, MEMBERS, START);
+    w.store.deactivate(ALICE, START).unwrap();
+    assert!(!export(&w, &own).is_empty());
+}
+
+/// Whoever writes here in a space whose authority leaves: its new host has
+/// heard nothing of them.
+#[test]
+fn when_an_authority_leaves_its_spaces_new_host_is_told_of_everybody_here() {
+    let w = world("meta-leaves");
+    let (own, app, diary, gone) = (
+        uri(ALICE, "own"),
+        uri(ALICE, "app"),
+        uri(ALICE, "diary"),
+        uri(ALICE, "gone"),
+    );
+    let far = uri(FAR, "one");
+    w.create(&own, ANYONE, START);
+    w.put_members(&own, &[(CAROL, WRITES)], START);
+    w.create(&app, MANAGED, START);
+    w.create(&diary, PERSONAL, START);
+    w.create(&gone, ANYONE, START);
+    for uri in [&own, &app, &diary, &gone, &far] {
+        w.write(&w.bob, uri, START);
+    }
+    w.write(&w.alice, &own, START);
+    w.listen(&own, ("https://a.test/", FAR), START + HOUR, START)
+        .unwrap();
+    w.store.space_delete(&w.hosted(&gone), START).unwrap();
+    // The host of the space elsewhere has heard, and has only just said so.
+    for owed in w.owed() {
+        if matches!(&owed, Owed::Repo { .. }) {
+            w.store.space_outcome(&owed, Outcome::Told, START).unwrap();
+        }
+    }
+    let revision = w.hosted(&own).rev.unwrap();
+    let away = |uri: &str| w.store.space_authority_away(space(uri)).unwrap();
+    assert!(!away(&own) && !away(&far));
+
+    // It has moved, and is not active here any more. Until its spaces are let
+    // go, they are still here.
+    w.store.deactivate(ALICE, START).unwrap();
+    assert!(!away(&own));
+    assert!(away(&uri(ALICE, "never")));
+    w.store.spaces_left(&w.alice).unwrap();
+    for uri in [&own, &app, &diary, &gone] {
+        assert!(w.store.hosted_space(space(uri)).unwrap().is_none(), "{uri}");
+        assert!(away(uri), "{uri}");
+    }
+    for table in ["space_member", "space_writer", "space_listener"] {
+        assert_eq!(w.count(table), 0, "{table}");
+    }
+    // Bob's repos in them are owed to wherever they are, whatever was decided
+    // here; but not in the one that was deleted.
+    let mut owed: Vec<String> = Vec::new();
+    for one in w.owed() {
+        let Owed::Repo {
+            space, did, tries, ..
+        } = one
+        else {
+            panic!("{one:?}");
+        };
+        assert_eq!((&*did, tries), (BOB, 0));
+        owed.push(space);
+    }
+    assert_eq!(owed, [own.clone(), app, diary]);
+    assert_eq!(w.paths(BOB, &own), ["com.example.note/a"]);
+    // What he writes from here on is for the new host too.
+    assert!(!w.write(&w.bob, &own, START + 1).told);
+    // Once more is nothing.
+    w.store.spaces_left(&w.alice).unwrap();
+
+    // It comes back, by an archive from there, where nothing happened.
+    let back = archive(&own, ANYONE, &[(CAROL, START, START + 1)]);
+    import(&w, &own, &back, START + 2).unwrap();
+    assert!(!away(&own));
+    assert!(w.hosted(&own).rev.unwrap() > revision);
+    w.store.activate(ALICE, START).unwrap();
+    // Bob is judged here again.
+    let judge = w.owed().into_iter().find_map(|owed| match owed {
+        Owed::Judge {
+            space, rev, data, ..
+        } if space == own => Some((rev, data)),
+        _ => None,
+    });
+    let (head, data) = judge.unwrap();
+    w.store
+        .space_wrote(&w.hosted(&own), None, did(BOB), head, &data, START + 3)
+        .unwrap()
+        .unwrap();
+    // The authority is a writer by its own repo, which had stayed here.
+    assert_eq!(w.live(&own), [ALICE, BOB, CAROL]);
+}
+
+/// Somebody the authority has taken out would be let in again by word of what
+/// they had written before.
+#[test]
+fn a_writer_who_was_taken_out_is_not_told_of_when_the_authority_leaves() {
+    let w = world("meta-taken-out");
+    let own = uri(ALICE, "own");
+    w.create(&own, ANYONE, START);
+    w.write(&w.bob, &own, START);
+    w.store
+        .space_writer_remove(&w.hosted(&own), did(BOB), START + 1)
+        .unwrap();
+    w.store.deactivate(ALICE, START).unwrap();
+    w.store.spaces_left(&w.alice).unwrap();
+    assert_eq!(w.owed(), []);
+    // By what they write next they are.
+    w.write(&w.bob, &own, START + 2);
+    assert_eq!(w.owed().len(), 1);
+}
+
+/// What was settled here while nothing could be written is only remembered, and
+/// the new host knows nothing of it.
+#[test]
+fn what_is_only_remembered_as_told_does_not_outlast_the_space() {
+    let w = world("meta-remembered");
+    let own = uri(ALICE, "own");
+    w.create(&own, MANAGED, START);
+    w.write(&w.bob, &own, START);
+    let owed = w.owed();
+    w.power(PowerState::WindingDown);
+    w.store
+        .space_outcome(&owed[0], Outcome::Told, START)
+        .unwrap();
+    w.power(PowerState::Awake);
+    assert_eq!(w.owed(), []);
+    w.store.deactivate(ALICE, START).unwrap();
+    w.store.spaces_left(&w.alice).unwrap();
+    assert!(matches!(w.owed()[..], [Owed::Repo { .. }]));
+}
+
+/// Each space is let go by itself. One that cannot be stops the rest, and they
+/// go when it is asked for again.
+#[test]
+fn letting_go_that_is_cut_short_goes_on_when_it_is_asked_for_again() {
+    let w = world("meta-cut-short");
+    let (one, two) = (uri(ALICE, "one"), uri(ALICE, "two"));
+    for uri in [&one, &two] {
+        w.create(uri, ANYONE, START);
+        w.write(&w.bob, uri, START);
+    }
+    w.store.deactivate(ALICE, START).unwrap();
+    w.conn
+        .execute_batch(&format!(
+            "CREATE TRIGGER stop BEFORE UPDATE ON space WHEN new.uri = '{two}'
+             BEGIN SELECT RAISE(ABORT, 'stop'); END"
+        ))
+        .unwrap();
+    assert!(w.store.spaces_left(&w.alice).is_err());
+    assert!(w.store.hosted_space(space(&one)).unwrap().is_none());
+    assert_eq!(w.live(&two), [BOB], "all of it is still there");
+    assert_eq!(w.owed().len(), 1);
+    w.conn.execute_batch("DROP TRIGGER stop").unwrap();
+    w.store.spaces_left(&w.alice).unwrap();
+    assert!(w.store.hosted_space(space(&two)).unwrap().is_none());
+    assert_eq!(w.owed().len(), 2);
+}
+
+/// The spaces of others here are not the leaving account's to let go.
+#[test]
+fn only_the_spaces_of_the_one_who_leaves_are_let_go() {
+    let w = world("meta-others");
+    w.store.spaces_left(&w.alice).unwrap();
+    let bobs = uri(BOB, "own");
+    w.store
+        .space_create(&w.bob, space(&bobs), &policy(ANYONE), START)
+        .unwrap();
+    w.write(&w.alice, &bobs, START);
+    w.create(&uri(ALICE, "own"), ANYONE, START);
+    w.power(PowerState::WindingDown);
+    assert!(matches!(
+        w.store.spaces_left(&w.alice),
+        Err(SpaceError::Store(Error::WritesClosed))
+    ));
+    w.power(PowerState::Awake);
+    w.store.spaces_left(&w.alice).unwrap();
+    assert_eq!(w.live(&bobs), [ALICE]);
+    assert_eq!(w.owed(), []);
+}

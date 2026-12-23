@@ -1,0 +1,449 @@
+//! A space's set of writers: whose repos hold something in it, and at which
+//! revision each stands. It is what a space's host is for.
+//!
+//! Word of a writer comes with the commit when its repo is here too, and as a
+//! notice from its own server when it is not. Either way the policy is looked
+//! at in the transaction that takes the writer in. Only what an app has to be
+//! asked is asked before, and then the policy has to be the one it was asked
+//! under.
+
+use super::host::{live, policy_column};
+use super::members::member;
+use super::{
+    Bound, Hosted, SpaceCommitted, SpaceError, SpaceStep, Writer, repo::digest_column, schema,
+};
+use crate::session::micros;
+use crate::{Error, Store, rev_column, rev_value};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
+use solarpds_space::{Access, Decision, Policy};
+use solarpds_syntax::{Did, SpaceRef, Tid};
+
+/// The most writers one space keeps, those taken out not long ago included.
+pub const MAX_WRITERS: i64 = 10_000;
+
+/// How many of them may be accounts that are not on the space's list of
+/// members, so that anybody at all writing to a space that lets them cannot
+/// keep its members out.
+pub const MAX_UNLISTED_WRITERS: i64 = 9_000;
+
+/// How long a writer that was taken out is kept for those who catch up, in
+/// microseconds: three days. It goes after that when its room is needed.
+const KEEP_REMOVED_MICROS: u64 = 72 * 60 * 60 * 1_000_000;
+
+/// How far ahead of the clock another server's revision may be, in
+/// microseconds: five minutes. One from the far future would stand for ever,
+/// since nothing its repo does later comes after it.
+pub(super) const AHEAD_MICROS: u64 = 5 * 60 * 1_000_000;
+
+/// How long ago a writer elsewhere may have written last to be asked for news
+/// after a sleep, in microseconds: thirty days.
+const ASK_AFTER_MICROS: u64 = 30 * 24 * 60 * 60 * 1_000_000;
+
+/// A writer of a space here whose repo is on another server: see
+/// [`Store::space_writers_elsewhere`](crate::Store::space_writers_elsewhere).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FarWriter {
+    /// The number the store has for the space.
+    pub(crate) at: i64,
+    /// The space.
+    pub space: String,
+    /// Whose repo it is.
+    pub did: String,
+    /// The repo's revision, as far as is known here.
+    pub repo_rev: Tid,
+}
+
+/// Puts a writer's row in the set, as one that is in it.
+pub(super) fn keep_writer(
+    tx: &Transaction<'_>,
+    space: i64,
+    did: &str,
+    (repo_rev, data): (i64, &[u8; 32]),
+    space_rev: i64,
+) -> Result<(), Error> {
+    tx.prepare_cached(
+        "INSERT INTO space_writer (space, did, repo_rev, data, space_rev, removed)
+         VALUES (?1, ?2, ?3, ?4, ?5, NULL)
+         ON CONFLICT (space, did) DO UPDATE SET repo_rev = excluded.repo_rev,
+           data = excluded.data, space_rev = excluded.space_rev, removed = NULL",
+    )?
+    .execute((space, did, repo_rev, data.as_slice(), space_rev))?;
+    Ok(())
+}
+
+/// Sees that there is room for one more writer, by letting go those taken out
+/// long ago if there is not.
+fn make_room(
+    tx: &Transaction<'_>,
+    space: i64,
+    did: &str,
+    now_micros: u64,
+) -> Result<(), SpaceError> {
+    if has_room(tx, space, did)? {
+        return Ok(());
+    }
+    tx.prepare_cached("DELETE FROM space_writer WHERE space = ?1 AND removed < ?2")?
+        .execute((
+            space,
+            micros(now_micros.saturating_sub(KEEP_REMOVED_MICROS))?,
+        ))?;
+    if has_room(tx, space, did)? {
+        Ok(())
+    } else {
+        Err(SpaceError::TooMany(Bound::Writers))
+    }
+}
+
+/// Whether there is.
+fn has_room(tx: &Transaction<'_>, space: i64, did: &str) -> Result<bool, Error> {
+    let all: i64 = tx
+        .prepare_cached("SELECT count(*) FROM space_writer WHERE space = ?1")?
+        .query_row([space], |row| row.get(0))?;
+    if all < MAX_UNLISTED_WRITERS {
+        return Ok(true);
+    }
+    if all >= MAX_WRITERS || member(tx, space, did)?.is_some() {
+        return Ok(all < MAX_WRITERS);
+    }
+    let unlisted: i64 = tx
+        .prepare_cached(
+            "SELECT count(*) FROM space_writer w WHERE w.space = ?1
+               AND NOT EXISTS (SELECT 1 FROM space_member m WHERE m.space = w.space AND m.did = w.did)",
+        )?
+        .query_row([space], |row| row.get(0))?;
+    Ok(unlisted < MAX_UNLISTED_WRITERS)
+}
+
+/// The revision a writer's repo had when it was last heard of, whether the
+/// writer has been taken out since or not.
+fn repo_rev(conn: &Connection, space: i64, did: &str) -> Result<Option<i64>, Error> {
+    Ok(conn
+        .prepare_cached("SELECT repo_rev FROM space_writer WHERE space = ?1 AND did = ?2")?
+        .query_row((space, did), |row| row.get(0))
+        .optional()?)
+}
+
+/// Whether a writer has been taken out since the space was at a revision. If
+/// so, puts down the head that has come of its repo all the same, so that only
+/// a later one brings it back.
+fn out_since(
+    tx: &Transaction<'_>,
+    space: i64,
+    did: &str,
+    (repo_rev, data): (Tid, &[u8; 32]),
+    since: Option<Tid>,
+) -> Result<bool, Error> {
+    let since = since.and_then(rev_value).unwrap_or(0);
+    let out = tx
+        .prepare_cached(
+            "SELECT 1 FROM space_writer
+             WHERE space = ?1 AND did = ?2 AND removed IS NOT NULL AND space_rev > ?3",
+        )?
+        .exists((space, did, since))?;
+    if out {
+        tx.prepare_cached(
+            "UPDATE space_writer SET repo_rev = ?3, data = ?4
+             WHERE space = ?1 AND did = ?2 AND repo_rev < ?3",
+        )?
+        .execute((space, did, rev_value(repo_rev), data.as_slice()))?;
+    }
+    Ok(out)
+}
+
+/// A space whose authority is an account here, with its policy, or without one
+/// if it has been deleted.
+fn hosted_row(
+    conn: &Connection,
+    space: SpaceRef<'_>,
+) -> Result<Option<(i64, Option<Policy>)>, Error> {
+    let found: Option<(i64, Option<String>)> = conn
+        .prepare_cached("SELECT id, policy FROM space WHERE uri = ?1 AND host IS NOT NULL")?
+        .query_row([space.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?;
+    found
+        .map(|(id, policy)| Ok((id, policy.as_deref().map(policy_column).transpose()?)))
+        .transpose()
+}
+
+impl Store {
+    /// Puts a writer's new head in a space's set of writers, and moves the
+    /// space's own revision on. One that had been taken out is in it again.
+    ///
+    /// Whether the writer may, and whether the head is new, is for the caller.
+    /// `kept` is for one there is always room for: the authority itself.
+    fn put_writer(
+        &self,
+        tx: &Transaction<'_>,
+        space: i64,
+        did: &str,
+        kept: bool,
+        (rev, data): (Tid, &[u8; 32]),
+        now_micros: u64,
+    ) -> Result<SpaceStep, SpaceError> {
+        let rev = rev_value(rev).ok_or(Error::Corrupt("a revision out of range"))?;
+        if !kept && repo_rev(tx, space, did)?.is_none() {
+            make_room(tx, space, did, now_micros)?;
+        }
+        let step = self.next_step(tx, space, None, now_micros)?;
+        let space_rev = rev_value(step.rev).ok_or(Error::Corrupt("a revision out of range"))?;
+        keep_writer(tx, space, did, (rev, data), space_rev)?;
+        Ok(step)
+    }
+
+    /// Takes a writer out of the set, inside the caller's transaction. `None`,
+    /// and no change, if it is not in it.
+    pub(super) fn take_out(
+        &self,
+        tx: &Transaction<'_>,
+        space: i64,
+        did: &str,
+        now_micros: u64,
+    ) -> Result<Option<SpaceStep>, SpaceError> {
+        let there = tx
+            .prepare_cached(
+                "SELECT 1 FROM space_writer WHERE space = ?1 AND did = ?2 AND removed IS NULL",
+            )?
+            .exists((space, did))?;
+        if !there {
+            return Ok(None);
+        }
+        let step = self.next_step(tx, space, None, now_micros)?;
+        tx.prepare_cached(
+            "UPDATE space_writer SET space_rev = ?3, removed = ?4 WHERE space = ?1 AND did = ?2",
+        )?
+        .execute((space, did, rev_value(step.rev), micros(now_micros)?))?;
+        Ok(Some(step))
+    }
+
+    /// Tells a space's own half of a commit to a repo in it, in the commit's
+    /// own transaction, if that half is here. What it did is put in `done`.
+    ///
+    /// The authority is a writer whatever its policy. For anybody else the
+    /// policy says; where it says to ask a managing app, that cannot be done
+    /// here, and word stays owed: see [`Owed::Judge`](super::Owed::Judge). A
+    /// writer that is refused, or there is no room for, is told nothing: the
+    /// commit stands, nobody is owed word of it, and it is in no set of writers,
+    /// as if another host had refused the notice.
+    pub(super) fn note_writer(
+        &self,
+        tx: &Transaction<'_>,
+        space: SpaceRef<'_>,
+        did: &str,
+        done: &mut SpaceCommitted,
+        now_micros: u64,
+    ) -> Result<(), SpaceError> {
+        if !self.judged_here(tx, space)? {
+            return Ok(());
+        }
+        let authority = space.authority();
+        if let Some((id, Some(policy))) = hosted_row(tx, space)? {
+            let own = authority.as_str() == did;
+            let decision = if own {
+                Decision::Yes
+            } else {
+                let member = member(tx, id, did)?;
+                policy.may(authority, Did::new(did).ok(), member, Access::Write)
+            };
+            match decision {
+                Decision::AskManagingApp => return Ok(()),
+                Decision::No => {}
+                Decision::Yes => {
+                    let head = (done.rev, &done.data);
+                    // The head is new whatever the set says: it was made here
+                    // this moment.
+                    done.step = match self.put_writer(tx, id, did, own, head, now_micros) {
+                        Err(SpaceError::TooMany(_)) => None,
+                        other => Some(other?),
+                    };
+                }
+            }
+        }
+        done.told = true;
+        tx.prepare_cached(
+            "UPDATE space_repo SET told = rev, owed_since = NULL, tries = 0 WHERE id = ?1",
+        )?
+        .execute([done.repo])?;
+        Ok(())
+    }
+
+    /// Takes the word of another host of a repo's new head, or that of a repo
+    /// here which its commit could not settle: see
+    /// [`Owed::Judge`](super::Owed::Judge). `None`, and no change, if it was
+    /// known, or is older than what is.
+    ///
+    /// `judged` is the policy a managing app has been asked under and has said
+    /// yes to. It must still be the space's ([`SpaceError::NotJudged`]); under
+    /// a policy that asks no app it is not looked at.
+    ///
+    /// `space` is the space as it was read once the word had come, and before
+    /// an app was asked. A writer that has been taken out since stays out: what
+    /// it had written by then does not bring it back.
+    pub fn space_wrote(
+        &self,
+        space: &Hosted,
+        judged: Option<&Policy>,
+        did: Did<'_>,
+        rev: Tid,
+        data: &[u8; 32],
+        now_micros: u64,
+    ) -> Result<Option<SpaceStep>, SpaceError> {
+        if rev.timestamp_micros() > now_micros.saturating_add(AHEAD_MICROS) {
+            return Err(SpaceError::FutureRev);
+        }
+        self.check_private()?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        crate::power::open_for_writes(&tx)?;
+        let policy = live(&tx, space)?;
+        let authority = Did::new(&space.account.did)
+            .map_err(|_| Error::Corrupt("an account's DID is not one"))?;
+        let member = member(&tx, space.id, did.as_str())?;
+        match policy.may(authority, Some(did), member, Access::Write) {
+            Decision::No => return Err(SpaceError::MayNotWrite),
+            Decision::AskManagingApp if judged != Some(&policy) => {
+                return Err(SpaceError::NotJudged);
+            }
+            Decision::AskManagingApp | Decision::Yes => {}
+        }
+        let head = (rev, data);
+        let step = if out_since(&tx, space.id, did.as_str(), head, space.rev)?
+            || repo_rev(&tx, space.id, did.as_str())? >= rev_value(rev)
+        {
+            None
+        } else {
+            let own = did == authority;
+            Some(self.put_writer(&tx, space.id, did.as_str(), own, head, now_micros)?)
+        };
+        tx.commit()?;
+        Ok(step)
+    }
+
+    /// Takes a writer out of a space's set of writers, whatever the policy
+    /// says of it. `None` if it was not in it. It is back with its next write
+    /// that the policy lets it make.
+    pub fn space_writer_remove(
+        &self,
+        space: &Hosted,
+        did: Did<'_>,
+        now_micros: u64,
+    ) -> Result<Option<SpaceStep>, SpaceError> {
+        let mut step = None;
+        self.change(&space.account, |tx| {
+            live(tx, space)?;
+            step = self.take_out(tx, space.id, did.as_str(), now_micros)?;
+            Ok(super::Changed::default())
+        })?;
+        Ok(step)
+    }
+
+    /// A space's writers in the order in which each was last heard of, those
+    /// taken out included, after a revision of the space, until `each` says no.
+    pub fn space_writers(
+        &self,
+        space: &Hosted,
+        after: Option<Tid>,
+        each: &mut dyn FnMut(Writer) -> bool,
+    ) -> Result<(), Error> {
+        let after = match after {
+            // One that cannot be kept is after every one that is.
+            Some(after) => rev_value(after).unwrap_or(i64::MAX),
+            None => -1,
+        };
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT did, repo_rev, data, space_rev, removed IS NOT NULL FROM space_writer
+             WHERE space = ?1 AND space_rev > ?2 ORDER BY space_rev, did",
+        )?;
+        let mut found = stmt.query((space.id, after))?;
+        while let Some(row) = found.next()? {
+            let writer = Writer {
+                did: row.get(0)?,
+                repo_rev: rev_column(row.get(1)?)?,
+                data: digest_column(row.get_ref(2)?.as_blob().map_err(rusqlite::Error::from)?)?,
+                space_rev: rev_column(row.get(3)?)?,
+                removed: row.get(4)?,
+            };
+            if !each(writer) {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Up to `most` of those whose servers are to be asked for news after a
+    /// sleep, from after one of them on: the writers of every space here whose
+    /// authority is active that are not active accounts here, and that have
+    /// written in the last thirty days. A notice sent while this server slept
+    /// may have been given up on, if whatever stands before it said that it was
+    /// not there.
+    ///
+    /// Nothing while the power state lets nothing be written, since the news
+    /// could not be kept.
+    pub fn space_writers_elsewhere(
+        &self,
+        after: Option<&FarWriter>,
+        now_micros: u64,
+        most: usize,
+    ) -> Result<Vec<FarWriter>, Error> {
+        if !schema::present(&self.conn)? {
+            return Ok(Vec::new());
+        }
+        match crate::power::open_for_writes(&self.conn) {
+            Err(Error::WritesClosed) => return Ok(Vec::new()),
+            other => other?,
+        }
+        let since = Tid::from_parts(now_micros.saturating_sub(ASK_AFTER_MICROS), 0)
+            .and_then(rev_value)
+            .ok_or(Error::Corrupt("a time out of range"))?;
+        // From the set of writers outwards, by its key, so that each page
+        // begins where the last one ended.
+        let mut stmt = self.conn.prepare_cached(FAR_WRITERS)?;
+        let (at, did) = after.map_or((0, ""), |last| (last.at, last.did.as_str()));
+        let most = i64::try_from(most).unwrap_or(i64::MAX);
+        let mut found = stmt.query((at, did, since, most))?;
+        let mut writers = Vec::new();
+        while let Some(row) = found.next()? {
+            writers.push(FarWriter {
+                at: row.get(0)?,
+                space: row.get(1)?,
+                did: row.get(2)?,
+                repo_rev: rev_column(row.get(3)?)?,
+            });
+        }
+        Ok(writers)
+    }
+}
+
+/// See [`Store::space_writers_elsewhere`]. A space that has been deleted has no
+/// writers.
+const FAR_WRITERS: &str = "SELECT w.space, s.uri, w.did, w.repo_rev
+     FROM space_writer w CROSS JOIN space s CROSS JOIN account h
+     WHERE (w.space, w.did) > (?1, ?2) AND w.removed IS NULL AND w.repo_rev >= ?3
+       AND s.id = w.space AND h.id = s.host AND h.status IS NULL
+       AND NOT EXISTS (SELECT 1 FROM account a WHERE a.did = w.did AND a.status IS NULL)
+     ORDER BY w.space, w.did LIMIT ?4";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A page of writers elsewhere starts where the last one ended, by the
+    /// table's own key, and is not sorted.
+    #[test]
+    fn writers_elsewhere_are_found_from_where_the_last_page_ended() {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::schema::prepare(&conn, true).unwrap();
+        let tx = conn.unchecked_transaction().unwrap();
+        schema::ensure(&tx).unwrap();
+        let plan: Vec<String> = tx
+            .prepare(&format!("EXPLAIN QUERY PLAN {FAR_WRITERS}"))
+            .unwrap()
+            .query_map((1, "did", 1, 10), |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(
+            plan[0].starts_with("SEARCH w USING PRIMARY KEY ((space,did)>(?,?))"),
+            "{plan:?}"
+        );
+        assert!(!plan.iter().any(|step| step.contains("TEMP B-TREE")));
+    }
+}
