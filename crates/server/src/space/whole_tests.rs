@@ -156,7 +156,8 @@ fn a_large_one_is_made_once_it_has_a_place_and_with_the_store_free() {
                 Instant::now()
             });
             let taken = loop {
-                if let Some(taken) = *hold(&taken) {
+                let taken = *hold(&taken);
+                if let Some(taken) = taken {
                     break taken;
                 }
                 std::hint::spin_loop();

@@ -605,7 +605,8 @@ fn a_run_that_is_cut_off_while_it_sends_is_taken_up_by_the_next() {
     let (gone, wait) = std::sync::mpsc::channel();
     directory.inside().post = Post::Doing(Box::new(move || {
         let mut child = loop {
-            if let Some(child) = cut_off.lock().unwrap().take() {
+            let child = cut_off.lock().unwrap().take();
+            if let Some(child) = child {
                 break child;
             }
             std::thread::yield_now();

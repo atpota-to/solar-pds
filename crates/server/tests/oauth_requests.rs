@@ -162,7 +162,8 @@ fn answer(
         "{}".into()
     };
     seen.lock().unwrap().push(request);
-    if let Some(this) = meanwhile.lock().unwrap().take() {
+    let this = meanwhile.lock().unwrap().take();
+    if let Some(this) = this {
         this();
     }
     let _ = write!(

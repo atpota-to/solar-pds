@@ -1943,7 +1943,8 @@ fn subscription(
                     // Read the count before asking the store, so that news
                     // that arrives in between is not missed.
                     let seen = events.count();
-                    let batch = match shared.app().store().next_events(after, 1 << 20) {
+                    let batch = shared.app().store().next_events(after, 1 << 20);
+                    let batch = match batch {
                         Ok(batch) => batch,
                         Err(e) => {
                             log(format_args!("reading events: {e}"));
@@ -2060,7 +2061,8 @@ fn run_procedure(
     let limits = &shared.limits;
     // While writes are closed for want of power, a write is turned away
     // before anything else, unread.
-    if let Some(refused) = writes_closed(&shared.app(), &call.nsid) {
+    let closed = writes_closed(&shared.app(), &call.nsid);
+    if let Some(refused) = closed {
         return Ok((refused, false));
     }
     // The token first: a request that is refused is not read.

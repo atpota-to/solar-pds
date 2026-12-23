@@ -81,6 +81,10 @@ indexing_slicing = "warn"
 todo = "warn"
 unimplemented = "warn"
 unreachable = "warn"
+# The store has one lock, and there are others. One that is taken in what a
+# `match` or an `if let` looks at is held for all that follows from it, which is
+# easily missed.
+significant_drop_in_scrutinee = "warn"
 
 # Size first: this is the profile the size budgets are measured with.
 [profile.release]
