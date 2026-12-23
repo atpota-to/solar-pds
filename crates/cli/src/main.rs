@@ -823,8 +823,11 @@ fn read_or_make_spaces_key(file: &str) -> Result<([u8; 32], PublicKey), String> 
     };
     let written = new_kem_key().and_then(|(secret, public)| {
         let hex: String = secret.iter().map(|b| format!("{b:02x}")).collect();
+        // And the name of the file, which its directory has.
+        let within = Path::new(file).parent().filter(|p| *p != Path::new(""));
         writeln!(made, "p256:{hex}")
             .and_then(|()| made.sync_all())
+            .and_then(|()| File::open(within.unwrap_or(Path::new(".")))?.sync_all())
             .map_err(|e| format!("{file}: {e}"))?;
         Ok((secret, public))
     });

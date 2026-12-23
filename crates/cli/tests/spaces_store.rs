@@ -157,6 +157,14 @@ fn the_list_shows_who_is_in_what_and_what_is_owed() {
     );
     assert!(!said.contains("secret"), "{said}");
 
+    // Whoever has been taken out of a space is not counted among its writers.
+    store
+        .space_writer_remove(&hosted("club"), Did::new(BOB).unwrap(), START + 2_000_000)
+        .unwrap();
+    let said = fine(&dir, &["spaces", "list", "s.db", ALICE]);
+    let club = under(&said, &own("club"))[0];
+    assert!(club.ends_with("with 0 writers"), "{said}");
+
     // One account, and nothing of anybody else's.
     let only = fine(&dir, &["spaces", "list", "s.db", BOB]);
     assert!(!only.contains(&format!("{ALICE}  ")), "{only}");
@@ -180,6 +188,12 @@ fn the_list_shows_who_is_in_what_and_what_is_owed() {
         forum[1].contains("no answer since 2026-") && forum[1].contains("1 try"),
         "{said}"
     );
+
+    // One that is not active is said to be so.
+    assert!(!said.contains("not active"), "{said}");
+    store.deactivate(BOB, START + 6_000_000).unwrap();
+    let said = fine(&dir, &["spaces", "list", "s.db", BOB]);
+    assert!(said.contains("the account is not active"), "{said}");
 
     refused(&dir, &["spaces", "list", "s.db", "did:plc:nobody"]);
     refused(&dir, &["spaces", "list", "nowhere.db"]);
@@ -248,6 +262,11 @@ fn a_repo_goes_out_to_a_file_and_into_another_store() {
         .collect();
     let end = |bytes: &[u8]| bytes[bytes.len() - 200..].to_vec();
     assert_eq!(end(&bytes), end(&archive(ALICE, &far, START, &records)));
+
+    // A later one takes the place of the file.
+    std::fs::write(&file, b"an older one").unwrap();
+    fine(&dir, &["spaces", "export", "s.db", ALICE, &far, "out.car"]);
+    assert_eq!(std::fs::read(&file).unwrap(), bytes);
 
     // Into another store that has the account.
     let other = Store::open(&dir.file("other.db")).unwrap();

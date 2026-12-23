@@ -315,6 +315,27 @@ fn what_somebody_else_changed_meanwhile_is_not_undone() {
         stands(&dir, &alice.did).1.as_deref(),
         Some("new.example.com")
     );
+
+    // Or they take the account elsewhere the moment after. The key is there,
+    // and the account is not here any more.
+    let bob = old(&dir, &directory, 4, true, None);
+    let stood = stands(&dir, &bob.did).0;
+    let genesis = directory.log(&bob.did)[0].clone();
+    let (did, recovery) = (bob.did.clone(), key(4 ^ 0x80));
+    directory.inside().post = Post::Then(Box::new(move |ours| {
+        let state = plc::check_log(&did, &[genesis.clone(), ours.clone()]);
+        let away = state
+            .unwrap()
+            .unwrap()
+            .with_method("atproto", &key(77).public());
+        plc::sign(&away.operation(plc::cid(ours).as_ref()), &recovery).unwrap()
+    }));
+    let on = ["spaces", "on", "s.db", &bob.did, "--plc", &directory.url];
+    let said = refused(&dir, &on);
+    assert!(said.contains("moved to another server"), "{said}");
+    assert_eq!(directory.log(&bob.did).len(), 3);
+    assert!(!is_on(&dir, &bob.did));
+    assert_eq!(stands(&dir, &bob.did).0, stood);
 }
 
 /// An account that has moved away, or is still on its way in, is another

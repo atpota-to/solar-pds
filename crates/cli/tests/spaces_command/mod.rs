@@ -90,6 +90,8 @@ pub enum Post {
     TakesAndShowsTheOld,
     /// Is sent another by somebody else just before.
     SomebodyElseFirst(Value),
+    /// Takes it, and then what this makes to come after it.
+    Then(Box<dyn FnMut(&Value) -> Value + Send>),
     /// Does this first, and then as usual.
     Doing(Box<dyn FnMut() + Send>),
 }
@@ -234,6 +236,11 @@ impl Directory {
                 return Some(200);
             }
             Post::SomebodyElseFirst(other) => assert!(inside.take(did, other)),
+            Post::Then(mut next) => {
+                let after = next(&op);
+                assert!(inside.take(did, op) && inside.take(did, after));
+                return Some(200);
+            }
             Post::Doing(mut first) => {
                 drop(inside);
                 first();
