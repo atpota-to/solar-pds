@@ -32,17 +32,20 @@ const COLLECTIONS: [&str; 3] = [
     "com.example.notes",
 ];
 
+/// Records by their paths.
+type Records = BTreeMap<String, Vec<u8>>;
+
 /// What one repo should be.
 #[derive(Default)]
 struct Model {
     /// Whether there has been a commit.
     made: bool,
     rev: Option<Tid>,
-    records: BTreeMap<String, Vec<u8>>,
+    records: Records,
     /// The records after each commit since the log was last emptied, and the
     /// records it began with.
-    log: Vec<(Tid, BTreeMap<String, Vec<u8>>)>,
-    began: BTreeMap<String, Vec<u8>>,
+    log: Vec<(Tid, Records)>,
+    began: Records,
     floor: Option<Tid>,
 }
 
@@ -76,10 +79,7 @@ impl Planned {
 
 /// What the writes make of the map, how many operations that is, or the
 /// position and kind of the first that cannot be.
-fn expected(
-    before: &BTreeMap<String, Vec<u8>>,
-    writes: &[Planned],
-) -> Result<(BTreeMap<String, Vec<u8>>, usize), (usize, bool)> {
+fn expected(before: &Records, writes: &[Planned]) -> Result<(Records, usize), (usize, bool)> {
     let mut now = before.clone();
     let mut ops = 0;
     for (i, write) in writes.iter().enumerate() {
@@ -111,7 +111,7 @@ fn check(conn: &Connection, store: &Store, who: &Account, uri: &str, model: &Mod
     let disk = on_disk(conn, &who.did, uri).unwrap();
     assert_eq!(Some(head.rev), model.rev);
     assert_eq!(head.data.as_slice(), disk.data);
-    let here: BTreeMap<String, Vec<u8>> = disk
+    let here: Records = disk
         .records
         .iter()
         .map(|(path, (_, bytes))| (path.clone(), bytes.clone()))

@@ -440,15 +440,8 @@ fn known_modules(modules: Option<&str>) -> Result<bool, Error> {
 pub(crate) fn prepare(conn: &Connection, create: bool) -> Result<bool, Error> {
     let mut file = identity(conn)?;
     match (file.application, file.version, file.entries) {
-        (APPLICATION_ID, VERSION, _) => {}
-        (APPLICATION_ID, found, _) if found > VERSION => {
-            return Err(Error::NewerSchema {
-                module: None,
-                found,
-                supported: VERSION,
-            });
-        }
-        (APPLICATION_ID, found, _) if found >= 1 => {
+        (APPLICATION_ID, VERSION.., _) => {}
+        (APPLICATION_ID, 1.., _) => {
             upgrade(conn)?;
             file = identity(conn)?;
         }
@@ -473,6 +466,15 @@ pub(crate) fn prepare(conn: &Connection, create: bool) -> Result<bool, Error> {
         }
         (0, 0, 0) => return Err(Error::NoSuchStore),
         _ => return Err(Error::NotAStore),
+    }
+    // Asked of what is there now: a newer program may have been the one to
+    // bring the file up to date.
+    if file.version > VERSION {
+        return Err(Error::NewerSchema {
+            module: None,
+            found: file.version,
+            supported: VERSION,
+        });
     }
     let spaces = known_modules(file.modules.as_deref())?;
 

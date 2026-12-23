@@ -255,26 +255,17 @@ fn a_store_with_a_module_nobody_here_knows_is_refused_and_left_as_it_was() {
         }
         let before = files(&dir);
         for _ in 0..2 {
-            match Store::open(&db) {
-                Err(
-                    e @ Error::NewerSchema {
-                        module: Some(_), ..
-                    },
-                ) => {
-                    let Error::NewerSchema {
-                        module: Some(ref found_name),
-                        found,
-                        supported: known,
-                    } = e
-                    else {
-                        unreachable!()
-                    };
-                    assert_eq!(
-                        (found_name.as_str(), found, known),
-                        (name, version, supported)
-                    );
-                    assert!(e.to_string().contains(name), "{e}");
-                }
+            let refused = Store::open(&db).unwrap_err();
+            assert!(refused.to_string().contains(name), "{refused}");
+            match refused {
+                Error::NewerSchema {
+                    module,
+                    found,
+                    supported: known,
+                } => assert_eq!(
+                    (module.as_deref(), found, known),
+                    (Some(name), version, supported)
+                ),
                 other => panic!("{other:?}"),
             }
         }

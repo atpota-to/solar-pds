@@ -123,6 +123,10 @@ pub fn host(db: &Path, account: &Account, uri: &str, policy: &str) {
     .unwrap();
 }
 
+/// An operation: its revision, its place in the commit, the record's path, its
+/// CID after and its CID before.
+pub type Op = (i64, i64, String, Option<Cid>, Option<Cid>);
+
 /// Everything the tables have of one repo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OnDisk {
@@ -132,7 +136,7 @@ pub struct OnDisk {
     pub floor: Option<i64>,
     pub told: Option<i64>,
     pub records: BTreeMap<String, (Cid, Vec<u8>)>,
-    pub ops: Vec<(i64, i64, String, Option<Cid>, Option<Cid>)>,
+    pub ops: Vec<Op>,
     pub links: BTreeSet<(Cid, String)>,
 }
 
@@ -206,7 +210,7 @@ pub fn on_disk(conn: &Connection, did: &str, uri: &str) -> Option<OnDisk> {
         state,
         (!records.is_empty()).then(|| hash.as_bytes().to_vec())
     );
-    let ops: Vec<_> = conn
+    let ops: Vec<Op> = conn
         .prepare("SELECT rev, idx, path, cid, prev FROM space_op WHERE repo = ?1 ORDER BY rev, idx")
         .unwrap()
         .query_map([rows], |r| {
