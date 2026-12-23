@@ -1,10 +1,10 @@
 //! The `move-in` command: an account comes here from another PDS, in two runs.
 
-use super::arriving::Arriving;
+use super::arriving::{Arriving, as_it_left};
 use super::remote::{Remote, object, text_of};
 use super::{
     Sent, canonical, current, handle_free, keep_identity, password_from_stdin, send_operation,
-    writes_open,
+    space_given, writes_open,
 };
 use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_kem_key, new_signing_key, now_micros, open};
 use solarpds_drisl::{Cid, Key, Map, Value};
@@ -13,6 +13,7 @@ use solarpds_repo::{Curve, PublicKey, SigningKey};
 use solarpds_server::plc_directory;
 use solarpds_store::{Account, BlobAdded, BlobError, ImportOptions, Store};
 use solarpds_syntax::Tid;
+use std::cell::OnceCell;
 
 /// What `move-in` was given.
 struct MoveIn<'a> {
@@ -37,6 +38,11 @@ struct MoveIn<'a> {
     leave_missing_blobs: bool,
     /// Whether what the account has in spaces is left where it is.
     without_spaces: bool,
+    /// The spaces in which what the old server has is to take the place of what
+    /// is here.
+    replace_space: Vec<String>,
+    /// The spaces that are to stay as they are, at both.
+    leave_space: Vec<String>,
 }
 
 /// The `move-in` command.
@@ -47,6 +53,7 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
     let mut directory = plc_directory::DEFAULT;
     let mut recovery = Vec::new();
     let (mut leave_missing_blobs, mut without_spaces) = (false, false);
+    let (mut replace_space, mut leave_space) = (Vec::new(), Vec::new());
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let mut value = |name: &str| {
@@ -57,6 +64,12 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
         match arg.as_str() {
             "--leave-missing-blobs" => leave_missing_blobs = true,
             "--without-spaces" => without_spaces = true,
+            "--replace-space" => {
+                replace_space.push(space_given("--replace-space", value("--replace-space")?)?);
+            }
+            "--leave-space" => {
+                leave_space.push(space_given("--leave-space", value("--leave-space")?)?);
+            }
             "--from" => from = Some(value("--from")?),
             "--handle" => handle = Some(value("--handle")?),
             "--password" => password = Some(value("--password")?),
@@ -84,6 +97,22 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
     for key in &recovery {
         PublicKey::from_did_key(key).map_err(|_| format!("{key:?} is not a did:key"))?;
     }
+    if let Some(space) = replace_space
+        .iter()
+        .find(|space| leave_space.contains(space))
+    {
+        return Err(format!(
+            "{space} is given to both --replace-space and --leave-space: what is here of it either \
+             goes or stays"
+        ));
+    }
+    if without_spaces && !replace_space.is_empty() {
+        return Err(
+            "--replace-space takes what the old server has in a space, and --without-spaces takes \
+             nothing of any: give one of them"
+                .into(),
+        );
+    }
     let moving = MoveIn {
         store,
         from,
@@ -95,6 +124,8 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
         token,
         leave_missing_blobs,
         without_spaces,
+        replace_space,
+        leave_space,
     };
     match moving.token {
         None => moving.copy(),
@@ -209,7 +240,7 @@ impl MoveIn<'_> {
                 .map_err(|e| e.to_string())?;
         }
         let copied = copy_blobs(&old, &store, &account)?;
-        let spaces = self.copy_spaces(&old, &mut store, &account)?;
+        let spaces = self.copy_spaces(&old, &mut store, &account, &state)?;
         // The app's preferences are not part of the repo, and a server
         // without an AppView may not keep them: said, not fatal.
         match old.get("app.bsky.actor.getPreferences", &[]) {
@@ -260,6 +291,35 @@ impl MoveIn<'_> {
         Ok(())
     }
 
+    /// What the account has in spaces, to be copied as this was told to.
+    fn arriving<'a>(
+        &'a self,
+        old: &'a Remote,
+        store: &'a mut Store,
+        account: &'a Account,
+        state: &'a State,
+    ) -> Arriving<'a> {
+        Arriving {
+            old,
+            store,
+            path: self.store,
+            account,
+            state,
+            replace: &self.replace_space,
+            leave: &self.leave_space,
+            straight: OnceCell::new(),
+        }
+    }
+
+    /// Says which of what is here of the account's spaces is from when it left,
+    /// where nothing of them comes from the old server.
+    fn say_as_it_left(&self, store: &Store, account: &Account) -> Result<(), String> {
+        if let Some(said) = as_it_left(store, account, self.from)? {
+            println!("{said}");
+        }
+        Ok(())
+    }
+
     /// Copies what the account has in spaces, unless it is to be left. Gives why
     /// the move is not to go on, if some of it could not be copied.
     fn copy_spaces(
@@ -267,6 +327,7 @@ impl MoveIn<'_> {
         old: &Remote,
         store: &mut Store,
         account: &Account,
+        state: &State,
     ) -> Result<Option<String>, String> {
         let did = &account.did;
         if self.without_spaces {
@@ -275,16 +336,16 @@ impl MoveIn<'_> {
                  it there once the account is deactivated",
                 self.from
             );
+            self.say_as_it_left(store, account)?;
             return Ok(None);
         }
-        let mut arriving = Arriving {
-            old,
-            store,
-            account,
-        };
+        let mut arriving = self.arriving(old, store, account, state);
         let copied = arriving.copy(false)?;
         match copied.spaces {
-            None => println!("{} is from before spaces, and has none", self.from),
+            None => {
+                println!("{} is from before spaces, and has none", self.from);
+                self.say_as_it_left(store, account)?;
+            }
             Some(0) => {}
             Some(spaces) => {
                 let blobs = arriving.copy_blobs()?;
@@ -306,7 +367,8 @@ impl MoveIn<'_> {
         Ok((copied.failed != 0).then(|| {
             format!(
                 "{} of {did}'s spaces could not be copied: {copied}. No code has been asked for. Run \
-                 move-in again to try again, or give --without-spaces to move without any of them",
+                 move-in again to try again, give --leave-space <space> for one that is to stay \
+                 there, or --without-spaces to move without any of them",
                 copied.failed
             )
         }))
@@ -379,7 +441,7 @@ impl MoveIn<'_> {
         let has_kem = is == canonical(&wanted);
         if has_kem || is == canonical(&without_kem) {
             println!("the PLC directory names this server for {did} already: finishing the move");
-            self.look_back(&old, &mut store, &account)?;
+            self.look_back(&old, &mut store, &account, &state)?;
             let finished = self.finish_after(&old, &store, &did, &state);
             // An older version of this program left the key for spaces as it
             // was. The move is sound, and is not to be made twice for that.
@@ -421,7 +483,7 @@ impl MoveIn<'_> {
                 missing.first().map(Cid::to_string).unwrap_or_default()
             ));
         }
-        self.check_spaces(&old, &mut store, &account)?;
+        self.check_spaces(&old, &mut store, &account, &state)?;
         handle_free(&store, wanted.handle(), &did)?;
         // The old server signs what is asked of it with its rotation key.
         let Value::Map(made) = wanted.operation(None) else {
@@ -468,6 +530,7 @@ impl MoveIn<'_> {
         old: &Remote,
         store: &mut Store,
         account: &Account,
+        state: &State,
     ) -> Result<(), String> {
         let did = &account.did;
         if self.without_spaces {
@@ -475,13 +538,9 @@ impl MoveIn<'_> {
                 "what {did} has in spaces is left at {}, as --without-spaces asks",
                 self.from
             );
-            return Ok(());
+            return self.say_as_it_left(store, account);
         }
-        let mut arriving = Arriving {
-            old,
-            store,
-            account,
-        };
+        let mut arriving = self.arriving(old, store, account, state);
         arriving.check()?;
         match arriving.missing()? {
             (missing, Some((cid, space))) if !self.leave_missing_blobs => Err(format!(
@@ -497,7 +556,13 @@ impl MoveIn<'_> {
     /// server already, and copies what it has in spaces once more. Nothing of
     /// it stops the move: the account must be active somewhere, and that can
     /// only be here.
-    fn look_back(&self, old: &Remote, store: &mut Store, account: &Account) -> Result<(), String> {
+    fn look_back(
+        &self,
+        old: &Remote,
+        store: &mut Store,
+        account: &Account,
+        state: &State,
+    ) -> Result<(), String> {
         let did = &account.did;
         let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", did)]);
         if latest.as_ref().ok().and_then(|l| text_of(l, "rev"))
@@ -517,13 +582,9 @@ impl MoveIn<'_> {
             );
         }
         if self.without_spaces {
-            return Ok(());
+            return self.say_as_it_left(store, account);
         }
-        let mut arriving = Arriving {
-            old,
-            store,
-            account,
-        };
+        let mut arriving = self.arriving(old, store, account, state);
         let copied = arriving.copy(true).and_then(|copied| {
             arriving.copy_blobs()?;
             Ok(copied)

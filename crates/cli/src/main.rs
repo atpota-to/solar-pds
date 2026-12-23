@@ -32,7 +32,8 @@
 //! solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
 //! solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
 //!                  --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
-//!                  [--leave-missing-blobs] [--without-spaces]
+//!                  [--leave-missing-blobs] [--without-spaces] [--leave-space <space>]...
+//!                  [--replace-space <space>]...
 //! solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
 //!                   [--email <email>] [--invite <code>] [--plc <url>] [--without-spaces]
 //! solarpds plc check <did> <log.json|->
@@ -131,7 +132,11 @@
 //! final, and names it. `--without-spaces` leaves all of it where it is. A
 //! server from before spaces has none, and cannot be given any. `move-in` gives
 //! the account a key of its own here for what it writes in spaces, in the place
-//! of the old server's.
+//! of the old server's. If something of one of its spaces is here from before,
+//! that did not come from the old server, and that server has something else,
+//! `move-in` changes neither and names the space. `--replace-space` then has
+//! what the old server has take the place of what is here, also where that is
+//! nothing, and `--leave-space` leaves that one space as it is at both.
 //!
 //! `plc check` checks a `did:plc`'s operations, as the PLC directory's
 //! `https://plc.directory/<did>/log` gives them, from a file or standard
@@ -262,7 +267,8 @@ const USAGE: &str = "usage:
   solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
   solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
                    --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
-                   [--leave-missing-blobs] [--without-spaces]
+                   [--leave-missing-blobs] [--without-spaces] [--leave-space <space>]...
+                   [--replace-space <space>]...
   solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
                     [--email <email>] [--invite <code>] [--plc <url>] [--without-spaces]
   solarpds plc check <did> <log.json|->

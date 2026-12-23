@@ -1,0 +1,436 @@
+//! `move-in` of an account that was here before: what is here of its spaces from
+//! that time, what the server it went to has of them now, and which of the two
+//! it ends up with.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+#[path = "../../store/tests/common/mod.rs"]
+mod common;
+mod mover;
+mod review31_moving;
+
+use mover::*;
+use review31_moving::Scene;
+use serde_json::json;
+
+const LIST: &str = "com.atproto.space.listSpaces";
+const CODE: &str = "com.atproto.identity.requestPlcOperationSignature";
+const SIGN: &str = "com.atproto.identity.signPlcOperation";
+const TOKEN: [&str; 2] = ["--token", "12345-ABCDE"];
+
+/// What a server says that is ill.
+fn ill() -> Reply {
+    Reply::error(500, "InternalServerError", "Internal Server Error")
+}
+
+/// Someone who left without their spaces, of which there is one of their own
+/// here and a repo in another, and an app has begun both anew where they are
+/// now. Two people are in their own space here, and nobody is there.
+fn begun_anew(name: &str) -> Scene {
+    let scene = Scene::going(name);
+    let (own, far) = (scene.own(), scene.far());
+    let here = scene.here();
+    found(&here, &scene.did, &own, &[FAR, &scene.stays], false);
+    write(&here, &scene.did, &own, "letters", "years of them", &[]);
+    write(&here, &scene.did, &far, "letters", "years of them", &[]);
+    drop(here);
+    scene.leave(&["--without-spaces"]).done();
+    let there = scene.other.store();
+    found(&there, &scene.did, &own, &[], false);
+    write(&there, &scene.did, &own, "new", "one line", &[]);
+    write(&there, &scene.did, &far, "new", "one line", &[]);
+    scene
+}
+
+/// What is here of the two spaces, and who is in the first.
+fn is_here(scene: &Scene) -> (Vec<String>, Vec<String>, Option<Vec<String>>) {
+    let here = scene.here();
+    (
+        notes(&here, &scene.did, &scene.own()),
+        notes(&here, &scene.did, &scene.far()),
+        members(&here, &scene.own()),
+    )
+}
+
+/// As a server that lets an empty repo go: the account has none in any space.
+fn no_repos_there(scene: &Scene) {
+    let db = rusqlite::Connection::open(&scene.other.db).unwrap();
+    db.execute(
+        "DELETE FROM space_repo WHERE account = (SELECT id FROM account WHERE did = ?1)",
+        [&scene.did],
+    )
+    .unwrap();
+}
+
+/// The account is here, and nowhere else.
+fn is_home(scene: &Scene) {
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
+    assert_eq!(active(&scene.other.store(), &scene.did), Some(false));
+}
+
+// ── What stayed here, and what was begun anew ──
+
+#[test]
+fn which_of_two_is_to_be_kept_is_asked_before_a_code_is() {
+    let scene = begun_anew("asked");
+    let before = is_here(&scene);
+    let (own, far) = (scene.own(), scene.far());
+    for _ in 0..2 {
+        let said = scene.copy().stopped(&[
+            &format!("2 of {}'s spaces could not be copied: ", scene.did),
+            &own,
+            &far,
+            &format!("--replace-space {own}"),
+            &format!("--leave-space {far}"),
+            &format!("solarpds spaces export here.db {} {own} <file>", scene.did),
+            "Nothing of it was changed here",
+        ]);
+        assert!(!said.contains("copied what"), "{said}");
+        assert_eq!(is_here(&scene), before);
+        assert_eq!(scene.other.asked(CODE), 0, "a code was asked for");
+    }
+    // What is offered keeps what it says it keeps.
+    let args = ["spaces", "export", "here.db", &scene.did, &own, "kept.star"];
+    Ran::of(&solarpds(&scene.dir, &args).output().unwrap()).done();
+    assert!(scene.dir.file("kept.star").metadata().unwrap().len() > 0);
+    // And a second run does not do what the first would not.
+    scene.finish().stopped(&[
+        "Nothing of it was changed here",
+        "Run move-in again without --token",
+    ]);
+    assert_eq!(is_here(&scene), before);
+    assert_eq!(scene.other.asked(SIGN), 0, "something was signed");
+}
+
+#[test]
+fn what_is_there_takes_the_place_of_what_is_here_if_that_is_asked_for() {
+    let scene = begun_anew("replaced");
+    let (own, far) = (scene.own(), scene.far());
+    let flags = ["--replace-space", &own, "--replace-space", &far];
+    scene.run(scene.in_args(), &flags).done();
+    let anew = (vec!["new".into()], vec!["new".into()], Some(vec![]));
+    assert_eq!(is_here(&scene), anew);
+    // From then on it is a copy like any other.
+    scene.copy().done();
+    scene.finish().done();
+    assert_eq!(is_here(&scene), anew);
+    is_home(&scene);
+}
+
+#[test]
+fn a_space_that_is_not_there_can_be_asked_to_go_here_too() {
+    let scene = Scene::going("to-go");
+    let (own, far) = (scene.own(), scene.far());
+    let here = scene.here();
+    found(&here, &scene.did, &own, &[FAR], false);
+    write(&here, &scene.did, &own, "letters", "years of them", &[]);
+    write(&here, &scene.did, &far, "letters", "years of them", &[]);
+    drop(here);
+    scene.leave(&["--without-spaces"]).done();
+    let flags = ["--replace-space", &own, "--replace-space", &far];
+    let said = scene.run(scene.in_args(), &flags).done();
+    says(&said, &format!("{own} is not at {}", scene.other.url));
+    says(&said, &format!("{far}: {} has nothing", scene.other.url));
+    scene.finish().done();
+    assert_eq!(is_here(&scene), (vec![], vec![], None));
+    is_home(&scene);
+}
+
+#[test]
+fn what_is_here_stays_if_that_is_asked_for_and_the_rest_comes() {
+    let scene = begun_anew("left");
+    let (own, far) = (scene.own(), scene.far());
+    let third = room(&scene.did, "third");
+    let there = scene.other.store();
+    found(&there, &scene.did, &third, &[&scene.stays], false);
+    write(&there, &scene.did, &third, "talk", "only there", &[]);
+    drop(there);
+    let before = is_here(&scene);
+    let flags = ["--leave-space", &own, "--leave-space", &far];
+    let said = scene.run(scene.in_args(), &flags).done();
+    for space in [&own, &far] {
+        says(
+            &said,
+            &format!(
+                "{space} is left at {}, as --leave-space asks",
+                scene.other.url
+            ),
+        );
+        assert_eq!(said.matches(&format!("{space} is left at")).count(), 1);
+    }
+    // Without the flags the question is still there.
+    scene
+        .finish()
+        .stopped(&["Run move-in again without --token"]);
+    let again = [&flags[..], &TOKEN].concat();
+    scene.run(scene.in_args(), &again).done();
+    assert_eq!(is_here(&scene), before);
+    assert_eq!(notes(&scene.here(), &scene.did, &third), ["talk"]);
+    assert_eq!(
+        members(&scene.here(), &third),
+        Some(vec![scene.stays.clone()])
+    );
+    is_home(&scene);
+}
+
+#[test]
+fn a_space_that_is_left_is_not_asked_for() {
+    // One whose repo cannot be had there does not keep the others out.
+    let scene = Scene::coming("left-ill");
+    let (own, far) = (scene.own(), scene.far());
+    let there = scene.other.store();
+    found(&there, &scene.did, &own, &[], false);
+    write(&there, &scene.did, &own, "one", "hello", &[]);
+    write(&there, &scene.did, &far, "two", "from afar", &[]);
+    drop(there);
+    let ailing = far.clone();
+    scene.other.twist(move |req| {
+        let methods = ["getLatestCommit", "getRepo", "getBlob"];
+        let of_it = methods.iter().any(|name| {
+            req.nsid == format!("com.atproto.space.{name}") && req.asked("space") == ailing
+        });
+        of_it.then(ill)
+    });
+    scene
+        .copy()
+        .stopped(&["could not be copied", &far, "--leave-space"]);
+    let flags = ["--leave-space", &far];
+    scene.run(scene.in_args(), &flags).done();
+    let finish = [&flags[..], &TOKEN].concat();
+    scene.run(scene.in_args(), &finish).done();
+    is_home(&scene);
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["one"]);
+    assert_eq!(notes(&scene.here(), &scene.did, &far), [""; 0]);
+}
+
+#[test]
+fn a_copy_that_stopped_after_the_policy_goes_on_without_being_told_again() {
+    let scene = begun_anew("stopped");
+    let own = scene.own();
+    let flags = ["--replace-space", &own, "--leave-space", &scene.far()];
+    let of = own.clone();
+    scene.other.twist(move |req| {
+        (req.nsid == "com.atproto.space.getRepo" && req.asked("space") == of).then(ill)
+    });
+    scene
+        .run(scene.in_args(), &flags)
+        .stopped(&["could not be copied", &own]);
+    assert_eq!(members(&scene.here(), &own), Some(vec![]));
+    scene.other.straight();
+    let rest = ["--leave-space", &scene.far()];
+    scene.run(scene.in_args(), &rest).done();
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["new"]);
+}
+
+#[test]
+fn a_space_that_is_named_wrongly_is_refused_before_anything_is_done() {
+    let scene = begun_anew("wrong");
+    let own = scene.own();
+    let wrong = [
+        (
+            vec!["--leave-space", "own"],
+            "which is not the name of a space",
+        ),
+        (
+            vec!["--replace-space", "own"],
+            "which is not the name of a space",
+        ),
+        (
+            vec!["--leave-space", &own, "--replace-space", &own],
+            "is given to both",
+        ),
+        (
+            vec!["--without-spaces", "--replace-space", &own],
+            "give one of them",
+        ),
+        (vec!["--leave-space"], "--leave-space needs a value"),
+    ];
+    scene.other.asked("com.atproto.server.createSession");
+    for (flags, why) in wrong {
+        scene.run(scene.in_args(), &flags).stopped(&[why]);
+    }
+    assert_eq!(scene.other.asked("com.atproto.server.createSession"), 0);
+    // One that is a space, and nobody's here or there.
+    let before = is_here(&scene);
+    let typo = room(&scene.did, "onw");
+    let (own, far) = (scene.own(), scene.far());
+    let flags = [
+        "--leave-space",
+        &own,
+        "--leave-space",
+        &far,
+        "--leave-space",
+        &typo,
+    ];
+    scene.run(scene.in_args(), &flags).stopped(&[
+        "nothing is known of",
+        &typo,
+        "No code has been asked for",
+    ]);
+    assert_eq!(scene.other.asked(CODE), 0);
+    assert_eq!(is_here(&scene), before);
+}
+
+#[test]
+fn what_stayed_here_is_not_replaced_once_the_move_is_made() {
+    // The directory took the operation and did not say so. Meanwhile an app
+    // makes the one space it knows at the old server.
+    let scene = Scene::going("made");
+    let own = scene.own();
+    let here = scene.here();
+    found(&here, &scene.did, &own, &[FAR, &scene.stays], false);
+    write(&here, &scene.did, &own, "letters", "years of them", &[]);
+    drop(here);
+    scene.leave(&["--without-spaces"]).done();
+    let before = is_here(&scene);
+    scene.copy().done();
+    let (taken, did) = (scene.directory.clone(), scene.did.clone());
+    let moves = scene.directory.log(&scene.did).len();
+    scene.directory.twist(move |req| {
+        if req.method == "POST" {
+            taken.take(&did, solarpds_drisl::from_json(&req.body).unwrap());
+        }
+        (taken.log(&did).len() > moves).then(ill)
+    });
+    assert!(!scene.finish().ok);
+    scene.directory.straight();
+    let there = scene.other.store();
+    found(&there, &scene.did, &own, &[], false);
+    write(&there, &scene.did, &own, "new", "one line", &[]);
+    drop(there);
+    let said = scene.finish().done();
+    says(&said, "already: finishing the move");
+    says(&said, &format!("{own} was not copied"));
+    assert_eq!(is_here(&scene), before);
+    is_home(&scene);
+}
+
+// ── What went along, and is gone where it went ──
+
+/// Someone who left with a space of their own and a repo in another, and comes
+/// home.
+fn went_along(name: &str) -> Scene {
+    let scene = Scene::going(name);
+    let (own, far) = (scene.own(), scene.far());
+    let here = scene.here();
+    found(&here, &scene.did, &own, &[FAR], false);
+    write(&here, &scene.did, &own, "letters", "years of them", &[]);
+    write(&here, &scene.did, &far, "letters", "years of them", &[]);
+    drop(here);
+    scene.leave(&[]).done();
+    scene
+}
+
+#[test]
+fn what_is_gone_where_it_went_goes_here_and_is_said_once() {
+    let scene = went_along("gone");
+    no_repos_there(&scene);
+    let said = scene.copy().done();
+    for space in [scene.own(), scene.far()] {
+        says(
+            &said,
+            &format!(
+                "{space}: {} has nothing of {}'s in it any more, and what was here of it from \
+                 before is deleted here too",
+                scene.other.url, scene.did
+            ),
+        );
+    }
+    let empty = (vec![], vec![], Some(vec![FAR.to_owned()]));
+    assert_eq!(is_here(&scene), empty);
+    let said = scene.copy().done();
+    assert!(!said.contains("any more"), "{said}");
+    scene.finish().done();
+    assert_eq!(is_here(&scene), empty);
+    is_home(&scene);
+}
+
+#[test]
+fn a_list_that_leaves_a_space_out_deletes_nothing_here() {
+    let scene = went_along("left-out");
+    let far = scene.far();
+    let before = is_here(&scene).1;
+    let own = scene.own();
+    scene.other.twist(move |req| {
+        (req.nsid == LIST).then(|| Reply::json(&json!({"spaces": [{"space": own}]})))
+    });
+    scene
+        .copy()
+        .stopped(&["could not be copied", &far, "leaves it out of its list"]);
+    assert_eq!(is_here(&scene).1, before);
+    assert_eq!(scene.other.asked(CODE), 0);
+    // Nor does one that will not say.
+    let own = scene.own();
+    scene.other.twist(move |req| match req.nsid.as_str() {
+        LIST => Some(Reply::json(&json!({"spaces": [{"space": own}]}))),
+        "com.atproto.space.getLatestCommit" => Some(ill()),
+        _ => None,
+    });
+    scene.copy().stopped(&["could not be copied", &far]);
+    assert_eq!(is_here(&scene).1, before);
+    scene.other.straight();
+    scene.copy().done();
+    scene.finish().done();
+    assert_eq!(is_here(&scene).1, before);
+}
+
+#[test]
+fn what_is_deleted_there_between_the_two_runs_is_noticed() {
+    let scene = went_along("in-between");
+    let before = is_here(&scene);
+    scene.copy().done();
+    no_repos_there(&scene);
+    scene.finish().stopped(&[
+        "any more",
+        "run move-in again without --token to delete it here too",
+    ]);
+    assert_eq!(scene.other.asked(SIGN), 0, "something was signed");
+    assert_eq!(is_here(&scene).1, before.1);
+    scene.copy().done();
+    scene.finish().done();
+    assert_eq!(is_here(&scene), (vec![], vec![], Some(vec![FAR.into()])));
+    is_home(&scene);
+}
+
+#[test]
+fn what_never_went_along_is_not_deleted_for_being_nowhere_else() {
+    let scene = Scene::going("stayed");
+    let far = scene.far();
+    write(&scene.here(), &scene.did, &far, "letters", "of years", &[]);
+    scene.leave(&["--without-spaces"]).done();
+    scene.copy().done();
+    scene.finish().done();
+    assert_eq!(notes(&scene.here(), &scene.did, &far), ["letters"]);
+    is_home(&scene);
+}
+
+#[test]
+fn whoever_comes_home_without_their_spaces_is_told_what_is_here_of_them() {
+    let scene = went_along("without");
+    let (own, far) = (scene.own(), scene.far());
+    let before = is_here(&scene).1;
+    no_repos_there(&scene);
+    let words = [
+        own,
+        far,
+        format!("is as it was when {} left", scene.did),
+        format!("deleted at {} since is not known here", scene.other.url),
+    ];
+    let flags = ["--without-spaces"];
+    let copied = scene.run(scene.in_args(), &flags).done();
+    let finished = scene
+        .run(scene.in_args(), &[&flags[..], &TOKEN].concat())
+        .done();
+    for said in [copied, finished] {
+        for words in &words {
+            says(&said, words);
+        }
+    }
+    assert_eq!(is_here(&scene).1, before);
+    is_home(&scene);
+}

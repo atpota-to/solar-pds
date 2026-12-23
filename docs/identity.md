@@ -160,6 +160,7 @@ name.
 solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
                  --hostname <name> [--plc <url>] [--recovery-key <did:key>]...
                  [--token <code>] [--leave-missing-blobs] [--without-spaces]
+                 [--leave-space <space>]... [--replace-space <space>]...
 solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
                   [--email <email>] [--invite <code>] [--plc <url>] [--without-spaces]
 ```
@@ -237,6 +238,26 @@ After `move-in` that is at the old server, where nobody can read it once the
 account is deactivated there. After `move-out` it is still in this store. It is
 also the way to move to a server from before spaces. Coming from one needs
 nothing: `move-in` says that there are none to bring.
+
+`--leave-space <space>` has `move-in` leave one space as it is, at the old
+server and here, so that one that cannot be copied does not keep the others.
+It may be given more than once, and the second run needs it as well.
+
+An account that comes home can find something of its spaces here from before.
+What went along when it left is what the other server had then, so what that
+server has now takes its place, and where that is nothing, because it was
+deleted there, it is deleted here too. That is taken from the server that the
+account went to from here, and only once it has said so when asked for the space
+by name. If the account has been on to another server since, that one may never
+have been given what is here, and is not believed.
+
+What stayed here with `--without-spaces` was said to stay, so if the old server
+has something else by now in one of those spaces, `move-in` changes neither. It
+names the space, says how to keep the records that are here in a file, and asks
+for no code. `--replace-space <space>` then has what the old server has take the
+place of what is here, the policy and the members too, also where that is
+nothing, and `--leave-space` keeps what is here. Once a space has been copied
+the next run needs no `--replace-space` for it.
 
 A handle another account here holds is refused before anything is sent to
 the directory, by `create-account`, `move-in` and `move-out` alike: once an

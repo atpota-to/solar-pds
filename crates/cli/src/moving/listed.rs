@@ -66,9 +66,13 @@ pub(super) enum Heard {
 /// The list is not held, only a hash of each name, so as to see that it gets
 /// on: a server, hostile or broken, can neither keep it going for ever nor
 /// make it hold much.
+///
+/// Of the spaces in `left` nothing is asked besides, whatever the list says of
+/// them or does not.
 pub(super) fn each_space(
     server: &Remote,
     did: &str,
+    left: &[String],
     each: &mut dyn FnMut(&Listed) -> Result<(), String>,
 ) -> Result<Heard, String> {
     let refused = |why: &str| format!("{}'s list of {did}'s spaces {why}", server.base);
@@ -88,7 +92,7 @@ pub(super) fn each_space(
         };
         let before = named.len();
         for item in items {
-            let listed = listed(server, did, item)?;
+            let listed = listed(server, did, left, item)?;
             if !named.insert(keys.hash_one(&listed.space)) {
                 continue;
             }
@@ -113,7 +117,7 @@ pub(super) fn each_space(
 }
 
 /// One space as the list has it.
-fn listed(server: &Remote, did: &str, item: &Value) -> Result<Listed, String> {
+fn listed(server: &Remote, did: &str, left: &[String], item: &Value) -> Result<Listed, String> {
     let space = text_of(item, "space").unwrap_or_default();
     if SpaceRef::new(space).is_err() {
         return Err(format!(
@@ -130,6 +134,7 @@ fn listed(server: &Remote, did: &str, item: &Value) -> Result<Listed, String> {
                 server.base
             )
         }),
+        _ if left.contains(&space) => Ok(None),
         // Neither has to be on the list. What there is of the repo is asked for
         // before it is taken that there is none.
         _ => match head_there(server, &space, did) {

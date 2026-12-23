@@ -4,7 +4,9 @@
 //!
 //! All of it is sent while the account is deactivated here and its identity
 //! still names this server, and nothing here is changed by it. Only once the
-//! account is active there does this server let go of its spaces.
+//! account is active there does this server let go of its spaces, and keep of
+//! its repos in them that they went along: when it comes home, what the other
+//! server has of them then is what became of them.
 
 use super::listed::{each_space, head_there};
 use super::remote::{Failed, Remote, object};
@@ -138,7 +140,8 @@ impl Leaving<'_> {
     /// them, since what is let go of here is gone.
     ///
     /// One that the account deleted here, and which the new server still has from
-    /// a time the account was there before, is deleted there too.
+    /// a time the account was there before, is deleted there too. Of the account's
+    /// repos in all of them it is kept that they went along.
     pub(super) fn let_go(&self) -> Result<(), String> {
         if !self.store.has_spaces().map_err(|e| e.to_string())? {
             return Ok(());
@@ -151,12 +154,19 @@ impl Leaving<'_> {
             }
             Ok(())
         })?;
-        let mut deleted = BTreeSet::new();
-        each_space(self.new, did, &mut |listed| {
-            if !here.remove(&listed.space)
-                && listed.is_of(did)
-                && self.is_deleted(listed.space()?)?
-            {
+        let (mut deleted, mut went) = (BTreeSet::new(), Vec::new());
+        each_space(self.new, did, &[], &mut |listed| {
+            if !listed.is_of(did) {
+                let ours = self
+                    .store
+                    .space_head(self.account, listed.space()?)
+                    .map_err(|e| e.to_string())?;
+                if let (Some(ours), Ok(Some((rev, _)))) = (ours, &listed.head)
+                    && *rev >= ours.rev
+                {
+                    went.push(listed.space.clone());
+                }
+            } else if !here.remove(&listed.space) && self.is_deleted(listed.space()?)? {
                 deleted.insert(listed.space.clone());
             }
             Ok(())
@@ -179,6 +189,9 @@ impl Leaving<'_> {
         }
         self.store
             .spaces_left(self.account)
+            .map_err(|e| e.to_string())?;
+        self.store
+            .spaces_went(self.account, &went)
             .map_err(|e| e.to_string())
     }
 

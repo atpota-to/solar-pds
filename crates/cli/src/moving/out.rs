@@ -3,12 +3,12 @@
 use super::leaving::{Leaving, count};
 use super::remote::{Remote, json, object, text_of};
 use super::{
-    Sent, Stop, current, handle_free, keep_identity, password_from_stdin, send_operation, unended,
-    writes_open,
+    Sent, Stop, current, handle_free, keep_identity, names, password_from_stdin, send_operation,
+    unended, writes_open,
 };
 use crate::{USAGE, now_micros, open};
 use solarpds_drisl::{Cid, Value, json_string};
-use solarpds_repo::plc::{self, PDS_SERVICE, State};
+use solarpds_repo::plc::{self, State};
 use solarpds_server::plc_directory;
 use solarpds_store::{Account, Store};
 use std::fs::File;
@@ -192,15 +192,6 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
         }
     };
     finish(&store, &account, &new, &now_state, without_spaces)
-}
-
-/// Whether a DID's state names the server at this address as the account's.
-fn names(state: &State, address: &str) -> bool {
-    let plain = |url: &str| url.trim_end_matches('/').to_ascii_lowercase();
-    state
-        .services
-        .iter()
-        .any(|(name, service)| name == PDS_SERVICE && plain(&service.endpoint) == plain(address))
 }
 
 /// What is left once the directory names the new server: the account active
