@@ -115,6 +115,13 @@ impl App {
         });
     }
 
+    /// When it was last given one of that generation. Those are one to the
+    /// server, however often an answer was lost.
+    fn last_given(&self, generation: u32) -> u64 {
+        let given = self.tokens.iter().filter(|t| t.generation == generation);
+        given.map(|token| token.given).max().unwrap()
+    }
+
     fn restart(&mut self, at: u64) {
         self.seen = Seen::new();
         self.began = at;
@@ -151,8 +158,8 @@ fn a_page_that_asks_for_many_things_at_once_has_none_of_its_new_tokens_refused()
 
 /// Whatever an app does, and however often the server starts: what it was
 /// given in the last ten minutes, by a server that has been up since, is
-/// taken. What is older than 25 minutes, and from before the one it brought
-/// last, is not, on any day and whatever date is on it.
+/// taken. What was last given more than 25 minutes ago, and is from before the
+/// one it brought last, is not, on any day and whatever date is on it.
 #[test]
 fn what_is_ten_minutes_old_is_taken_and_what_is_25_minutes_old_is_not() {
     let mut random = 1_u64;
@@ -179,19 +186,28 @@ fn what_is_ten_minutes_old_is_taken_and_what_is_25_minutes_old_is_not() {
         let mut at = 0;
         for _ in 0..80 {
             at += pick(&gaps);
-            match pick(&[0, 1, 2, 3, 4, 5, 6, 7]) {
+            match pick(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
                 0 => app.restart(at),
+                // No answer comes for a while, and it goes on asking.
+                2 if app.row.brought > 0 => {
+                    for _ in 0..pick(&[3, 12, 40]) {
+                        at += 50 * SECOND;
+                        app.refresh(app.row.brought, at);
+                    }
+                }
                 // The answer was lost, and it asks again with the same one.
                 1 if app.row.brought > 0 => app.refresh(app.row.brought, at),
                 _ => app.refresh(app.row.generation, at),
             }
             let at = at + pick(&[0, 200, 9 * MINUTE]);
-            for token in app.tokens.iter().rev().take(40) {
+            for token in app.tokens.iter().rev().take(90) {
                 let age = at - token.given;
                 if age < 10 * MINUTE && token.given >= app.began {
                     young += 1;
                     assert!(app.takes(*token, at), "{age} ms old and refused");
-                } else if age >= 25 * MINUTE && token.generation < app.row.brought {
+                } else if at - app.last_given(token.generation) >= 25 * MINUTE
+                    && token.generation < app.row.brought
+                {
                     old += 1;
                     assert!(!app.takes(*token, at), "{age} ms old and taken");
                 }
@@ -199,4 +215,25 @@ fn what_is_ten_minutes_old_is_taken_and_what_is_25_minutes_old_is_not() {
         }
     }
     assert!(young > 10_000 && old > 10_000, "{young} {old}");
+}
+
+/// One answer after another is lost for more than 25 minutes, as on a bad
+/// line, and the app asks again within the minute each time. Then one comes,
+/// and the page asks for several things at once.
+#[test]
+fn a_token_whose_answers_were_lost_for_an_hour_is_as_new_as_the_answer_that_came() {
+    for ahead in [0, 3 * HOUR, 400 * DAY] {
+        let mut app = App::signed_in(ahead);
+        let mut at = 0;
+        app.refresh(1, at);
+        while at < HOUR {
+            at += 50 * SECOND;
+            app.refresh(1, at);
+        }
+        let token = app.tokens[app.tokens.len() - 1];
+        for n in 1..4 {
+            app.refresh(app.row.generation, at + n * 50);
+        }
+        assert!(app.takes(token, at + SECOND), "{ahead}");
+    }
 }

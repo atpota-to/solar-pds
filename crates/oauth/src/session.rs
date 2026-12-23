@@ -76,8 +76,8 @@ const OVERLAP_MS: u64 = 60_000;
 /// The most sessions [`Seen`] remembers.
 const MAX_SEEN: usize = 1024;
 
-/// How far apart, at the least, two generations are given out that [`Seen`]
-/// keeps the time of, in milliseconds. With two of them, whatever was given in
+/// How far apart, at the least, the two times are at which [`Seen`] notes what
+/// a session was given, in milliseconds. By those two, whatever was given in
 /// the last ten minutes is known to have been.
 const MARKS_MS: u64 = 10 * 60_000;
 
@@ -575,8 +575,8 @@ pub struct Recall {
     pub given_ago: u64,
     /// The same of the generation that was brought last.
     pub brought_ago: u64,
-    /// This generation and any after it were first given out less than 25
-    /// minutes ago. The highest there could be if none is known to have been.
+    /// This generation and any after it were given out less than 25 minutes
+    /// ago. The highest there could be if none is known to have been.
     pub young_from: u32,
 }
 
@@ -587,9 +587,10 @@ pub struct Recall {
 /// that were both good, so a stranger adds nothing. Whoever holds an account
 /// here could, by signing in over and over, so there is a most: 1,024
 /// sessions, some 170 KB. Past that the one longest without a request is
-/// forgotten, and it cannot be signed out for that: what is not remembered
-/// is taken for whatever is best for the client. All it costs is that a
-/// second holder of its token may be noticed one refresh later.
+/// forgotten. What is not remembered is taken for whatever is best for the
+/// client, so that a second holder of its token may be noticed one refresh
+/// later, but for one thing: a token from before the one that it brings next is
+/// refused, as after a start.
 #[derive(Debug, Default)]
 pub struct Seen {
     sessions: BTreeMap<SessionId, Known>,
@@ -608,14 +609,13 @@ struct Known {
     /// The generation that was brought last, and when it was last given that.
     brought: u32,
     before: u64,
-    /// The highest generation it was given, and two times at which it was given
-    /// a higher one than before, the older of them first.
-    generation: u32,
+    /// What it was given at two times that are ten minutes apart or more, the
+    /// older of them first.
     marks: [Option<Mark>; 2],
     touched: u64,
 }
 
-/// When a generation was given out first. Any after it was given out later.
+/// When a generation was given out. Any after it was given out later.
 #[derive(Debug, Clone, Copy)]
 struct Mark {
     generation: u32,
@@ -651,12 +651,16 @@ impl Seen {
             known.brought = brought;
             known.before = known.given;
         }
-        if generation > known.generation {
-            known.generation = generation;
-            let [_, newer] = known.marks;
-            if newer.is_none_or(|mark| now_ms.saturating_sub(mark.at) >= MARKS_MS) {
+        // The same generation given again counts as much as a new one: it is a
+        // token made just now, though the first of them may be long gone.
+        match &mut known.marks {
+            [_, Some(newer)] if now_ms.saturating_sub(newer.at) < MARKS_MS => {
+                newer.generation = newer.generation.min(generation);
+            }
+            [older, newer] => {
+                *older = *newer;
                 let at = now_ms;
-                known.marks = [newer, Some(Mark { generation, at })];
+                *newer = Some(Mark { generation, at });
             }
         }
         known.given = known.given.max(now_ms);
@@ -673,16 +677,17 @@ impl Seen {
             Some(known) => (known.seen, known.given, known.before, known.marks),
             None => (0, self.unknown_until, self.unknown_until, [None; 2]),
         };
-        // The older of the two comes first, and says more while it counts.
         let young = marks
             .into_iter()
             .flatten()
-            .find(|mark| now_ms.saturating_sub(mark.at) < ACCESS_LIFE / 1000);
+            .filter(|mark| now_ms.saturating_sub(mark.at) < ACCESS_LIFE / 1000)
+            .map(|mark| mark.generation)
+            .min();
         Recall {
             seen,
             given_ago: now_ms.saturating_sub(given),
             brought_ago: now_ms.saturating_sub(before),
-            young_from: young.map_or(u32::MAX, |mark| mark.generation),
+            young_from: young.unwrap_or(u32::MAX),
         }
     }
 
@@ -705,7 +710,6 @@ impl Seen {
             given: self.unknown_until,
             brought: 0,
             before: self.unknown_until,
-            generation: 0,
             marks: [None; 2],
             touched: 0,
         });
@@ -1430,20 +1434,22 @@ mod tests {
             seen.gave(id(1), generation, generation - 1, minutes * MINUTE_MS);
             assert_eq!(from(&seen, 9), 1);
         }
-        // What is given again was given before.
+        // What is given again is noted as much as what is new.
         seen.gave(id(1), 4, 3, 10 * MINUTE_MS);
-        assert_eq!(from(&seen, 25), u32::MAX);
         // This is given for one that was brought before, its answer lost.
-        seen.gave(id(1), 5, 3, 10 * MINUTE_MS);
+        seen.gave(id(1), 5, 3, 11 * MINUTE_MS);
         seen.gave(id(1), 6, 5, 19 * MINUTE_MS);
         assert_eq!(from(&seen, 24), 1);
-        assert_eq!(from(&seen, 25), 5);
+        assert_eq!(from(&seen, 25), 4);
         // The oldest of three is let go of. It was twenty minutes old.
         seen.gave(id(1), 7, 6, 20 * MINUTE_MS);
-        assert_eq!(from(&seen, 20), 5);
-        assert_eq!(from(&seen, 34), 5);
+        assert_eq!(from(&seen, 20), 4);
+        assert_eq!(from(&seen, 34), 4);
         assert_eq!(from(&seen, 35), 7);
         assert_eq!(from(&seen, 45), u32::MAX);
+        // One that comes to be noted after the next was is not forgotten.
+        seen.gave(id(1), 6, 5, 20 * MINUTE_MS);
+        assert_eq!(from(&seen, 35), 6);
         seen.forget(&id(1));
         assert_eq!(from(&seen, 20), u32::MAX);
     }

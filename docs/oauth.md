@@ -262,8 +262,8 @@ On purpose, each for the reason given:
 14. A client may sign out with its refresh token and no proof. The reference
     answers yes to that and leaves the session.
 15. An access token from before a refresh is good until its own end. One from
-    before two or more is good for ten minutes at the least, and to its end if
-    the server is sure when it gave it.
+    before two or more is good while the server is sure that it is not too old:
+    for ten minutes at the least, but not once the server is started again.
 16. An app that has changed its key since someone signed in is told to have
     them sign in again.
 17. There are limits the reference does not have, or has higher: 1,024 bytes
@@ -365,15 +365,16 @@ for TLS and takes a fifth of the time `p256` does.
   same to such an app without any lateness.
 - **A used code that seems new.** A code that comes a second time within ten
   minutes ends its session, as the first may have been a thief's. With the
-  clock before the sign-in only the session says how old the code is. If the
-  last post is later than the clock, the session gets older as its app
-  refreshes, so in an app that has hardly been used since, a code from days
-  ago can be taken for new in the first ten minutes after a start. If the
-  clock is past the last post, because it was ahead at the sign-in or has
-  gone back since, the session gets no older by being used, and that can
-  happen in the ten minutes after each start and each refresh, until the
-  clock comes to the sign-in. Whoever finds such a code in a browser's
-  history can sign that person out of that app, and gets nothing by it.
+  clock before the sign-in, and nothing posted since that, only the session
+  says how old the code is. If the last post is later than the clock, the
+  session gets older as its app refreshes, so in an app that has hardly been
+  used since, a code from days ago can be taken for new in the first ten
+  minutes after a start. If the clock is past the last post, because it was
+  ahead at the sign-in or has gone back since, the session gets no older by
+  being used, and that can happen in the ten minutes after each start and
+  each refresh, until the clock comes to the sign-in. Whoever finds such a
+  code in a browser's history can sign that person out of that app, and gets
+  nothing by it.
 - **A used code that seems old.** If the clock is put right, by more than ten
   minutes, between the first time a code comes and the second, the second is
   refused as old and the session goes on. A thief who came first keeps it
