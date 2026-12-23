@@ -513,7 +513,7 @@ in 319 to 348 ms, and the server had 6,404 KiB at the most.
 
 | on the disk | bytes |
 | --- | --- |
-| the tables, once, with the first space | 73,728 |
+| the tables, once, with the first space | 81,920 |
 | a repo in a space, with one small record | 4,628 |
 | each further record of 80 bytes | 245 |
 | a space kept here | 205 |

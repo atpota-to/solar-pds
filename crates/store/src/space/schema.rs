@@ -56,6 +56,11 @@ CREATE TABLE space_repo (
     source_data BLOB,
     UNIQUE (account, space)
 ) STRICT;
+-- Those whose hosts have word to come, so that seeing that there are none does
+-- not take reading every repo. A query finds it only if it says the same, in
+-- the same words: see notices.
+CREATE INDEX space_repo_owed ON space_repo (id)
+    WHERE (told IS NULL OR told < rev) AND (tries < 8 OR owed_since IS NOT 0);
 
 -- Numbers for rows that are no repo's. since is null when the rows are left
 -- over and are to be cleared away, and otherwise when whatever is filling them
@@ -155,6 +160,8 @@ CREATE TABLE space_listener (
     tries      INTEGER NOT NULL DEFAULT 0,
     UNIQUE (space, endpoint, token)
 ) STRICT;
+-- Those that are owed word, for the same reason: see listeners.
+CREATE INDEX space_listener_owed ON space_listener (id) WHERE owed IN (1, 2);
 
 -- Credentials an authority elsewhere has taken back: the space's reference,
 -- the first sixteen bytes of the SHA-256 of the credential's id, and until
@@ -187,4 +194,17 @@ pub(super) fn ensure(tx: &Transaction<'_>) -> Result<(), Error> {
     tx.execute_batch(V1)?;
     tx.execute("INSERT INTO module (name, version) VALUES (?1, ?2)", MODULE)?;
     Ok(())
+}
+
+/// How SQLite goes about a query, step by step, in a store with these tables.
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+pub(super) fn plan(sql: &str) -> Vec<String> {
+    let conn = Connection::open_in_memory().unwrap();
+    crate::schema::prepare(&conn, true).unwrap();
+    let tx = conn.unchecked_transaction().unwrap();
+    ensure(&tx).unwrap();
+    let mut asked = tx.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+    let steps = asked.raw_query().mapped(|row| row.get(3));
+    steps.collect::<Result<_, _>>().unwrap()
 }

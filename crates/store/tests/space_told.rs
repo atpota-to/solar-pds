@@ -283,7 +283,7 @@ fn more_answers_than_are_remembered_are_written_down_together() {
     let bytes = record("com.example.note", "n", &[]);
     let bob = account(&w.store, BOB, true);
     let mut spaces = Vec::new();
-    for n in 0..1_024 {
+    for n in 0..64 {
         spaces.push(uri(FAR, &format!("s{n}")));
     }
     let write = |uri: &str| {
@@ -312,20 +312,20 @@ fn more_answers_than_are_remembered_are_written_down_together() {
         let owed = w.store.space_owed(1).unwrap();
         w.outcome(&owed[0], Outcome::Told, START);
     }
-    assert_eq!(told(), 1_024);
+    assert_eq!(told(), 64);
     for uri in &spaces {
         write(uri);
     }
     assert_eq!(told(), 0);
-    let owed = w.store.space_owed(2_000).unwrap();
-    assert_eq!(owed.len(), 1_024);
-    for owed in &owed[..1_023] {
+    let owed = w.store.space_owed(100).unwrap();
+    assert_eq!(owed.len(), 64);
+    for owed in &owed[..63] {
         w.outcome(owed, Outcome::Told, START);
     }
     assert_eq!(told(), 0);
     assert_eq!(w.store.space_owed(10).unwrap().len(), 1);
-    w.outcome(&owed[1_023], Outcome::Told, START);
-    assert_eq!(told(), 1_024);
+    w.outcome(&owed[63], Outcome::Told, START);
+    assert_eq!(told(), 64);
     assert_eq!(w.owed(), None);
 }
 

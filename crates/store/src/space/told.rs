@@ -21,7 +21,10 @@ use std::collections::BTreeMap;
 /// How many repos are remembered before all of them are written down. A disk
 /// that takes no writes is the only thing that lets there be more, and then no
 /// more than there are repos.
-const MAX_REMEMBERED: usize = 1_024;
+///
+/// By its row a repo that is only remembered is owed still, so each look at what
+/// is owed reads all of these.
+const MAX_REMEMBERED: usize = 64;
 
 /// How many tries it takes at least before a host that cannot be told is given
 /// up on. One that is has [`GIVEN_UP`] for the time of its first failure, and

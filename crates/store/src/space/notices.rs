@@ -14,6 +14,10 @@ use solarpds_space::Policy;
 use solarpds_syntax::SpaceRef;
 
 /// The repos whose heads are owed, by what their rows say.
+///
+/// What it says of a row alone is what the index `space_repo_owed` says, word
+/// for word, or SQLite would not use that and would read every repo. So the 8
+/// and the 0 stand here as they are.
 macro_rules! owed_repos {
     ($which:literal) => {
         concat!(
@@ -21,7 +25,7 @@ macro_rules! owed_repos {
                     s.host, s.policy
              FROM space_repo r JOIN space s ON s.id = r.space JOIN account a ON a.id = r.account
              WHERE (r.told IS NULL OR r.told < r.rev) AND a.status IS NULL
-               AND (r.tries < ?1 OR r.owed_since IS NOT ?2) AND ",
+               AND (r.tries < 8 OR r.owed_since IS NOT 0) AND ",
             $which,
             " ORDER BY r.id"
         )
@@ -29,9 +33,10 @@ macro_rules! owed_repos {
 }
 
 /// All of them.
-const OWED_REPOS: &str = owed_repos!("?3 IS NULL");
+const OWED_REPOS: &str = owed_repos!("?1 IS NULL");
 /// One of them, found by its number and not among all.
-const OWED_REPO: &str = owed_repos!("r.id = ?3");
+const OWED_REPO: &str = owed_repos!("r.id = ?1");
+const _: () = assert!(GIVE_UP_TRIES == 8 && GIVEN_UP == 0);
 
 /// Who it is for to take a repo's head.
 enum Judge {
@@ -119,7 +124,7 @@ impl Store {
             None => OWED_REPOS,
             Some(_) => OWED_REPO,
         })?;
-        let mut found = stmt.query((GIVE_UP_TRIES, GIVEN_UP, only))?;
+        let mut found = stmt.query([only])?;
         while let Some(row) = found.next()? {
             let repo = row.get(0)?;
             let number: i64 = row.get(3)?;
@@ -237,3 +242,20 @@ impl Store {
 #[allow(clippy::unwrap_used)]
 #[path = "review31_truth_owed.rs"]
 mod review31_truth_owed;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One that slips a parameter in, or says it in other words, would read
+    /// every repo again and nobody would hear of it.
+    #[test]
+    fn repos_whose_heads_are_owed_are_found_by_their_index() {
+        let plan = schema::plan(OWED_REPOS);
+        assert!(
+            plan[0].contains("SCAN r USING INDEX space_repo_owed"),
+            "{plan:?}"
+        );
+        assert!(!plan.iter().any(|step| step.contains("TEMP B-TREE")));
+    }
+}

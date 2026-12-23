@@ -97,10 +97,11 @@ fn a_write_is_one_sync_and_a_few_pages_however_much_the_repo_holds() {
             assert_eq!(logged(&db), (0, 0));
         }
     }
-    // Elsewhere: the record and its index, the set hash, the operation and the
-    // head. In one's own space also the space's revision, and the writer with
-    // its index. Now and then a page is full and is split, or the file grows.
-    for (k, pages) in [8, 5].into_iter().enumerate() {
+    // Elsewhere: the record and its index, the set hash, the operation, the
+    // head, and that its host is owed word. In one's own space also the space's
+    // revision, and the writer with its index. Now and then a page is full and
+    // is split, or the file grows.
+    for (k, pages) in [9, 6].into_iter().enumerate() {
         costs[k].sort_unstable();
         let (usual, most) = (costs[k][25], costs[k][49]);
         println!("{usual} pages as a rule, {most} at most");

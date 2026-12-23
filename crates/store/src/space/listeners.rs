@@ -53,14 +53,16 @@ const DELETION: i64 = 2;
 /// Nothing any more: it has been told that it has lapsed.
 const TOLD: i64 = 3;
 
-/// The registrations that are owed word, by what their rows say.
+/// The registrations that are owed word, by what their rows say. The 1 and the
+/// 2 stand here as they do in the index `space_listener_owed`, or SQLite would
+/// not use it and would read every registration.
 macro_rules! owed_listeners {
     ($which:literal) => {
         concat!(
             "SELECT l.id, l.expires, l.owed, l.owed_since, l.tries, l.endpoint, l.token,
                     s.uri, s.rev, a.did
              FROM space_listener l JOIN space s ON s.id = l.space JOIN account a ON a.id = s.host
-             WHERE l.owed IN (?1, ?2) AND a.status IS NULL AND ",
+             WHERE l.owed IN (1, 2) AND a.status IS NULL AND ",
             $which,
             " ORDER BY l.id"
         )
@@ -68,9 +70,10 @@ macro_rules! owed_listeners {
 }
 
 /// All of them.
-const OWED_LISTENERS: &str = owed_listeners!("?3 IS NULL");
+const OWED_LISTENERS: &str = owed_listeners!("?1 IS NULL");
 /// One of them, found by its number and not among all.
-const OWED_LISTENER: &str = owed_listeners!("l.id = ?3");
+const OWED_LISTENER: &str = owed_listeners!("l.id = ?1");
+const _: () = assert!(EXPIRY == 1 && DELETION == 2);
 
 /// What is known of registrations and is not on disk yet, by their numbers.
 #[derive(Debug, Default)]
@@ -539,7 +542,7 @@ impl Store {
             None => OWED_LISTENERS,
             Some(_) => OWED_LISTENER,
         })?;
-        let mut found = stmt.query((EXPIRY, DELETION, only))?;
+        let mut found = stmt.query([only])?;
         while let Some(row) = found.next()? {
             let (id, owed) = (row.get(0)?, row.get(2)?);
             let since: i64 = row.get::<_, Option<i64>>(3)?.unwrap_or(0);
@@ -632,5 +635,22 @@ impl Store {
         tx.commit()?;
         self.listening.heard.borrow_mut().remove(&id);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One that slips a parameter in, or says it in other words, would read
+    /// every registration again and nobody would hear of it.
+    #[test]
+    fn those_that_are_owed_word_are_found_by_their_index() {
+        let plan = schema::plan(OWED_LISTENERS);
+        assert!(
+            plan[0].contains("SCAN l USING INDEX space_listener_owed"),
+            "{plan:?}"
+        );
+        assert!(!plan.iter().any(|step| step.contains("TEMP B-TREE")));
     }
 }
