@@ -18,10 +18,11 @@
 # can be had.
 set -eu
 cd "$(dirname "$0")/.."
+built="${CARGO_TARGET_DIR:-$PWD/target}/release"
 oracle=tests/oracles/reference-pds
 [ -d "$oracle/node_modules/@atproto/pds" ] || (cd "$oracle" && npm ci)
 cargo build --release --locked -p solarpds
-bin="$(pwd)/target/release/solarpds"
+bin="$built/solarpds"
 work="$(mktemp -d)"
 runner=
 trap '[ -z "$runner" ] || kill "$runner" 2>/dev/null; rm -rf "$work"' EXIT

@@ -14,10 +14,11 @@
 # time.
 set -eu
 cd "$(dirname "$0")/.."
+built="${CARGO_TARGET_DIR:-$PWD/target}/release"
 oracle=tests/oracles/reference-ts
 [ -d "$oracle/node_modules/@did-plc/lib" ] || (cd "$oracle" && npm ci)
 cargo build --release --locked -p solarpds
-bin="$(pwd)/target/release/solarpds"
+bin="$built/solarpds"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
