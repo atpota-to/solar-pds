@@ -8,7 +8,7 @@ use super::host::{live, stored_space, take_on};
 use super::members::{MAX_MEMBERS, put_member};
 use super::repo::digest_column;
 use super::writers::{AHEAD_MICROS, MAX_WRITERS, keep_writer};
-use super::{Bound, Changed, Hosted, SpaceError, schema};
+use super::{Bound, Changed, Hosted, SpaceCommitted, SpaceError, schema};
 use crate::{Account, Error, Store, rev_column, rev_value};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_space::Member;
@@ -44,6 +44,7 @@ impl Importing<'_> {
             Entry::Space(_) | Entry::End => {}
             Entry::Policy(policy) => {
                 let id = take_on(self.tx, self.account, self.space, &policy)?;
+                judge_again(self.tx, id, self.account.id)?;
                 for table in ["space_member", "space_writer"] {
                     self.tx
                         .execute(&format!("DELETE FROM {table} WHERE space = ?1"), [id])?;
@@ -139,6 +140,9 @@ impl Store {
     /// the one that is here the archive's policy, members and writers in the
     /// place of its own. All or nothing.
     ///
+    /// Others here who had written in the space since it came are judged again, by
+    /// what the archive says of its policy and its members.
+    ///
     /// The space's revision is then later than any in the archive, than the one
     /// it had here, and than the clock. Services that asked to be told stay as
     /// they are. What of the space's state is published is written to the
@@ -198,7 +202,25 @@ impl Store {
             self.next_step(&tx, id, newest, now_micros)?;
         }
         let repo = self.publish_all(&tx, account, space, now_micros)?;
+        if repo.is_none()
+            && let Some(head) = self.space_head(account, space)?
+        {
+            // The archive says where the account's repo stood elsewhere, and
+            // here it stands somewhere else.
+            let mut now = SpaceCommitted {
+                repo: head.repo,
+                rev: head.rev,
+                data: head.data,
+                cids: Vec::new(),
+                step: None,
+                told: false,
+                first: false,
+            };
+            self.note_writer(&tx, space, &account.did, &mut now, now_micros)?;
+        }
         tx.commit()?;
+        // What is remembered may be of a repo that is owed again now.
+        self.told.forget_all();
         self.settled(repo.as_ref());
         Ok(Changed {
             repo,
@@ -260,6 +282,21 @@ impl Store {
         self.announce();
         Ok(())
     }
+}
+
+/// Has every writer of a space who is an account here, but for its authority,
+/// judged again, before the set of writers is replaced with another that may
+/// not know of what they wrote last.
+fn judge_again(tx: &Transaction<'_>, space: i64, authority: i64) -> Result<(), Error> {
+    tx.execute(
+        "UPDATE space_repo AS r SET told = NULL, owed_since = NULL, tries = 0
+         WHERE r.space = ?1 AND r.account IN (SELECT id FROM account WHERE id != ?2)
+           AND EXISTS (
+             SELECT 1 FROM space_writer w JOIN account a ON a.did = w.did
+             WHERE w.space = r.space AND a.id = r.account AND w.removed IS NULL)",
+        (space, authority),
+    )?;
+    Ok(())
 }
 
 /// Writes out what there is of an archive once it is more than `least` bytes.

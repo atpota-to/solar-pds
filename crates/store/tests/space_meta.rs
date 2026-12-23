@@ -354,12 +354,69 @@ fn an_archive_takes_the_place_of_what_is_here() {
     assert_eq!(w.told(&own, START), ["https://a.test/"]);
 
     // Of one that was deleted too, and then nobody is told of the deletion.
+    let to_tell = || {
+        let owed = w.owed().into_iter();
+        owed.filter(|owed| matches!(owed, Owed::Listener { .. }))
+            .count()
+    };
     w.store.space_delete(&w.hosted(&own), START).unwrap();
-    assert_eq!(w.owed().len(), 1);
+    assert_eq!(to_tell(), 1);
     import(&w, &own, &archive(&own, OPEN, &[]), START).unwrap();
     assert_eq!(w.hosted(&own).policy(), Some(&policy(OPEN)));
-    assert_eq!(w.owed(), []);
+    assert_eq!(to_tell(), 0);
     assert_eq!(w.told(&own, START), ["https://a.test/"]);
+}
+
+/// A move is made in two runs, and between them somebody compares the repo with
+/// the one it came from: it is not to be another by the second alone.
+#[test]
+fn an_archive_that_comes_again_writes_nothing_to_the_authoritys_repo() {
+    let (old, w) = (world("meta-twice-old"), world("meta-twice"));
+    let own = uri(ALICE, "own");
+    old.create(&own, LISTED, START);
+    old.put_members(&own, &[(BOB, WRITES)], START);
+    let archive = export(&old, &own);
+    assert!(import(&w, &own, &archive, START).unwrap().repo.is_some());
+    // In between somebody here writes, which the archive does not know of.
+    let done = w.write(&w.bob, &own, START + 1);
+    assert_eq!((w.live(&own), w.owed()), (names(&[ALICE, BOB]), vec![]));
+    let (before, last) = (w.writers(&own), w.hosted(&own).rev);
+    let changed = import(&w, &own, &archive, START + 2).unwrap();
+    assert_eq!(changed, Changed::default());
+    assert_eq!(w.paths(ALICE, &own), old.paths(ALICE, &own));
+    assert!(w.hosted(&own).rev > last);
+    // The authority stands where its repo here does, and not where the one it
+    // came from did.
+    let after = w.writers(&own);
+    assert_eq!(after[ALICE].repo_rev, before[ALICE].repo_rev);
+    assert_ne!(after[ALICE].repo_rev, old.writers(&own)[ALICE].repo_rev);
+    // And what was written meanwhile is judged once more.
+    assert!(
+        matches!(&w.owed()[..], [Owed::Judge { did, rev, .. }] if did == BOB && *rev == done.rev)
+    );
+    w.store
+        .space_wrote(
+            &w.hosted(&own),
+            None,
+            did(BOB),
+            done.rev,
+            &done.data,
+            START + 3,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(w.live(&own), [ALICE, BOB]);
+
+    // One who was taken out is not let in again by what was judged before.
+    w.store
+        .space_writer_remove(&w.hosted(&own), did(BOB), START + 4)
+        .unwrap();
+    import(&w, &own, &archive, START + 5).unwrap();
+    assert_eq!((w.live(&own), w.owed()), (names(&[ALICE]), vec![]));
+}
+
+fn names(all: &[&str]) -> Vec<String> {
+    all.iter().map(|name| (*name).to_owned()).collect()
 }
 
 /// A space nobody has written in has no revision, and an archive of it brings
@@ -474,7 +531,8 @@ fn when_an_authority_leaves_its_spaces_new_host_is_told_of_everybody_here() {
         .space_wrote(&w.hosted(&own), None, did(BOB), head, &data, START + 3)
         .unwrap()
         .unwrap();
-    assert_eq!(w.live(&own), [BOB, CAROL]);
+    // The authority is a writer by its own repo, which had stayed here.
+    assert_eq!(w.live(&own), [ALICE, BOB, CAROL]);
 }
 
 /// Somebody the authority has taken out would be let in again by word of what

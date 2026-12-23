@@ -168,23 +168,31 @@ impl Publishing<'_> {
             after.clone_from(last);
             for (did, member) in &page {
                 let path = member_path(did).ok_or(Error::Corrupt("a member has no key"))?;
-                let record = member.record();
-                let there: Option<Vec<u8>> = match rows {
-                    Some(rows) => self
-                        .tx
-                        .prepare_cached(
-                            "SELECT cid FROM space_record WHERE repo = ?1 AND path = ?2",
-                        )?
-                        .query_row((rows, &path), |row| row.get(0))
-                        .optional()?,
-                    None => None,
-                };
-                let cid = Cid::of_drisl(&encoded(&record)?);
-                if there.as_deref() != Some(cid.as_bytes().as_slice()) {
-                    self.add(path, Some(&record))?;
-                }
+                self.add_if_other(path, &member.record(), rows)?;
             }
         }
+    }
+
+    /// Puts a record, unless the repo's rows have it already.
+    fn add_if_other(
+        &mut self,
+        path: String,
+        record: &Value,
+        rows: Option<i64>,
+    ) -> Result<(), SpaceError> {
+        let there: Option<Vec<u8>> = match rows {
+            Some(rows) => self
+                .tx
+                .prepare_cached("SELECT cid FROM space_record WHERE repo = ?1 AND path = ?2")?
+                .query_row((rows, &path), |row| row.get(0))
+                .optional()?,
+            None => None,
+        };
+        let cid = Cid::of_drisl(&encoded(record)?);
+        if there.as_deref() != Some(cid.as_bytes().as_slice()) {
+            self.add(path, Some(record))?;
+        }
+        Ok(())
     }
 
     /// Commits the rest, and tells the space of what it all came to: one step
@@ -252,11 +260,8 @@ impl Store {
 
     /// Makes the records in the authority's repo what the policy and the
     /// members of its space say they are to be, inside the caller's
-    /// transaction, whatever was there. `None` if that took no commit, or the
-    /// account is not the host of such a space.
-    ///
-    /// This is for when either changed as a whole, or the repo did, as when one
-    /// is imported.
+    /// transaction, whatever was there. `None` if they are that already, which
+    /// takes no commit, or the account is not the host of such a space.
     pub(super) fn publish_all(
         &self,
         tx: &Transaction<'_>,
@@ -270,10 +275,6 @@ impl Store {
         let Some(policy) = hosted.policy() else {
             return Ok(None);
         };
-        let mut publishing = self.publishing(tx, account, space, now_micros);
-        let path = format!("{POLICY_COLLECTION}/{POLICY_RKEY}");
-        publishing.add(path, policy.record().as_ref())?;
-
         let rows: Option<i64> = tx
             .query_row(
                 "SELECT rows FROM space_repo WHERE account = ?1 AND space = ?2",
@@ -281,6 +282,12 @@ impl Store {
                 |row| row.get(0),
             )
             .optional()?;
+        let mut publishing = self.publishing(tx, account, space, now_micros);
+        let path = format!("{POLICY_COLLECTION}/{POLICY_RKEY}");
+        match policy.record() {
+            Some(record) => publishing.add_if_other(path, &record, rows)?,
+            None => publishing.add(path, None)?,
+        }
         if let Some(rows) = rows {
             publishing.take_away(hosted.id, rows, policy.publishes_members())?;
         }
