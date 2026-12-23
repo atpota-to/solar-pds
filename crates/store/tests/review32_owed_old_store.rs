@@ -4,7 +4,8 @@
 //!
 //! Its tables and columns are the same and so is the number of their version.
 //! So the two indexes are taken away here, which leaves what that commit makes:
-//! seen with a store that its own code had made.
+//! seen with a store that its own code had made. The same goes for a table that
+//! is added later without another version.
 
 #![allow(
     clippy::unwrap_used,
@@ -70,4 +71,54 @@ fn a_store_from_before_the_indexes_of_what_is_owed_gets_them() {
         (2, 1),
         "it has none of the indexes, and it takes {steps} steps to find what is owed"
     );
+}
+
+/// Every table and index there is for spaces, as it was made.
+fn parts(conn: &Connection) -> Vec<(String, String, String)> {
+    conn.prepare(
+        "SELECT type, name, sql FROM sqlite_schema
+         WHERE name GLOB 'space*' AND sql IS NOT NULL ORDER BY name",
+    )
+    .unwrap()
+    .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+    .unwrap()
+    .collect::<Result<_, _>>()
+    .unwrap()
+}
+
+#[test]
+fn whatever_the_tables_lack_is_made_at_the_next_opening_and_nothing_at_the_one_after() {
+    let dir = TempDir::new("owed-old-lacks");
+    let db = dir.file("s.db");
+    let store = Store::open(&db).unwrap();
+    let alice = account(&store, ALICE, true);
+    make_tables(&store, &alice);
+    let owed = store.space_owed(10).unwrap();
+    // Not closed at all, as when a server is running: what it has worked out of
+    // its statements goes on being good.
+    let conn = Connection::open(&db).unwrap();
+    let whole = parts(&conn);
+    assert!(whole.len() > 10, "{whole:?}");
+    let log = dir.file("s.db-wal");
+    let logged = || std::fs::metadata(&log).unwrap().len();
+    for (kind, name, _) in &whole {
+        // What there is a repo in stays, or it would not be the same store.
+        let rows: i64 = match kind.as_str() {
+            "table" => conn
+                .query_row(&format!("SELECT count(*) FROM {name}"), [], |r| r.get(0))
+                .unwrap(),
+            _ => 0,
+        };
+        if rows != 0 {
+            continue;
+        }
+        conn.execute_batch(&format!("DROP {kind} {name}")).unwrap();
+        assert_ne!(parts(&conn), whole, "{name}");
+        drop(Store::open_existing(&db).unwrap());
+        assert_eq!(parts(&conn), whole, "{name}");
+        let before = logged();
+        drop(Store::open_existing(&db).unwrap());
+        assert_eq!(logged(), before, "{name}");
+        assert_eq!(store.space_owed(10).unwrap(), owed);
+    }
 }

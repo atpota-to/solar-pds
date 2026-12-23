@@ -370,6 +370,8 @@ struct Identity {
     /// and the version. Asked only of a file at this code's own version, since
     /// others may not have the table.
     modules: Option<String>,
+    /// How many of the tables and indexes are those for spaces.
+    of_spaces: i64,
 }
 
 /// Three separate questions, so they have to be asked inside one transaction
@@ -380,17 +382,20 @@ fn read_identity(conn: &Connection) -> Result<Identity, Error> {
     let application: i64 = conn.query_row("PRAGMA application_id", [], |row| row.get(0))?;
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let third = if (application, version) == (APPLICATION_ID, VERSION) {
-        "SELECT count(*), (SELECT group_concat(name || ' ' || version, char(10)) FROM module)
+        "SELECT count(*), (SELECT group_concat(name || ' ' || version, char(10)) FROM module),
+           count(CASE WHEN name GLOB 'space*' AND sql IS NOT NULL THEN 1 END)
          FROM sqlite_schema"
     } else {
-        "SELECT count(*), NULL FROM sqlite_schema"
+        "SELECT count(*), NULL, 0 FROM sqlite_schema"
     };
-    let (entries, modules) = conn.query_row(third, [], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let (entries, modules, of_spaces) =
+        conn.query_row(third, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
     Ok(Identity {
         application,
         version,
         entries,
         modules,
+        of_spaces,
     })
 }
 
@@ -495,6 +500,9 @@ pub(crate) fn prepare(conn: &Connection, create: bool) -> Result<bool, Error> {
         rusqlite::config::DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG,
         true,
     )?;
+    if spaces {
+        patiently(conn, |conn| crate::space::complete(conn, file.of_spaces))?;
+    }
     Ok(spaces)
 }
 
@@ -505,11 +513,18 @@ pub(crate) fn prepare(conn: &Connection, create: bool) -> Result<bool, Error> {
 /// step takes the write lock and then looks at the version again: whoever is
 /// second finds the work done.
 fn upgrade(conn: &Connection) -> Result<(), Error> {
-    // The store cannot be read until it is brought up to date, and that
-    // needs the write lock. Another process may hold it for a while, as an
-    // import does, so wait longer for it than for an ordinary write.
+    patiently(conn, upgrade_steps)
+}
+
+/// The store cannot be read until it is brought up to date, and that needs the
+/// write lock. Another process may hold it for a while, as an import does, so
+/// this waits longer for it than for an ordinary write.
+fn patiently(
+    conn: &Connection,
+    step: impl FnOnce(&Connection) -> Result<(), Error>,
+) -> Result<(), Error> {
     conn.busy_timeout(UPGRADE_WAIT)?;
-    let result = upgrade_steps(conn);
+    let result = step(conn);
     conn.busy_timeout(WAIT)?;
     result
 }

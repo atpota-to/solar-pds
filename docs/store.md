@@ -119,6 +119,11 @@ the tables of a part this program does not know, is refused. An older program
 that has the store open while a newer one brings it up to date goes on as it
 was, and a trigger on `blob` sees to it that it removes no blob a space needs.
 
+The tables for spaces have a version of their own, which is still 1. What has
+been added to them since they were first made is tables and indexes and no
+columns, so a program from before can open the store all the same. A store that
+lacks some of them is given them when it is opened.
+
 ## apps signed in with OAuth
 
 What an app may do and how its tokens work is in [oauth.md](oauth.md). What
