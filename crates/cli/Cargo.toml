@@ -29,6 +29,10 @@ solarpds-testkit.workspace = true
 serde_json.workspace = true
 # To set up a store as an earlier boot of the machine left it.
 rusqlite.workspace = true
+# For apps that sign in to several servers and keep copies of spaces.
+solarpds-oauth.workspace = true
+p256.workspace = true
+ring.workspace = true
 
 [lints]
 workspace = true
