@@ -35,7 +35,7 @@ as the plan says.
 
 Once it can be asked it prints `listening on <address>` to standard output, and
 that is always the first line there. One more may follow, if an active account
-here has no [key for spaces](identity.md#the-key-for-spaces): it says which
+here has no [key for spaces](spaces.md#turning-it-on): it says which
 command gives it one. Everything else it has to say goes to standard error.
 
 ## what it answers
@@ -58,7 +58,7 @@ command gives it one. Everything else it has to say goes to standard error.
 | `com.atproto.space.…`, `com.atproto.memberspace.…` | what apps keep for members only; see [spaces](spaces.md) |
 | `/xrpc/_status` | the power state, whether writes are taken, the battery's charge if given; see [power](power.md) |
 | `OPTIONS` anything | permission for a web page to ask |
-| any other `/xrpc/` name | [passed on](#passing-requests-on) to another service, for somebody who is signed in. A name under those of spaces that is not one of theirs is a 501 `MethodNotImplemented`, and so is what is no method's name at all |
+| any other `/xrpc/` name | [passed on](#passing-requests-on) to another service, for somebody who is signed in. What is no method's name at all is a 501 `MethodNotImplemented` |
 
 Errors are JSON in the shape XRPC uses, with the names the lexicons give:
 `RepoNotFound`, `RecordNotFound`, `BlobNotFound`, `InvalidRequest`. The
@@ -93,8 +93,8 @@ password. A session opened with OAuth uses the same calls with a different
 kind of token, each held to what the owner allowed.
 
 No app password, privileged or not, reaches [spaces](spaces.md): whoever made
-one was not told that it would. Every method of theirs answers it with a 400
-`InvalidToken`, and it gets no token to use one on another server.
+one was not told that it would. It gets no token to use them on another server
+either.
 
 | call | answer |
 | --- | --- |
@@ -181,9 +181,8 @@ answer, such as
 `com.atproto.repo.createRecord`, is answered here whatever service the
 request names. Preferences are the one exception: an app someone signed in
 to with OAuth that names another service for them has them from there. A name
-that begins like those of [spaces](spaces.md) and is not answered here is never
-asked of the AppView, which has no part in them. It is passed on only if the
-request names a service this server was given.
+that begins like those of spaces and is not answered here is [never asked of the
+AppView](spaces.md#what-it-answers), which has no part in them.
 `com.atproto.identity.resolveHandle` and `com.atproto.repo.getRecord` are
 answered here for an account hosted here, and for anyone else's are passed
 on for a signed-in client and not found for anyone else; the reference

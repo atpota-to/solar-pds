@@ -39,9 +39,8 @@ meant when it is given the wrong one.
 | `solarpds password <store> <did>` again | a new password, and every app signed out; `--keep-sessions` leaves them |
 | `solarpds password <store> <did> remove` | no app can be approved, and those that were are signed out |
 
-After putting back an older copy of a store, make a new password: the copy
-holds the password and the apps of its own time, one you had signed out
-among them.
+After putting back an older copy of a store, make a new password. It is one of
+the things to do [then](power.md#after-a-copy-is-put-back).
 
 The proxy in front has to pass on request lines of up to 8,020 bytes, since
 a request travels in the page's address (see
@@ -89,7 +88,7 @@ marked as a warning. A line names the spaces and says what the app could do
 there: read everything their members put there or only what you did, write your
 own records and of which kinds, make spaces, change who is in them, delete them.
 If an app asks to write in spaces that others keep and the account
-[has no key for that yet](identity.md#the-key-for-spaces), the page says so,
+[has no key for that yet](spaces.md#turning-it-on), the page says so,
 because it would seem to be the app that does not work.
 
 The app writes the address the browser opens, and could end it so that the

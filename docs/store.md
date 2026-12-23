@@ -437,9 +437,9 @@ there. And a record without a `$type` is accepted, for the reason given above.
 - **The sequence floor.** The plan asks that event numbers never go back,
   even after a restore from backup. They never go back in one store; a
   restored copy carries on from wherever the copy was taken. Repos in spaces
-  have a [command](spaces.md) that takes them past what was lost, and the
-  public repo and its events have none. What a relay makes of an account put
-  back from a copy has not been tried.
+  have [a command](spaces.md#after-a-copy-was-put-back) that takes them past
+  what was lost, and the public repo and its events have none. What a relay
+  makes of an account put back from a copy has not been tried.
 - **A clock once far ahead makes OAuth's time jump.** Ages are judged by the
   later of the clock and the newest commit or event. One made with the clock
   a year ahead ends every session approved before it, and those apps have to

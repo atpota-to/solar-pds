@@ -70,7 +70,7 @@ supervisor's to hold, since only it sees the charge and the panel.
 ```text
 solarpds power <store> [awake|thrifty] [--battery <percent>]
 solarpds wind-down <store> [--retry-after <seconds>]
-solarpds wake <store> [--crawl <relay>]... [--hostname <name>]
+solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
 solarpds serve <store> --hostname <name> --waking ...
 ```
 
@@ -168,31 +168,22 @@ and `-shm` files are the ones to look for. Then:
 3. `solarpds spaces renew --trust-clock`. Without it, those who follow the
    accounts here in spaces take nothing new from this server.
 4. A new [account password](oauth.md#using-it) for each account that has one,
-   since the copy still has apps in it that were signed out of later.
+   since the copy still has apps in it that were signed out of later. An app
+   password that was revoked later is back too, and has to be revoked again.
 
-On a store nobody has used spaces on, the second and third have nothing to do
-and say so. What each of them does and says is in
-[spaces.md](spaces.md#after-a-copy-was-put-back). There is no such step for the
+On a store nobody has used spaces on, the second looks at 0 repos and the third
+says that there is nothing to renew. Why the third is needed is in
+[spaces](spaces.md#after-a-copy-was-put-back). There is no such step for the
 public repo: see [the sequence floor](store.md#what-is-not-done-and-what-is-not-known).
 
 ## spaces while a box sleeps
 
-What somebody writes in a [space](spaces.md) stays on their own server, and the
-list of who may read it is on the server of whoever keeps the space. So a box
-that sleeps is missed in two ways: what its accounts wrote cannot be read until
-it is up, and nobody can be let in to the spaces they keep. Nothing that was
-written is lost. This server keeps a list of whom it has still to tell and goes
-through it once writes are open again, and it then asks the servers of those who
-write in its spaces what it missed, since they do not all go on trying for as
-long as a night lasts.
-
-While writes are closed it tells nobody anything, so that no thread wakes for
-it. While it is waking it neither makes nor checks a token for spaces, as those
-go by the time.
-
-How often it tries a server that is away, and what an app sees meanwhile, is in
-[spaces.md](spaces.md#how-others-hear-of-a-write). All of this was tried with
-the clock moved by a test, and not over a real night.
+What the accounts here wrote in [spaces](spaces.md) nobody can read while the
+box is off, and nobody is let in to the spaces they keep. Nothing that was
+written is lost. What others see meanwhile, what each state above means for
+spaces, and what the server does once writes are open again are in
+[spaces](spaces.md#while-this-one-sleeps). All of it was tried with the clock
+moved by a test, and not over a real night.
 
 ## the status endpoint
 

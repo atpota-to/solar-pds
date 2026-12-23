@@ -56,9 +56,9 @@ confidentiality".
 | whoever runs a proxy or a tunnel in front of a server, if TLS ends there | whatever passes through it |
 
 An app that was let in has a copy of what it read, and shows it to whom it
-likes. Being let in is good for ten minutes at a time. Somebody who is taken
-off the list is refused the next time, and until then what they have still
-opens the space.
+likes. For a space kept here, being let in is good for ten minutes at a time.
+Somebody who is taken off the list is refused the next time, and until then
+what they have still opens the space. What they read before stays with them.
 
 Deleting a record takes it out of everything the server answers. The file
 on the disk may have its bytes until something else is written over them,
@@ -78,9 +78,10 @@ What others learn without being let in:
   what you wrote.
 - A stranger who asks after a space gets the same answer, `SpaceNotFound`,
   whether there is none, it is a personal one or they are not let in. Two
-  things tell more. For thirty days after a space for others is deleted,
-  whoever asks is told that it was. And a space that an app decides for is
-  slower to refuse than one that does not exist, since the app is asked.
+  things tell more. For thirty days at the least after a space for others is
+  deleted, whoever asks is told that it was. And a space that an app decides
+  for is slower to refuse than one that does not exist, since the app is
+  asked.
 - This server's own log names the space and the account when another server
   will not take word of a change.
 
@@ -96,9 +97,9 @@ prove that to anybody else.
 
 An account needs a key of its own for spaces, with which readers check that
 an answer comes from its server, and its public identity has to name that
-key. `create-account --handle` sees to both, so an account made that way has
-spaces from the start. One made before this server had spaces has to be given
-the key once:
+key. `create-account --handle` sees to both, and so does `move-in`: such an
+account has spaces from the start. One made before this server had spaces has
+to be given the key once:
 
 ```sh
 solarpds spaces on store.db "$did"
@@ -109,8 +110,10 @@ the DID under the name `atproto_kem`, in one operation that changes nothing
 else. The directory keeps every operation for ever and shows it to anybody.
 Run again, the command finds that all is done and sends nothing.
 
-It refuses if the DID says that the account lives on another server. In two
-cases it cannot do all of it, says what is left and ends with 1:
+It changes nothing if a `did:plc` names another key for signing the public
+repo than the one this store has: the account has then moved away, or has not
+finished moving in. In two cases it cannot do all of it, says what is left and
+ends with 1:
 
 - A `did:web` is a file on a website of yours. The command makes the key and
   prints the entry to add under `verificationMethod`. Put it in, save the
@@ -118,6 +121,8 @@ cases it cannot do all of it, says what is left and ends with 1:
 - A `did:plc` whose rotation keys this store has none of can be changed only
   by whoever holds one. The command prints the keys that can and what has to
   be added. Once it is there, run it again.
+
+[Identity](identity.md#the-key-for-spaces) has the steps of it one by one.
 
 As long as an active account does not have it, `serve` says so in one line
 when it starts, after `listening on`, with the command to run.
@@ -128,8 +133,7 @@ one, write in it and read it. What is refused is writing in anybody else's
 space, keeping a space that others can read, and letting another service
 read even a personal one. Taking out what was written always works. The app
 is told `InvalidRequest`, with a sentence that names the command, and the
-log has it once for each account. If an app that signs in asks to write in
-others' spaces, the page where you approve it says that they are not on.
+log has it once for each account.
 
 ## what an app has to be allowed
 
@@ -141,13 +145,14 @@ reach every space you are in is shown with a warning, under a heading of its
 own.
 
 Nothing else reaches into a space. An app that was allowed all of your
-public posts, or has `transition:generic`, has no part in them, and an app
-password has none either, privileged or not. An app that signs in with one
-is told `InvalidToken` by every method for spaces and has to use OAuth.
+public posts, or has `transition:generic`, has no part in them. Nor has one
+that signs in with an app password, privileged or not. An app that keeps
+things in spaces has to sign in with [OAuth](oauth.md).
 
 An app may ask to write in a type of space without saying what. It then gets
-what the type's publisher had listed when you approved it. If the publisher
-adds to that list, the app has to ask you again.
+what the type's publisher had listed when you approved it, and no more if the
+list grows later. [How the list is found](oauth.md#permissions-for-spaces) is
+told with the rest of what an app can ask for.
 
 ## the two parts it plays
 
@@ -210,10 +215,11 @@ is kept for it, for three days at the least.
 
 ### while another server is away
 
-A host that does not answer is tried again after a minute, then after twice
-as long each time, up to an hour, or when it says, up to six hours. After
-seven days of that, and eight tries at the least, it is left alone until the
-account writes in that space again. Reading and writing here go on
+A host that does not answer is tried again within a minute, and then after
+waits that grow to an hour, or when it says, up to six hours. What somebody
+writes meanwhile is tried within a minute, unless the host asked for longer.
+After seven days of that, and eight tries at the least, a host is left alone
+until the account writes in that space again. Reading and writing here go on
 meanwhile. `solarpds spaces list` shows who has still to hear of what.
 
 ### while this one sleeps
@@ -236,26 +242,25 @@ What the [power states](power.md#the-states) mean for spaces:
 | | |
 | --- | --- |
 | thrifty | one other server is told at a time |
-| winding down, asleep | writes are answered 503, and so is a new listener. Reading goes on for as long as the process runs, and people are let in |
+| winding down, asleep | writes are answered 503, and so is a new listener. Nobody is told anything. Reading goes on for as long as the process runs, and people are let in |
 | waking | whatever makes or checks a token is answered 503 too, since the clock may be wrong |
-
-`solarpds wake` holds the clock against what was written in spaces as it does
-against the public repo.
 
 ## the commands
 
 All of them can be run while the server is running, which sees at once what
-they did. They end with 0 if they did what was asked and with 1 if not, with
-the reason; `check` has a third.
+they did. `on`, `import` and `renew` refuse while writes are closed, as they
+are from `wind-down` until [`wake`](power.md#the-commands). They end with 0 if
+they did what was asked and with 1 if not, with the reason; `check` has a
+third.
 
 | command | what it does |
 | --- | --- |
-| `solarpds spaces on <store> <did>` | [turns them on](#turning-it-on) |
+| `solarpds spaces on <store> <did> [--plc <url>]` | [turns them on](#turning-it-on) |
 | `solarpds spaces list <store> [<did>]` | each account and the spaces it has written in or keeps: how many records and bytes, what kind of space, how many members and writers, and who has still to hear |
 | `solarpds spaces export <store> <did> <space> <out.star>` | writes what one account has in one space to a file that only you can read. Pictures are not in it, and it says where they are. Nor are the rule and the members of a space the account keeps |
-| `solarpds spaces import <store> <did> <space> <in.star>` | takes such a file in. If there are records there already it refuses, unless `--replace` is given. A space of the account's own has to be made first, with its app |
+| `solarpds spaces import <store> <did> <space> <in.star> [--replace]` | takes such a file in. If there are records there already it refuses, unless `--replace` is given. A space of the account's own has to be made first, with its app |
 | `solarpds spaces check <store>` | works out again what every repo in a space should come to. 0: all is whole. 1: something is damaged, or the check could not be finished. 2: nothing is damaged, and pictures or other files are missing |
-| `solarpds spaces renew <store> --trust-clock` | for a store put back from a copy, as below |
+| `solarpds spaces renew <store> [--trust-clock]` | for a store put back from a copy, as below |
 
 There is no command that writes a record in a space. That is for apps.
 
@@ -263,34 +268,28 @@ There is no command that writes a record in a space. That is for apps.
 
 Those who follow an account's repo in a space remember how far they have
 read. A store put back from a copy is behind that, and they would take
-nothing new from it until it had passed where they were. So, with the copy
-in its place, which is the store file and the folder `<store>.blobs`, taken
-after `wind-down`:
+nothing new from it until it had passed where they were. Nothing notices by
+itself that a copy was put back.
 
-1. See that the machine has the right time.
-2. `solarpds wake <store>`, if the copy was made asleep.
-3. `solarpds spaces check <store>`.
-4. `solarpds spaces renew <store> --trust-clock`. Everybody then reads
-   everything from here once more. Without the flag it shows the time it
-   would go by and changes nothing.
-5. Make [a new account password](oauth.md#using-it).
-
-Nothing notices by itself that a copy was put back.
+`solarpds spaces renew <store> --trust-clock` gives everything in spaces a new
+revision by the machine's clock, and everybody then reads all of it from here
+once more. If the clock is ahead, nobody takes anything from here until that
+time has come, so without the flag the command shows the time it would go by
+and changes nothing. It is one step of several:
+[power](power.md#after-a-copy-is-put-back) has them in order.
 
 ## moving house
 
 `move-in` and `move-out` take spaces along: what the account wrote in each,
 with its pictures, and for those it keeps, the rule, the members and the
-writers. If something cannot be brought, the move stops before anything is
-final and names it. `--without-spaces` leaves all of it where it is, where
-nobody can read it once the account has moved. The account gets a new key for
-spaces at the new server, and people who stayed go on writing in its spaces
-without doing anything.
+writers. The account gets a new key for spaces at the new server, and people
+who stayed go on writing in its spaces without doing anything.
 
-`move-out` to a server that has no spaces is refused before it begins, if the
-account has any. When an account moves in, an app that writes at the old
-server between the last look at it and the end of the move loses that write,
-as with a public post. The rest is in
+If a space cannot be brought, the move stops before anything is final and
+names it. It stops as well if an account that has spaces is to go to a server
+that knows of none. `--without-spaces` moves without them and leaves them
+where they are, where nobody can read them once the account has moved. The
+commands, and what a move can lose, are in
 [identity](identity.md#moving-in-and-out).
 
 ## what it answers
@@ -309,7 +308,8 @@ they say is what the reference says, but for
   passed on only if `atproto-proxy` names a service this server knows.
 - 503 means that the same request may be good later: this server is waking,
   has its writes closed or is busy, or a DID could not be looked up just now.
-  A managing app that gives no answer is a 502 `UpstreamFailure`.
+  A managing app that gives no answer is a 502 `UpstreamFailure` for whoever
+  asks to be let in, and a 503 for a server that brings word of a write.
 - After a 401 the reference's client throws its credential away and asks for
   a new one. So what may be good a moment later is a 503 and not a 401.
 - Every answer is `Cache-Control: private, no-store`.
@@ -343,7 +343,7 @@ says otherwise. The times in which things are told are
 | how far ahead of the clock another server's revision may be | 5 minutes | `AHEAD_MICROS`, the same |
 | listeners of a space; those who did not say who they are; those of one account or network | 64; 48; 4 | `MAX_LISTENERS`, `MAX_LISTENERS_UNNAMED`, `MAX_LISTENERS_EACH`, [`store/src/space/listeners.rs`](../crates/store/src/space/listeners.rs) |
 | changes to a repo that a reader can catch up on without reading all of it | 4,096, or 30 days | `KEEP_OPS`, `KEEP_OPS_MICROS`, [`store/src/space/oplog.rs`](../crates/store/src/space/oplog.rs) |
-| a page of a list, which then says where the next begins | about 256 KiB | `PAGE_BYTES`, [`server/src/space/page.rs`](../crates/server/src/space/page.rs) |
+| a page of a list, which then says where the next begins; of members or writers | about 256 KiB, or one record if that is longer; 1 MiB | `PAGE_BYTES`, [`server/src/space/page.rs`](../crates/server/src/space/page.rs); `MAX_LIST_BYTES`, [`server/src/respond.rs`](../crates/server/src/respond.rs) |
 | an archive of a repo taken in; of a space's rule and people | 128 MiB; 4 MiB | `MAX_REPO`, `MAX_META`, [`server/src/space.rs`](../crates/server/src/space.rs) |
 | archives taken in at once; for one account | 4; 2 | `MOST`, `MOST_EACH`, [`server/src/space/moving.rs`](../crates/server/src/space/moving.rs) |
 | a token that asks to be let in: how long it may last | 10 minutes | `MAX_DELEGATION_SECS`, [`space/src/tokens.rs`](../crates/space/src/tokens.rs) |
@@ -363,21 +363,24 @@ end of it, as for public posts.
 
 On purpose, these are the ones an app or a person may notice:
 
-1. An app password is told 400 `InvalidToken` by every method. The reference
-   says 401 for three of them, at which an app gets itself a new session and
-   asks the same again.
+1. An app password is told 400 `InvalidToken` by every method but
+   `authorizeSpaceSync`, which does not look at it. The reference says 401 for
+   three of them, at which an app gets itself a new session and asks the same
+   again.
 2. No app is given a service token with which it could tell a host of writes
    in the server's name.
-3. A DID that cannot be looked up is a 503, where the reference refuses what
-   it was given. A signature that fits no known key has the DID's document
-   read again, once a minute at the most, and one that comes in between is a
-   503 as well.
+3. A DID that cannot be looked up just now is a 503, where the reference
+   refuses what it was given. A signature that fits no known key has the DID's
+   document read again, once a minute at the most. One that comes in between is
+   a 503 as well, unless it says that it was made before the known key was
+   read.
 4. Word of a write from somebody who may not write in the space is refused
    with `SpaceNotFound`, so that they do not learn which spaces an account
    keeps. Whoever asks after a personal space that is deleted hears the same.
 5. A token to be let in that is dated ahead, or lasts longer than it may, is
    refused.
-6. A name for spaces that is not served is never handed to the AppView.
+6. A name for spaces that is not served is [never handed to the
+   AppView](#what-it-answers).
 7. A body that is no JSON, or too large, is `InvalidRequest`. A packed
    (`Content-Encoding`) body is a 415.
 8. A scope is given back in the words it was asked for.
@@ -472,7 +475,8 @@ tests do.
 
 Measured on 23 December 2026 on x86-64, with nothing else running, but for
 the size, which is that of the program for 64-bit ARM. No board has run it.
-The program before is that of `ac1bf6c`, the last without spaces.
+The program before is that of `ac1bf6c`, the last without spaces, and this one
+is `5e56bf4`.
 
 | a server that has no spaces | before | with this |
 | --- | --- | --- |
@@ -486,9 +490,9 @@ The program before is that of `ac1bf6c`, the last without spaces.
 
 Spaces made the program 734,464 bytes larger. It is smaller all the same
 because parts of SQLite it does not use, the tables for unwinding and some
-speed outside the loops over a repo were taken out at the same time. What is
-not the server's own memory is the program's file as the kernel maps it, and
-how much of that counts varies with how the file was read before.
+speed outside the loops over a repo were taken out at the same time. The
+memory that is not the server's own is
+[the program's file](server.md#what-it-costs).
 
 A server that uses them, with one space and 20 listeners on other servers
 ([`tools/measure-spaces.sh`](../tools/measure-spaces.sh)):
@@ -520,8 +524,8 @@ in 319 to 348 ms, and the server had 6,404 KiB at the most.
 ## what is not done
 
 - Trying it: see the end of [how it is checked](#how-it-is-checked).
-- Sending `notifyCredentialsRevoked`. Somebody taken off a list can read
-  until what they were given runs out.
+- Sending `notifyCredentialsRevoked`, with which other servers would stop
+  honouring what somebody taken off a list still has.
 - `com.atproto.server.reserveKemKey`, for whoever makes accounts from outside.
   Here they are made at the command line.
 - Handles on the approval page. Whoever keeps a space is named there by their
@@ -533,6 +537,5 @@ in 319 to 348 ms, and the server had 6,404 KiB at the most.
   are in a copy of the whole store, and move with the account.
 - `spaces check` looks at whether a picture is there and how long it is, and
   not at what is in it.
-- Moving from one Solar PDS to another. This server takes an account from one
-  that can email a code, and gives one to a server that makes accounts by
-  request, and is neither itself.
+- Moving from one Solar PDS to another, with spaces or without: see
+  [identity](identity.md#not-done).
