@@ -248,6 +248,13 @@ fn an_answer_that_an_app_has_to_be_asked_about_is_asked_for_again_if_it_cannot_b
     settle(&home);
     assert_eq!(writers(&home, &space), at(newer));
     assert_eq!(world.count_asked(LATEST), 2);
+    // Where that is known already nobody else is asked about it.
+    world.asked();
+    home.restart();
+    until("he is not asked", || world.count_asked(LATEST) == 1);
+    settle(&home);
+    rests(&home);
+    assert_eq!(world.count_asked(CHECK), 0);
     assert_eq!(ann.host, "home.test");
 }
 

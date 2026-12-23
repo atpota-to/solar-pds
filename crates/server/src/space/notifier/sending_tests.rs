@@ -7,7 +7,7 @@ use super::super::round::tests::{
 };
 use super::*;
 use crate::space::caller::tests::start;
-use crate::space_support::{Person, World, by_members, until};
+use crate::space_support::{Ill, Person, World, by_members, until};
 use serde_json::json;
 
 #[test]
@@ -126,10 +126,22 @@ fn this_server_is_never_told_anything_over_the_network() {
 
 #[test]
 fn a_listener_that_will_not_hear_that_it_has_ended_is_told_no_more() {
-    for (status, tries) in [(404, 1), (400, 1), (403, 1), (301, 2), (501, 2), (503, 2)] {
+    // The last of them is that nothing is answered.
+    for (status, tries) in [
+        (404, 1),
+        (400, 1),
+        (403, 1),
+        (301, 2),
+        (501, 2),
+        (503, 2),
+        (0, 2),
+    ] {
         let two = two();
         two.listen("secret");
         two.world.say(READER, status, None, "");
+        if status == 0 {
+            two.world.make("reader.test", Ill::Down);
+        }
         let store = two.home.server.store();
         let space = SpaceRef::new(&two.space).unwrap();
         let hosted = store.hosted_space(space).unwrap().unwrap();
@@ -138,7 +150,9 @@ fn a_listener_that_will_not_hear_that_it_has_ended_is_told_no_more() {
         settle(&two.home);
         after(&two.home, MINUTE_MS);
         assert_eq!(asked_at(&two.world, READER).len(), tries, "{status}");
-        assert_eq!(owed(&two.home).len(), tries - 1, "{status}");
+        let failed: &[u32] = if tries == 2 { &[2] } else { &[] };
+        assert_eq!(owed(&two.home), failed, "{status}");
+        two.world.heal("reader.test");
         two.world.put(READER, "");
         after(&two.home, HOUR_MS);
         rests(&two.home);

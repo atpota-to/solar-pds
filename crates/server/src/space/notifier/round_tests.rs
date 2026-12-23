@@ -292,6 +292,8 @@ fn a_host_that_is_away_for_a_night_hears_everything_once_it_is_back() {
     settle(&two.away);
     after(&two.away, 29 * 1000);
     assert_eq!(asked_at(&two.world, HOME).len(), 1);
+    let failed = || owed(&two.away).iter().sum::<u32>() as usize;
+    let before = failed();
     let mut tries = 0;
     for minute in 0..10 * 60 {
         if minute == 300 {
@@ -306,6 +308,8 @@ fn a_host_that_is_away_for_a_night_hears_everything_once_it_is_back() {
     }
     // Twice an hour at the most, but for the first hour.
     assert!((10..=26).contains(&tries), "{tries}");
+    // Each is written down, whether anything was answered or not.
+    assert_eq!(failed() - before, tries);
     assert_eq!(writers(&two.home, &two.space), []);
     two.world.heal("home.test");
     let bea = {
@@ -1041,6 +1045,50 @@ fn listeners_hear_of_each_step_in_order_and_can_see_that_they_missed_none() {
         })
     );
     rests(&two.home);
+}
+
+/// What waits for a listener is told only while they still listen: by then the
+/// space may be gone, or whoever keeps it.
+#[test]
+fn a_listener_is_told_nothing_more_once_the_one_who_tells_them_has_left() {
+    let two = two();
+    two.listen("secret");
+    let (path, ann) = (two.home.server.path.clone(), two.ann.did.clone());
+    two.world.does(READER, move |_| {
+        let store = Store::open(&path).unwrap();
+        store.deactivate(&ann, now() * 1_000_000).unwrap();
+        says(200, "")
+    });
+    // Three steps at once, so that two are left when she goes.
+    let store = two.home.server.store();
+    let steps: Vec<_> = (0..3)
+        .map(|n| {
+            let rev = Tid::from_parts((now() - 1000) * 1_000_000 + n, 0).unwrap();
+            let who = format!("did:web:n{n}.test");
+            let did = Did::new(&who).unwrap();
+            let of = hosted(&two.home, &two.space);
+            let step = store.space_wrote(&of, None, did, rev, &[7; 32], now() * 1_000_000);
+            let news = super::super::News::Wrote {
+                did: who.clone(),
+                rev,
+                data: [7; 32],
+            };
+            (news, step.unwrap().unwrap())
+        })
+        .collect();
+    {
+        // The thread looks once all of them are there.
+        let notifier = two.home.notifier();
+        let _app = hold(&notifier.0.app);
+        for (news, step) in steps {
+            notifier.changed(&two.space, news, step);
+        }
+    }
+    settle(&two.home);
+    rests(&two.home);
+    let told = updates(&asked_at(&two.world, READER));
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["repo"], "did:web:n0.test");
 }
 
 #[test]
