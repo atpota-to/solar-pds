@@ -82,3 +82,29 @@ fn whoever_has_another_kind_of_did_is_asked_after_some_start() {
     let now = asked(0, 100, true);
     assert_eq!(now, 200, "in a hundred starts");
 }
+
+/// A list with one person on it is found as often as one with thousands.
+#[test]
+fn a_short_list_has_its_turn_beside_a_long_one() {
+    let w = world("owed-unheard-short");
+    let (long, short) = (uri(ALICE, "long"), uri(ALICE, "short"));
+    for uri in [&long, &short] {
+        w.create(uri, MEMBERS, START);
+    }
+    w.conn
+        .execute(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000)
+             INSERT INTO space_member (space, did, read, write)
+             SELECT ?1, 'did:web:n' || i || '.test', 1, 1 FROM n
+             UNION ALL SELECT ?2, 'did:web:alone.test', 1, 1",
+            (w.id(&long), w.id(&short)),
+        )
+        .unwrap();
+    let mut rng = Rng::new(7);
+    let times = (0..100).filter(|_| {
+        let some = w.store.space_members_unheard(rng.next_u64(), AT_ONCE);
+        some.unwrap().iter().any(|one| one.space == short)
+    });
+    let times = times.count();
+    assert!((35..=65).contains(&times), "{times} of a hundred");
+}
