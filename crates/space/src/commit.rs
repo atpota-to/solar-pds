@@ -12,11 +12,12 @@
 //! proves nothing to anyone else: see [`crate::MacRequest`].
 
 use crate::fields::base64;
+use crate::star::fields;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
-use solarpds_drisl::{Decoder, Encoder, Key, Value};
+use solarpds_drisl::{Encoder, Key, Value};
 use solarpds_syntax::{Did, SpaceRef, Tid};
 
 /// The version of the commits made and read here. There is no other.
@@ -107,26 +108,18 @@ impl<'a> Commit<'a> {
     /// Nothing proves the commit is the repo's: whoever brings an archive
     /// brings the commit too. It says what the records have to come to.
     pub fn from_star_meta(meta: &'a [u8]) -> Result<Commit<'a>, CommitError> {
-        let malformed = |_| CommitError::Malformed;
         let (mut kind, mut version) = (false, false);
         let (mut repo, mut space, mut rev, mut data) = (None, None, None, None);
-        let mut all = Decoder::new(meta);
-        for _ in 0..all.map_len().map_err(malformed)? {
-            let key = all.text().map_err(malformed)?;
-            // Each value is passed over whole, so that one of the wrong kind
-            // is told from one that is not DRISL.
-            let mut value = Decoder::new(all.skip().map_err(malformed)?);
-            match key {
-                "$type" => kind = value.text() == Ok(REPO_ARCHIVE_TYPE),
-                "ver" => version = value.int() == Ok(COMMIT_VERSION),
-                "repo" => repo = value.text().ok().and_then(|text| Did::new(text).ok()),
-                "space" => space = value.text().ok().and_then(|text| SpaceRef::new(text).ok()),
-                "rev" => rev = value.text().ok().and_then(|text| Tid::parse(text).ok()),
-                "data" => data = value.bytes().ok().and_then(|bytes| bytes.try_into().ok()),
-                _ => {}
-            }
-        }
-        all.finish().map_err(malformed)?;
+        fields(meta, |key, mut value| match key {
+            "$type" => kind = value.text() == Ok(REPO_ARCHIVE_TYPE),
+            "ver" => version = value.int() == Ok(COMMIT_VERSION),
+            "repo" => repo = value.text().ok().and_then(|text| Did::new(text).ok()),
+            "space" => space = value.text().ok().and_then(|text| SpaceRef::new(text).ok()),
+            "rev" => rev = value.text().ok().and_then(|text| Tid::parse(text).ok()),
+            "data" => data = value.bytes().ok().and_then(|bytes| bytes.try_into().ok()),
+            _ => {}
+        })
+        .ok_or(CommitError::Malformed)?;
         if !kind {
             return Err(CommitError::Type);
         }

@@ -482,7 +482,6 @@ mod tests {
     use super::*;
     use crate::common::{Rng, damage, vectors};
     use alloc::format;
-    use alloc::string::ToString;
 
     /// The normal form of a whole dictionary, which only tests write.
     fn normal(dictionary: &Dictionary<'_>) -> String {

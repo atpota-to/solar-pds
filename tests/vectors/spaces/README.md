@@ -31,7 +31,7 @@ own documentation.
 | `mac.json` | which `Accept-Signature` asks for a MAC, the answers, and what a syncer accepts | 76 |
 | `credential-signature.json` | whether a request with a credential is signed as it must be | 86 |
 | `tokens.json` | whether a delegation token, a credential or an attestation is good | 198 |
-| `policies.json` | what is kept of a policy, who may do what under it, and how it and its members are written | 195 |
+| `policies.json` | what is kept of a policy, who may do what under it, and how it, its members and all of a space's state are written | 238 |
 | `star.json` | whether an archive is good: its framing alone, a repo's, a space's | 159 |
 | `uris.json` | whether a name of a space, of a record in one, or a part of one is good | 130 |
 | `http-joining.json` | what Node makes of a header given on several lines | 12 |
@@ -86,10 +86,13 @@ Each test names its cases. In short:
   then refuses most of them. Nesting over 32 deep is refused here alone.
 - The name of a space has no fragment, and a path does not start with a byte
   order mark.
+- A digest in an archive is 32 bytes long, and a member is there under the key
+  that the reference itself writes, and no other.
 - Tokens are read as JSON in atproto's data model: whole numbers, no claim twice,
   base64url without padding. A delegation token may live for ten minutes and no
   longer, and may not be from the future.
 - A managing app at a `did:web` has to be at a host name that a handle could be,
-  or on this machine.
+  or on this machine. The apps a policy lists have a limit, all together, so that
+  every policy fits an archive that is read back here.
 - Structured fields follow RFC 9651 where the library does not: `1.0` stays
   `1.0`, and byte strings are written with padding.
