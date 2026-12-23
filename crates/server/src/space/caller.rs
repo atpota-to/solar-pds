@@ -21,7 +21,7 @@
 use super::identities::{Unsigned, signed};
 use super::memory::{Counts, NotOnce, Shown, Single, Used, joined};
 use super::{Call, Caller, Failure, Office, SpaceHeaders};
-use crate::oauth::{gate, hold};
+use crate::oauth::{Memory, gate, hold};
 use crate::respond::auth::auth_failure;
 use crate::respond::{App, Auth, Credentials, named};
 use solarpds_drisl::{Value, from_json};
@@ -30,7 +30,7 @@ use solarpds_space::{CLOCK_SKEW_SECS, CredentialUse, Kind, MAX_TOKEN_LEN, Member
 use solarpds_store::Account;
 use solarpds_store::space::Hosted;
 use solarpds_syntax::{Did, SpaceRef, Tid};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 /// Who reads a repo.
 #[derive(Debug)]
@@ -131,7 +131,7 @@ fn credential(
                 .spaces
                 .checks
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let token = held(jwt, &used, now_secs)?;
+            let token = held(memory, jwt, &used, now_secs)?;
             let shown = Shown {
                 space: token.sub.clone(),
                 audience: used.audience.trim().into(),
@@ -228,13 +228,27 @@ fn one_token<'h>(authorization: &'h str, scheme: &str) -> Result<Option<&'h str>
     Ok(given.eq_ignore_ascii_case(scheme).then_some(token))
 }
 
+/// What to hold while a token is taken apart, if it is a long one: ten
+/// kilobytes of JSON can come to some hundreds in small pieces, and anyone can
+/// send them from many connections at once.
+fn one_at_a_time<'m>(memory: &'m Memory, jwt: &str) -> Option<MutexGuard<'m, ()>> {
+    (jwt.len() > 1024).then(|| hold(&memory.parsing))
+}
+
 /// Checks all that a credential and the signature of the request say for
 /// themselves: that it is one, that its time is now, and that whoever sent it
 /// holds the key it names. That it is from whom it says is not known by that.
-fn held<'c>(jwt: &'c str, used: &CredentialUse<'_>, now_secs: u64) -> Result<Token<'c>, Failure> {
+fn held<'c>(
+    memory: &Memory,
+    jwt: &'c str,
+    used: &CredentialUse<'_>,
+    now_secs: u64,
+) -> Result<Token<'c>, Failure> {
+    let parsing = one_at_a_time(memory, jwt);
     let token = Token::read(Kind::Credential, jwt)
         .and_then(|token| token.in_time(now_secs).map(|()| token))
         .map_err(|why| Failure::new(401, why.code(), why.to_string()))?;
+    drop(parsing);
     let key = token
         .cnf
         .as_ref()
@@ -355,7 +369,8 @@ impl<'t> ServiceToken<'t> {
     /// The token a request for one of the methods came with, with all that
     /// can be told from it alone: that it is one, for this method and for
     /// now.
-    fn of(call: &'t Call, now_secs: u64) -> Result<ServiceToken<'t>, Failure> {
+    fn of(memory: &Memory, call: &'t Call) -> Result<ServiceToken<'t>, Failure> {
+        let now_secs = memory.spaces.now_secs();
         let missing = || refused("MissingJwt", "missing jwt");
         let Credentials::Header(authorization) = &call.credentials else {
             return Err(missing());
@@ -371,6 +386,7 @@ impl<'t> ServiceToken<'t> {
         if jwt.len() > MAX_TOKEN_LEN {
             return Err(malformed());
         }
+        let _parsing = one_at_a_time(memory, jwt);
         let read = |part| match from_json(&from_base64url(part)?) {
             Ok(object @ Value::Map(_)) => Some(object),
             _ => None,
@@ -503,7 +519,7 @@ pub(crate) fn repo_notice(
 ) -> Result<RepoNotice, Failure> {
     let memory = office.memory;
     let now_secs = memory.spaces.now_secs();
-    let token = ServiceToken::of(call, now_secs)?;
+    let token = ServiceToken::of(memory, call)?;
     if token.iss != repo.as_str() {
         return Err(forbidden("Notification iss does not match the repo"));
     }
@@ -568,7 +584,7 @@ pub(crate) fn revocation_notice(
     space: SpaceRef<'_>,
 ) -> Result<RevocationNotice, Failure> {
     let memory = office.memory;
-    let token = ServiceToken::of(call, memory.spaces.now_secs())?;
+    let token = ServiceToken::of(memory, call)?;
     let authority = space.authority();
     if token.iss != authority.as_str() {
         return Err(forbidden("Revocation issuer is not the space authority"));

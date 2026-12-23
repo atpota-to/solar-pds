@@ -93,8 +93,11 @@ impl SpaceMemory {
     pub(crate) fn revoke(&self, space: &str, jtis: &[&str], now_ms: u64) -> bool {
         let mut revoked = hold(&self.revoked);
         // Every one that fits is kept, also when not all do.
-        jtis.iter()
-            .fold(true, |all, jti| revoked.put(space, jti, now_ms) && all)
+        let left_out = jtis
+            .iter()
+            .filter(|jti| !revoked.put(space, jti, now_ms))
+            .count();
+        left_out == 0
     }
 
     /// Whether a credential is one of those.

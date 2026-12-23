@@ -1,1 +1,300 @@
+//! What is remembered between requests about spaces: that each part keeps
+//! what it is for, lets go of it when its time is over, and stays within its
+//! bounds whoever fills it.
 
+use super::*;
+
+/// A use of a credential for a space, found good at `exp` minus ten minutes.
+fn shown(jti: &str, exp: u64) -> Shown {
+    Shown {
+        space: "at:space/did:plc:a/com.example.room/one".into(),
+        audience: "did:plc:b".into(),
+        jti: jti.into(),
+        exp,
+    }
+}
+
+#[test]
+fn texts_joined_are_told_apart_by_where_one_ends() {
+    let lists: [&[&str]; 7] = [
+        &[],
+        &[""],
+        &["", ""],
+        &["ab", "c"],
+        &["a", "bc"],
+        &["abc"],
+        &["abc", ""],
+    ];
+    for (at, one) in lists.iter().enumerate() {
+        assert_eq!(joined(one), joined(one));
+        for other in &lists[..at] {
+            assert_ne!(joined(one), joined(other), "{one:?} {other:?}");
+            assert_ne!(short(one), short(other), "{one:?} {other:?}");
+        }
+    }
+}
+
+#[test]
+fn a_use_is_kept_for_ten_minutes_or_until_its_credential_ends() {
+    let mut uses = Uses::new();
+    uses.keep([1; 32], shown("long", 10_000), 0);
+    uses.keep([2; 32], shown("short", 1_000), 0);
+    let mut found = |hash: u8, now_ms: u64, now_secs: u64| {
+        let found = uses.find(&[hash; 32], now_ms, now_secs);
+        found.map(|shown| shown.jti)
+    };
+    assert_eq!(found(1, 0, 900).as_deref(), Some("long"));
+    assert_eq!(found(3, 0, 900), None);
+    // Clocks may differ by five seconds.
+    assert_eq!(found(2, 1, 1_004).as_deref(), Some("short"));
+    assert_eq!(found(2, 1, 1_005), None);
+    // To be used is not to be found good: that was ten minutes ago.
+    assert!(found(1, USE_LASTS_MS - 1, 900).is_some());
+    assert_eq!(found(1, USE_LASTS_MS, 900), None);
+}
+
+#[test]
+fn the_use_not_seen_for_longest_makes_room() {
+    let mut uses = Uses::new();
+    let hash = |n: usize| joined(&[&n.to_string()]);
+    for n in 0..MOST_USES {
+        uses.keep(hash(n), shown("one", 10_000), n as u64);
+    }
+    // The first was seen just now, so the second goes.
+    assert!(uses.find(&hash(0), 500, 0).is_some());
+    uses.keep(hash(MOST_USES), shown("new", 10_000), 501);
+    assert_eq!(uses.entries.len(), MOST_USES);
+    assert!(uses.find(&hash(0), 502, 0).is_some());
+    assert!(uses.find(&hash(1), 502, 0).is_none());
+    assert!(uses.find(&hash(2), 502, 0).is_some());
+    // The same again takes no more room, and one of a great length none.
+    uses.keep(hash(2), shown("new", 10_000), 503);
+    uses.keep(hash(999), shown(&"x".repeat(MOST_NAMES), 10_000), 504);
+    assert_eq!(uses.entries.len(), MOST_USES);
+    assert!(uses.find(&hash(999), 505, 0).is_none());
+}
+
+#[test]
+fn an_issuer_may_send_so_many_in_an_hour_and_so_many_in_a_day() {
+    let mut counts = Counts::new();
+    let mut now_ms = 0;
+    let mut taken = 0;
+    // One that never stops, for a day.
+    while now_ms < DAY_MS {
+        if !counts.is_over("did:plc:a", now_ms) {
+            assert!(counts.count("did:plc:a", None, now_ms));
+            taken += 1;
+        }
+        now_ms += 1_000;
+        // And one that was quiet is not held up by it.
+        assert!(!counts.is_over("did:plc:b", now_ms));
+        if taken == ISSUER_HOUR {
+            assert!(counts.is_over("did:plc:a", now_ms.min(HOUR_MS - 1)));
+        }
+    }
+    assert_eq!(taken, ISSUER_DAY);
+    assert!(!counts.is_over("did:plc:a", now_ms));
+}
+
+#[test]
+fn an_hour_that_is_over_begins_a_new_count() {
+    let mut counts = Counts::new();
+    for _ in 0..ISSUER_HOUR {
+        counts.count("did:plc:a", None, 5);
+    }
+    assert!(counts.is_over("did:plc:a", HOUR_MS + 4));
+    assert!(!counts.is_over("did:plc:a", HOUR_MS + 5));
+    counts.count("did:plc:a", None, HOUR_MS + 5);
+    assert!(!counts.is_over("did:plc:a", HOUR_MS + 6));
+}
+
+#[test]
+fn strangers_have_so_many_for_a_space_and_so_many_in_all_and_members_have_their_own() {
+    let mut counts = Counts::new();
+    let mut strangers = 0;
+    let mut stranger = |counts: &mut Counts, space: &str| {
+        strangers += 1;
+        counts.count(&format!("did:plc:s{strangers}"), Some(space), 0)
+    };
+    for n in 0..SPACE_HOUR {
+        assert!(stranger(&mut counts, "one"), "{n}");
+    }
+    assert!(!stranger(&mut counts, "one"));
+    for space in ["two", "three", "four", "five"] {
+        for n in 0..SPACE_HOUR {
+            assert!(stranger(&mut counts, space), "{space} {n}");
+        }
+    }
+    assert_eq!(5 * SPACE_HOUR, STRANGERS_HOUR);
+    assert!(!stranger(&mut counts, "six"));
+    // Someone who belongs there is heard all the same.
+    assert!(counts.count("did:plc:member", None, 0));
+    // And strangers again when the hour is over.
+    assert!(counts.count("did:plc:late", Some("one"), HOUR_MS));
+}
+
+#[test]
+fn a_crowd_of_issuers_does_not_push_out_one_that_has_sent_a_lot() {
+    let mut counts = Counts::new();
+    for _ in 0..ISSUER_HOUR {
+        counts.count("did:plc:busy", None, 0);
+    }
+    for n in 0..5 * MOST_COUNTED {
+        let space = format!("space {n}");
+        counts.count(&format!("did:plc:{n}"), Some(&space), 1 + n as u64);
+    }
+    assert!(counts.is_over("did:plc:busy", 10_000));
+    assert_eq!(counts.issuers.len(), MOST_COUNTED);
+    assert!(counts.spaces.len() <= MOST_COUNTED);
+}
+
+/// A use of a token of this kind.
+fn used<'t>(kind: Single, issuer: &'t str, jti: &'t str, exp: u64) -> Used<'t> {
+    Used {
+        kind,
+        issuer,
+        jti,
+        iat: Some(NOW),
+        exp,
+    }
+}
+
+/// A time of day, in seconds.
+const NOW: u64 = 1_800_000_000;
+/// How long a server has been up for which no token can have been used before
+/// it started, in milliseconds.
+const LONG_UP: u64 = (ONCE_LASTS_SECS + CLOCK_SKEW_SECS) * 1000;
+
+#[test]
+fn a_token_is_good_once_for_each_kind_and_issuer() {
+    use Single::{Attestation, Delegation};
+    let mut once = Once::new();
+    let mut take =
+        |kind, issuer, jti, now| once.first_use(&used(kind, issuer, jti, NOW + 60), LONG_UP, now);
+    assert_eq!(take(Delegation, "a", "1", NOW), Ok(()));
+    assert_eq!(take(Delegation, "a", "1", NOW), Err(NotOnce::Again));
+    assert_eq!(take(Delegation, "a", "2", NOW), Ok(()));
+    assert_eq!(take(Delegation, "b", "1", NOW), Ok(()));
+    assert_eq!(take(Attestation, "a", "1", NOW), Ok(()));
+    // It is remembered for as long as anyone would take it.
+    assert_eq!(take(Delegation, "a", "1", NOW + 65), Err(NotOnce::Again));
+}
+
+#[test]
+fn a_token_that_would_outlast_what_is_remembered_is_refused() {
+    let mut once = Once::new();
+    let mut take =
+        |jti, exp| once.first_use(&used(Single::Delegation, "a", jti, exp), LONG_UP, NOW);
+    assert_eq!(take("1", NOW + 605), Ok(()));
+    assert_eq!(take("2", NOW + 606), Err(NotOnce::TooLong));
+    assert_eq!(take("3", u64::MAX), Err(NotOnce::TooLong));
+}
+
+#[test]
+fn what_may_have_been_used_before_the_start_is_refused_until_it_cannot_have_been() {
+    let mut once = Once::new();
+    let mut take = |jti: &str, iat: Option<u64>, up_ms: u64| {
+        let used = Used {
+            iat,
+            ..used(Single::Delegation, "a", jti, NOW + 60)
+        };
+        once.first_use(&used, up_ms, NOW)
+    };
+    // Up for a hundred seconds.
+    assert_eq!(take("1", Some(NOW - 99), 100_000), Ok(()));
+    for iat in [Some(NOW - 100), Some(NOW - 101), Some(0), None] {
+        assert_eq!(take("2", iat, 100_000), Err(NotOnce::Perhaps), "{iat:?}");
+    }
+    assert_eq!(take("2", None, LONG_UP - 1), Err(NotOnce::Perhaps));
+    assert_eq!(take("2", None, LONG_UP), Ok(()));
+}
+
+#[test]
+fn whoever_uses_many_tokens_is_refused_and_nobody_else_is() {
+    let mut once = Once::new();
+    let mut take = |kind, issuer: &str, n: usize, now| {
+        once.first_use(&used(kind, issuer, &n.to_string(), now + 60), LONG_UP, now)
+    };
+    for n in 0..MOST_OF_ACCOUNT {
+        assert_eq!(take(Single::Delegation, "greedy", n, NOW), Ok(()), "{n}");
+    }
+    let more = take(Single::Delegation, "greedy", 999, NOW);
+    assert_eq!(more, Err(NotOnce::TooMany));
+    assert_eq!(take(Single::Delegation, "other", 1, NOW), Ok(()));
+    // An app has more, since it is for everyone who uses it.
+    for n in 0..MOST_OF_APP {
+        assert_eq!(take(Single::Attestation, "app", n, NOW), Ok(()), "{n}");
+    }
+    let more = take(Single::Attestation, "app", 9999, NOW);
+    assert_eq!(more, Err(NotOnce::TooMany));
+    // They are let go when nobody would take them any more.
+    assert_eq!(take(Single::Delegation, "greedy", 0, NOW + 66), Ok(()));
+}
+
+#[test]
+fn when_there_is_no_room_the_oldest_of_whoever_has_most_makes_way() {
+    let mut once = Once::new();
+    let take = |once: &mut Once, issuer: &str, n: usize| {
+        let jti = n.to_string();
+        once.first_use(
+            &used(Single::Delegation, issuer, &jti, NOW + 60),
+            LONG_UP,
+            NOW,
+        )
+    };
+    // As many issuers as it takes to fill it, each with its whole share.
+    for issuer in 0..MOST_ONCE / MOST_OF_ACCOUNT {
+        for n in 0..MOST_OF_ACCOUNT {
+            assert_eq!(take(&mut once, &format!("crowd {issuer}"), n), Ok(()));
+        }
+    }
+    assert_eq!(once.entries.len(), MOST_ONCE);
+    for n in 0..100 {
+        assert_eq!(take(&mut once, "someone", n), Ok(()), "{n}");
+        assert_eq!(take(&mut once, "someone", n), Err(NotOnce::Again), "{n}");
+    }
+    assert_eq!(once.entries.len(), MOST_ONCE);
+    // Where nobody has many, there is nobody to make way.
+    let mut once = Once::new();
+    for issuer in 0..MOST_ONCE / FEW {
+        for n in 0..FEW {
+            assert_eq!(take(&mut once, &format!("crowd {issuer}"), n), Ok(()));
+        }
+    }
+    assert_eq!(take(&mut once, "someone", 1), Err(NotOnce::TooMany));
+}
+
+#[test]
+fn a_credential_taken_back_is_remembered_for_as_long_as_any_lives() {
+    let memory = SpaceMemory::new();
+    assert!(!memory.is_revoked("one", "a", 0));
+    assert!(memory.revoke("one", &["a", "b"], 0));
+    for (space, jti, want) in [
+        ("one", "a", true),
+        ("one", "b", true),
+        ("one", "c", false),
+        ("two", "a", false),
+    ] {
+        assert_eq!(memory.is_revoked(space, jti, 1), want, "{space} {jti}");
+    }
+    assert!(memory.is_revoked("one", "a", REVOKED_LASTS_MS - 1));
+    assert!(!memory.is_revoked("one", "a", REVOKED_LASTS_MS));
+}
+
+#[test]
+fn one_space_cannot_have_so_many_taken_back_that_there_is_no_room_for_others() {
+    let memory = SpaceMemory::new();
+    let names: Vec<String> = (0..=MOST_REVOKED_OF_SPACE).map(|n| n.to_string()).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    // All that fit are kept, and it is said that not all did.
+    assert!(!memory.revoke("one", &names, 0));
+    assert!(memory.is_revoked("one", names[MOST_REVOKED_OF_SPACE - 1], 0));
+    assert!(!memory.is_revoked("one", names[MOST_REVOKED_OF_SPACE], 0));
+    // Those that are there may be said again.
+    assert!(memory.revoke("one", &names[..MOST_REVOKED_OF_SPACE], 0));
+    for space in ["two", "three", "four"] {
+        assert!(memory.revoke(space, &names[..MOST_REVOKED_OF_SPACE], 0));
+    }
+    assert!(!memory.revoke("five", &["a"], 0));
+    assert!(memory.revoke("five", &["a"], REVOKED_LASTS_MS));
+}

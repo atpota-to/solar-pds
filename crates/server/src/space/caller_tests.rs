@@ -5,7 +5,6 @@
 //! is held elsewhere.
 
 use super::*;
-use crate::oauth::Memory;
 use crate::oauth_support::{Client, Reply, form, now, sign};
 use crate::respond::{Response, with};
 use crate::serve::Limits;
@@ -1288,9 +1287,9 @@ fn vector_people() -> (Person, Person) {
     )
 }
 
-/// The requests this answers otherwise than the reference, and whether it
-/// takes them. `solarpds-space` has why each is so.
-const OTHERWISE: [(&str, bool); 6] = [
+/// The requests this answers otherwise than the vectors have it, and whether
+/// it takes them. `solarpds-space` has why each of the first six is so.
+const OTHERWISE: [(&str, bool); 7] = [
     ("x=1.0 signed as 1.0, as RFC 9651 has it", true),
     ("x=1.0 signed as 1, as the reference writes it", false),
     (
@@ -1303,6 +1302,9 @@ const OTHERWISE: [(&str, bool); 6] = [
     ),
     ("two audiences on one line, signed so", false),
     ("another signature whose base64 is short", false),
+    // White space around a header's value is no part of it, and is gone before
+    // anyone looks at it.
+    ("tab in front", true),
 ];
 
 #[test]
@@ -1352,7 +1354,7 @@ fn every_request_the_reference_made_is_let_in_or_refused_as_it_would() {
             refused += 1;
         }
     }
-    assert_eq!((good, refused), (27, 59));
+    assert_eq!((good, refused), (28, 58));
     assert_eq!(world.asked().len(), 1);
 }
 
