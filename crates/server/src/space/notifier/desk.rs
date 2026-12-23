@@ -403,12 +403,12 @@ impl Desk {
         let is_end = |key: &Key| matches!(key, Key::Listener(_));
         let (mut all, mut ends, mut at_place) = (0, 0, 0);
         for job in &self.jobs {
-            // Those who listen have a bound of their own.
+            // Those who listen have a bound of their own, and one at most is asked.
             if let Some(key) = job.key() {
                 all += 1;
                 ends += usize::from(is_end(&key));
+                at_place += usize::from(job.place == place);
             }
-            at_place += usize::from(job.place == place);
         }
         let ends_fit = !is_end(&key) || ends < MOST_ENDS;
         self.is_waited_for(key) || all < MOST && ends_fit && at_place < MOST_AT_PLACE
@@ -932,8 +932,9 @@ impl Desk {
     /// has more, and lets those go who waited for this.
     fn settle(&mut self, job: &Job) {
         let mut waiting = self.jobs.iter().filter(|other| !other.going);
-        // Not at every single one, if there are thousands for one server.
-        let last = !waiting.any(|other| other.place == job.place);
+        // Not at every single one, if there are thousands for one server. What is
+        // not from the store has nobody look at it when it is done.
+        let last = !waiting.any(|other| other.key().is_some() && other.place == job.place);
         self.again |= job.stale || (self.more && last);
         if job.stale {
             // It has not been looked at as it stands now, so whoever waits for
