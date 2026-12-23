@@ -419,14 +419,16 @@ fn a_method_for_spaces_is_passed_on_only_if_it_is_not_here_and_a_service_is_name
     let services = [(appview, url)];
     let server = start_with(&world, "one.test", &[&ann], Limits::default(), &services);
     let app = Client::public(5);
-    let session = server.sign_in(&ann, &app, ALL);
-    let to = |name: &str, service: &str| {
+    let scope = format!("{ALL} rpc:*?aud={}", appview.replace('#', "%23"));
+    let session = server.sign_in(&ann, &app, &scope);
+    let named = |session: &Session<'_>, name: &str, service: &str| {
         let headers = match service {
             "" => String::new(),
             service => format!("atproto-proxy: {service}\r\n"),
         };
-        ask_signed_in(&session, name, None, &headers)
+        ask_signed_in(session, name, None, &headers)
     };
+    let to = |name: &str, service: &str| named(&session, name, service);
     let asked = || std::mem::take(&mut *asked.lock().unwrap());
     // Any other unknown name goes to the AppView by itself. These do not:
     // they would tell it which spaces someone is in.
@@ -440,6 +442,12 @@ fn a_method_for_spaces_is_passed_on_only_if_it_is_not_here_and_a_service_is_name
     let passed = to("space.getNothing", appview);
     assert_eq!(passed.status, 200, "{}", passed.text());
     assert_eq!(asked(), ["GET /xrpc/com.atproto.space.getNothing HTTP/1.1"]);
+    // An app that was let do what an app password does was not let do this.
+    let another = Client::public(6);
+    let session_without = server.sign_in(&ann, &another, ALL);
+    let refused = named(&session_without, "space.getNothing", appview);
+    assert_eq!(refused.status, 403, "{}", refused.text());
+    assert!(asked().is_empty());
     // One that is here is answered here, whoever is named.
     for (name, kind, _) in METHODS {
         let headers = format!("atproto-proxy: {appview}\r\n");

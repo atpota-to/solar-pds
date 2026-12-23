@@ -48,7 +48,10 @@ fn nothing_for_spaces_is_passed_on_for_an_app_password() {
         let access = sign_in(&server, password);
         let headers = format!("Authorization: Bearer {access}\r\natproto-proxy: {APPVIEW}\r\n");
         for lxm in METHODS {
-            let reply = call(&server, "GET", lxm, &headers, "");
+            // The first is one of this server's own, and is asked for with
+            // POST.
+            let verb = if lxm == METHODS[0] { "POST" } else { "GET" };
+            let reply = call(&server, verb, lxm, &headers, "");
             assert_eq!(reply.error(), (400, "InvalidToken".into()), "{lxm}");
         }
     }
