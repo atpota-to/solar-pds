@@ -380,3 +380,6 @@ fn strangers_do_not_fill_the_memory_whatever_they_name() {
     identities.did_not_look(&last);
     assert!(identities.may_look_again(&last, 0));
 }
+
+#[path = "review31_truth_identities.rs"]
+mod review31_truth_identities;
