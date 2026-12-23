@@ -11,6 +11,9 @@
 //! Every fault is `invalid_client`, a second use too, which the reference
 //! calls `invalid_grant`: on that a client drops its session, and there is
 //! nothing wrong with the session.
+//!
+//! The same keys sign what an app shows to whoever keeps a space, to say that
+//! it is the app that asks: see [`check_attestation`].
 
 use crate::dpop::Proof;
 use crate::jwk::{Key, Verify};
@@ -227,12 +230,11 @@ pub fn check(
             Some(_) => return Err(JwtError::Unexpected(name).into()),
         }
     }
-    let ours = |aud: &Value| matches!(aud, Value::Text(aud) if aud == issuer);
-    match jwt.claims.get("aud") {
-        None => return Err(JwtError::Missing("aud").into()),
-        Some(Value::Array(all)) if all.iter().any(ours) => {}
-        Some(one) if ours(one) => {}
-        Some(_) => return Err(JwtError::Unexpected("aud").into()),
+    if !jwt.is_for(issuer) {
+        return Err(match jwt.claims.get("aud") {
+            None => JwtError::Missing("aud").into(),
+            Some(_) => JwtError::Unexpected("aud").into(),
+        });
     }
     let jti = match jwt.claims.get("jti") {
         None => return Err(JwtError::Missing("jti").into()),
@@ -261,6 +263,104 @@ pub fn check(
         jti: jti.clone(),
         iat,
     })
+}
+
+/// The `typ` of a token by which an app says who it is to whoever keeps a
+/// space. It has one so that an assertion made for signing in is never taken
+/// for this, nor this for an assertion.
+const ATTESTATION: &str = "atproto-client-attestation+jwt";
+
+/// How far two servers' clocks may be apart, in seconds. An attestation can
+/// go through a third on its way here.
+const APART: i64 = 5;
+
+/// How long an attestation may be good for, in seconds. It has to be
+/// remembered for that long so that it is used once, and there is no other end
+/// to what a stranger could have remembered here.
+const MOST_ATTESTED: i64 = 600;
+
+/// An app's word for who it is, read or found good.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attested {
+    /// The app's id, which is the address of its document.
+    pub client_id: String,
+    /// What the app named this attestation, so that it can be used only once.
+    /// It is never empty, and can be thousands of characters long.
+    pub jti: String,
+    /// When it says it made it, in seconds since 1970, if it says so.
+    pub iat: Option<i64>,
+    /// When it is good no longer. It is taken for [`APART`] seconds more.
+    pub exp: i64,
+}
+
+/// What an attestation says, with nothing checked but that it is one. Whose
+/// it says it is has to be known before that app's keys can be looked up.
+pub fn read_attestation(jwt: &str) -> Result<Attested, AssertionError> {
+    attested(&Jwt::parse(jwt)?).map_err(AssertionError::Token)
+}
+
+/// The same for a token taken apart.
+fn attested(jwt: &Jwt<'_>) -> Result<Attested, JwtError> {
+    if !matches!(jwt.header.get("typ"), Some(Value::Text(typ)) if typ == ATTESTATION) {
+        return Err(JwtError::Type);
+    }
+    let some_text = |name| match jwt.claims.get(name) {
+        None => Err(JwtError::Missing(name)),
+        Some(Value::Text(text)) if !text.is_empty() => Ok(text.clone()),
+        Some(_) => Err(JwtError::Unexpected(name)),
+    };
+    let client_id = some_text("iss")?;
+    if some_text("sub")? != client_id {
+        return Err(JwtError::Unexpected("sub"));
+    }
+    Ok(Attested {
+        client_id,
+        jti: some_text("jti")?,
+        iat: jwt.time("iat")?,
+        exp: jwt.time("exp")?.ok_or(JwtError::Missing("exp"))?,
+    })
+}
+
+/// Checks an attestation: that the app whose keys these are signed it, for
+/// `aud`, and that its time has come and is not over. `now` is the time of day
+/// in seconds since 1970.
+///
+/// The keys are those of the app [`read_attestation`] named, by its document.
+/// Whether this one was used before is for the caller to check, and only once
+/// this has found it good. What is wrong is always [`AssertionError::Token`]
+/// or [`AssertionError::UnknownKey`]. The words of those are about signing in,
+/// and the caller has its own.
+pub fn check_attestation(
+    jwt: &str,
+    keys: &[(String, Key)],
+    aud: &str,
+    now: i64,
+    verify: Verify,
+) -> Result<Attested, AssertionError> {
+    let jwt = Jwt::parse(jwt)?;
+    let attested = attested(&jwt)?;
+    if !jwt.is_for(aud) {
+        return Err(JwtError::Unexpected("aud").into());
+    }
+    let latest = now.saturating_add(APART);
+    for name in ["iat", "nbf"] {
+        if jwt.time(name)?.is_some_and(|time| time > latest) {
+            return Err(JwtError::Outside(name).into());
+        }
+    }
+    if attested.exp < now.saturating_sub(APART)
+        || attested.exp > latest.saturating_add(MOST_ATTESTED)
+    {
+        return Err(JwtError::Outside("exp").into());
+    }
+    // An app that has one key need not say which it is.
+    let key = match (jwt.header.get("kid"), keys) {
+        (None, [(_, only)]) => Some(only),
+        (Some(Value::Text(kid)), _) => find(keys, kid),
+        _ => None,
+    };
+    jwt.signed_by(key.ok_or(AssertionError::UnknownKey)?, verify)?;
+    Ok(attested)
 }
 
 #[cfg(test)]

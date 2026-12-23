@@ -18,14 +18,16 @@
 //!
 //! What each scope means follows `@atproto/oauth-scopes` 0.6.0, the library
 //! of the reference implementation, and its answers are the test vectors.
-//! The server has nothing yet that `account:` and `identity:` would allow,
-//! nor a use for a scope's normal form. Those are here so that every answer
-//! of the reference's can be held against this one's.
+//! The server has nothing yet that `account:` and `identity:` would allow.
+//! Those are here so that every answer of the reference's can be held against
+//! this one's.
 //! Where this differs, `tests/scopes.rs` lists the case with its reason.
-//! `space:` scopes are for a part of atproto this server does not have, and
-//! are unknown here.
 
+mod space;
 pub mod words;
+
+pub use space::{ManageOp, SpaceNeed, SpaceScope, SpaceTarget, is_space_method, needed_space};
+pub(crate) use space::{NAMES as SPACE_NAMES, space_scope};
 
 use crate::include::{Include, sets_asked};
 use alloc::borrow::Cow;
@@ -124,6 +126,11 @@ impl Actions {
     /// Whether `action` is one of these.
     pub fn has(self, action: Action) -> bool {
         self.0 & (1 << action as u8) != 0
+    }
+
+    /// One of them alone.
+    fn only(action: Action) -> Actions {
+        Actions(1 << action as u8)
     }
 
     /// These and one more, by the name a scope gives it. `None` if there is
@@ -253,6 +260,8 @@ pub enum Scope<'a> {
     },
     /// `identity:`: who the account is on the network.
     Identity(IdentityAttr),
+    /// `space:`: reading, writing and managing spaces.
+    Space(SpaceScope<'a>),
     /// `include:`: a permission set published by someone else, which allows
     /// nothing until it is written out as what it stands for.
     Include(Include<'a>),
@@ -284,23 +293,20 @@ impl<'a> Scope<'a> {
         };
         // The parameters each kind has. The first is the one that can also
         // be given after the colon.
-        let (first, second) = match kind {
-            "repo" => ("collection", Some("action")),
-            "rpc" => ("lxm", Some("aud")),
-            "blob" => ("accept", None),
-            "account" => ("attr", Some("action")),
-            "identity" => ("attr", None),
-            "include" => ("nsid", Some("aud")),
+        let names: &[&'static str] = match kind {
+            "repo" => &["collection", "action"],
+            "rpc" => &["lxm", "aud"],
+            "blob" => &["accept"],
+            "account" => &["attr", "action"],
+            "identity" => &["attr"],
+            "space" => &space::NAMES,
+            "include" => &["nsid", "aud"],
             _ => return None,
         };
+        let first = *names.first()?;
         for pair in pairs(query) {
             let (name, _) = pair.ok()?;
-            let known = if name == first {
-                after_colon.is_none()
-            } else {
-                second.is_some_and(|second| name == second)
-            };
-            if !known {
+            if !names.contains(&&*name) || (name == first && after_colon.is_some()) {
                 return None;
             }
         }
@@ -311,7 +317,7 @@ impl<'a> Scope<'a> {
         };
         let other = Values {
             after_colon: None,
-            name: second.unwrap_or_default(),
+            name: names.get(1).copied().unwrap_or_default(),
             query,
         };
         match kind {
@@ -362,6 +368,7 @@ impl<'a> Scope<'a> {
                 "*" => Some(Scope::Identity(IdentityAttr::All)),
                 _ => None,
             },
+            "space" => SpaceScope::read(main).map(Scope::Space),
             _ => {
                 let nsid = main.at_most_one().ok()??;
                 let aud = other.at_most_one().ok()?;
@@ -396,6 +403,7 @@ impl<'a> Scope<'a> {
             }
             Scope::Account { attr, action } => needed_account(*attr, *action),
             Scope::Identity(attr) => needed_identity(*attr),
+            Scope::Space(space) => space.canonical(),
             Scope::Include(include) => {
                 let mut out = Written::new("include");
                 out.after_colon(&include.nsid);
@@ -443,15 +451,18 @@ fn is_nsid_or_any(text: &str) -> bool {
 }
 
 /// Whether this names a service in a DID's document, as in
-/// `did:web:api.bsky.app#bsky_appview`. Only the two kinds of DID atproto
-/// uses are taken, and a `did:web` has to be a plain host name. The
-/// reference also takes hosts no account's service can be at, such as an
-/// address or a name with no dot.
+/// `did:web:api.bsky.app#bsky_appview`.
 fn is_service(text: &str) -> bool {
-    let Some((did, service)) = text.split_once('#') else {
-        return false;
-    };
-    let did_is_good = if let Some(host) = did.strip_prefix("did:web:") {
+    text.split_once('#')
+        .is_some_and(|(did, service)| is_did(did) && !service.is_empty() && is_fragment(service))
+}
+
+/// Whether this is a DID as atproto uses them. There are two kinds, and a
+/// `did:web` has to be a plain host name. The reference also takes hosts no
+/// account and no service can be at, such as an address or a name with no
+/// dot.
+fn is_did(did: &str) -> bool {
+    if let Some(host) = did.strip_prefix("did:web:") {
         // A port is for trying things out on one machine only.
         host.strip_prefix("localhost").is_some_and(|port| {
             port.is_empty()
@@ -464,8 +475,7 @@ fn is_service(text: &str) -> bool {
         did.strip_prefix("did:plc:").is_some_and(|id| {
             id.len() == 24 && id.bytes().all(|b| matches!(b, b'a'..=b'z' | b'2'..=b'7'))
         })
-    };
-    did_is_good && !service.is_empty() && is_fragment(service)
+    }
 }
 
 /// Whether every character is one RFC 3986 lets follow a `#`.
@@ -554,6 +564,15 @@ impl Written {
         self.escaped(value, b"");
     }
 
+    /// Adds each of these actions to a parameter.
+    fn actions(&mut self, name: &str, actions: Actions) {
+        for action in Action::ALL {
+            if actions.has(action) {
+                self.param(name, action.name());
+            }
+        }
+    }
+
     /// Adds a parameter that can have several values: after the colon if
     /// there is one, by name if there are more.
     fn list<T: AsRef<str>>(&mut self, name: &str, values: &[T]) {
@@ -600,11 +619,7 @@ pub(crate) fn repo_scope(mut collections: Vec<Cow<'_, str>>, actions: Actions) -
     let mut out = Written::new("repo");
     out.list("collection", &collections);
     if actions != Actions::ALL {
-        for action in Action::ALL {
-            if actions.has(action) {
-                out.param("action", action.name());
-            }
-        }
+        out.actions("action", actions);
     }
     out.text
 }
@@ -664,8 +679,7 @@ fn blob_scope(mut types: Vec<String>) -> String {
 pub fn needed_repo(action: Action, collection: &str) -> String {
     repo_scope(
         Vec::from([Cow::Borrowed(collection)]),
-        // One bit, for the one action.
-        Actions(1 << action as u8),
+        Actions::only(action),
     )
 }
 
@@ -818,6 +832,8 @@ impl Permissions {
     /// how an account begins to move to another server. The specification
     /// keeps moving out of what this scope allows, and an app password
     /// needs to be a privileged one to do it. The reference allows it.
+    /// Nor does it reach spaces, on this server or on another: whoever agreed
+    /// to it was told nothing of them. The reference allows that too.
     pub fn rpc(&self, aud: &str, lxm: &str) -> bool {
         // Any method of the service that has the messages is the messages.
         let did = aud.split('#').next().unwrap_or_default();
@@ -825,7 +841,9 @@ impl Permissions {
             is_chat(lxm) || (lxm == "*" && did.eq_ignore_ascii_case("did:web:api.bsky.chat"));
         self.any("rpc", |scope| match scope {
             Scope::Generic => {
-                !messages && !lxm.eq_ignore_ascii_case("com.atproto.server.createAccount")
+                !messages
+                    && !is_space_method(lxm)
+                    && !lxm.eq_ignore_ascii_case("com.atproto.server.createAccount")
             }
             Scope::Chat => messages,
             Scope::Rpc {
@@ -845,6 +863,25 @@ impl Permissions {
                 attr: about,
                 action,
             } => about == attr && (reading || action == AccountAction::Manage),
+            _ => false,
+        })
+    }
+
+    /// Whether it may do this in a space, or see a list of these spaces. The
+    /// session is of `account`, a DID, which is who `self` is in a scope.
+    ///
+    /// Only a `space:` scope allows it. What is in a space is for its
+    /// members, and nobody who let an app write posts, or do about what an
+    /// app password does, was told that it would reach there.
+    pub fn space<'s>(
+        &self,
+        account: &str,
+        space: impl Into<SpaceTarget<'s>>,
+        need: SpaceNeed<'_>,
+    ) -> bool {
+        let space = space.into();
+        self.any("space", |scope| match scope {
+            Scope::Space(scope) => scope.allows(account, space, need),
             _ => false,
         })
     }

@@ -28,8 +28,7 @@ tests only.
 - `simcluster-scope.txt`: the list of scopes one real app, simcluster.net, asks
   for at each sign-in, from its source on 22 December 2026.
 
-The `space` cases are about a part of atproto this server does not have. The
-tests check that such a scope is not known and is never given.
+There are many more cases of `space` scopes in `tests/vectors/spaces`.
 
 To make the answers again, in `tests/oracles/reference-pds`:
 

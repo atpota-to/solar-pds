@@ -1,0 +1,636 @@
+{
+ "about": "parseSpaceToken and then jose 5.10.0, as the PDS checks a client attestation.",
+ "made_by": "client-attestation.mjs",
+ "reference": "@atproto/space 0.1.3, star 0.1.2, crypto 0.5.9, syntax 0.8.0, structured-headers 1.0.1",
+ "client_id": "https://app.example.com/client-metadata.json",
+ "audience": "did:plc:ewvi7nxzyoun6zhxrhs64oiz#atproto_pds",
+ "cases": [
+  {
+   "name": "good",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.qX_veoaKta-8wI0ZgGtcJZSk4lB0zMzijBv1o6KI7Kc8D2XOotRIZ--qx6waATqh-y-ICu7Ny_E1EAUb7w24rQ",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": true
+  },
+  {
+   "name": "no kid, one key",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.kKjGsm72LNrNYWApYS7XSHMFcILoSzjLfbKzap6npqpzL_D3Lf7EGmdfwN24zQ06T1yzT6HneggTGd0gK38KPA",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": true
+  },
+  {
+   "name": "no kid, two keys that fit",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.kKjGsm72LNrNYWApYS7XSHMFcILoSzjLfbKzap6npqpzL_D3Lf7EGmdfwN24zQ06T1yzT6HneggTGd0gK38KPA",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     },
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "dDGxjwVayHOx63102HFq0ePfBpCLAMwvkBFT-OtkKBg",
+      "y": "SGfA_asznGxJCjmucE0ptbTC8SRDUKKQWWIs9JtCEVU",
+      "kid": "key-2"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": false,
+   "error": "JWKSMultipleMatchingKeys",
+   "message": "multiple matching keys found in the JSON Web Key Set",
+   "code": "ERR_JWKS_MULTIPLE_MATCHING_KEYS"
+  },
+  {
+   "name": "no kid, the other key is on another curve",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.kKjGsm72LNrNYWApYS7XSHMFcILoSzjLfbKzap6npqpzL_D3Lf7EGmdfwN24zQ06T1yzT6HneggTGd0gK38KPA",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     },
+     {
+      "kty": "EC",
+      "crv": "secp256k1",
+      "x": "jXUA3UwSaF0fVotMK1BI6FNLhzMZ86japhK0aRMux_c",
+      "y": "JfufDrZiuDGZectklz1njrmLr_f2DfgX9H9k_JHUD2A",
+      "kid": "key-k"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": true
+  },
+  {
+   "name": "kid that is not in the set",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6IngifQ.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.sJkE6-hrfXI0wDUBYBKXoZrS7XcCEfaEgGI3-QA-fY1ZE2E7-WZyN57rqd4JzoQdNnFoQZpZVadrE2J1PKrnJQ",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": false,
+   "error": "JWKSNoMatchingKey",
+   "message": "no applicable key found in the JSON Web Key Set",
+   "code": "ERR_JWKS_NO_MATCHING_KEY"
+  },
+  {
+   "name": "kid of the other key",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0yIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.eYnsg1bTx7pLLDLd87F5wTvCjKgDMByxVGg2UT9UW2Jmv15ZRD7qdd9oLaHUMS8eK86-jXwe6SpldtJQmL3xZQ",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     },
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "dDGxjwVayHOx63102HFq0ePfBpCLAMwvkBFT-OtkKBg",
+      "y": "SGfA_asznGxJCjmucE0ptbTC8SRDUKKQWWIs9JtCEVU",
+      "kid": "key-2"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": false,
+   "error": "JWSSignatureVerificationFailed",
+   "message": "signature verification failed",
+   "code": "ERR_JWS_SIGNATURE_VERIFICATION_FAILED"
+  },
+  {
+   "name": "two keys with the same kid",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.qX_veoaKta-8wI0ZgGtcJZSk4lB0zMzijBv1o6KI7Kc8D2XOotRIZ--qx6waATqh-y-ICu7Ny_E1EAUb7w24rQ",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     },
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "dDGxjwVayHOx63102HFq0ePfBpCLAMwvkBFT-OtkKBg",
+      "y": "SGfA_asznGxJCjmucE0ptbTC8SRDUKKQWWIs9JtCEVU",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": false,
+   "error": "JWKSMultipleMatchingKeys",
+   "message": "multiple matching keys found in the JSON Web Key Set",
+   "code": "ERR_JWKS_MULTIPLE_MATCHING_KEYS"
+  },
+  {
+   "name": "empty set",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.qX_veoaKta-8wI0ZgGtcJZSk4lB0zMzijBv1o6KI7Kc8D2XOotRIZ--qx6waATqh-y-ICu7Ny_E1EAUb7w24rQ",
+   "jwks": {
+    "keys": []
+   },
+   "now": 1798000000,
+   "accepted": false,
+   "error": "JWKSNoMatchingKey",
+   "message": "no applicable key found in the JSON Web Key Set",
+   "code": "ERR_JWKS_NO_MATCHING_KEY"
+  },
+  {
+   "name": "key with use: enc",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.qX_veoaKta-8wI0ZgGtcJZSk4lB0zMzijBv1o6KI7Kc8D2XOotRIZ--qx6waATqh-y-ICu7Ny_E1EAUb7w24rQ",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1",
+      "use": "enc"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": false,
+   "error": "JWKSNoMatchingKey",
+   "message": "no applicable key found in the JSON Web Key Set",
+   "code": "ERR_JWKS_NO_MATCHING_KEY"
+  },
+  {
+   "name": "key with use: sig",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.qX_veoaKta-8wI0ZgGtcJZSk4lB0zMzijBv1o6KI7Kc8D2XOotRIZ--qx6waATqh-y-ICu7Ny_E1EAUb7w24rQ",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1",
+      "use": "sig"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": true
+  },
+  {
+   "name": "key with key_ops without verify",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.qX_veoaKta-8wI0ZgGtcJZSk4lB0zMzijBv1o6KI7Kc8D2XOotRIZ--qx6waATqh-y-ICu7Ny_E1EAUb7w24rQ",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1",
+      "key_ops": [
+       "sign"
+      ]
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": false,
+   "error": "JWKSNoMatchingKey",
+   "message": "no applicable key found in the JSON Web Key Set",
+   "code": "ERR_JWKS_NO_MATCHING_KEY"
+  },
+  {
+   "name": "key with another alg",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.qX_veoaKta-8wI0ZgGtcJZSk4lB0zMzijBv1o6KI7Kc8D2XOotRIZ--qx6waATqh-y-ICu7Ny_E1EAUb7w24rQ",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1",
+      "alg": "ES384"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": false,
+   "error": "JWKSNoMatchingKey",
+   "message": "no applicable key found in the JSON Web Key Set",
+   "code": "ERR_JWKS_NO_MATCHING_KEY"
+  },
+  {
+   "name": "ES256K",
+   "token": "eyJhbGciOiJFUzI1NksiLCJ0eXAiOiJhdHByb3RvLWNsaWVudC1hdHRlc3RhdGlvbitqd3QiLCJraWQiOiJrZXktayJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.TLe3X402M_9PN4Mujf4ealB5pikmLQD8aHK2k6lPlqg4LGUyr-Af9uaGxWE9YwoH42Sb3FMTXGT3yLWESky6Ug",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "secp256k1",
+      "x": "jXUA3UwSaF0fVotMK1BI6FNLhzMZ86japhK0aRMux_c",
+      "y": "JfufDrZiuDGZectklz1njrmLr_f2DfgX9H9k_JHUD2A",
+      "kid": "key-k"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": true
+  },
+  {
+   "name": "high S",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.qX_veoaKta-8wI0ZgGtcJZSk4lB0zMzijBv1o6KI7KfD8JowXSu3mRBVOFPl_sVdwbdyorhJ0pO-qcWnDVVspA",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": true
+  },
+  {
+   "name": "aud in an array of one",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjpbImRpZDpwbGM6ZXd2aTdueHp5b3VuNnpoeHJoczY0b2l6I2F0cHJvdG9fcGRzIl0sImlhdCI6MTc5ODAwMDAwMCwiZXhwIjoxNzk4MDAwMDYwLCJqdGkiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCJ9.eJ98YBAKUpOkf9GTtlqdB1jdoM7bdBhy7cmLJ1t-LVB1CZLILyoDzQzPuqj9YVZ64_Y8a2HuNakACRAY-Z42ZA",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": true
+  },
+  {
+   "name": "aud in an array among others",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjpbIngiLCJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiNhdHByb3RvX3BkcyJdLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.FGNFpSRm7TX0hsZjMFlTUrw-B3adnRdqO1tqx0kWJ_h4Ja99XlD-fRIERHwobB7qDaHokASfp28VMyy_LDVF1w",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": true
+  },
+  {
+   "name": "aud for another",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzp4I2F0cHJvdG9fcGRzIiwiaWF0IjoxNzk4MDAwMDAwLCJleHAiOjE3OTgwMDAwNjAsImp0aSI6IjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIn0.xnWIQSoheK3IAob0GBl11OxD-3EpFpiZPP_92hc72Wh6fZgfNF7hrumcLogIV4W0nwxzR5rhAJt0sW6-7xfBnA",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": false,
+   "error": "JWTClaimValidationFailed",
+   "message": "unexpected \"aud\" claim value",
+   "code": "ERR_JWT_CLAIM_VALIDATION_FAILED"
+  },
+  {
+   "name": "typ with application/ before it",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImFwcGxpY2F0aW9uL2F0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.nVkKCYn_GBBTgK2enAt28ci6MhoeyNPIx0WiorofoEwRsoziblOx3oOYo3FO-waG2TA02cGLXRETFD_vdw3GpQ",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": false,
+   "error": "SpaceTokenError",
+   "message": "wrong token type: expected \"atproto-client-attestation+jwt\", got \"application/atproto-client-attestation+jwt\"",
+   "code": "BadJwtType"
+  },
+  {
+   "name": "typ in upper case",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6IkFUUFJPVE8tQ0xJRU5ULUFUVEVTVEFUSU9OK0pXVCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.uiNHyzioZM0cxfWNa35Fs90hbdZ2a8obUwaQgzNY1NU6-MTsBPqlFzDmhiE5sTDG-t9HWRx3LRQpoAJtTflBoA",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": false,
+   "error": "SpaceTokenError",
+   "message": "wrong token type: expected \"atproto-client-attestation+jwt\", got \"ATPROTO-CLIENT-ATTESTATION+JWT\"",
+   "code": "BadJwtType"
+  },
+  {
+   "name": "one second before exp",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.qX_veoaKta-8wI0ZgGtcJZSk4lB0zMzijBv1o6KI7Kc8D2XOotRIZ--qx6waATqh-y-ICu7Ny_E1EAUb7w24rQ",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000059,
+   "accepted": true
+  },
+  {
+   "name": "at exp",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.qX_veoaKta-8wI0ZgGtcJZSk4lB0zMzijBv1o6KI7Kc8D2XOotRIZ--qx6waATqh-y-ICu7Ny_E1EAUb7w24rQ",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000060,
+   "accepted": false,
+   "error": "JWTExpired",
+   "message": "\"exp\" claim timestamp check failed",
+   "code": "ERR_JWT_EXPIRED"
+  },
+  {
+   "name": "3 s after exp",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.qX_veoaKta-8wI0ZgGtcJZSk4lB0zMzijBv1o6KI7Kc8D2XOotRIZ--qx6waATqh-y-ICu7Ny_E1EAUb7w24rQ",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000063,
+   "accepted": false,
+   "error": "JWTExpired",
+   "message": "\"exp\" claim timestamp check failed",
+   "code": "ERR_JWT_EXPIRED"
+  },
+  {
+   "name": "nbf ahead",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiLCJuYmYiOjE3OTgwMDAwMDF9.fBvL0WGlpMBThrDQ_djI3NSycWmB2HnzoyF_ijoQQyk0jXPH8kGFirZQ9-SDED5FtnozZWefWwH7nogJgS9xQA",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": false,
+   "error": "JWTClaimValidationFailed",
+   "message": "\"nbf\" claim timestamp check failed",
+   "code": "ERR_JWT_CLAIM_VALIDATION_FAILED"
+  },
+  {
+   "name": "iat ahead",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDEwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.PAGdv3nfnY-G6zNRcWuu2qqU2QnN11O8j9xH3xeiZCMhzgVD16ZkmmgWmmNC_jfy4f0JTwpyeH33meqiopp6pA",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": true
+  },
+  {
+   "name": "no iat",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJleHAiOjE3OTgwMDAwNjAsImp0aSI6IjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIn0.lNRlLe_GAr8aOrWr-4r0IG8UAZEcCVkzhUWP3ooVT79VSmpnJyf_tdJmoS7eRtOLuHZLrF_WS3IC_NYU2a-YXQ",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": true
+  },
+  {
+   "name": "iat is a string",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOiJ4IiwiZXhwIjoxNzk4MDAwMDYwLCJqdGkiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCJ9.zdB33mDJ3AfLeIJWw3sKc77AjUlaXufvGa6n60GaaZg-4q1A1jjxGvIG5E0WsH4Wba7_G2wSzOZ0m9_gT3rWfA",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": false,
+   "error": "JWTClaimValidationFailed",
+   "message": "\"iat\" claim must be a number",
+   "code": "ERR_JWT_CLAIM_VALIDATION_FAILED"
+  },
+  {
+   "name": "lives ten years",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MjExMzM2MDAwMCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.pb4K_vq_Ur9JiS0sVa-C_T2V4Ejj8KQXkemDkUdyMJ96hl_y4ZtNtJWi-LYM71SgoIVRw9gCJEFnO-OkXcmveA",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": true
+  },
+  {
+   "name": "crit",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIiwiY3JpdCI6WyJ4Il0sIngiOjF9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.AU_oh5V5YRh74v68ux_eG5ihQJB4_uZBzHeZZvPnMyUDPRSgvMAcbfSazKM8qPR_ExhEBUe2Tlsi5tf7Veddig",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": false,
+   "error": "JOSENotSupported",
+   "message": "Extension Header Parameter \"x\" is not recognized",
+   "code": "ERR_JOSE_NOT_SUPPORTED"
+  },
+  {
+   "name": "exp with a fraction",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDAzMC41LCJqdGkiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCJ9.n4rcSpZn12BmvUyOmsjR3btOWIztiZWbPX3JS3FHNvwybIsJgIMtuiVMrfNPvo1VprLdv8sCU_ycrEL-jdO-8Q",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": true
+  },
+  {
+   "name": "signed by another key",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ.nfRv7A3mVQs3g0Oq2sBtggvDZqFvy6AD2LiWE6S0eRBaDRcf2JKl-4FO-s-GISQSQgnV0rtylbbrqwL9wQR5sw",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": false,
+   "error": "JWSSignatureVerificationFailed",
+   "message": "signature verification failed",
+   "code": "ERR_JWS_SIGNATURE_VERIFICATION_FAILED"
+  },
+  {
+   "name": "iss is not sub",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbngiLCJzdWIiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6ImRpZDpwbGM6ZXd2aTdueHp5b3VuNnpoeHJoczY0b2l6I2F0cHJvdG9fcGRzIiwiaWF0IjoxNzk4MDAwMDAwLCJleHAiOjE3OTgwMDAwNjAsImp0aSI6IjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIn0.7p9NvJWSQYLF5NRP9isF2h4BHAvFoTxymD57jM85ES0sciNgPWOI7E8c_ehIfVgXAhV1f8pUaQbblcW0BHJGGA",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": false,
+   "error": "SpaceTokenError",
+   "message": "client attestation \"iss\" and \"sub\" must both be the client_id",
+   "code": "BadJwtIss"
+  },
+  {
+   "name": "jti is a number",
+   "token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0cHJvdG8tY2xpZW50LWF0dGVzdGF0aW9uK2p3dCIsImtpZCI6ImtleS0xIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9jbGllbnQtbWV0YWRhdGEuanNvbiIsInN1YiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiZGlkOnBsYzpld3ZpN254enlvdW42emh4cmhzNjRvaXojYXRwcm90b19wZHMiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwianRpIjoxfQ.VQSd5A3pFh8IaNxN0rlXg3HngixoJf97u6390XwYEK5xLgLKl0Pd8Fzbx8EDRqajNzIywQpFx2vctx7NPszseA",
+   "jwks": {
+    "keys": [
+     {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "PvfjK6wbUafcy6w0Ix4vBHVw7qaq-LKS58fjTS09F_U",
+      "y": "wiBedcu-RQ0EHXlZ5hVLrSmSEoQMHEbbfIxO3Wm77_k",
+      "kid": "key-1"
+     }
+    ]
+   },
+   "now": 1798000000,
+   "accepted": false,
+   "error": "SpaceTokenError",
+   "message": "a clientAttestation token requires a \"jti\"",
+   "code": "BadJwt"
+  }
+ ]
+}

@@ -159,6 +159,16 @@ impl<'a> Jwt<'a> {
         }
     }
 
+    /// Whether the token is for `whom`, by its `aud`, which can name several.
+    pub(crate) fn is_for(&self, whom: &str) -> bool {
+        let named = |aud: &Value| matches!(aud, Value::Text(aud) if aud == whom);
+        match self.claims.get("aud") {
+            Some(Value::Array(all)) => all.iter().any(named),
+            Some(one) => named(one),
+            None => false,
+        }
+    }
+
     /// A claim that is a time, in seconds since 1970, if it is there.
     pub fn time(&self, claim: &'static str) -> Result<Option<i64>, JwtError> {
         match self.claims.get(claim) {

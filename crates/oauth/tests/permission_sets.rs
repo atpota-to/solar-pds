@@ -1,9 +1,6 @@
 //! Permission sets written out, against what the reference makes of the same
 //! ones: small ones made to try a rule each, and real ones as their
 //! publishers have them.
-//!
-//! The one difference is that the permissions for spaces are left out, since
-//! this server has none.
 
 #![allow(
     clippy::unwrap_used,
@@ -34,14 +31,13 @@ fn include(scope: &str) -> Include<'_> {
     }
 }
 
-/// The scopes of a vector, but for the ones for spaces.
-fn without_spaces(scopes: &Value) -> Vec<&str> {
+/// The scopes of a vector.
+fn scopes(scopes: &Value) -> Vec<&str> {
     scopes
         .as_array()
         .unwrap()
         .iter()
         .map(|scope| scope.as_str().unwrap())
-        .filter(|scope| !scope.starts_with("space:"))
         .collect()
 }
 
@@ -56,7 +52,10 @@ fn expand(set: &PermissionSet, include: &Include<'_>) -> Vec<String> {
     for scope in &scopes {
         // Each is a scope, already in its normal form.
         let read = Scope::parse(scope);
-        assert!(matches!(read, Scope::Repo { .. } | Scope::Rpc { .. }));
+        assert!(matches!(
+            read,
+            Scope::Repo { .. } | Scope::Rpc { .. } | Scope::Space(_)
+        ));
         assert_eq!(read.canonical(), *scope);
     }
     scopes
@@ -76,11 +75,7 @@ fn a_set_comes_to_what_the_reference_says() {
             "defs": { "main": case["permissionSet"] },
         });
         let set = PermissionSet::read(&include.nsid, &document(&doc)).unwrap();
-        assert_eq!(
-            expand(&set, &include),
-            without_spaces(&case["scopes"]),
-            "{case}"
-        );
+        assert_eq!(expand(&set, &include), scopes(&case["scopes"]), "{case}");
     }
 }
 
@@ -109,7 +104,7 @@ fn the_sets_people_publish_come_to_what_the_reference_says() {
         assert_eq!(Scope::parse(scope).canonical(), case["normalized"]);
         assert_eq!(
             expand(&set, &include(scope)),
-            without_spaces(&case["scopes"]),
+            scopes(&case["scopes"]),
             "{scope}"
         );
     }

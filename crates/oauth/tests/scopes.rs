@@ -17,8 +17,8 @@ use serde_json::Value;
 use solarpds_oauth::include::sets_asked;
 use solarpds_oauth::scope::{
     AccountAction, AccountAttr, Action, IdentityAttr, ListError, MAX_GRANTED_LEN, MAX_LIST_LEN,
-    MAX_LIST_SCOPES, Permissions, Scope, check_list, grant, needed_account, needed_blob,
-    needed_identity, needed_repo, needed_rpc,
+    MAX_LIST_SCOPES, Permissions, Scope, SpaceNeed, SpaceTarget, check_list, grant, needed_account,
+    needed_blob, needed_identity, needed_repo, needed_rpc, needed_space,
 };
 
 fn vectors() -> Value {
@@ -88,6 +88,8 @@ const READ_OTHERWISE: &[(&str, Option<&str>)] = &[
         "rpc:app.bsky.feed.getFeed?aud=did:web:a_b.example.com%23svc",
         None,
     ),
+    // A kind of DID no account has, so no space can be kept by it.
+    ("space:net.example.rooms?authority=did:key:abc", None),
 ];
 
 #[test]
@@ -105,10 +107,7 @@ fn a_scope_is_read_and_written_as_the_reference_does() {
             }
             known => Some(known.canonical()),
         };
-        let want = if text.starts_with("space") {
-            // This server has no spaces, and does not give what it lacks.
-            None
-        } else if let Some((_, want)) = READ_OTHERWISE.iter().find(|(t, _)| *t == text) {
+        let want = if let Some((_, want)) = READ_OTHERWISE.iter().find(|(t, _)| *t == text) {
             assert_ne!(*want, theirs, "{text} is listed and does not differ");
             otherwise += 1;
             *want
@@ -150,13 +149,17 @@ fn action(name: &Value) -> Action {
     }
 }
 
+/// Who is signed in, where that matters. They keep no space that is asked
+/// about.
+const ME: &str = "did:plc:mmmmmmmmmmmmmmmmmmmmmmmm";
+
 /// What this answers to the question of a case, and the scope it names as
-/// missing. `None` for a question about spaces, which it does not have.
-fn answer(scopes: &str, case: &Value) -> Option<(bool, String)> {
+/// missing.
+fn answer(scopes: &str, case: &Value) -> (bool, String) {
     let may = Permissions::new(scopes.into());
     let question = &case["question"];
     let text = |key: &str| question[key].as_str().unwrap();
-    Some(match case["resource"].as_str().unwrap() {
+    match case["resource"].as_str().unwrap() {
         "repo" => {
             let (action, collection) = (action(&question["action"]), text("collection"));
             (
@@ -191,9 +194,22 @@ fn answer(scopes: &str, case: &Value) -> Option<(bool, String)> {
             };
             (may.identity(attr), needed_identity(attr))
         }
-        "space" => return None,
+        "space" => {
+            let space = SpaceTarget {
+                kind: text("spaceType"),
+                authority: text("authority"),
+                skey: text("skey"),
+            };
+            let need = match question["action"].as_str() {
+                Some("read") => SpaceNeed::Read,
+                Some("read_self") => SpaceNeed::ReadSelf,
+                Some(_) => SpaceNeed::Record(action(&question["action"]), text("collection")),
+                None => SpaceNeed::Manage(action(&question["manage"])),
+            };
+            (may.space(ME, space, need), needed_space(space, need))
+        }
         other => panic!("{other}"),
-    })
+    }
 }
 
 /// The questions this answers otherwise than the reference: the scopes, the
@@ -246,9 +262,7 @@ fn a_list_allows_what_the_reference_allows() {
     let mut otherwise = 0;
     for case in cases(&vectors(), "permissions") {
         let scopes = case["scopes"].as_str().unwrap();
-        let Some((ours, needed)) = answer(scopes, &case) else {
-            continue;
-        };
+        let (ours, needed) = answer(scopes, &case);
         let question = &case["question"];
         let about = ["lxm", "mime", "collection"]
             .iter()
@@ -274,14 +288,14 @@ fn a_list_allows_what_the_reference_allows() {
         }
         assert_eq!(needed, case["needed"], "{case}");
         if !matches!(Scope::parse(&needed), Scope::Unknown(_)) && !needed.ends_with("/*") {
-            assert!(answer(&needed, &case).unwrap().0, "{case}");
+            assert!(answer(&needed, &case).0, "{case}");
         }
         // The same scopes in their normal form allow the same.
         let normal: Vec<String> = scopes
             .split(' ')
             .map(|scope| Scope::parse(scope).canonical())
             .collect();
-        assert_eq!(answer(&normal.join(" "), &case).unwrap().0, ours, "{case}");
+        assert_eq!(answer(&normal.join(" "), &case).0, ours, "{case}");
     }
     assert_eq!(otherwise, ANSWERED_OTHERWISE.len());
 }
@@ -308,7 +322,6 @@ fn a_real_apps_list_is_taken_and_its_set_written_out_where_it_stood() {
     let given = grant(asked, &[set.into()]).unwrap();
     let want: Vec<&str> = asked
         .split(' ')
-        .filter(|scope| !scope.starts_with("space:"))
         .map(|scope| {
             if scope.starts_with("include:") {
                 set
@@ -323,6 +336,14 @@ fn a_real_apps_list_is_taken_and_its_set_written_out_where_it_stood() {
     assert!(may.repo(Action::Create, "org.atgrp.thing"));
     assert!(may.blob("image/png"));
     assert!(!may.blob("video/mp4"));
+    // It may write messages in the group's rooms, and not in the open.
+    let rooms = SpaceTarget {
+        kind: "net.simcluster.rooms",
+        authority: "did:plc:abqp36iodrdpajuied3h3spq",
+        skey: "self",
+    };
+    let write = SpaceNeed::Record(Action::Create, "net.simcluster.message");
+    assert!(may.space(ME, rooms, write));
     assert!(!may.repo(Action::Create, "net.simcluster.message"));
 }
 
@@ -418,6 +439,10 @@ const NAMES: &[&str] = &[
     "accept=",
     "attr=",
     "nsid=",
+    "spaceType=",
+    "authority=",
+    "skey=",
+    "manage=",
     "%61ction=",
     "x=",
     "",
@@ -436,6 +461,8 @@ const VALUES: &[&str] = &[
     "update",
     "delete",
     "read",
+    "read_self",
+    "self",
     "manage",
     "email",
     "status",
@@ -497,7 +524,7 @@ fn whatever_is_put_together_is_read_or_left_alone() {
         assert_eq!(again.canonical(), normal, "{text}");
         assert_eq!(check_list(&normal), Ok(()), "{text}");
         let (as_written, as_normal) = (Permissions::new(text.clone()), Permissions::new(normal));
-        for may in ["repo", "rpc", "blob", "account", "identity"] {
+        for may in ["repo", "rpc", "blob", "account", "identity", "space"] {
             let ask = |list: &Permissions| match may {
                 "repo" => {
                     list.repo(Action::Create, "a.b.c") as u8
@@ -512,6 +539,19 @@ fn whatever_is_put_together_is_read_or_left_alone() {
                 "account" => {
                     list.account(AccountAttr::Email, AccountAction::Read) as u8
                         | (list.account(AccountAttr::Email, AccountAction::Manage) as u8) << 1
+                }
+                "space" => {
+                    let own = SpaceTarget {
+                        kind: "a.b.c",
+                        authority: ME,
+                        skey: "self",
+                    };
+                    let all = SpaceTarget::listed(None, None);
+                    let write = SpaceNeed::Record(Action::Update, "a.b.d");
+                    list.space(ME, own, SpaceNeed::ReadSelf) as u8
+                        | (list.space(ME, own, write) as u8) << 1
+                        | (list.space(ME, own, SpaceNeed::Manage(Action::Delete)) as u8) << 2
+                        | (list.space(ME, all, SpaceNeed::Read) as u8) << 3
                 }
                 _ => {
                     list.identity(IdentityAttr::Handle) as u8

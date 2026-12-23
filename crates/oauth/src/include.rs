@@ -9,10 +9,12 @@
 //! ([`PermissionSet::expand`]).
 //!
 //! A publisher can give away only what is its own: a set called
-//! `com.example.authBasic` can hold collections and methods whose names
-//! begin `com.example.`, and nothing else.
+//! `com.example.authBasic` can hold collections, methods and types of space
+//! whose names begin `com.example.`, and nothing else.
 
-use crate::scope::{Actions, ListError, Scope, is_nsid, repo_scope, rpc_scope, with_aud};
+use crate::scope::{
+    Actions, ListError, SPACE_NAMES, Scope, is_nsid, repo_scope, rpc_scope, space_scope, with_aud,
+};
 use alloc::borrow::Cow;
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -135,21 +137,14 @@ impl PermissionSet {
     /// one for a kind of thing a set cannot give. The reference refuses the
     /// whole document over some of these; it gives nothing this does not.
     pub fn read(nsid: &str, document: &Value) -> Result<PermissionSet, SetError> {
-        if text(document, "$type") != Some("com.atproto.lexicon.schema")
-            || document.get("lexicon") != Some(&Value::Int(1))
-            || text(document, "id") != Some(nsid)
-        {
-            return Err(SetError::WrongDocument);
-        }
+        let main = lexicon(nsid, document).ok_or(SetError::WrongDocument)?;
         // The set's own names are those that begin as its name does, up to
         // and with the last dot.
         let own = nsid
             .rfind('.')
             .and_then(|dot| nsid.get(..=dot))
             .ok_or(SetError::WrongDocument)?;
-        let set = document
-            .get("defs")
-            .and_then(|defs| defs.get("main"))
+        let set = main
             .filter(|main| text(main, "type") == Some("permission-set"))
             .ok_or(SetError::NotASet)?;
         let Some(Value::Array(listed)) = set.get("permissions") else {
@@ -216,29 +211,40 @@ impl Permission {
     /// Reads one permission of a set whose own names begin with `own`.
     /// `None` if it cannot be given.
     fn read(own: &str, permission: &Value) -> Option<Permission> {
-        // What it says, and the names it may say it by.
-        let (names_key, others): (_, &[&str]) = match text(permission, "resource")? {
-            "repo" => ("collection", &["action"]),
-            "rpc" => ("lxm", &["aud", "inheritAud"]),
-            _ => return None,
-        };
         let Value::Map(map) = permission else {
             return None;
         };
+        // What it gives, and the names it may say it by.
+        let resource = text(permission, "resource")?;
+        let names: &[&str] = match resource {
+            "repo" => &["collection", "action"],
+            "rpc" => &["lxm", "aud", "inheritAud"],
+            "space" => &SPACE_NAMES,
+            _ => return None,
+        };
         let understood = text(permission, "type") == Some("permission")
-            && map.keys().map(|key| key.0.as_str()).all(|key| {
-                key == "type" || key == "resource" || key == names_key || others.contains(&key)
+            && map
+                .keys()
+                .map(|key| key.0.as_str())
+                .all(|key| key == "type" || key == "resource" || names.contains(&key));
+        if !understood {
+            return None;
+        }
+        if resource == "space" {
+            return Some(Permission {
+                scope: Permission::space(own, permission)?.into(),
+                inherits_aud: false,
             });
+        }
         // `*` would be everyone's names, and is not an NSID.
-        let names = texts(permission.get(names_key)?)?;
-        if !understood
-            || !names
-                .iter()
-                .all(|name| name.starts_with(own) && is_nsid(name))
+        let names = texts(permission.get(names.first()?)?)?;
+        if !names
+            .iter()
+            .all(|name| name.starts_with(own) && is_nsid(name))
         {
             return None;
         }
-        if names_key == "collection" {
+        if resource == "repo" {
             let actions = match permission.get("action") {
                 None => Actions::ALL,
                 Some(listed) => texts(listed)?
@@ -262,10 +268,48 @@ impl Permission {
             inherits_aud: aud.is_none(),
         })
     }
+
+    /// The scope of a permission for spaces, or `None` if it cannot be given.
+    /// Only their type has to be the set's own. Who keeps them is anybody, and
+    /// what is written there can be anyone's kind of record: that is what
+    /// spaces are for.
+    fn space(own: &str, permission: &Value) -> Option<String> {
+        let mut parameters = Vec::new();
+        for name in SPACE_NAMES {
+            let Some(value) = permission.get(name) else {
+                continue;
+            };
+            match (name, value) {
+                ("collection" | "action" | "manage", listed) => {
+                    parameters.extend(texts(listed)?.into_iter().map(|value| (name, value)));
+                }
+                (_, Value::Text(value)) => parameters.push((name, Cow::Borrowed(value.as_str()))),
+                _ => return None,
+            }
+        }
+        // That leaves `*` out as well.
+        if !text(permission, "spaceType")?.starts_with(own) {
+            return None;
+        }
+        let parameters: Vec<(&str, &str)> = parameters
+            .iter()
+            .map(|(name, value)| (*name, &**value))
+            .collect();
+        space_scope(&parameters)
+    }
+}
+
+/// The main definition of the lexicon document for `nsid` in this record, if
+/// it has one. `None` if the record is not that document.
+pub(crate) fn lexicon<'v>(nsid: &str, record: &'v Value) -> Option<Option<&'v Value>> {
+    (text(record, "$type") == Some("com.atproto.lexicon.schema")
+        && record.get("lexicon") == Some(&Value::Int(1))
+        && text(record, "id") == Some(nsid))
+    .then(|| record.get("defs").and_then(|defs| defs.get("main")))
 }
 
 /// The text at `key`, if there is any.
-fn text<'v>(value: &'v Value, key: &str) -> Option<&'v str> {
+pub(crate) fn text<'v>(value: &'v Value, key: &str) -> Option<&'v str> {
     match value.get(key) {
         Some(Value::Text(text)) => Some(text),
         _ => None,
@@ -306,7 +350,7 @@ pub fn unseen(c: char) -> bool {
 /// The page has to set them off as someone else's by more than quotation
 /// marks: there are too many characters that look like one to take them all
 /// out. `None` if nothing is left.
-fn shown(text: &str, most: usize) -> Option<String> {
+pub(crate) fn shown(text: &str, most: usize) -> Option<String> {
     let mut out = String::new();
     let mut left = most;
     let mut gap = false;
