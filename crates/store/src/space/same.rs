@@ -67,7 +67,8 @@ pub struct SameAt {
     pub here: [u8; 32],
     /// Where the repo stood there, with its digest as that server gives it; the
     /// revision 0 and that of nothing if there was none. `None` while only the
-    /// settings have come from there, and the repo is still to be brought.
+    /// settings have come from there, or are about to go there if it went, and the
+    /// repo is still to follow.
     pub there: Option<(Tid, [u8; 32])>,
 }
 
