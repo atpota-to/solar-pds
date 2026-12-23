@@ -401,6 +401,44 @@ fn what_is_wrong_with_a_request_is_said_in_one_order_and_changes_nothing() {
     assert!(two.is_none());
 }
 
+/// A list can have names on it that are as long as a record's key can be, under
+/// which each member is kept. A page of it is in memory until the last of it has
+/// gone, so it ends when it is long, and the next goes on from there.
+#[test]
+fn a_page_of_members_with_long_names_ends_before_it_has_all_that_were_asked_for() {
+    let home = home();
+    let app = Client::public(1);
+    let ann = home.session(&app);
+    let space = made(&ann, "long", &by_members(false, false));
+    let name = |n: usize| format!("did:key:{n:04}{}", "z".repeat(500));
+    let all: Vec<String> = (0..1_000).map(name).collect();
+    for some in all.chunks(100) {
+        let some: Vec<_> = some.iter().map(|did| (did.as_str(), true, true)).collect();
+        done(&ann.post(PUT, &json!({"space": space, "members": listed(&some)})));
+    }
+    let (mut names, mut sizes, mut cursor) = (Vec::new(), Vec::new(), String::new());
+    loop {
+        let reply = members(&ann, &space, &format!("&limit=1000{cursor}"));
+        let page = reply.json();
+        let Some(next) = page["cursor"].as_str() else {
+            assert_eq!(page, json!({"members": []}));
+            break;
+        };
+        let here = page["members"].as_array().unwrap().iter();
+        names.extend(here.map(|one| one["did"].as_str().unwrap().to_owned()));
+        assert_eq!(names.last().map(String::as_str), Some(next));
+        sizes.push(reply.text().len());
+        cursor = format!("&cursor={next}");
+    }
+    assert_eq!(names, all);
+    assert_eq!(sizes.len(), 3, "{sizes:?}");
+    // One entry over, and the cursor.
+    assert!(
+        sizes.iter().all(|size| *size < PAGE_BYTES + 1_200),
+        "{sizes:?}"
+    );
+}
+
 #[test]
 fn members_are_put_changed_taken_off_and_listed_by_their_dids() {
     let home = home();

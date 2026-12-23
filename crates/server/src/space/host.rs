@@ -13,12 +13,12 @@
 
 use super::caller::no_space;
 use super::notifier::News;
+use super::page::PAGE_BYTES;
 use super::{Call, Caller, Given, Office};
 use crate::oauth::unix_micros;
 use crate::respond::procedure::{deactivated, json_body, next_rkey, nothing};
 use crate::respond::{
-    App, Auth, Failure, JSON, MAX_LIST_BYTES, Response, field, internal, invalid, log, named, with,
-    writes_closed,
+    App, Auth, Failure, JSON, Response, field, internal, invalid, log, named, with, writes_closed,
 };
 use solarpds_drisl::{Value, to_json};
 use solarpds_oauth::scope::{ManageOp, SpaceNeed};
@@ -264,7 +264,7 @@ pub(super) fn list_members(
             last.clear();
             last.push_str(did);
             count += 1;
-            count < limit && body.len() < MAX_LIST_BYTES
+            count < limit && body.len() < PAGE_BYTES
         })?;
     drop(app);
     body.push(b']');
