@@ -16,13 +16,13 @@
 //! and this machine does not know it: a name can still have the server
 //! knock there.
 
+use crate::deadline::{Lookups, MAX_LOOKUPS, MAX_SPACE_LOOKUPS};
 use crate::{Answer, Error, Limits, Reach, Target, request_to, system_lookup, target, tls_config};
 use rustls::ClientConfig;
 use rustls::client::Resumption;
 use solarpds_syntax::Handle;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
 use std::time::{Duration, Instant};
 
 /// How long a request may take in all when the caller sets no deadline. A
@@ -36,13 +36,22 @@ const MAX_URL: usize = 2048;
 /// Only where anyone could go.
 static PUBLIC: Reach = Reach {
     lookup: system_lookup,
-    running: {
-        static RUNNING: AtomicUsize = AtomicUsize::new(0);
-        &RUNNING
+    lookups: {
+        static LOOKUPS: Lookups = Lookups::up_to(MAX_LOOKUPS);
+        &LOOKUPS
     },
     allowed: Some(is_public),
     own: own_address,
     tls: tls_keeping_nothing,
+};
+
+/// The same places, with another count of the lookups on the way there.
+static FOR_SPACES: Reach = Reach {
+    lookups: {
+        static LOOKUPS: Lookups = Lookups::up_to(MAX_SPACE_LOOKUPS);
+        &LOOKUPS
+    },
+    ..PUBLIC
 };
 
 /// The IPv6 address of this machine that a connection to `there` would come
@@ -96,6 +105,20 @@ pub fn request_public(
     limits: &Limits,
 ) -> Result<Answer, Error> {
     request_within(method, url, headers, body, limits, &PUBLIC)
+}
+
+/// [`request_public`], for what is asked about spaces. It goes to the same
+/// places, and its lookups of names are counted apart, up to
+/// [`MAX_SPACE_LOOKUPS`]: names made to hang here cannot keep anyone from
+/// signing in, nor the other way about.
+pub fn request_for_spaces(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+    limits: &Limits,
+) -> Result<Answer, Error> {
+    request_within(method, url, headers, body, limits, &FOR_SPACES)
 }
 
 /// [`request_public`], with what it reaches through given. The checks of
@@ -244,7 +267,7 @@ mod tests {
     use std::io::{self, Read, Write};
     use std::net::{Ipv6Addr, SocketAddr, TcpListener, TcpStream};
     use std::sync::OnceLock;
-    use std::sync::atomic::Ordering;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::thread::sleep;
 
     /// The first and last addresses of every range left out of IPv4, and
@@ -526,7 +549,7 @@ mod tests {
     fn test_reach() -> Reach {
         Reach {
             lookup: this_machine,
-            running: Box::leak(Box::default()),
+            lookups: Box::leak(Box::new(Lookups::up_to(MAX_LOOKUPS))),
             allowed: Some(public_or_this_machine),
             own: |_| None,
             tls: test_tls,
@@ -764,6 +787,35 @@ mod tests {
                 .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
                 .unwrap();
         });
+    }
+
+    #[test]
+    fn names_that_hang_for_spaces_leave_signing_in_its_lookups() {
+        fn hangs(_: &str, _: u16) -> io::Result<Vec<SocketAddr>> {
+            std::thread::sleep(Duration::from_secs(3));
+            Ok(Vec::new())
+        }
+        fn none(_: &str, _: u16) -> io::Result<Vec<SocketAddr>> {
+            Ok(Vec::new())
+        }
+        let url = "https://a.example.com/";
+        let kind = |lookup, reach: &Reach, millis| {
+            let reach = Reach { lookup, ..*reach };
+            match request_within("GET", url, &[], &[], &within(millis), &reach) {
+                Err(Error::Connect(e)) => e.kind(),
+                got => panic!("{got:?}"),
+            }
+        };
+        let began = Instant::now();
+        for _ in 0..MAX_SPACE_LOOKUPS {
+            assert_eq!(kind(hangs, &FOR_SPACES, 10), io::ErrorKind::TimedOut);
+        }
+        assert_eq!(kind(none, &PUBLIC, 60_000), io::ErrorKind::NotFound);
+        // On a machine so slow that the first has ended there is room again.
+        let full = kind(none, &FOR_SPACES, 60_000);
+        if began.elapsed() < Duration::from_secs(3) {
+            assert_eq!(full, io::ErrorKind::ResourceBusy);
+        }
     }
 
     #[test]

@@ -98,25 +98,55 @@ impl Write for Timed {
 /// than there are ever waits at once: three times as many. One that glibc
 /// takes 28 seconds over, begun as a wait of twenty ends, is still there when
 /// the wait after the next begins. With musl it is never more than two.
-pub const MAX_LOOKUPS: usize = 51;
+pub const MAX_LOOKUPS: usize = 27;
 
-/// One of the [`MAX_LOOKUPS`] places, given back when dropped.
-struct Place(&'static AtomicUsize);
+/// The same for what is asked about spaces, which has a count of its own: a
+/// crowd at one of the two then leaves the other its lookups.
+pub const MAX_SPACE_LOOKUPS: usize = 36;
+
+/// A count of the lookups that are running, those given up on included.
+#[derive(Debug)]
+pub(crate) struct Lookups {
+    /// How many there are.
+    running: AtomicUsize,
+    /// How many there may be.
+    most: usize,
+}
+
+impl Lookups {
+    /// None running, and at most this many to come.
+    pub(crate) const fn up_to(most: usize) -> Lookups {
+        Lookups {
+            running: AtomicUsize::new(0),
+            most,
+        }
+    }
+
+    /// How many are running.
+    #[cfg(test)]
+    pub(crate) fn running(&self) -> usize {
+        self.running.load(Ordering::Acquire)
+    }
+}
+
+/// One of the places a count of [`Lookups`] has, given back when dropped.
+struct Place(&'static Lookups);
 
 impl Place {
-    fn take(running: &'static AtomicUsize) -> Option<Place> {
-        running
+    fn take(lookups: &'static Lookups) -> Option<Place> {
+        lookups
+            .running
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < MAX_LOOKUPS).then_some(n + 1)
+                (n < lookups.most).then_some(n + 1)
             })
             .ok()
-            .map(|_| Place(running))
+            .map(|_| Place(lookups))
     }
 }
 
 impl Drop for Place {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
+        self.0.running.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -128,18 +158,18 @@ impl Drop for Place {
 /// measured at 5 seconds for musl, which the static builds have, and at 28
 /// for glibc with three name servers that say nothing. A name server that
 /// has glibc ask again over TCP, and then says nothing, can hold it for
-/// minutes. Until it ends it keeps its place in `running`, so names that
-/// hang can hold [`MAX_LOOKUPS`] threads and never more. When all are held,
-/// a lookup fails at once.
+/// minutes. Until it ends it keeps its place in `lookups`, so names that
+/// hang can hold as many threads as that count has places and never more.
+/// When all are held, a lookup fails at once.
 pub(crate) fn lookup_by(
     deadline: Instant,
     lookup: Lookup,
-    running: &'static AtomicUsize,
+    lookups: &'static Lookups,
     host: &str,
     port: u16,
 ) -> io::Result<Vec<SocketAddr>> {
     left(deadline)?;
-    let place = Place::take(running).ok_or_else(|| {
+    let place = Place::take(lookups).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::ResourceBusy,
             "too many names are still being looked up",
@@ -183,7 +213,7 @@ mod tests {
 
     #[test]
     fn a_lookup_that_hangs_is_given_up_on_and_only_so_many_hang() {
-        static RUNNING: AtomicUsize = AtomicUsize::new(0);
+        static RUNNING: Lookups = Lookups::up_to(MAX_LOOKUPS);
         let began = Instant::now();
         for _ in 0..MAX_LOOKUPS {
             let deadline = Instant::now() + Duration::from_millis(20);
@@ -198,24 +228,24 @@ mod tests {
             assert_eq!(got.unwrap_err().kind(), io::ErrorKind::ResourceBusy);
         }
         // Each gives its place back when it does end.
-        while RUNNING.load(Ordering::Acquire) > 0 {
+        while RUNNING.running() > 0 {
             assert!(began.elapsed() < Duration::from_secs(60));
             std::thread::sleep(Duration::from_millis(20));
         }
         let later = Instant::now() + Duration::from_secs(60);
         let got = lookup_by(later, quick, &RUNNING, "a.example.com", 443).unwrap();
         assert_eq!(got, [SocketAddr::from(([192, 0, 2, 1], 443))]);
-        assert_eq!(RUNNING.load(Ordering::Acquire), 0);
+        assert_eq!(RUNNING.running(), 0);
     }
 
     #[test]
     fn a_deadline_that_has_passed_starts_no_lookup() {
-        static RUNNING: AtomicUsize = AtomicUsize::new(0);
+        static RUNNING: Lookups = Lookups::up_to(MAX_LOOKUPS);
         fn never(_: &str, _: u16) -> io::Result<Vec<SocketAddr>> {
             panic!("looked up");
         }
         let got = lookup_by(Instant::now(), never, &RUNNING, "a.example.com", 443);
         assert_eq!(got.unwrap_err().kind(), io::ErrorKind::TimedOut);
-        assert_eq!(RUNNING.load(Ordering::Acquire), 0);
+        assert_eq!(RUNNING.running(), 0);
     }
 }

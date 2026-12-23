@@ -9,25 +9,25 @@
 //! and, for who sets one, the moment the whole of it must be over.
 //!
 //! [`request`] and [`open`] go wherever they are told, for addresses the
-//! owner gave. [`request_public`] is for one a stranger gave, and goes only
-//! where anyone could. No redirect is ever followed: one comes back as the
-//! answer. [`txt`] reads TXT records, which the standard library cannot.
+//! owner gave. [`request_public`] and [`request_for_spaces`] are for one a
+//! stranger gave, and go only where anyone could. No redirect is ever
+//! followed: one comes back as the answer. [`txt`] reads TXT records, which
+//! the standard library cannot.
 
 mod deadline;
 mod dns;
 mod public;
 
-pub use deadline::MAX_LOOKUPS;
+pub use deadline::{MAX_LOOKUPS, MAX_SPACE_LOOKUPS};
 pub use dns::txt;
-pub use public::request_public;
+pub use public::{request_for_spaces, request_public};
 
-use deadline::{Lookup, Timed, left, lookup_by};
+use deadline::{Lookup, Lookups, Timed, left, lookup_by};
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
-use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -188,10 +188,10 @@ fn tls_config() -> Result<Arc<ClientConfig>, Error> {
         .ok_or(Error::Answer("no TLS settings could be made"))
 }
 
-/// Where a request may go, and how it finds its way there. There are two
-/// in the program, [`ANYWHERE`] and the one [`request_public`] uses. The
-/// parts are named here so that this crate's own tests can stand in for
-/// them, and nothing outside the crate can.
+/// Where a request may go, and how it finds its way there. There are three
+/// in the program, [`ANYWHERE`] and the ones [`request_public`] and
+/// [`request_for_spaces`] use. The parts are named here so that this crate's
+/// own tests can stand in for them, and nothing outside the crate can.
 struct Reach {
     /// Finds a name's addresses.
     lookup: Lookup,
@@ -199,7 +199,7 @@ struct Reach {
     /// those given up on included. Each has its own count, so that names
     /// strangers give, made to hang, cannot hold up the server's own
     /// requests.
-    running: &'static AtomicUsize,
+    lookups: &'static Lookups,
     /// Which addresses may be connected to, or `None` for any.
     allowed: Option<fn(IpAddr) -> bool>,
     /// Which of this machine's addresses a connection there would come from.
@@ -212,9 +212,9 @@ struct Reach {
 /// Wherever the caller says.
 static ANYWHERE: Reach = Reach {
     lookup: system_lookup,
-    running: {
-        static RUNNING: AtomicUsize = AtomicUsize::new(0);
-        &RUNNING
+    lookups: {
+        static LOOKUPS: Lookups = Lookups::up_to(MAX_LOOKUPS);
+        &LOOKUPS
     },
     allowed: None,
     own: |_| None,
@@ -233,7 +233,7 @@ fn connect(target: &Target<'_>, limits: &Limits, reach: &Reach) -> Result<Timed,
         Some(deadline) => lookup_by(
             deadline,
             reach.lookup,
-            reach.running,
+            reach.lookups,
             target.host,
             target.port,
         ),
