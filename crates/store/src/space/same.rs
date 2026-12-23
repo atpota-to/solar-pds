@@ -156,6 +156,41 @@ impl Store {
         account: &Account,
         space: SpaceRef<'_>,
     ) -> Result<Option<SameAt>, Error> {
+        match self.kept(account, space)? {
+            None => self.went_before(account, space),
+            kept => Ok(kept),
+        }
+    }
+
+    /// What a program from before this table is known to have sent along and
+    /// nobody has changed since. Where to it did not keep, nor what was there
+    /// then: that is for asking about it, and tells no change from another.
+    fn went_before(&self, account: &Account, space: SpaceRef<'_>) -> Result<Option<SameAt>, Error> {
+        if !schema::present(&self.conn)? {
+            return Ok(None);
+        }
+        let went = self
+            .conn
+            .prepare_cached(
+                "SELECT 1 FROM space_repo
+                 WHERE account = ?1 AND space = (SELECT id FROM space WHERE uri = ?2)
+                   AND source_rev = rev AND source_data = data",
+            )?
+            .exists((account.id, space.as_str()))?;
+        if !went {
+            return Ok(None);
+        }
+        Ok(Some(SameAt {
+            server: String::new(),
+            went,
+            settings: self.space_settings(account, space)?,
+            here: self.written_now(account, space)?,
+            there: None,
+        }))
+    }
+
+    /// What the table has of a space.
+    fn kept(&self, account: &Account, space: SpaceRef<'_>) -> Result<Option<SameAt>, Error> {
         if !present(&self.conn)? {
             return Ok(None);
         }

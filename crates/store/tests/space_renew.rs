@@ -106,9 +106,11 @@ fn everything_gets_a_later_revision_and_nothing_else_about_it_changes() {
     let records = BTreeMap::from([(at.to_owned(), record("com.example.note", "x", &[]))]);
     let came = archive(ALICE, &moved, START, &records);
     let alice = w.alice.clone();
+    w.store.deactivate(ALICE, START).unwrap();
     w.store
         .space_import_repo(&alice, space(&moved), &mut &came[..], START)
         .unwrap();
+    w.store.activate(ALICE, START).unwrap();
     // The hosts of some have heard of them, and that of one is given up on.
     let owed = w.store.space_owed(5).unwrap();
     for (i, owed) in owed.iter().enumerate() {
@@ -127,14 +129,7 @@ fn everything_gets_a_later_revision_and_nothing_else_about_it_changes() {
         .map(|(did, uri)| on_disk(&w.conn, did, uri).unwrap())
         .collect();
     let spaces = [w.space_rev(&own), w.space_rev(&shared)];
-    let source = |w: &World| {
-        let head = w
-            .store
-            .space_head(&w.alice, space(&moved))
-            .unwrap()
-            .unwrap();
-        w.store.space_source(&head).unwrap()
-    };
+    let source = |w: &World| w.store.space_same(&w.alice, space(&moved)).unwrap();
     let came_from = source(&w);
     assert!(came_from.is_some());
 

@@ -200,56 +200,12 @@ impl Store {
         Ok(true)
     }
 
-    /// The head of the archive a repo came from, its revision and its digest,
-    /// until the repo is first written to here. By them a move that is run
-    /// again sees whether anything has been written where it came from.
-    ///
-    /// It is let go when the account is deactivated. So a repo of an account
-    /// that is not active and has one was brought by the move that is under way,
-    /// and not by one before it. Or it is the repo's own head: then the account
-    /// has moved away, the repo has gone along, and this is what it was then.
-    /// One that is brought always gets a later revision than it had.
-    pub fn space_source(&self, head: &SpaceHead) -> Result<Option<(Tid, [u8; 32])>, Error> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT source_rev, source_data FROM space_repo
-             WHERE id = ?1 AND source_rev IS NOT NULL",
-        )?;
-        let mut rows = stmt.query([head.repo])?;
-        let Some(row) = rows.next()? else {
-            return Ok(None);
-        };
-        let data = row.get_ref(1)?.as_blob().map_err(rusqlite::Error::from)?;
-        Ok(Some((rev_column(row.get(0)?)?, repo::digest_column(data)?)))
-    }
-
     /// Whether a record of a repo names a blob, whether or not that is here.
     pub fn space_names(&self, head: &SpaceHead, cid: &Cid) -> Result<bool, Error> {
         Ok(self
             .conn
             .prepare_cached("SELECT 1 FROM space_record_blob WHERE repo = ?1 AND cid = ?2 LIMIT 1")?
             .exists((head.rows, cid.as_bytes().as_slice()))?)
-    }
-
-    /// Whether a repo has a record in it that the account wrote, and not only
-    /// those that the policy and the members of a space of its own are published
-    /// as.
-    pub fn space_written(&self, head: &SpaceHead) -> Result<bool, Error> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT path FROM space_record WHERE repo = ?1 AND path >= ?2 ORDER BY path LIMIT 1",
-        )?;
-        let mut from = String::new();
-        loop {
-            let mut rows = stmt.query((head.rows, &from))?;
-            let Some(row) = rows.next()? else {
-                return Ok(false);
-            };
-            let path = text_at(row, 0)?;
-            if !repo::published(path) {
-                return Ok(true);
-            }
-            let (collection, _) = path.split_once('/').unwrap_or((path, ""));
-            from = repo::after_collection(collection);
-        }
     }
 
     /// A blob that is here and that a record of this very repo names. No other

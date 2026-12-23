@@ -329,10 +329,6 @@ impl Store {
     /// If that host is this server, and the account is active or the authority
     /// itself, it has it already.
     ///
-    /// The archive's own revision and digest are kept until the repo is first
-    /// written to here, or the account is deactivated: see
-    /// [`Store::space_source`].
-    ///
     /// This takes as long as the archive is, and is best done over a connection
     /// of its own, from [`Store::another`]. How large an archive may be is for
     /// the caller to say. While others wait to write, they wait for no more than
@@ -585,22 +581,13 @@ impl Import<'_> {
         let data = hash.data();
         tx.prepare_cached(
             "INSERT INTO space_repo
-               (space, account, rows, rev, data, ops, floor, source_rev, source_data)
-             VALUES (?1, ?2, ?3, ?4, ?5, 0, ?4, ?6, ?7)
+               (space, account, rows, rev, data, ops, floor)
+             VALUES (?1, ?2, ?3, ?4, ?5, 0, ?4)
              ON CONFLICT (account, space) DO UPDATE SET rows = excluded.rows,
                rev = excluded.rev, data = excluded.data, ops = 0, floor = excluded.floor,
-               told = NULL, owed_since = NULL, tries = 0,
-               source_rev = excluded.source_rev, source_data = excluded.source_data",
+               told = NULL, owed_since = NULL, tries = 0",
         )?
-        .execute((
-            number,
-            account.id,
-            rows,
-            rev_number,
-            data.as_slice(),
-            rev_value(head.rev),
-            head.data.as_slice(),
-        ))?;
+        .execute((number, account.id, rows, rev_number, data.as_slice()))?;
         let repo = match &had {
             Some(had) => had.repo,
             None => tx.last_insert_rowid(),

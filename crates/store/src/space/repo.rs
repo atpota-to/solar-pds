@@ -591,8 +591,7 @@ impl Store {
     }
 
     /// Gives a repo a new head. What its host was last told goes with it, and
-    /// a host that had been given up on is tried once more. An archive the repo
-    /// came from is now behind it.
+    /// a host that had been given up on is tried once more.
     fn move_head(
         &self,
         tx: &Transaction<'_>,
@@ -602,7 +601,7 @@ impl Store {
     ) -> Result<(), Error> {
         tx.prepare_cached(
             "UPDATE space_repo SET rows = ?2, rev = ?3, data = ?4, ops = ?5, floor = ?6,
-                told = ?7, tries = min(tries, ?8), source_rev = NULL, source_data = NULL
+                told = ?7, tries = min(tries, ?8)
              WHERE id = ?1",
         )?
         .execute((

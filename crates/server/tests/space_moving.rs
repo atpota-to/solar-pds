@@ -69,7 +69,6 @@ fn a_space_and_its_repo_come_in_and_the_space_goes_out_as_it_came() {
         .unwrap()
         .unwrap();
     assert!(head.rev > then);
-    assert_eq!(store.space_source(&head).unwrap().unwrap().0, then);
     // The authority is one of the space's writers from then on.
     let with_ann = give(&session, &main).body;
     assert!(with_ann.len() > meta.len());
