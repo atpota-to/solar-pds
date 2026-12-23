@@ -15,6 +15,7 @@ path = "src/main.rs"
 solarpds-drisl.workspace = true
 solarpds-fetch.workspace = true
 solarpds-repo.workspace = true
+solarpds-space.workspace = true
 solarpds-store.workspace = true
 solarpds-server.workspace = true
 solarpds-syntax.workspace = true

@@ -3,7 +3,8 @@
 //! Everything that is worked out from the records when they are written, and
 //! kept beside them, is worked out once more from nothing: the set hash, what
 //! blobs they name and what holds those. The log of operations is held against
-//! the records it should lead to.
+//! the records it should lead to. And where a space's own half is here as well,
+//! what its set of writers says of a repo here is held against the repo.
 //!
 //! What does not agree is told one at a time, since after a bad disk there may
 //! be as much of it as there are records. Nothing is changed.
@@ -51,6 +52,15 @@ pub enum Fault {
     /// A record names this blob, and it is not here. So it is while a move is
     /// under way, until it has been copied.
     BlobMissing(Cid),
+    /// The file of this blob is not as long as it was when it was taken in.
+    BlobLength(Cid),
+    /// The space is here as well, and its set of writers has the repo at
+    /// another revision than it is at, or with another digest. Somebody who
+    /// follows the space never takes the repo for whole.
+    Writer,
+    /// The space's own revision is earlier than one that its set of writers has
+    /// for it. Somebody who follows the space misses what comes next.
+    SpaceRev,
     /// There are rows in this table that are nobody's: they take up room for
     /// nothing.
     StrayRows(&'static str),
@@ -92,6 +102,15 @@ impl fmt::Display for Fault {
                 write!(f, "The blob {cid} is kept, and nothing needs it.")
             }
             Fault::BlobMissing(cid) => write!(f, "The blob {cid} is not here."),
+            Fault::BlobLength(cid) => {
+                write!(f, "The file of the blob {cid} is cut short, or too long.")
+            }
+            Fault::Writer => {
+                f.write_str("The space's list of writers does not have the repo as it is.")
+            }
+            Fault::SpaceRev => {
+                f.write_str("The space's revision is behind that of its list of writers.")
+            }
             Fault::StrayRows(table) => {
                 write!(f, "The table {table} has rows that are nobody's.")
             }
@@ -118,6 +137,12 @@ pub struct Checked {
     /// Blobs that those name, each counted once for each account.
     pub blobs: u64,
 }
+
+/// How much later than a repo here its space may have it, as a revision: five
+/// minutes, with what a revision has below its time. The server a repo was moved
+/// here from may have had a clock that was ahead, and its last word stands
+/// until the repo is written to here.
+const AHEAD: i64 = (super::writers::AHEAD_MICROS as i64) << 10;
 
 /// The head of a repo as its row says it, whatever that is.
 struct Head {
@@ -169,6 +194,7 @@ impl Store {
             self.snapshot(|store| store.check_holds(account, &mut checked, each))?;
             last.clone_from(&account.did);
         }
+        self.snapshot(|store| store.check_spaces(each))?;
         self.snapshot(|store| store.check_numbers(each))?;
         Ok(checked)
     }
@@ -219,7 +245,68 @@ impl Store {
         }
         checked.repos += 1;
         self.check_records(&head, checked, &mut |fault| each(at, fault))?;
-        self.check_log(&head, &mut |fault| each(at, fault))
+        self.check_log(&head, &mut |fault| each(at, fault))?;
+        self.check_writer(repo, &head, &mut |fault| each(at, fault))
+    }
+
+    /// Holds what the space's set of writers has for a repo against the repo, if
+    /// the space's own half is here too.
+    ///
+    /// That the set has an earlier revision is no fault but for the authority
+    /// itself, whose own word always counts: anybody else may have been refused
+    /// since, by the policy or by the app it leaves it to. Nor is it one that
+    /// the set has none.
+    fn check_writer(
+        &self,
+        repo: i64,
+        head: &Head,
+        each: &mut dyn FnMut(Fault),
+    ) -> Result<(), Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT w.repo_rev, w.data, w.removed IS NULL AND s.host = a.id, a.status IS NULL
+             FROM space_repo r JOIN space s ON s.id = r.space JOIN account a ON a.id = r.account
+             JOIN space_writer w ON w.space = s.id AND w.did = a.did
+             WHERE r.id = ?1 AND s.host IS NOT NULL AND s.policy IS NOT NULL",
+        )?;
+        let mut found = stmt.query([repo])?;
+        let Some(row) = found.next()? else {
+            return Ok(());
+        };
+        let rev: i64 = row.get(0)?;
+        let data = row.get_ref(1)?.as_blob().map_err(rusqlite::Error::from)?;
+        let (own, active): (bool, bool) = (row.get(2)?, row.get(3)?);
+        let agrees = if rev == head.rev {
+            data == head.data
+        } else if own {
+            false
+        } else {
+            // One that is not active may have moved away, and gone on there.
+            !active || rev.saturating_sub(head.rev) <= AHEAD
+        };
+        if !agrees {
+            each(Fault::Writer);
+        }
+        Ok(())
+    }
+
+    /// Looks at each space whose authority is here.
+    fn check_spaces(&self, each: &mut dyn FnMut(FaultAt<'_>, Fault)) -> Result<(), Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.uri, a.did FROM space s LEFT JOIN account a ON a.id = s.host
+             WHERE s.host IS NOT NULL AND EXISTS (
+               SELECT 1 FROM space_writer w
+               WHERE w.space = s.id AND w.space_rev > ifnull(s.rev, 0))",
+        )?;
+        let mut found = stmt.query([])?;
+        while let Some(row) = found.next()? {
+            let did: Option<String> = row.get(1)?;
+            let at = FaultAt {
+                did: did.as_deref(),
+                space: Some(text_at(row, 0)?),
+            };
+            each(at, Fault::SpaceRev);
+        }
+        Ok(())
     }
 
     /// Hashes every record again, and holds what is kept beside them against
@@ -429,8 +516,15 @@ impl Store {
                 continue;
             };
             let held: bool = row.get(1)?;
-            let here = self.blob_held(account, &cid)?.is_some();
-            if (held && here) || before.exists((account.id, space, cid.as_bytes().as_slice()))? {
+            let here = self.blob_held(account, &cid)?.map(|(_, size)| size);
+            // Only its length: to read every picture would take hours.
+            let whole = here.is_none_or(|size| {
+                std::fs::metadata(self.blob_dir(account).join(cid.to_string()))
+                    .is_ok_and(|file| i64::try_from(file.len()) == Ok(size))
+            });
+            if (held && here.is_some() && whole)
+                || before.exists((account.id, space, cid.as_bytes().as_slice()))?
+            {
                 continue;
             }
             let uri: Option<String> = self
@@ -446,8 +540,11 @@ impl Store {
                 checked.blobs += 1;
                 each(at, Fault::NotHeld(cid));
             }
-            if !here {
+            if here.is_none() {
                 each(at, Fault::BlobMissing(cid));
+            }
+            if !whole {
+                each(at, Fault::BlobLength(cid));
             }
         }
         Ok(())

@@ -418,6 +418,19 @@ impl Store {
         self.create_account_as(did, key, None, now_micros, true)
     }
 
+    /// The same for an account that has from the start the key its repos in
+    /// spaces are read with, `kem`. Its spaces are on once its DID document
+    /// names that key: see [`Store::spaces_on`].
+    pub fn create_account_with_kem(
+        &self,
+        did: &str,
+        key: &SigningKey,
+        kem: &[u8; 32],
+        now_micros: u64,
+    ) -> Result<Committed, WriteError> {
+        self.create_account_as(did, key, Some(kem), now_micros, true)
+    }
+
     /// Makes the account for a DID just published that names this server,
     /// `key` and `kem`, the key its repos in spaces are read with, and keeps
     /// its handle and DID document, whatever the power state: the keys are

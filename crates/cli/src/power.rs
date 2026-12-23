@@ -243,8 +243,13 @@ pub fn wake(args: &[String]) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     // The clock: every commit's revision is its time, and they must only go
     // up. A board without a battery-backed clock that has not yet been told
-    // the time is behind the newest of them.
-    match store.newest_revision_micros().map_err(|e| e.to_string())? {
+    // the time is behind the newest of them. What is in spaces has revisions of
+    // its own, by the same clock, and nothing of it is on the firehose.
+    let newest = store
+        .newest_revision_micros()
+        .and_then(|newest| Ok(newest.max(store.space_newest_micros()?)))
+        .map_err(|e| e.to_string())?;
+    match newest {
         Some(newest) if now < newest && trust_clock => println!(
             "the clock says {}, earlier than the newest time here, {}; trusted as asked: \
              revisions go on from the newest until the clock passes it",

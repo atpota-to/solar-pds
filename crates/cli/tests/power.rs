@@ -191,6 +191,52 @@ fn a_clock_behind_the_newest_commit_keeps_writes_closed() {
     assert_eq!(state(&dir), PowerState::Waking);
 }
 
+/// What is in spaces has revisions by the same clock, which nobody would see
+/// from the commits and the events: a clock behind those is as wrong.
+#[test]
+fn a_clock_behind_what_is_in_spaces_keeps_writes_closed() {
+    use solarpds_store::space::SpaceWrite;
+    let dir = TempDir::new("cli-power-clock-spaces");
+    let (now, ahead) = (now_micros(), now_micros() + 3_600_000_000);
+    store_with_account(&dir, now - 1_000_000);
+    let uri = format!("at:space/{DID}/com.example.room/diary");
+    let write = |rkey: &str, at: u64| {
+        let store = Store::open_existing(&dir.file("s.db")).unwrap();
+        let account = store.account(DID).unwrap().unwrap();
+        let space = solarpds_syntax::SpaceRef::new(&uri).unwrap();
+        let policy = br#"{"$type":"com.atproto.personalspace.policy"}"#;
+        let policy = solarpds_drisl::from_json(policy).unwrap();
+        let policy = solarpds_space::Policy::read(&policy).unwrap();
+        if store.hosted_space(space).unwrap().is_none() {
+            store.space_create(&account, space, &policy, at).unwrap();
+        }
+        let mut record = Vec::new();
+        let value = solarpds_drisl::from_json(br#"{"$type":"com.example.note"}"#).unwrap();
+        assert!(value.encode(&mut record));
+        let path = format!("com.example.note/{rkey}");
+        let write = SpaceWrite::Put {
+            path: solarpds_syntax::RepoPath::new(&path).unwrap(),
+            record: &record,
+        };
+        let done = store.space_write(&account, space, &[write], at).unwrap();
+        done.unwrap().rev.timestamp_micros()
+    };
+    write("a", now);
+    let woken = solarpds(&dir, &["wake", "s.db"]);
+    assert!(woken.status.success(), "{}", text(&woken));
+
+    write("b", ahead);
+    let woken = solarpds(&dir, &["wake", "s.db"]);
+    assert!(!woken.status.success(), "{}", text(&woken));
+    let said = text(&woken);
+    assert!(said.contains(&solarpds_repo::datetime(ahead)), "{said}");
+    assert_eq!(state(&dir), PowerState::Waking);
+    let woken = solarpds(&dir, &["wake", "s.db", "--trust-clock"]);
+    assert!(woken.status.success(), "{}", text(&woken));
+    assert_eq!(state(&dir), PowerState::Awake);
+    assert!(write("c", now_micros()) > ahead);
+}
+
 #[test]
 fn relays_are_asked_to_read_the_server_again() {
     let dir = TempDir::new("cli-power-crawl");
