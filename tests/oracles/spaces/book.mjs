@@ -77,6 +77,13 @@ class Page {
     return value
   }
 
+  // Rows in the order of what is written for `key`, where a server gives them
+  // in the order of DIDs, which are others each time.
+  sorted(rows, key) {
+    const by = (row) => JSON.stringify(this.write(key(row)))
+    return rows.toSorted((x, y) => (by(x) < by(y) ? -1 : 1))
+  }
+
   // One step: what `ask` gives, or what `look` takes of it, is written down
   // under `name`. What `ask` gave is given on, or nothing if it threw.
   async step(name, ask, look) {

@@ -43,7 +43,12 @@ export class World {
     if (found) return new Response(found.body, { headers: { 'content-type': found.type } })
     if (url.hostname === '127.0.0.1') return carried(request)
     const there = this.names.get(url.host)
-    if (typeof there === 'function') return there(request)
+    if (typeof there === 'function') {
+      // Whoever asks may give up before there is an answer.
+      const { signal } = request
+      const gone = new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+      return Promise.race([there(request), gone])
+    }
     if (!there) throw new TypeError('fetch failed', { cause: new Error(`nothing is at ${url.host}`) })
     return carried(new Request(new URL(url.pathname + url.search, there), request))
   }

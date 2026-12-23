@@ -2,7 +2,6 @@
 // PDS, and the ways into them. Test use only.
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
-import fs from 'node:fs'
 import http from 'node:http'
 import readline from 'node:readline'
 import { promisify } from 'node:util'
@@ -151,7 +150,7 @@ class Server {
     const back = await this.approve(person, metadata.client_id, asking.searchParams.get('request_uri'))
     const { session } = await client.callback(back.hash ? new URLSearchParams(back.hash.slice(1)) : back.searchParams)
     const made = this.sessionOf(person, 'OAuth', (at, init) => session.fetchHandler(at, init))
-    made.granted = async () => (await session.getTokenInfo(false)).scope
+    made.granted = async () => (await session.getTokenInfo(false)).scope.split(' ').sort()
     made.client = client
     return made
   }
@@ -326,4 +325,3 @@ class Solar extends Server {
 }
 
 export const KINDS = { reference: Reference, solar: Solar }
-export const exists = (file) => fs.existsSync(file)
