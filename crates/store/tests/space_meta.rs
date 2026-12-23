@@ -425,8 +425,9 @@ fn an_archive_that_comes_again_writes_nothing_to_the_authoritys_repo() {
 fn an_archive_that_is_given_twice_makes_the_same_space() {
     let w = world("meta-same");
     let own = uri(ALICE, "own");
-    w.create(&own, LISTED, START);
+    w.create(&own, MEMBERS, START);
     w.put_members(&own, &[(BOB, WRITES), (CAROL, WRITES)], START);
+    w.write(&w.alice, &own, START + 1);
     w.write(&w.bob, &own, START + 1);
     w.wrote(&own, CAROL, START + 2).unwrap();
     let good = export(&w, &own);
@@ -438,26 +439,27 @@ fn an_archive_that_is_given_twice_makes_the_same_space() {
         assert!(w.hosted(&own).rev > last);
     }
 
-    // One that says nothing of the authority's repo, which is here.
-    let (before, last) = (w.writers(&own), w.hosted(&own).rev);
-    import(&w, &own, &archive(&own, LISTED, &[]), START + 5).unwrap();
-    let after = w.writers(&own);
-    assert_eq!(after.len(), 1);
-    assert!(Some(after[ALICE].space_rev) > last);
-    assert!(after[ALICE].repo_rev >= before[ALICE].repo_rev);
-    let without = export(&w, &own);
-    import(&w, &own, &without, START + 6).unwrap();
-    assert_eq!(export(&w, &own), without);
+    // One that says nothing of the authority's repo, which is here, or that it
+    // is somewhere else, does not move it. After both the first is as good as
+    // it was.
+    let before = w.writers(&own);
+    for others in [&[][..], &[(ALICE, START + DAY, START + DAY)]] {
+        import(&w, &own, &archive(&own, OPEN, others), START + DAY).unwrap();
+        assert_eq!(w.live(&own), [ALICE]);
+        assert_eq!(w.writers(&own)[ALICE], before[ALICE]);
+    }
+    import(&w, &own, &good, START + DAY).unwrap();
+    assert_eq!(export(&w, &own), good);
 
-    // One from before the authority was taken out of the set has it in again,
-    // and that is news to those who have heard that it was out.
+    // If the authority was taken out of the set meanwhile, one from before has
+    // it in again, and that is news to those who have heard that it was out.
     let step = w
         .store
-        .space_writer_remove(&w.hosted(&own), did(ALICE), START + 7)
+        .space_writer_remove(&w.hosted(&own), did(ALICE), START + DAY)
         .unwrap()
         .unwrap();
-    import(&w, &own, &without, START + 8).unwrap();
-    assert_eq!(w.live(&own), [ALICE]);
+    import(&w, &own, &good, START + DAY).unwrap();
+    assert_eq!(w.live(&own), [ALICE, BOB, CAROL]);
     assert!(w.writers(&own)[ALICE].space_rev > step.rev);
 }
 

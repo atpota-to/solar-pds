@@ -37,9 +37,22 @@ struct Importing<'t> {
     own: Option<WriterRow>,
 }
 
-/// What a set of writers says of one that is in it: its repo's revision and
-/// digest, and the space's revision with which they came.
-type WriterRow = (i64, [u8; 32], i64);
+/// What a set of writers says of one that is in it.
+struct WriterRow {
+    /// The revision its repo is at.
+    repo_rev: i64,
+    /// The digest of the repo at that revision.
+    data: [u8; 32],
+    /// The space's revision with which that came.
+    space_rev: i64,
+}
+
+impl WriterRow {
+    /// Whether the repo is still there.
+    fn stands_at(&self, head: &SpaceHead) -> bool {
+        Some(self.repo_rev) == rev_value(head.rev) && self.data == head.data
+    }
+}
 
 impl Importing<'_> {
     /// Takes one part of the archive.
@@ -156,9 +169,9 @@ impl Store {
     /// account's repo in it, whether or not that has been brought here yet.
     ///
     /// The account's own repo is in the set of writers afterwards if it has one
-    /// here, whatever the archive says of it. An archive that says of it just
-    /// what was known here leaves that as it was: so one that is given twice
-    /// makes the same space both times.
+    /// here, whatever the archive says of it. If those who follow the space had
+    /// been told where that repo is, it stays there without a step of its own. So
+    /// an archive of what is here changes nothing, however often it is given.
     ///
     /// For an account that is on its way here that is no writing of its own: the
     /// repo still counts as one from elsewhere, from the archive it came in, or
@@ -229,20 +242,28 @@ impl Store {
         }
         if repo.is_none()
             && let Some(head) = self.space_head(account, space)?
-            && !already_said(own, writer_row(&tx, id, &account.did)?, &head)
         {
-            // The archive says where the account's repo stood elsewhere, or
-            // nothing of it, and here it stands somewhere else.
-            let mut now = SpaceCommitted {
-                repo: head.repo,
-                rev: head.rev,
-                data: head.data,
-                cids: Vec::new(),
-                step: None,
-                told: false,
-                first: false,
-            };
-            self.note_writer(&tx, space, &account.did, &mut now, now_micros)?;
+            match own.filter(|own| own.stands_at(&head)) {
+                // Those who follow the space have been told of it.
+                Some(own) => {
+                    let of_repo = (own.repo_rev, &own.data);
+                    keep_writer(&tx, id, &account.did, of_repo, own.space_rev)?;
+                }
+                // The archive says where the account's repo stood elsewhere, or
+                // nothing of it, and here it stands somewhere else.
+                None => {
+                    let mut now = SpaceCommitted {
+                        repo: head.repo,
+                        rev: head.rev,
+                        data: head.data,
+                        cids: Vec::new(),
+                        step: None,
+                        told: false,
+                        first: false,
+                    };
+                    self.note_writer(&tx, space, &account.did, &mut now, now_micros)?;
+                }
+            }
         }
         tx.commit()?;
         // What is remembered may be of a repo that is owed again now.
@@ -338,17 +359,11 @@ fn writer_row(tx: &Transaction<'_>, space: i64, did: &str) -> Result<Option<Writ
     let Some(row) = found.next()? else {
         return Ok(None);
     };
-    let data = digest_column(row.get_ref(1)?.as_blob().map_err(rusqlite::Error::from)?)?;
-    Ok(Some((row.get(0)?, data, row.get(2)?)))
-}
-
-/// Whether the set of writers said where the account's own repo stands, and
-/// says the same after an archive has been taken in. Nobody who follows the
-/// space is then to hear of it. If anything of it is another, or the account
-/// had been taken out of the set, they are.
-fn already_said(before: Option<WriterRow>, after: Option<WriterRow>, head: &SpaceHead) -> bool {
-    before == after
-        && after.is_some_and(|(rev, data, _)| Some(rev) == rev_value(head.rev) && data == head.data)
+    Ok(Some(WriterRow {
+        repo_rev: row.get(0)?,
+        data: digest_column(row.get_ref(1)?.as_blob().map_err(rusqlite::Error::from)?)?,
+        space_rev: row.get(2)?,
+    }))
 }
 
 /// What the authority's repo in a space counts as having come from: the head of
