@@ -144,6 +144,48 @@ fn a_chain_made_here() {
     assert_eq!(plc::check_log(&did, &[lone]), Err(PlcError::Misordered));
 }
 
+/// What is sent to the directory is compared with what it gives back, so the
+/// order of the keys must be the one an operation is read in.
+#[test]
+fn a_state_with_another_key_reads_back_as_it_was_sent() {
+    let server = key(2, Curve::P256);
+    let repo = key(3, Curve::K256);
+    let (first, second) = (key(4, Curve::P256), key(5, Curve::P256));
+    let state = State::new(
+        vec![server.public().to_did_key()],
+        &repo.public(),
+        "alice.test",
+        "pds.test",
+    )
+    .with_method("atproto_label", &first.public())
+    .with_method("atproto_kem", &first.public())
+    .with_method("kem", &first.public());
+    let op = plc::sign(&state.operation(None), &server).unwrap();
+    let did = plc::did_for_genesis(&op).unwrap();
+    assert_eq!(plc::check_log(&did, &[op]), Ok(Some(state.clone())));
+
+    // One of the same name is replaced, and no other is touched.
+    let changed = state.clone().with_method("atproto_kem", &second.public());
+    assert_eq!(changed.verification_methods.len(), 4);
+    for (name, key) in &changed.verification_methods {
+        let expected = match name.as_str() {
+            "atproto" => repo.public(),
+            "atproto_kem" => second.public(),
+            _ => first.public(),
+        };
+        assert_eq!(*key, expected.to_did_key(), "{name}");
+    }
+
+    // And the document names it so that it is found by that name alone.
+    let document = plc::document(&did, &changed);
+    assert_eq!(
+        solarpds_repo::document_key(&document, "#atproto_kem"),
+        Some(second.public())
+    );
+    assert_eq!(solarpds_repo::atproto_key(&document), Some(repo.public()));
+    assert_eq!(solarpds_repo::document_key(&document, "#other"), None);
+}
+
 #[test]
 fn malformed_operations_are_refused() {
     let k = key(9, Curve::K256);

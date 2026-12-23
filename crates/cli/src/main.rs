@@ -579,19 +579,34 @@ fn now_micros() -> Result<u64, String> {
     Ok(u64::try_from(now.as_micros()).unwrap_or(u64::MAX))
 }
 
-/// Makes an account with an empty repo and a new key.
-/// A new secp256k1 key: 32 bytes from the operating system's own source of
-/// randomness; a value that is not a valid key is drawn again.
-fn new_signing_key() -> Result<SigningKey, String> {
+/// A new key: 32 bytes from the operating system's own source of randomness;
+/// a value that is not a valid key is drawn again.
+fn draw_key<T>(key: impl Fn(&[u8; 32]) -> Option<T>) -> Result<T, String> {
     (0..8)
         .find_map(|_| {
             let mut secret = [0u8; 32];
             File::open("/dev/urandom")
                 .and_then(|mut f| f.read_exact(&mut secret))
                 .ok()?;
-            SigningKey::from_bytes(Curve::K256, &secret).ok()
+            key(&secret)
         })
         .ok_or_else(|| "no key could be made: /dev/urandom could not be read".into())
+}
+
+/// A new secp256k1 key to sign a repo with.
+fn new_signing_key() -> Result<SigningKey, String> {
+    draw_key(|secret| SigningKey::from_bytes(Curve::K256, secret).ok())
+}
+
+/// A new P-256 key for an account's `#atproto_kem`, which its repos in spaces
+/// are read with: the secret half, and the public one for its DID document.
+/// Never the key its repo is signed with: the two are used in different ways,
+/// and one must not weaken the other.
+fn new_kem_key() -> Result<([u8; 32], PublicKey), String> {
+    draw_key(|secret| {
+        let key = SigningKey::from_bytes(Curve::P256, secret).ok()?;
+        Some((*secret, key.public()))
+    })
 }
 
 /// `create-account` with a new `did:plc`: made here, its first operation
@@ -631,6 +646,9 @@ fn create_plc_account(args: &[String]) -> Result<(), String> {
     moving::writes_open(&store)?;
     let rotation = store.plc_rotation_key().map_err(|e| e.to_string())?;
     let signing = new_signing_key()?;
+    // In the first operation, so that the account's spaces are on from the
+    // start and nothing has to be published for them later.
+    let (kem, kem_public) = new_kem_key()?;
     // The owner's own recovery keys come first, the more powerful: with one
     // of them the account can be taken back from this server.
     let mut rotation_keys = recovery;
@@ -640,7 +658,8 @@ fn create_plc_account(args: &[String]) -> Result<(), String> {
         &signing.public(),
         &handle,
         &format!("https://{hostname}"),
-    );
+    )
+    .with_method("atproto_kem", &kem_public);
     let op =
         plc::sign(&state.operation(None), &rotation).ok_or("the operation could not be signed")?;
     let did = plc::did_for_genesis(&op).ok_or("the operation could not be written")?;
@@ -657,9 +676,16 @@ fn create_plc_account(args: &[String]) -> Result<(), String> {
         return Err("the DID document could not be written".into());
     }
     // Published: kept whatever the power state, as a wind-down while the
-    // directory answered would otherwise leave the DID's key nowhere.
+    // directory answered would otherwise leave the DID's keys nowhere.
     store
-        .keep_published_account(&did, &signing, Some(&handle), &doc, now_micros()?)
+        .keep_published_account(
+            &did,
+            &signing,
+            Some(&kem),
+            Some(&handle),
+            &doc,
+            now_micros()?,
+        )
         .map_err(|e| e.to_string())?;
     println!("created {did}, hosted at https://{hostname}, with the handle {handle}");
     println!("signing key did:key:{}", signing.public().to_multikey());
@@ -673,6 +699,7 @@ fn create_plc_account(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Makes an account with an empty repo and a new key.
 fn create_account(args: &[String]) -> Result<(), String> {
     if args.iter().any(|a| a == "--handle") {
         return create_plc_account(args);

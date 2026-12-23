@@ -342,17 +342,23 @@ impl SigningKey {
 }
 
 /// The `#atproto` key a DID document gives, if it gives one this code can
-/// read. The method is the first whose id is `#atproto` or the document's
-/// own id followed by `#atproto`, as both the reference implementation and
-/// indigo take it, and its key is read by its `type`, as both read it: a
-/// `Multikey`, or one of the two older types that give the raw key. Any
-/// other type gives no key.
+/// read: see [`document_key`].
+pub fn atproto_key(doc: &solarpds_drisl::Value) -> Option<PublicKey> {
+    document_key(doc, "#atproto")
+}
+
+/// The key a DID document gives by the name `fragment`, `#` and all, if it
+/// gives one this code can read. The method is the first whose id is the
+/// fragment or the document's own id followed by it, as both the reference
+/// implementation and indigo take it, and its key is read by its `type`, as
+/// both read it: a `Multikey`, or one of the two older types that give the raw
+/// key. Any other type gives no key.
 ///
 /// Where the two differ, this takes the stricter answer, so that nothing is
 /// signed that either would refuse: indigo passes over a method whose
 /// `controller` is not the document's DID, where the reference does not,
 /// so such a method here gives no key at all.
-pub fn atproto_key(doc: &solarpds_drisl::Value) -> Option<PublicKey> {
+pub fn document_key(doc: &solarpds_drisl::Value, fragment: &str) -> Option<PublicKey> {
     use solarpds_drisl::Value;
     let text = |v: &'_ Value, name: &str| match v.get(name) {
         Some(Value::Text(t)) => Some(t.clone()),
@@ -364,10 +370,10 @@ pub fn atproto_key(doc: &solarpds_drisl::Value) -> Option<PublicKey> {
     let own = text(doc, "id");
     let method = methods.iter().find(|method| match text(method, "id") {
         Some(id) => {
-            id == "#atproto"
+            id == fragment
                 || own
                     .as_deref()
-                    .is_some_and(|own| id.strip_suffix("#atproto") == Some(own))
+                    .is_some_and(|own| id.strip_suffix(fragment) == Some(own))
         }
         None => false,
     })?;

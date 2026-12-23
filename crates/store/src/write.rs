@@ -342,17 +342,20 @@ impl Store {
         account: &Account,
         claims_json: &[u8],
     ) -> Result<Option<String>, Error> {
+        Ok(self
+            .held_key(account)?
+            .map(|key| solarpds_repo::token::sign_service(claims_json, &key)))
+    }
+
+    /// The key the store signs with for the account, if it holds one.
+    pub(crate) fn held_key(&self, account: &Account) -> Result<Option<SigningKey>, Error> {
         let key: Option<Vec<u8>> = self
             .conn
             .prepare_cached("SELECT signing_key FROM account WHERE id = ?1")?
             .query_row([account.id], |row| row.get(0))
             .optional()?
             .flatten();
-        let Some(key) = key else {
-            return Ok(None);
-        };
-        let key = key_from_bytes(&key)?;
-        Ok(Some(solarpds_repo::token::sign_service(claims_json, &key)))
+        key.as_deref().map(key_from_bytes).transpose()
     }
 
     /// The key the account's service tokens are checked against: the
@@ -412,24 +415,26 @@ impl Store {
         key: &SigningKey,
         now_micros: u64,
     ) -> Result<Committed, WriteError> {
-        self.create_account_as(did, key, now_micros, true)
+        self.create_account_as(did, key, None, now_micros, true)
     }
 
-    /// Makes the account for a DID just published that names this server
-    /// and `key`, and keeps its handle and DID document, whatever the power
-    /// state: the key is held nowhere else, and an operation in the PLC
-    /// directory cannot be taken back. The one change the store takes while
-    /// writes are closed; like every commit, it is synced, so the store is
-    /// whole if the power goes after it.
+    /// Makes the account for a DID just published that names this server,
+    /// `key` and `kem`, the key its repos in spaces are read with, and keeps
+    /// its handle and DID document, whatever the power state: the keys are
+    /// held nowhere else, and an operation in the PLC directory cannot be
+    /// taken back. The one change the store takes while writes are closed;
+    /// like every commit, it is synced, so the store is whole if the power
+    /// goes after it.
     pub fn keep_published_account(
         &self,
         did: &str,
         key: &SigningKey,
+        kem: Option<&[u8; 32]>,
         handle: Option<&str>,
         did_doc: &[u8],
         now_micros: u64,
     ) -> Result<(), WriteError> {
-        self.create_account_as(did, key, now_micros, false)?;
+        self.create_account_as(did, key, kem, now_micros, false)?;
         self.set_identity_as(did, handle, did_doc, now_micros, false)
             .map_err(WriteError::Store)
     }
@@ -439,6 +444,7 @@ impl Store {
         &self,
         did: &str,
         key: &SigningKey,
+        kem: Option<&[u8; 32]>,
         now_micros: u64,
         gated: bool,
     ) -> Result<Committed, WriteError> {
@@ -478,6 +484,9 @@ impl Store {
             ),
         )?;
         let account = tx.last_insert_rowid();
+        if let Some(kem) = kem {
+            crate::space::keep_kem_key(&tx, account, kem)?;
+        }
         tx.execute(
             "INSERT INTO node (account, cid, bytes, rev) VALUES (?1, ?2, ?3, ?4)",
             (account, root.as_bytes().as_slice(), &root_bytes, rev_number),
@@ -631,43 +640,7 @@ impl Store {
                 continue;
             };
             let (collection, _) = write.place();
-            match record_type(record) {
-                Ok(Some(kind)) if kind == collection => {}
-                Ok(Some(kind)) => {
-                    return Err(WriteError::InvalidRecord(
-                        i,
-                        format!("its $type is {kind}, not its collection, {collection}"),
-                    ));
-                }
-                Ok(None) => {
-                    return Err(WriteError::InvalidRecord(i, "it has no $type".into()));
-                }
-                Err(e) => return Err(WriteError::InvalidRecord(i, e.to_string())),
-            }
-            for found in blob_refs(record).unwrap_or_default() {
-                let Some((mime, size)) = self.blob_held(&account, &found.cid)? else {
-                    return Err(WriteError::BlobNotFound(i, found.cid));
-                };
-                if found.mime != mime {
-                    return Err(WriteError::BlobDiffers(
-                        i,
-                        found.cid,
-                        format!(
-                            "the record says {}, and it was taken in as {mime}",
-                            found.mime
-                        ),
-                    ));
-                }
-                if let Some(given) = found.size
-                    && given != size
-                {
-                    return Err(WriteError::BlobDiffers(
-                        i,
-                        found.cid,
-                        format!("the record says {given} bytes, and it is {size}"),
-                    ));
-                }
-            }
+            self.check_record(&account, i, collection, record)?;
             records.push(Some(Cid::of_drisl(record)));
         }
 
@@ -833,6 +806,57 @@ impl Store {
             ops: change.ops,
             records,
         })
+    }
+
+    /// Refuses a record that no repo here takes, public or in a space: one
+    /// that is not canonical DRISL, a map with its collection for its `$type`,
+    /// or that refers to a blob that is not here or is not as it says. `i` is
+    /// the position of the write, for what is said of it.
+    pub(crate) fn check_record(
+        &self,
+        account: &Account,
+        i: usize,
+        collection: &str,
+        record: &[u8],
+    ) -> Result<(), WriteError> {
+        match record_type(record) {
+            Ok(Some(kind)) if kind == collection => {}
+            Ok(Some(kind)) => {
+                return Err(WriteError::InvalidRecord(
+                    i,
+                    format!("its $type is {kind}, not its collection, {collection}"),
+                ));
+            }
+            Ok(None) => {
+                return Err(WriteError::InvalidRecord(i, "it has no $type".into()));
+            }
+            Err(e) => return Err(WriteError::InvalidRecord(i, e.to_string())),
+        }
+        for found in blob_refs(record).unwrap_or_default() {
+            let Some((mime, size)) = self.blob_held(account, &found.cid)? else {
+                return Err(WriteError::BlobNotFound(i, found.cid));
+            };
+            if found.mime != mime {
+                return Err(WriteError::BlobDiffers(
+                    i,
+                    found.cid,
+                    format!(
+                        "the record says {}, and it was taken in as {mime}",
+                        found.mime
+                    ),
+                ));
+            }
+            if let Some(given) = found.size
+                && given != size
+            {
+                return Err(WriteError::BlobDiffers(
+                    i,
+                    found.cid,
+                    format!("the record says {given} bytes, and it is {size}"),
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// The CID of the record at a place, if there is one.

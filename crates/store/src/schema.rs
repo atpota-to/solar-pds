@@ -7,7 +7,13 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 const APPLICATION_ID: i64 = 0x7350_4453;
 
 /// The newest schema this code understands.
-const VERSION: i64 = 11;
+const VERSION: i64 = 12;
+
+/// The modules this code knows, and the newest version of each one's tables
+/// it understands. A module's tables have a version of their own, in the
+/// `module` table, and are made by the first thing that needs them, so that a
+/// store nobody uses the module in never has them.
+const MODULES: [(&str, i64); 1] = [crate::space::MODULE];
 
 /// How much memory SQLite may use for its page cache unless told otherwise,
 /// in KiB. Everything beyond this lives on disk, which is what keeps a large
@@ -59,7 +65,7 @@ struct Migration {
 /// What takes a store from each version to the next: the first entry from 1
 /// to 2, and so on. A new store is made at version 1 and brought up through
 /// all of them, so there is one path to the newest schema, not two.
-const MIGRATIONS: [Migration; 10] = [
+const MIGRATIONS: [Migration; 11] = [
     // An export of what is new since a revision reads these, so its cost
     // follows the size of the difference and not of the repo. Each also
     // holds the table's own key, which is the order a piece resumes in.
@@ -305,25 +311,123 @@ CREATE TABLE oauth_challenge (
 ",
         then: None,
     },
+    // What any module of the store needs of it: a version of its own, a way
+    // to keep a blob, and a place for an account's further keys.
+    Migration {
+        sql: "
+-- The modules whose tables are here, and the version of each one's tables.
+CREATE TABLE module (
+    name    TEXT PRIMARY KEY,
+    version INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+-- Blobs something other than a public record still needs, the module that
+-- does, and what it says about each. Like record_blob, a row can be here
+-- before the blob is. The public methods do not look here: a blob only this
+-- names is not served to everybody.
+CREATE TABLE blob_hold (
+    account INTEGER NOT NULL,
+    cid     BLOB NOT NULL,
+    module  TEXT NOT NULL,
+    mime    TEXT NOT NULL,
+    size    INTEGER,
+    PRIMARY KEY (account, cid, module)
+) STRICT, WITHOUT ROWID;
+
+-- A program of version 11 may still be running on this file: it looks at the
+-- version only when it opens it, and lets a blob go by the public records
+-- alone. With this its statement changes no row for a blob that is held, and
+-- it removes a file only when a row went.
+CREATE TRIGGER blob_is_held BEFORE DELETE ON blob
+WHEN EXISTS (SELECT 1 FROM blob_hold h WHERE h.account = OLD.account AND h.cid = OLD.cid)
+BEGIN
+    SELECT RAISE(IGNORE);
+END;
+
+-- An account's keys besides the one its repo is signed with, by the name
+-- each has in the account's DID document. 'atproto_kem' is a P-256 key, kept
+-- as its 32 secret bytes.
+CREATE TABLE account_key (
+    account INTEGER NOT NULL,
+    name    TEXT NOT NULL,
+    key     BLOB NOT NULL,
+    PRIMARY KEY (account, name)
+) STRICT, WITHOUT ROWID;
+",
+        then: None,
+    },
 ];
 
-/// What the file says about itself: three separate questions, so they have
-/// to be asked inside one transaction to get one consistent answer.
-fn read_identity(conn: &Connection) -> Result<(i64, i64, i64), Error> {
+/// What the file says about itself.
+struct Identity {
+    /// Whose file it is.
+    application: i64,
+    /// The version of its schema.
+    version: i64,
+    /// How many tables, indexes and triggers it has.
+    entries: i64,
+    /// The modules whose tables are in it, a line for each: its name, a space
+    /// and the version. Asked only of a file at this code's own version, since
+    /// others may not have the table.
+    modules: Option<String>,
+}
+
+/// Three separate questions, so they have to be asked inside one transaction
+/// to get one consistent answer. The modules come with the third: a question
+/// of their own at every opening would cost memory for as long as the store
+/// is open.
+fn read_identity(conn: &Connection) -> Result<Identity, Error> {
     let application: i64 = conn.query_row("PRAGMA application_id", [], |row| row.get(0))?;
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    let tables: i64 = conn.query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))?;
-    Ok((application, version, tables))
+    let third = if (application, version) == (APPLICATION_ID, VERSION) {
+        "SELECT count(*), (SELECT group_concat(name || ' ' || version, char(10)) FROM module)
+         FROM sqlite_schema"
+    } else {
+        "SELECT count(*), NULL FROM sqlite_schema"
+    };
+    let (entries, modules) = conn.query_row(third, [], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(Identity {
+        application,
+        version,
+        entries,
+        modules,
+    })
 }
 
 /// The same, as of one moment. Without the transaction, another process
 /// creating the store between two of the questions gives an answer that
 /// matches no state the file was ever in.
-fn identity(conn: &Connection) -> Result<(i64, i64, i64), Error> {
+fn identity(conn: &Connection) -> Result<Identity, Error> {
     let tx = conn.unchecked_transaction()?;
     let found = read_identity(&tx)?;
     tx.commit()?;
     Ok(found)
+}
+
+/// Refuses a file with the tables of a module this code does not know, or of
+/// a version of one that it does not: what they need of the rest of the store
+/// is not known either. Returns whether there are tables for spaces.
+fn known_modules(modules: Option<&str>) -> Result<bool, Error> {
+    let mut spaces = false;
+    for line in modules.unwrap_or_default().lines() {
+        let (name, version) = line
+            .rsplit_once(' ')
+            .and_then(|(name, version)| Some((name, version.parse::<i64>().ok()?)))
+            .ok_or(Error::Corrupt("a module's version cannot be read"))?;
+        let supported = MODULES
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map_or(0, |(_, newest)| *newest);
+        if version > supported || supported == 0 {
+            return Err(Error::NewerSchema {
+                module: Some(name.to_owned()),
+                found: version,
+                supported,
+            });
+        }
+        spaces |= name == crate::space::MODULE.0;
+    }
+    Ok(spaces)
 }
 
 /// Checks the file is ours, creates the tables if it is new and `create`
@@ -331,35 +435,46 @@ fn identity(conn: &Connection) -> Result<(i64, i64, i64), Error> {
 ///
 /// Nothing about the file is changed until it is known to be a store or
 /// known to be empty: somebody else's database is left exactly as it was.
-pub(crate) fn prepare(conn: &Connection, create: bool) -> Result<(), Error> {
-    match identity(conn)? {
+///
+/// Returns whether the store has tables for spaces.
+pub(crate) fn prepare(conn: &Connection, create: bool) -> Result<bool, Error> {
+    let mut file = identity(conn)?;
+    match (file.application, file.version, file.entries) {
         (APPLICATION_ID, VERSION, _) => {}
         (APPLICATION_ID, found, _) if found > VERSION => {
             return Err(Error::NewerSchema {
+                module: None,
                 found,
                 supported: VERSION,
             });
         }
-        (APPLICATION_ID, found, _) if found >= 1 => upgrade(conn)?,
+        (APPLICATION_ID, found, _) if found >= 1 => {
+            upgrade(conn)?;
+            file = identity(conn)?;
+        }
         (APPLICATION_ID, _, _) => return Err(Error::Corrupt("unknown schema version")),
         (0, 0, 0) if create => {
             // A new, empty file. Take the write lock before looking again:
             // another process may be creating the same store at this moment.
             let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
-            if read_identity(&tx)? == (0, 0, 0) {
+            let again = read_identity(&tx)?;
+            if (again.application, again.version, again.entries) == (0, 0, 0) {
                 tx.execute_batch(V1)?;
                 tx.pragma_update(None, "application_id", APPLICATION_ID)?;
                 tx.pragma_update(None, "user_version", 1)?;
             }
             tx.commit()?;
-            if !matches!(identity(conn)?, (APPLICATION_ID, 1..=VERSION, _)) {
+            let made = identity(conn)?;
+            if made.application != APPLICATION_ID || !(1..=VERSION).contains(&made.version) {
                 return Err(Error::NotAStore);
             }
             upgrade(conn)?;
+            file = identity(conn)?;
         }
         (0, 0, 0) => return Err(Error::NoSuchStore),
         _ => return Err(Error::NotAStore),
     }
+    let spaces = known_modules(file.modules.as_deref())?;
 
     // Write-ahead logging, and a sync on every commit: an acknowledged write
     // survives a power cut.
@@ -378,7 +493,7 @@ pub(crate) fn prepare(conn: &Connection, create: bool) -> Result<(), Error> {
         rusqlite::config::DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG,
         true,
     )?;
-    Ok(())
+    Ok(spaces)
 }
 
 /// Brings a store made by an older version up to this one, a step at a
@@ -406,7 +521,7 @@ const UPGRADE_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 fn upgrade_steps(conn: &Connection) -> Result<(), Error> {
     loop {
         let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
-        let (_, found, _) = read_identity(&tx)?;
+        let found = read_identity(&tx)?.version;
         if found >= VERSION {
             tx.commit()?;
             return Ok(());

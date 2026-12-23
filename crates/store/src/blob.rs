@@ -6,6 +6,10 @@
 //! referred to and not be here: an imported repo brings its records and not
 //! its blobs, which come afterwards.
 //!
+//! Those are the public records. Something else that needs a blob says so with
+//! a hold on it, in a table of its own: the blob is then kept, and taken in,
+//! as one a record refers to is, and is not served to everybody.
+//!
 //! A blob can also be here before any record refers to it, as for a new
 //! post: the image goes first and the record after. One that no record has
 //! taken up within [`KEEP_UNUSED_MICROS`] is removed the next time the store
@@ -421,8 +425,8 @@ impl Store {
         Ok(out)
     }
 
-    /// Takes in a blob that a record in the account refers to, as after an
-    /// import.
+    /// Takes in a blob that a record in the account refers to, or that is
+    /// held for one in a space, as after an import.
     ///
     /// The bytes are written to a scratch file and hashed as they arrive,
     /// and kept only if some record refers to their CID and no record gives
@@ -544,11 +548,17 @@ impl Store {
             return Err(Error::Corrupt("an upload was not settled").into());
         };
 
-        // What the records say about it. Each reference with a size must
-        // agree with the bytes.
+        // What the records say about it, the public ones first and then what
+        // a module holds it for. Each reference with a size must agree with
+        // the bytes.
         let mut stmt = self.conn.prepare_cached(
-            "SELECT mime, size FROM record_blob WHERE account = ?1 AND cid = ?2
-             ORDER BY collection, rkey",
+            "SELECT mime, size FROM (
+               SELECT 0 AS held, collection, rkey, mime, size FROM record_blob
+               WHERE account = ?1 AND cid = ?2
+               UNION ALL
+               SELECT 1, module, '', mime, size FROM blob_hold
+               WHERE account = ?1 AND cid = ?2)
+             ORDER BY held, collection, rkey",
         )?;
         let refs: Vec<(String, Option<i64>)> = stmt
             .query_map((account.id, cid.as_bytes().as_slice()), |row| {
@@ -585,7 +595,7 @@ impl Store {
             && fs::metadata(&info.path)
                 .map(|m| m.len() == size)
                 .unwrap_or(false);
-        if self.blob(account, &cid)?.is_some() && whole {
+        if whole && !refs.is_empty() && self.blob_held(account, &cid)?.is_some() {
             return Ok(BlobAdded::AlreadyHere(info));
         }
 
@@ -667,8 +677,8 @@ impl Store {
         Ok(out)
     }
 
-    /// The bytes of the account's blobs that no record refers to: uploads
-    /// not yet taken up, and those left behind.
+    /// The bytes of the account's blobs that no record refers to and nothing
+    /// holds: uploads not yet taken up, and those left behind.
     pub fn unused_blob_bytes(&self, account: &Account) -> Result<u64, Error> {
         let total: i64 = self
             .conn
@@ -676,14 +686,16 @@ impl Store {
                 "SELECT coalesce(sum(b.size), 0) FROM blob b
                  WHERE b.account = ?1
                    AND NOT EXISTS (SELECT 1 FROM record_blob r
-                                   WHERE r.account = b.account AND r.cid = b.cid)",
+                                   WHERE r.account = b.account AND r.cid = b.cid)
+                   AND NOT EXISTS (SELECT 1 FROM blob_hold h
+                                   WHERE h.account = b.account AND h.cid = b.cid)",
             )?
             .query_row([account.id], |row| row.get(0))?;
         Ok(u64::try_from(total).unwrap_or(0))
     }
 
-    /// Removes the blobs that no record refers to and that were taken in
-    /// longer ago than [`KEEP_UNUSED_MICROS`] before `now_micros`, files
+    /// Removes the blobs that no record refers to and nothing holds, and that
+    /// were taken in longer ago than [`KEEP_UNUSED_MICROS`] before `now_micros`, files
     /// and all, and returns how many. Blobs taken in before the time was
     /// kept count as old.
     pub fn clear_unused_blobs(&self, now_micros: u64) -> Result<usize, Error> {
@@ -722,6 +734,8 @@ impl Store {
                  WHERE (b.added IS NULL OR b.added < ?1)
                    AND NOT EXISTS (SELECT 1 FROM record_blob r
                                    WHERE r.account = b.account AND r.cid = b.cid)
+                   AND NOT EXISTS (SELECT 1 FROM blob_hold h
+                                   WHERE h.account = b.account AND h.cid = b.cid)
                    AND NOT EXISTS (SELECT 1 FROM power WHERE id = 1
                                    AND (state IN ('winding-down', 'waking', 'asleep')
                                         OR (?2 AND (boot IS NULL OR boot IS NOT ?3))))",
@@ -751,7 +765,9 @@ impl Store {
                     "DELETE FROM blob WHERE account = ?2 AND cid = ?3
                        AND (added IS NULL OR added < ?1)
                        AND NOT EXISTS (SELECT 1 FROM record_blob r
-                                       WHERE r.account = ?2 AND r.cid = ?3)",
+                                       WHERE r.account = ?2 AND r.cid = ?3)
+                       AND NOT EXISTS (SELECT 1 FROM blob_hold h
+                                       WHERE h.account = ?2 AND h.cid = ?3)",
                 )?
                 .execute((cutoff, account.id, cid.as_bytes().as_slice()))?;
             if removed > 0 {

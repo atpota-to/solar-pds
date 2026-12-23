@@ -116,6 +116,25 @@ impl State {
         }
     }
 
+    /// The same with one more key, `key` by the name `name`, in the place of
+    /// one of that name if there is one. The keys are left in the order an
+    /// operation is written in, so that a state read back from the directory
+    /// is equal to the one that was sent.
+    pub fn with_method(mut self, name: &str, key: &PublicKey) -> State {
+        let key = key.to_did_key();
+        match self
+            .verification_methods
+            .iter_mut()
+            .find(|(known, _)| known == name)
+        {
+            Some((_, old)) => *old = key,
+            None => self.verification_methods.push((name.to_owned(), key)),
+        }
+        self.verification_methods
+            .sort_by(|(a, _), (b, _)| (a.len(), a.as_bytes()).cmp(&(b.len(), b.as_bytes())));
+        self
+    }
+
     /// The operation that sets this state, unsigned: after `prev`, or the
     /// genesis operation with none.
     pub fn operation(&self, prev: Option<&Cid>) -> Value {
