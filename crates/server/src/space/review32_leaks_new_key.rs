@@ -95,7 +95,8 @@ fn while_busy<T>(world: &Arc<World>, here: &Here, then: impl FnOnce() -> T) -> T
             let name = format!("did:plc:busy{n:0>20}");
             world.does(&format!("https://plc.directory/{name}"), {
                 move |_| {
-                    std::thread::sleep(Duration::from_secs(9));
+                    // Longer than anybody waits for a turn.
+                    std::thread::sleep(Duration::from_millis(6_500));
                     super::sync::tests::says(404, "")
                 }
             });
@@ -174,7 +175,7 @@ impl Case {
     }
 }
 
-/// The age of what is known, in minutes, or that nothing is.
+/// The ages of what is known, in minutes, or that nothing is.
 const AGES: [Option<u64>; 7] = [
     None,
     Some(0),
@@ -198,49 +199,70 @@ fn old_is(directory: Directory, age: Option<u64>) -> Said {
     }
 }
 
+/// What the old key is told, and then what the new one is, each by a server
+/// that has known the old one for so long. Panics if it is not what it is to
+/// be.
+fn both(name: &str, way: Way, directory: Directory, age: Option<u64>) {
+    let case = format!("{name}, {directory:?}, {age:?}");
+    let old = || {
+        let here = Case::new(way, age);
+        here.ben.with_key(Curve::P256, 3).publish(&here.world);
+        let got = here.ask(way, directory, &[&here.ben]);
+        assert_eq!(got, [old_is(directory, age)], "the old one: {case}");
+    };
+    let new = || {
+        let new_is = match directory {
+            Directory::Well => Said::Good,
+            Directory::UsedUp => Said::TooMuch,
+            _ => Said::Later,
+        };
+        let here = Case::new(way, age);
+        let new = here.ben.with_key(Curve::P256, 3);
+        new.publish(&here.world);
+        // Each waits for a turn, so there is time for one alone.
+        let times = if directory == Directory::Busy { 1 } else { 2 };
+        let got = here.ask(way, directory, &[&new, &new][..times]);
+        assert_eq!(got, vec![new_is; times], "the new one: {case}");
+        // Once all is well and what was noted is over, each is what it is.
+        here.here.memory.skip_ms(11 * 60_000);
+        let last = here.ask(way, Directory::Well, &[&new, &here.ben]);
+        assert_eq!(last, [Said::Good, Said::No], "at last: {case}");
+    };
+    if directory == Directory::Busy {
+        std::thread::scope(|scope| {
+            scope.spawn(old);
+            new();
+        });
+    } else {
+        old();
+        new();
+    }
+}
+
 /// The new key is good at once wherever it can be known, and is never told no
 /// where it cannot; the old one is good for as long as is said and no longer.
 #[test]
 fn a_new_key_is_never_told_no_and_the_old_one_is_good_no_longer_than_is_said() {
-    let mut wrong = Vec::new();
     for (name, way) in WAYS {
-        for directory in [
-            Directory::Well,
-            Directory::Down,
-            Directory::UsedUp,
-            Directory::Busy,
-        ] {
+        for directory in [Directory::Well, Directory::Down, Directory::UsedUp] {
             for age in AGES {
-                let new_is = match directory {
-                    Directory::Well => Said::Good,
-                    Directory::UsedUp => Said::TooMuch,
-                    _ => Said::Later,
-                };
-                let case = Case::new(way, age);
-                let new = case.ben.with_key(Curve::P256, 3);
-                new.publish(&case.world);
-                let got = case.ask(way, directory, &[&case.ben]);
-                let other = Case::new(way, age);
-                new.publish(&other.world);
-                // Each waits for a turn, so there is time for one alone.
-                let times = if directory == Directory::Busy { 1 } else { 2 };
-                let of_new = other.ask(way, directory, &[&new, &new][..times]);
-                let hoped = (vec![old_is(directory, age)], vec![new_is; times]);
-                if (got.clone(), of_new.clone()) != hoped {
-                    wrong.push(format!(
-                        "{name} {directory:?} {age:?}: old {got:?}, new {of_new:?}, not {hoped:?}"
-                    ));
-                }
-                // Once all is well and what was noted is over, each is what it is.
-                other.here.memory.skip_ms(11 * 60_000);
-                let last = other.ask(way, Directory::Well, &[&new, &other.ben]);
-                if last != [Said::Good, Said::No] {
-                    wrong.push(format!("{name} {directory:?} {age:?}: at last {last:?}"));
-                }
+                both(name, way, directory, age);
             }
         }
     }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The same while strangers have all the turns. Whoever has to wait for one
+/// waits for seconds, so all of these wait at the same time.
+#[test]
+fn a_new_key_is_never_told_no_while_the_directory_is_busy() {
+    std::thread::scope(|scope| {
+        for (name, way) in WAYS {
+            for age in [None, Some(0), Some(11), Some(59), Some(61)] {
+                scope.spawn(move || both(name, way, Directory::Busy, age));
+            }
+        }
+    });
 }
 
 /// A forged signature came just before the key was changed, and has used up

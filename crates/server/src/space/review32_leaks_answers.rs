@@ -5,7 +5,7 @@
 //! space that never was.
 
 use super::caller::tests::{Here, start};
-use super::review32_leaks_forged::{network, whole};
+use super::review32_leaks_forged::{Whole, network, whole};
 use super::sync::tests::{app, attested, authorize_from, echo, managed, manager, says, sent};
 use crate::oauth_support::{Client, Reply, now};
 use crate::space_support::syncer::{Mac, Syncer, base64};
@@ -215,12 +215,7 @@ impl Cast {
 
     /// Asks one thing of one space, and gives the answer with the space's name
     /// taken out and the questions it cost.
-    fn ask(
-        &self,
-        ask: Way,
-        who: Option<&Person>,
-        space: &str,
-    ) -> ((u16, Vec<String>, String), usize) {
+    fn ask(&self, ask: Way, who: Option<&Person>, space: &str) -> (Whole, usize) {
         self.world.asked();
         let reply = ask(self, who, space);
         let nobody = &self.people["nobody"];
@@ -337,7 +332,7 @@ fn read(cast: &Cast, space: &str, method: &str) -> Reply {
 /// Whether an answer other than the one for a space that never was is as the
 /// documents have it: the asker is let in, or may read the space and not with
 /// this app, or an app decides, or the space was deleted a short time ago.
-fn as_told(name: &str, way: &str, kind: &str, reply: &(u16, Vec<String>, String)) -> bool {
+fn as_told(name: &str, way: &str, kind: &str, reply: &Whole) -> bool {
     let (status, _, text) = reply;
     let forged = way.contains("another");
     let name = if forged { "-" } else { name };
@@ -377,10 +372,7 @@ fn as_told(name: &str, way: &str, kind: &str, reply: &(u16, Vec<String>, String)
 
 /// Holds every answer for every space beside that for one that never was, and
 /// gives those that differ and that `as_told` does not know of.
-fn differing(
-    cast: &Cast,
-    as_told: fn(&str, &str, &str, &(u16, Vec<String>, String)) -> bool,
-) -> Vec<String> {
+fn differing(cast: &Cast, as_told: fn(&str, &str, &str, &Whole) -> bool) -> Vec<String> {
     let mut all = Vec::new();
     let mut looked = 0;
     // So that the app is known.

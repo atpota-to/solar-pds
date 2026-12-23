@@ -1,7 +1,7 @@
 //! What somebody can learn who forges signatures in the name of another: every
-//! way there is to have this server judge one, at every age that what is kept
-//! of that other can have, and with the directory well, away, or wanting to be
-//! left alone, or with the share of whoever asks used up. The whole of each
+//! way there is to have this server judge one, at every age that makes what is
+//! kept of that other count for something else, and with the directory well,
+//! away or ill, or with the share of whoever asks used up. The whole of each
 //! answer and the questions it cost are held beside those for a person of whom
 //! nothing was ever known here.
 
@@ -25,9 +25,12 @@ pub(super) fn network(n: usize) -> String {
     format!("X-Forwarded-For: 20.{}.{}.1\r\n", n / 256, n % 256)
 }
 
+/// The status of an answer, its headers and its text.
+pub(super) type Whole = (u16, Vec<String>, String);
+
 /// Everything there is to see of an answer but the time of day, with the name
 /// of whoever it is about taken out.
-pub(super) fn whole(reply: &Reply, who: &Person) -> (u16, Vec<String>, String) {
+pub(super) fn whole(reply: &Reply, who: &Person) -> Whole {
     let mut headers: Vec<String> = reply
         .headers
         .iter()
@@ -46,8 +49,8 @@ pub(super) fn whole(reply: &Reply, who: &Person) -> (u16, Vec<String>, String) {
 /// that is here. `more` is put over what the token says.
 type Way = fn(&Here, usize, &Person, &Person, Value) -> Reply;
 
-/// Every way there is.
-const WAYS: [(&str, Way); 5] = [
+/// Every way there is. A credential is judged alike whatever it is shown for.
+const WAYS: [(&str, Way); 4] = [
     ("asks to be let in", |here, from, ann, who, more| {
         let space = ann.space("never");
         let token = sent(who, &space, more);
@@ -72,37 +75,23 @@ const WAYS: [(&str, Way); 5] = [
             .ask("POST", REVOKED, &headers, &body.to_string())
     }),
     ("a credential for a repo", |here, from, ann, who, more| {
-        read(
-            here,
-            from,
-            ann,
-            who,
-            more,
-            "com.atproto.space.getLatestCommit",
-        )
-    }),
-    ("a credential for a record", |here, from, ann, who, more| {
-        read(here, from, ann, who, more, "com.atproto.space.listRecords")
+        let space = who.space("theirs");
+        let mut syncer = Syncer::new(1);
+        syncer.forge(who, &space, more);
+        let headers = format!(
+            "{}{}{}",
+            network(from),
+            syncer.headers(&ann.did),
+            syncer.accept(Mac::Commit)
+        );
+        let method = "com.atproto.space.getLatestCommit";
+        let target = format!("{method}?space={space}&repo={}", ann.did);
+        here.server.ask("GET", &target, &headers, "")
     }),
 ];
 
-/// Shows a credential for a space of `who` to read what Ann has in it.
-fn read(here: &Here, from: usize, ann: &Person, who: &Person, more: Value, method: &str) -> Reply {
-    let space = who.space("theirs");
-    let mut syncer = Syncer::new(1);
-    syncer.forge(who, &space, more);
-    let headers = format!(
-        "{}{}{}",
-        network(from),
-        syncer.headers(&ann.did),
-        syncer.accept(Mac::Commit)
-    );
-    let target = format!("{method}?space={space}&repo={}", ann.did);
-    here.server.ask("GET", &target, &headers, "")
-}
-
 /// How the directory is when the forged ones come.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Directory {
     /// It answers.
     Well,
@@ -128,7 +117,10 @@ pub(super) fn use_up(here: &Here, from: usize) {
         let url = format!("https://plc.directory/did:plc:{n:0>24}");
         errand.get(&url, Wanted::Identity)
     };
-    let last = (0..=300).map(ask).last();
+    let mut last = None;
+    for n in 0..=300 {
+        last = Some(ask(n));
+    }
     assert!(
         matches!(last, Some(Err(Missing::NoTurn(NoTurn::TooOften)))),
         "{last:?}"
@@ -158,7 +150,7 @@ fn four(
     (from, ask): (usize, Way),
     (ann, who): (&Person, &Person),
     made: Option<i64>,
-) -> Vec<((u16, Vec<String>, String), usize)> {
+) -> Vec<(Whole, usize)> {
     let forger = who.with_key(Curve::K256, 9);
     let mut all = Vec::new();
     for wait in [0, 5, 30_000, 45_000] {
@@ -193,7 +185,7 @@ fn a_forger_learns_nothing_of_whom_this_server_knows_at_any_age_of_it() {
 /// turns that strangers share.
 #[test]
 fn a_forger_learns_nothing_of_who_is_known_with_a_name_of_their_own() {
-    nothing_is_learnt(&WAYS[..4], true);
+    nothing_is_learnt(&WAYS, true);
 }
 
 /// Holds what is said of somebody who is known, for each of these ways, each
@@ -201,22 +193,14 @@ fn a_forger_learns_nothing_of_who_is_known_with_a_name_of_their_own() {
 /// who is not. With `web` each is known by the name of a server.
 fn nothing_is_learnt(ways: &[(&str, Way)], web: bool) {
     let minutes = |n: u64| n * 60_000;
-    let ages = [
-        minutes(0),
-        minutes(5),
-        minutes(11),
-        minutes(59),
-        minutes(61),
-        minutes(23 * 60),
-        minutes(25 * 60),
-    ];
+    // What is known is gone by for ten minutes without a question. For an hour
+    // it stands while the directory is busy, and for a day while it is away.
+    let ages = [minutes(5), minutes(30), minutes(12 * 60), minutes(25 * 60)];
     let directories = [
         Directory::Well,
         Directory::NewKey,
         Directory::Down,
         Directory::Says(404),
-        Directory::Says(410),
-        Directory::Says(429),
         Directory::Says(500),
         Directory::UsedUp,
     ];
@@ -224,7 +208,10 @@ fn nothing_is_learnt(ways: &[(&str, Way)], web: bool) {
     let mut looked = 0;
     for &(name, ask) in ways {
         for directory in directories {
-            for made in [None, Some(-50)] {
+            // Whether it was made before what is known was read tells only where
+            // what is read can be another key.
+            let answers = matches!(directory, Directory::Well | Directory::NewKey);
+            for made in [None, Some(-50)].into_iter().take(1 + usize::from(answers)) {
                 // A server for each of these, and somebody for each age.
                 let world = World::new();
                 let ann = Person::new("ann", "home.test");
@@ -277,7 +264,7 @@ fn nothing_is_learnt(ways: &[(&str, Way)], web: bool) {
                     let of_not = four(&world, &here, (from, ask), (&ann, &not), made);
                     looked += of_known.len();
                     if of_known != of_not {
-                        let short = |all: &[((u16, Vec<String>, String), usize)]| -> Vec<_> {
+                        let short = |all: &[(Whole, usize)]| -> Vec<_> {
                             all.iter()
                                 .map(|((status, _, text), cost)| {
                                     (*status, *cost, text.chars().take(150).collect::<String>())

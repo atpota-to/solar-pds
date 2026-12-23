@@ -193,10 +193,10 @@ fn a_key_tells_of_the_app_whose_document_has_it_and_of_no_other() {
     }
     // An app that lists the keys of others is that app, and no more.
     let three = "https://three.example.com/client.json";
-    for key in 0..3 {
+    for (key, its) in NAMES.into_iter().enumerate() {
         for kid in NAMES {
             let got = ask(three, key, kid, json!({}));
-            if kid == NAMES[key] {
+            if kid == its {
                 assert_eq!(got, (400, "AppNotAuthorized".into()), "{key}");
             } else {
                 assert_eq!(got, no(), "{key} {kid}");
