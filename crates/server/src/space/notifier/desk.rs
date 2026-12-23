@@ -638,9 +638,15 @@ impl Desk {
 
     /// Whether a job may take long. Its server was slow the last time, or it is
     /// of a kind of which there can be very many for servers that are gone,
-    /// which is known of each only once it has not answered.
+    /// which is known of each only once it has not answered. The store says of
+    /// what has failed before that its server may be gone still, when nothing is
+    /// known yet of who was slow.
     fn is_long(&self, job: &Job) -> bool {
-        let is_kind = matches!(job.what, What::Far(_) | What::Owed(Owed::Listener { .. }));
+        let is_kind = match &job.what {
+            What::Far(_) | What::Owed(Owed::Listener { .. }) => true,
+            What::Owed(owed) => tries(owed) > 0,
+            What::Live(..) => false,
+        };
         is_kind || self.slow.contains_key(&job.place)
     }
 
