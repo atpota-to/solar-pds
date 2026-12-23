@@ -661,7 +661,9 @@ pub(super) fn list_writers(
     host_reader(office, call, space)?;
 
     // The reference goes by the letters of whatever it is given. Of what is no
-    // revision that is done here too.
+    // revision that is done here too. All of the space's writers may be gone
+    // through for that: some 10,000 at the most, which is about twice the work
+    // of a full page.
     let after = cursor.as_deref().and_then(|text| Tid::parse(text).ok());
     let letters = cursor.as_deref().filter(|_| after.is_none());
     let app = office.app();
