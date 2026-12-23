@@ -2,8 +2,10 @@
 # Has Bluesky's own OAuth client libraries sign in to a new server: the one
 # for Node, as an app under development and as apps with keys; the one for
 # Go, which was written apart from it; and the one for browsers in Chromium,
-# through the page a person sees. Then asks the reference PDS and Solar PDS
-# the same questions about OAuth, and compares the answers.
+# through the page a person sees, where a second app asks for spaces and then
+# makes one, writes in it and reads it from its own page. Then asks the
+# reference PDS and Solar PDS the same questions about OAuth, and compares the
+# answers.
 #
 #   tools/compare-oauth.sh [<folder for pictures of the pages>]
 #
@@ -31,7 +33,7 @@ pictures="${1:-}"
 [ -z "$pictures" ] || { mkdir -p "$pictures" && pictures="$(cd "$pictures" && pwd)"; }
 oracle=tests/oracles/reference-oauth
 reference=tests/oracles/reference-pds
-tools/oracle-packages.sh reference-oauth reference-pds
+tools/oracle-packages.sh reference-oauth reference-pds spaces
 cargo build --release --locked -p solarpds
 cargo build --release --locked -p solarpds-server --example oauth-standin
 bin="$built/solarpds"
@@ -43,10 +45,13 @@ did=did:plc:oauthcheck22222222222222
 handle=oauth.test
 "$bin" create-account "$work/store.db" "$did" > "$work/account"
 key="$(awk '/^signing key/{print $3}' "$work/account")"
+kem="$(awk '/^key for spaces/{print $4}' "$work/account")"
 cat > "$work/doc.json" <<EOF
 {"id":"$did","alsoKnownAs":["at://$handle"],
  "verificationMethod":[{"id":"$did#atproto","type":"Multikey","controller":"$did",
-   "publicKeyMultibase":"${key#did:key:}"}],
+   "publicKeyMultibase":"${key#did:key:}"},
+  {"id":"$did#atproto_kem","type":"Multikey","controller":"$did",
+   "publicKeyMultibase":"${kem#did:key:}"}],
  "service":[{"id":"#atproto_pds","type":"AtprotoPersonalDataServer",
    "serviceEndpoint":"https://pds.test"}]}
 EOF

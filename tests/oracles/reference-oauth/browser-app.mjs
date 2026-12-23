@@ -1,15 +1,18 @@
 // A small app in a page, for `browser-oracle.mjs`: the reference's OAuth
 // client for browsers, `@atproto/oauth-client-browser`, set up as its own
 // documentation says, with what it can do left on `window` for the test to
-// call. Test use only.
+// call. At `/album` it is another app, which keeps what it has in spaces.
+// Test use only.
 import { Agent } from '@atproto/api'
 import { BrowserOAuthClient } from '@atproto/oauth-client-browser'
+import { ASKED, album } from '../spaces/album.mjs'
 
 const loopback = location.protocol === 'http:'
-const scope = 'atproto repo:app.bsky.feed.post'
+const inSpaces = location.pathname === '/album'
+const scope = inSpaces ? ASKED : 'atproto repo:app.bsky.feed.post'
 const clientId = loopback
   ? `http://localhost?${new URLSearchParams({ scope, redirect_uri: `${location.origin}/` })}`
-  : `${location.origin}/client-metadata.json`
+  : `${location.origin}${inSpaces ? '/album' : ''}/client-metadata.json`
 
 // How the answer comes back: after the # as the client has it, or after the ?
 // if the test asks for that. The client looks only where it is told to, so
@@ -57,4 +60,6 @@ window.app = {
   account: async () => (await new Agent(session).com.atproto.server.getSession()).data,
   refresh: async () => (await session.getTokenInfo(true)).scope,
   signOut: async () => void (await session.signOut()),
+  // What the app at `/album` does, by name.
+  album: (what, ...args) => album[what](session, ...args),
 }
