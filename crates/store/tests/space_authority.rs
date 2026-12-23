@@ -345,6 +345,59 @@ fn members_are_put_changed_and_taken_off_with_their_records() {
     assert_eq!(changed, Changed::default());
 }
 
+/// Whoever reads the log of the authority's repo, or listens, sees what was done
+/// in the order in which it was asked for, and not in that of the DIDs.
+#[test]
+fn members_are_put_and_taken_off_in_the_order_they_are_named() {
+    let w = world("authority-order");
+    let own = uri(ALICE, "own");
+    w.create(&own, LISTED_ONLY, START);
+    for who in [CAROL, DAVE] {
+        w.wrote(&own, who, START).unwrap();
+    }
+    w.write(&w.bob, &own, START);
+    let of_the_last = |w: &World| -> Vec<String> {
+        let disk = on_disk(&w.conn, ALICE, &own).unwrap();
+        let last = disk.ops.iter().filter(|op| op.0 == disk.rev);
+        last.map(|op| op.2.clone()).collect()
+    };
+    let out = |changed: &Changed| -> Vec<String> {
+        changed.removed.iter().map(|(did, _)| did.clone()).collect()
+    };
+
+    // Dave is where he is named first, with what is said of him last.
+    let before = w.hosted(&own).rev;
+    let changed = w
+        .store
+        .space_members_put(
+            &w.hosted(&own),
+            &[
+                (did(DAVE), WRITES),
+                (did(ALICE), WRITES),
+                (did(CAROL), READS),
+                (did(DAVE), READS),
+                (did(BOB), WRITES),
+            ],
+            START + 1,
+        )
+        .unwrap();
+    check_steps(&w, &own, before, &changed);
+    assert_eq!(out(&changed), [DAVE, CAROL]);
+    assert_eq!(of_the_last(&w), [DAVE, ALICE, CAROL, BOB].map(member_path));
+    assert_eq!(w.members(&own)[DAVE], READS);
+
+    let changed = w
+        .store
+        .space_members_remove(
+            &w.hosted(&own),
+            &[did(DAVE), did(BOB), did(ALICE), did(BOB)],
+            START + 2,
+        )
+        .unwrap();
+    assert_eq!(out(&changed), [BOB]);
+    assert_eq!(of_the_last(&w), [DAVE, BOB, ALICE].map(member_path));
+}
+
 #[test]
 fn only_a_space_with_a_list_has_members() {
     let w = world("authority-mismatch");
@@ -545,6 +598,36 @@ fn a_deleted_space_leaves_its_revision_and_what_others_wrote() {
     let done = w.write(&w.bob, &own, START + 4);
     assert_eq!((done.told, done.step), (true, None));
     assert_eq!(w.count("space_writer"), 0);
+}
+
+/// The authority's repo goes with its space, to all who ask for it. What others
+/// have written in it is theirs, and stays to be read and to be taken along.
+#[test]
+fn an_authority_has_no_repo_in_a_space_it_has_deleted() {
+    let w = world("authority-headless");
+    let (own, far) = (uri(ALICE, "own"), uri(FAR, "far"));
+    let head = |who, uri: &str| w.store.space_head(who, space(uri)).unwrap();
+    w.create(&own, LISTED, START);
+    w.write(&w.bob, &own, START + 1);
+    w.write(&w.alice, &far, START + 1);
+    let before = head(&w.alice, &own).unwrap().rev;
+    let bobs = head(&w.bob, &own);
+    assert!(bobs.is_some());
+
+    w.store.space_delete(&w.hosted(&own), START + 2).unwrap();
+    assert_eq!(head(&w.alice, &own), None);
+    assert_eq!(head(&w.bob, &own), bobs);
+    assert!(head(&w.alice, &far).is_some());
+
+    // Made again, it has one with the first thing written in it, and that is at
+    // a later revision than any there was.
+    w.create(&own, LISTED, START);
+    assert!(head(&w.alice, &own).unwrap().rev > before);
+
+    // One that has moved away with its space is still here to be read.
+    w.store.deactivate(ALICE, START + 3).unwrap();
+    w.store.spaces_left(&w.alice).unwrap();
+    assert!(head(&w.alice, &own).is_some());
 }
 
 /// Somebody who follows the space across its deletion finds that they missed

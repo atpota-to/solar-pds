@@ -418,6 +418,51 @@ fn an_archive_that_comes_again_writes_nothing_to_the_authoritys_repo() {
     assert_eq!((w.live(&own), w.owed()), (names(&[ALICE]), vec![]));
 }
 
+/// What a space is by its own archive does not change by that archive, so one
+/// that is kept as a copy can be compared with another. Those who follow the
+/// space are only told of its authority again if something of it is another.
+#[test]
+fn an_archive_that_is_given_twice_makes_the_same_space() {
+    let w = world("meta-same");
+    let own = uri(ALICE, "own");
+    w.create(&own, MEMBERS, START);
+    w.put_members(&own, &[(BOB, WRITES), (CAROL, WRITES)], START);
+    w.write(&w.alice, &own, START + 1);
+    w.write(&w.bob, &own, START + 1);
+    w.wrote(&own, CAROL, START + 2).unwrap();
+    let good = export(&w, &own);
+    for n in 1..4 {
+        let last = w.hosted(&own).rev;
+        assert_eq!(import(&w, &own, &good, START + n).unwrap().repo, None);
+        assert_eq!(export(&w, &own), good, "the {n}. time");
+        // Whoever follows it sees all the same that something was done.
+        assert!(w.hosted(&own).rev > last);
+    }
+
+    // One that says nothing of the authority's repo, which is here, or that it
+    // is somewhere else, does not move it. After both the first is as good as
+    // it was.
+    let before = w.writers(&own);
+    for others in [&[][..], &[(ALICE, START + DAY, START + DAY)]] {
+        import(&w, &own, &archive(&own, OPEN, others), START + DAY).unwrap();
+        assert_eq!(w.live(&own), [ALICE]);
+        assert_eq!(w.writers(&own)[ALICE], before[ALICE]);
+    }
+    import(&w, &own, &good, START + DAY).unwrap();
+    assert_eq!(export(&w, &own), good);
+
+    // If the authority was taken out of the set meanwhile, one from before has
+    // it in again, and that is news to those who have heard that it was out.
+    let step = w
+        .store
+        .space_writer_remove(&w.hosted(&own), did(ALICE), START + DAY)
+        .unwrap()
+        .unwrap();
+    import(&w, &own, &good, START + DAY).unwrap();
+    assert_eq!(w.live(&own), [ALICE, BOB, CAROL]);
+    assert!(w.writers(&own)[ALICE].space_rev > step.rev);
+}
+
 fn names(all: &[&str]) -> Vec<String> {
     all.iter().map(|name| (*name).to_owned()).collect()
 }

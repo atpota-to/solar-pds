@@ -67,6 +67,32 @@ export const KEPT = [
     why: 'an app password has no part in spaces, here as in every other method of theirs',
   },
 
+  // ── Archives taken in, and what a host keeps ──
+  {
+    chapter: 'archives taken in',
+    step: 'one of them, before it is sent',
+    answer: refusal(400, 'BlobNotFound'),
+    why: 'the lexicon has this name for a blob that is not there, and the reference gives it for every other. For one that a record names and nobody has sent yet it means to as well, and the name gets lost on the way',
+  },
+  {
+    chapter: 'what a host keeps',
+    step: 'a good one, in the place of what there is',
+    answer: (expected) => ({
+      ...expected,
+      writers: [
+        ...expected.writers,
+        {
+          $type: 'com.atproto.space.defs#repoWrite',
+          data: { $bytes: 'a133aTQHOSfKoHMMgNgzSiqwSpk1j6HrlKnl/C8pHsc' },
+          repo: '<me>',
+          repoRev: '<tid 3>',
+          spaceRev: '<tid 4>',
+        },
+      ],
+    }),
+    why: 'the archive does not have the authority among the writers, and her repo is here with a record in it. By the proposal an authority is always among them, and a reader who goes by the list would drop what she wrote. Solar PDS leaves her in it, and the reference has her out until she writes again',
+  },
+
   // ── Names that are not served ──
   {
     chapter: 'requests that are not',

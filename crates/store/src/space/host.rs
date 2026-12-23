@@ -11,7 +11,7 @@
 //! Each change here is one transaction, with the records it is published as in
 //! the authority's own repo.
 
-use super::repo::next_rev;
+use super::repo::next_tid;
 use super::{
     Bound, Changed, Hosted, SpaceCommitted, SpaceError, SpaceStep, Standing, listeners, schema,
 };
@@ -29,6 +29,13 @@ pub const MAX_SPACES: i64 = 256;
 /// deleted, in microseconds: thirty days. After that it is as if it had never
 /// been, since that somebody had such a space is nobody's business for ever.
 pub const TELL_DELETED_MICROS: u64 = 30 * 24 * 60 * 60 * 1_000_000;
+
+/// The clock identifier in a space's own revisions. A write by somebody here
+/// moves two revisions on at the same moment, their repo's and the space's.
+/// Were both made from the time alone they would be one and the same, and
+/// whoever follows the space, and is told both, could take one for the other
+/// and not notice.
+pub(super) const SPACE_CLOCK_ID: u16 = 1;
 
 /// A policy as it is kept.
 fn policy_text(policy: &Policy) -> Result<String, Error> {
@@ -163,7 +170,7 @@ impl Store {
         let prev: Option<i64> = tx
             .prepare_cached("SELECT rev FROM space WHERE id = ?1")?
             .query_row([space], |row| row.get(0))?;
-        let (rev, number) = next_rev(prev.max(past), now_micros)?;
+        let (rev, number) = next_tid(prev.max(past), now_micros, SPACE_CLOCK_ID)?;
         tx.prepare_cached("UPDATE space SET rev = ?2 WHERE id = ?1")?
             .execute((space, number))?;
         self.lapse(tx, space, now_micros)?;

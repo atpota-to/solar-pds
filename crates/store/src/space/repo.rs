@@ -25,8 +25,9 @@ pub const MAX_UNHEARD: i64 = 256;
 /// How many rows left behind a write clears away in passing.
 const CLEAR_PER_WRITE: i64 = 64;
 
-/// The clock identifier in the revisions this server makes.
-pub(super) const CLOCK_ID: u16 = 0;
+/// The clock identifier in the revisions of repos. A space's own have another,
+/// [`SPACE_CLOCK_ID`](super::host::SPACE_CLOCK_ID).
+const CLOCK_ID: u16 = 0;
 
 /// What `space_repo` says of a repo that is to be written to.
 struct Row {
@@ -619,6 +620,10 @@ impl Store {
 
     /// The account's repo in a space as it stands, if it has one.
     ///
+    /// It has none in a space of its own that it has deleted. The row stays,
+    /// so that the revisions do not go back if the space is made again, but
+    /// whoever asks is not shown an empty repo in a space that is gone.
+    ///
     /// Reads that must agree with it, as the records of a page with its
     /// revision, are made inside one [`Store::snapshot`] with this.
     pub fn space_head(
@@ -632,7 +637,7 @@ impl Store {
         let mut stmt = self.conn.prepare_cached(
             "SELECT s.id, r.id, r.rows, r.floor, r.rev, r.data
              FROM space s JOIN space_repo r ON r.space = s.id AND r.account = ?1
-             WHERE s.uri = ?2",
+             WHERE s.uri = ?2 AND (s.policy IS NOT NULL OR s.host IS NOT r.account)",
         )?;
         let mut found = stmt.query((account.id, space.as_str()))?;
         let Some(row) = found.next()? else {
@@ -697,10 +702,19 @@ fn record_at(tx: &Transaction<'_>, rows: i64, path: &str) -> Result<Option<(i64,
     Ok(Some((row.get(0)?, cid)))
 }
 
-/// The revision after this one, as it is given out and as it is kept.
+/// The revision of a repo after this one, as it is given out and as it is kept.
 pub(super) fn next_rev(prev: Option<i64>, now_micros: u64) -> Result<(Tid, i64), SpaceError> {
+    next_tid(prev, now_micros, CLOCK_ID)
+}
+
+/// The same with a clock identifier.
+pub(super) fn next_tid(
+    prev: Option<i64>,
+    now_micros: u64,
+    clock_id: u16,
+) -> Result<(Tid, i64), SpaceError> {
     let prev = prev.filter(|rev| *rev != 0).map(rev_column).transpose()?;
-    let rev = Tid::next(prev, now_micros, CLOCK_ID).ok_or(WriteError::Clock)?;
+    let rev = Tid::next(prev, now_micros, clock_id).ok_or(WriteError::Clock)?;
     let number = rev_value(rev).ok_or(WriteError::Clock)?;
     Ok((rev, number))
 }

@@ -20,8 +20,8 @@ use solarpds_store::space::{
 };
 use space_support::{ALICE, BOB, FAR, START, account, host, number, space, uri};
 use space_world::{
-    ANYONE, CAROL, DAVE, DAY, HOUR, MANAGED, MANAGED_ELSEWHERE, MEMBERS, MINUTE, OPEN, PERSONAL,
-    READS, WRITES, World, did, policy, rev, world,
+    ANYONE, CAROL, DAVE, DAY, HOUR, LISTED, MANAGED, MANAGED_ELSEWHERE, MEMBERS, MINUTE, OPEN,
+    PERSONAL, READS, WRITES, World, did, policy, rev, world,
 };
 
 const DATA: [u8; 32] = [7; 32];
@@ -665,4 +665,39 @@ fn a_spaces_revision_never_goes_back() {
         w.hosted(&own).rev.map(|rev| rev.timestamp_micros())
     );
     assert!(number(w.hosted(&own).rev.unwrap()) > 0);
+}
+
+/// A write by somebody here is a step of the space at the same moment, and
+/// whoever follows it is told both revisions. If they were one and the same it
+/// would not be seen when one is taken for the other.
+#[test]
+fn a_space_is_never_at_the_same_revision_as_a_repo_in_it() {
+    let w = world("writers-apart");
+    let own = uri(ALICE, "own");
+    w.create(&own, LISTED, START);
+    let check = |w: &World| {
+        let all = w.writers(&own);
+        for (who, row) in &all {
+            let others = all.values().map(|other| other.space_rev);
+            assert!(others.into_iter().all(|rev| rev != row.repo_rev), "{who}");
+        }
+        assert!(
+            all.values()
+                .all(|row| Some(row.space_rev) <= w.hosted(&own).rev)
+        );
+        all
+    };
+    assert!(check(&w)[ALICE].space_rev > check(&w)[ALICE].repo_rev);
+    // All of it at one moment, by a clock that then goes back.
+    for now in [START, START, START - DAY, START + DAY, START + DAY] {
+        w.put_members(&own, &[(BOB, WRITES)], now);
+        w.write(&w.bob, &own, now);
+        check(&w);
+        w.write(&w.alice, &own, now);
+        check(&w);
+    }
+    assert_eq!(check(&w).len(), 2);
+    // Nor once all of them are new after a store has been put back.
+    w.store.space_renew(START + DAY).unwrap();
+    assert_eq!(check(&w).len(), 2);
 }

@@ -14,6 +14,7 @@ mod space_support;
 
 use serde_json::json;
 use solarpds_server::Limits;
+use solarpds_space::Policy;
 use solarpds_store::PowerState;
 use solarpds_syntax::{SpaceRef, Tid};
 use space_support::mover::{
@@ -98,6 +99,12 @@ fn a_space_and_its_repo_come_in_and_the_space_goes_out_as_it_came() {
     let repo = archive(&ann.did, &main, then, &notes(2, 3));
     let gone = bring(&session, REPO, &repo);
     assert_eq!(named(&gone), (400, "SpaceNotFound".into()));
+    assert_eq!(records(&server, &ann, &main), None);
+    // Nor is anything of it there once the space is made again.
+    let (account, space) = (server.account(&ann), SpaceRef::new(&main).unwrap());
+    store
+        .space_create(&account, space, &Policy::Personal, now() * 1_000_000)
+        .unwrap();
     assert_eq!(records(&server, &ann, &main), Some(notes(0, 0)));
     assert_eq!(beside(&server), ["s.db"]);
 }
