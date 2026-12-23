@@ -59,9 +59,11 @@
 //! `identity` gives an account its DID document, as the PLC directory or the
 //! account's own web server serves it, and with it the account's handle: the
 //! first `at://` name the document gives, unless `--handle` says otherwise.
-//! The server has no way yet to look either up for itself. The document's
-//! `#atproto` key must verify the repo's current commit, which shows the two
-//! belong together; `--any-key` skips that, for a key that has since changed.
+//! The server looks up other people's documents by itself. An account here is
+//! given its own, so that what the store has of it never hangs on an answer
+//! from outside. The document's `#atproto` key must verify the repo's current
+//! commit, which shows the two belong together; `--any-key` skips that, for a
+//! key that has since changed.
 //!
 //! `blobs` takes in the files of blobs the account's records refer to, such
 //! as those fetched from its old server with `com.atproto.sync.getBlob`. A
@@ -1169,7 +1171,6 @@ fn write(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Serves the store over HTTP until the process is stopped.
 /// Asks a relay to read this server's firehose. `relay` is a host name, or
 /// a URL for one reached otherwise, as in tests.
 fn request_crawl(relay: &str, hostname: &str) -> Result<(), String> {
@@ -1407,6 +1408,7 @@ fn spaces_off(store: &Store, path: &str) -> Option<String> {
     })
 }
 
+/// Serves the store over HTTP until the process is stopped.
 fn serve(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
     let (mut hostname, mut listen) = (None, "127.0.0.1:2583");
