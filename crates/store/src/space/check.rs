@@ -52,6 +52,8 @@ pub enum Fault {
     /// A record names this blob, and it is not here. So it is while a move is
     /// under way, until it has been copied.
     BlobMissing(Cid),
+    /// The file of this blob is not as long as it was when it was taken in.
+    BlobLength(Cid),
     /// The space is here as well, and its set of writers has the repo at
     /// another revision than it is at, or with another digest. Somebody who
     /// follows the space never takes the repo for whole.
@@ -100,6 +102,9 @@ impl fmt::Display for Fault {
                 write!(f, "The blob {cid} is kept, and nothing needs it.")
             }
             Fault::BlobMissing(cid) => write!(f, "The blob {cid} is not here."),
+            Fault::BlobLength(cid) => {
+                write!(f, "The file of the blob {cid} is cut short, or too long.")
+            }
             Fault::Writer => {
                 f.write_str("The space's list of writers does not have the repo as it is.")
             }
@@ -511,8 +516,15 @@ impl Store {
                 continue;
             };
             let held: bool = row.get(1)?;
-            let here = self.blob_held(account, &cid)?.is_some();
-            if (held && here) || before.exists((account.id, space, cid.as_bytes().as_slice()))? {
+            let here = self.blob_held(account, &cid)?.map(|(_, size)| size);
+            // Only its length: to read every picture would take hours.
+            let whole = here.is_none_or(|size| {
+                std::fs::metadata(self.blob_dir(account).join(cid.to_string()))
+                    .is_ok_and(|file| i64::try_from(file.len()) == Ok(size))
+            });
+            if (held && here.is_some() && whole)
+                || before.exists((account.id, space, cid.as_bytes().as_slice()))?
+            {
                 continue;
             }
             let uri: Option<String> = self
@@ -528,8 +540,11 @@ impl Store {
                 checked.blobs += 1;
                 each(at, Fault::NotHeld(cid));
             }
-            if !here {
+            if here.is_none() {
                 each(at, Fault::BlobMissing(cid));
+            }
+            if !whole {
+                each(at, Fault::BlobLength(cid));
             }
         }
         Ok(())

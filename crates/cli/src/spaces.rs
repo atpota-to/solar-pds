@@ -251,11 +251,17 @@ fn show_owed_to_services(store: &Store, only: Option<&str>) -> Result<(), String
                 } else {
                     format!("what it asked to be told of {space} has ended")
                 };
-                let since = owed_since.map_or(String::new(), |at| format!("since {}, ", time(at)));
+                let tried = if tries == 0 {
+                    String::new()
+                } else {
+                    format!(", {}", count(tries.into(), "try", "tries"))
+                };
+                let since = owed_since.map_or("not yet tried".to_owned(), |at| {
+                    format!("since {}{tried}", time(at))
+                });
                 println!(
-                    "{} has still to hear that {what} ({since}{})",
+                    "{} has still to hear that {what} ({since})",
                     printable(endpoint.as_bytes(), 300),
-                    count(tries.into(), "try", "tries")
                 );
             }
             true
@@ -347,9 +353,13 @@ fn export(args: &[String]) -> Result<(), String> {
             }
             .star_meta();
             let bytes = store.space_archive(&head, &meta, &mut writer)?;
-            let mut blobs = 0;
-            store.space_blobs(&head, None, &mut |_| {
-                blobs += 1;
+            let mut blobs = Blobs::default();
+            store.space_blobs(&head, None, &mut |cid| {
+                blobs.all += 1;
+                if let Ok(Some(blob)) = store.space_blob(&head, cid) {
+                    blobs.here += 1;
+                    blobs.within = blob.path.parent().map(PathBuf::from);
+                }
                 true
             })?;
             Ok((head.rev, store.space_size(&head, u64::MAX)?, blobs, bytes))
@@ -363,14 +373,43 @@ fn export(args: &[String]) -> Result<(), String> {
         rev,
         count(bytes, "byte", "bytes")
     );
-    if blobs != 0 {
+    if blobs.all != 0 {
         println!(
-            "its records name {}, not in the file: they are in {path}.blobs/{did}, each under its \
-             name",
-            count(blobs, "blob", "blobs")
+            "its records name {}, not in the file: {}",
+            count(blobs.all, "blob", "blobs"),
+            blobs.whereabouts()
         );
     }
     Ok(())
+}
+
+/// The blobs that the records of one repo name.
+#[derive(Default)]
+struct Blobs {
+    /// How many there are.
+    all: u64,
+    /// How many of those are in this store.
+    here: u64,
+    /// The directory that those are in.
+    within: Option<PathBuf>,
+}
+
+impl Blobs {
+    /// Where to take them from, for whoever has only the records in a file.
+    fn whereabouts(&self) -> String {
+        let Some(within) = &self.within else {
+            return "nor in this store".into();
+        };
+        let (within, away) = (within.display(), self.all - self.here);
+        if away == 0 {
+            return format!("copy them from {within}, where each is under its name");
+        }
+        format!(
+            "copy those that are here from {within}, where each is under its name, and look \
+             elsewhere for {}",
+            count(away, "one", "others")
+        )
+    }
 }
 
 /// Takes one repo in a space in from a file.

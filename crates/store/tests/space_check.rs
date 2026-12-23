@@ -384,6 +384,11 @@ fn each_kind_of_damage_is_found_where_it_is() {
     let head = w.store.space_head(&w.alice, space(&one)).unwrap().unwrap();
     let picture = Cid::of_raw(b"picture");
     let file = w.store.space_blob(&head, &picture).unwrap().unwrap().path;
+    // Nor does one that a bad disk or a full one has cut short go unseen.
+    for other in [&b"pict"[..], b"pictures", b""] {
+        std::fs::write(&file, other).unwrap();
+        assert_eq!(w.check().1, [here(Fault::BlobLength(picture))]);
+    }
     std::fs::remove_file(file).unwrap();
     // Named in both of her spaces, it is told of once.
     assert_eq!(w.check().1, [here(Fault::BlobMissing(picture))]);

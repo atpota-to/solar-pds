@@ -331,12 +331,11 @@ pub fn old(
     }
 }
 
-/// What of an account must not change when nothing is to: its document, its
-/// handle, its key for spaces, and the last event there was.
-pub fn stands(
-    dir: &TempDir,
-    did: &str,
-) -> (Option<Vec<u8>>, Option<String>, Option<[u8; 32]>, i64) {
+/// An account's document, its handle, its key for spaces, and the last event
+/// there was: what must not change when nothing is to.
+pub type Stands = (Option<Vec<u8>>, Option<String>, Option<[u8; 32]>, i64);
+
+pub fn stands(dir: &TempDir, did: &str) -> Stands {
     let store = store(dir);
     let account = the(&store, did);
     let last = store.event_range().unwrap().map_or(0, |(_, last)| last);

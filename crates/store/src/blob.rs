@@ -627,6 +627,18 @@ impl Store {
         Ok(BlobAdded::Added(info))
     }
 
+    /// Whether a record in the account refers to a blob with this CID, one in
+    /// a space included, here or not. One that is needed is not let go.
+    pub fn blob_needed(&self, account: &Account, cid: &Cid) -> Result<bool, Error> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM record_blob WHERE account = ?1 AND cid = ?2)
+                     OR EXISTS (SELECT 1 FROM blob_hold WHERE account = ?1 AND cid = ?2)",
+            )?
+            .query_row((account.id, cid.as_bytes().as_slice()), |row| row.get(0))?)
+    }
+
     /// The MIME type and size of a blob that is here, whether or not a
     /// record refers to it yet.
     ///

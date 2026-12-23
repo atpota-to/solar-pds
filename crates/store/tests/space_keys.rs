@@ -14,10 +14,11 @@ mod space_support;
 mod space_world;
 
 use common::TempDir;
+use solarpds_drisl::Cid;
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_store::space::{Outcome, Owed, SpacesOff, Word};
 use solarpds_store::{Error, PowerState, Store, WriteError};
-use space_support::{ALICE, BOB, FAR, START, account, space, uri};
+use space_support::{ALICE, BOB, FAR, START, account, lose, show, space, uri};
 use space_world::{DAY, SECOND, world};
 
 /// The key an account has stays, whoever comes with another, even while writes
@@ -228,4 +229,29 @@ fn how_far_word_of_a_repo_has_come_is_told_as_it_is_written_down() {
         .space_outcome(&owed(BOB), Outcome::Refused, START)
         .unwrap();
     assert_eq!(word(&w.bob), Word::Settled);
+}
+
+/// A blob is needed as long as a record names it, in public or in a space, and
+/// by nobody else's.
+#[test]
+fn a_blob_that_only_a_record_in_a_space_names_is_needed() {
+    let w = world("space-keys-needed");
+    let far = uri(FAR, "needed");
+    let picture = Cid::of_raw(b"picture");
+    let needed = |who| w.store.blob_needed(who, &picture).unwrap();
+    show(
+        &w.store,
+        &w.alice,
+        &far,
+        "com.example.note/a",
+        &[b"picture"],
+    );
+    assert!(needed(&w.alice) && !needed(&w.bob));
+    // Whether or not it is here.
+    lose(&w.conn, &w.alice, &picture);
+    assert!(needed(&w.alice));
+    w.store
+        .space_clear(&w.alice, space(&far), &|_| true, START + SECOND)
+        .unwrap();
+    assert!(!needed(&w.alice));
 }

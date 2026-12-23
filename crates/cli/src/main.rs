@@ -596,9 +596,8 @@ fn blobs(args: &[String]) -> Result<(), String> {
         match added {
             Ok(BlobAdded::Added(info)) => {
                 let referred = store
-                    .blob(&account, &info.cid)
-                    .map_err(|e| e.to_string())?
-                    .is_some();
+                    .blob_needed(&account, &info.cid)
+                    .map_err(|e| e.to_string())?;
                 let note = if referred {
                     ""
                 } else {
