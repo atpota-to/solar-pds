@@ -413,3 +413,39 @@ mod heard_tests;
 #[cfg(test)]
 #[path = "notifier_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "notifier/review31_notifier_managed.rs"]
+mod review31_notifier_managed;
+
+#[cfg(test)]
+#[path = "notifier/review31_notifier_crowd.rs"]
+mod review31_notifier_crowd;
+
+#[cfg(test)]
+#[path = "notifier/review31_notifier_queue.rs"]
+mod review31_notifier_queue;
+
+#[cfg(test)]
+#[path = "notifier/review31_notifier_hiccup.rs"]
+mod review31_notifier_hiccup;
+
+#[cfg(test)]
+#[path = "notifier/review31_notifier_night.rs"]
+mod review31_notifier_night;
+
+#[cfg(test)]
+#[path = "notifier/review31_notifier_storm.rs"]
+mod review31_notifier_storm;
+
+#[cfg(test)]
+#[path = "notifier/review31_notifier_rest.rs"]
+mod review31_notifier_rest;
+
+#[cfg(test)]
+#[path = "notifier/review31_notifier_again.rs"]
+mod review31_notifier_again;
+
+#[cfg(test)]
+#[path = "notifier/review31_notifier_held.rs"]
+mod review31_notifier_held;
