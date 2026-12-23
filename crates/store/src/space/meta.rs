@@ -9,15 +9,20 @@ use super::members::{MAX_MEMBERS, put_member};
 use super::repo::digest_column;
 use super::writers::{AHEAD_MICROS, MAX_WRITERS, keep_writer};
 use super::{Bound, Changed, Hosted, SpaceCommitted, SpaceError, SpaceHead, schema};
+use crate::session::micros;
 use crate::{Account, Error, Store, rev_column, rev_value};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_space::meta::{self, Entry, MetaError, Reader};
 use solarpds_space::{Member, SetHash};
 use solarpds_syntax::{Did, SpaceRef, Tid};
+use std::collections::BTreeSet;
 use std::io::{ErrorKind, Read, Write};
 
 /// How much of an archive is held at once, in bytes.
 const PIECE: usize = 16 * 1024;
+
+/// How many repos are marked as having gone along in one transaction.
+const MARKED_AT_ONCE: usize = 100;
 
 /// An archive on its way into the tables.
 struct Importing<'t> {
@@ -177,7 +182,8 @@ impl Store {
     /// For an account that is on its way here that is no writing of its own: the
     /// repo still counts as one from elsewhere, from the archive it came in, or
     /// from what it was before. So a move that is run again sees that the repo
-    /// has still to be brought: see [`Store::space_source`].
+    /// has still to be brought: see [`Store::space_source`]. And the space is one
+    /// that a move brought: see [`Store::space_brought`].
     ///
     /// The account need not be active, nor its spaces on: this is how they come
     /// here, before it is. `archive` is read with the store locked for others'
@@ -236,6 +242,11 @@ impl Store {
             self.next_step(&tx, id, newest, now_micros)?;
         }
         let moving = self.account_status(account)?.is_some();
+        if moving {
+            // After `take_on`, which has it that no move did.
+            tx.prepare_cached("UPDATE space SET deleted = ?2 WHERE id = ?1")?
+                .execute((id, micros(now_micros)?))?;
+        }
         let from = moving.then(|| source(&tx, account.id, id)).transpose()?;
         let repo = self.publish_all(&tx, account, space, now_micros)?;
         if let (Some(from), Some(repo)) = (from, &repo) {
@@ -294,11 +305,151 @@ impl Store {
         Ok(())
     }
 
+    /// Whether the policy and the members a space of an account's own has here
+    /// were brought by a move, and are not from before it: see
+    /// [`Store::space_meta_import`]. No for one that is deleted, or not here.
+    ///
+    /// It is let go when the account is deactivated, as where a repo came from
+    /// is: see [`Store::space_source`].
+    pub fn space_brought(&self, space: SpaceRef<'_>) -> Result<bool, Error> {
+        if !schema::present(&self.conn)? {
+            return Ok(false);
+        }
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT 1 FROM space
+                 WHERE uri = ?1 AND policy IS NOT NULL AND deleted IS NOT NULL",
+            )?
+            .exists([space.as_str()])?)
+    }
+
+    /// The spaces in which the account has a repo that came from another server
+    /// or has gone along to one, in the order of their references, also those of
+    /// its own that are not here any more: see [`Store::space_source`].
+    pub fn spaces_with_source(
+        &self,
+        account: &Account,
+        each: &mut dyn FnMut(&str),
+    ) -> Result<(), Error> {
+        self.each_name(
+            "SELECT s.uri FROM space_repo r JOIN space s ON s.id = r.space
+             WHERE r.account = (SELECT id FROM account WHERE did = ?1)
+               AND r.source_rev IS NOT NULL ORDER BY s.uri",
+            account,
+            each,
+        )
+    }
+
+    /// The spaces of its own that the account has here and has deleted, in the
+    /// order of their references.
+    pub fn spaces_deleted(
+        &self,
+        account: &Account,
+        each: &mut dyn FnMut(&str),
+    ) -> Result<(), Error> {
+        self.each_name(
+            "SELECT uri FROM space
+             WHERE uri > 'at:space/' || ?1 || '/' AND uri < 'at:space/' || ?1 || '0'
+               AND host = (SELECT id FROM account WHERE did = ?1) AND policy IS NULL
+             ORDER BY uri",
+            account,
+            each,
+        )
+    }
+
+    /// Gives the names of spaces that a query has for an account's DID.
+    fn each_name(
+        &self,
+        query: &str,
+        account: &Account,
+        each: &mut dyn FnMut(&str),
+    ) -> Result<(), Error> {
+        if !schema::present(&self.conn)? {
+            return Ok(());
+        }
+        let mut stmt = self.conn.prepare_cached(query)?;
+        let mut found = stmt.query([account.did.as_str()])?;
+        while let Some(row) = found.next()? {
+            each(row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?);
+        }
+        Ok(())
+    }
+
+    /// Empties the repo in a space of an account that is on its way here, which
+    /// has nothing in it any more where it comes from. The repo then came from
+    /// nowhere, whether or not there was anything to delete: that is what this
+    /// says. In a space of the account's own that is here, what the policy and
+    /// the members are published as stays.
+    ///
+    /// Nothing happens to a repo of an account that is active: what is here is
+    /// what there is then.
+    pub fn space_repo_gone(
+        &self,
+        account: &Account,
+        space: SpaceRef<'_>,
+        now_micros: u64,
+    ) -> Result<bool, SpaceError> {
+        self.check_private()?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        crate::power::open_for_writes(&tx)?;
+        if !schema::present(&tx)? || self.account_status(account)?.is_none() {
+            return Ok(false);
+        }
+        let mut done = self.clear_in(&tx, account, space, &|_| true, now_micros)?;
+        if let Some(done) = &mut done
+            && space.authority().as_str() == account.did
+        {
+            self.note_writer(&tx, space, &account.did, done, now_micros)?;
+            // Of what is in a space that is not here, and whose authority is
+            // about to be, nobody has to hear.
+            tx.prepare_cached("UPDATE space_repo SET told = rev WHERE id = ?1")?
+                .execute([done.repo])?;
+        }
+        tx.prepare_cached(
+            "UPDATE space_repo SET source_rev = NULL, source_data = NULL
+             WHERE account = ?1 AND space = (SELECT id FROM space WHERE uri = ?2)",
+        )?
+        .execute((account.id, space.as_str()))?;
+        tx.commit()?;
+        self.settled(done.as_ref());
+        self.clear_spare_rows(now_micros);
+        Ok(done.is_some())
+    }
+
+    /// Keeps of an account that has moved away that its repos in these spaces
+    /// are at the server it went to: see [`Store::space_source`]. Nothing is
+    /// kept of a space it has no repo in, nor of an account that is active.
+    pub fn spaces_went(&self, account: &Account, spaces: &[String]) -> Result<(), SpaceError> {
+        self.check_private()?;
+        for some in spaces.chunks(MARKED_AT_ONCE) {
+            let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+            crate::power::open_for_writes(&tx)?;
+            if !schema::present(&tx)? || self.account_status(account)?.is_none() {
+                return Ok(());
+            }
+            for space in some {
+                let id: Option<i64> = tx
+                    .prepare_cached("SELECT id FROM space WHERE uri = ?1")?
+                    .query_row([space], |row| row.get(0))
+                    .optional()?;
+                if let Some(id) = id {
+                    mark(&tx, account.id, id)?;
+                }
+            }
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
     /// Lets go of the authority's half of every space the account is the
     /// authority of, once the account has moved away: the policy, the members,
     /// the writers, and the services that asked to be told. What is written in
     /// them by others here is told to their new host from now on, from the
     /// start, since that has heard nothing.
+    ///
+    /// The account's own repo in each stays, and has gone along: see
+    /// [`Store::space_source`].
     ///
     /// Not told of is a repo whose writer was taken out of the space after what
     /// it wrote last: at the new host too it would come back by that.
@@ -307,23 +458,43 @@ impl Store {
     /// account comes home. If this is cut short, it goes on when it is called
     /// again.
     pub fn spaces_left(&self, account: &Account) -> Result<(), SpaceError> {
+        self.spaces_left_but(account, &BTreeSet::new())
+    }
+
+    /// The same, but for the spaces in `keep`, of which all stays as it is.
+    pub fn spaces_left_but(
+        &self,
+        account: &Account,
+        keep: &BTreeSet<String>,
+    ) -> Result<(), SpaceError> {
         if !schema::present(&self.conn)? {
             return Ok(());
         }
         self.check_private()?;
         // What is remembered may be of a repo that is about to be owed again.
         self.told.forget_all();
+        let mut last = 0;
         loop {
             let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
             crate::power::open_for_writes(&tx)?;
-            let next: Option<(i64, bool)> = tx
-                .prepare_cached("SELECT id, policy IS NOT NULL FROM space WHERE host = ?1 LIMIT 1")?
-                .query_row([account.id], |row| Ok((row.get(0)?, row.get(1)?)))
+            let next: Option<(i64, String, bool)> = tx
+                .prepare_cached(
+                    "SELECT id, uri, policy IS NOT NULL FROM space
+                     WHERE host = ?1 AND id > ?2 ORDER BY id LIMIT 1",
+                )?
+                .query_row((account.id, last), |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })
                 .optional()?;
-            let Some((id, live)) = next else {
+            let Some((id, uri, live)) = next else {
                 break;
             };
+            last = id;
+            if keep.contains(&uri) {
+                continue;
+            }
             if live {
+                mark(&tx, account.id, id)?;
                 tx.prepare_cached(
                     "UPDATE space_repo AS r SET told = NULL, owed_since = NULL, tries = 0
                      WHERE r.space = ?1 AND r.account IN (SELECT id FROM account WHERE id != ?2)
@@ -388,14 +559,34 @@ fn keep_source(tx: &Transaction<'_>, repo: i64, (rev, data): (i64, Vec<u8>)) -> 
     Ok(())
 }
 
-/// Lets go of where an account's repos in spaces came from, in the transaction
-/// that deactivates it: the next move that brings it here is another one.
-pub(crate) fn forget_sources(tx: &Transaction<'_>, account: i64) -> Result<(), Error> {
+/// Keeps of an account's repo in a space, if it has one, that it is as it is here
+/// at the server the account has moved to.
+fn mark(tx: &Transaction<'_>, account: i64, space: i64) -> Result<(), Error> {
+    tx.prepare_cached(
+        "UPDATE space_repo SET source_rev = rev, source_data = data
+         WHERE account = ?1 AND space = ?2",
+    )?
+    .execute((account, space))?;
+    Ok(())
+}
+
+/// Lets go of where an account's repos in spaces came from, and its own spaces,
+/// in the transaction that deactivates it: the next move that brings it here is
+/// another one.
+pub(crate) fn forget_sources(tx: &Transaction<'_>, account: i64, did: &str) -> Result<(), Error> {
     if schema::present(tx)? {
         tx.execute(
             "UPDATE space_repo SET source_rev = NULL, source_data = NULL
              WHERE account = ?1 AND source_rev IS NOT NULL",
             [account],
+        )?;
+        // By their names, and not along everybody's: the character after a slash
+        // is a zero.
+        tx.execute(
+            "UPDATE space SET deleted = NULL
+             WHERE uri > 'at:space/' || ?1 || '/' AND uri < 'at:space/' || ?1 || '0'
+               AND policy IS NOT NULL AND deleted IS NOT NULL",
+            [did],
         )?;
     }
     Ok(())

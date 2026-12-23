@@ -1,10 +1,10 @@
 //! The `move-in` command: an account comes here from another PDS, in two runs.
 
-use super::arriving::Arriving;
-use super::remote::{Remote, object, text_of};
+use super::arriving::{Arriving, as_it_left};
+use super::remote::{Failed, Remote, object, text_of};
 use super::{
-    Sent, canonical, current, handle_free, keep_identity, password_from_stdin, send_operation,
-    writes_open,
+    Sent, canonical, current, handle_free, keep_identity, names, password_from_stdin, same_address,
+    send_operation, space_given, typed, unended, writes_open,
 };
 use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_kem_key, new_signing_key, now_micros, open};
 use solarpds_drisl::{Cid, Key, Map, Value};
@@ -13,6 +13,7 @@ use solarpds_repo::{Curve, PublicKey, SigningKey};
 use solarpds_server::plc_directory;
 use solarpds_store::{Account, BlobAdded, BlobError, ImportOptions, Store};
 use solarpds_syntax::Tid;
+use std::cell::OnceCell;
 
 /// What `move-in` was given.
 struct MoveIn<'a> {
@@ -37,6 +38,11 @@ struct MoveIn<'a> {
     leave_missing_blobs: bool,
     /// Whether what the account has in spaces is left where it is.
     without_spaces: bool,
+    /// The spaces in which what the old server has is to take the place of what
+    /// is here.
+    replace_space: Vec<String>,
+    /// The spaces that are to stay as they are, at both.
+    leave_space: Vec<String>,
 }
 
 /// The `move-in` command.
@@ -47,6 +53,7 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
     let mut directory = plc_directory::DEFAULT;
     let mut recovery = Vec::new();
     let (mut leave_missing_blobs, mut without_spaces) = (false, false);
+    let (mut replace_space, mut leave_space) = (Vec::new(), Vec::new());
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let mut value = |name: &str| {
@@ -57,6 +64,12 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
         match arg.as_str() {
             "--leave-missing-blobs" => leave_missing_blobs = true,
             "--without-spaces" => without_spaces = true,
+            "--replace-space" => {
+                replace_space.push(space_given("--replace-space", value("--replace-space")?)?);
+            }
+            "--leave-space" => {
+                leave_space.push(space_given("--leave-space", value("--leave-space")?)?);
+            }
             "--from" => from = Some(value("--from")?),
             "--handle" => handle = Some(value("--handle")?),
             "--password" => password = Some(value("--password")?),
@@ -84,6 +97,22 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
     for key in &recovery {
         PublicKey::from_did_key(key).map_err(|_| format!("{key:?} is not a did:key"))?;
     }
+    if let Some(space) = replace_space
+        .iter()
+        .find(|space| leave_space.contains(space))
+    {
+        return Err(format!(
+            "{space} is given to both --replace-space and --leave-space: what is here of it either \
+             goes or stays"
+        ));
+    }
+    if without_spaces && !replace_space.is_empty() {
+        return Err(
+            "--replace-space takes what the old server has in a space, and --without-spaces takes \
+             nothing of any: give one of them"
+                .into(),
+        );
+    }
     let moving = MoveIn {
         store,
         from,
@@ -95,6 +124,8 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
         token,
         leave_missing_blobs,
         without_spaces,
+        replace_space,
+        leave_space,
     };
     match moving.token {
         None => moving.copy(),
@@ -137,9 +168,7 @@ impl MoveIn<'_> {
         }
         // The directory naming this server, the account here is the one
         // that counts, however it came to be deactivated.
-        if state.services.iter().any(|(name, s)| {
-            name == PDS_SERVICE && s.endpoint == format!("https://{}", self.hostname)
-        }) {
+        if names(&state, &self.address()) {
             return Err(format!(
                 "the PLC directory names this server for {did}, not {}: if a move here was \
                  under way, finish it by running move-in again with --token; if not, run \
@@ -209,7 +238,7 @@ impl MoveIn<'_> {
                 .map_err(|e| e.to_string())?;
         }
         let copied = copy_blobs(&old, &store, &account)?;
-        let spaces = self.copy_spaces(&old, &mut store, &account)?;
+        let spaces = self.copy_spaces(&old, &mut store, &account, &state)?;
         // The app's preferences are not part of the repo, and a server
         // without an AppView may not keep them: said, not fatal.
         match old.get("app.bsky.actor.getPreferences", &[]) {
@@ -242,21 +271,104 @@ impl MoveIn<'_> {
             return Err(left);
         }
         old.post_empty("com.atproto.identity.requestPlcOperationSignature")?;
+        if let Some(dropped) = self.dropped(&did, &state, &self.rotation_keys(&store)?) {
+            println!("{dropped}. Give one of your own with --recovery-key when you finish");
+        }
         println!(
-            "{} has been asked to email a code to the account's address. Finish with:\n  \
-             solarpds move-in {} --from {} --handle {} --password <password> --hostname {} \
-             --token <code>{}",
+            "{} has been asked to email a code to the account's address. Finish with:\n  {}",
             self.from,
-            self.store,
-            self.from,
-            self.handle,
-            self.hostname,
-            if self.without_spaces {
-                " --without-spaces"
-            } else {
-                ""
-            }
+            self.second_run()
         );
+        Ok(())
+    }
+
+    /// The command that finishes the move, with all that this run was told and
+    /// the second has to be told as well: it is run as it is printed, once the
+    /// password and the code are in it. A space that `--replace-space` named is a
+    /// copy like any other by then.
+    fn second_run(&self) -> String {
+        let mut words = vec![
+            "solarpds move-in".to_owned(),
+            typed(self.store),
+            "--from".to_owned(),
+            typed(self.from),
+            "--handle".to_owned(),
+            typed(self.handle),
+            "--password <password> --hostname".to_owned(),
+            typed(self.hostname),
+        ];
+        if self.directory != plc_directory::DEFAULT {
+            words.extend(["--plc".to_owned(), typed(self.directory)]);
+        }
+        for key in &self.recovery {
+            words.extend(["--recovery-key".to_owned(), typed(key)]);
+        }
+        words.push("--token <code>".to_owned());
+        if self.leave_missing_blobs {
+            words.push("--leave-missing-blobs".to_owned());
+        }
+        if self.without_spaces {
+            words.push("--without-spaces".to_owned());
+        }
+        for space in &self.leave_space {
+            words.extend(["--leave-space".to_owned(), typed(space)]);
+        }
+        words.join(" ")
+    }
+
+    /// The rotation keys that the DID is to have, the most powerful first.
+    fn rotation_keys(&self, store: &Store) -> Result<Vec<String>, String> {
+        let ours = store.plc_rotation_key().map_err(|e| e.to_string())?;
+        let mut keys = self.recovery.clone();
+        keys.push(ours.public().to_did_key());
+        Ok(keys)
+    }
+
+    /// Says which rotation keys the DID has that are not among those it is to
+    /// have, so that an owner who had a recovery key of their own at the old
+    /// server knows to give it again. The old server's own is one of them.
+    fn dropped(&self, did: &str, state: &State, keys: &[String]) -> Option<String> {
+        let dropped: Vec<&str> = state
+            .rotation_keys
+            .iter()
+            .filter(|key| !keys.contains(key))
+            .map(String::as_str)
+            .collect();
+        (!dropped.is_empty()).then(|| {
+            format!(
+                "the operation this move sends keeps none of these rotation keys of {did}, only \
+                 this store's and any given with --recovery-key: {}",
+                dropped.join(" ")
+            )
+        })
+    }
+
+    /// What the account has in spaces, to be copied as this was told to.
+    fn arriving<'a>(
+        &'a self,
+        old: &'a Remote,
+        store: &'a mut Store,
+        account: &'a Account,
+        state: &'a State,
+    ) -> Arriving<'a> {
+        Arriving {
+            old,
+            store,
+            path: self.store,
+            account,
+            state,
+            replace: &self.replace_space,
+            leave: &self.leave_space,
+            straight: OnceCell::new(),
+        }
+    }
+
+    /// Says which of what is here of the account's spaces is from when it left,
+    /// where nothing of them comes from the old server.
+    fn say_as_it_left(&self, store: &Store, account: &Account) -> Result<(), String> {
+        if let Some(said) = as_it_left(store, account, self.from)? {
+            println!("{said}");
+        }
         Ok(())
     }
 
@@ -267,6 +379,7 @@ impl MoveIn<'_> {
         old: &Remote,
         store: &mut Store,
         account: &Account,
+        state: &State,
     ) -> Result<Option<String>, String> {
         let did = &account.did;
         if self.without_spaces {
@@ -275,16 +388,16 @@ impl MoveIn<'_> {
                  it there once the account is deactivated",
                 self.from
             );
+            self.say_as_it_left(store, account)?;
             return Ok(None);
         }
-        let mut arriving = Arriving {
-            old,
-            store,
-            account,
-        };
+        let mut arriving = self.arriving(old, store, account, state);
         let copied = arriving.copy(false)?;
         match copied.spaces {
-            None => println!("{} is from before spaces, and has none", self.from),
+            None => {
+                println!("{} is from before spaces, and has none", self.from);
+                self.say_as_it_left(store, account)?;
+            }
             Some(0) => {}
             Some(spaces) => {
                 let blobs = arriving.copy_blobs()?;
@@ -293,7 +406,7 @@ impl MoveIn<'_> {
                     "{did} has {spaces} spaces at {}, and {} of them are here: {blobs} blobs \
                      copied this time, {missing} the records in them refer to not here",
                     self.from,
-                    spaces.saturating_sub(copied.failed)
+                    spaces.saturating_sub(copied.failed.all)
                 );
                 if missing != 0 {
                     println!(
@@ -303,11 +416,13 @@ impl MoveIn<'_> {
                 }
             }
         }
-        Ok((copied.failed != 0).then(|| {
+        let failed = copied.failed;
+        Ok((failed.all != 0).then(|| {
             format!(
-                "{} of {did}'s spaces could not be copied: {copied}. No code has been asked for. Run \
-                 move-in again to try again, or give --without-spaces to move without any of them",
-                copied.failed
+                "{} of {did}'s spaces could not be copied: {failed}. No code has been asked for. Run \
+                 move-in again to try again, give --leave-space <space> for one that is to stay \
+                 there, or --without-spaces to move without any of them",
+                failed.all
             )
         }))
     }
@@ -316,6 +431,9 @@ impl MoveIn<'_> {
     /// code, sent; the account activated here and deactivated there.
     fn finish(&self, token: &str) -> Result<(), String> {
         let (old, did, state, log) = self.begin()?;
+        if self.is_here(&old).unwrap_or(false) {
+            return Err(self.is_itself(&did));
+        }
         let mut store = open(self.store, false)?;
         let account = store
             .account(&did)
@@ -328,6 +446,19 @@ impl MoveIn<'_> {
             .map_err(|e| e.to_string())?
             .is_none()
         {
+            // An earlier run may have been left with this alone to do. Nothing
+            // is copied any more: the account is in use here.
+            let ours = store
+                .signing_key_public(&account)
+                .map_err(|e| e.to_string())?
+                .map(|key| key.to_did_key());
+            if names(&state, &self.address())
+                && ours.is_some()
+                && state.signing_key() == ours.as_deref()
+            {
+                self.say_moved(&did);
+                return self.let_go(&old, &did);
+            }
             return Err(format!("{did} is already here, and active"));
         }
         writes_open(&store)?;
@@ -335,23 +466,9 @@ impl MoveIn<'_> {
             .signing_key_public(&account)
             .map_err(|e| e.to_string())?
             .ok_or("the store holds no signing key for the account")?;
-        let rotation = store.plc_rotation_key().map_err(|e| e.to_string())?;
-        let mut rotation_keys = self.recovery.clone();
-        rotation_keys.push(rotation.public().to_did_key());
-        // Said, so that an owner who had a recovery key of their own at the
-        // old server knows to give it again with --recovery-key.
-        let dropped: Vec<&str> = state
-            .rotation_keys
-            .iter()
-            .filter(|k| !rotation_keys.contains(k))
-            .map(String::as_str)
-            .collect();
-        if !dropped.is_empty() {
-            println!(
-                "the operation this move sends keeps none of these rotation keys of {did}, \
-                 only this store's and any given with --recovery-key: {}",
-                dropped.join(" ")
-            );
+        let rotation_keys = self.rotation_keys(&store)?;
+        if let Some(dropped) = self.dropped(&did, &state, &rotation_keys) {
+            println!("{dropped}");
         }
         let mut without_kem = state.clone();
         without_kem.rotation_keys = rotation_keys;
@@ -360,7 +477,7 @@ impl MoveIn<'_> {
             PDS_SERVICE.to_owned(),
             Service {
                 kind: PDS_KIND.to_owned(),
-                endpoint: format!("https://{}", self.hostname),
+                endpoint: self.address(),
             },
         ));
         let without_kem = without_kem.with_method("atproto", &signing);
@@ -379,7 +496,7 @@ impl MoveIn<'_> {
         let has_kem = is == canonical(&wanted);
         if has_kem || is == canonical(&without_kem) {
             println!("the PLC directory names this server for {did} already: finishing the move");
-            self.look_back(&old, &mut store, &account)?;
+            self.look_back(&old, &mut store, &account, &state)?;
             let finished = self.finish_after(&old, &store, &did, &state);
             // An older version of this program left the key for spaces as it
             // was. The move is sound, and is not to be made twice for that.
@@ -388,11 +505,11 @@ impl MoveIn<'_> {
                     "the operation was sent by a version of this program from before spaces, so \
                      the identity of {did} names no key of this server's for them. One thing is \
                      left to do, to turn them on: `solarpds spaces on {} {did}{}`",
-                    self.store,
+                    typed(self.store),
                     if self.directory == plc_directory::DEFAULT {
                         String::new()
                     } else {
-                        format!(" --plc {}", self.directory)
+                        format!(" --plc {}", typed(self.directory))
                     }
                 );
             }
@@ -421,7 +538,7 @@ impl MoveIn<'_> {
                 missing.first().map(Cid::to_string).unwrap_or_default()
             ));
         }
-        self.check_spaces(&old, &mut store, &account)?;
+        self.check_spaces(&old, &mut store, &account, &state)?;
         handle_free(&store, wanted.handle(), &did)?;
         // The old server signs what is asked of it with its rotation key.
         let Value::Map(made) = wanted.operation(None) else {
@@ -468,6 +585,7 @@ impl MoveIn<'_> {
         old: &Remote,
         store: &mut Store,
         account: &Account,
+        state: &State,
     ) -> Result<(), String> {
         let did = &account.did;
         if self.without_spaces {
@@ -475,13 +593,9 @@ impl MoveIn<'_> {
                 "what {did} has in spaces is left at {}, as --without-spaces asks",
                 self.from
             );
-            return Ok(());
+            return self.say_as_it_left(store, account);
         }
-        let mut arriving = Arriving {
-            old,
-            store,
-            account,
-        };
+        let mut arriving = self.arriving(old, store, account, state);
         arriving.check()?;
         match arriving.missing()? {
             (missing, Some((cid, space))) if !self.leave_missing_blobs => Err(format!(
@@ -497,7 +611,13 @@ impl MoveIn<'_> {
     /// server already, and copies what it has in spaces once more. Nothing of
     /// it stops the move: the account must be active somewhere, and that can
     /// only be here.
-    fn look_back(&self, old: &Remote, store: &mut Store, account: &Account) -> Result<(), String> {
+    fn look_back(
+        &self,
+        old: &Remote,
+        store: &mut Store,
+        account: &Account,
+        state: &State,
+    ) -> Result<(), String> {
         let did = &account.did;
         let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", did)]);
         if latest.as_ref().ok().and_then(|l| text_of(l, "rev"))
@@ -517,22 +637,18 @@ impl MoveIn<'_> {
             );
         }
         if self.without_spaces {
-            return Ok(());
+            return self.say_as_it_left(store, account);
         }
-        let mut arriving = Arriving {
-            old,
-            store,
-            account,
-        };
+        let mut arriving = self.arriving(old, store, account, state);
         let copied = arriving.copy(true).and_then(|copied| {
             arriving.copy_blobs()?;
             Ok(copied)
         });
         match copied {
-            Ok(copied) if copied.failed == 0 => {}
+            Ok(copied) if copied.failed.all == 0 => {}
             Ok(copied) => println!(
-                "what {did} has in {} of its spaces at {} is not here: {copied}",
-                copied.failed, self.from
+                "what {did} has in {} of its spaces at {} is not here: {}",
+                copied.failed.all, self.from, copied.failed
             ),
             Err(e) => println!(
                 "what {did} has in spaces at {} may not all be here: {e}",
@@ -559,13 +675,69 @@ impl MoveIn<'_> {
         store
             .activate(did, now_micros()?)
             .map_err(|e| e.to_string())?;
-        old.post("com.atproto.server.deactivateAccount", &object(vec![]))?;
+        // Whatever the old server says now, that is so.
+        self.say_moved(did);
+        self.let_go(old, did)
+    }
+
+    /// Says that the move is made.
+    fn say_moved(&self, did: &str) {
         println!(
-            "{did} has moved here: the PLC directory names https://{} and this store's keys, \
-             it is active here, and deactivated at {}",
-            self.hostname, self.from
+            "{did} has moved here: the PLC directory names {} and this store's keys, and it is \
+             active here",
+            self.address()
         );
-        Ok(())
+    }
+
+    /// Has the old server deactivate the account, which is active here by now.
+    fn let_go(&self, old: &Remote, did: &str) -> Result<(), String> {
+        let why = match self.is_here(old) {
+            Ok(true) => return Err(self.is_itself(did)),
+            Ok(false) => match old.post("com.atproto.server.deactivateAccount", &object(vec![])) {
+                Ok(_) => {
+                    println!("it is deactivated at {}", self.from);
+                    return Ok(());
+                }
+                Err(why) => why,
+            },
+            Err(why) => why,
+        };
+        Err(format!(
+            "{}. {did} has moved here all the same. One thing is left: {} has not said that it is \
+             deactivated there too, and goes on serving what it has until it is. Run this same \
+             command again",
+            unended(&why.words),
+            self.from
+        ))
+    }
+
+    /// The address of this server.
+    fn address(&self) -> String {
+        format!("https://{}", self.hostname)
+    }
+
+    /// Whether the old server is this one, asked for at this address or another.
+    /// It would deactivate the account that has just come.
+    fn is_here(&self, old: &Remote) -> Result<bool, Failed> {
+        if same_address(self.from, &self.address()) {
+            return Ok(true);
+        }
+        match old.get("com.atproto.server.describeServer", &[]) {
+            Ok(described) => {
+                Ok(text_of(&described, "did") == Some(&format!("did:web:{}", self.hostname)))
+            }
+            // This one has that method.
+            Err(why) if why.no_such_method() => Ok(false),
+            Err(why) => Err(why),
+        }
+    }
+
+    /// Says that the old server is this one.
+    fn is_itself(&self, did: &str) -> String {
+        format!(
+            "{} is this server itself: give the address of the one {did} comes from with --from",
+            self.from
+        )
     }
 }
 

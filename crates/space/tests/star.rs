@@ -246,8 +246,8 @@ const STRICTER: [(&str, Refused); 11] = [
         Refused::Star(StarError::NotARecord),
     ),
     // Deeper than anything here goes.
-    ("nested 40 deep", Refused::Star(StarError::NotARecord)),
-    ("nested 300 deep", Refused::Star(StarError::NotARecord)),
+    ("nested 40 deep", Refused::Star(StarError::TooDeep)),
+    ("nested 300 deep", Refused::Star(StarError::TooDeep)),
 ];
 
 #[test]

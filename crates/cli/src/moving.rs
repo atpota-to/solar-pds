@@ -24,10 +24,13 @@ pub use into::move_in;
 pub use out::move_out;
 
 use crate::now_micros;
+use remote::{Failed, Remote, text_of};
 use solarpds_drisl::Value;
-use solarpds_repo::plc::{self, State};
+use solarpds_repo::plc::{self, PDS_SERVICE, State};
 use solarpds_server::plc_directory::{self, SubmitError};
-use solarpds_store::Store;
+use solarpds_store::{Account, Store};
+use solarpds_syntax::SpaceRef;
+use std::fmt;
 
 /// A state put in the order its operation reads back in, so that two can
 /// be compared: the directory gives its maps in canonical order.
@@ -46,6 +49,110 @@ fn current(directory: &str, did: &str) -> Result<(State, Vec<Value>), String> {
     let (state, log) = plc_directory::state(directory, did)?;
     let state = state.ok_or_else(|| format!("{did} has been tombstoned"))?;
     Ok((state, log))
+}
+
+/// Whether two addresses are the same server's, however each is written.
+fn same_address(one: &str, other: &str) -> bool {
+    let plain = |url: &str| url.trim_end_matches('/').to_ascii_lowercase();
+    plain(one) == plain(other)
+}
+
+/// Whether a DID's state names the server at this address as the account's.
+fn names(state: &State, address: &str) -> bool {
+    state.pds().is_some_and(|pds| same_address(pds, address))
+}
+
+/// Whether a server is the one that a DID's state names as the account's, though
+/// it is asked at another address than it goes by. It is if what it would have
+/// the identity say, to the session there is, is what the identity says: where
+/// it is, and the key it signs the account's repo with, which no other has.
+fn is_named(state: &State, server: &Remote) -> Result<bool, Failed> {
+    let recommended = server.get("com.atproto.identity.getRecommendedDidCredentials", &[])?;
+    let Ok(its) = plc::state_of(&recommended) else {
+        return Ok(false);
+    };
+    Ok(its.pds().is_some_and(|pds| names(state, pds))
+        && its.signing_key().is_some()
+        && its.signing_key() == state.signing_key())
+}
+
+/// The address of the account's server in the DID document that is kept here.
+/// Once the account has moved away that is the server it went to.
+fn kept_pds(store: &Store, account: &Account) -> Result<Option<String>, String> {
+    let Some(doc) = store.did_doc(account).map_err(|e| e.to_string())? else {
+        return Ok(None);
+    };
+    let doc = Value::decode(&doc).map_err(|e| e.to_string())?;
+    let Some(Value::Array(services)) = doc.get("service") else {
+        return Ok(None);
+    };
+    let pds = services.iter().find(|service| {
+        text_of(service, "id")
+            .and_then(|id| id.rsplit_once('#'))
+            .is_some_and(|(_, name)| name == PDS_SERVICE)
+    });
+    Ok(pds
+        .and_then(|pds| text_of(pds, "serviceEndpoint"))
+        .map(str::to_owned))
+}
+
+/// A word as it is typed into a shell: as it is, unless there is something in it
+/// that a shell takes for more than itself.
+fn typed(word: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:@%+=,~".contains(c);
+    if !word.is_empty() && !word.starts_with(['~', '=']) && word.chars().all(plain) {
+        word.to_owned()
+    } else {
+        format!("'{}'", word.replace('\'', "'\\''"))
+    }
+}
+
+/// A space that was named to a command.
+fn space_given(flag: &str, space: &str) -> Result<String, String> {
+    match SpaceRef::new(space) {
+        Ok(space) => Ok(space.as_str().to_owned()),
+        Err(_) => Err(format!(
+            "{flag} is given {space:?}, which is not the name of a space: one is named like \
+             at:space/did:web:forum.example.com/com.example.group/general"
+        )),
+    }
+}
+
+/// The space of a name that was read from the store, or looked at before.
+fn space_of(name: &str) -> Result<SpaceRef<'_>, String> {
+    SpaceRef::new(name).map_err(|e| e.to_string())
+}
+
+/// How many spaces are named when more than one has the same said of it.
+const NAMED: usize = 3;
+
+/// Spaces that have the same said of them: how many, and the first few.
+#[derive(Debug, Default)]
+struct Few {
+    /// How many there are.
+    all: usize,
+    /// The first of them.
+    named: Vec<String>,
+}
+
+impl Few {
+    /// Takes one more.
+    fn add(&mut self, space: &str) {
+        self.all += 1;
+        if self.named.len() < NAMED {
+            self.named.push(space.to_owned());
+        }
+    }
+}
+
+impl fmt::Display for Few {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.named.join(", "))?;
+        match self.all.saturating_sub(self.named.len()) {
+            0 => Ok(()),
+            more => write!(f, " and {more} more"),
+        }
+    }
 }
 
 /// Sends an operation that follows `log` to the directory, after checking

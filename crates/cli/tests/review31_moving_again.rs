@@ -61,12 +61,17 @@ fn a_space_made_again_where_it_went_is_not_deleted_by_finishing_the_move() {
     found(&there, &scene.did, &own, &[FAR], false);
     write(&there, &scene.did, &own, "new", "the only copy", &[]);
     drop(there);
+    let asked = "com.atproto.space.deleteSpace";
+    scene.other.asked(asked);
     let said = scene.leave(&[]).done();
     assert_eq!(
         notes(&scene.other.store(), &scene.did, &own),
         ["new"],
         "what was made since is deleted at the new server; the program said:\n{said}"
     );
+    assert_eq!(scene.other.asked(asked), 0);
+    says(&said, &format!("{own} was deleted here, and"));
+    says(&said, "delete it there with an app");
 }
 
 #[test]
@@ -90,6 +95,21 @@ fn a_space_deleted_where_it_went_does_not_hold_the_others_here() {
          move is no way out:\n{}",
         ran.said
     );
+    // The one it does not have is still here, and named, with what to do.
+    ran.stopped(&[
+        "does not have",
+        &one,
+        "have not been let go of here",
+        "with `--let-go <space>`",
+    ]);
+    assert_eq!(members(&scene.here(), &one), Some(vec![]));
+    scene.leave(&["--let-go", &one]).done();
+    assert_eq!(members(&scene.here(), &one), None);
+    // And when the account comes home it has not come back.
+    scene.copy().done();
+    scene.finish().done();
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
+    assert_eq!(members(&scene.here(), &one), None);
 }
 
 /// Stops a program that was started here, as Ctrl-Z does, or has it go on.

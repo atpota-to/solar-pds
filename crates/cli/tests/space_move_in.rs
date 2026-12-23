@@ -18,6 +18,7 @@ use mover::*;
 use serde_json::{Value as Json, json};
 use solarpds_drisl::Cid;
 use solarpds_repo::{Curve, SigningKey, plc};
+use solarpds_space::star;
 use solarpds_store::Store;
 use solarpds_store::space::Owed;
 use std::io::Read;
@@ -819,6 +820,52 @@ fn wait_until(what: &str, mut so: impl FnMut() -> bool) {
         );
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// An archive with the same records, but for what each has in it.
+fn with_records_of(archive: &[u8], value: &[u8]) -> Vec<u8> {
+    let mut reader = star::Reader::new(star::LIMITS);
+    reader.feed(archive);
+    let mut out = Vec::new();
+    loop {
+        match reader.next().unwrap().unwrap() {
+            star::Item::Meta(meta) => star::head(meta, &mut out),
+            star::Item::Pair { key, .. } => star::pair(key, value, &mut out),
+            star::Item::End => break,
+        }
+    }
+    star::end(&mut out);
+    out
+}
+
+#[test]
+fn a_record_nested_too_deeply_does_not_keep_the_other_spaces_there() {
+    // The reference takes one 40 deep, so that it can be in a good repo.
+    let scene = Scene::furnished("deep");
+    let far = scene.far();
+    let nested = [b"\xa1\x64text", &[0x81; 40][..], b"\x80"].concat();
+    let (old, target) = (scene.old.clone(), far.clone());
+    scene.old.twist(move |req| {
+        let it = req.nsid == "com.atproto.space.getRepo" && req.asked("space") == target;
+        it.then(|| {
+            let mut whole = old.answer(req);
+            whole.body = with_records_of(&whole.body, &nested);
+            whole
+        })
+    });
+    let leave = format!("--leave-space {far}");
+    scene.copy().stopped(&[
+        &format!("The archive's record {NOTE}/two is nested more than 32 deep"),
+        &format!("Take that record out at {}, or give {leave}", scene.old.url),
+    ]);
+    scene.no_code();
+    scene.run(&["--leave-space", &far]).done();
+    scene
+        .run(&["--leave-space", &far, "--token", "12345-ABCDE"])
+        .done();
+    scene.moved();
+    assert_eq!(notes(&scene.here(), &scene.did, &scene.own()), ["one"]);
+    assert_eq!(records(&scene.here(), &scene.did, &far), None);
 }
 
 #[test]

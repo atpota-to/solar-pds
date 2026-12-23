@@ -49,7 +49,7 @@
 use alloc::vec::Vec;
 use core::fmt;
 use core::ops::Range;
-use solarpds_drisl::{Cid, Decoder, validate, varint};
+use solarpds_drisl::{Cid, Decoder, ErrorKind, MAX_DEPTH, validate, varint};
 use solarpds_syntax::RepoPath;
 
 /// What an archive begins with.
@@ -117,6 +117,9 @@ pub enum StarError {
     CutShort,
     /// Something in it is no record: see [`record`].
     NotARecord,
+    /// A record in it is nested more than [`MAX_DEPTH`] deep. The reference
+    /// takes some of those, so that one can be in a repo that is as it should be.
+    TooDeep,
 }
 
 impl fmt::Display for StarError {
@@ -129,6 +132,13 @@ impl fmt::Display for StarError {
             StarError::NotARecord => {
                 "The archive has something in it that is not a record, or a record under a name \
                  that none can have."
+            }
+            StarError::TooDeep => {
+                return write!(
+                    f,
+                    "The archive has a record that is nested more than {MAX_DEPTH} deep, which is \
+                     more than is taken here."
+                );
             }
         })
     }
@@ -397,10 +407,14 @@ pub fn record<'k>(key: &'k [u8], value: &[u8]) -> Result<(RepoPath<'k>, Cid), St
     let Ok(Ok(path)) = path else {
         return Err(StarError::NotARecord);
     };
-    if Decoder::new(value).map_len().is_err() || validate(value).is_err() {
+    if Decoder::new(value).map_len().is_err() {
         return Err(StarError::NotARecord);
     }
-    Ok((path, Cid::of_drisl(value)))
+    match validate(value) {
+        Ok(_) => Ok((path, Cid::of_drisl(value))),
+        Err(e) if e.kind == ErrorKind::DepthExceeded => Err(StarError::TooDeep),
+        Err(_) => Err(StarError::NotARecord),
+    }
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@
 //! what there is to copy, and moving out for what the new server took.
 
 use super::remote::{Failed, Remote, text_of};
+use super::space_of;
 use solarpds_drisl::Value;
 use solarpds_syntax::{SpaceRef, Tid};
 use std::collections::HashSet;
@@ -39,7 +40,7 @@ pub(super) struct Listed {
 impl Listed {
     /// Its reference, which was looked at when the list was read.
     pub(super) fn space(&self) -> Result<SpaceRef<'_>, String> {
-        SpaceRef::new(&self.space).map_err(|e| e.to_string())
+        space_of(&self.space)
     }
 
     /// Whether the account is the space's authority, and so brings its policy
@@ -66,9 +67,13 @@ pub(super) enum Heard {
 /// The list is not held, only a hash of each name, so as to see that it gets
 /// on: a server, hostile or broken, can neither keep it going for ever nor
 /// make it hold much.
+///
+/// Of the spaces in `left` nothing is asked besides, whatever the list says of
+/// them or does not.
 pub(super) fn each_space(
     server: &Remote,
     did: &str,
+    left: &[String],
     each: &mut dyn FnMut(&Listed) -> Result<(), String>,
 ) -> Result<Heard, String> {
     let refused = |why: &str| format!("{}'s list of {did}'s spaces {why}", server.base);
@@ -88,7 +93,7 @@ pub(super) fn each_space(
         };
         let before = named.len();
         for item in items {
-            let listed = listed(server, did, item)?;
+            let listed = listed(server, did, left, item)?;
             if !named.insert(keys.hash_one(&listed.space)) {
                 continue;
             }
@@ -113,7 +118,7 @@ pub(super) fn each_space(
 }
 
 /// One space as the list has it.
-fn listed(server: &Remote, did: &str, item: &Value) -> Result<Listed, String> {
+fn listed(server: &Remote, did: &str, left: &[String], item: &Value) -> Result<Listed, String> {
     let space = text_of(item, "space").unwrap_or_default();
     if SpaceRef::new(space).is_err() {
         return Err(format!(
@@ -130,6 +135,7 @@ fn listed(server: &Remote, did: &str, item: &Value) -> Result<Listed, String> {
                 server.base
             )
         }),
+        _ if left.contains(&space) => Ok(None),
         // Neither has to be on the list. What there is of the repo is asked for
         // before it is taken that there is none.
         _ => match head_there(server, &space, did) {

@@ -19,6 +19,13 @@ use serde_json::Value as Json;
 use solarpds_repo::{Curve, SigningKey};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// The line a first run ends with, for the second.
+fn second_run(said: &str) -> String {
+    let mut lines = said.lines().map(str::trim_start);
+    let line = lines.find(|line| line.starts_with("solarpds move-in"));
+    line.expect("no command is given").to_owned()
+}
+
 /// What a server says that is ill.
 fn ill() -> Reply {
     Reply::error(500, "InternalServerError", "Internal Server Error")
@@ -31,21 +38,77 @@ fn the_second_run_as_it_is_printed_names_the_recovery_key_of_the_first() {
     let key = key.public().to_did_key();
     let said = scene.run(scene.in_args(), &["--recovery-key", &key]).done();
     // What is printed is run as it is, with the two gaps filled.
-    let line = said
-        .lines()
-        .find(|line| line.trim_start().starts_with("solarpds move-in"))
-        .unwrap();
-    let line = line
+    let line = second_run(&said)
         .replace("<password>", "the-password")
         .replace("<code>", "12345-ABCDE");
-    let mut args: Vec<&str> = line.split_whitespace().skip(1).collect();
-    args.extend(["--plc", &scene.directory.url]);
+    let args: Vec<&str> = line.split_whitespace().skip(1).collect();
     scene.run(args, &[]).done();
     let keys = scene.directory.state(&scene.did).rotation_keys;
     assert!(
         keys.contains(&key),
         "the operation is made for good, without the recovery key: {keys:?}"
     );
+}
+
+#[test]
+fn the_second_run_as_it_is_printed_has_all_that_the_first_was_told() {
+    let scene = Scene::coming("carried");
+    let (own, far) = (scene.own(), scene.far());
+    let there = scene.other.store();
+    found(&there, &scene.did, &own, &[], false);
+    write(&there, &scene.did, &far, "one", "hello", &[]);
+    drop(there);
+    // A store whose path a shell would take apart, and break off in.
+    let folder = scene.dir.file("my mother's $box");
+    std::fs::create_dir(&folder).unwrap();
+    let store = "my mother's $box/here.db";
+    let mut args = scene.in_args();
+    args[1] = store;
+    let more = ["--leave-missing-blobs", "--leave-space", &far];
+    let said = scene.run(args.clone(), &more).done();
+    let line = second_run(&said);
+    for words in [
+        &format!("--plc {}", scene.directory.url),
+        "--leave-missing-blobs",
+        &format!("--leave-space {far}"),
+    ] {
+        says(&line, words);
+    }
+    assert!(!said.contains("the-password"), "{said}");
+    // It is run by a shell, as it is but for the two gaps.
+    let line = line
+        .replace("<password>", "the-password")
+        .replace("<code>", "12345-ABCDE")
+        .replacen("solarpds", "\"$PROGRAM\"", 1);
+    let ran = std::process::Command::new("sh")
+        .args(["-c", &line])
+        .env("PROGRAM", env!("CARGO_BIN_EXE_solarpds"))
+        .current_dir(&scene.dir.0)
+        .output()
+        .unwrap();
+    let ran = Ran::of(&ran).done();
+    says(&ran, &format!("{far} is left at"));
+    let here = solarpds_store::Store::open_existing(&folder.join("here.db")).unwrap();
+    assert_eq!(active(&here, &scene.did), Some(true));
+    assert_eq!(notes(&here, &scene.did, &far), [""; 0]);
+}
+
+#[test]
+fn a_rotation_key_that_will_be_dropped_is_named_before_the_code_is_used() {
+    let scene = Scene::coming("dropped");
+    let keys = scene.directory.state(&scene.did).rotation_keys;
+    assert_eq!(keys.len(), 1);
+    let said = scene.copy().done();
+    let at = |words: &str| {
+        said.find(words)
+            .unwrap_or_else(|| panic!("no {words}: {said}"))
+    };
+    assert!(at(&keys[0]) < at("solarpds move-in"), "{said}");
+    says(&said, "with --recovery-key when you finish");
+    // Given again, it is kept, and there is nothing to say.
+    let flags = ["--recovery-key", &keys[0]];
+    let said = scene.run(scene.in_args(), &flags).done();
+    assert!(!said.contains("keeps none of these"), "{said}");
 }
 
 #[test]
@@ -105,6 +168,10 @@ fn a_move_to_a_server_that_goes_by_another_address_is_finished_as_is_said() {
         .leave(&[])
         .stopped(&["is not active yet", "run this same command again"]);
     let ran = scene.leave(&[]);
+    says(
+        &ran.said,
+        &format!("https://one-of-many.other.test (at {})", scene.other.url),
+    );
     assert!(
         ran.ok,
         "active at neither server, and the same command run again says: {}",
@@ -122,6 +189,9 @@ fn a_move_whose_old_server_will_not_let_go_is_said_to_be_done() {
     let ran = scene.finish();
     assert_eq!(active(&scene.here(), &scene.did), Some(true));
     assert_eq!(active(&scene.other.store(), &scene.did), Some(true));
+    let repo = "com.atproto.sync.getLatestCommit";
+    scene.other.asked(repo);
+    scene.other.asked("com.atproto.space.listSpaces");
     scene.other.straight();
     let again = scene.finish();
     assert!(
@@ -131,4 +201,58 @@ fn a_move_whose_old_server_will_not_let_go_is_said_to_be_done() {
         ran.said,
         again.said
     );
+    // It is done, and what is left is; it was not twice, as the account is in
+    // use here, and nothing was copied over it.
+    let said = ran.stopped(&["Internal Server Error", "Run this same command again"]);
+    says(&said, "and it is active here");
+    says(&again.done(), "it is deactivated at");
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
+    assert_eq!(active(&scene.other.store(), &scene.did), Some(false));
+    assert_eq!(scene.other.asked(repo), 0);
+    assert_eq!(scene.other.asked("com.atproto.space.listSpaces"), 0);
+    // Once more does no harm.
+    scene.finish().done();
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
+}
+
+#[test]
+fn a_server_is_not_asked_to_deactivate_what_has_just_come_to_it() {
+    // Whoever runs it once more gives this server's own address, by which it is
+    // the account here that would be deactivated.
+    let scene = Scene::coming("itself");
+    let deactivate = "com.atproto.server.deactivateAccount";
+    scene.copy().done();
+    scene
+        .other
+        .twist(move |req| (req.nsid == deactivate).then(ill));
+    assert!(!scene.finish().ok);
+    scene.other.asked(deactivate);
+    scene.other.twist(|req| {
+        (req.nsid == "com.atproto.server.describeServer").then(|| {
+            Reply::json(&serde_json::json!({
+                "did": "did:web:here.test", "availableUserDomains": [],
+            }))
+        })
+    });
+    scene.finish().stopped(&["is this server itself"]);
+    assert_eq!(scene.other.asked(deactivate), 0);
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
+    // One that does not say who it is, is not asked either.
+    scene
+        .other
+        .twist(|req| (req.nsid == "com.atproto.server.describeServer").then(ill));
+    scene.finish().stopped(&["Run this same command again"]);
+    assert_eq!(scene.other.asked(deactivate), 0);
+}
+
+#[test]
+fn an_account_that_is_active_here_by_mistake_is_not_deactivated_elsewhere() {
+    // It is active here, and the directory names the other server: nothing is
+    // deactivated there.
+    let scene = Scene::coming("not-named");
+    scene.copy().done();
+    scene.here().activate(&scene.did, now()).unwrap();
+    scene.finish().stopped(&["is already here, and active"]);
+    assert_eq!(scene.other.asked("com.atproto.server.deactivateAccount"), 0);
+    assert_eq!(active(&scene.other.store(), &scene.did), Some(true));
 }

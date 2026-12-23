@@ -32,9 +32,11 @@
 //! solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
 //! solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
 //!                  --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
-//!                  [--leave-missing-blobs] [--without-spaces]
+//!                  [--leave-missing-blobs] [--without-spaces] [--leave-space <space>]...
+//!                  [--replace-space <space>]...
 //! solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
 //!                   [--email <email>] [--invite <code>] [--plc <url>] [--without-spaces]
+//!                   [--let-go <space>]...
 //! solarpds plc check <did> <log.json|->
 //! solarpds plc genesis <key-file> --handle <handle> --pds <url>
 //!                      [--signing-key <did:key>] [--rotation-key <did:key>]...
@@ -57,9 +59,11 @@
 //! `identity` gives an account its DID document, as the PLC directory or the
 //! account's own web server serves it, and with it the account's handle: the
 //! first `at://` name the document gives, unless `--handle` says otherwise.
-//! The server has no way yet to look either up for itself. The document's
-//! `#atproto` key must verify the repo's current commit, which shows the two
-//! belong together; `--any-key` skips that, for a key that has since changed.
+//! The server looks up other people's documents by itself. An account here is
+//! given its own, so that what the store has of it never hangs on an answer
+//! from outside. The document's `#atproto` key must verify the repo's current
+//! commit, which shows the two belong together; `--any-key` skips that, for a
+//! key that has since changed.
 //!
 //! `blobs` takes in the files of blobs the account's records refer to, such
 //! as those fetched from its old server with `com.atproto.sync.getBlob`. A
@@ -131,7 +135,14 @@
 //! final, and names it. `--without-spaces` leaves all of it where it is. A
 //! server from before spaces has none, and cannot be given any. `move-in` gives
 //! the account a key of its own here for what it writes in spaces, in the place
-//! of the old server's.
+//! of the old server's. If something of one of its spaces is here from before,
+//! that did not come from the old server, and that server has something else,
+//! `move-in` changes neither and names the space. `--replace-space` then has
+//! what the old server has take the place of what is here, also where that is
+//! nothing, and `--leave-space` leaves that one space as it is at both.
+//! `move-out` lets go here of the account's own spaces once the new server has
+//! them, and of one that it does not have only if `--let-go` names it. What the
+//! account wrote stays in the store all the same, where nobody is served it.
 //!
 //! `plc check` checks a `did:plc`'s operations, as the PLC directory's
 //! `https://plc.directory/<did>/log` gives them, from a file or standard
@@ -262,9 +273,11 @@ const USAGE: &str = "usage:
   solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
   solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
                    --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
-                   [--leave-missing-blobs] [--without-spaces]
+                   [--leave-missing-blobs] [--without-spaces] [--leave-space <space>]...
+                   [--replace-space <space>]...
   solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
                     [--email <email>] [--invite <code>] [--plc <url>] [--without-spaces]
+                    [--let-go <space>]...
   solarpds plc check <did> <log.json|->
   solarpds plc genesis <key-file> --handle <handle> --pds <url>
                        [--signing-key <did:key>] [--rotation-key <did:key>]...
@@ -1158,7 +1171,6 @@ fn write(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Serves the store over HTTP until the process is stopped.
 /// Asks a relay to read this server's firehose. `relay` is a host name, or
 /// a URL for one reached otherwise, as in tests.
 fn request_crawl(relay: &str, hostname: &str) -> Result<(), String> {
@@ -1396,6 +1408,7 @@ fn spaces_off(store: &Store, path: &str) -> Option<String> {
     })
 }
 
+/// Serves the store over HTTP until the process is stopped.
 fn serve(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
     let (mut hostname, mut listen) = (None, "127.0.0.1:2583");

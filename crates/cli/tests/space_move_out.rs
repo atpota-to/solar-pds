@@ -16,7 +16,7 @@ mod mover;
 use common::TempDir;
 use mover::*;
 use rusqlite::Connection;
-use serde_json::json;
+use serde_json::{Value as Json, json};
 use solarpds_drisl::Cid;
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_store::Store;
@@ -387,7 +387,33 @@ fn a_server_from_before_spaces_is_refused_before_anything_changes() {
         assert!(!said.contains("is deactivated here"), "{said}");
         scene.as_it_was(&before);
         assert_eq!(scene.new.asked("com.atproto.repo.importRepo"), 0);
+        // Nor was an account made there that nobody can take away.
+        assert_eq!(scene.new.asked("com.atproto.server.createAccount"), 0);
     }
+}
+
+#[test]
+fn an_account_that_was_made_there_for_nothing_is_said_to_be_there() {
+    // A server from before spaces that says so only to whoever is signed in.
+    let scene = Scene::furnished("made-there");
+    let before = scene.spaces_here();
+    scene.new.twist(|req| {
+        let signed_in = !req.who.is_empty();
+        (req.nsid == LIST).then(|| match signed_in {
+            true => Reply::error(501, "MethodNotImplemented", "Method Not Implemented"),
+            false => Reply::error(401, "AuthMissing", "Authentication Required"),
+        })
+    });
+    let stays = format!("An account for {} was made at", scene.did);
+    scene
+        .leave()
+        .stopped(&["is from before spaces", "is as it was", &stays]);
+    scene.as_it_was(&before);
+    // The next run finds it, and has made none.
+    let said = scene.leave().stopped(&["is from before spaces"]);
+    assert!(!said.contains(&stays), "{said}");
+    scene.run(&["--without-spaces"]).done();
+    scene.moved();
 }
 
 #[test]
@@ -728,6 +754,138 @@ fn an_answer_the_directory_lost_is_made_up_for() {
     assert_eq!(members(&scene.here(), &scene.own()), None);
 }
 
+/// Has the directory refuse the operation, and from then on answer nothing.
+/// `meanwhile` is what somebody else does before it refuses.
+fn refuses_and_falls_silent(scene: &Scene, mut meanwhile: impl FnMut() + Send + 'static) {
+    let mut refused = false;
+    scene.directory.twist(move |req| {
+        if req.method == "POST" {
+            meanwhile();
+            refused = true;
+            return Some(Reply::error(400, "InvalidRequest", "Not like this"));
+        }
+        refused.then(|| Reply::error(500, "Error", "ill"))
+    });
+}
+
+#[test]
+fn an_account_is_active_again_if_nobody_else_has_moved_it() {
+    let scene = Scene::furnished("silent");
+    let before = scene.spaces_here();
+    refuses_and_falls_silent(&scene, || {});
+    scene
+        .leave()
+        .stopped(&["is active here again", "The directory could not be asked"]);
+    scene.directory.straight();
+    scene.as_it_was(&before);
+}
+
+#[test]
+fn an_account_that_another_run_has_moved_is_not_made_active_here() {
+    let scene = Scene::furnished("silent-moved");
+    let (path, did) = (scene.dir.file("here.db"), scene.did.clone());
+    // As the other run leaves the document here once it is done.
+    refuses_and_falls_silent(&scene, move || {
+        let here = Store::open_existing(&path).unwrap();
+        let who = here.account(&did).unwrap().unwrap();
+        let doc = here.did_doc(&who).unwrap().unwrap();
+        let text = String::from_utf8_lossy(&doc).into_owned();
+        assert!(text.contains("here.test"), "{text}");
+        let mut doc = doc;
+        let at = text.find("here.test").unwrap();
+        doc[at..at + 4].copy_from_slice(b"away");
+        here.set_identity(&did, Some("mover.test"), &doc, now())
+            .unwrap();
+    });
+    let said = scene.leave().stopped(&["stays deactivated here"]);
+    says(&said, "another run has finished a move");
+    assert!(!said.contains("solarpds activate here.db") || said.contains("Should this"));
+    assert_eq!(active(&scene.here(), &scene.did), Some(false));
+}
+
+#[test]
+fn whoever_was_deactivated_before_is_told_so_however_the_move_ends() {
+    let still = "is still deactivated here, from before this run, and takes no writes";
+    let made = "com.atproto.server.createAccount";
+    let refuse = |scene: &Scene| {
+        scene.new.twist(move |req| {
+            (req.nsid == made).then(|| Reply::error(400, "InvalidInviteCode", "Invited only"))
+        });
+    };
+    let scene = Scene::new("off-before");
+    scene.here().deactivate(&scene.did, now()).unwrap();
+    refuse(&scene);
+    let activate = format!("solarpds activate here.db {}", scene.did);
+    scene.leave().stopped(&["Invited only", still, &activate]);
+    assert_eq!(active(&scene.here(), &scene.did), Some(false));
+    // One that was active is as it was, and there is nothing to say of it.
+    let scene = Scene::new("on-before");
+    refuse(&scene);
+    let said = scene.leave().stopped(&["Invited only"]);
+    assert!(!said.contains("deactivated here"), "{said}");
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
+}
+
+#[test]
+fn a_server_that_the_account_is_not_at_does_not_have_it_finished_there() {
+    let scene = Scene::furnished("elsewhere");
+    let activate = "com.atproto.server.activateAccount";
+    scene
+        .new
+        .twist(move |req| (req.nsid == activate).then(|| Reply::error(500, "Error", "ill")));
+    assert!(!scene.leave().ok);
+    scene.new.straight();
+    // Another server, which knows the account from some other time.
+    let other = Pds::start(&scene.dir, "third", &scene.directory);
+    let car = scene.dir.file("copy.car");
+    let mut file = std::fs::File::create(&car).unwrap();
+    scene.here().export_repo(&scene.did, &mut file).unwrap();
+    let options = solarpds_store::ImportOptions {
+        deactivated: true,
+        ..Default::default()
+    };
+    let mut file = std::fs::File::open(&car).unwrap();
+    other.store().import_repo(&mut file, &options).unwrap();
+    let key = SigningKey::from_bytes(Curve::K256, &[0x33; 32]).unwrap();
+    let there = other.store();
+    there.set_signing_key(&scene.did, &key).unwrap();
+    let who = there.account(&scene.did).unwrap().unwrap();
+    there.set_kem_key(&who, &[0x34; 32]).unwrap();
+    drop(there);
+    let refused = || {
+        let mut args = scene.command(&[]);
+        args.args(["--to", &other.url]);
+        Ran::of(&args.output().unwrap()).stopped(&[
+            &format!("the PLC directory names {} for", scene.new.url),
+            &format!("{} is not that server", other.url),
+        ]);
+    };
+    refused();
+    // Nor if it says that it is found at the address of the other: it does not
+    // have the key.
+    let (at, there) = (scene.new.url.clone(), other.clone());
+    other.twist(move |req| {
+        (req.nsid == "com.atproto.identity.getRecommendedDidCredentials").then(|| {
+            let mut reply = there.answer(req);
+            let mut says: Json = serde_json::from_slice(&reply.body).unwrap();
+            says["services"]["atproto_pds"]["endpoint"] = json!(at);
+            reply.body = says.to_string().into_bytes();
+            reply
+        })
+    });
+    refused();
+    assert_eq!(other.asked(activate), 0);
+    assert_eq!(active(&other.store(), &scene.did), Some(false));
+    // And of one that is active here, nobody is asked for a session.
+    scene.leave().done();
+    scene.here().activate(&scene.did, now()).unwrap();
+    scene.new.asked("com.atproto.server.createSession");
+    scene
+        .leave()
+        .stopped(&["rotation keys do not include this store's"]);
+    assert_eq!(scene.new.asked("com.atproto.server.createSession"), 0);
+}
+
 #[test]
 fn a_new_server_that_lost_a_space_does_not_have_it_let_go_of_here() {
     let scene = Scene::furnished("lost-there");
@@ -797,6 +955,107 @@ fn a_space_deleted_here_is_deleted_there_too() {
     assert_eq!(members(&scene.new.store(), &own), None);
     assert!(!said.contains(&theirs), "{said}");
     assert!(members(&scene.new.store(), &theirs).is_some());
+}
+
+#[test]
+fn what_is_deleted_here_is_asked_after_before_anything_is_final() {
+    // It has no other space. Whether the new server has that one is asked while
+    // the account can still not be used there.
+    let scene = Scene::new("deleted-only");
+    let own = scene.own();
+    let here = scene.here();
+    found(&here, &scene.did, &own, &[], false);
+    let hosted = here.hosted_space(space(&own)).unwrap().unwrap();
+    here.space_delete(&hosted, now()).unwrap();
+    drop(here);
+    let before = scene.spaces_here();
+    scene.new.twist(|req| {
+        (req.nsid == LIST).then(|| Reply::error(500, "InternalServerError", "not today"))
+    });
+    scene
+        .leave()
+        .stopped(&["not today", "is active here again"]);
+    scene.as_it_was(&before);
+    // Unless none of it is to go along.
+    scene.new.asked(LIST);
+    scene.run(&["--without-spaces"]).done();
+    assert_eq!(scene.new.asked(LIST), 0);
+    scene.moved();
+}
+
+// ── What stays here ──
+
+/// In which spaces it is known here that what the account has there went along.
+fn went_along(scene: &Scene) -> Vec<String> {
+    let here = scene.here();
+    let who = here.account(&scene.did).unwrap().unwrap();
+    let mut went = Vec::new();
+    here.spaces_with_source(&who, &mut |space| went.push(space.to_owned()))
+        .unwrap();
+    went
+}
+
+#[test]
+fn whoever_leaves_is_told_what_stays_here() {
+    let scene = Scene::furnished("told");
+    let said = scene.leave().done();
+    let last = said.lines().rev().take(2).collect::<Vec<_>>().join("\n");
+    for words in [
+        &format!(
+            "a copy of what {} had in 2 spaces stays in here.db",
+            scene.did
+        ),
+        "no command removes it",
+        &format!("if {} comes home with move-in, what", scene.did),
+    ] {
+        says(&last, words);
+    }
+    assert_eq!(went_along(&scene).len(), 2);
+    // An account that was in none is told nothing of them.
+    let scene = Scene::new("told-nothing");
+    let said = scene.leave().done();
+    assert!(!said.contains("a copy of what"), "{said}");
+}
+
+#[test]
+fn nothing_is_taken_for_gone_along_while_a_space_is_kept_back() {
+    let scene = Scene::furnished("kept-back");
+    let own = scene.own();
+    let far = scene.far();
+    let (new, moved) = (scene.new.clone(), AtomicBool::new(false));
+    let list = json!({"spaces": [{"space": far}]});
+    scene.new.twist(move |req| match req.nsid.as_str() {
+        "com.atproto.server.activateAccount" => {
+            moved.store(true, Ordering::SeqCst);
+            Some(new.answer(req))
+        }
+        LIST if moved.load(Ordering::SeqCst) => Some(Reply::json(&list)),
+        _ => None,
+    });
+    scene
+        .leave()
+        .stopped(&["is not let go of here", "have not been let go of here"]);
+    assert_eq!(went_along(&scene), [""; 0]);
+    assert!(members(&scene.here(), &own).is_some());
+    let said = scene.run(&["--let-go", &own]).done();
+    assert_eq!(went_along(&scene).len(), 2, "{said}");
+    assert_eq!(members(&scene.here(), &own), None);
+    // Named once more it does no harm.
+    scene.run(&["--let-go", &own]).done();
+}
+
+#[test]
+fn only_a_space_of_its_own_can_be_let_go_of() {
+    let scene = Scene::furnished("not-its-own");
+    let before = scene.spaces_here();
+    for (space, why) in [
+        (scene.far(), "that is not a space of"),
+        (room(&scene.stays, "own"), "that is not a space of"),
+        ("own".into(), "which is not the name of a space"),
+    ] {
+        scene.run(&["--let-go", &space]).stopped(&[why]);
+    }
+    scene.as_it_was(&before);
 }
 
 // ── Two accounts of one server ──

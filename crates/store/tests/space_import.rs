@@ -428,6 +428,7 @@ fn an_archive_that_is_not_what_it_says_is_refused_and_the_reason_is_said() {
     let twice = b"\xa2\x61a\x01\x61a\x01";
     let float = b"\xa1\x61a\xfb\x3f\xf8\x00\x00\x00\x00\x00\x00";
     let not_shortest = b"\xa1\x61a\x18\x01";
+    let too_deep = [b"\xa1\x61a", &[0x81; 40][..], b"\x80"].concat();
     let mut two_items = one.clone();
     two_items.push(0xa0);
     let mut other_magic = good(&both);
@@ -475,6 +476,11 @@ fn an_archive_that_is_not_what_it_says_is_refused_and_the_reason_is_said() {
             not("com.example.note/a/b"),
         ),
         ("nothing for a record", good(&[(a, b"")]), not(a)),
+        (
+            "a record nested too deeply",
+            good(&[(a, &too_deep)]),
+            ArchiveError::TooDeep(a.to_owned()),
+        ),
         ("a record that is no map", good(&[(a, not_a_map)]), not(a)),
         ("fields not in order", good(&[(a, unordered)]), not(a)),
         ("a field twice", good(&[(a, twice)]), not(a)),

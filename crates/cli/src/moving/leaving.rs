@@ -4,13 +4,15 @@
 //!
 //! All of it is sent while the account is deactivated here and its identity
 //! still names this server, and nothing here is changed by it. Only once the
-//! account is active there does this server let go of its spaces.
+//! account is active there does this server let go of its spaces, and keep of
+//! its repos in them that they went along: when it comes home, what the other
+//! server has of them then is what became of them.
 
-use super::listed::{each_space, head_there};
+use super::listed::{Head, each_space, head_there};
 use super::remote::{Failed, Remote, object};
-use super::unended;
+use super::{Few, space_of, unended};
 use solarpds_drisl::{Cid, Value};
-use solarpds_store::space::archive_whole;
+use solarpds_store::space::{SpaceHead, archive_whole};
 use solarpds_store::{Account, Store};
 use solarpds_syntax::{SpaceRef, Tid};
 use std::collections::{BTreeMap, BTreeSet};
@@ -59,33 +61,72 @@ pub(super) fn count(store: &Store, account: &Account) -> Result<usize, String> {
 }
 
 impl Leaving<'_> {
+    /// Refuses to begin if the new server says to anybody that it is from before
+    /// spaces. What else it says to whoever is not signed in tells nothing.
+    pub(super) fn can_go(&self, spaces: usize) -> Result<(), String> {
+        match self.ask() {
+            Err(why) if why.no_such_method() => Err(self.too_old(spaces)),
+            _ => Ok(()),
+        }
+    }
+
     /// Refuses to begin if the new server cannot take what the account has in
-    /// spaces, or will not from this session. Nothing has been changed by then.
+    /// spaces, or will not from this session. Nothing has been changed here by
+    /// then; an account that was made there for the session stays there.
     pub(super) fn ready(&self, spaces: usize) -> Result<(), String> {
-        let (did, to) = (self.account.did.as_str(), self.new.base.as_str());
-        let stay = format!(
-            "or give --without-spaces to move without them: what is in them then stays here, where \
-             nobody can read it once {did} is active there"
-        );
-        let why = match self
-            .new
+        match self.ask() {
+            Ok(_) => Ok(()),
+            Err(why) if why.no_such_method() => Err(self.too_old(spaces)),
+            Err(why) => Err(format!(
+                "{why}. {did} has {spaces} spaces here{as_it_was}. If the password is one made for \
+                 an app, give the account's own, which may bring spaces in, {stay}",
+                why = unended(&why.words),
+                did = self.account.did,
+                as_it_was = if self.is_active() {
+                    ", and is as it was"
+                } else {
+                    ""
+                },
+                stay = self.or_stay()
+            )),
+        }
+    }
+
+    /// Asks the new server for the first of the account's spaces there, to see
+    /// whether it has spaces at all.
+    fn ask(&self) -> Result<Value, Failed> {
+        self.new
             .get("com.atproto.space.listSpaces", &[("limit", "1")])
-        {
-            Ok(_) => return Ok(()),
-            Err(e) => e,
-        };
-        Err(if why.no_such_method() {
-            format!(
-                "{to} cannot take what {did} has in {spaces} spaces here: it is from before spaces. \
-                 {did} is as it was. Move to a server that has them, {stay}"
-            )
-        } else {
-            format!(
-                "{why}. {did} has {spaces} spaces here, and is as it was. If the password is one \
-                 made for an app, give the account's own, which may bring spaces in, {stay}",
-                why = unended(&why.words)
-            )
-        })
+    }
+
+    /// Whether the account is active here. One that an earlier run left
+    /// deactivated is not as it was.
+    fn is_active(&self) -> bool {
+        matches!(self.store.account_status(self.account), Ok(None))
+    }
+
+    /// Says that the new server is from before spaces, and so cannot take any.
+    fn too_old(&self, spaces: usize) -> String {
+        let (did, to) = (&self.account.did, &self.new.base);
+        format!(
+            "{to} cannot take what {did} has in {spaces} spaces here: it is from before \
+             spaces.{as_it_was} Move to a server that has them, {stay}",
+            as_it_was = if self.is_active() {
+                format!(" {did} is as it was.")
+            } else {
+                String::new()
+            },
+            stay = self.or_stay()
+        )
+    }
+
+    /// Says how to move without spaces.
+    fn or_stay(&self) -> String {
+        format!(
+            "or give --without-spaces to move without them: what is in them then stays here, where \
+             nobody can read it once {} is active there",
+            self.account.did
+        )
     }
 
     /// Sends all of it, and sees after each repo that the new server has what it
@@ -123,7 +164,7 @@ impl Leaving<'_> {
     /// is told of what they write until the identity names the other.
     pub(super) fn send_again(&self, sent: &SentSpaces) -> Result<(), String> {
         for (space, then) in &sent.own {
-            let space = SpaceRef::new(space).map_err(|e| e.to_string())?;
+            let space = space_of(space)?;
             let hosted = self.store.hosted_space(space).map_err(|e| e.to_string())?;
             if hosted.is_some_and(|hosted| hosted.rev != *then) {
                 self.send_meta(space)?;
@@ -132,18 +173,48 @@ impl Leaving<'_> {
         Ok(())
     }
 
+    /// Which of the spaces that the account has deleted here the new server has,
+    /// from a time the account was there before. To be asked before the identity
+    /// names that server: from then on the account can make another there of the
+    /// same name.
+    pub(super) fn deleted_here(&self) -> Result<BTreeSet<String>, String> {
+        let (deleted, mut there) = (self.deleted()?, BTreeSet::new());
+        if !deleted.is_empty() {
+            let did = self.account.did.as_str();
+            each_space(self.new, did, &[], &mut |listed| {
+                if deleted.contains(&listed.space) {
+                    there.insert(listed.space.clone());
+                }
+                Ok(())
+            })?;
+        }
+        Ok(there)
+    }
+
     /// Lets go of the account's spaces here, now that it is active at the new
     /// server and its identity names that one: what others here write in them is
-    /// told to it from now on. Not before the new server says that it has each of
-    /// them, since what is let go of here is gone.
+    /// told to it from now on. Not of one that the new server does not say it has,
+    /// with all that the account wrote in it here: what is let go of here is gone.
+    /// `let_go` names those that are to go whatever it says.
     ///
-    /// One that the account deleted here, and which the new server still has from
-    /// a time the account was there before, is deleted there too.
-    pub(super) fn let_go(&self) -> Result<(), String> {
+    /// `deleted` are those that the account had deleted here, and which the new
+    /// server had all the same before the account was active there: they are
+    /// deleted there too. Without it, nobody knows by now whether one of them has
+    /// been made again there, so they are only named.
+    ///
+    /// Gives those that are still here. Once none is, it is kept of the account's
+    /// repos that they went along.
+    pub(super) fn let_go(
+        &self,
+        deleted: Option<&BTreeSet<String>>,
+        let_go: &[String],
+    ) -> Result<Few, String> {
+        let mut few = Few::default();
         if !self.store.has_spaces().map_err(|e| e.to_string())? {
-            return Ok(());
+            return Ok(few);
         }
-        let did = self.account.did.as_str();
+        let (did, to) = (self.account.did.as_str(), self.new.base.as_str());
+        // Its own that are here, until it is known of each whether it can go.
         let mut here = BTreeSet::new();
         self.each(&mut |space| {
             if space.authority().as_str() == did {
@@ -151,41 +222,158 @@ impl Leaving<'_> {
             }
             Ok(())
         })?;
-        let mut deleted = BTreeSet::new();
-        each_space(self.new, did, &mut |listed| {
-            if !here.remove(&listed.space)
-                && listed.is_of(did)
-                && self.is_deleted(listed.space()?)?
+        let mut keep = BTreeSet::new();
+        let mut kept = |space: String, why: &str| {
+            if !let_go.contains(&space) {
+                println!("{space} is not let go of here: {why}");
+                few.add(&space);
+                keep.insert(space);
+            }
+        };
+        let deleted_here = self.deleted()?;
+        let (mut still, mut went) = (Vec::new(), Vec::new());
+        each_space(self.new, did, &[], &mut |listed| {
+            let space = listed.space()?;
+            if here.remove(&listed.space) {
+                if let Some(lacks) = self.has(space, &listed.head)? {
+                    kept(listed.space.clone(), &lacks);
+                }
+            } else if deleted_here.contains(&listed.space) {
+                still.push(listed.space.clone());
+            } else if !listed.is_of(did)
+                && self.head(space)?.is_some()
+                && self.has(space, &listed.head)?.is_none()
             {
-                deleted.insert(listed.space.clone());
+                went.push(listed.space.clone());
             }
             Ok(())
         })?;
-        if let Some(space) = here.first() {
-            return Err(format!(
-                "{} does not have {space}, and so what is here of {did}'s own spaces stays here",
-                self.new.base
-            ));
-        }
-        for space in deleted {
+        for space in still {
+            if !deleted.is_some_and(|deleted| deleted.contains(&space)) {
+                println!(
+                    "{space} was deleted here, and {to} has one of that name, from before or made \
+                     there since: it is left. If it is to go, delete it there with an app"
+                );
+                continue;
+            }
             let body = object(vec![("space", Value::Text(space.clone()))]);
             match self.new.post("com.atproto.space.deleteSpace", &body) {
                 Ok(_) => println!("{space} was deleted here, and is deleted there too"),
                 Err(e) => println!(
-                    "{space} was deleted here, and {} still has it from before: {}",
-                    self.new.base, e.words
+                    "{space} was deleted here, and {to} still has it from before: {}",
+                    e.words
                 ),
             }
         }
+        for space in here {
+            kept(space, &format!("{to} does not have it"));
+        }
         self.store
-            .spaces_left(self.account)
+            .spaces_left_but(self.account, &keep)
+            .map_err(|e| e.to_string())?;
+        if keep.is_empty() {
+            self.store
+                .spaces_went(self.account, &went)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(few)
+    }
+
+    /// What the new server lacks of a space that it lists, where the account's
+    /// repo in it is as `there`; `None` if it has all that the account wrote here.
+    /// It may have been written to there since, but not have gone back.
+    fn has(
+        &self,
+        space: SpaceRef<'_>,
+        there: &Result<Option<Head>, String>,
+    ) -> Result<Option<String>, String> {
+        let Some(head) = self.head(space)? else {
+            return Ok(None);
+        };
+        if !self.store.space_written(&head).map_err(|e| e.to_string())? {
+            return Ok(None);
+        }
+        let (did, to) = (&self.account.did, &self.new.base);
+        Ok(match there {
+            Ok(Some((rev, _))) if *rev >= head.rev => None,
+            Ok(Some((rev, _))) => Some(format!(
+                "{to} has {did}'s repo in it at revision {rev}, which is before {}, where it is here",
+                head.rev
+            )),
+            Ok(None) => Some(format!("{to} does not have {did}'s repo in it")),
+            Err(why) => Some(why.clone()),
+        })
+    }
+
+    /// Where the account's repo in a space stands here, if there is one.
+    fn head(&self, space: SpaceRef<'_>) -> Result<Option<SpaceHead>, String> {
+        self.store
+            .space_head(self.account, space)
             .map_err(|e| e.to_string())
     }
 
-    /// Whether a space of the account's own was here and it has deleted it.
-    fn is_deleted(&self, space: SpaceRef<'_>) -> Result<bool, String> {
-        let hosted = self.store.hosted_space(space).map_err(|e| e.to_string())?;
-        Ok(hosted.is_some_and(|hosted| hosted.policy().is_none()))
+    /// The spaces of its own that the account has deleted here.
+    fn deleted(&self) -> Result<BTreeSet<String>, String> {
+        let mut deleted = BTreeSet::new();
+        self.store
+            .spaces_deleted(self.account, &mut |space| {
+                deleted.insert(space.to_owned());
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(deleted)
+    }
+
+    /// Says once all is done what is left here of what the account had in spaces:
+    /// a copy of it stays in the store at this path.
+    pub(super) fn say_what_stays(&self, path: &str) -> Result<(), String> {
+        let (did, to) = (self.account.did.as_str(), self.new.base.as_str());
+        let mut all = BTreeSet::new();
+        self.store
+            .spaces_with_source(self.account, &mut |space| {
+                all.insert(space.to_owned());
+            })
+            .map_err(|e| e.to_string())?;
+        self.each(&mut |space| {
+            all.insert(space.as_str().to_owned());
+            Ok(())
+        })?;
+        let (mut went, mut lacks) = (0, Few::default());
+        for space in all {
+            let named = space_of(&space)?;
+            let Some(head) = self.head(named)? else {
+                continue;
+            };
+            if !self.store.space_written(&head).map_err(|e| e.to_string())? {
+                continue;
+            }
+            let source = self.store.space_source(&head).map_err(|e| e.to_string())?;
+            if source.is_some() {
+                went += 1;
+            } else {
+                lacks.add(&space);
+            }
+        }
+        if went + lacks.all != 0 {
+            println!(
+                "a copy of what {did} had in {} spaces stays in {path} and {path}.blobs. Nobody is \
+                 served it, and no command removes it: it goes only with those and with every copy \
+                 made of them",
+                went + lacks.all
+            );
+        }
+        if went != 0 {
+            println!(
+                "if {did} comes home with move-in, what {to} has in those spaces by then takes its \
+                 place"
+            );
+        }
+        if lacks.all != 0 {
+            println!(
+                "what {did} has here in {lacks} is nowhere else as it is here: {to} has nothing of \
+                 it, or something older"
+            );
+        }
+        Ok(())
     }
 
     /// Gives every space the account is in to `each`, a page read at a time.
@@ -200,7 +388,7 @@ impl Leaving<'_> {
                 })
                 .map_err(|e| e.to_string())?;
             for space in &page {
-                each(SpaceRef::new(space).map_err(|e| e.to_string())?)?;
+                each(space_of(space)?)?;
             }
             after = page.pop();
             if after.is_none() {
@@ -278,11 +466,7 @@ impl Leaving<'_> {
     /// `sent`, which other spaces name too; returns how many. The new server is
     /// not asked what it is missing: its list of that is of the public repo.
     fn send_blobs(&self, space: SpaceRef<'_>, sent: &mut BTreeSet<Cid>) -> Result<usize, String> {
-        let head = self
-            .store
-            .space_head(self.account, space)
-            .map_err(|e| e.to_string())?;
-        let Some(head) = head else {
+        let Some(head) = self.head(space)? else {
             return Ok(0);
         };
         let (mut blobs, mut after) = (0, None);
