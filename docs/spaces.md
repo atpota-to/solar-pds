@@ -373,6 +373,10 @@ once their token was found to be theirs. To find that out for a `did:web` that
 was not looked up lately is a stranger's question still, so they may have to
 come again.
 
+While all 64 listeners of a space are live, no stranger's is added. One of
+somebody known in the space takes the place of a stranger's: of whoever has
+the most, the one that ends first.
+
 A token that asks to be let in is used up when somebody is let in by it, and
 not when they are refused. When more are used than are remembered, the oldest
 of strangers' are forgotten first, and one of those could be used again until
