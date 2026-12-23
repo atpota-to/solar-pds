@@ -29,7 +29,7 @@ use solarpds_syntax::{Did, RepoPath, SpaceRef, Tid};
 use std::collections::BTreeSet;
 use std::fmt;
 use std::io::{ErrorKind, Read};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// The most records one transaction stages.
 const STAGE_RECORDS: usize = 500;
@@ -50,6 +50,10 @@ const MAX_AHEAD_MICROS: u64 = 5 * 60 * 1_000_000;
 /// How much may be stored beyond twice what was sent, in bytes: see
 /// [`ArchiveError::TooMuchRepetition`].
 const REPETITION_SLACK: u64 = 1024 * 1024;
+
+/// How long an import waits for somebody else to be done writing: longer than
+/// a write does, since all that has come would be lost.
+const WAIT: Duration = Duration::from_secs(60);
 
 /// How many characters of a name from an archive are said back.
 const SAID_BACK: usize = 200;
@@ -289,6 +293,22 @@ impl Store {
         // Asked now as well as in each transaction, so as not to read a large
         // archive for nothing.
         crate::power::open_for_writes(&self.conn)?;
+        self.conn.busy_timeout(WAIT).map_err(Error::from)?;
+        let done = self.take_repo_in(account, space, input, now_micros);
+        self.conn
+            .busy_timeout(crate::schema::WAIT)
+            .map_err(Error::from)?;
+        done
+    }
+
+    /// The same, once it is known that it may be done.
+    fn take_repo_in(
+        &mut self,
+        account: &Account,
+        space: SpaceRef<'_>,
+        input: &mut dyn Read,
+        now_micros: u64,
+    ) -> Result<SpaceCommitted, SpaceError> {
         let mut import = Import {
             store: self,
             account,
