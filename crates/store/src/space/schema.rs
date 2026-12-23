@@ -173,6 +173,17 @@ CREATE TABLE IF NOT EXISTS space_listener (
 -- Those that are owed word, for the same reason: see listeners.
 CREATE INDEX IF NOT EXISTS space_listener_owed ON space_listener (id) WHERE owed IN (1, 2);
 
+-- For a space that a move brought. Its set of writers is a copy then, and since
+-- is the revision from which on word of a repo may not be in that: the server it
+-- came from may have taken it after it was asked for the copy. Whatever is of
+-- before that and not in the set was known there. coming is 1 until the
+-- authority is active here, and 0 afterwards.
+CREATE TABLE IF NOT EXISTS space_since (
+    space  INTEGER PRIMARY KEY,
+    since  INTEGER NOT NULL,
+    coming INTEGER NOT NULL
+) STRICT;
+
 -- Credentials an authority elsewhere has taken back: the space's reference,
 -- the first sixteen bytes of the SHA-256 of the credential's id, and until
 -- when it has to be remembered.

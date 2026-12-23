@@ -393,7 +393,9 @@ impl Store {
             "UPDATE space SET policy = NULL, deleted = ?2, was_personal = ?3 WHERE id = ?1",
             (space.id, micros(now_micros)?, policy == Policy::Personal),
         )?;
-        tx.execute("DELETE FROM space_member WHERE space = ?1", [space.id])?;
+        for table in ["space_member", "space_since"] {
+            tx.execute(&format!("DELETE FROM {table} WHERE space = ?1"), [space.id])?;
+        }
         let writers = tx.execute("DELETE FROM space_writer WHERE space = ?1", [space.id])?;
         if writers != 0 {
             // The set of writers is another now. Somebody who listens and

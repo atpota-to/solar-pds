@@ -11,7 +11,7 @@ use super::writers::{AHEAD_MICROS, MAX_WRITERS, keep_writer};
 use super::{Bound, Changed, Hosted, SpaceCommitted, SpaceError, SpaceHead, schema};
 use crate::session::micros;
 use crate::{Account, Error, Store, rev_column, rev_value};
-use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_space::meta::{self, Entry, MetaError, Reader};
 use solarpds_space::{Member, SetHash};
 use solarpds_syntax::{Did, SpaceRef, Tid};
@@ -69,7 +69,9 @@ impl Importing<'_> {
             Entry::Policy(policy) => {
                 let id = take_on(self.tx, self.account, self.space, &policy)?;
                 self.own = writer_row(self.tx, id, &self.account.did)?;
-                judge_again(self.tx, id, self.account.id)?;
+                if !is_coming(self.tx, id)? {
+                    judge_again(self.tx, id, self.account.id)?;
+                }
                 for table in ["space_member", "space_writer"] {
                     self.tx
                         .execute(&format!("DELETE FROM {table} WHERE space = ?1"), [id])?;
@@ -167,7 +169,9 @@ impl Store {
     ///
     /// Others here who had written in the space since it came are judged again, by
     /// what the archive says of its policy and its members, or are told of again
-    /// to the server it comes from while the account is not active here.
+    /// to the server it comes from while the account is not active here. That is
+    /// so if what they wrote was judged here, and not by the server that an
+    /// archive before this one came from.
     ///
     /// The space's revision is then later than any in the archive, than the one
     /// it had here, and than the clock. Services that asked to be told stay as
@@ -188,11 +192,45 @@ impl Store {
     /// The account need not be active, nor its spaces on: this is how they come
     /// here, before it is. `archive` is read with the store locked for others'
     /// writes, so it has to be a file and not a connection.
+    ///
+    /// Whoever asks for the archive themselves gives what was known just before,
+    /// with [`Store::space_meta_import_since`]. This goes by the newest step of the
+    /// space in it.
     pub fn space_meta_import(
         &self,
         account: &Account,
         space: SpaceRef<'_>,
         archive: &mut dyn Read,
+        now_micros: u64,
+    ) -> Result<Changed, SpaceError> {
+        self.space_meta_import_since(account, space, archive, None, now_micros)
+    }
+
+    /// From which revision on word of a repo may not be in an archive of a space
+    /// that is asked for after this: that of now, or that of the first an account
+    /// here still owes the space's host, which may take it at any time.
+    pub fn space_copy_since(&self, space: SpaceRef<'_>, now_micros: u64) -> Result<Tid, Error> {
+        let now = Tid::from_parts(now_micros, 0)
+            .and_then(rev_value)
+            .ok_or(Error::Corrupt("a time out of range"))?;
+        if !schema::present(&self.conn)? {
+            return rev_column(now);
+        }
+        rev_column(or_first_owed(&self.conn, space, now)?)
+    }
+
+    /// The same as [`Store::space_meta_import`], for an archive that was asked for
+    /// once [`Store::space_copy_since`] had said `since`.
+    ///
+    /// It is kept for when the account becomes active: whatever others here wrote
+    /// from then on is judged here if the archive does not know of it, and what
+    /// they wrote before is not, since they had been refused or taken out.
+    pub fn space_meta_import_since(
+        &self,
+        account: &Account,
+        space: SpaceRef<'_>,
+        archive: &mut dyn Read,
+        since: Option<Tid>,
         now_micros: u64,
     ) -> Result<Changed, SpaceError> {
         if space.authority().as_str() != account.did {
@@ -246,6 +284,13 @@ impl Store {
             // After `take_on`, which has it that no move did.
             tx.prepare_cached("UPDATE space SET deleted = ?2 WHERE id = ?1")?
                 .execute((id, micros(now_micros)?))?;
+            // Word can have come since the archive was asked for, too.
+            let since = since.and_then(rev_value).or(newest).unwrap_or(0);
+            tx.prepare_cached(
+                "INSERT INTO space_since (space, since, coming) VALUES (?1, ?2, 1)
+                 ON CONFLICT (space) DO UPDATE SET since = excluded.since, coming = 1",
+            )?
+            .execute((id, or_first_owed(&tx, space, since)?))?;
         }
         let from = moving.then(|| source(&tx, account.id, id)).transpose()?;
         let repo = self.publish_all(&tx, account, space, now_micros)?;
@@ -502,7 +547,12 @@ impl Store {
                 .execute((id, account.id))?;
             }
             self.forget_listeners(&tx, id)?;
-            for table in ["space_member", "space_writer", "space_listener"] {
+            for table in [
+                "space_member",
+                "space_writer",
+                "space_listener",
+                "space_since",
+            ] {
                 tx.execute(&format!("DELETE FROM {table} WHERE space = ?1"), [id])?;
             }
             tx.prepare_cached(
@@ -588,6 +638,27 @@ pub(crate) fn forget_sources(tx: &Transaction<'_>, account: i64, did: &str) -> R
     Ok(())
 }
 
+/// Whether a space's set of writers here is one that a move has copied and that is
+/// not finished, and not what this server heard as its host.
+fn is_coming(tx: &Transaction<'_>, space: i64) -> Result<bool, Error> {
+    Ok(tx
+        .prepare_cached("SELECT 1 FROM space_since WHERE space = ?1 AND coming = 1")?
+        .exists([space])?)
+}
+
+/// The lower of `rev` and the first revision that an account here still owes the
+/// host of a space. One that was given up on is not told of by itself.
+fn or_first_owed(conn: &Connection, space: SpaceRef<'_>, rev: i64) -> Result<i64, Error> {
+    let owed: Option<i64> = conn
+        .prepare_cached(
+            "SELECT min(r.rev) FROM space_repo r JOIN account a ON a.id = r.account
+             WHERE (r.told IS NULL OR r.told < r.rev) AND (r.tries < 8 OR r.owed_since IS NOT 0)
+               AND a.status IS NULL AND r.space = (SELECT id FROM space WHERE uri = ?1)",
+        )?
+        .query_row([space.as_str()], |row| row.get(0))?;
+    Ok(owed.map_or(rev, |owed| owed.min(rev)))
+}
+
 /// Has every writer of a space who is an account here, but for its authority,
 /// judged again, before the set of writers is replaced with another that may
 /// not know of what they wrote last.
@@ -608,21 +679,28 @@ fn judge_again(tx: &Transaction<'_>, space: i64, authority: i64) -> Result<(), E
 /// was their host.
 ///
 /// That is what no host has taken yet, one that was given up on included. And it
-/// is what that server took after the space had been copied here, which is not
-/// in the copy: whatever is of later than the space's own revision, and not
-/// known of here. What is of before that and not known was refused, or its
-/// writer taken out, and would come back by this.
+/// is what that server took after it was asked for the copy that came here, and
+/// what is therefore not known here: see `space_since`. Whatever is of before that
+/// and not known was refused, or its writer taken out, and would come back by this.
+/// If the account was only away and no copy came, it is what is of later than the
+/// space's own revision.
 pub(crate) fn judge_from_now(tx: &Transaction<'_>, authority: i64) -> Result<(), Error> {
     if schema::present(tx)? {
         tx.execute(
             "UPDATE space_repo AS r SET told = NULL, owed_since = NULL, tries = 0
              WHERE EXISTS (
-               SELECT 1 FROM space s
+               SELECT 1 FROM space s LEFT JOIN space_since c ON c.space = s.id AND c.coming = 1
                WHERE s.id = r.space AND s.host = ?1 AND s.policy IS NOT NULL
-                 AND (r.told IS NULL OR r.told < r.rev OR r.rev > ifnull(s.rev, 0)
+                 AND (r.told IS NULL OR r.told < r.rev
+                   OR r.rev >= ifnull(c.since, ifnull(s.rev, 0) + 1)
                    AND NOT EXISTS (
                      SELECT 1 FROM space_writer w JOIN account a ON a.did = w.did
                      WHERE w.space = s.id AND a.id = r.account AND w.repo_rev >= r.rev)))",
+            [authority],
+        )?;
+        tx.execute(
+            "UPDATE space_since SET coming = 0
+             WHERE coming = 1 AND space IN (SELECT id FROM space WHERE host = ?1)",
             [authority],
         )?;
     }

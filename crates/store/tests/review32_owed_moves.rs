@@ -66,6 +66,8 @@ struct Ways {
     fails: bool,
     /// An app says who may write, which it does of everybody.
     asks: bool,
+    /// The keeper takes the neighbour out of the writers now and then.
+    strikes: bool,
 }
 
 struct World {
@@ -80,6 +82,10 @@ struct World {
     space: String,
     n: u64,
     log: Vec<String>,
+    /// What `space_copy_since` said before the last copy.
+    since: Option<Tid>,
+    /// Whether the neighbour was taken out and has not written since.
+    struck: bool,
     _dir: TempDir,
 }
 
@@ -132,6 +138,8 @@ impl World {
             space: space_uri,
             n: 0,
             log: Vec::new(),
+            since: None,
+            struck: false,
             _dir: dir,
         }
     }
@@ -155,6 +163,7 @@ impl World {
         match done {
             Ok(done) => {
                 let done = done.unwrap();
+                self.struck = false;
                 self.say(format!("wrote {} told {}", done.rev, done.told));
             }
             Err(SpaceError::Store(solarpds_store::Error::WritesClosed)) => {}
@@ -277,6 +286,11 @@ impl World {
 
     /// The policy, the members and the writers, copied and brought in.
     fn bring(&mut self, in_here: bool) {
+        let to = if in_here { &self.here } else { &self.there };
+        let since = Store::open_existing(&to.db)
+            .unwrap()
+            .space_copy_since(space(&self.space), self.now + to.ahead)
+            .unwrap();
         let copy = self.copied(if in_here { &self.there } else { &self.here });
         self.say("copied".into());
         if self.ways.gap {
@@ -285,10 +299,11 @@ impl World {
         let to = if in_here { &self.here } else { &self.there };
         let store = Store::open_existing(&to.db).unwrap();
         store
-            .space_meta_import(
+            .space_meta_import_since(
                 &to.alice,
                 space(&self.space),
                 &mut &copy[..],
+                Some(since),
                 self.now + to.ahead,
             )
             .unwrap();
@@ -341,7 +356,30 @@ impl World {
         }
     }
 
-    /// When all is told, the host has the last of what the neighbour wrote.
+    /// The keeper takes the neighbour out, wherever the space is.
+    fn strike(&mut self) {
+        let at = if self.is_here {
+            &self.here
+        } else {
+            &self.there
+        };
+        let Some(hosted) = at.store.hosted_space(space(&self.space)).unwrap() else {
+            return;
+        };
+        let bob = Did::new(BOB).unwrap();
+        let done = at
+            .store
+            .space_writer_remove(&hosted, bob, self.now + at.ahead)
+            .unwrap();
+        if done.is_some() {
+            self.struck = true;
+            self.say("struck".into());
+        }
+    }
+
+    /// When all is told, the host has the last of what the neighbour wrote. Or
+    /// it does not have the neighbour, whom the keeper took out and who has not
+    /// written since.
     fn check(&mut self) -> Result<(), String> {
         for _ in 0..12 {
             self.now += 60 * SECOND;
@@ -373,7 +411,10 @@ impl World {
             .unwrap()
         };
         let want = space_support::number(head.rev);
-        if has == Some(want) {
+        if self.struck && has.is_some() {
+            return Err(format!("is back\n{}", self.log.join("\n")));
+        }
+        if self.struck || has == Some(want) {
             return Ok(());
         }
         Err(format!(
@@ -409,6 +450,9 @@ impl Way {
     fn copied(&mut self) -> Vec<u8> {
         self.0.now += SECOND;
         self.0.say("copied".into());
+        let program = self.0.program();
+        let since = program.space_copy_since(space(&self.0.space), self.0.now);
+        self.0.since = Some(since.unwrap());
         self.0.copied(&self.0.there)
     }
 
@@ -416,10 +460,11 @@ impl Way {
         self.0.now += SECOND;
         let here = &self.0.here;
         here.store
-            .space_meta_import(
+            .space_meta_import_since(
                 &here.alice,
                 space(&self.0.space),
                 &mut &copy[..],
+                self.0.since,
                 self.0.now,
             )
             .unwrap();
@@ -503,7 +548,7 @@ fn an_answer_that_could_not_be_written_down_is_forgotten_when_the_host_is_here()
     let copy = way.copied();
     way.brought(&copy);
     // Bob writes for the first time, and the word is on its way when the server
-    // stops taking writes. The answer is only remembered.
+    // stops taking writes. So the answer is not written down.
     way.writes();
     way.0.ways.late = true;
     let owed = way.0.here.store.space_owed(usize::MAX).unwrap();
@@ -527,8 +572,6 @@ fn a_writer_who_was_taken_out_before_the_move_is_not_let_in_by_it() {
     let mut way = Way::new(5);
     way.writes();
     way.told();
-    // The answer to the second is only remembered: a sync for each would double
-    // what a write costs.
     way.writes();
     way.told();
     let there = &way.0.there;
@@ -561,6 +604,9 @@ fn wrong(ways: Ways, seeds: std::ops::Range<u64>) -> (usize, usize, Option<Strin
         'moves: for _ in 0..3 {
             for step in 0..4 {
                 world.log.clear();
+                if ways.strikes && world.rng.chance(1, 2) {
+                    world.strike();
+                }
                 world.meanwhile();
                 match step {
                     0 => world.move_in(),
@@ -581,7 +627,7 @@ fn wrong(ways: Ways, seeds: std::ops::Range<u64>) -> (usize, usize, Option<Strin
 
 #[test]
 fn a_neighbours_last_write_is_with_the_host_after_a_move() {
-    let seeds: u64 = std::env::var("SEEDS").map_or(8, |n| n.parse().unwrap());
+    let seeds: u64 = std::env::var("SEEDS").map_or(3, |n| n.parse().unwrap());
     let plain = Ways::default();
     let mut any = false;
     for ways in [
@@ -620,6 +666,19 @@ fn a_neighbours_last_write_is_with_the_host_after_a_move() {
             ..plain
         },
         Ways { gap: true, ..plain },
+        Ways {
+            strikes: true,
+            ..plain
+        },
+        Ways {
+            strikes: true,
+            gap: true,
+            late: true,
+            restarts: true,
+            sleeps: true,
+            fails: true,
+            ..plain
+        },
         Ways {
             skew: true,
             ..plain

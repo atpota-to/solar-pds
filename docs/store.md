@@ -40,7 +40,7 @@ something is written in a space:
 | `blob_hold` | the blobs that something other than a public record needs, with the type and size it gives | account, blob CID, module |
 | `account_key` | an account's keys besides the one its repo is signed with: so far [the one for spaces](identity.md#the-key-for-spaces) | account, name |
 
-The eleven for spaces are in
+The twelve for spaces are in
 [`space/schema.rs`](../crates/store/src/space/schema.rs), with a word on each
 column. They have a version of their own and are made in the same transaction
 as the first thing that is written in a space, so a store nobody uses them in
@@ -50,10 +50,11 @@ never has them. Most have what one account wrote in one space: `space` and
 late, and `space_record_blob` the pictures they name. `space_spare` is for
 tidying: the rows of a repo that is taken in or let go a piece at a time are
 found by it. The rest is for spaces an account here keeps: `space_member`,
-`space_writer`, `space_listener` and `space_revoked`, the last being
-credentials that were taken back. There is no tree, no signed commit and no
-event in any of them: [spaces.md](spaces.md) has how a repo in a space differs
-from a public one.
+`space_writer`, `space_listener`, `space_since`, which has from when on the
+writers of a space that a move brought may be more than were copied, and
+`space_revoked`, which has credentials that were taken back. There is no tree,
+no signed commit and no event in any of them: [spaces.md](spaces.md) has how a
+repo in a space differs from a public one.
 
 Reading or listing records uses the `record` table alone and never touches
 the tree. An export is the commit and two table scans. Both tables of

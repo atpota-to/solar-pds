@@ -676,6 +676,133 @@ fn whoever_is_not_in_the_copy_is_not_judged_for_what_they_wrote_before_it() {
     assert_eq!((w.live(&own), only(&w)), (names(&[CAROL]), None));
 }
 
+/// From when on word may not be in a copy is before it is asked for, and before
+/// anything that its host may take at any time.
+#[test]
+fn a_copy_may_lack_what_is_owed_when_it_is_asked_for() {
+    let w = world("meta-since");
+    let own = uri(ALICE, "own");
+    let since = |now| w.store.space_copy_since(space(&own), now).unwrap();
+    assert_eq!(since(START), rev(START), "there are no tables yet");
+    w.store.deactivate(ALICE, START).unwrap();
+    let done = w.write(&w.bob, &own, START);
+    let other = w.write(&w.bob, &uri(ALICE, "other"), START - MINUTE);
+    assert_eq!((since(START + 9), other.told), (done.rev, false));
+    for (outcome, then) in [
+        (Outcome::Again, done.rev),
+        // Nobody tells it any more until there is another.
+        (Outcome::GivenUp, rev(START + 9)),
+    ] {
+        for owed in w.owed() {
+            w.store.space_outcome(&owed, outcome, START).unwrap();
+        }
+        assert_eq!(since(START + 9), then, "after {outcome:?}");
+    }
+    let done = w.write(&w.bob, &own, START + 1);
+    assert_eq!(since(START + 9), done.rev);
+    // Nor is anybody told of the repo of an account that is not active.
+    w.store.deactivate(BOB, START).unwrap();
+    assert_eq!(since(START + 9), rev(START + 9));
+    w.store.activate(BOB, START).unwrap();
+    for owed in w.owed() {
+        w.store.space_outcome(&owed, Outcome::Told, START).unwrap();
+    }
+    assert_eq!(since(START + 9), rev(START + 9));
+}
+
+/// As when an app moves the space, and nobody can say when it asked for the copy.
+/// What is still owed when it comes can be taken by the server there after that.
+#[test]
+fn what_is_owed_when_a_copy_comes_may_not_be_in_it() {
+    let w = world("meta-owed-by-then");
+    let own = uri(ALICE, "own");
+    w.store.deactivate(ALICE, START).unwrap();
+    let done = w.write(&w.bob, &own, START);
+    let copy = archive(&own, ANYONE, &[(CAROL, START + 4, START + 5)]);
+    import(&w, &own, &copy, START + 6).unwrap();
+    w.store
+        .space_outcome(&only(&w).unwrap(), Outcome::Told, START + 7)
+        .unwrap();
+    w.store.activate(ALICE, START + 8).unwrap();
+    assert!(matches!(only(&w), Some(Owed::Judge { rev, .. }) if rev == done.rev));
+}
+
+/// A move copies a space more than once. Whoever the server it comes from took
+/// out between two copies stays out, though the first had them.
+#[test]
+fn who_was_in_one_copy_and_not_in_the_next_is_not_let_back_in() {
+    let w = world("meta-two-copies");
+    let own = uri(ALICE, "own");
+    w.store.deactivate(ALICE, START).unwrap();
+    let done = w.write(&w.bob, &own, START);
+    w.store
+        .space_outcome(&only(&w).unwrap(), Outcome::Told, START)
+        .unwrap();
+    for (n, writers) in [(1, &[(BOB, START, START + 1)][..]), (3, &[])] {
+        let since = w.store.space_copy_since(space(&own), START + n).unwrap();
+        assert!(since > done.rev);
+        let copy = archive(&own, ANYONE, writers);
+        let mut copy = Cursor::new(copy);
+        w.store
+            .space_meta_import_since(&w.alice, space(&own), &mut copy, Some(since), START + n + 1)
+            .unwrap();
+        assert_eq!((w.live(&own).len(), only(&w)), (writers.len(), None));
+    }
+    w.store.activate(ALICE, START + 5).unwrap();
+    assert_eq!((w.live(&own), only(&w)), (names(&[]), None));
+    // What this server judged itself since then is judged again if another copy
+    // comes, as it is when a space comes back.
+    w.write(&w.bob, &own, START + 6);
+    assert_eq!(w.live(&own), names(&[BOB]));
+    w.store.deactivate(ALICE, START + 7).unwrap();
+    import(&w, &own, &archive(&own, ANYONE, &[]), START + 8).unwrap();
+    assert!(matches!(only(&w), Some(Owed::Repo { .. })));
+}
+
+/// An account can be hosted elsewhere for a while without anything of it being
+/// copied: a move out that was turned back.
+#[test]
+fn what_another_host_took_meanwhile_is_judged_here_though_no_copy_came_back() {
+    let w = world("meta-no-copy");
+    let own = uri(ALICE, "own");
+    w.create(&own, ANYONE, START);
+    w.write(&w.bob, &own, START);
+    w.store.deactivate(ALICE, START + 1).unwrap();
+    let done = w.write(&w.bob, &own, START + 2);
+    w.store
+        .space_outcome(&only(&w).unwrap(), Outcome::Told, START + 3)
+        .unwrap();
+    assert_eq!(only(&w), None);
+    w.store.activate(ALICE, START + 4).unwrap();
+    assert!(matches!(only(&w), Some(Owed::Judge { rev, .. }) if rev == done.rev));
+}
+
+/// What was known of a copy goes with the set of writers it was a copy of.
+#[test]
+fn a_space_that_is_made_anew_is_no_copy() {
+    let w = world("meta-no-more");
+    let (own, other) = (uri(ALICE, "own"), uri(ALICE, "other"));
+    let copies = || w.count("space_since");
+    w.store.deactivate(ALICE, START).unwrap();
+    for uri in [&own, &other] {
+        import(&w, uri, &archive(uri, ANYONE, &[]), START).unwrap();
+    }
+    assert_eq!(copies(), 2);
+    let hosted = w.hosted(&own);
+    w.store.space_deleted_meanwhile(&hosted, START + 1).unwrap();
+    assert_eq!(copies(), 1);
+    w.store.activate(ALICE, START + 2).unwrap();
+    w.create(&own, ANYONE, START + 3);
+    assert_eq!(copies(), 1);
+    w.store.deactivate(ALICE, START + 4).unwrap();
+    w.store.spaces_left(&w.alice).unwrap();
+    assert_eq!(copies(), 0);
+    // Nothing is known of one that is brought to an account that is active.
+    w.store.activate(ALICE, START + 5).unwrap();
+    import(&w, &own, &archive(&own, ANYONE, &[]), START + 6).unwrap();
+    assert_eq!(copies(), 0);
+}
+
 /// What an authority brings of its own is in its own list, active or not.
 #[test]
 fn an_authority_that_is_not_active_yet_is_a_writer_of_its_own_space() {
