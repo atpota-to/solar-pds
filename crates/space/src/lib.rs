@@ -11,6 +11,7 @@ mod lthash;
 mod mac;
 mod policy;
 mod signature;
+pub mod star;
 mod tokens;
 
 #[cfg(test)]
@@ -31,56 +32,3 @@ pub use tokens::{
     MAX_DELEGATION_SECS, MAX_TOKEN_LEN, Token, TokenError, credential_claims, delegation_claims,
     sign_token,
 };
-
-pub mod star {
-    use alloc::vec::Vec;
-    pub fn head(_meta: &[u8], _out: &mut Vec<u8>) {}
-    pub fn pair(_key: &[u8], _value: &[u8], _out: &mut Vec<u8>) {}
-    pub fn end(_out: &mut Vec<u8>) {}
-    #[derive(Debug, Clone, Copy)]
-    pub struct Limits {
-        pub meta: usize,
-        pub key: usize,
-        pub value: usize,
-    }
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum StarError {
-        Malformed,
-        TooLarge,
-        OutOfOrder,
-        CutShort,
-    }
-    /// Something read; each borrows the reader until the next is asked for.
-    #[derive(Debug)]
-    pub enum Item<'r> {
-        Meta(&'r [u8]),
-        Pair { key: &'r [u8], value: &'r [u8] },
-        End,
-    }
-    /// Fed bytes by its caller, since there is no `Read` without std.
-    #[derive(Debug)]
-    pub struct Reader {
-        held: Vec<u8>,
-        limits: Limits,
-    }
-    impl Reader {
-        pub fn new(limits: Limits) -> Reader {
-            Reader {
-                held: Vec::new(),
-                limits,
-            }
-        }
-        pub fn feed(&mut self, bytes: &[u8]) {
-            self.held.extend_from_slice(bytes);
-        }
-        /// `None` if more bytes are needed first.
-        pub fn next(&mut self) -> Result<Option<Item<'_>>, StarError> {
-            let _ = self.limits;
-            Ok(None)
-        }
-        /// The archive ended: an error unless `Item::End` was given.
-        pub fn finish(self) -> Result<(), StarError> {
-            Err(StarError::CutShort)
-        }
-    }
-}

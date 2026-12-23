@@ -30,30 +30,17 @@ const CHUNK_START: u32 = 1;
 const CHUNK_END: u32 = 2;
 /// Marks the last block of the tree, which here is the chunk's last.
 const ROOT: u32 = 8;
-/// Which message word each of a round's sixteen places takes: the paper's
-/// permutation, applied over and over, written out.
-const ORDER: [[u8; 16]; 7] = order();
-
-/// Works out [`ORDER`] when the program is built.
-const fn order() -> [[u8; 16]; 7] {
-    let step = [2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8];
-    let mut all = [[0u8; 16]; 7];
-    let mut i = 0;
-    while i < 16 {
-        all[0][i] = i as u8;
-        i += 1;
-    }
-    let mut round = 1;
-    while round < 7 {
-        let mut i = 0;
-        while i < 16 {
-            all[round][i] = all[round - 1][step[i] as usize];
-            i += 1;
-        }
-        round += 1;
-    }
-    all
-}
+/// Which message word each of a round's sixteen places takes: in the first round
+/// its own, and in each after that the paper's permutation of the one before.
+const ORDER: [[u8; 16]; 7] = [
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+    [2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8],
+    [3, 4, 10, 12, 13, 2, 7, 14, 6, 5, 9, 0, 11, 15, 8, 1],
+    [10, 7, 12, 9, 14, 3, 13, 15, 4, 0, 11, 2, 5, 8, 1, 6],
+    [12, 13, 9, 11, 15, 10, 14, 8, 7, 2, 5, 3, 0, 1, 6, 4],
+    [9, 14, 11, 5, 8, 12, 15, 1, 13, 3, 0, 10, 2, 6, 4, 7],
+    [11, 15, 5, 0, 1, 9, 8, 6, 14, 10, 2, 12, 3, 4, 7, 13],
+];
 
 /// The quarter round: stirs two words of the message into four of the state.
 #[inline(always)]
@@ -81,6 +68,7 @@ fn compress(cv: &[u32; 8], m: &[u32; 16], counter: u64, len: u32, flags: u32) ->
     let mut r2 = [c2, c6, IV[2], len];
     let mut r3 = [c3, c7, IV[3], flags];
     for o in &ORDER {
+        #[expect(clippy::indexing_slicing, reason = "both are cut to below 16")]
         let w = |i: usize| m[usize::from(o[i & 15]) & 15];
         r0 = mix(r0, w(0), w(1));
         r1 = mix(r1, w(2), w(3));
