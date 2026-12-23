@@ -313,6 +313,12 @@ fn a_packed_body_is_refused_by_name_and_not_unpacked() {
     for (name, kind, who) in METHODS {
         let ask = |encoding: &str| match who {
             Account => ask_signed_in(&session, name, kind, encoding),
+            // Whoever brings no token is told that first.
+            Service => {
+                let method = format!("com.atproto.{name}");
+                let token = ann.service_token(&ann.did, &method, json!({}));
+                ask(&server, name, kind, &format!("{encoding}{token}"))
+            }
             _ => ask(&server, name, kind, encoding),
         };
         let taken = ask("").error();

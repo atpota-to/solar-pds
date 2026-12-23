@@ -728,23 +728,28 @@ fn a_copy_of_the_store_comes_through_whole_and_passes_what_was_lost() {
     assert_eq!(checked.status.code(), Some(2), "{}", text(&checked));
 }
 
-/// All of it works beside a server that runs, and is not in its way.
+/// All of it works beside a server that runs, and is not in its way. The
+/// space is of an account here: a server with something to tell a host
+/// elsewhere would look for that host, and no test asks the internet.
 #[test]
 fn the_commands_work_beside_a_running_server() {
-    let (dir, store, alice, _) = two("spaces-beside-store");
-    let far = uri(FAR, "forum");
-    show(&store, &alice, &far, "com.example.note/a", &[b"one"]);
+    let (dir, store, alice, bob) = two("spaces-beside-store");
+    let club = uri(ALICE, "club");
+    store
+        .space_create(&alice, space(&club), &policy(ANYONE), START)
+        .unwrap();
+    show(&store, &bob, &club, "com.example.note/a", &[b"one"]);
     let server = serve(&dir, &[]);
     fine(&dir, &["spaces", "list", "s.db"]);
-    fine(&dir, &["spaces", "export", "s.db", ALICE, &far, "out.car"]);
+    fine(&dir, &["spaces", "export", "s.db", BOB, &club, "out.car"]);
     fine(
         &dir,
         &[
             "spaces",
             "import",
             "s.db",
-            ALICE,
-            &far,
+            BOB,
+            &club,
             "out.car",
             "--replace",
         ],

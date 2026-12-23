@@ -17,11 +17,10 @@ mod space_support;
 use home::{EVERYTHING, Mirror, NOTE, Own, Visit, commit_header, note, pages, target};
 use serde_json::{Value, json};
 use solarpds_space::{Kind, Token};
-use solarpds_store::space::Owed;
 use solarpds_syntax::SpaceRef;
 use space_support::oauth::{Client, claims, now};
 use space_support::syncer::{Mac, Syncer};
-use space_support::{Person, Server, World, by_members, start, until};
+use space_support::{Asked, Person, Server, World, by_members, start, until};
 use std::sync::Arc;
 
 /// Where Kay's host is told of what changed in a space of hers.
@@ -38,24 +37,17 @@ fn scene() -> (Arc<World>, Server, Person, Person) {
     (world, server, ann, kay)
 }
 
-/// Waits until the space's host was told of this commit, or it is written
-/// down that it has yet to be.
-fn told_or_owed(world: &World, server: &Server, commit: &Value) {
-    let rev = commit["rev"].as_str().unwrap();
-    let owed =
-        || {
-            server.store().space_owed(9).unwrap().iter().any(
-                |owed| matches!(owed, Owed::Repo { rev: there, .. } if there.to_string() == rev),
-            )
-        };
-    let told = || {
-        let asked = world.asked();
-        asked.iter().any(|one| {
-            let said = |name: &str| one.json[name].as_str() == commit[name].as_str();
-            one.at == HOST && said("space") && said("repo") && one.json["repoRev"] == rev
+/// Waits until the space's host has been told of this commit.
+fn told(world: &World, commit: &Value) {
+    let said = |one: &Asked, name: &str, there: &str| one.json[there] == commit[name];
+    until("the space's host is not told of a write", || {
+        world.asked().iter().any(|one| {
+            one.at == HOST
+                && said(one, "space", "space")
+                && said(one, "repo", "repo")
+                && said(one, "rev", "repoRev")
         })
-    };
-    until("nobody is to hear of a write", || owed() || told());
+    });
 }
 
 /// Someone's app that has signed in already, on the server as it stands.
@@ -83,9 +75,9 @@ fn a_member_writes_is_told_of_and_is_read_back_by_someone_the_host_let_in() {
     let access = {
         let own = Own::of(&server, &ann, &app, &space);
         own.put("one", "one");
-        told_or_owed(&world, &server, &own.commit());
+        told(&world, &own.commit());
         own.put("two", "two");
-        told_or_owed(&world, &server, &own.commit());
+        told(&world, &own.commit());
         own.session.access
     };
 
@@ -146,7 +138,7 @@ fn a_member_writes_is_told_of_and_is_read_back_by_someone_the_host_let_in() {
     );
     still_in(&server, who, what).put("three", "three");
     let last = still_in(&server, who, what).commit();
-    told_or_owed(&world, &server, &last);
+    told(&world, &last);
 
     // All of it is there after the server was stopped and started, and so is
     // what its answers are checked by.
