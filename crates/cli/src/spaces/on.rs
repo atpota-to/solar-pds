@@ -30,7 +30,7 @@ use solarpds_store::{Account, Store};
 const METHOD: &str = "atproto_kem";
 
 /// The public half of an account's key for spaces.
-pub(crate) fn public_half(secret: &[u8; 32]) -> Result<PublicKey, String> {
+fn public_half(secret: &[u8; 32]) -> Result<PublicKey, String> {
     SigningKey::from_bytes(Curve::P256, secret)
         .map(|key| key.public())
         .map_err(|_| "the key for spaces that the store has is not a key".to_owned())
@@ -110,9 +110,9 @@ fn names(state: &State, key: &PublicKey) -> bool {
 /// is given.
 fn its_key(store: &Store, account: &Account) -> Result<PublicKey, String> {
     let (new, _) = new_kem_key()?;
-    let key = store
-        .kem_key_or(account, &new)
-        .map_err(|e| format!("the key for spaces could not be kept, so nothing was published: {e}"))?;
+    let key = store.kem_key_or(account, &new).map_err(|e| {
+        format!("the key for spaces could not be kept, so nothing was published: {e}")
+    })?;
     public_half(&key)
 }
 
@@ -204,7 +204,9 @@ impl On<'_> {
         let made = plc::check_log(did, &chain)
             .map_err(|e| format!("the operation for {did} does not follow its chain: {e}"))?;
         if !made.is_some_and(|made| names(&made, &key)) {
-            return Err(format!("the operation for {did} does not say what it should"));
+            return Err(format!(
+                "the operation for {did} does not say what it should"
+            ));
         }
 
         let sent = plc_directory::submit(self.directory, did, &op);
@@ -221,7 +223,10 @@ impl On<'_> {
             && names(now, &key)
         {
             self.lives_here(now)?;
-            println!("the PLC directory has the key for spaces, {}", key.to_did_key());
+            println!(
+                "the PLC directory has the key for spaces, {}",
+                key.to_did_key()
+            );
             return Ok(now.clone());
         }
         let moved_on = matches!(&now, Ok((_, now)) if now.last().and_then(plc::cid) != Some(last));
@@ -230,9 +235,9 @@ impl On<'_> {
                 "{e}. {did} was changed by somebody else at the same time, and nothing of that was \
                  touched: run this again"
             ),
-            Err(e @ (SubmitError::Refused(_) | SubmitError::NotSent(_))) => format!(
-                "{e}. Nothing was changed"
-            ),
+            Err(e @ (SubmitError::Refused(_) | SubmitError::NotSent(_))) => {
+                format!("{e}. Nothing was changed")
+            }
             Err(e @ SubmitError::Unknown(_)) => format!(
                 "{e}. Whether it was taken is not known: run this again in a few minutes. If it \
                  was, nothing more is sent"

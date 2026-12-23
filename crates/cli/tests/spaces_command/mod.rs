@@ -1,0 +1,384 @@
+//! Shared by the tests of `solarpds spaces`: the program, a PLC directory on
+//! this machine that checks what it is sent and can be made to fail in every
+//! way a real one can, and accounts as they were made before there were spaces.
+
+#![allow(
+    dead_code,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+use crate::common::TempDir;
+use solarpds_drisl::{Value, from_json, to_json};
+use solarpds_repo::plc::{self, State};
+use solarpds_repo::{Curve, SigningKey};
+use solarpds_store::{Account, Store};
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::process::{Command, Output};
+use std::sync::{Arc, Barrier, Mutex, MutexGuard};
+
+/// The command to run the program with. When the tests are built for another
+/// processor, `SOLARPDS_TEST_RUNNER` names the emulator to run it under.
+pub fn program() -> Command {
+    match std::env::var("SOLARPDS_TEST_RUNNER") {
+        Ok(runner) if !runner.trim().is_empty() => {
+            let mut words = runner.split_whitespace();
+            let mut command = Command::new(words.next().unwrap());
+            command.args(words).arg(env!("CARGO_BIN_EXE_solarpds"));
+            command
+        }
+        _ => Command::new(env!("CARGO_BIN_EXE_solarpds")),
+    }
+}
+
+pub fn solarpds(dir: &TempDir, args: &[&str]) -> Output {
+    program().current_dir(&dir.0).args(args).output().unwrap()
+}
+
+pub fn text(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+/// What it says when it succeeds.
+pub fn fine(dir: &TempDir, args: &[&str]) -> String {
+    let done = solarpds(dir, args);
+    assert!(done.status.success(), "{args:?}: {}", text(&done));
+    text(&done)
+}
+
+/// What it says when it does not.
+pub fn refused(dir: &TempDir, args: &[&str]) -> String {
+    let done = solarpds(dir, args);
+    assert_eq!(done.status.code(), Some(1), "{args:?}: {}", text(&done));
+    let said = String::from_utf8(done.stderr.clone()).unwrap();
+    assert!(said.starts_with("solarpds: "), "{said}");
+    text(&done)
+}
+
+pub fn now_micros() -> u64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    u64::try_from(now.unwrap().as_micros()).unwrap()
+}
+
+pub fn store(dir: &TempDir) -> Store {
+    Store::open_existing(&dir.file("s.db")).unwrap()
+}
+
+pub fn key(seed: u8) -> SigningKey {
+    SigningKey::from_bytes(Curve::K256, &[seed; 32]).unwrap()
+}
+
+/// What the directory does with an operation that is sent to it.
+pub enum Post {
+    /// Checks it as the real one does, and takes it or says no.
+    Usual,
+    /// Says this and takes nothing.
+    Only(u16),
+    /// Takes it, and says this.
+    TakesAndSays(u16),
+    /// Takes it, and the connection ends without a word.
+    TakesAndHangsUp,
+    /// Takes it, and goes on showing what was there before.
+    TakesAndShowsTheOld,
+    /// Is sent another by somebody else just before.
+    SomebodyElseFirst(Value),
+    /// Does this first, and then as usual.
+    Doing(Box<dyn FnMut() + Send>),
+}
+
+/// What it does when it is asked for a DID's operations.
+pub enum Get {
+    /// Gives them.
+    Usual,
+    /// Says this and gives nothing.
+    Only(u16),
+    /// Gives this in their place.
+    Gives(Vec<u8>),
+}
+
+pub struct Inside {
+    /// Each DID's operations.
+    pub logs: BTreeMap<String, Vec<Value>>,
+    pub post: Post,
+    pub get: Get,
+    /// How many operations it was sent, and how often it was asked.
+    pub posts: usize,
+    pub gets: usize,
+    /// What it shows in the place of what it has.
+    pub shows: Option<Vec<Value>>,
+    /// Those who ask for the operations wait for each other here.
+    pub meet: Option<Arc<Barrier>>,
+}
+
+#[derive(Clone)]
+pub struct Directory {
+    pub url: String,
+    inside: Arc<Mutex<Inside>>,
+}
+
+pub fn directory() -> Directory {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let directory = Directory {
+        url: format!("http://{}", listener.local_addr().unwrap()),
+        inside: Arc::new(Mutex::new(Inside {
+            logs: BTreeMap::new(),
+            post: Post::Usual,
+            get: Get::Usual,
+            posts: 0,
+            gets: 0,
+            shows: None,
+            meet: None,
+        })),
+    };
+    let answering = directory.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let directory = answering.clone();
+            std::thread::spawn(move || directory.answer(stream.unwrap()));
+        }
+    });
+    directory
+}
+
+/// Values as the JSON an answer has.
+fn json(values: &[Value]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    assert!(Value::Array(values.to_vec()).encode(&mut bytes));
+    let mut json = Vec::new();
+    to_json(&bytes, &mut json).unwrap();
+    json
+}
+
+impl Directory {
+    pub fn inside(&self) -> MutexGuard<'_, Inside> {
+        self.inside.lock().unwrap()
+    }
+
+    pub fn log(&self, did: &str) -> Vec<Value> {
+        self.inside().logs.get(did).cloned().unwrap_or_default()
+    }
+
+    /// What the DID is by the operations that were taken.
+    pub fn state(&self, did: &str) -> State {
+        plc::check_log(did, &self.log(did)).unwrap().unwrap()
+    }
+
+    fn answer(&self, mut stream: TcpStream) {
+        let Some((head, body)) = request(&mut stream) else {
+            return;
+        };
+        let mut words = head.split(' ');
+        let (method, path) = (words.next().unwrap(), words.next().unwrap());
+        let (status, answer) = if method == "POST" {
+            match self.sent(&path[1..], &body) {
+                Some(status) => (status, br#"{"message":"as was said"}"#.to_vec()),
+                None => return,
+            }
+        } else {
+            let meet = self.inside().meet.clone();
+            if let Some(meet) = meet {
+                meet.wait();
+            }
+            self.asked(path[1..].strip_suffix("/log").unwrap())
+        };
+        let _ = write!(
+            stream,
+            "HTTP/1.1 {status} So\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+            answer.len()
+        );
+        let _ = stream.write_all(&answer);
+    }
+
+    fn asked(&self, did: &str) -> (u16, Vec<u8>) {
+        let mut inside = self.inside();
+        inside.gets += 1;
+        match &inside.get {
+            Get::Only(status) => return (*status, b"no".to_vec()),
+            Get::Gives(bytes) => return (200, bytes.clone()),
+            Get::Usual => {}
+        }
+        match inside.shows.as_ref().or_else(|| inside.logs.get(did)) {
+            Some(log) => (200, json(log)),
+            None => (404, b"not registered".to_vec()),
+        }
+    }
+
+    /// Takes an operation, or not. Returns what to answer, if anything.
+    fn sent(&self, did: &str, body: &[u8]) -> Option<u16> {
+        let op = from_json(body).unwrap();
+        let mut inside = self.inside();
+        inside.posts += 1;
+        let post = std::mem::replace(&mut inside.post, Post::Usual);
+        match post {
+            Post::Usual => {}
+            Post::Only(status) => return Some(status),
+            Post::TakesAndSays(status) => {
+                assert!(inside.take(did, op));
+                return Some(status);
+            }
+            Post::TakesAndHangsUp => {
+                assert!(inside.take(did, op));
+                return None;
+            }
+            Post::TakesAndShowsTheOld => {
+                inside.shows = inside.logs.get(did).cloned();
+                assert!(inside.take(did, op));
+                return Some(200);
+            }
+            Post::SomebodyElseFirst(other) => assert!(inside.take(did, other)),
+            Post::Doing(mut first) => {
+                drop(inside);
+                first();
+                inside = self.inside();
+            }
+        }
+        Some(if inside.take(did, op) { 200 } else { 400 })
+    }
+}
+
+impl Inside {
+    /// Whether an operation follows, and is kept then.
+    pub fn take(&mut self, did: &str, op: Value) -> bool {
+        let log = self.logs.entry(did.to_owned()).or_default();
+        let mut chain = log.clone();
+        chain.push(op);
+        let follows = plc::check_log(did, &chain).is_ok();
+        if follows {
+            *log = chain;
+        }
+        follows
+    }
+}
+
+/// The head and the body of a request.
+fn request(stream: &mut TcpStream) -> Option<(String, Vec<u8>)> {
+    let mut got = Vec::new();
+    let mut piece = [0u8; 4096];
+    let end = loop {
+        if let Some(at) = got.windows(4).position(|w| w == b"\r\n\r\n") {
+            break at;
+        }
+        match stream.read(&mut piece) {
+            Ok(n) if n > 0 => got.extend_from_slice(&piece[..n]),
+            _ => return None,
+        }
+    };
+    let head = String::from_utf8(got[..end].to_vec()).unwrap();
+    let length: usize = head
+        .to_ascii_lowercase()
+        .lines()
+        .find_map(|l| l.strip_prefix("content-length:")?.trim().parse().ok())
+        .unwrap_or(0);
+    let mut body = got[end + 4..].to_vec();
+    while body.len() < length {
+        let n = stream.read(&mut piece).unwrap();
+        assert!(n > 0);
+        body.extend_from_slice(&piece[..n]);
+    }
+    Some((head, body))
+}
+
+/// An account with a `did:plc` as it was made before there were spaces.
+pub struct Old {
+    pub did: String,
+    pub signing: SigningKey,
+    /// The key of its owner's own, which comes before the store's.
+    pub recovery: SigningKey,
+}
+
+/// Makes one, in the store and in the directory. `ours` is whether the store's
+/// key is among the DID's rotation keys, and `named` a key for spaces that the
+/// DID names, which is another server's.
+pub fn old(
+    dir: &TempDir,
+    directory: &Directory,
+    seed: u8,
+    ours: bool,
+    named: Option<&SigningKey>,
+) -> Old {
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    let (signing, recovery) = (key(seed), key(seed ^ 0x80));
+    let rotation = store.plc_rotation_key().unwrap();
+    let mut keys = vec![recovery.public().to_did_key()];
+    if ours {
+        keys.push(rotation.public().to_did_key());
+    }
+    let handle = format!("a{seed}.example.com");
+    let mut state = State::new(keys, &signing.public(), &handle, "https://pds.example.com");
+    if let Some(named) = named {
+        state = state.with_method("atproto_kem", &named.public());
+    }
+    let op = plc::sign(&state.operation(None), &recovery).unwrap();
+    let did = plc::did_for_genesis(&op).unwrap();
+    assert!(directory.inside().take(&did, op));
+    let mut doc = Vec::new();
+    assert!(plc::document(&did, &state).encode(&mut doc));
+    store
+        .keep_published_account(&did, &signing, None, Some(&handle), &doc, now_micros())
+        .unwrap();
+    Old {
+        did,
+        signing,
+        recovery,
+    }
+}
+
+/// What of an account must not change when nothing is to: its document, its
+/// handle, its key for spaces, and the last event there was.
+pub fn stands(
+    dir: &TempDir,
+    did: &str,
+) -> (Option<Vec<u8>>, Option<String>, Option<[u8; 32]>, i64) {
+    let store = store(dir);
+    let account = the(&store, did);
+    let last = store.event_range().unwrap().map_or(0, |(_, last)| last);
+    (
+        store.did_doc(&account).unwrap(),
+        account.handle.clone(),
+        store.kem_key(&account).unwrap(),
+        last,
+    )
+}
+
+pub fn the(store: &Store, did: &str) -> Account {
+    store.account(did).unwrap().unwrap()
+}
+
+pub fn is_on(dir: &TempDir, did: &str) -> bool {
+    let store = store(dir);
+    store.spaces_on(&the(&store, did)).unwrap()
+}
+
+/// The public half of the key for spaces the store has, as a `did:key`.
+pub fn kem_of(dir: &TempDir, did: &str) -> Option<String> {
+    let store = store(dir);
+    let secret = store.kem_key(&the(&store, did)).unwrap()?;
+    let key = SigningKey::from_bytes(Curve::P256, &secret).unwrap();
+    Some(key.public().to_did_key())
+}
+
+/// The names of the events after one of them.
+pub fn events_after(dir: &TempDir, after: i64) -> Vec<String> {
+    store(dir)
+        .events_after(after, 100)
+        .unwrap()
+        .iter()
+        .map(|(_, frame)| {
+            let end = (1..frame.len().min(64))
+                .find(|&n| Value::decode(&frame[..n]).is_ok())
+                .unwrap();
+            match Value::decode(&frame[..end]).unwrap().get("t") {
+                Some(Value::Text(t)) => t.clone(),
+                other => format!("{other:?}"),
+            }
+        })
+        .collect()
+}

@@ -7,7 +7,7 @@
 //! solarpds record <store> <did> <collection> <record key>
 //! solarpds identity <store> <did-document.json> [--handle <handle>] [--any-key]
 //! solarpds blobs <store> <did> <file>... [--mime <type>]
-//! solarpds create-account <store> <did> [--key <key-file>]
+//! solarpds create-account <store> <did> [--key <key-file>] [--spaces-key <key-file>]
 //! solarpds create-account <store> --handle <handle> --hostname <name> [--plc <url>]
 //!                         [--recovery-key <did:key>]...
 //! solarpds signing-key <store> <did> <key-file> [--any-key]
@@ -38,6 +38,13 @@
 //! solarpds plc check <did> <log.json|->
 //! solarpds plc genesis <key-file> --handle <handle> --pds <url>
 //!                      [--signing-key <did:key>] [--rotation-key <did:key>]...
+//!                      [--spaces-key <key-file>]
+//! solarpds spaces on <store> <did> [--plc <url>]
+//! solarpds spaces list <store> [<did>]
+//! solarpds spaces export <store> <did> <space> <out.star>
+//! solarpds spaces import <store> <did> <space> <in.star> [--replace]
+//! solarpds spaces check <store>
+//! solarpds spaces renew <store> [--trust-clock]
 //! ```
 //!
 //! `import` takes a repo export from any PDS and stores it as a new account,
@@ -64,10 +71,14 @@
 //!
 //! `create-account` makes an account with an empty repo and a new signing
 //! key, or the one in `--key`'s file, which the store keeps, and prints the
-//! key's public half for the account's DID document. Given `--handle` and
+//! key's public half for the account's DID document. It makes a second key,
+//! or takes the one in `--spaces-key`'s file, which the account's repos in
+//! spaces are read with, and prints that as well: the document has to name it
+//! as `#atproto_kem`. Given `--handle` and
 //! `--hostname` instead of a DID, it makes a new `did:plc` for the account:
 //! its first operation names the handle, this server at
-//! `https://<hostname>` and the new signing key, and lists as rotation keys
+//! `https://<hostname>`, the new signing key and the key for spaces, and lists
+//! as rotation keys
 //! any `--recovery-key`s, the most powerful first, and then the store's own,
 //! which signs it. The operation is sent to the PLC directory, `--plc` or
 //! `https://plc.directory`, and read back and checked before the account is
@@ -123,7 +134,30 @@
 //! sends nothing: the operation goes to the directory as a POST to
 //! `https://plc.directory/<did>`. Its rotation keys are the `--rotation-key`s
 //! given, most powerful first, then the signing file's; the repo's key is
-//! `--signing-key`, or the file's.
+//! `--signing-key`, or the file's. `--spaces-key` has it name a key for spaces
+//! as well, the one in that file, which is made if it is not there. Give the
+//! same file to `create-account`.
+//!
+//! `spaces` is about spaces, where apps keep what is not public. `spaces on`
+//! switches them on for an account that was made without: it makes the key that
+//! others read the account's repos in spaces with, has the account's `did:plc`
+//! name it, and keeps the new DID document. It changes nothing else of the DID,
+//! nothing at all if it has been done, and nothing for an account whose DID says
+//! that it lives on another server. Where this server cannot change the DID, as
+//! that of a `did:web`, it prints what its owner has to publish.
+//!
+//! `spaces list` shows each account, or one, with the spaces it has written in
+//! or is the authority of, and who has still to be told of what. `spaces export`
+//! writes what one account has in one space to a file, which only the file's
+//! owner can read, and `spaces import` takes such a file in; what is there
+//! already it replaces only if `--replace` says so. `spaces check` works out
+//! again everything that is kept beside the records and says what does not
+//! agree. It ends with 0 if everything is whole, 1 if anything is damaged, and
+//! 2 if nothing is and blobs are missing. `spaces renew` is for a store that has
+//! been put back from a copy. What had been written since the copy was made may
+//! have been read by others, who from then on take nothing older. It gives
+//! everything in spaces a new revision by the clock, which has to be right, and
+//! does so once `--trust-clock` says that somebody has looked at it.
 //!
 //! `app-password` makes, lists and revokes the passwords an account signs
 //! in to apps with, such as the Bluesky app. A new one is printed once and
@@ -173,6 +207,7 @@
 
 mod moving;
 mod power;
+mod spaces;
 
 use solarpds_drisl::{Value, from_json};
 use solarpds_repo::token::{base64url, from_base64url};
@@ -194,7 +229,7 @@ const USAGE: &str = "usage:
   solarpds record <store> <did> <collection> <record key>
   solarpds identity <store> <did-document.json> [--handle <handle>] [--any-key]
   solarpds blobs <store> <did> <file>... [--mime <type>]
-  solarpds create-account <store> <did> [--key <key-file>]
+  solarpds create-account <store> <did> [--key <key-file>] [--spaces-key <key-file>]
   solarpds create-account <store> --handle <handle> --hostname <name> [--plc <url>]
                           [--recovery-key <did:key>]...
   solarpds signing-key <store> <did> <key-file> [--any-key]
@@ -224,7 +259,14 @@ const USAGE: &str = "usage:
                     [--email <email>] [--invite <code>] [--plc <url>]
   solarpds plc check <did> <log.json|->
   solarpds plc genesis <key-file> --handle <handle> --pds <url>
-                       [--signing-key <did:key>] [--rotation-key <did:key>]...";
+                       [--signing-key <did:key>] [--rotation-key <did:key>]...
+                       [--spaces-key <key-file>]
+  solarpds spaces on <store> <did> [--plc <url>]
+  solarpds spaces list <store> [<did>]
+  solarpds spaces export <store> <did> <space> <out.star>
+  solarpds spaces import <store> <did> <space> <in.star> [--replace]
+  solarpds spaces check <store>
+  solarpds spaces renew <store> [--trust-clock]";
 
 /// The largest record `write` takes, as JSON.
 const MAX_RECORD_JSON: u64 = 2 * 1024 * 1024;
@@ -492,6 +534,14 @@ fn identity(args: &[String]) -> Result<(), String> {
             "the document does not give that handle, so describeRepo will say it is not correct"
         );
     }
+    if store.spaces_on(&account).map_err(|e| e.to_string())? {
+        println!("its spaces are on");
+    } else {
+        println!(
+            "its spaces are not on: `solarpds spaces on` does what is missing, or says what the \
+             document has to name"
+        );
+    }
     Ok(())
 }
 
@@ -704,18 +754,86 @@ fn create_account(args: &[String]) -> Result<(), String> {
     if args.iter().any(|a| a == "--handle") {
         return create_plc_account(args);
     }
-    let (store, did, key) = match args {
-        [store, did] => (store, did, new_signing_key()?),
-        [store, did, flag, file] if flag == "--key" => (store, did, read_key_file(file)?),
-        _ => return Err(USAGE.into()),
+    let mut plain = Vec::new();
+    let (mut key, mut spaces_key) = (None, None);
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--key" => key = Some(rest.next().ok_or("--key needs a key file")?),
+            "--spaces-key" => {
+                spaces_key = Some(rest.next().ok_or("--spaces-key needs a key file")?);
+            }
+            _ => plain.push(arg.as_str()),
+        }
+    }
+    let [store, did] = plain.as_slice() else {
+        return Err(USAGE.into());
     };
+    let key = match key {
+        Some(file) => read_key_file(file)?,
+        None => new_signing_key()?,
+    };
+    let (kem, kem_public) = match spaces_key {
+        Some(file) => read_spaces_key(file)?,
+        None => new_kem_key()?,
+    };
+    if kem_public == key.public() {
+        return Err(SAME_KEY.into());
+    }
     let store = open(store, true)?;
     let made = store
-        .create_account(did, &key, now_micros()?)
+        .create_account_with_kem(did, &key, &kem, now_micros()?)
         .map_err(|e| e.to_string())?;
     println!("created {did}, revision {}", made.rev);
     println!("signing key did:key:{}", key.public().to_multikey());
+    println!("key for spaces {}", kem_public.to_did_key());
+    println!(
+        "its DID document has to name the first as #atproto, and the second as #atproto_kem for \
+         its spaces to be on; give the store the document with `solarpds identity`"
+    );
     Ok(())
+}
+
+/// What is said of one key given for two uses.
+const SAME_KEY: &str = "the key for spaces has to be another than the one that signs: the two are \
+                        used in different ways, and one must not weaken the other";
+
+/// Reads the key an account's repos in spaces are read with from a key file:
+/// its secret half, and the public one for the DID document.
+fn read_spaces_key(file: &str) -> Result<([u8; 32], PublicKey), String> {
+    let key = read_key_file(file)?;
+    if key.curve() != Curve::P256 {
+        return Err(format!(
+            "{file}: a key for spaces is a P-256 key: p256: and 64 hexadecimal digits"
+        ));
+    }
+    Ok((key.to_bytes(), key.public()))
+}
+
+/// The same, making the key and the file if there is no such file. Only its
+/// owner can read it, and it is on the disk before anything names the key.
+fn read_or_make_spaces_key(file: &str) -> Result<([u8; 32], PublicKey), String> {
+    let mut options = File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut made = match options.open(file) {
+        Ok(made) => made,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return read_spaces_key(file),
+        Err(e) => return Err(format!("{file}: {e}")),
+    };
+    let written = new_kem_key().and_then(|(secret, public)| {
+        let hex: String = secret.iter().map(|b| format!("{b:02x}")).collect();
+        writeln!(made, "p256:{hex}")
+            .and_then(|()| made.sync_all())
+            .map_err(|e| format!("{file}: {e}"))?;
+        Ok((secret, public))
+    });
+    if written.is_err() {
+        // Half a key would be taken for a file that is there the next time.
+        let _ = std::fs::remove_file(file);
+    }
+    written
 }
 
 /// Reads a private key from a file: 64 hexadecimal digits, with `p256:` in
@@ -796,7 +914,7 @@ fn plc_check(args: &[String]) -> Result<(), String> {
 /// prints the DID and the operation, ready for the PLC directory.
 fn plc_genesis(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
-    let (mut handle, mut pds, mut signing) = (None, None, None);
+    let (mut handle, mut pds, mut signing, mut spaces_key) = (None, None, None, None);
     let mut rotation = Vec::new();
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -804,6 +922,9 @@ fn plc_genesis(args: &[String]) -> Result<(), String> {
             "--handle" => handle = Some(rest.next().ok_or("--handle needs a handle")?),
             "--pds" => pds = Some(rest.next().ok_or("--pds needs a URL")?),
             "--signing-key" => signing = Some(rest.next().ok_or("--signing-key needs a did:key")?),
+            "--spaces-key" => {
+                spaces_key = Some(rest.next().ok_or("--spaces-key needs a key file")?);
+            }
             "--rotation-key" => {
                 rotation.push(rest.next().ok_or("--rotation-key needs a did:key")?.clone())
             }
@@ -830,7 +951,21 @@ fn plc_genesis(args: &[String]) -> Result<(), String> {
         }
         None => key.public(),
     };
-    let state = plc::State::new(rotation, &signing_key, handle, pds);
+    let mut state = plc::State::new(rotation, &signing_key, handle, pds);
+    if let Some(file) = spaces_key {
+        let (_, named) = read_or_make_spaces_key(file)?;
+        if named == signing_key || state.rotation_keys.contains(&named.to_did_key()) {
+            return Err(SAME_KEY.into());
+        }
+        state = state.with_method("atproto_kem", &named);
+    } else {
+        // Said now, since the DID can be given one later only by another
+        // operation, which this program does not sign with a key in a file.
+        note(format_args!(
+            "the operation names no key for spaces, which some newer apps use: --spaces-key \
+             gives it one"
+        ));
+    }
     let op = plc::sign(&state.operation(None), &key).ok_or("the operation could not be signed")?;
     let did = plc::did_for_genesis(&op).ok_or("the operation could not be written")?;
     let mut bytes = Vec::new();
@@ -1229,6 +1364,29 @@ fn check_hostname(hostname: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// What to say when the server starts of accounts whose spaces are not on, if
+/// there are any that are active: one line, however many there are. Nothing is
+/// wrong with them, and it must not read as if there were.
+fn spaces_off(store: &Store, path: &str) -> Result<Option<String>, String> {
+    let found = store.spaces_off().map_err(|e| e.to_string())?;
+    let Some(one) = found.one else {
+        return Ok(None);
+    };
+    Ok(Some(if found.off == 1 {
+        format!(
+            "everything works, but for spaces, which some newer apps use: \
+             `solarpds spaces on {path} {one}` switches them on"
+        )
+    } else {
+        format!(
+            "everything works, but for spaces, which some newer apps use, for {} of {} accounts: \
+             `solarpds spaces on` switches them on, and `solarpds spaces list {path}` says for \
+             whom",
+            found.off, found.active
+        )
+    }))
+}
+
 fn serve(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
     let (mut hostname, mut listen) = (None, "127.0.0.1:2583");
@@ -1252,10 +1410,10 @@ fn serve(args: &[String]) -> Result<(), String> {
             _ => plain.push(arg.as_str()),
         }
     }
-    let ([store], Some(hostname)) = (plain.as_slice(), hostname) else {
+    let ([path], Some(hostname)) = (plain.as_slice(), hostname) else {
         return Err(USAGE.into());
     };
-    let store = open(store, false)?;
+    let store = open(path, false)?;
     // On a box with a supervisor, writes stay closed until the wake
     // checklist passes, however the server last stopped: a battery that
     // ran out leaves the store saying awake. A server started again since
@@ -1269,6 +1427,7 @@ fn serve(args: &[String]) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
         }
     }
+    let off = spaces_off(&store, path)?;
     let mut app = App::new(
         store,
         Config {
@@ -1283,6 +1442,10 @@ fn serve(args: &[String]) -> Result<(), String> {
     println!("listening on {address}");
     // Standard output may be a pipe that someone is waiting on.
     std::io::stdout().flush().map_err(|e| e.to_string())?;
+    if let Some(off) = off {
+        // Whoever waited for the first line may have gone since.
+        let _ = writeln!(std::io::stdout(), "{off}");
+    }
     if !crawl.is_empty() {
         let hostname = hostname.clone();
         // A thread that ends once every relay has been asked, or has been
@@ -1372,6 +1535,10 @@ fn run() -> ExitCode {
             "password" => password(rest),
             "sessions" => sessions(rest),
             "plc" => plc(rest),
+            "spaces" => match spaces::spaces(rest) {
+                Ok(code) => return code,
+                Err(message) => Err(message),
+            },
             "move-in" => moving::move_in(rest),
             "move-out" => moving::move_out(rest),
             "activate" => set_active(rest, true),
