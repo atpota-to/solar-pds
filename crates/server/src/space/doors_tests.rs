@@ -491,3 +491,37 @@ fn a_token_is_as_good_as_new_after_anything_that_went_wrong() {
     assert_eq!(show().status, 200);
     assert_eq!(show().error(), (400, "InvalidDelegationToken".into()));
 }
+
+/// Word of credentials taken back is no way to have a server write: where
+/// nobody here has a repo in the space, nothing goes to the disk, and a store
+/// that never had a space gets no tables for them.
+#[test]
+fn what_is_taken_back_for_a_space_that_nobody_here_writes_in_is_not_written_down() {
+    const REVOKED: &str = "com.atproto.space.notifyCredentialsRevoked";
+    let world = World::new();
+    let (ben, eve) = (
+        Person::new("ben", "home.test"),
+        Person::new("eve", "x.test"),
+    );
+    eve.publish(&world);
+    let home = start(&world, "home.test", &[&ben]);
+    let db = rusqlite::Connection::open(&home.server.path).unwrap();
+    let state = || -> (i64, i64) {
+        let of = |sql: &str| db.query_row(sql, [], |row| row.get(0)).unwrap();
+        (
+            of("PRAGMA data_version"),
+            of("SELECT count(*) FROM sqlite_master WHERE name LIKE 'space%'"),
+        )
+    };
+    let before = state();
+    let space = eve.space("empty");
+    let token = eve.service_token(&ben.did, REVOKED, json!({}));
+    let head = format!("Content-Type: application/json\r\n{token}");
+    let body = json!({"space": space, "credentials": ["a", "b"]}).to_string();
+    let reply = home.server.ask("POST", REVOKED, &head, &body);
+    assert_eq!((reply.status, reply.text().as_str()), (200, ""));
+    assert_eq!(state(), before);
+    assert_eq!(before.1, 0);
+    let now_ms = home.memory.now_ms();
+    assert!(home.memory.spaces.is_revoked(&space, "a", now_ms));
+}

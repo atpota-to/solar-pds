@@ -29,7 +29,8 @@ fn what_strangers_can_have_remembered_comes_to_less_than_half_a_megabyte() {
         MOST_COUNTED * (each(&counts.issuers) + each(&counts.spaces) + each(&counts.networks));
     let once = MOST_ONCE * each(&Once::new().others);
     let revoked = MOST_REVOKED * each(&Revoked::new().entries);
+    let ahead = MOST_AHEAD * size_of::<Named>();
     let off = MOST_OFF * size_of::<u64>();
-    let all = uses + 2 * counted + once + revoked + off;
+    let all = uses + 2 * counted + once + revoked + ahead + off;
     assert!(all < 512 * 1024, "{all}");
 }

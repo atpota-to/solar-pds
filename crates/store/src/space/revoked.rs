@@ -83,6 +83,11 @@ fn has_repo(conn: &Connection, space: &str) -> Result<bool, Error> {
 }
 
 impl Store {
+    /// Whether anybody with an account here has a repo in a space.
+    pub fn space_has_repo(&self, space: &str) -> Result<bool, Error> {
+        Ok(schema::present(&self.conn)? && has_repo(&self.conn, space)?)
+    }
+
     /// Remembers that a space's authority has taken credentials back, by their
     /// ids, for 65 minutes: longer than any lasts. Nothing happens for a space
     /// that nobody here has a repo in.
@@ -96,7 +101,7 @@ impl Store {
         jtis: &[&str],
         now_micros: u64,
     ) -> Result<(), SpaceError> {
-        if jtis.is_empty() || !schema::present(&self.conn)? || !has_repo(&self.conn, space)? {
+        if jtis.is_empty() || !self.space_has_repo(space)? {
             return Ok(());
         }
         if jtis.len() > MAX_REVOKED {

@@ -1273,7 +1273,12 @@ fn word_of_credentials_taken_back_is_taken_from_the_spaces_authority_alone() {
     };
     let told = |to: &Person| tell(&ben, &to.did, json!({}));
     assert_eq!(told(&ann).json(), json!({"hasRepo": true}));
-    assert_eq!(told(&cat).json(), json!({"hasRepo": false}));
+    // Cat has none there, and Ann, who lives here too, has.
+    assert_eq!(told(&cat).json(), json!({"hasRepo": true}));
+    let token = ben.service_token(&cat.did, "com.atproto.space.testRevoked", json!({}));
+    let empty = json!({"space": ben.space("empty")});
+    let reply = here.tell("testRevoked", &token, &empty);
+    assert_eq!(reply.json(), json!({"hasRepo": false}));
     assert_eq!(
         tell(&eve, &ann.did, json!({})).error(),
         (403, "Forbidden".into())

@@ -323,7 +323,10 @@ they say is what the reference says, but for
   that proves which one it is.
 
 A credential is taken back by `notifyCredentialsRevoked`, which this server
-honours when it hears it and never sends.
+honours when it hears it and never sends. It holds for every repo of the space
+here, whichever account it was sent to. Where nobody here has a repo in the
+space yet it is only remembered until the server stops, since anybody can say
+so of a space of their own.
 
 ## what is bounded
 
@@ -357,6 +360,7 @@ says otherwise. The times in which things are told are
 | notices of one space in an hour from strangers, who are on no list and have not written there; from one of them; from one network | 600; 60; 300 | `SPACE_HOUR`, `STRANGER_HOUR`, `NETWORK_HOUR`, the same |
 | the same from all who write there and are on no list; over that, from each | 6,000; 60 | `WRITERS_HOUR`, `STRANGER_HOUR`, the same |
 | credentials of a space taken back at once; in one notice | 1,000; 100 | `MAX_REVOKED`, [`store/src/space/revoked.rs`](../crates/store/src/space/revoked.rs); `MOST_AT_ONCE`, [`server/src/space/notify.rs`](../crates/server/src/space/notify.rs) |
+| the same for spaces that nobody here has a repo in; from one authority | 1,000; 200 | `MOST_AHEAD`, `MOST_AHEAD_OF_ONE`, [`server/src/space/memory.rs`](../crates/server/src/space/memory.rs) |
 | questions to other servers at once for people who ask; of those, for strangers; for one network in five minutes, strangers apart from people who are known in the space | 5; 4; 30 | `FOR_SPACES`, [`server/src/oauth/outside.rs`](../crates/server/src/oauth/outside.rs) |
 | the same to the PLC directory, for anybody | 4; 4; 300 | `FOR_PLC`, the same |
 | questions to the apps that manage spaces at once; to one app; for strangers; for the strangers of one network in five minutes | 4; 3; 2; 300 | `FOR_APPS`, the same |

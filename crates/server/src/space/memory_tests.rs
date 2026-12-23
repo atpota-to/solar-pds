@@ -536,6 +536,41 @@ fn one_space_cannot_have_so_many_taken_back_that_there_is_no_room_for_others() {
     assert!(memory.revoke("five", &["a"], REVOKED_LASTS_MS));
 }
 
+/// Of spaces that nobody here has a repo in, no authority keeps out what
+/// another one takes back, and none has more than its share.
+#[test]
+fn what_is_taken_back_ahead_makes_room_for_whoever_comes_next() {
+    let memory = SpaceMemory::new();
+    let names: Vec<String> = (0..=MOST_AHEAD_OF_ONE).map(|n| n.to_string()).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let (first, last) = (names[0], names[MOST_AHEAD_OF_ONE]);
+    let has = |who: &str, jti: &str| memory.is_revoked(&format!("space of {who}"), jti, 1);
+    let take = |who: &str, jtis: &[&str]| {
+        memory.revoke_ahead(who, &format!("space of {who}"), jtis, 0);
+    };
+    let share = &names[..MOST_AHEAD_OF_ONE];
+    for who in ["one", "two", "three", "four", "five"] {
+        take(who, share);
+        assert!(has(who, first) && !has(who, last), "{who}");
+    }
+    assert_eq!(hold(&memory.ahead).len(), MOST_AHEAD);
+    // The sixth pushes out the oldest of whoever has the most.
+    take("six", &["a"]);
+    assert!(has("six", "a") && !has("one", first) && has("one", names[1]));
+    // One more of the second takes the place of its own first, also in
+    // another space of theirs, and one that is said again is the newest.
+    take("two", &[first]);
+    memory.revoke_ahead("two", "another", &[last], 0);
+    assert!(memory.is_revoked("another", last, 1) && !memory.is_revoked("another", first, 1));
+    assert!(has("two", first) && !has("two", names[1]) && has("two", names[2]));
+    assert_eq!(hold(&memory.ahead).len(), MOST_AHEAD);
+    // It is another list than that of what could not be written down.
+    assert!(memory.revoke("seven", &["a"], 0));
+    assert!(!memory.is_revoked("space of six", "a", REVOKED_LASTS_MS));
+    memory.revoke_ahead("six", "space of six", &["b"], REVOKED_LASTS_MS);
+    assert_eq!(hold(&memory.ahead).len(), 1);
+}
+
 #[test]
 fn that_an_account_is_not_on_is_said_once_and_of_no_more_than_there_is_room_for() {
     let memory = SpaceMemory::new();

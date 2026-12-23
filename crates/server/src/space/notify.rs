@@ -84,11 +84,14 @@ pub(super) fn credentials_revoked(
     let body = body(office, call, given)?;
     let (space, jtis) = form(office, call, taken_back(&body))?;
     let has_repo = caller::revocation_notice(office, call, space)?;
+    let (by, space, memory) = (space.authority(), space.as_str(), office.memory);
     if !has_repo {
-        // No credential for that space opens anything here.
+        // No credential for that space opens anything here yet. It may once
+        // somebody here has written there.
+        let spaces = &memory.spaces;
+        spaces.revoke_ahead(by.as_str(), space, &jtis, memory.now_ms());
         return Ok(nothing());
     }
-    let (space, memory) = (space.as_str(), office.memory);
     let kept = {
         let app = office.app();
         let store = app.store();

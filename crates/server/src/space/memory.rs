@@ -46,6 +46,11 @@ pub(crate) struct SpaceMemory {
     once: Mutex<Once>,
     /// The credentials taken back that could not be written down.
     revoked: Mutex<Revoked>,
+    /// Those taken back for spaces that nobody here has a repo in, by who took
+    /// them back and by space and credential. Somebody here may write there
+    /// before they end. They are never written down, since anybody can be the
+    /// authority of a space by saying so, and so a restart forgets them.
+    ahead: Mutex<Vec<Named>>,
     /// The accounts here that were refused something because their spaces are
     /// not on, each as [`short`] has it: the log has a line about each of them.
     /// They are this server's own accounts and no stranger's, and still there
@@ -74,6 +79,7 @@ impl SpaceMemory {
             intakes: Intakes::new(),
             once: Mutex::new(Once::new()),
             revoked: Mutex::new(Revoked::new()),
+            ahead: Mutex::new(Vec::new()),
             off: Mutex::default(),
             #[cfg(test)]
             clock: std::sync::atomic::AtomicU64::new(0),
@@ -148,9 +154,40 @@ impl SpaceMemory {
         off.len() < MOST_OFF && off.insert(short(&[did]))
     }
 
-    /// Whether a credential is one of those.
+    /// Remembers that the authority of a space that nobody here has a repo in
+    /// has taken credentials back. There is always room: when that authority
+    /// has as many as it may its own oldest goes, and when there are as many as
+    /// can be, the oldest of whoever has the most.
+    pub(super) fn revoke_ahead(&self, by: &str, space: &str, jtis: &[&str], now_ms: u64) {
+        let by = short(&[by]);
+        let mut ahead = hold(&self.ahead);
+        ahead.retain(|(.., until)| *until > now_ms);
+        for jti in jtis {
+            let what = short(&[space, jti]);
+            ahead.retain(|(who, there, _)| (*who, *there) != (by, what));
+            if ahead.iter().filter(|(who, ..)| *who == by).count() >= MOST_AHEAD_OF_ONE {
+                if let Some(first) = ahead.iter().position(|(who, ..)| *who == by) {
+                    ahead.remove(first);
+                }
+            } else if ahead.len() >= MOST_AHEAD {
+                make_way(&mut ahead);
+            }
+            ahead.push((by, what, now_ms.saturating_add(REVOKED_LASTS_MS)));
+        }
+    }
+
+    /// Whether a credential is one of either.
     pub(super) fn is_revoked(&self, space: &str, jti: &str, now_ms: u64) -> bool {
-        hold(&self.revoked).has(space, jti, now_ms)
+        if hold(&self.revoked).has(space, jti, now_ms) {
+            return true;
+        }
+        let ahead = hold(&self.ahead);
+        if ahead.is_empty() {
+            return false;
+        }
+        let what = short(&[space, jti]);
+        let mut all = ahead.iter();
+        all.any(|(_, there, until)| *there == what && *until > now_ms)
     }
 }
 
@@ -575,14 +612,15 @@ const MOST_OF_APP: usize = 1024;
 /// for. That is less than what it would come to to refuse whoever comes next.
 struct Once {
     /// Those of people who are known, and of the apps they came with.
-    known: Vec<UsedUp>,
+    known: Vec<Named>,
     /// Those of everybody else.
-    others: Vec<UsedUp>,
+    others: Vec<Named>,
 }
 
-/// One that was used: its kind and its issuer, what it is called, and when it
-/// goes. They are kept in the order they came.
-type UsedUp = (u64, u64, u64);
+/// One of a list that is kept in the order its entries came: whose it is and
+/// what it is called, each as [`short`] has it, and when it goes. Of a token
+/// that was used it is the kind and the issuer whose it is.
+type Named = (u64, u64, u64);
 
 impl Once {
     /// None.
@@ -653,7 +691,7 @@ impl Once {
 
 /// Lets go of the oldest of whoever has the most, or of all of them if they
 /// have as many.
-fn make_way(list: &mut Vec<UsedUp>) {
+fn make_way(list: &mut Vec<Named>) {
     let mut all: Vec<u64> = list.iter().map(|(who, ..)| *who).collect();
     all.sort_unstable();
     let has = |who: u64| {
@@ -674,6 +712,10 @@ const REVOKED_LASTS_MS: u64 = 65 * MINUTE_MS;
 const MOST_REVOKED_OF_SPACE: usize = 1000;
 /// How many are in all.
 const MOST_REVOKED: usize = 4000;
+/// How many of spaces that nobody here has a repo in are, of one authority.
+const MOST_AHEAD_OF_ONE: usize = 200;
+/// How many of those are in all.
+const MOST_AHEAD: usize = 1000;
 
 /// The credentials taken back while writes were closed. Whoever said so is
 /// asked to say it again, and then it goes into the store.

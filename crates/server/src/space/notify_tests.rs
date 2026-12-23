@@ -668,10 +668,14 @@ fn a_credential_that_is_taken_back_opens_nothing_from_then_on() {
     // It is no such credential for another space.
     let other = cast.ben.space("other");
     assert!(opens(&cast, &other, "a"));
-    // For one that nobody here writes in there is nothing to remember.
+    // For one that nobody here writes in it is no good either, since somebody
+    // may before it ends. That is remembered and not written down.
     let reply = cast.take_back(&cast.ben, &other, &["b"]);
     assert_eq!((reply.status, reply.text().as_str()), (200, ""));
-    assert!(opens(&cast, &other, "b"));
+    assert!(!opens(&cast, &other, "b"));
+    assert!(opens(&cast, &other, "a"));
+    let store = cast.home.server.store();
+    assert!(!store.space_is_revoked(&other, "b").unwrap());
 }
 
 #[test]

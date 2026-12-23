@@ -598,9 +598,9 @@ pub(crate) fn repo_notice(
 
 /// Checks the service token of a `notifyCredentialsRevoked`, which has to be
 /// from the authority of `space` and for an account here, active or not, and
-/// counts it. Returns whether that account has a repo in the space. If not
-/// there is nothing to remember: no credential for the space opens anything of
-/// it.
+/// counts it. Returns whether anybody here has a repo in the space. That does
+/// not have to be the one it was sent to: a credential opens every repo of a
+/// space.
 pub(crate) fn revocation_notice(
     office: Office<'_>,
     call: &Call,
@@ -616,15 +616,15 @@ pub(crate) fn revocation_notice(
         Some(aud) => office.app().store().account(aud)?,
         None => None,
     };
-    let account = account
-        .ok_or_else(|| forbidden("Revocation audience does not match a repo hosted here"))?;
+    if account.is_none() {
+        return Err(forbidden(
+            "Revocation audience does not match a repo hosted here",
+        ));
+    }
     let counts = &memory.spaces.revocations;
     token.check(office, call, authority, counts)?;
 
-    let has_repo = {
-        let app = office.app();
-        app.store().space_head(&account, space)?.is_some()
-    };
+    let has_repo = office.app().store().space_has_repo(space.as_str())?;
     let stranger = (!has_repo).then_some(space.as_str());
     let (mut counts, now_ms) = (hold(counts), memory.now_ms());
     if !counts.count(authority.as_str(), stranger, now_ms) {
