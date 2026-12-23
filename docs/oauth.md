@@ -313,6 +313,13 @@ And like the reference, looser than the specification:
   that differ are in a list with the reason for each
   ([`oauth-oracle.mjs`](../tests/oracles/reference-pds/oauth-oracle.mjs)),
   and one that differs and is not listed fails it.
+- **Six reviews**, one after another: the first of all of it, each of the
+  others of what had been changed since. They found seventy things, twelve of
+  medium weight and the rest low, and five of them had come in with a mend for
+  something else. What was found, what held and what nobody tried is in
+  [`research/reviews/2026-12-22-2af7278`](../research/reviews/2026-12-22-2af7278).
+  The reviewers were AI agents and so was the author. No person has read this
+  code yet.
 
 ## what it costs
 
