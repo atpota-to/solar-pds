@@ -41,7 +41,7 @@ finished server. It has accounts, writes, the firehose, sign-in with app
 passwords, writes over the network and the requests it passes on to the
 AppView, `did:plc` accounts, and moving accounts in and out. That was
 before the lexicon checks, the power states and OAuth: with those the first
-of them is 3,423,744 bytes. The budget is set just above today's figure so
+of them is 3,443,840 bytes. The budget is set just above today's figure so
 that each thing added has to raise it on purpose.
 
 The static builds were also given the largest real repo there is to hand,

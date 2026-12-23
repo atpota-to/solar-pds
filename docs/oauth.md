@@ -316,18 +316,19 @@ And like the reference, looser than the specification:
 
 ## what it costs
 
-Measured on 22 December 2026 with [`tools/budget.py`](../tools/budget.py), on
-x86-64 but for the size. No board has run it.
+Measured on 23 December 2026 with [`tools/budget.py`](../tools/budget.py), on
+x86-64 but for the size. The memory varies by a few pages from run to run. No
+board has run it.
 
 | | before | with OAuth |
 | --- | --- | --- |
-| the program for 64-bit ARM, one static file | 3,135,104 bytes | 3,423,744 |
-| the server's own memory at rest | 344 KiB | 360 |
-| the same with 16 connections held | 2,896 KiB | 2,964 |
+| the program for 64-bit ARM, one static file | 3,135,104 bytes | 3,443,840 |
+| the server's own memory at rest | 344 to 356 KiB | 360 to 372 |
+| the same with 16 connections held | 2,896 KiB | 2,960 to 2,976 |
 | times a thread wakes in 20 quiet seconds | 0 | 0 |
 | crates in the program | 48 | 48 |
 
-The 290 KB are spread over all of it: the pages, the reading of scopes and
+The 310 KB are spread over all of it: the pages, the reading of scopes and
 clients' documents, permission sets and name servers, and the desk each
 have a part, and no crate was added. What is kept in memory is
 fetched when somebody signs in, up to 256 KB of clients' documents and as
