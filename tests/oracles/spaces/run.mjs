@@ -40,6 +40,13 @@ for (const kind of Object.values(kinds)) if (!KINDS[kind]) throw new Error(`no s
 if (given.keep && (given.only || kinds.a !== 'reference' || kinds.b !== 'reference')) {
   throw new Error('what is expected is what the reference says in both places, all of it')
 }
+// A run of no chapters would find nothing wrong, and a run of them all is not
+// what whoever left the words out has asked for.
+if (given.only !== undefined && !(given.only && CHAPTERS.some(({ title }) => title.includes(given.only)))) {
+  console.error(`No chapter has ${JSON.stringify(given.only)} in its title. These are the titles:`)
+  for (const { title } of CHAPTERS) console.error(`  ${title}`)
+  process.exit(2)
+}
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'spaces-'))
 process.on('exit', () => fs.rmSync(folder, { recursive: true, force: true }))
