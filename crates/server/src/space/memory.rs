@@ -1,0 +1,511 @@
+//! What is remembered between requests about spaces.
+//!
+//! None of it is needed after a restart, and all of it is made of what
+//! strangers sent, so every part has an end: a number of entries, a size for
+//! each, and a time after which each goes. Whoever fills a part can only make
+//! this server do more work, or turn away more of what comes from them.
+//!
+//! Each part has a lock of its own, held for as long as it takes to look
+//! something up, and never while another is taken, the store is waited for
+//! or another server is asked. Times in milliseconds are by the clock of
+//! [`crate::oauth::Memory::now_ms`], which nobody sets. Times in seconds are
+//! the time of day, which is what a token has.
+
+use super::identities::Identities;
+use crate::oauth::hold;
+use solarpds_drisl::sha256;
+use solarpds_space::{CLOCK_SKEW_SECS, MAX_DELEGATION_SECS};
+use std::sync::Mutex;
+
+/// A minute, in milliseconds.
+const MINUTE_MS: u64 = 60 * 1000;
+/// An hour.
+const HOUR_MS: u64 = 60 * MINUTE_MS;
+/// A day.
+const DAY_MS: u64 = 24 * HOUR_MS;
+
+/// What is remembered between requests about spaces.
+pub(crate) struct SpaceMemory {
+    /// Who other people are: see [`super::identities`].
+    pub(super) identities: Mutex<Identities>,
+    /// The credentials shown lately and found good.
+    pub(super) uses: Mutex<Uses>,
+    /// How often each server had word of a repo.
+    pub(super) writes: Mutex<Counts>,
+    /// How often each had word of credentials taken back. They are counted
+    /// apart, so that no crowd of the others keeps one of these out.
+    pub(super) revocations: Mutex<Counts>,
+    /// The tokens that are good once, and were used.
+    once: Mutex<Once>,
+    /// The credentials taken back that could not be written down.
+    revoked: Mutex<Revoked>,
+    /// The time of day a test has set, in seconds, or 0 if none has.
+    #[cfg(test)]
+    pub(super) clock: std::sync::atomic::AtomicU64,
+}
+
+impl SpaceMemory {
+    /// Nothing remembered.
+    pub(crate) fn new() -> SpaceMemory {
+        SpaceMemory {
+            identities: Mutex::new(Identities::new()),
+            uses: Mutex::new(Uses::new()),
+            writes: Mutex::new(Counts::new()),
+            revocations: Mutex::new(Counts::new()),
+            once: Mutex::new(Once::new()),
+            revoked: Mutex::new(Revoked::new()),
+            #[cfg(test)]
+            clock: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    /// The time of day, in seconds, for the times in a token of someone
+    /// else's. No such token is looked at while this may be hours behind.
+    pub(crate) fn now_secs(&self) -> u64 {
+        #[cfg(test)]
+        {
+            let set = self.clock.load(std::sync::atomic::Ordering::SeqCst);
+            if set > 0 {
+                return set;
+            }
+        }
+        crate::oauth::unix_secs()
+    }
+
+    /// Remembers that a token which is good once was used, or says why it is
+    /// not to be used. `up_ms` is how long this server has been up. It is
+    /// asked last, when the token is known to be good: until then anyone
+    /// could have made it.
+    pub(crate) fn use_once(&self, used: &Used<'_>, up_ms: u64) -> Result<(), NotOnce> {
+        let now_secs = self.now_secs();
+        hold(&self.once).first_use(used, up_ms, now_secs)
+    }
+
+    /// Remembers that credentials for a space were taken back, for when that
+    /// cannot be written down. They are refused from now on. Returns whether
+    /// there was room for all of them.
+    pub(crate) fn revoke(&self, space: &str, jtis: &[&str], now_ms: u64) -> bool {
+        let mut revoked = hold(&self.revoked);
+        // Every one that fits is kept, also when not all do.
+        jtis.iter()
+            .fold(true, |all, jti| revoked.put(space, jti, now_ms) && all)
+    }
+
+    /// Whether a credential is one of those.
+    pub(super) fn is_revoked(&self, space: &str, jti: &str, now_ms: u64) -> bool {
+        hold(&self.revoked).has(space, jti, now_ms)
+    }
+}
+
+/// A name as the tables here keep it: the first eight bytes of the hash of
+/// its parts, each with its length before it.
+pub(super) fn short(parts: &[&str]) -> u64 {
+    let [a, b, c, d, e, f, g, h, ..] = joined(parts);
+    u64::from_be_bytes([a, b, c, d, e, f, g, h])
+}
+
+/// The hash of several texts. Each goes with its length before it, so that no
+/// two lists of texts come to the same bytes.
+pub(super) fn joined(parts: &[&str]) -> [u8; 32] {
+    let mut bytes = Vec::with_capacity(parts.iter().map(|part| part.len() + 8).sum());
+    for part in parts {
+        bytes.extend_from_slice(&(part.len() as u64).to_be_bytes());
+        bytes.extend_from_slice(part.as_bytes());
+    }
+    sha256(&bytes)
+}
+
+/// How many uses of a credential are remembered.
+const MOST_USES: usize = 128;
+/// How long one is, in milliseconds. After that its issuer's key is looked at
+/// again, which may have changed.
+const USE_LASTS_MS: u64 = 10 * MINUTE_MS;
+/// The most bytes of names one may have. A longer one is good and is checked
+/// anew each time.
+const MOST_NAMES: usize = 512;
+
+/// What a credential that was shown says, as far as it is asked again each
+/// time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Shown {
+    /// The space it is for.
+    pub space: String,
+    /// Whom it was shown to, as whoever holds it signed.
+    pub audience: String,
+    /// What it is taken back by.
+    pub jti: String,
+    /// When it ends, in seconds.
+    pub exp: u64,
+}
+
+/// The uses of credentials found good lately, by the hash of the headers that
+/// make one. A client signs once for each repo and sends the same headers for
+/// as long as the credential lasts, so nearly every request of someone who
+/// keeps a copy of a space is one of these, and costs a hash where the first
+/// took two checks of a signature.
+pub(super) struct Uses {
+    /// Each with its hash, when it was found good and when it was last seen.
+    entries: Vec<([u8; 32], Shown, u64, u64)>,
+}
+
+impl Uses {
+    /// None.
+    const fn new() -> Uses {
+        Uses {
+            entries: Vec::new(),
+        }
+    }
+
+    /// What was found of the use with this hash, if it is still to be gone by.
+    pub(super) fn find(&mut self, hash: &[u8; 32], now_ms: u64, now_secs: u64) -> Option<Shown> {
+        self.entries.retain(|(_, shown, since, _)| {
+            now_ms.saturating_sub(*since) < USE_LASTS_MS
+                && now_secs.saturating_sub(CLOCK_SKEW_SECS) < shown.exp
+        });
+        let found = self.entries.iter_mut().find(|(there, ..)| there == hash)?;
+        found.3 = now_ms;
+        Some(found.1.clone())
+    }
+
+    /// Remembers a use that was found good at `now_ms`. The one not seen for
+    /// longest makes room.
+    pub(super) fn keep(&mut self, hash: [u8; 32], shown: Shown, now_ms: u64) {
+        if shown.space.len() + shown.audience.len() + shown.jti.len() > MOST_NAMES {
+            return;
+        }
+        self.entries.retain(|(there, ..)| *there != hash);
+        if self.entries.len() >= MOST_USES
+            && let Some(at) = least(&self.entries, |(.., seen)| *seen)
+        {
+            self.entries.swap_remove(at);
+        }
+        self.entries.push((hash, shown, now_ms, now_ms));
+    }
+}
+
+/// Where the entry is that `by` gives the least for.
+fn least<T, K: Ord>(entries: &[T], by: impl Fn(&T) -> K) -> Option<usize> {
+    let all = entries.iter().enumerate();
+    all.min_by_key(|(_, entry)| by(entry)).map(|(at, _)| at)
+}
+
+/// The notices of one issuer taken in an hour.
+const ISSUER_HOUR: u32 = 1500;
+/// Those taken in a day.
+const ISSUER_DAY: u32 = 10_000;
+/// The notices of one space taken in an hour from those nobody here has
+/// listed.
+const SPACE_HOUR: u32 = 600;
+/// The same of all spaces together.
+const STRANGERS_HOUR: u32 = 3000;
+/// How many issuers are counted at once, and how many spaces.
+const MOST_COUNTED: usize = 256;
+
+/// How many there were since a count began.
+#[derive(Debug, Clone, Copy, Default)]
+struct Window {
+    /// When it began.
+    began_ms: u64,
+    /// How many since.
+    n: u32,
+}
+
+impl Window {
+    /// Whether there have been as many as there may be in `lasts_ms`.
+    fn full(&self, most: u32, lasts_ms: u64, now_ms: u64) -> bool {
+        self.n >= most && now_ms.saturating_sub(self.began_ms) < lasts_ms
+    }
+
+    /// Counts one more, from the beginning if the last count is over.
+    fn count(&mut self, lasts_ms: u64, now_ms: u64) {
+        if self.n == 0 || now_ms.saturating_sub(self.began_ms) >= lasts_ms {
+            *self = Window {
+                began_ms: now_ms,
+                n: 0,
+            };
+        }
+        self.n = self.n.saturating_add(1);
+    }
+}
+
+/// What was counted for one issuer, or for one space.
+struct Count {
+    /// Which, by [`short`].
+    who: u64,
+    /// In the hour.
+    hour: Window,
+    /// In the day.
+    day: Window,
+}
+
+/// How many notices came, and from whom. Only those are counted whose
+/// signature is good, so nobody can use up what someone else may send.
+pub(super) struct Counts {
+    /// By issuer.
+    issuers: Vec<Count>,
+    /// By space, of the notices of strangers.
+    spaces: Vec<Count>,
+    /// All of the notices of strangers.
+    strangers: Window,
+}
+
+impl Counts {
+    /// None.
+    const fn new() -> Counts {
+        Counts {
+            issuers: Vec::new(),
+            spaces: Vec::new(),
+            strangers: Window { began_ms: 0, n: 0 },
+        }
+    }
+
+    /// Whether an issuer has sent as many as it may for now.
+    pub(super) fn is_over(&self, issuer: &str, now_ms: u64) -> bool {
+        let who = short(&[issuer]);
+        let count = self.issuers.iter().find(|count| count.who == who);
+        count.is_some_and(|count| {
+            count.hour.full(ISSUER_HOUR, HOUR_MS, now_ms)
+                || count.day.full(ISSUER_DAY, DAY_MS, now_ms)
+        })
+    }
+
+    /// Counts a notice whose signature is good. For one of a stranger, of
+    /// whom nothing here knows that they belong in the space, `stranger_in`
+    /// is that space, there or not. Returns whether it may go on: strangers
+    /// have less room than those who are known.
+    pub(super) fn count(&mut self, issuer: &str, stranger_in: Option<&str>, now_ms: u64) -> bool {
+        if let Some(issuer) = entry(&mut self.issuers, short(&[issuer]), now_ms) {
+            issuer.hour.count(HOUR_MS, now_ms);
+            issuer.day.count(DAY_MS, now_ms);
+        }
+        let Some(space) = stranger_in else {
+            return true;
+        };
+        let space = entry(&mut self.spaces, short(&[space]), now_ms);
+        let full = |space: &Count| space.hour.full(SPACE_HOUR, HOUR_MS, now_ms);
+        if self.strangers.full(STRANGERS_HOUR, HOUR_MS, now_ms)
+            || space.as_deref().is_some_and(full)
+        {
+            return false;
+        }
+        self.strangers.count(HOUR_MS, now_ms);
+        if let Some(space) = space {
+            space.hour.count(HOUR_MS, now_ms);
+        }
+        true
+    }
+}
+
+/// The count of this name, which is a new one if there is none. When there are
+/// too many the one that has counted least that day goes, so that a crowd of
+/// names that each came once does not push out one that has come a lot.
+fn entry(counts: &mut Vec<Count>, who: u64, now_ms: u64) -> Option<&mut Count> {
+    counts.retain(|count| {
+        let since = |window: &Window| now_ms.saturating_sub(window.began_ms);
+        since(&count.hour) < HOUR_MS || (count.day.n > 0 && since(&count.day) < DAY_MS)
+    });
+    let at = match counts.iter().position(|count| count.who == who) {
+        Some(at) => at,
+        None => {
+            if counts.len() >= MOST_COUNTED
+                && let Some(at) = least(counts, |c| (c.day.n.max(c.hour.n), c.hour.began_ms))
+            {
+                counts.swap_remove(at);
+            }
+            let new = Window {
+                began_ms: now_ms,
+                n: 0,
+            };
+            counts.push(Count {
+                who,
+                hour: new,
+                day: new,
+            });
+            counts.len() - 1
+        }
+    };
+    counts.get_mut(at)
+}
+
+/// What a token that is good once is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Single {
+    /// An account's word that an app acts for it.
+    Delegation,
+    /// An app's word for who it is.
+    Attestation,
+}
+
+/// A use of a token that is good once, by what tells it from every other.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Used<'t> {
+    /// What it is.
+    pub kind: Single,
+    /// Who made it: an account's DID, or an app's id.
+    pub issuer: &'t str,
+    /// What they called it.
+    pub jti: &'t str,
+    /// When they made it, in seconds, if it says.
+    pub iat: Option<u64>,
+    /// When it ends, in seconds.
+    pub exp: u64,
+}
+
+/// Why a token that is good once is not taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotOnce {
+    /// It was used.
+    Again,
+    /// It may have been, before this server started: what was used then is
+    /// not remembered. One made anew is good.
+    Perhaps,
+    /// It lasts for longer than it could be remembered.
+    TooLong,
+    /// Too many have come, from whoever made it or from everyone.
+    TooMany,
+}
+
+/// The longest that a token used once may still have to live, in seconds. The
+/// clocks may differ by [`CLOCK_SKEW_SECS`] besides.
+const ONCE_LASTS_SECS: u64 = MAX_DELEGATION_SECS;
+/// How many tokens used once are remembered.
+const MOST_ONCE: usize = 4096;
+/// The most of one account's.
+const MOST_OF_ACCOUNT: usize = 128;
+/// The most of one app's, which has those of all who use it.
+const MOST_OF_APP: usize = 1024;
+/// How many any issuer may keep when there is no more room, whoever has the
+/// most of them.
+const FEW: usize = 32;
+
+/// The tokens that are good once and were used, each until it would not be
+/// good any more. What anybody may add to is filled by somebody sooner or
+/// later. So each issuer has a share, and one that has had it is refused and
+/// pushes nobody else's out. When all the room is taken, the oldest of
+/// whoever has the most makes way: they could use that one again, and had no
+/// need of so many.
+struct Once {
+    /// The kind and the issuer of each, what it is called, and when it goes,
+    /// in the order they came.
+    entries: Vec<(u64, u64, u64)>,
+}
+
+impl Once {
+    /// None.
+    const fn new() -> Once {
+        Once {
+            entries: Vec::new(),
+        }
+    }
+
+    /// See [`SpaceMemory::use_once`].
+    fn first_use(&mut self, used: &Used<'_>, up_ms: u64, now_secs: u64) -> Result<(), NotOnce> {
+        let longest = ONCE_LASTS_SECS + CLOCK_SKEW_SECS;
+        if used.exp > now_secs.saturating_add(longest) {
+            return Err(NotOnce::TooLong);
+        }
+        if up_ms < longest * 1000 {
+            // The second this server started in counts as before it.
+            let started = now_secs.saturating_sub(up_ms / 1000);
+            if used.iat.is_none_or(|iat| iat <= started) {
+                return Err(NotOnce::Perhaps);
+            }
+        }
+        self.entries.retain(|(.., until)| *until >= now_secs);
+        let (kind, share) = match used.kind {
+            Single::Delegation => ("delegation", MOST_OF_ACCOUNT),
+            Single::Attestation => ("attestation", MOST_OF_APP),
+        };
+        let (who, what) = (short(&[kind, used.issuer]), short(&[used.jti]));
+        let theirs = self.entries.iter().filter(|(there, ..)| *there == who);
+        if theirs.clone().any(|(_, there, _)| *there == what) {
+            return Err(NotOnce::Again);
+        }
+        if theirs.count() >= share || self.entries.len() >= MOST_ONCE && !self.make_room() {
+            return Err(NotOnce::TooMany);
+        }
+        let until = used.exp.saturating_add(CLOCK_SKEW_SECS);
+        self.entries.push((who, what, until));
+        Ok(())
+    }
+
+    /// Lets go of the oldest of whoever has the most, if that is more than a
+    /// few. Returns whether there was one.
+    fn make_room(&mut self) -> bool {
+        let mut all: Vec<u64> = self.entries.iter().map(|(who, ..)| *who).collect();
+        all.sort_unstable();
+        let runs = all.chunk_by(|one, next| one == next);
+        let most = runs.max_by_key(|run| run.len());
+        let Some(&who) = most
+            .filter(|run| run.len() > FEW)
+            .and_then(|run| run.first())
+        else {
+            return false;
+        };
+        let oldest = self.entries.iter().position(|(there, ..)| *there == who);
+        oldest.is_some_and(|at| {
+            self.entries.remove(at);
+            true
+        })
+    }
+}
+
+/// How long a credential that was taken back is remembered, in milliseconds:
+/// for as long as the longest lives, and what clocks may differ by.
+const REVOKED_LASTS_MS: u64 = 65 * MINUTE_MS;
+/// How many of one space are.
+const MOST_REVOKED_OF_SPACE: usize = 1000;
+/// How many are in all.
+const MOST_REVOKED: usize = 4000;
+
+/// The credentials taken back while writes were closed. Whoever said so is
+/// asked to say it again, and then it goes into the store.
+struct Revoked {
+    /// The space of each, what it is called, and since when.
+    entries: Vec<(u64, u64, u64)>,
+}
+
+impl Revoked {
+    /// None.
+    const fn new() -> Revoked {
+        Revoked {
+            entries: Vec::new(),
+        }
+    }
+
+    /// Remembers one. Returns whether there was room.
+    fn put(&mut self, space: &str, jti: &str, now_ms: u64) -> bool {
+        self.forget(now_ms);
+        let (space, jti) = (short(&[space]), short(&[jti]));
+        let of_space = self.entries.iter().filter(|(there, ..)| *there == space);
+        if of_space.clone().any(|(_, there, _)| *there == jti) {
+            return true;
+        }
+        if of_space.count() >= MOST_REVOKED_OF_SPACE || self.entries.len() >= MOST_REVOKED {
+            return false;
+        }
+        self.entries.push((space, jti, now_ms));
+        true
+    }
+
+    /// Whether this one is there.
+    fn has(&mut self, space: &str, jti: &str, now_ms: u64) -> bool {
+        if self.entries.is_empty() {
+            return false;
+        }
+        self.forget(now_ms);
+        let (space, jti) = (short(&[space]), short(&[jti]));
+        let mut entries = self.entries.iter();
+        entries.any(|(there, what, _)| (*there, *what) == (space, jti))
+    }
+
+    /// Lets go of those whose time is over.
+    fn forget(&mut self, now_ms: u64) {
+        self.entries
+            .retain(|(.., since)| now_ms.saturating_sub(*since) < REVOKED_LASTS_MS);
+    }
+}
+
+#[cfg(test)]
+#[path = "memory_tests.rs"]
+mod tests;

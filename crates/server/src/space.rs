@@ -15,6 +15,11 @@
 //! - [`notify`] hears from other servers that something has changed, and
 //!   [`notifier`] is the thread that tells them.
 //!
+//! - [`caller`] checks what a stranger brought, a credential or a service
+//!   token, and [`mac`] makes what a repo's server answers a reader with.
+//! - [`identities`] says who other people are, and [`memory`] is what is
+//!   remembered between requests.
+//!
 //! Every method goes the same way. [`call`] finds its row by the request's
 //! path and copies what it needs of the head. [`admit`] refuses what can be
 //! refused before the body has come, asking nobody. [`answer`] runs the
@@ -28,7 +33,11 @@
 // are written.
 #![allow(dead_code)]
 
+mod caller;
 mod host;
+mod identities;
+mod mac;
+mod memory;
 mod moving;
 mod notifier;
 mod notify;
@@ -36,6 +45,7 @@ mod reads;
 mod sync;
 mod writes;
 
+pub(crate) use memory::SpaceMemory;
 pub(crate) use notifier::Notifier;
 
 use crate::oauth::{EXPOSED, Errand, Memory, Missing, NoTurn, Trouble, add, hold};

@@ -14,6 +14,7 @@ use super::outside::{Network, Outside, Said, SpaceTurns, Turns};
 use super::sets::{self, Sets};
 use super::{hold, unix_micros};
 use crate::respond::{Failure, Proved, Response};
+use crate::space::SpaceMemory;
 use solarpds_oauth::dpop::{self, Nonces, Replays, UseError};
 use solarpds_oauth::session::{Hour, Recall, Seen};
 use solarpds_oauth::tokens::{Kept, SessionId, Start};
@@ -33,7 +34,7 @@ const SESSION_PROOFS: usize = 2048;
 pub(crate) struct Memory {
     /// Where this server is, `https://` and its name: what its tokens and
     /// its answers say they are from, and where a proof must say it goes.
-    pub(super) origin: String,
+    pub(crate) origin: String,
     /// This server's DID, which its access tokens are for.
     pub(super) audience: String,
     /// The keys of codes and tokens, made from a secret in the store. They
@@ -61,6 +62,8 @@ pub(crate) struct Memory {
     pub(super) turns: Turns,
     /// The same for what spaces need.
     pub(super) space_turns: SpaceTurns,
+    /// What is remembered about spaces.
+    pub(crate) spaces: SpaceMemory,
     /// What the log has been told of servers that could not be reached.
     pub(super) said: Mutex<Said>,
     /// Held while a JSON body is parsed, or a long proof or assertion.
@@ -96,6 +99,7 @@ impl Memory {
             sets: Mutex::new(sets::none()),
             turns: Turns::new(),
             space_turns: SpaceTurns::new(),
+            spaces: SpaceMemory::new(),
             said: Mutex::new(Said::new()),
             parsing: Mutex::new(()),
             outside: Box::new(Network),

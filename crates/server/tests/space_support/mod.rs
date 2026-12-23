@@ -6,6 +6,10 @@
 //! give with `https`, as they would a real one. Only the stand-in knows
 //! where such a name is. What someone who keeps a copy of a space does is in
 //! [`syncer`].
+//!
+//! What a test needs to be there already, a record in a space or a space
+//! itself, goes straight into the store: see [`Server::write`] and
+//! [`Server::keep_space`].
 
 // Each test file is a program of its own, and none uses all of this.
 #![allow(
@@ -26,7 +30,9 @@ use solarpds_drisl::sha256;
 use solarpds_oauth::tokens::{Kept, SessionId};
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_server::{App, Ask, Config, Limits, Outside, Told, Trouble, Wanted, serve};
+use solarpds_store::space::SpaceWrite;
 use solarpds_store::{Account, Approved, NewSession, Store};
+use solarpds_syntax::{RepoPath, SpaceRef};
 use std::collections::HashMap;
 use std::io::Write;
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -374,6 +380,99 @@ impl Person {
     pub fn publish(&self, world: &World) {
         world.put(&self.at(), self.document().to_string());
     }
+
+    /// The same person with another signing key, made from `seed`, as after
+    /// they changed it. Nobody knows of it until it is published.
+    pub fn with_key(&self, curve: Curve, seed: u8) -> Person {
+        Person {
+            did: self.did.clone(),
+            handle: self.handle.clone(),
+            host: self.host.clone(),
+            key: SigningKey::from_bytes(curve, &sha256(&[seed])).unwrap(),
+            kem: SigningKey::from_bytes(Curve::P256, &self.kem.to_bytes()).unwrap(),
+        }
+    }
+
+    /// A space of theirs, by its last part.
+    pub fn space(&self, skey: &str) -> String {
+        format!("at:space/{}/com.example.room/{skey}", self.did)
+    }
+
+    /// The `Authorization` line of a service token of theirs for one method
+    /// of the server of `aud`, as their own server would make it. `more` is
+    /// put over the claims it would have, and null takes one out.
+    pub fn service_token(&self, aud: &str, lxm: &str, more: Value) -> String {
+        let now = now();
+        let mut claims = json!({
+            "iss": self.did,
+            "aud": aud,
+            "lxm": lxm,
+            "iat": now,
+            "exp": now + 60,
+            "jti": oauth::unique(),
+        });
+        put_over(&mut claims, more);
+        let header = json!({"typ": "JWT", "alg": alg(&self.key)});
+        let token = oauth::sign(&self.key, &header, &claims);
+        format!("Authorization: Bearer {token}\r\n")
+    }
+}
+
+/// Puts `more` over what an object has. Null takes something out.
+pub fn put_over(object: &mut Value, more: Value) {
+    let object = object.as_object_mut().unwrap();
+    for (name, value) in more.as_object().into_iter().flatten() {
+        if value.is_null() {
+            object.remove(name);
+        } else {
+            object.insert(name.clone(), value.clone());
+        }
+    }
+}
+
+/// The name that a token has for the algorithm of a key.
+pub fn alg(key: &SigningKey) -> &'static str {
+    match key.curve() {
+        Curve::K256 => "ES256K",
+        Curve::P256 => "ES256",
+    }
+}
+
+/// The order of each curve, by which the two signatures of one message differ.
+const ORDERS: [(Curve, &str); 2] = [
+    (
+        Curve::K256,
+        "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141",
+    ),
+    (
+        Curve::P256,
+        "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
+    ),
+];
+
+/// The other of the two signatures there are for each message: the one with
+/// the high S, if this has the low one as all made here do.
+pub fn other_signature(curve: Curve, signature: &[u8; 64]) -> [u8; 64] {
+    let (_, order) = ORDERS.iter().find(|(c, _)| *c == curve).unwrap();
+    let mut other = *signature;
+    let mut borrow = 0;
+    for at in (0..32).rev() {
+        let digit = u8::from_str_radix(&order[2 * at..2 * at + 2], 16).unwrap();
+        let left = i32::from(digit) - i32::from(signature[32 + at]) - borrow;
+        borrow = i32::from(left < 0);
+        other[32 + at] = left.rem_euclid(256) as u8;
+    }
+    assert_eq!(borrow, 0, "S is larger than the order");
+    other
+}
+
+/// A token, or a header line that ends with one, with the other signature.
+pub fn with_other_signature(curve: Curve, token: &str) -> String {
+    let (signed, signature) = token.trim_end().rsplit_once('.').unwrap();
+    let signature = solarpds_repo::token::from_base64url(signature).unwrap();
+    let other = other_signature(curve, &signature.try_into().unwrap());
+    let end = &token[token.trim_end().len()..];
+    format!("{signed}.{}{end}", solarpds_repo::token::base64url(&other))
 }
 
 /// A server that is running.
@@ -404,6 +503,19 @@ pub fn start_with(
     limits: Limits,
     services: &[(&str, String)],
 ) -> Server {
+    start_seen(world, host, people, limits, services, &|_| {})
+}
+
+/// The same, and shows what is about to be served, for whoever can look into
+/// it.
+pub fn start_seen(
+    world: &Arc<World>,
+    host: &str,
+    people: &[&Person],
+    limits: Limits,
+    services: &[(&str, String)],
+    see: &dyn Fn(&App),
+) -> Server {
     let dir = TempDir::new(&format!("{host}-{}", oauth::unique()));
     let path = dir.file("s.db");
     let store = Store::open(&path).unwrap();
@@ -412,7 +524,7 @@ pub fn start_with(
         add(&store, person);
         person.publish(world);
     }
-    let address = run(store, world, host, limits, services);
+    let address = run(store, world, host, limits, services, see);
     Server {
         host: host.into(),
         address,
@@ -423,7 +535,7 @@ pub fn start_with(
 }
 
 /// Adds someone's account to a store, with both of their keys and with the
-/// document that names them.
+/// document that names them, so that their spaces are on.
 pub fn add(store: &Store, person: &Person) {
     let made = (now() - 3600) * 1_000_000;
     let did = person.did.as_str();
@@ -437,6 +549,7 @@ pub fn add(store: &Store, person: &Person) {
     store
         .set_identity(did, Some(&person.handle), &bytes, made)
         .unwrap();
+    assert!(store.spaces_on(&account).unwrap());
 }
 
 /// Serves a store under this name, and says where.
@@ -446,6 +559,7 @@ fn run(
     host: &str,
     limits: Limits,
     services: &[(&str, String)],
+    see: &dyn Fn(&App),
 ) -> SocketAddr {
     let hostname = host.into();
     let mut app = App::new(store, Config { hostname }).unwrap();
@@ -453,6 +567,7 @@ fn run(
         app.set_service(target, url).unwrap();
     }
     assert!(app.set_outside(Box::new(way(world, host))));
+    see(&app);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     world.servers.lock().unwrap().insert(host.into(), address);
@@ -465,7 +580,8 @@ impl Server {
     /// still there, and is not to be used again.
     pub fn restart(&mut self) {
         let store = Store::open(&self.path).unwrap();
-        self.address = run(store, &self.world, &self.host, Limits::default(), &[]);
+        let limits = Limits::default();
+        self.address = run(store, &self.world, &self.host, limits, &[], &|_| {});
     }
 
     /// The store, opened a second time.
@@ -476,6 +592,66 @@ impl Server {
     /// Someone's account, as it stands.
     pub fn account(&self, person: &Person) -> Account {
         self.store().account(&person.did).unwrap().unwrap()
+    }
+
+    /// Writes a record to someone's repo in a space, straight into the store,
+    /// and gives the repo's revision. The first makes the repo.
+    pub fn write(&self, person: &Person, space: &str, path: &str, record: &Value) -> String {
+        let record = solarpds_drisl::from_json(record.to_string().as_bytes()).unwrap();
+        let mut bytes = Vec::new();
+        assert!(record.encode(&mut bytes));
+        let write = SpaceWrite::Put {
+            path: RepoPath::new(path).unwrap(),
+            record: &bytes,
+        };
+        let space = SpaceRef::new(space).unwrap();
+        let account = self.account(person);
+        let made = self
+            .store()
+            .space_write(&account, space, &[write], now() * 1_000_000)
+            .unwrap();
+        made.unwrap().rev.to_string()
+    }
+
+    /// Makes someone here the host of a space of theirs under a policy, with
+    /// these members, who may read and may write. It goes straight into the
+    /// tables, which are there from the first write to any space on.
+    pub fn keep_space(
+        &self,
+        person: &Person,
+        space: &str,
+        policy: &Value,
+        members: &[(&Person, bool, bool)],
+    ) {
+        let account = self.account(person);
+        self.write(
+            person,
+            space,
+            "com.example.note/first",
+            &json!({"$type": "com.example.note"}),
+        );
+        let db = rusqlite::Connection::open(&self.path).unwrap();
+        db.busy_timeout(LONG).unwrap();
+        let id: i64 = db
+            .query_row(
+                "UPDATE space SET host = ?2, policy = ?3 WHERE uri = ?1 RETURNING id",
+                (space, account.id, policy.to_string()),
+                |row| row.get(0),
+            )
+            .unwrap();
+        for (member, read, write) in members {
+            db.execute(
+                "INSERT INTO space_member (space, did, read, write) VALUES (?1, ?2, ?3, ?4)",
+                (id, &member.did, read, write),
+            )
+            .unwrap();
+        }
+    }
+
+    /// Deactivates someone's account, as when they have moved away.
+    pub fn deactivate(&self, person: &Person) {
+        let now = now() * 1_000_000;
+        self.store().deactivate(&person.did, now).unwrap();
     }
 
     /// Asks a method, with what follows its name in `target`. `headers` are

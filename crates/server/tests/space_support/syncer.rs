@@ -9,7 +9,7 @@
 //! no test up.
 
 use super::oauth::Reply;
-use super::{Person, Server};
+use super::{Person, Server, alg, other_signature, put_over};
 use p256::elliptic_curve::sec1::ToEncodedPoint;
 use ring::hmac;
 use serde_json::{Value, json};
@@ -67,9 +67,7 @@ impl Syncer {
     /// an attestation, where to tell of changes.
     pub fn authorize(&mut self, host: &Server, space: &str, more: Value) -> Reply {
         let mut input = json!({"space": space, "credentialKey": self.credential_key()});
-        for (name, value) in more.as_object().into_iter().flatten() {
-            input[name] = value.clone();
-        }
+        put_over(&mut input, more);
         let reply = host.ask(
             "POST",
             "com.atproto.space.authorizeSpaceSync",
@@ -83,7 +81,8 @@ impl Syncer {
     }
 
     /// Makes itself a credential, signed by `authority`, as the authority's
-    /// host would. `more` is put over the claims it would have.
+    /// host would. `more` is put over the claims it would have, and null takes
+    /// one out.
     pub fn forge(&mut self, authority: &Person, space: &str, more: Value) {
         let now = super::now();
         let mut claims = json!({
@@ -94,11 +93,9 @@ impl Syncer {
             "exp": now + 600,
             "jti": super::oauth::unique(),
         });
-        for (name, value) in more.as_object().into_iter().flatten() {
-            claims[name] = value.clone();
-        }
+        put_over(&mut claims, more);
         let header = json!({
-            "alg": "ES256K",
+            "alg": alg(&authority.key),
             "typ": "atproto-space-credential+jwt",
             "kid": "#atproto",
         });
@@ -108,6 +105,19 @@ impl Syncer {
     /// The header lines that show the credential to `audience`: the author
     /// of the repo that is read, or the space's authority.
     pub fn headers(&self, audience: &str) -> String {
+        self.signed_headers(audience, &|signature| signature)
+    }
+
+    /// The same with the other of the two signatures there are, which a
+    /// browser's keys make as often as not.
+    pub fn headers_with_high_s(&self, audience: &str) -> String {
+        self.signed_headers(audience, &|signature| {
+            other_signature(Curve::P256, &signature)
+        })
+    }
+
+    /// The same with what `change` makes of the signature.
+    fn signed_headers(&self, audience: &str, change: &dyn Fn([u8; 64]) -> [u8; 64]) -> String {
         let authorization = format!("Atproto-Space-Credential {}", self.credential);
         let covered =
             r#"("authorization" "atproto-space-audience");tag="atproto-space-credential""#;
@@ -116,7 +126,7 @@ impl Syncer {
              \"atproto-space-audience\": {audience}\n\
              \"@signature-params\": {covered}"
         );
-        let signature = base64(&self.key.sign(base.as_bytes()));
+        let signature = base64(&change(self.key.sign(base.as_bytes())));
         format!(
             "Authorization: {authorization}\r\nAtproto-Space-Audience: {audience}\r\n\
              Signature-Input: sig={covered}\r\nSignature: sig=:{signature}:\r\n"

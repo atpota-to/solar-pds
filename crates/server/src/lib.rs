@@ -18,8 +18,10 @@
 #[cfg(test)]
 extern crate self as solarpds_server;
 #[cfg(test)]
-#[path = "../tests/oauth_support/mod.rs"]
-mod oauth_support;
+#[path = "../tests/space_support/mod.rs"]
+mod space_support;
+#[cfg(test)]
+use space_support::oauth as oauth_support;
 
 mod oauth;
 pub mod plc_directory;
