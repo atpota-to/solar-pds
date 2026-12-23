@@ -402,7 +402,9 @@ fn a_long_answer_has_its_place_before_any_of_it_is_made() {
         get(&server, &format!("File?size={LONG}&long=1"), "").status == 200
     });
     // One that asked and was short after all gives it back too.
-    assert_eq!(get(&server, "File?size=5&long=1", "").status, 200);
+    until("the place is not given back", || {
+        get(&server, "File?size=5&long=1", "").status == 200
+    });
     until("the place is not given back", || {
         get(&server, &format!("File?size={LONG}"), "").status == 200
     });

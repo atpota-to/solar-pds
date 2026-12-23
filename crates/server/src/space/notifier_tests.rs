@@ -54,9 +54,18 @@ fn running(notifier: &Notifier) -> bool {
     notifier.state().running
 }
 
-/// Waits until the thread has gone.
+/// Waits until the thread has gone, and says whether it did.
+fn ends(notifier: &Notifier) -> bool {
+    let began = Instant::now();
+    while running(notifier) && began.elapsed() < LONG {
+        std::thread::sleep(Duration::from_micros(200));
+    }
+    !running(notifier)
+}
+
+/// The same, for one that has to.
 fn gone(notifier: &Notifier) {
-    until("the thread does not end", || !running(notifier));
+    assert!(ends(notifier), "the thread does not end");
 }
 
 /// A count of its own for a round to keep.
@@ -90,6 +99,16 @@ fn there_is_no_thread_while_there_is_nothing_to_tell() {
     gone(&notifier);
 }
 
+/// A time of up to 60 microseconds that is not the same twice running, spent
+/// without sleeping, which would take longer.
+fn moment(n: usize) {
+    let began = Instant::now();
+    let time = Duration::from_micros((n * 7919 % 61) as u64);
+    while began.elapsed() < time {
+        std::hint::spin_loop();
+    }
+}
+
 #[test]
 fn of_a_thousand_pokes_from_eight_threads_none_is_lost() {
     let here = Here::new("thousand");
@@ -101,36 +120,44 @@ fn of_a_thousand_pokes_from_eight_threads_none_is_lost() {
         let owed = owed.clone();
         move |office| {
             assert!(!telling.swap(true, Ordering::SeqCst), "there are two");
-            // It takes the store, and tells whatever there is. Then there is
-            // nothing left, and it is about to end each time.
             drop(office.app());
             owed.store(0, Ordering::SeqCst);
-            own.fetch_add(1, Ordering::SeqCst);
+            // Whatever is added from here on, this round has not seen. There
+            // is nothing left, and it is about to end each time.
+            moment(own.fetch_add(1, Ordering::SeqCst));
             telling.store(false, Ordering::SeqCst);
             None
         }
     });
+    // They come eight at a time and not quite together, so that some fall at
+    // every moment of its coming and going. After each eight it is let go to
+    // its end, or one that was lost would be made good by the next.
+    let together = std::sync::Barrier::new(8);
+    let lost = AtomicUsize::new(0);
     std::thread::scope(|scope| {
         for thread in 0..8 {
-            let (notifier, owed) = (&notifier, &owed);
+            let (notifier, owed, together, lost) = (&notifier, &owed, &together, &lost);
             scope.spawn(move || {
                 for n in 0..125 {
+                    together.wait();
+                    moment(n * 8 + thread);
                     owed.fetch_add(1, Ordering::SeqCst);
                     notifier.poke();
-                    // Now and then it is let go to its end, so that pokes
-                    // come at every moment of its coming and going.
-                    if n % 5 == thread % 5 {
-                        std::thread::sleep(Duration::from_micros(150));
+                    // Said at the end: the others wait for this one.
+                    if together.wait().is_leader() {
+                        let ended = ends(notifier);
+                        if owed.swap(0, Ordering::SeqCst) != 0 || !ended {
+                            lost.fetch_add(1, Ordering::SeqCst);
+                        }
                     }
                 }
             });
         }
     });
-    gone(&notifier);
-    assert_eq!(owed.load(Ordering::SeqCst), 0);
+    assert_eq!(lost.load(Ordering::SeqCst), 0);
     let state = notifier.state();
     assert_eq!((state.pokes, state.seen), (1000, 1000));
-    assert!(rounds.load(Ordering::SeqCst) > 1);
+    assert!(rounds.load(Ordering::SeqCst) >= 125);
 }
 
 #[test]
