@@ -198,22 +198,23 @@ fn a_repo_that_is_here_as_it_was_there_has_not_to_come_again() {
     old.put_members(&own, &[(BOB, WRITES)], START + 2);
     let settings = live(&old, &own);
     assert_ne!(before.settings, settings);
-    let again = SameAt { settings, ..before };
-    assert_eq!(import(false), again);
+    // That says nothing of the repo, so nothing is known by it.
+    assert_eq!(import(false), before);
 
-    // What was written here since is not at the other server, and it is still
-    // known what was. Unless it is to go, when what is here has nothing to say.
+    // What was written here since is not at the other server, and what was is still
+    // known. Unless it is to go, when what is here has nothing to say.
     w.store.activate(ALICE, START + 3).unwrap();
     w.write(&w.alice, &own, START + 3);
     w.store.deactivate(ALICE, START + 4).unwrap();
-    assert_eq!(import(false), again);
+    assert_eq!(import(false), before);
     let head = w.store.space_head(&w.alice, space(&own)).unwrap().unwrap();
     let here = w.store.space_written_data(&head).unwrap();
-    assert_ne!(here, again.here);
+    assert_ne!(here, before.here);
     let to_go = SameAt {
+        settings,
         here,
         there: None,
-        ..again
+        ..before
     };
     assert_eq!(import(true), to_go);
 }

@@ -957,8 +957,10 @@ impl World {
                 return true;
             }
             if killed {
-                // It may go on being used where it was.
-                let there = active(&self.store(from), &self.scene.did) == Some(true);
+                // It may go on being used where it was. Once it is active here too,
+                // what is done there is not brought: `docs/identity.md` says so.
+                let is = |at| active(&self.store(at), &self.scene.did) == Some(true);
+                let there = is(from) && !is(At::Here);
                 if there && self.dice.chance(40) {
                     self.live();
                 }

@@ -196,12 +196,13 @@ impl Store {
     }
 
     /// The same of an archive that came from the server at this address: see
-    /// [`SameAt::server`]. If the account is not active here, the space's settings
-    /// are then the same at both, and it is kept that they are.
+    /// [`SameAt::server`].
     ///
     /// `repo_follows` is whether the account's repo in it is to come from there
-    /// too, in the place of what is here of it, which stays until it does. Without
-    /// that, what was known of the repo is so still.
+    /// too, in the place of what is here of it, which stays until it does. If the
+    /// account is not active here, that is kept until then. Without it what is known
+    /// of the space is left as it is: that the settings are the same by now says
+    /// nothing of the repo. See [`Store::space_same_keep`].
     pub fn space_meta_import_from(
         &self,
         account: &Account,
@@ -287,18 +288,13 @@ impl Store {
                 }
             }
         }
-        if self.account_status(account)?.is_some() {
-            let known = self.space_same(account, space)?;
-            let (here, there) = match known.filter(|_| !repo_follows) {
-                Some(known) => (known.here, known.there),
-                None => (self.written_now(account, space)?, None),
-            };
+        if repo_follows && self.account_status(account)?.is_some() {
             let same = SameAt {
                 server: server.to_owned(),
                 went: false,
                 settings: self.space_settings(account, space)?,
-                here,
-                there,
+                here: self.written_now(account, space)?,
+                there: None,
             };
             keep(&tx, account.id, id, &same)?;
         }

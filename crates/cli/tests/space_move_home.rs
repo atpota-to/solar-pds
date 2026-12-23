@@ -524,3 +524,39 @@ fn what_somebody_here_keeps_is_not_deleted_for_who_comes_home() {
         is_home(&scene);
     }
 }
+
+/// Of a space of the same name, with the same people in it and nothing written,
+/// only who has written since is taken. That is not that the account's own letters
+/// have been there, and gone.
+#[test]
+fn a_space_that_was_made_alike_there_does_not_empty_what_is_here() {
+    let scene = Scene::going("alike");
+    let own = scene.own();
+    found(&scene.here(), &scene.did, &own, &[FAR], false);
+    write(
+        &scene.here(),
+        &scene.did,
+        &own,
+        "letters",
+        "years of them",
+        &[],
+    );
+    scene.leave(&["--without-spaces"]).done();
+    found(&scene.other.store(), &scene.did, &own, &[FAR], false);
+    for run in 0..3 {
+        let said = if run < 2 {
+            scene.copy()
+        } else {
+            scene.finish()
+        };
+        let said = said.done();
+        let here = scene.here();
+        assert_eq!(
+            notes(&here, &scene.did, &own),
+            ["letters"],
+            "run {run}: {said}"
+        );
+        assert_eq!(members(&here, &own), Some(vec![FAR.to_owned()]));
+    }
+    is_home(&scene);
+}
