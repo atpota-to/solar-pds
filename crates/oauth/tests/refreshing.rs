@@ -484,7 +484,7 @@ impl World {
             }
             other => panic!("{other:?}"),
         };
-        self.seen.gave(ID, grant.generation, now_ms);
+        self.seen.gave(ID, self.brought, now_ms);
         Some(Tokens {
             generation: grant.generation,
             until: self.now + grant.expires_in() * SECOND,

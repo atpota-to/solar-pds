@@ -58,7 +58,7 @@ fn minutes_good_for(ahead: u64) -> u64 {
     let recall = Recall {
         seen: 1,
         given_ago: 30 * 60_000,
-        earlier_ago: 30 * 60_000,
+        brought_ago: 30 * 60_000,
     };
     let Verdict::Move(change, grant) = judge_refresh(&row, &brought, recall, true, NOW) else {
         panic!("not refreshed");
@@ -79,7 +79,7 @@ fn minutes_good_for(ahead: u64) -> u64 {
             let recall = Recall {
                 seen: 2,
                 given_ago: minutes * 60_000,
-                earlier_ago: minutes * 60_000,
+                brought_ago: minutes * 60_000,
             };
             access_is_over(&row, grant.generation, ends, &recall, hour)
         })

@@ -141,16 +141,21 @@ impl Hour {
 
     /// The same for the code that `row` is, or was. Nothing was given for one
     /// that nobody has brought yet, so what has gone by since it was made is
-    /// not known. One that was brought is as old as its session has got since:
-    /// it would else be new again at each start with the clock behind, and
-    /// whoever found it in a history could end the session with it.
+    /// not known.
+    ///
+    /// One that was brought is at least as old as its session has got since,
+    /// whatever the clock says. By the clock alone it would be new again at
+    /// each start with the time not known, and whoever found it in a history
+    /// could end the session with it. It does no harm to take it for older
+    /// than it is: it is refused then as well.
     pub fn for_code(self, row: &Row<'_>, recall: &Recall) -> u64 {
-        if !self.behind {
-            no_earlier(self.now, row.created)
-        } else if row.generation > 0 {
-            self.for_session(row.refreshed, recall)
-        } else {
+        if row.generation > 0 {
+            let since = recall.given_ago.saturating_mul(1000);
+            self.now.max(row.refreshed.saturating_add(since))
+        } else if self.behind {
             self.now.max(row.created)
+        } else {
+            no_earlier(self.now, row.created)
         }
     }
 }
@@ -161,13 +166,15 @@ impl Hour {
 ///
 /// If the session was last given tokens longer ago than any of them is good
 /// for, by a clock that nobody sets, then this one has run out whatever the
-/// dates say. One from before the last refresh is judged by when the session
-/// was last given one from before it, or it would be good again each time the
-/// app refreshes. The dates say too little where the clock was once ahead: a
-/// token from then is dated ahead, and so is the row, which goes on saying how
-/// late it is until the clock has caught up. In an app that comes for tokens
-/// all the time it is never that long ago. So of tokens dated like that, none
-/// is taken that is older than the one before the last.
+/// dates say. One that came with the refresh token that was brought last is
+/// judged by when the session was last given that, or it would be good again
+/// each time the app refreshes.
+///
+/// The dates say too little where the clock was once ahead: a token from then
+/// is dated ahead, and so is the row, which goes on saying how late it is
+/// until the clock has caught up. In an app that comes for tokens all the
+/// time it is never long since it was given any. So of tokens dated like that
+/// none is taken that is older than the one the last was got with.
 pub fn access_is_over(
     row: &Row<'_>,
     generation: u32,
@@ -178,8 +185,8 @@ pub fn access_is_over(
     let now = hour.for_session(row.refreshed, recall);
     let ends = expires.saturating_mul(SECOND);
     let dated_ahead = now > hour.now || ends > now.saturating_add(ACCESS_LIFE);
-    let given_ago = if generation < row.generation {
-        recall.earlier_ago
+    let given_ago = if generation <= row.brought {
+        recall.brought_ago
     } else {
         recall.given_ago
     };
@@ -558,8 +565,8 @@ pub struct Recall {
     /// How many milliseconds ago the generation the session is at was last
     /// given out, at the least.
     pub given_ago: u64,
-    /// The same of any generation before that one.
-    pub earlier_ago: u64,
+    /// The same of the generation that was brought last.
+    pub brought_ago: u64,
 }
 
 /// What is remembered of the sessions in use: which generation each has been
@@ -586,11 +593,10 @@ pub struct Seen {
 #[derive(Debug, Clone, Copy)]
 struct Known {
     seen: u32,
-    /// The generation it was last given, and when.
-    at: u32,
     given: u64,
-    /// When it was last given one before that.
-    earlier: u64,
+    /// The generation that was brought last, and when it was last given that.
+    brought: u32,
+    before: u64,
     touched: u64,
 }
 
@@ -609,18 +615,19 @@ impl Seen {
         known.seen = known.seen.max(generation);
     }
 
-    /// The session was given `generation`, which is the one it is at, for the
-    /// first time or again: after [`Verdict::Move`] and [`Verdict::Again`]
-    /// alike, once what was to be written is written, and before the answer
-    /// is sent.
+    /// The session was given the generation it is at, for the first time or
+    /// again: after [`Verdict::Move`] and [`Verdict::Again`] alike, once
+    /// what was to be written is written, and before the answer is sent.
+    /// `brought` is the row's, as it is then. The first time that one is
+    /// brought, it is what the session had been given until now.
     ///
     /// Two requests can get here in the other order than they looked at the
     /// clock, so the time never goes back.
-    pub fn gave(&mut self, session: SessionId, generation: u32, now_ms: u64) {
+    pub fn gave(&mut self, session: SessionId, brought: u32, now_ms: u64) {
         let known = self.known(session);
-        if generation > known.at {
-            known.at = generation;
-            known.earlier = known.given;
+        if brought > known.brought {
+            known.brought = brought;
+            known.before = known.given;
         }
         known.given = known.given.max(now_ms);
     }
@@ -632,14 +639,14 @@ impl Seen {
 
     /// What is remembered of the session.
     pub fn recall(&self, session: &SessionId, now_ms: u64) -> Recall {
-        let (seen, given, earlier) = match self.sessions.get(session) {
-            Some(known) => (known.seen, known.given, known.earlier),
+        let (seen, given, before) = match self.sessions.get(session) {
+            Some(known) => (known.seen, known.given, known.before),
             None => (0, self.unknown_until, self.unknown_until),
         };
         Recall {
             seen,
             given_ago: now_ms.saturating_sub(given),
-            earlier_ago: now_ms.saturating_sub(earlier),
+            brought_ago: now_ms.saturating_sub(before),
         }
     }
 
@@ -659,9 +666,9 @@ impl Seen {
         self.count += 1;
         let known = self.sessions.entry(session).or_insert(Known {
             seen: 0,
-            at: 0,
             given: self.unknown_until,
-            earlier: self.unknown_until,
+            brought: 0,
+            before: self.unknown_until,
             touched: 0,
         });
         known.touched = self.count;
@@ -683,7 +690,7 @@ mod tests {
     const QUIET: Recall = Recall {
         seen: 0,
         given_ago: 3_600_000,
-        earlier_ago: 3_600_000,
+        brought_ago: 3_600_000,
     };
 
     /// A code just made, for a client that has no key.
@@ -1322,12 +1329,12 @@ mod tests {
         }
         assert_eq!(seen.recall(&id(1), 100_000).seen, 5);
         assert_eq!(seen.recall(&id(2), 100_000).seen, 0);
-        seen.gave(id(1), 5, 70_000);
+        seen.gave(id(1), 4, 70_000);
         let recall = Recall {
             seen: 5,
             given_ago: 30_000,
             // It may have been given one just before the server started.
-            earlier_ago: 100_000,
+            brought_ago: 100_000,
         };
         assert_eq!(seen.recall(&id(1), 100_000), recall);
         seen.forget(&id(1));
@@ -1335,27 +1342,29 @@ mod tests {
     }
 
     #[test]
-    fn when_it_was_last_given_one_before_is_remembered_beside_the_last() {
+    fn when_the_one_brought_last_was_last_given_is_remembered_beside_the_last() {
         let mut seen = Seen::new();
         let ago = |seen: &Seen, now_ms| {
             let recall = seen.recall(&id(1), now_ms);
-            (recall.given_ago, recall.earlier_ago)
+            (recall.given_ago, recall.brought_ago)
         };
         // Until something is known, it may be as late as the start.
         assert_eq!(ago(&seen, 5000), (5000, 5000));
-        seen.gave(id(1), 4, 10_000);
-        assert_eq!(ago(&seen, 15_000), (5000, 15_000));
-        // The same again is no other.
-        seen.gave(id(1), 4, 20_000);
+        // 3 was brought and 4 given, and again, to another page.
+        seen.gave(id(1), 3, 10_000);
+        seen.gave(id(1), 3, 20_000);
         assert_eq!(ago(&seen, 25_000), (5000, 25_000));
-        // The next is, and one that skips what went astray.
-        seen.gave(id(1), 5, 50_000);
-        assert_eq!(ago(&seen, 60_000), (10_000, 40_000));
-        seen.gave(id(1), 7, 90_000);
-        assert_eq!(ago(&seen, 100_000), (10_000, 50_000));
-        // And over one that looked at the clock first and came last.
-        seen.gave(id(1), 8, 80_000);
-        assert_eq!(ago(&seen, 100_000), (10_000, 10_000));
+        // 4 is brought. The answer is lost, and it is brought twice more.
+        for (now, given_ago) in [(50_000, 0), (150_000, 0), (300_000, 0)] {
+            seen.gave(id(1), 4, now);
+            assert_eq!(ago(&seen, now), (given_ago, now - 20_000));
+        }
+        // The last one given for it is, and then the time is that one's.
+        seen.gave(id(1), 7, 400_000);
+        assert_eq!(ago(&seen, 400_000), (0, 100_000));
+        // A request that looked at the clock first and came last.
+        seen.gave(id(1), 8, 390_000);
+        assert_eq!(ago(&seen, 400_000), (0, 0));
     }
 
     #[test]
@@ -1363,8 +1372,8 @@ mod tests {
         // One was given 8 at 100 s. Another had looked at the clock at 45 s,
         // and waited its turn since. A third is still on its way.
         let mut seen = Seen::new();
-        seen.gave(id(1), 8, 100_000);
-        seen.gave(id(1), 8, 45_000);
+        seen.gave(id(1), 7, 100_000);
+        seen.gave(id(1), 7, 45_000);
         seen.note(id(1), 8);
         let recall = seen.recall(&id(1), 110_000);
         assert_eq!(recall.given_ago, 10_000);
@@ -1391,12 +1400,12 @@ mod tests {
     fn at_the_most_the_session_longest_without_a_request_is_forgotten() {
         let mut seen = Seen::new();
         for number in 0..1024 {
-            seen.gave(id(number), 9, 1000 + u64::from(number));
+            seen.gave(id(number), 8, 1000 + u64::from(number));
             seen.note(id(number), 9);
         }
         seen.note(id(0), 9);
         for number in 5000..5010 {
-            seen.gave(id(number), 9, 500_000);
+            seen.gave(id(number), 8, 500_000);
         }
         assert_eq!(seen.sessions.len(), 1024);
         assert_eq!(seen.recall(&id(0), 0).seen, 9, "used since");
@@ -1417,7 +1426,7 @@ mod tests {
         }
         for number in (0..1024).rev() {
             seen.note(id(number), 9);
-            seen.gave(id(number), 9, 1000);
+            seen.gave(id(number), 8, 1000);
         }
         for number in 0..1024 {
             assert_eq!(seen.recall(&id(number), 0).seen, 9, "{number}");
@@ -1429,7 +1438,7 @@ mod tests {
         // The first to go was given its tokens at 90 s. The next has only
         // used what it had, and what is known of it is from before that.
         let mut seen = Seen::new();
-        seen.gave(id(0), 9, 90_000);
+        seen.gave(id(0), 8, 90_000);
         for number in 1..=1025 {
             seen.note(id(number), 9);
         }
@@ -1440,9 +1449,9 @@ mod tests {
     #[test]
     fn what_is_forgotten_signs_nobody_out() {
         let mut seen = Seen::new();
-        seen.gave(id(0), 8, 100_000);
+        seen.gave(id(0), 7, 100_000);
         for number in 1..=1024 {
-            seen.gave(id(number), 8, 100_001);
+            seen.gave(id(number), 7, 100_001);
         }
         // Its new token is used, and then the slow half of the pair comes.
         seen.note(id(0), 8);
@@ -1473,16 +1482,13 @@ mod tests {
         // then stands still.
         for (refreshed, now) in [(NOW - DAY, NOW), (NOW + DAY, NOW + DAY)] {
             assert_eq!(right.for_session(refreshed, &ago(5000)), now);
-            for generation in [0, 1] {
-                // The row's last refresh is no matter here.
-                let code = Row {
-                    created: refreshed,
-                    refreshed: NOW + 2 * DAY,
-                    generation,
-                    ..code_row()
-                };
-                assert_eq!(right.for_code(&code, &ago(5000)), now);
-            }
+            // The row's last refresh is no matter to a code not yet brought.
+            let code = Row {
+                created: refreshed,
+                refreshed: NOW + 2 * DAY,
+                ..code_row()
+            };
+            assert_eq!(right.for_code(&code, &ago(5000)), now);
         }
         // With it behind, what has gone by since is added, unless what is
         // written down says that it is later still.
@@ -1508,42 +1514,49 @@ mod tests {
                 ..code
             };
             let later = created + 5 * DAY + 5 * SECOND;
-            assert_eq!(behind.for_code(&used, &ago(5000)), later);
+            for hour in [behind, right] {
+                assert_eq!(hour.for_code(&used, &ago(5000)), later);
+            }
         }
     }
 
     #[test]
-    fn a_code_just_used_ends_its_session_and_an_old_one_does_not_with_the_clock_behind() {
-        // The newest post is a day older than the sign-in, and the server
-        // has just started.
-        let hour = Hour {
-            now: NOW - DAY,
-            behind: true,
-        };
-        let judge = |since: u64, ago: u64| {
-            let used = Row {
-                generation: 1,
-                refreshed: NOW + since,
-                ..code_row()
+    fn a_code_just_used_ends_its_session_and_an_old_one_does_not_whatever_the_clock_says() {
+        // The newest post is a day older than the sign-in, or the clock says
+        // so, or the sign-in was dated by one that was months ahead. The
+        // server has just started.
+        for (now, behind) in [
+            (NOW - DAY, true),
+            (NOW - DAY, false),
+            (NOW - 90 * DAY, true),
+            (NOW - 90 * DAY, false),
+        ] {
+            let hour = Hour { now, behind };
+            let judge = |since: u64, ago: u64| {
+                let used = Row {
+                    generation: 1,
+                    refreshed: NOW + since,
+                    ..code_row()
+                };
+                let recall = Recall {
+                    given_ago: ago / 1000,
+                    ..QUIET
+                };
+                judge_code(&used, &code(), false, hour.for_code(&used, &recall))
             };
-            let recall = Recall {
-                given_ago: ago / 1000,
-                ..QUIET
-            };
-            judge_code(&used, &code(), false, hour.for_code(&used, &recall))
-        };
-        assert!(matches!(judge(SECOND, 9 * MINUTE), Verdict::End(_)));
-        assert!(matches!(judge(SECOND, 10 * MINUTE), Verdict::Refuse(_)));
-        assert!(matches!(judge(5 * DAY, 0), Verdict::Refuse(_)));
+            assert!(matches!(judge(SECOND, 9 * MINUTE), Verdict::End(_)));
+            assert!(matches!(judge(SECOND, 10 * MINUTE), Verdict::Refuse(_)));
+            assert!(matches!(judge(5 * DAY, 0), Verdict::Refuse(_)));
+        }
     }
 
     #[test]
     fn an_access_token_is_over_by_its_date_or_by_what_is_remembered() {
-        let over = |generation, ends: u64, (ago, earlier): (u64, u64), refreshed| {
+        let over = |generation, ends: u64, (ago, before): (u64, u64), refreshed| {
             let recall = Recall {
                 seen: 0,
                 given_ago: ago / 1000,
-                earlier_ago: earlier / 1000,
+                brought_ago: before / 1000,
             };
             let hour = Hour {
                 now: NOW,
@@ -1569,7 +1582,7 @@ mod tests {
         // two before is.
         assert!(!over(3, NOW + SECOND, now, NOW));
         assert!(!over(2, NOW + SECOND, now, NOW));
-        // It is judged by when the session was last given one from before.
+        // It is judged by when the session was last given the one it brought.
         for generation in [2, 3] {
             assert!(!over(generation, NOW + SECOND, (0, life - SECOND), NOW));
             assert!(over(generation, NOW + SECOND, (0, life), NOW));

@@ -510,7 +510,7 @@ fn exchanged(office: Office<'_>, call: &Call, body: &[u8]) -> Result<Vec<u8>, Fa
     };
     // With the store still in hand, so that whoever comes next with the
     // token this one brought finds it noted that this one was answered.
-    hold(&memory.seen).gave(session, grant.generation, memory.now_ms());
+    hold(&memory.seen).gave(session, there.brought, memory.now_ms());
     drop(app);
     tokens(memory, &session, &there, &proof.jkt, grant)
 }

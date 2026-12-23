@@ -85,7 +85,7 @@ fn day_it_ends(ahead: u64) -> Option<u64> {
                     row.generation = change.generation;
                     row.brought = change.brought;
                     row.refreshed = change.refreshed;
-                    seen.gave(ID, change.generation, up / 1000);
+                    seen.gave(ID, change.brought, up / 1000);
                     false
                 }
                 Verdict::Refuse("the session is over") => true,

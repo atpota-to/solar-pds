@@ -474,12 +474,12 @@ fn with_the_clock_behind_it_is_time_to_look_again_by_what_went_by_in_the_session
 
 /// Review of 4f3ff35: the tokens from before a refresh are timed by it.
 #[test]
-fn when_a_session_was_last_given_the_tokens_before_is_noted_at_each_refresh() {
-    let mut desk = Desk::new("desk-earlier");
+fn when_a_session_was_last_given_what_it_brought_is_noted_at_each_refresh() {
+    let mut desk = Desk::new("desk-brought");
     let session = desk.session();
     let ago = |desk: &Desk| {
         let recall = desk.memory.recall(&session);
-        (recall.given_ago / 60_000, recall.earlier_ago / 60_000)
+        (recall.given_ago / 60_000, recall.brought_ago / 60_000)
     };
     for generation in 1..4 {
         desk.memory.pass(Duration::from_secs(10 * 60));
@@ -490,7 +490,13 @@ fn when_a_session_was_last_given_the_tokens_before_is_noted_at_each_refresh() {
         assert_eq!(desk.refresh(&token).0, 200);
         assert_eq!(ago(&desk), (0, 10));
     }
-    assert_eq!(desk.generation(&session), Some(4));
+    // The answer to the last was lost. What came with the token that is
+    // brought again gets no younger by what is given for it.
+    let token = desk.memory.kept.refresh(&session, 3);
+    desk.memory.pass(Duration::from_secs(5 * 60));
+    assert_eq!(desk.refresh(&token).0, 200);
+    assert_eq!(ago(&desk), (0, 15));
+    assert_eq!(desk.generation(&session), Some(5));
 }
 
 #[test]

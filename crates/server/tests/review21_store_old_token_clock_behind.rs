@@ -46,7 +46,7 @@ fn clock_behind(name: &str, app: &Client) -> (Server, SessionId) {
     let db = rusqlite::Connection::open(&server.path).unwrap();
     db.execute(
         "UPDATE oauth_session SET created = created + ?1, refreshed = refreshed + ?1,
-             expires = expires + ?1, generation = 9",
+             expires = expires + ?1, generation = 9, brought = 8",
         [i64::try_from(2 * DAY * 1_000_000).unwrap()],
     )
     .unwrap();

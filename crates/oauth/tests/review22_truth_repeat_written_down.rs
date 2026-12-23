@@ -51,7 +51,7 @@ fn again(row: &Row<'_>, seen: u32, now: u64) -> Verdict<'static> {
     let recall = Recall {
         seen,
         given_ago: 1000,
-        earlier_ago: 1000,
+        brought_ago: 1000,
     };
     judge_refresh(row, &brought, recall, true, now)
 }

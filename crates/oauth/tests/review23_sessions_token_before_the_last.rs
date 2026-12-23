@@ -15,6 +15,12 @@
 //! It is of use only to someone who has a copy of one and of the app's key,
 //! and for them it is what the 25 minutes are there to stop.
 //!
+//! The first mend timed one from before a refresh by when the session was
+//! last given any from before the last. If the answer to the refresh is lost
+//! and the app asks again, that is the one that was lost, and the old token
+//! was good again all the same. It is timed now by when the session was last
+//! given the generation that it brought.
+//!
 //! These go by the rules alone. A server's own time cannot be moved from
 //! here, so what it does with each request is written out.
 
@@ -57,7 +63,7 @@ impl App {
     fn signed_in(ahead: u64) -> Self {
         let then = NOW + ahead - 30 * MINUTE;
         let mut seen = Seen::new();
-        seen.gave(ID, 1, up(0) - 30 * 60_000);
+        seen.gave(ID, 0, up(0) - 30 * 60_000);
         let row = Row {
             client_id: "client",
             jkt: Some("key"),
@@ -75,13 +81,19 @@ impl App {
     }
 
     /// The access token it is given: its generation, and until when it is
-    /// good, in seconds. This is what `desk.rs` does.
+    /// good, in seconds.
     fn refresh(&mut self, at: u64) -> (u32, u64) {
+        self.bring(self.row.generation, at)
+    }
+
+    /// The same for the refresh token of a generation. This is what `desk.rs`
+    /// does.
+    fn bring(&mut self, generation: u32, at: u64) -> (u32, u64) {
         let recall = self.seen.recall(&ID, up(at));
         let brought = RefreshBrought {
             client_id: "client",
             jkt: "key",
-            generation: self.row.generation,
+            generation,
             replayed_proof: false,
             look: Look::Nothing,
         };
@@ -93,7 +105,7 @@ impl App {
         self.row.generation = change.generation;
         self.row.brought = change.brought;
         self.row.refreshed = change.refreshed;
-        self.seen.gave(ID, grant.generation, up(at));
+        self.seen.gave(ID, change.brought, up(at));
         (grant.generation, grant.issued + grant.expires_in())
     }
 
@@ -113,6 +125,19 @@ fn before_and_after(ahead: u64) -> [bool; 3] {
     let taken = [app.takes(token, 0), app.takes(token, 26)];
     app.refresh(3 * 24 * 60);
     [taken[0], taken[1], app.takes(token, 3 * 24 * 60 + 1)]
+}
+
+/// Whether an access token is taken once the app was closed for three days and
+/// has refreshed, but the first answers to that were lost. Beside it, whether
+/// those that were lost are, and the one that came.
+fn after_answers_were_lost(ahead: u64) -> [bool; 4] {
+    let mut app = App::signed_in(ahead);
+    let token = app.refresh(0);
+    let later = 3 * 24 * 60;
+    let first = app.bring(token.0, later);
+    let second = app.bring(token.0, later + 2);
+    let last = app.bring(token.0, later + 4);
+    [token, first, second, last].map(|token| app.takes(token, later + 5))
 }
 
 /// For how many minutes an access token is taken, if the app refreshes when
@@ -138,6 +163,15 @@ fn a_token_that_has_run_out_is_not_good_again_after_a_refresh_in_a_session_dated
 #[test]
 fn a_token_from_before_a_refresh_is_good_for_25_minutes_in_a_session_dated_ahead() {
     assert_eq!(minutes_good_for(20 * DAY), 25);
+}
+
+/// Those that went astray may have come after all, only late, so they are good.
+#[test]
+fn nor_is_it_if_the_first_answers_to_that_refresh_were_lost() {
+    for ahead in [20 * DAY, 0] {
+        let taken = after_answers_were_lost(ahead);
+        assert_eq!(taken, [false, true, true, true], "{ahead}");
+    }
 }
 
 /// The control: nor is it in any other session.

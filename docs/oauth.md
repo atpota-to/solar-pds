@@ -198,12 +198,12 @@ Ages are judged by the latest of the machine's clock, the newest post or
 event in the store and, for each session by itself, its own last refresh, so
 a board that starts with its clock behind does not take an old token for a
 new one. An access token is over as well once it is 25 minutes since its
-session was last given one, and one from before a refresh once it is that long
-since the last of those was given. That is counted by the time since the
-start and not by the clock. Proofs are judged by that time alone, through the
-nonce in them. While the store is [waking](power.md), a token refused only
-for its age is told 503 and not that its session is over, because an app told
-that throws the session away.
+session was last given one, and the one an app had before it refreshed once
+it is that long since it was last given that. This is counted by the time
+since the start and not by the clock. Proofs are judged by that time alone,
+through the nonce in them. While the store is [waking](power.md), a token
+refused only for its age is told 503 and not that its session is over,
+because an app told that throws the session away.
 
 A clock far *ahead* is not noticed: an app that refreshes under it is
 signed out. If something was posted meanwhile, the time goes on from there
@@ -350,13 +350,14 @@ for TLS and takes a fifth of the time `p256` does.
   longer. Two servers over one store, which this program warns of, do the
   same to such an app without any lateness.
 - **A used code that seems new.** A code that comes a second time within ten
-  minutes ends its session, as the first may have been a thief's. Where the
-  clock is behind and nothing has been posted since someone signed in to an
-  app that never refreshed, nothing says how old the code is, so for ten
-  minutes after each start it is taken for that new. So is the code of a
-  sign-in made while the clock was ahead, until that time comes. Whoever
-  finds one in a browser's history then can sign that person out of that
-  app, and gets nothing by it.
+  minutes ends its session, as the first may have been a thief's. With the
+  clock before the sign-in, and nothing posted since that, only the session
+  says how old the code is, and that gets older as its app refreshes. So in
+  an app that has hardly been used since, a code from days ago can be taken
+  for new in the first ten minutes after a start. So can the code of a
+  sign-in made while the clock was ahead, in the ten minutes after a start or
+  a refresh, until that time comes. Whoever finds one in a browser's history
+  then can sign that person out of that app, and gets nothing by it.
 - **Second factors, passkeys, a password of one's own choosing.** The
   password is the one the program made.
 - **Email.** `transition:email` is granted and there is no address to give.

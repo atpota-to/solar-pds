@@ -1133,19 +1133,26 @@ fn a_code_brought_twice_ends_the_session_for_ten_minutes_and_no_longer() {
     let tokens = app.exchange(&server, &code).tokens();
     // Months later someone finds the code in a browser's history.
     grow_old(&server, 11 * MINUTE);
-    let finder = Client {
+    let finder = |app: &Client| Client {
         key: Client::public(2).key,
         verifier: app.verifier.clone(),
         ..Client::public(1)
     };
-    for who in [&app, &finder] {
+    for who in [&app, &finder(&app)] {
         let reply = sound(who.exchange(&server, &code));
         assert_eq!(reply.error(), says(400, "invalid_grant"));
     }
     let tokens = app.refresh(&server, &tokens.refresh).tokens();
+    let out = sound(app.post(&server, "/oauth/revoke", &[("token", &tokens.refresh)]));
+    assert_eq!(out.status, 200);
     // Within ten minutes it was more likely caught on its way.
-    grow_old(&server, -2 * MINUTE);
-    let reply = sound(finder.exchange(&server, &code));
+    let app = Client::public(3);
+    let code = server.approve(&app, SCOPE);
+    let tokens = app.exchange(&server, &code).tokens();
+    let tokens = app.refresh(&server, &tokens.refresh).tokens();
+    grow_old(&server, 9 * MINUTE);
+    assert_eq!(me(&server, &app, &tokens.access), says(200, ""));
+    let reply = sound(finder(&app).exchange(&server, &code));
     assert_eq!(reply.error(), says(400, "invalid_grant"));
     assert_eq!(only_session(&server), None);
     assert_eq!(
