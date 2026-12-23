@@ -21,6 +21,8 @@ solarpds-syntax.workspace = true
 
 [dev-dependencies]
 solarpds-mst.workspace = true
+# To make the spaces that move.
+solarpds-space.workspace = true
 solarpds-testkit.workspace = true
 # To read what the `plc` commands print.
 serde_json.workspace = true

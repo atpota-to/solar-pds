@@ -24,7 +24,7 @@ use space_support::{
     ALICE, BOB, FAR, START, account, check_whole, on_disk, path, put, record, space, uri,
 };
 use std::collections::BTreeMap;
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// Whose archives the reference's are, and of which space.
@@ -264,6 +264,104 @@ fn an_archive_of_a_head_the_repo_has_left_is_not_written() {
         .unwrap();
     assert!(read(&out).1.is_empty());
     assert_eq!(empty.data, SetHash::empty().data());
+}
+
+/// For a move, whose head need not be known before: the archive and the head it
+/// is of come from one look at the repo.
+#[test]
+fn a_repo_is_written_out_as_it_stands() {
+    let dir = TempDir::new("archive-export");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    let alice = account(&store, ALICE, true);
+    let uri = uri(FAR, "room");
+    let mut out = Vec::new();
+    // Before there is anything of spaces, and where there is no repo.
+    let none = store.space_export_repo(&alice, space(&uri), &mut out);
+    assert!(none.unwrap().is_none());
+    let bytes = record("com.example.note", "one", &[]);
+    let put = put("com.example.note/a", &bytes);
+    store
+        .space_write(&alice, space(&uri), &[put], START)
+        .unwrap();
+    let elsewhere = space_support::uri(FAR, "other");
+    let none = store.space_export_repo(&alice, space(&elsewhere), &mut out);
+    assert!(none.unwrap().is_none());
+    assert!(out.is_empty());
+    let head = store
+        .space_export_repo(&alice, space(&uri), &mut out)
+        .unwrap()
+        .unwrap();
+    let there = store.space_head(&alice, space(&uri)).unwrap().unwrap();
+    assert_eq!((head.rev, head.data), (there.rev, there.data));
+    let mut same = Vec::new();
+    store
+        .space_archive(&there, &meta(ALICE, &uri, &there), &mut same)
+        .unwrap();
+    assert_eq!(out, same);
+    // One who has left is written out all the same.
+    store.deactivate(ALICE, START).unwrap();
+    let mut left = Vec::new();
+    store
+        .space_export_repo(&alice, space(&uri), &mut left)
+        .unwrap()
+        .unwrap();
+    assert_eq!(left, same);
+}
+
+/// The names in a folder.
+fn names(dir: &TempDir) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(&dir.0)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+/// An archive waits in it for as long as a client is slow, and may be somebody's
+/// whole repo.
+#[test]
+fn a_scratch_file_has_no_name_and_outlives_another_opening_of_the_store() {
+    let dir = TempDir::new("archive-scratch");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    let before = names(&dir);
+    let mut both = [store.scratch().unwrap(), store.scratch().unwrap()];
+    assert_eq!(names(&dir), before);
+    for (n, file) in both.iter_mut().enumerate() {
+        file.write_all(&[n as u8; 9_999]).unwrap();
+    }
+    // What a process that was killed between making one and taking its name
+    // away has left is cleared at the next opening, and these are not.
+    let left = dir.file(&format!("s.db.import-{:016x}", 7));
+    std::fs::write(&left, "left").unwrap();
+    Store::open(&dir.file("s.db")).unwrap();
+    assert!(!left.exists());
+    for (n, file) in both.iter_mut().enumerate() {
+        let mut back = Vec::new();
+        file.rewind().unwrap();
+        file.read_to_end(&mut back).unwrap();
+        assert_eq!(back, [n as u8; 9_999]);
+    }
+}
+
+/// Somebody is told that there is no room, and not that the server is broken.
+#[test]
+fn a_full_disk_is_told_from_any_other_failure() {
+    let io = |kind: io::ErrorKind| Error::Io(kind.into());
+    assert!(io(io::ErrorKind::StorageFull).is_full());
+    assert!(io(io::ErrorKind::QuotaExceeded).is_full());
+    assert!(io(io::ErrorKind::FileTooLarge).is_full());
+    assert!(!io(io::ErrorKind::PermissionDenied).is_full());
+    assert!(!Error::Busy.is_full());
+
+    let dir = TempDir::new("archive-no-room");
+    let conn = Connection::open(dir.file("small.db")).unwrap();
+    conn.execute_batch("PRAGMA max_page_count = 4; CREATE TABLE t (b BLOB)")
+        .unwrap();
+    let full = conn.execute("INSERT INTO t VALUES (zeroblob(100000))", []);
+    assert!(Error::Sqlite(full.unwrap_err()).is_full());
+    let other = conn.execute("INSERT INTO nowhere VALUES (1)", []);
+    assert!(!Error::Sqlite(other.unwrap_err()).is_full());
 }
 
 /// Fails after some bytes, as a full disk does.

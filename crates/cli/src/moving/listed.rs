@@ -1,0 +1,173 @@
+//! The spaces another server says an account has, and where the account's repo
+//! in each of them stands there. Both ways of moving go by it: moving in for
+//! what there is to copy, and moving out for what the new server took.
+
+use super::remote::{Failed, Remote, text_of};
+use solarpds_drisl::Value;
+use solarpds_syntax::{SpaceRef, Tid};
+use std::collections::HashSet;
+use std::hash::{BuildHasher, RandomState};
+
+/// Where a repo stands: its revision, and the digest of its records.
+pub(super) type Head = (Tid, [u8; 32]);
+
+/// How many spaces a page of the list is asked for, which is the most there can
+/// be on one.
+const PAGE: &str = "100";
+
+/// The most spaces a list may name. It is far more than anybody is in, and
+/// there so that a list that never ends does.
+const MOST: usize = 200_000;
+
+/// How many pages in a row may name nothing new. A server that leaves something
+/// out of a page may send an empty one, and has more after it.
+const EMPTY_PAGES: usize = 20;
+
+/// How long a cursor may be, in bytes.
+const CURSOR: usize = 1024;
+
+/// A space on the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Listed {
+    /// The space.
+    pub(super) space: String,
+    /// Where the account's repo in it stands; `None` if it has none there. Or
+    /// why the server did not say, which is a fault of this one alone.
+    pub(super) head: Result<Option<Head>, String>,
+}
+
+impl Listed {
+    /// Its reference, which was looked at when the list was read.
+    pub(super) fn space(&self) -> Result<SpaceRef<'_>, String> {
+        SpaceRef::new(&self.space).map_err(|e| e.to_string())
+    }
+
+    /// Whether the account is the space's authority, and so brings its policy
+    /// and its members along besides its own repo.
+    pub(super) fn is_of(&self, did: &str) -> bool {
+        self.space()
+            .is_ok_and(|space| space.authority().as_str() == did)
+    }
+}
+
+/// What a server said when it was asked which spaces an account has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Heard {
+    /// It does not know the question: it is from before there were spaces, and
+    /// has none.
+    NoSuchMethod,
+    /// All of them, and that is how many.
+    All(usize),
+}
+
+/// Asks a server for every space the account has, and gives each to `each` as
+/// the page it is on has come, once.
+///
+/// The list is not held, only a hash of each name, so as to see that it gets
+/// on: a server, hostile or broken, can neither keep it going for ever nor
+/// make it hold much.
+pub(super) fn each_space(
+    server: &Remote,
+    did: &str,
+    each: &mut dyn FnMut(&Listed) -> Result<(), String>,
+) -> Result<Heard, String> {
+    let refused = |why: &str| format!("{}'s list of {did}'s spaces {why}", server.base);
+    let (keys, mut named) = (RandomState::new(), HashSet::new());
+    let mut cursor: Option<String> = None;
+    let mut idle = 0;
+    loop {
+        let mut query = vec![("limit", PAGE)];
+        query.extend(cursor.as_deref().map(|cursor| ("cursor", cursor)));
+        let page = match server.get("com.atproto.space.listSpaces", &query) {
+            Err(e) if cursor.is_none() && e.no_such_method() => return Ok(Heard::NoSuchMethod),
+            page => page?,
+        };
+        // An answer of another form is no answer, and not that there are none.
+        let Some(Value::Array(items)) = page.get("spaces") else {
+            return Err(refused("is no list"));
+        };
+        let before = named.len();
+        for item in items {
+            let listed = listed(server, did, item)?;
+            if !named.insert(keys.hash_one(&listed.space)) {
+                continue;
+            }
+            if named.len() > MOST {
+                return Err(refused(&format!("names more than {MOST}")));
+            }
+            each(&listed)?;
+        }
+        cursor = text_of(&page, "cursor").map(str::to_owned);
+        match &cursor {
+            None => return Ok(Heard::All(named.len())),
+            Some(cursor) if cursor.len() > CURSOR => {
+                return Err(refused("goes on by a cursor longer than 1 KiB"));
+            }
+            Some(_) => {}
+        }
+        idle = if named.len() == before { idle + 1 } else { 0 };
+        if idle > EMPTY_PAGES {
+            return Err(refused("goes on without naming another"));
+        }
+    }
+}
+
+/// One space as the list has it.
+fn listed(server: &Remote, did: &str, item: &Value) -> Result<Listed, String> {
+    let space = text_of(item, "space").unwrap_or_default();
+    if SpaceRef::new(space).is_err() {
+        return Err(format!(
+            "{}'s list of {did}'s spaces has one that is not the name of a space: {:?}",
+            server.base,
+            space.chars().take(200).collect::<String>()
+        ));
+    }
+    let space = space.to_owned();
+    let head = match (item.get("repoRev"), item.get("data")) {
+        (Some(rev), Some(data)) => head(rev, data).map(Some).ok_or_else(|| {
+            format!(
+                "{}'s list gives a revision or a digest for it that is not one",
+                server.base
+            )
+        }),
+        // Neither has to be on the list. What there is of the repo is asked for
+        // before it is taken that there is none.
+        _ => match head_there(server, &space, did) {
+            Err(e) if e.status.is_some() => Err(e.words),
+            asked => Ok(asked?),
+        },
+    };
+    Ok(Listed { space, head })
+}
+
+/// Where the account's repo in a space stands at a server; `None` if it has none
+/// there.
+pub(super) fn head_there(server: &Remote, space: &str, did: &str) -> Result<Option<Head>, Failed> {
+    let query = [("space", space), ("repo", did)];
+    let latest = match server.get("com.atproto.space.getLatestCommit", &query) {
+        Err(e) if e.is("RepoNotFound") || e.is("SpaceNotFound") => return Ok(None),
+        latest => latest?,
+    };
+    let found = latest
+        .get("commit")
+        .and_then(|commit| head(commit.get("rev")?, commit.get("data")?));
+    match found {
+        Some(found) => Ok(Some(found)),
+        None => Err(Failed {
+            status: Some(200),
+            error: None,
+            words: format!(
+                "{} does not say where {did}'s repo in {space} stands",
+                server.base
+            ),
+        }),
+    }
+}
+
+/// A revision and a digest as answers give them.
+fn head(rev: &Value, data: &Value) -> Option<Head> {
+    let (Value::Text(rev), Value::Bytes(data)) = (rev, data) else {
+        return None;
+    };
+    Some((Tid::parse(rev).ok()?, data.as_slice().try_into().ok()?))
+}

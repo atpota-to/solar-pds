@@ -1,36 +1,497 @@
 //! Moving: a repo or a space taken in from another server, or given to one.
 //!
-//! None of these is answered yet.
+//! An archive goes to a file that has no name as it comes, with nothing held
+//! but one piece of it, and is only looked at once all of it is here. It is
+//! read over a connection of its own to the store, so that others are answered
+//! meanwhile: a repo is staged a little at a time and put in its place by one
+//! short transaction, and what is kept of a space is small enough for one.
+//!
+//! All of this works for an account that is not active, or whose spaces are
+//! not on: when an account moves, its identity still names the other server.
 
+use super::caller::no_space;
+use super::notifier::News;
 use super::{Call, Caller, Given, Office};
-use crate::respond::{Failure, Response, not_implemented};
+use crate::oauth::{hold, unix_micros};
+use crate::respond::procedure::nothing;
+use crate::respond::{App, Auth, Body, Failure, Response, internal, invalid, named};
+use solarpds_oauth::scope::{Action, ManageOp, SpaceNeed};
+use solarpds_space::meta::{Entry, MetaError, Reader};
+use solarpds_space::{PolicyError, star};
+use solarpds_store::space::{
+    Bound, MAX_MEMBERS, MAX_SPACES, MAX_UNHEARD, MAX_WRITERS, SpaceError, archive_head,
+    archive_whole,
+};
+use solarpds_store::{Error, Store};
+use solarpds_syntax::SpaceRef;
+use std::fs::File;
+use std::io::{self, ErrorKind, Read, Seek, Write};
+use std::sync::Mutex;
+
+/// How many archives are taken in at once. Each can have as much of the disk
+/// as the largest may, for as long as whoever sends it takes.
+const MOST: usize = 4;
+
+/// How many of those can be for one account, so that no app of one person's
+/// keeps everyone else from moving in.
+const MOST_EACH: usize = 2;
+
+/// How much of an archive is held at once on its way to or from a file, in
+/// bytes.
+const PIECE: usize = 32 * 1024;
+
+/// How large an archive that is given out can be and still be put together in
+/// memory, in bytes. Nearly all of them are smaller, and then none is kept from
+/// leaving by a disk that is full.
+const IN_MEMORY: usize = 256 * 1024;
+
+/// The type of an archive.
+const STAR: &str = "application/vnd.dasl.star";
+
+/// Whose archives are being taken in, by the accounts' numbers.
+#[derive(Debug, Default)]
+pub(crate) struct Intakes(Mutex<Vec<i64>>);
+
+/// One of the places for taking an archive in, until it is dropped.
+struct Intake<'a> {
+    /// All of them.
+    all: &'a Intakes,
+    /// The account's number.
+    account: i64,
+}
+
+impl Intakes {
+    /// None.
+    pub(crate) const fn new() -> Intakes {
+        Intakes(Mutex::new(Vec::new()))
+    }
+
+    /// Takes a place for an account, or says that it has to wait for one.
+    fn begin(&self, account: i64) -> Result<Intake<'_>, Failure> {
+        let mut all = hold(&self.0);
+        let own = all.iter().filter(|one| **one == account).count();
+        if own >= MOST_EACH || all.len() >= MOST {
+            return Err(Failure::new(
+                503,
+                "ServiceUnavailable",
+                "This server is taking in as many archives as it can at once. Try again shortly.",
+            ));
+        }
+        all.push(account);
+        Ok(Intake { all: self, account })
+    }
+}
+
+impl Drop for Intake<'_> {
+    fn drop(&mut self) {
+        let mut all = hold(&self.all.0);
+        if let Some(at) = all.iter().position(|one| *one == self.account) {
+            all.swap_remove(at);
+        }
+    }
+}
 
 /// Takes in a repo from an archive, in the place of what is there.
+///
+/// It takes leave to do anything at all in the space, whatever is in the
+/// archive, since all that the account has there is replaced.
 pub(super) fn import_repo(
-    _: Office<'_>,
+    office: Office<'_>,
     _: &Call,
-    _: &Caller,
-    _: Given<'_>,
+    caller: &Caller,
+    given: Given<'_>,
 ) -> Result<Response, Failure> {
-    Err(not_implemented())
+    let auth = account(caller)?;
+    let _place = office.memory.spaces.intakes.begin(auth.account.id)?;
+    let mut file = receive(office, given)?;
+    let head = archive_head(&mut file).map_err(repo_refused)?;
+    let space = reference(&head.space)?;
+    if let Err(refused) = may_replace(&office.app(), auth, space, &head.did) {
+        // Whoever sends a bad archive is told that, whatever else is wrong.
+        rewind(&mut file)?;
+        archive_whole(&mut file).map_err(repo_refused)?;
+        return Err(refused);
+    }
+
+    let mut store = office.app().store().another()?;
+    let mut again = true;
+    let done = loop {
+        rewind(&mut file)?;
+        let mut input = WhileThere {
+            file: &mut file,
+            office,
+            auth,
+            ended: None,
+        };
+        let done = store.space_import_repo(&auth.account, space, &mut input, unix_micros());
+        if let Some(ended) = input.ended {
+            return Err(ended);
+        }
+        match done {
+            // Written to meanwhile: what was written goes, as it would have a
+            // moment before.
+            Err(SpaceError::Overtaken) if again => again = false,
+            other => break other.map_err(repo_refused)?,
+        }
+    };
+    match done.step {
+        Some(step) => {
+            let news = News::Wrote {
+                did: auth.account.did.clone(),
+                rev: done.rev,
+                data: done.data,
+            };
+            office.notifier.changed(space.as_str(), news, step);
+        }
+        None => office.notifier.poke(),
+    }
+    Ok(nothing())
 }
 
-/// Takes in what is said of a space, with its members.
+/// Takes in what is kept of a space, its policy with its members and writers,
+/// in the place of what is there. This is how a space comes to be here.
 pub(super) fn import_space_meta(
-    _: Office<'_>,
+    office: Office<'_>,
     _: &Call,
-    _: &Caller,
-    _: Given<'_>,
+    caller: &Caller,
+    given: Given<'_>,
 ) -> Result<Response, Failure> {
-    Err(not_implemented())
+    let auth = account(caller)?;
+    let _place = office.memory.spaces.intakes.begin(auth.account.id)?;
+    let mut file = receive(office, given)?;
+    let (space, known) = read_meta(&mut file).map_err(meta_refused)?;
+    let space = reference(&space)?;
+    auth.may_space(space, SpaceNeed::Manage(ManageOp::Create))?;
+    own(auth, space)?;
+    auth.may_space(space, SpaceNeed::Manage(ManageOp::Update))?;
+    if !known {
+        return Err(unsupported());
+    }
+
+    rewind(&mut file)?;
+    let store = {
+        let app = office.app();
+        auth.still_there(&app)?;
+        app.store().another()?
+    };
+    let changed = store
+        .space_meta_import(&auth.account, space, &mut file, unix_micros())
+        .map_err(meta_refused)?;
+    let did = auth.account.did.as_str();
+    office.notifier.all_changed(space.as_str(), did, &changed);
+    // Others here who write in it may be judged anew.
+    office.notifier.poke();
+    Ok(nothing())
 }
 
-/// Gives what is said of a space, with its members.
+/// Gives what is kept of a space, its policy with its members and writers.
 pub(super) fn export_space_meta(
-    _: Office<'_>,
-    _: &Call,
-    _: &Caller,
+    office: Office<'_>,
+    call: &Call,
+    caller: &Caller,
     _: Given<'_>,
 ) -> Result<Response, Failure> {
-    Err(not_implemented())
+    let auth = account(caller)?;
+    let params = call.params();
+    let space = params.required("space")?;
+    let space = SpaceRef::new(&space)
+        .map_err(|_| invalid("The space parameter is not a reference to a space."))?;
+    auth.may_space(space, SpaceNeed::ReadSelf)?;
+    own(auth, space)?;
+
+    let store = office.app().store().another()?;
+    let hosted = store.hosted_space(space)?.ok_or_else(no_space)?;
+    let mut out = Held {
+        store: &store,
+        bytes: Vec::new(),
+        file: None,
+        len: 0,
+    };
+    store
+        .space_meta_export(&hosted, &mut out)
+        .map_err(meta_refused)?;
+    Ok(Response {
+        status: 200,
+        headers: vec![
+            ("content-type", STAR.into()),
+            ("access-control-allow-origin", "*".into()),
+        ],
+        body: out.body()?,
+    })
 }
+
+/// The account that asks. The table lets nobody else ask these.
+fn account(caller: &Caller) -> Result<&Auth, Failure> {
+    match caller {
+        Caller::Account(auth) => Ok(auth),
+        Caller::Stranger => Err(internal("a stranger was let in to move an account")),
+    }
+}
+
+/// A space's reference that has been found to be one.
+fn reference(space: &str) -> Result<SpaceRef<'_>, Failure> {
+    SpaceRef::new(space).map_err(|_| internal("an archive was read that names no space"))
+}
+
+/// Refuses whoever is not the authority of a space.
+fn own(auth: &Auth, space: SpaceRef<'_>) -> Result<(), Failure> {
+    if space.authority().as_str() == auth.account.did {
+        Ok(())
+    } else {
+        Err(not_the_authority())
+    }
+}
+
+/// Whether the caller may put an archive of the repo of `did` in the place of
+/// what they have in this space.
+fn may_replace(app: &App, auth: &Auth, space: SpaceRef<'_>, did: &str) -> Result<(), Failure> {
+    if did != auth.account.did {
+        return Err(named(
+            "RepoMismatch",
+            "The archive is of another account's repo.".into(),
+        ));
+    }
+    auth.may_space(space, SpaceNeed::Read)?;
+    for action in [Action::Create, Action::Update, Action::Delete] {
+        auth.may_space(space, SpaceNeed::Record(action, "*"))?;
+    }
+    if own(auth, space).is_ok() {
+        let hosted = app.store().hosted_space(space)?;
+        hosted
+            .filter(|hosted| hosted.policy().is_some())
+            .ok_or_else(no_space)?;
+    }
+    Ok(())
+}
+
+/// Puts a body in a file as it comes, to its end, and gives the file at its
+/// start. The store is not held meanwhile.
+fn receive(office: Office<'_>, given: Given<'_>) -> Result<File, Failure> {
+    let Given::Body(body) = given else {
+        return Err(internal("an archive was not given as it comes"));
+    };
+    let mut file = office.app().store().scratch().map_err(store_failed)?;
+    let mut piece = vec![0; PIECE];
+    loop {
+        let n = match body.read(&mut piece) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(_) => return Err(invalid("The archive did not come whole.")),
+        };
+        let came = piece.get(..n).unwrap_or_default();
+        file.write_all(came).map_err(|e| store_failed(e.into()))?;
+    }
+    rewind(&mut file)?;
+    Ok(file)
+}
+
+/// Goes back to the start of a file.
+fn rewind(file: &mut File) -> Result<(), Failure> {
+    file.rewind().map_err(|e| store_failed(e.into()))
+}
+
+/// An archive of a repo, read for as long as the session it came with is there.
+/// It is asked at the archive's end, right before what was read of it takes the
+/// place of the repo, since that can be minutes after it was asked first.
+struct WhileThere<'a> {
+    /// The archive.
+    file: &'a mut File,
+    /// Where to ask.
+    office: Office<'a>,
+    /// The session.
+    auth: &'a Auth,
+    /// What to say if it has ended.
+    ended: Option<Failure>,
+}
+
+impl Read for WhileThere<'_> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let n = self.file.read(out)?;
+        if n == 0
+            && let Err(ended) = self.auth.still_there(&self.office.app())
+        {
+            self.ended = Some(ended);
+            return Err(io::Error::other("the session has ended"));
+        }
+        Ok(n)
+    }
+}
+
+/// Reads an archive of what is kept of a space to its end, and says which space
+/// that is and whether its policy is one that is known here. Of one that is
+/// not, no more can be said than that the archive is whole.
+fn read_meta(file: &mut File) -> Result<(String, bool), SpaceError> {
+    let (mut space, mut known) = (String::new(), true);
+    let mut reader = Reader::new();
+    let mut rest = star::Reader::in_any_order(star::LIMITS);
+    let star = |e| SpaceError::Meta(MetaError::Star(e));
+    let mut piece = vec![0; PIECE];
+    loop {
+        let n = file.read(&mut piece).map_err(Error::Io)?;
+        if n == 0 {
+            break;
+        }
+        let came = piece.get(..n).unwrap_or_default();
+        reader.feed(came);
+        while known {
+            match reader.next() {
+                Ok(Some(Entry::Space(named))) => space = named.as_str().to_owned(),
+                Ok(Some(_)) => {}
+                Ok(None) => break,
+                Err(MetaError::Policy(PolicyError::Unsupported)) => known = false,
+                Err(e) => return Err(SpaceError::Meta(e)),
+            }
+        }
+        rest.feed(came);
+        while rest.next().map_err(star)?.is_some() {}
+    }
+    rest.finish().map_err(star)?;
+    if known {
+        reader.finish().map_err(SpaceError::Meta)?;
+    }
+    Ok((space, known))
+}
+
+/// An archive on its way out: in memory while it is small, and from then on in
+/// a file.
+struct Held<'a> {
+    /// Beside which the file is made.
+    store: &'a Store,
+    /// What there is, if it is not in a file.
+    bytes: Vec<u8>,
+    /// The file.
+    file: Option<File>,
+    /// How many bytes there are.
+    len: u64,
+}
+
+impl Write for Held<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.file.is_none() && self.bytes.len() + bytes.len() > IN_MEMORY {
+            let mut file = self.store.scratch().map_err(|e| match e {
+                Error::Io(e) => e,
+                e => io::Error::other(e),
+            })?;
+            file.write_all(&std::mem::take(&mut self.bytes))?;
+            self.file = Some(file);
+        }
+        match &mut self.file {
+            Some(file) => file.write_all(bytes)?,
+            None => self.bytes.extend_from_slice(bytes),
+        }
+        self.len += bytes.len() as u64;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Held<'_> {
+    /// All of it, as the body of an answer.
+    fn body(self) -> Result<Body, Failure> {
+        match self.file {
+            None => Ok(Body::Bytes(self.bytes)),
+            Some(mut file) => {
+                rewind(&mut file)?;
+                Ok(Body::File(file, self.len))
+            }
+        }
+    }
+}
+
+/// The refusal of who is not a space's authority.
+fn not_the_authority() -> Failure {
+    named(
+        "NotAuthorized",
+        "Only the account whose space it is may do this.".into(),
+    )
+}
+
+/// The refusal of a policy that nobody here could hold a space to.
+fn unsupported() -> Failure {
+    named("UnsupportedPolicy", PolicyError::Unsupported.to_string())
+}
+
+/// Why an archive of a repo was not taken in.
+fn repo_refused(e: SpaceError) -> Failure {
+    refused(e, "InvalidRepoFile")
+}
+
+/// Why an archive of a space was not taken in, or not made.
+fn meta_refused(e: SpaceError) -> Failure {
+    refused(e, "InvalidSpaceMeta")
+}
+
+/// The refusal for an error of the store, where `bad` is the name for an archive
+/// that is no good.
+fn refused(e: SpaceError, bad: &'static str) -> Failure {
+    let busy = |message: &'static str| Failure::new(503, "ServiceUnavailable", message);
+    match e {
+        SpaceError::Store(e) => store_failed(e),
+        SpaceError::Overtaken => busy(
+            "The repo was written to while the archive was being taken in, and nothing was taken \
+             from it. Try again once whatever writes to it is done.",
+        ),
+        SpaceError::NoSpace | SpaceError::Deleted => no_space(),
+        SpaceError::NotTheAuthority => not_the_authority(),
+        SpaceError::Meta(MetaError::Policy(PolicyError::Unsupported)) => unsupported(),
+        SpaceError::Archive(e) => named(bad, e.to_string()),
+        SpaceError::Meta(e) => named(bad, e.to_string()),
+        SpaceError::FutureRev => named(
+            bad,
+            "The archive has a revision that is more than five minutes ahead of this server's \
+             clock."
+                .into(),
+        ),
+        SpaceError::TooMany(bound) => invalid(too_many(bound)),
+        e => internal(e),
+    }
+}
+
+/// What there would be too many of.
+fn too_many(bound: Bound) -> String {
+    match bound {
+        Bound::Members => {
+            format!("A space can have at most {MAX_MEMBERS} members here, and this has more.")
+        }
+        Bound::Writers => {
+            format!("A space can have at most {MAX_WRITERS} writers here, and this has more.")
+        }
+        Bound::Spaces => {
+            format!("An account can have at most {MAX_SPACES} spaces of its own here.")
+        }
+        Bound::Unheard => format!(
+            "The account has {MAX_UNHEARD} repos in spaces whose servers have never answered. It \
+             can have no more until one of them does."
+        ),
+        Bound::Writes | Bound::Listeners | Bound::Revoked => {
+            "There is more in the archive than can be kept here.".into()
+        }
+    }
+}
+
+/// The answer when the store fails. A disk that is full is said to be: whoever
+/// moves in can go elsewhere, or have room made.
+fn store_failed(e: Error) -> Failure {
+    if e.is_busy() {
+        return Failure::new(
+            503,
+            "ServiceUnavailable",
+            "Something else has had this server's store for too long. Try again shortly.",
+        );
+    }
+    let full = e.is_full();
+    let mut failure = Failure::from(e);
+    if full {
+        failure.message = "This server has no room left on its disk.".into();
+    }
+    failure
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
+#[path = "moving_tests.rs"]
+mod tests;

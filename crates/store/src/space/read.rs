@@ -57,7 +57,7 @@ fn records_sql(values: bool, reverse: bool) -> &'static str {
 /// The query behind [`Store::spaces_of`]: the spaces that an account has a repo
 /// in, and those between two references whose authority it is.
 const SPACES_SQL: &str = "
-SELECT s.uri, s.policy IS NULL AND s.deleted IS NOT NULL
+SELECT s.uri, s.policy IS NULL
 FROM (SELECT space AS id FROM space_repo WHERE account = ?2
       UNION SELECT id FROM space WHERE uri > ?3 AND uri < ?4 AND host = ?2) n
 CROSS JOIN space s ON s.id = n.id
@@ -203,6 +203,10 @@ impl Store {
     /// The head of the archive a repo came from, its revision and its digest,
     /// until the repo is first written to here. By them a move that is run
     /// again sees whether anything has been written where it came from.
+    ///
+    /// It is let go when the account is deactivated. So a repo of an account
+    /// that is not active and has one was brought by the move that is under way,
+    /// and not by one before it.
     pub fn space_source(&self, head: &SpaceHead) -> Result<Option<(Tid, [u8; 32])>, Error> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT source_rev, source_data FROM space_repo
@@ -272,9 +276,10 @@ impl Store {
     /// references in order, after one of them: those of one authority, or of
     /// one type, if either is given.
     ///
-    /// A space the account has deleted is not among them. One that somebody
-    /// else has deleted is, for whoever has a repo in it: the repo is still
-    /// theirs, and nobody has to tell them.
+    /// A space of its own that the account has deleted is not among them, and nor
+    /// is one that it has taken along to another server and not brought back.
+    /// One that somebody else has deleted is, for whoever has a repo in it: the
+    /// repo is still theirs, and nobody has to tell them.
     pub fn spaces_of(
         &self,
         account: &Account,

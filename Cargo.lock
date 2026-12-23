@@ -519,6 +519,7 @@ dependencies = [
  "solarpds-mst",
  "solarpds-repo",
  "solarpds-server",
+ "solarpds-space",
  "solarpds-store",
  "solarpds-syntax",
  "solarpds-testkit",

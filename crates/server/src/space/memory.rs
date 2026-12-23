@@ -12,6 +12,7 @@
 //! the time of day, which is what a token has.
 
 use super::identities::Identities;
+use super::moving::Intakes;
 use crate::oauth::hold;
 use solarpds_drisl::sha256;
 use solarpds_space::{CLOCK_SKEW_SECS, MAX_DELEGATION_SECS};
@@ -36,6 +37,8 @@ pub(crate) struct SpaceMemory {
     /// How often each had word of credentials taken back. They are counted
     /// apart, so that no crowd of the others keeps one of these out.
     pub(super) revocations: Mutex<Counts>,
+    /// The archives that are being taken in.
+    pub(super) intakes: Intakes,
     /// The tokens that are good once, and were used.
     once: Mutex<Once>,
     /// The credentials taken back that could not be written down.
@@ -63,6 +66,7 @@ impl SpaceMemory {
             uses: Mutex::new(Uses::new()),
             writes: Mutex::new(Counts::new()),
             revocations: Mutex::new(Counts::new()),
+            intakes: Intakes::new(),
             once: Mutex::new(Once::new()),
             revoked: Mutex::new(Revoked::new()),
             off: Mutex::default(),

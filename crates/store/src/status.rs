@@ -40,6 +40,7 @@ impl Store {
             "UPDATE account SET status = ?2 WHERE id = ?1",
             (id, DEACTIVATED),
         )?;
+        crate::space::forget_sources(&tx, id)?;
         append_event(
             &tx,
             id,

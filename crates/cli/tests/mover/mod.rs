@@ -1,0 +1,893 @@
+//! What the tests of moving with spaces share: a PLC directory and other PDSs
+//! on this machine, and the program that moves an account between them.
+//!
+//! Each PDS keeps its accounts in a store of its own, so that what one is sent
+//! is checked as a server checks it, and what comes back is what was kept. Over
+//! HTTP it answers as the reference does, one request a connection, and any of
+//! its answers can be given another by a test.
+
+#![allow(
+    dead_code,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+use crate::common::TempDir;
+use serde_json::{Value as Json, json};
+use solarpds_drisl::{Cid, Value};
+use solarpds_repo::plc;
+use solarpds_repo::{Curve, SigningKey};
+use solarpds_space::{Member, Policy};
+use solarpds_store::space::{SpaceWrite, archive_head};
+use solarpds_store::{Account, BlobAdded, ImportOptions, Store};
+use solarpds_syntax::{Did, RepoPath, SpaceRef};
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub const NOTE: &str = "com.example.note";
+/// An authority whose server is none of those here.
+pub const FAR: &str = "did:plc:farfarfarfarfarfarfarfar";
+
+/// When an account that is made for one that moves in has its empty repo from.
+const LONG_AGO: u64 = 1_600_000_000_000_000;
+
+/// The time in microseconds.
+pub fn now() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    u64::try_from(since.as_micros()).unwrap()
+}
+
+pub fn space(uri: &str) -> SpaceRef<'_> {
+    SpaceRef::new(uri).unwrap()
+}
+
+pub fn room(authority: &str, key: &str) -> String {
+    format!("at:space/{authority}/com.example.room/{key}")
+}
+
+// ── The program ──
+
+fn program() -> Command {
+    match std::env::var("SOLARPDS_TEST_RUNNER") {
+        Ok(runner) if !runner.trim().is_empty() => {
+            let mut words = runner.split_whitespace();
+            let mut command = Command::new(words.next().unwrap());
+            command.args(words).arg(env!("CARGO_BIN_EXE_solarpds"));
+            command
+        }
+        _ => Command::new(env!("CARGO_BIN_EXE_solarpds")),
+    }
+}
+
+/// The program with these words, to be started by whoever asks.
+pub fn solarpds(dir: &TempDir, args: &[&str]) -> Command {
+    let mut command = program();
+    command.current_dir(&dir.0).args(args);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+}
+
+/// What a run of the program came to.
+pub struct Ran {
+    pub ok: bool,
+    pub said: String,
+}
+
+impl Ran {
+    pub fn of(output: &Output) -> Ran {
+        Ran {
+            ok: output.status.success(),
+            said: format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            ),
+        }
+    }
+
+    /// It did what it was asked. Gives what it said.
+    #[track_caller]
+    pub fn done(self) -> String {
+        assert!(self.ok, "{}", self.said);
+        self.said
+    }
+
+    /// It stopped, and said each of these.
+    #[track_caller]
+    pub fn stopped(self, saying: &[&str]) -> String {
+        assert!(!self.ok, "it did not stop: {}", self.said);
+        assert!(!self.said.contains(".. "), "{}", self.said);
+        for words in saying {
+            assert!(self.said.contains(words), "no {words:?} in:\n{}", self.said);
+        }
+        self.said
+    }
+}
+
+/// Holds that something was said.
+#[track_caller]
+pub fn says(said: &str, words: &str) {
+    assert!(said.contains(words), "no {words:?} in:\n{said}");
+}
+
+// ── A server on this machine ──
+
+/// A request as a server here sees it.
+pub struct Req {
+    pub method: String,
+    /// The method's name, or for the directory the path.
+    pub nsid: String,
+    pub query: BTreeMap<String, String>,
+    /// Whom the token is for: a session's token here is the account's DID.
+    pub who: String,
+    pub body: Vec<u8>,
+}
+
+impl Req {
+    pub fn asked(&self, name: &str) -> &str {
+        self.query.get(name).map_or("", String::as_str)
+    }
+
+    fn json(&self) -> Json {
+        serde_json::from_slice(&self.body).unwrap()
+    }
+}
+
+/// An answer.
+#[derive(Clone)]
+pub struct Reply {
+    pub status: u16,
+    pub kind: &'static str,
+    pub body: Vec<u8>,
+    /// How many bytes of it are sent before the connection is closed, if not
+    /// all of them.
+    pub cut: Option<usize>,
+    /// Whether the connection is then held open instead.
+    pub hang: bool,
+}
+
+impl Reply {
+    pub fn of(status: u16, kind: &'static str, body: Vec<u8>) -> Reply {
+        Reply {
+            status,
+            kind,
+            body,
+            cut: None,
+            hang: false,
+        }
+    }
+
+    pub fn json(body: &Json) -> Reply {
+        Reply::of(200, "application/json", body.to_string().into_bytes())
+    }
+
+    pub fn error(status: u16, name: &str, message: &str) -> Reply {
+        let body = json!({"error": name, "message": message});
+        Reply::of(status, "application/json", body.to_string().into_bytes())
+    }
+
+    pub fn nothing() -> Reply {
+        Reply::of(200, "text/plain", Vec::new())
+    }
+
+    fn star(body: Vec<u8>) -> Reply {
+        Reply::of(200, "application/vnd.dasl.star", body)
+    }
+
+    /// The same, broken off after so many bytes.
+    pub fn cut(mut self, after: usize) -> Reply {
+        self.cut = Some(after);
+        self
+    }
+
+    /// The same, and nothing more after so many bytes.
+    pub fn hanging(mut self, after: usize) -> Reply {
+        self.cut = Some(after);
+        self.hang = true;
+        self
+    }
+}
+
+/// What a test has a server say in the place of what it would: `None` for that.
+pub type Twist = Box<dyn FnMut(&Req) -> Option<Reply> + Send>;
+
+type Handler = Arc<dyn Fn(&Req) -> Reply + Send + Sync>;
+
+fn decoded(text: &str) -> String {
+    let mut out = Vec::new();
+    let mut bytes = text.bytes();
+    while let Some(b) = bytes.next() {
+        if b == b'%' {
+            let hex = [bytes.next().unwrap(), bytes.next().unwrap()];
+            let hex = std::str::from_utf8(&hex).unwrap().to_owned();
+            out.push(u8::from_str_radix(&hex, 16).unwrap());
+        } else {
+            out.push(b);
+        }
+    }
+    String::from_utf8(out).unwrap()
+}
+
+/// Reads one request; `None` if it breaks off.
+fn read_request(stream: &mut TcpStream) -> Option<Req> {
+    let mut got = Vec::new();
+    let mut piece = [0u8; 65536];
+    let end = loop {
+        if let Some(at) = got.windows(4).position(|w| w == b"\r\n\r\n") {
+            break at;
+        }
+        let n = stream.read(&mut piece).ok().filter(|n| *n != 0)?;
+        got.extend_from_slice(&piece[..n]);
+    };
+    let head = String::from_utf8(got[..end].to_vec()).unwrap();
+    let header = |name: &str| {
+        head.lines().find_map(|line| {
+            let (found, value) = line.split_once(':')?;
+            found
+                .eq_ignore_ascii_case(name)
+                .then(|| value.trim().to_owned())
+        })
+    };
+    let length: usize = header("content-length").map_or(0, |v| v.parse().unwrap());
+    let mut body = got[end + 4..].to_vec();
+    while body.len() < length {
+        let n = stream.read(&mut piece).ok().filter(|n| *n != 0)?;
+        body.extend_from_slice(&piece[..n]);
+    }
+    let mut words = head.split(' ');
+    let method = words.next().unwrap().to_owned();
+    let target = words.next().unwrap();
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let query = query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .map(|(name, value)| (name.to_owned(), decoded(value)))
+        .collect();
+    Some(Req {
+        method,
+        nsid: path.trim_start_matches("/xrpc/").to_owned(),
+        query,
+        who: header("authorization")
+            .and_then(|v| v.strip_prefix("Bearer ").map(str::to_owned))
+            .unwrap_or_default(),
+        body,
+    })
+}
+
+/// Answers whoever connects, each in a thread, as long as the test runs.
+fn serve(listener: TcpListener, handler: Handler) {
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let handler = handler.clone();
+            std::thread::spawn(move || {
+                let Some(req) = read_request(&mut stream) else {
+                    return;
+                };
+                let reply = handler(&req);
+                let sent = reply.cut.unwrap_or(reply.body.len()).min(reply.body.len());
+                // One that hangs before its first byte says nothing at all: the
+                // head of an answer with no body is all of it.
+                if !(reply.hang && sent == 0) {
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 {} X\r\ncontent-type: {}\r\ncontent-length: {}\r\nconnection: \
+                         close\r\n\r\n",
+                        reply.status,
+                        reply.kind,
+                        reply.body.len()
+                    );
+                    let _ = stream.write_all(&reply.body[..sent]);
+                }
+                if reply.hang {
+                    // Until the one who asked is gone.
+                    let _ = stream.read(&mut [0u8; 1]);
+                }
+                let _ = stream.shutdown(Shutdown::Both);
+            });
+        }
+    });
+}
+
+// ── The PLC directory ──
+
+/// A PLC directory: it keeps what is sent and gives it back.
+#[derive(Clone)]
+pub struct Directory {
+    pub url: String,
+    log: Arc<Mutex<Vec<(String, Value)>>>,
+    twist: Arc<Mutex<Option<Twist>>>,
+}
+
+impl Directory {
+    pub fn start() -> Directory {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let here = Directory {
+            url: format!("http://{}", listener.local_addr().unwrap()),
+            log: Arc::default(),
+            twist: Arc::default(),
+        };
+        let at = here.clone();
+        serve(
+            listener,
+            Arc::new(move |req| {
+                let did = req.nsid.trim_start_matches('/').trim_end_matches("/log");
+                let twisted = at.twist.lock().unwrap().as_mut().and_then(|t| t(req));
+                if let Some(reply) = twisted {
+                    return reply;
+                }
+                if req.method == "POST" {
+                    at.take(did, solarpds_drisl::from_json(&req.body).unwrap());
+                    return Reply::nothing();
+                }
+                Reply::of(200, "application/json", text(&Value::Array(at.log(did))))
+            }),
+        );
+        here
+    }
+
+    /// Keeps an operation.
+    pub fn take(&self, did: &str, op: Value) {
+        self.log.lock().unwrap().push((did.to_owned(), op));
+    }
+
+    /// A DID's operations.
+    pub fn log(&self, did: &str) -> Vec<Value> {
+        let log = self.log.lock().unwrap();
+        log.iter()
+            .filter(|(of, _)| of == did)
+            .map(|(_, op)| op.clone())
+            .collect()
+    }
+
+    /// What a DID's last operation says.
+    pub fn state(&self, did: &str) -> plc::State {
+        plc::state_of(self.log(did).last().unwrap()).unwrap()
+    }
+
+    /// The key a DID has by a name.
+    pub fn key(&self, did: &str, name: &str) -> Option<String> {
+        let state = self.state(did);
+        let mut keys = state.verification_methods.into_iter();
+        keys.find(|(n, _)| n == name).map(|(_, key)| key)
+    }
+
+    /// Where a DID says its account is.
+    pub fn endpoint(&self, did: &str) -> String {
+        self.state(did).services[0].1.endpoint.clone()
+    }
+
+    pub fn twist(&self, twist: impl FnMut(&Req) -> Option<Reply> + Send + 'static) {
+        *self.twist.lock().unwrap() = Some(Box::new(twist));
+    }
+
+    pub fn straight(&self) {
+        *self.twist.lock().unwrap() = None;
+    }
+}
+
+fn text(value: &Value) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    assert!(value.encode(&mut bytes));
+    let mut out = Vec::new();
+    solarpds_drisl::to_json(&bytes, &mut out).unwrap();
+    out
+}
+
+// ── Another PDS ──
+
+/// A PDS on this machine.
+#[derive(Clone)]
+pub struct Pds {
+    pub url: String,
+    /// Its store's file.
+    pub db: PathBuf,
+    directory: Directory,
+    asked: Arc<Mutex<Vec<String>>>,
+    twist: Arc<Mutex<Option<Twist>>>,
+    /// Held while a request is answered, so that a test's look at the store
+    /// comes before one or after it.
+    turn: Arc<Mutex<()>>,
+}
+
+impl Pds {
+    pub fn start(dir: &TempDir, name: &str, directory: &Directory) -> Pds {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let here = Pds {
+            url: format!("http://{}", listener.local_addr().unwrap()),
+            db: dir.file(&format!("{name}.db")),
+            directory: directory.clone(),
+            asked: Arc::default(),
+            twist: Arc::default(),
+            turn: Arc::default(),
+        };
+        drop(Store::open(&here.db).unwrap());
+        let at = here.clone();
+        serve(
+            listener,
+            Arc::new(move |req| {
+                at.asked.lock().unwrap().push(req.nsid.clone());
+                let twisted = at.twist.lock().unwrap().as_mut().and_then(|t| t(req));
+                twisted.unwrap_or_else(|| {
+                    let _turn = at.turn.lock().unwrap();
+                    at.answer(req)
+                })
+            }),
+        );
+        here
+    }
+
+    /// Has it say something else from now on, where `twist` says what.
+    pub fn twist(&self, twist: impl FnMut(&Req) -> Option<Reply> + Send + 'static) {
+        *self.twist.lock().unwrap() = Some(Box::new(twist));
+    }
+
+    /// Has it answer as it would again.
+    pub fn straight(&self) {
+        *self.twist.lock().unwrap() = None;
+    }
+
+    /// Makes it one from before spaces, which answers so to what it does not
+    /// know.
+    pub fn before_spaces(&self, unknown: &Reply) {
+        let unknown = unknown.clone();
+        self.twist(move |req| {
+            let of_spaces = req.nsid.starts_with("com.atproto.space.");
+            of_spaces.then(|| unknown.clone())
+        });
+    }
+
+    /// How often it has been asked for a method since the last time.
+    pub fn asked(&self, nsid: &str) -> usize {
+        let mut asked = self.asked.lock().unwrap();
+        let before = asked.len();
+        asked.retain(|a| a != nsid);
+        before - asked.len()
+    }
+
+    pub fn store(&self) -> Store {
+        Store::open(&self.db).unwrap()
+    }
+
+    /// What it would answer, for a twist that changes some of it.
+    pub fn answer(&self, req: &Req) -> Reply {
+        let mut store = self.store();
+        let by = |name: &str| {
+            store
+                .account(name)
+                .unwrap()
+                .or_else(|| store.account_by_handle(name).unwrap())
+        };
+        let refused =
+            |e: &dyn std::fmt::Display| Reply::error(400, "InvalidRequest", &e.to_string());
+        match req.nsid.as_str() {
+            "com.atproto.server.describeServer" => {
+                return Reply::json(
+                    &json!({"did": "did:web:pds.test", "availableUserDomains": []}),
+                );
+            }
+            "com.atproto.server.createSession" => {
+                let name = req.json()["identifier"].as_str().unwrap().to_owned();
+                return match by(&name) {
+                    Some(account) => Reply::json(&json!({
+                        "did": account.did, "handle": "mover.test",
+                        "accessJwt": account.did, "refreshJwt": "refresh",
+                    })),
+                    None => Reply::error(
+                        401,
+                        "AuthenticationRequired",
+                        "Invalid identifier or password",
+                    ),
+                };
+            }
+            // With an empty repo from long ago, and deactivated: the one that is
+            // brought is newer.
+            "com.atproto.server.createAccount" => {
+                let did = req.json()["did"].as_str().unwrap().to_owned();
+                let key = SigningKey::from_bytes(Curve::K256, &[0x32; 32]).unwrap();
+                let state = self.directory.state(&did);
+                let mut doc = Vec::new();
+                assert!(plc::document(&did, &state).encode(&mut doc));
+                store
+                    .keep_published_account(&did, &key, Some(&[0x33; 32]), None, &doc, LONG_AGO)
+                    .unwrap();
+                store.deactivate(&did, LONG_AGO).unwrap();
+                return Reply::json(&json!({
+                    "did": did, "handle": "mover.test", "accessJwt": did, "refreshJwt": "refresh",
+                }));
+            }
+            "com.atproto.repo.importRepo" => {
+                let options = ImportOptions {
+                    expect_did: Some(&req.who),
+                    deactivated: true,
+                    ..ImportOptions::default()
+                };
+                return match store.replace_repo(&mut &req.body[..], &options) {
+                    Ok(_) => Reply::nothing(),
+                    Err(e) => refused(&e),
+                };
+            }
+            _ => {}
+        }
+        let Some(account) = by(if req.who.is_empty() {
+            req.asked("did")
+        } else {
+            &req.who
+        }) else {
+            return Reply::error(400, "AccountNotFound", "No such account.");
+        };
+        self.answer_account(req, &mut store, &account)
+    }
+
+    /// The answers to what is asked of one account.
+    fn answer_account(&self, req: &Req, store: &mut Store, account: &Account) -> Reply {
+        let did = account.did.as_str();
+        let refused =
+            |e: &dyn std::fmt::Display| Reply::error(400, "InvalidRequest", &e.to_string());
+        match req.nsid.as_str() {
+            "com.atproto.sync.getLatestCommit" => Reply::json(
+                &json!({"cid": account.commit.to_string(), "rev": account.rev.to_string()}),
+            ),
+            "com.atproto.sync.getRepo" => {
+                let mut car = Vec::new();
+                store.export_repo(did, &mut car).unwrap();
+                Reply::of(200, "application/vnd.ipld.car", car)
+            }
+            "com.atproto.sync.getBlob" => {
+                let cid = Cid::parse(req.asked("cid")).unwrap();
+                match store.blob(account, &cid).unwrap() {
+                    Some(blob) => Reply::of(200, "image/png", std::fs::read(blob.path).unwrap()),
+                    None => Reply::error(400, "BlobNotFound", "Blob not found"),
+                }
+            }
+            "app.bsky.actor.getPreferences" => Reply::json(&json!({"preferences": []})),
+            "app.bsky.actor.putPreferences"
+            | "com.atproto.identity.requestPlcOperationSignature" => Reply::nothing(),
+            "com.atproto.identity.signPlcOperation" => {
+                let wanted = solarpds_drisl::from_json(&req.body).unwrap();
+                let log = self.directory.log(did);
+                let prev = plc::cid(log.last().unwrap()).unwrap();
+                let op = plc::state_of(&wanted).unwrap().operation(Some(&prev));
+                let op = plc::sign(&op, &store.plc_rotation_key().unwrap()).unwrap();
+                let op: Json = serde_json::from_slice(&text(&op)).unwrap();
+                Reply::json(&json!({"operation": op}))
+            }
+            "com.atproto.server.deactivateAccount" => {
+                store.deactivate(did, now()).unwrap();
+                Reply::nothing()
+            }
+            // It looks at the identity again, as every server does then.
+            "com.atproto.server.activateAccount" => {
+                let mut doc = Vec::new();
+                assert!(plc::document(did, &self.directory.state(did)).encode(&mut doc));
+                store
+                    .set_identity(did, Some("mover.test"), &doc, now())
+                    .unwrap();
+                store.activate(did, now()).unwrap();
+                Reply::nothing()
+            }
+            "com.atproto.repo.listMissingBlobs" => {
+                let missing = store.missing_blobs(account).unwrap();
+                let missing: Vec<Json> = missing
+                    .iter()
+                    .map(|cid| json!({"cid": cid.to_string(), "recordUri": "at://x/y/z"}))
+                    .collect();
+                Reply::json(&json!({"blobs": missing}))
+            }
+            "com.atproto.repo.uploadBlob" => {
+                match store.upload_blob(account, &mut &req.body[..], "image/png", now()) {
+                    Ok(BlobAdded::Added(info) | BlobAdded::AlreadyHere(info)) => {
+                        Reply::json(&json!({"blob": {
+                            "$type": "blob", "ref": {"$link": info.cid.to_string()},
+                            "mimeType": info.mime, "size": info.size,
+                        }}))
+                    }
+                    Err(e) => refused(&e),
+                }
+            }
+            "com.atproto.identity.getRecommendedDidCredentials" => {
+                let kem = store.kem_key(account).unwrap().unwrap();
+                let kem = SigningKey::from_bytes(Curve::P256, &kem).unwrap().public();
+                Reply::json(&json!({
+                    "rotationKeys": [store.plc_rotation_key().unwrap().public().to_did_key()],
+                    "alsoKnownAs": ["at://mover.test"],
+                    "verificationMethods": {
+                        "atproto":
+                            store.signing_key_public(account).unwrap().unwrap().to_did_key(),
+                        "atproto_kem": kem.to_did_key(),
+                    },
+                    "services": {"atproto_pds": {
+                        "type": "AtprotoPersonalDataServer", "endpoint": self.url,
+                    }},
+                }))
+            }
+            _ => self.answer_spaces(req, store, account),
+        }
+    }
+
+    /// The answers of a server that has spaces.
+    fn answer_spaces(&self, req: &Req, store: &mut Store, account: &Account) -> Reply {
+        let refused =
+            |e: &dyn std::fmt::Display| Reply::error(400, "InvalidRequest", &e.to_string());
+        let named = req.asked("space").to_owned();
+        let none = || Reply::error(400, "SpaceNotFound", "Space not found");
+        match req.nsid.as_str() {
+            "com.atproto.space.listSpaces" => {
+                let limit: usize = req.asked("limit").parse().unwrap_or(50);
+                let mut uris = Vec::new();
+                let after = Some(req.asked("cursor")).filter(|c| !c.is_empty());
+                store
+                    .spaces_of(account, None, None, after, &mut |uri| {
+                        uris.push(uri.to_owned());
+                        uris.len() < limit
+                    })
+                    .unwrap();
+                let spaces: Vec<Json> = uris
+                    .iter()
+                    .map(|uri| match store.space_head(account, space(uri)).unwrap() {
+                        Some(head) => json!({
+                            "space": uri, "repoRev": head.rev.to_string(),
+                            "data": {"$bytes": base64(&head.data)},
+                        }),
+                        None => json!({"space": uri}),
+                    })
+                    .collect();
+                let mut page = json!({"spaces": spaces});
+                if uris.len() == limit {
+                    page["cursor"] = json!(uris.last().unwrap());
+                }
+                Reply::json(&page)
+            }
+            "com.atproto.space.getLatestCommit" => {
+                match store.space_head(account, space(&named)).unwrap() {
+                    Some(head) => Reply::json(&json!({"commit": {
+                        "ver": 1, "repo": account.did, "space": named,
+                        "rev": head.rev.to_string(), "data": {"$bytes": base64(&head.data)},
+                    }})),
+                    None => Reply::error(400, "RepoNotFound", "Could not find repo for space"),
+                }
+            }
+            "com.atproto.space.getRepo" => {
+                let mut star = Vec::new();
+                match store
+                    .space_export_repo(account, space(&named), &mut star)
+                    .unwrap()
+                {
+                    Some(_) => Reply::star(star),
+                    None => Reply::error(400, "RepoNotFound", "Could not find repo for space"),
+                }
+            }
+            "com.atproto.space.getBlob" => {
+                let cid = Cid::parse(req.asked("cid")).unwrap();
+                let head = store.space_head(account, space(&named)).unwrap().unwrap();
+                match store.space_blob(&head, &cid).unwrap() {
+                    Some(blob) => Reply::of(200, "image/png", std::fs::read(blob.path).unwrap()),
+                    None => Reply::error(400, "BlobNotFound", "Blob not found"),
+                }
+            }
+            "com.atproto.space.exportSpaceMeta" => {
+                let mut star = Vec::new();
+                match store.hosted_space(space(&named)).unwrap() {
+                    Some(hosted) if hosted.policy().is_some() => {
+                        store.space_meta_export(&hosted, &mut star).unwrap();
+                        Reply::star(star)
+                    }
+                    _ => none(),
+                }
+            }
+            "com.atproto.space.importSpaceMeta" => {
+                let mut uri = None;
+                let mut reader = solarpds_space::meta::Reader::new();
+                reader.feed(&req.body);
+                if let Ok(Some(solarpds_space::meta::Entry::Space(of))) = reader.next() {
+                    uri = Some(of.as_str().to_owned());
+                }
+                let uri = uri.unwrap();
+                match store.space_meta_import(account, space(&uri), &mut &req.body[..], now()) {
+                    Ok(_) => Reply::nothing(),
+                    Err(e) => refused(&e),
+                }
+            }
+            "com.atproto.space.importRepo" => {
+                let head = archive_head(&mut &req.body[..]).unwrap();
+                match store.space_import_repo(
+                    account,
+                    space(&head.space),
+                    &mut &req.body[..],
+                    now(),
+                ) {
+                    Ok(_) => Reply::nothing(),
+                    Err(e) => refused(&e),
+                }
+            }
+            "com.atproto.space.deleteSpace" => {
+                let uri = req.json()["space"].as_str().unwrap().to_owned();
+                match store.hosted_space(space(&uri)).unwrap() {
+                    Some(hosted) => match store.space_delete(&hosted, now()) {
+                        Ok(()) => Reply::nothing(),
+                        Err(e) => refused(&e),
+                    },
+                    None => none(),
+                }
+            }
+            _ => Reply::error(501, "MethodNotImplemented", "Method Not Implemented"),
+        }
+    }
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for three in bytes.chunks(3) {
+        let n = three
+            .iter()
+            .chain([&0, &0])
+            .take(3)
+            .fold(0u32, |n, b| n << 8 | u32::from(*b));
+        for i in 0..=three.len() {
+            out.push(char::from(LETTERS[(n >> (18 - 6 * i)) as usize & 63]));
+        }
+    }
+    out
+}
+
+// ── What accounts have in spaces ──
+
+/// A record with some text and pictures.
+pub fn note(text: &str, pictures: &[&[u8]]) -> Vec<u8> {
+    let blobs: Vec<Json> = pictures
+        .iter()
+        .map(|picture| {
+            json!({
+                "$type": "blob", "ref": {"$link": Cid::of_raw(picture).to_string()},
+                "mimeType": "image/png", "size": picture.len(),
+            })
+        })
+        .collect();
+    let json = json!({"$type": NOTE, "text": text, "pictures": blobs}).to_string();
+    let mut out = Vec::new();
+    let value = solarpds_drisl::from_json(json.as_bytes()).unwrap();
+    assert!(value.encode(&mut out));
+    out
+}
+
+/// Writes a record in a space, with its pictures.
+pub fn write(store: &Store, did: &str, uri: &str, key: &str, text: &str, pictures: &[&[u8]]) {
+    let who = store.account(did).unwrap().unwrap();
+    for picture in pictures {
+        store
+            .upload_blob(&who, &mut &picture[..], "image/png", now())
+            .unwrap();
+    }
+    let path = format!("{NOTE}/{key}");
+    let put = SpaceWrite::Put {
+        path: RepoPath::new(&path).unwrap(),
+        record: &note(text, pictures),
+    };
+    store
+        .space_write(&who, space(uri), &[put], now())
+        .unwrap()
+        .unwrap();
+}
+
+/// Makes a space whose members and policy are published in it, or are not.
+pub fn found(store: &Store, did: &str, uri: &str, members: &[&str], published: bool) {
+    let who = store.account(did).unwrap().unwrap();
+    let policy = json!({
+        "$type": "com.atproto.memberspace.policy",
+        "publishPolicy": published, "publishMembers": published,
+    });
+    let policy = solarpds_drisl::from_json(policy.to_string().as_bytes()).unwrap();
+    store
+        .space_create(&who, space(uri), &Policy::read(&policy).unwrap(), now())
+        .unwrap();
+    enrol(store, uri, members);
+}
+
+/// Makes these members of a space, who may read and write.
+pub fn enrol(store: &Store, uri: &str, members: &[&str]) {
+    let hosted = store.hosted_space(space(uri)).unwrap().unwrap();
+    let both = Member {
+        read: true,
+        write: true,
+    };
+    let members: Vec<(Did<'_>, Member)> = members
+        .iter()
+        .map(|did| (Did::new(did).unwrap(), both))
+        .collect();
+    store.space_members_put(&hosted, &members, now()).unwrap();
+}
+
+/// Has a deactivated account do something all the same, as only a server that
+/// is broken would let it.
+pub fn while_active(store: &Store, did: &str, what: impl FnOnce()) {
+    let who = store.account(did).unwrap().unwrap();
+    let signing = store.signing_key_public(&who).unwrap().unwrap();
+    let kem = store.kem_key(&who).unwrap().unwrap();
+    let kem = SigningKey::from_bytes(Curve::P256, &kem).unwrap().public();
+    let state = plc::State::new(Vec::new(), &signing, "mover.test", "https://new.test")
+        .with_method("atproto_kem", &kem);
+    let mut doc = Vec::new();
+    assert!(plc::document(did, &state).encode(&mut doc));
+    store.set_identity(did, None, &doc, now()).unwrap();
+    store.activate(did, now()).unwrap();
+    what();
+    store.deactivate(did, now()).unwrap();
+}
+
+/// The members of a space that is here, by DID; `None` if it is not here.
+pub fn members(store: &Store, uri: &str) -> Option<Vec<String>> {
+    let hosted = store.hosted_space(space(uri)).unwrap()?;
+    hosted.policy()?;
+    let mut members = Vec::new();
+    store
+        .space_members(&hosted, None, &mut |did, _| {
+            members.push(did.to_owned());
+            true
+        })
+        .unwrap();
+    members.sort();
+    Some(members)
+}
+
+/// An account's records in a space, by path; `None` if it has no repo there.
+pub fn records(store: &Store, did: &str, uri: &str) -> Option<BTreeMap<String, Vec<u8>>> {
+    let who = store.account(did).unwrap()?;
+    let head = store.space_head(&who, space(uri)).unwrap()?;
+    let mut records = BTreeMap::new();
+    store
+        .space_records(&head, None, None, true, true, &mut |path, _, bytes| {
+            records.insert(path.to_owned(), bytes.to_vec());
+            true
+        })
+        .unwrap();
+    Some(records)
+}
+
+/// The names of an account's notes in a space.
+pub fn notes(store: &Store, did: &str, uri: &str) -> Vec<String> {
+    let found = records(store, did, uri).unwrap_or_default();
+    found
+        .keys()
+        .filter_map(|path| path.strip_prefix(&format!("{NOTE}/")).map(str::to_owned))
+        .collect()
+}
+
+/// Whether an account is active in a store, if it is there.
+pub fn active(store: &Store, did: &str) -> Option<bool> {
+    let who = store.account(did).unwrap()?;
+    Some(store.account_status(&who).unwrap().is_none())
+}
+
+/// Makes an account in a store with a DID of its own, by the program.
+pub fn make_account(
+    dir: &TempDir,
+    db: &str,
+    handle: &str,
+    hostname: &str,
+    directory: &Directory,
+) -> String {
+    let args = [
+        "create-account",
+        db,
+        "--handle",
+        handle,
+        "--hostname",
+        hostname,
+        "--plc",
+        &directory.url,
+    ];
+    let said = Ran::of(&solarpds(dir, &args).output().unwrap()).done();
+    said.split_whitespace()
+        .find(|word| word.starts_with("did:plc:"))
+        .unwrap()
+        .trim_end_matches(',')
+        .to_owned()
+}

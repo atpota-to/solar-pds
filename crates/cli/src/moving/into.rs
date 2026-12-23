@@ -1,0 +1,646 @@
+//! The `move-in` command: an account comes here from another PDS, in two runs.
+
+use super::arriving::Arriving;
+use super::remote::{Remote, object, text_of};
+use super::{
+    Sent, canonical, current, handle_free, keep_identity, password_from_stdin, send_operation,
+    writes_open,
+};
+use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_kem_key, new_signing_key, now_micros, open};
+use solarpds_drisl::{Cid, Key, Map, Value};
+use solarpds_repo::plc::{PDS_KIND, PDS_SERVICE, Service, State};
+use solarpds_repo::{Curve, PublicKey, SigningKey};
+use solarpds_server::plc_directory;
+use solarpds_store::{Account, BlobAdded, BlobError, ImportOptions, Store};
+use solarpds_syntax::Tid;
+
+/// What `move-in` was given.
+struct MoveIn<'a> {
+    /// The path of the store the account comes to.
+    store: &'a str,
+    /// The address of the server it leaves.
+    from: &'a str,
+    /// The name it signs in by there.
+    handle: &'a str,
+    /// Its password there.
+    password: &'a str,
+    /// The name this server is reached by.
+    hostname: &'a str,
+    /// The address of the PLC directory.
+    directory: &'a str,
+    /// The owner's own rotation keys, the most powerful first.
+    recovery: Vec<String>,
+    /// The code the old server has emailed, which makes this the second run.
+    token: Option<&'a str>,
+    /// Whether the move may finish with blobs the records refer to not
+    /// here, as when the old server has lost one for good.
+    leave_missing_blobs: bool,
+    /// Whether what the account has in spaces is left where it is.
+    without_spaces: bool,
+}
+
+/// The `move-in` command.
+pub fn move_in(args: &[String]) -> Result<(), String> {
+    let mut plain = Vec::new();
+    let (mut from, mut handle, mut password, mut hostname, mut token) =
+        (None, None, None, None, None);
+    let mut directory = plc_directory::DEFAULT;
+    let mut recovery = Vec::new();
+    let (mut leave_missing_blobs, mut without_spaces) = (false, false);
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let mut value = |name: &str| {
+            rest.next()
+                .map(String::as_str)
+                .ok_or_else(|| format!("{name} needs a value"))
+        };
+        match arg.as_str() {
+            "--leave-missing-blobs" => leave_missing_blobs = true,
+            "--without-spaces" => without_spaces = true,
+            "--from" => from = Some(value("--from")?),
+            "--handle" => handle = Some(value("--handle")?),
+            "--password" => password = Some(value("--password")?),
+            "--hostname" => hostname = Some(value("--hostname")?),
+            "--plc" => directory = value("--plc")?,
+            "--recovery-key" => recovery.push(value("--recovery-key")?.to_owned()),
+            "--token" => token = Some(value("--token")?),
+            _ => plain.push(arg.as_str()),
+        }
+    }
+    let ([store], Some(from), Some(handle), Some(password), Some(hostname)) =
+        (plain.as_slice(), from, handle, password, hostname)
+    else {
+        return Err(USAGE.into());
+    };
+    let read;
+    let password = match password {
+        "-" => {
+            read = password_from_stdin()?;
+            read.as_str()
+        }
+        given => given,
+    };
+    crate::check_hostname(hostname)?;
+    for key in &recovery {
+        PublicKey::from_did_key(key).map_err(|_| format!("{key:?} is not a did:key"))?;
+    }
+    let moving = MoveIn {
+        store,
+        from,
+        handle,
+        password,
+        hostname,
+        directory,
+        recovery,
+        token,
+        leave_missing_blobs,
+        without_spaces,
+    };
+    match moving.token {
+        None => moving.copy(),
+        Some(token) => moving.finish(token),
+    }
+}
+
+impl MoveIn<'_> {
+    /// Signs in to the old server; returns it, the DID, and the DID's state
+    /// and chain, checked.
+    fn begin(&self) -> Result<(Remote, String, State, Vec<Value>), String> {
+        let mut old = Remote::new(self.from);
+        let session = old.sign_in(self.handle, self.password)?;
+        let did = text_of(&session, "did")
+            .ok_or("the session names no DID")?
+            .to_owned();
+        // Checked whole, and shown escaped if it is not one: the old server
+        // wrote it.
+        plc_directory::checked(&did)
+            .map_err(|e| format!("{e}: only a did:plc can move here yet"))?;
+        let (state, log) = current(self.directory, &did)?;
+        Ok((old, did, state, log))
+    }
+
+    /// The first half: the copy, and the code asked for. Run again, it
+    /// carries on where it left off: a copy cut short is finished, and a
+    /// repo older than the old server's, as one moved away from here and
+    /// written to since leaves, is copied again.
+    fn copy(&self) -> Result<(), String> {
+        let (old, did, state, _) = self.begin()?;
+        let mut store = open(self.store, true)?;
+        let here = store.account(&did).map_err(|e| e.to_string())?;
+        if let Some(account) = &here
+            && store
+                .account_status(account)
+                .map_err(|e| e.to_string())?
+                .is_none()
+        {
+            return Err(format!("{did} is already here, and active"));
+        }
+        // The directory naming this server, the account here is the one
+        // that counts, however it came to be deactivated.
+        if state.services.iter().any(|(name, s)| {
+            name == PDS_SERVICE && s.endpoint == format!("https://{}", self.hostname)
+        }) {
+            return Err(format!(
+                "the PLC directory names this server for {did}, not {}: if a move here was \
+                 under way, finish it by running move-in again with --token; if not, run \
+                 `solarpds activate` to make the account active here again",
+                self.from
+            ));
+        }
+        let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &did)])?;
+        let latest_rev = text_of(&latest, "rev")
+            .and_then(|rev| Tid::parse(rev).ok())
+            .ok_or("the old server names no revision")?;
+        match &here {
+            Some(account) if account.rev == latest_rev => {
+                println!("{did}'s repo was copied here already, as the old server has it");
+            }
+            // A repo here newer than the old server's has been written to
+            // since it left there, and copying would lose that.
+            Some(account) if account.rev > latest_rev => {
+                return Err(format!(
+                    "{did}'s repo here, at revision {}, is newer than {}'s, at {latest_rev}: \
+                     moving in from there would lose what was written here",
+                    account.rev, self.from
+                ));
+            }
+            _ => {
+                let key = state
+                    .signing_key()
+                    .and_then(|k| PublicKey::from_did_key(k).ok())
+                    .ok_or_else(|| {
+                        format!("{did}'s DID document names no key its repo is signed with")
+                    })?;
+                // The repo, taken in as it comes, checked whole and signed
+                // with the key the DID names.
+                let mut repo = old.open("com.atproto.sync.getRepo", &[("did", &did)])?;
+                let options = ImportOptions {
+                    expect_did: Some(&did),
+                    key: Some(&key),
+                    latest_rev_micros: Some(now_micros()? + CLOCK_LEEWAY_MICROS),
+                    deactivated: true,
+                };
+                // A repo here already is older than the old server's: it
+                // is replaced, and the account stays deactivated.
+                let imported = if here.is_some() {
+                    store.replace_repo(&mut repo.body, &options)
+                } else {
+                    store.import_repo(&mut repo.body, &options)
+                };
+                let report = imported.map_err(|e| {
+                    repo.body
+                        .failure()
+                        .map_or_else(|| e.to_string(), |f| f.to_string())
+                })?;
+                println!("copied {did}'s repo: {} records", report.records);
+            }
+        }
+        let account = store
+            .account(&did)
+            .map_err(|e| e.to_string())?
+            .ok_or("the account was not kept")?;
+        if store
+            .signing_key_public(&account)
+            .map_err(|e| e.to_string())?
+            .is_none()
+        {
+            store
+                .set_signing_key(&did, &new_signing_key()?)
+                .map_err(|e| e.to_string())?;
+        }
+        let copied = copy_blobs(&old, &store, &account)?;
+        let spaces = self.copy_spaces(&old, &mut store, &account)?;
+        // The app's preferences are not part of the repo, and a server
+        // without an AppView may not keep them: said, not fatal.
+        match old.get("app.bsky.actor.getPreferences", &[]) {
+            Ok(preferences) => {
+                if let Some(list @ Value::Array(_)) = preferences.get("preferences") {
+                    let mut bytes = Vec::new();
+                    if list.encode(&mut bytes) {
+                        store
+                            .set_preferences(&account, &bytes)
+                            .map_err(|e| e.to_string())?;
+                    }
+                }
+            }
+            Err(e) => println!("the preferences were not copied: {}", e.words),
+        }
+        let missing = store.missing_blobs(&account).map_err(|e| e.to_string())?;
+        println!(
+            "{did} is here, deactivated, until the move is finished: {copied} blobs copied \
+             this time, {} the records refer to not here",
+            missing.len()
+        );
+        if !missing.is_empty() {
+            println!(
+                "run move-in again, without --token, to try for them again; the move will \
+                 not finish without them unless --leave-missing-blobs is given"
+            );
+        }
+        // A move that would leave some of it behind has to be asked for by name.
+        if let Some(left) = spaces {
+            return Err(left);
+        }
+        old.post_empty("com.atproto.identity.requestPlcOperationSignature")?;
+        println!(
+            "{} has been asked to email a code to the account's address. Finish with:\n  \
+             solarpds move-in {} --from {} --handle {} --password <password> --hostname {} \
+             --token <code>{}",
+            self.from,
+            self.store,
+            self.from,
+            self.handle,
+            self.hostname,
+            if self.without_spaces {
+                " --without-spaces"
+            } else {
+                ""
+            }
+        );
+        Ok(())
+    }
+
+    /// Copies what the account has in spaces, unless it is to be left. Gives why
+    /// the move is not to go on, if some of it could not be copied.
+    fn copy_spaces(
+        &self,
+        old: &Remote,
+        store: &mut Store,
+        account: &Account,
+    ) -> Result<Option<String>, String> {
+        let did = &account.did;
+        if self.without_spaces {
+            println!(
+                "what {did} has in spaces is left at {}, as --without-spaces asks: nobody can read \
+                 it there once the account is deactivated",
+                self.from
+            );
+            return Ok(None);
+        }
+        let mut arriving = Arriving {
+            old,
+            store,
+            account,
+        };
+        let copied = arriving.copy(false)?;
+        match copied.spaces {
+            None => println!("{} is from before spaces, and has none", self.from),
+            Some(0) => {}
+            Some(spaces) => {
+                let blobs = arriving.copy_blobs()?;
+                let (missing, _) = arriving.missing()?;
+                println!(
+                    "{did} has {spaces} spaces at {}, and {} of them are here: {blobs} blobs \
+                     copied this time, {missing} the records in them refer to not here",
+                    self.from,
+                    spaces.saturating_sub(copied.failed)
+                );
+                if missing != 0 {
+                    println!(
+                        "run move-in again, without --token, to try for those too; the move will \
+                         not finish without them unless --leave-missing-blobs is given"
+                    );
+                }
+            }
+        }
+        Ok((copied.failed != 0).then(|| {
+            format!(
+                "{} of {did}'s spaces could not be copied: {copied}. No code has been asked for. Run \
+                 move-in again to try again, or give --without-spaces to move without any of them",
+                copied.failed
+            )
+        }))
+    }
+
+    /// The second half: the operation, signed by the old server with the
+    /// code, sent; the account activated here and deactivated there.
+    fn finish(&self, token: &str) -> Result<(), String> {
+        let (old, did, state, log) = self.begin()?;
+        let mut store = open(self.store, false)?;
+        let account = store
+            .account(&did)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| {
+                format!("{did} has not been copied here: run move-in without --token first")
+            })?;
+        if store
+            .account_status(&account)
+            .map_err(|e| e.to_string())?
+            .is_none()
+        {
+            return Err(format!("{did} is already here, and active"));
+        }
+        writes_open(&store)?;
+        let signing = store
+            .signing_key_public(&account)
+            .map_err(|e| e.to_string())?
+            .ok_or("the store holds no signing key for the account")?;
+        let rotation = store.plc_rotation_key().map_err(|e| e.to_string())?;
+        let mut rotation_keys = self.recovery.clone();
+        rotation_keys.push(rotation.public().to_did_key());
+        // Said, so that an owner who had a recovery key of their own at the
+        // old server knows to give it again with --recovery-key.
+        let dropped: Vec<&str> = state
+            .rotation_keys
+            .iter()
+            .filter(|k| !rotation_keys.contains(k))
+            .map(String::as_str)
+            .collect();
+        if !dropped.is_empty() {
+            println!(
+                "the operation this move sends keeps none of these rotation keys of {did}, \
+                 only this store's and any given with --recovery-key: {}",
+                dropped.join(" ")
+            );
+        }
+        let mut without_kem = state.clone();
+        without_kem.rotation_keys = rotation_keys;
+        without_kem.services.retain(|(name, _)| name != PDS_SERVICE);
+        without_kem.services.push((
+            PDS_SERVICE.to_owned(),
+            Service {
+                kind: PDS_KIND.to_owned(),
+                endpoint: format!("https://{}", self.hostname),
+            },
+        ));
+        let without_kem = without_kem.with_method("atproto", &signing);
+        // Ours in the place of the old server's: what the account writes in a
+        // space from here on is read with it.
+        let wanted = without_kem
+            .clone()
+            .with_method("atproto_kem", &kem_key(&store, &account)?);
+        // Run again after an answer that did not come: if the directory
+        // took the operation after all, it names this server with this
+        // store's keys already, and only what follows it is left to do.
+        // Before anything else is asked: once the directory names this
+        // server the account must be active somewhere, and here is where it
+        // can be, whatever the old server has taken since or lacks.
+        let is = canonical(&state);
+        let has_kem = is == canonical(&wanted);
+        if has_kem || is == canonical(&without_kem) {
+            println!("the PLC directory names this server for {did} already: finishing the move");
+            self.look_back(&old, &mut store, &account)?;
+            let finished = self.finish_after(&old, &store, &did, &state);
+            // An older version of this program left the key for spaces as it
+            // was. The move is sound, and is not to be made twice for that.
+            if !has_kem {
+                println!(
+                    "the operation was sent by a version of this program from before spaces, so \
+                     the identity of {did} names no key of this server's for them. One thing is \
+                     left to do, to turn them on: `solarpds spaces on {} {did}{}`",
+                    self.store,
+                    if self.directory == plc_directory::DEFAULT {
+                        String::new()
+                    } else {
+                        format!(" --plc {}", self.directory)
+                    }
+                );
+            }
+            return finished;
+        }
+        // Nothing written there since the copy, or it would be lost.
+        let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &did)])?;
+        if text_of(&latest, "rev") != Some(account.rev.to_string().as_str()) {
+            return Err(format!(
+                "{did} has been written to at {} since it was copied here; \
+                 the copy here would lose that: run move-in again without --token \
+                 to copy it again",
+                self.from
+            ));
+        }
+        // Every blob the records refer to, or the records here would point
+        // at images and videos that are nowhere once the old server is let
+        // go.
+        let missing = store.missing_blobs(&account).map_err(|e| e.to_string())?;
+        if !missing.is_empty() && !self.leave_missing_blobs {
+            return Err(format!(
+                "{} blobs {did}'s records refer to are not here, {} among them: run move-in \
+                 again without --token to copy them, or give --leave-missing-blobs to move \
+                 without them",
+                missing.len(),
+                missing.first().map(Cid::to_string).unwrap_or_default()
+            ));
+        }
+        self.check_spaces(&old, &mut store, &account)?;
+        handle_free(&store, wanted.handle(), &did)?;
+        // The old server signs what is asked of it with its rotation key.
+        let Value::Map(made) = wanted.operation(None) else {
+            return Err("the operation could not be made".into());
+        };
+        let mut fields: Vec<(Key, Value)> = made
+            .iter()
+            .filter(|(key, _)| key.0 != "type" && key.0 != "prev")
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        fields.push((Key("token".to_owned()), Value::Text(token.to_owned())));
+        let fields = Map::from_entries(fields).map_err(|_| "the operation could not be made")?;
+        let signed = old.post("com.atproto.identity.signPlcOperation", &Value::Map(fields))?;
+        let op = signed
+            .get("operation")
+            .cloned()
+            .ok_or("the old server gave back no operation")?;
+        let before = state
+            .services
+            .iter()
+            .find(|(name, _)| name == PDS_SERVICE)
+            .map_or_else(|| self.from.to_owned(), |(_, s)| s.endpoint.clone());
+        let now = send_operation(self.directory, &did, &log, op, &wanted).map_err(|stop| {
+            if stop.sent != Sent::No {
+                println!(
+                    "the PLC directory may have taken the operation that names this server for \
+                     {did}. Once it answers, run this same command again: if the directory \
+                     names https://{} by then, that finishes the move; if it still names \
+                     {before}, nothing has moved, and the code may be spent, so run move-in \
+                     without --token for a new one first",
+                    self.hostname
+                );
+            }
+            stop.why
+        })?;
+        self.finish_after(&old, &store, &did, &now)
+    }
+
+    /// Refuses to go on if what the account has in spaces at the old server is
+    /// not what is here of it, or some of its blobs are not, unless it is to be
+    /// left there.
+    fn check_spaces(
+        &self,
+        old: &Remote,
+        store: &mut Store,
+        account: &Account,
+    ) -> Result<(), String> {
+        let did = &account.did;
+        if self.without_spaces {
+            println!(
+                "what {did} has in spaces is left at {}, as --without-spaces asks",
+                self.from
+            );
+            return Ok(());
+        }
+        let mut arriving = Arriving {
+            old,
+            store,
+            account,
+        };
+        arriving.check()?;
+        match arriving.missing()? {
+            (missing, Some((cid, space))) if !self.leave_missing_blobs => Err(format!(
+                "{missing} blobs {did}'s records in spaces refer to are not here, {cid} in {space} \
+                 among them: run move-in again without --token to copy them, or give \
+                 --leave-missing-blobs to move without them"
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// Says what may be missing here of an account whose identity names this
+    /// server already, and copies what it has in spaces once more. Nothing of
+    /// it stops the move: the account must be active somewhere, and that can
+    /// only be here.
+    fn look_back(&self, old: &Remote, store: &mut Store, account: &Account) -> Result<(), String> {
+        let did = &account.did;
+        let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", did)]);
+        if latest.as_ref().ok().and_then(|l| text_of(l, "rev"))
+            != Some(account.rev.to_string().as_str())
+        {
+            println!(
+                "{} may have taken writes to {did} since it was copied here, and they are \
+                 not here",
+                self.from
+            );
+        }
+        let missing = store.missing_blobs(account).map_err(|e| e.to_string())?;
+        if !missing.is_empty() {
+            println!(
+                "{} blobs {did}'s records refer to are not here",
+                missing.len()
+            );
+        }
+        if self.without_spaces {
+            return Ok(());
+        }
+        let mut arriving = Arriving {
+            old,
+            store,
+            account,
+        };
+        let copied = arriving.copy(true).and_then(|copied| {
+            arriving.copy_blobs()?;
+            Ok(copied)
+        });
+        match copied {
+            Ok(copied) if copied.failed == 0 => {}
+            Ok(copied) => println!(
+                "what {did} has in {} of its spaces at {} is not here: {copied}",
+                copied.failed, self.from
+            ),
+            Err(e) => println!(
+                "what {did} has in spaces at {} may not all be here: {e}",
+                self.from
+            ),
+        }
+        let (missing, _) = arriving.missing()?;
+        if missing != 0 {
+            println!("{missing} blobs {did}'s records in spaces refer to are not here");
+        }
+        Ok(())
+    }
+
+    /// What is left once the directory names this server: the document
+    /// kept, the account active here and deactivated at the old server.
+    fn finish_after(
+        &self,
+        old: &Remote,
+        store: &Store,
+        did: &str,
+        now: &State,
+    ) -> Result<(), String> {
+        keep_identity(store, did, now)?;
+        store
+            .activate(did, now_micros()?)
+            .map_err(|e| e.to_string())?;
+        old.post("com.atproto.server.deactivateAccount", &object(vec![]))?;
+        println!(
+            "{did} has moved here: the PLC directory names https://{} and this store's keys, \
+             it is active here, and deactivated at {}",
+            self.hostname, self.from
+        );
+        Ok(())
+    }
+}
+
+/// The public half of the account's key for spaces, made and kept first if the
+/// account has none here. It is on disk before any operation names it: an
+/// identity that names a key nobody has would have every answer about the
+/// account's repos in spaces refused.
+fn kem_key(store: &Store, account: &Account) -> Result<PublicKey, String> {
+    if let Some(secret) = store.kem_key(account).map_err(|e| e.to_string())? {
+        return SigningKey::from_bytes(Curve::P256, &secret)
+            .map(|key| key.public())
+            .map_err(|_| "the account's key for spaces in the store is not one".into());
+    }
+    let (secret, public) = new_kem_key()?;
+    store
+        .set_kem_key(account, &secret)
+        .map_err(|e| e.to_string())?;
+    Ok(public)
+}
+
+/// Copies the blobs the records here refer to that are not here yet, each
+/// asked of the old server by its CID and taken in as it comes; returns how
+/// many. The old server is not asked to list them: the records say which
+/// are needed, and a list can hold blobs no record refers to any more, as
+/// the reference's does after an import over a repo, or never end. Bytes
+/// that are not the blob asked for, and a blob the old server will not
+/// give, are said and passed over; a failure to ask stops the copy.
+fn copy_blobs(old: &Remote, store: &Store, account: &Account) -> Result<usize, String> {
+    let mut copied = 0;
+    for wanted in store.missing_blobs(account).map_err(|e| e.to_string())? {
+        let cid = wanted.to_string();
+        let query = [("did", account.did.as_str()), ("cid", &cid)];
+        let asked = ("com.atproto.sync.getBlob", &query[..]);
+        copied += usize::from(take_blob(old, store, account, asked, &wanted)?);
+    }
+    Ok(copied)
+}
+
+/// Copies one blob, asked for by this method with these parameters; says whether
+/// it is here now. If the old server will not give it, or gives other bytes,
+/// that is said and it stays missing, so that the rest still come; a failure to
+/// ask, or to keep it, is an error.
+pub(super) fn take_blob(
+    old: &Remote,
+    store: &Store,
+    account: &Account,
+    (nsid, query): (&str, &[(&str, &str)]),
+    wanted: &Cid,
+) -> Result<bool, String> {
+    let mut blob = match old.open(nsid, query) {
+        Ok(blob) => blob,
+        Err(refused) if refused.status.is_some() => {
+            println!("{}: blob {wanted} stays missing", refused.words);
+            return Ok(false);
+        }
+        Err(e) => return Err(e.words),
+    };
+    let other = |got: &Cid| {
+        println!(
+            "{} gave back other bytes for blob {wanted}: {got}",
+            old.base
+        );
+    };
+    match store.add_blob(account, &mut blob.body) {
+        Ok(BlobAdded::Added(info) | BlobAdded::AlreadyHere(info)) if info.cid == *wanted => {
+            return Ok(true);
+        }
+        Ok(BlobAdded::Added(info) | BlobAdded::AlreadyHere(info)) => other(&info.cid),
+        Err(BlobError::NotReferenced(got)) => other(&got),
+        Err(e) => {
+            return Err(blob.body.failure().map_or_else(
+                || format!("blob {wanted}: {e}"),
+                |f| format!("blob {wanted}: {f}"),
+            ));
+        }
+    }
+    Ok(false)
+}

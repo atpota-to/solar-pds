@@ -12,12 +12,13 @@ mod common;
 mod space_support;
 mod space_world;
 
+use solarpds_space::SetHash;
 use solarpds_space::meta::{self, MetaError};
 use solarpds_store::space::{
     Bound, Changed, MAX_MEMBERS, MAX_SPACES, MAX_WRITERS, Outcome, Owed, SpaceError,
 };
 use solarpds_store::{Error, PowerState};
-use space_support::{ALICE, BOB, FAR, START, space, uri};
+use space_support::{ALICE, BOB, FAR, START, check_whole, space, uri};
 use space_world::{
     ANYONE, CAROL, DAVE, DAY, HOUR, LISTED, MANAGED, MEMBERS, MINUTE, OPEN, PERSONAL, READS,
     WRITES, World, did, policy, rev, world,
@@ -623,4 +624,176 @@ fn only_the_spaces_of_the_one_who_leaves_are_let_go() {
     w.store.spaces_left(&w.alice).unwrap();
     assert_eq!(w.live(&bobs), [ALICE]);
     assert_eq!(w.owed(), []);
+}
+
+/// What alice's repo in a space came from, as a move sees it.
+fn source(w: &World, uri: &str) -> Option<(u64, [u8; 32])> {
+    let head = w.store.space_head(&w.alice, space(uri)).unwrap()?;
+    let source = w.store.space_source(&head).unwrap()?;
+    Some((source.0.as_u64(), source.1))
+}
+
+/// The policy and the list are published in the authority's repo as the space
+/// arrives. That is no writing of the account's own, and a move that is run
+/// again must not take the repo for one that is newer than where it comes from.
+#[test]
+fn a_space_that_arrives_does_not_make_its_authoritys_repo_a_newer_one() {
+    let (old, new) = (world("meta-from-old"), world("meta-from-new"));
+    let own = uri(ALICE, "own");
+    old.create(&own, LISTED, START);
+    old.put_members(&own, &[(BOB, WRITES)], START);
+    old.write(&old.alice, &own, START + 1);
+    let kept = export(&old, &own);
+    new.store.deactivate(ALICE, START).unwrap();
+
+    // With no repo here yet, it is as one that has nothing of it.
+    let done = import(&new, &own, &kept, START).unwrap().repo.unwrap();
+    assert!(done.rev >= rev(START));
+    assert_eq!(source(&new, &own), Some((0, SetHash::empty().data())));
+
+    // With one that was brought, it is still of the archive it came in: also
+    // where the list is another by now, and is written anew.
+    let there = old
+        .store
+        .space_head(&old.alice, space(&own))
+        .unwrap()
+        .unwrap();
+    let mut star = Vec::new();
+    old.store
+        .space_export_repo(&old.alice, space(&own), &mut star)
+        .unwrap();
+    let mut store = new.store.another().unwrap();
+    store
+        .space_import_repo(&new.alice, space(&own), &mut &star[..], START)
+        .unwrap();
+    let from = Some((there.rev.as_u64(), there.data));
+    assert_eq!(source(&new, &own), from);
+    old.put_members(&own, &[(CAROL, WRITES)], START + 2);
+    let again = import(&new, &own, &export(&old, &own), START + 3).unwrap();
+    assert!(again.repo.is_some());
+    assert_eq!(source(&new, &own), from);
+}
+
+/// One that was here before and is left as it is counts as what it was, not as
+/// what the settings that came made of it.
+#[test]
+fn a_repo_that_was_here_before_counts_as_it_was_when_its_space_comes_back() {
+    let (old, w) = (world("meta-back-old"), world("meta-back"));
+    let own = uri(ALICE, "own");
+    w.create(&own, LISTED, START);
+    w.write(&w.alice, &own, START + 1);
+    old.create(&own, LISTED, START);
+    old.put_members(&own, &[(CAROL, WRITES)], START);
+    w.store.deactivate(ALICE, START).unwrap();
+    let was = w.store.space_head(&w.alice, space(&own)).unwrap().unwrap();
+    assert_eq!(source(&w, &own), None);
+    let changed = import(&w, &own, &export(&old, &own), START + 2).unwrap();
+    assert!(changed.repo.unwrap().rev > was.rev);
+    assert_eq!(source(&w, &own), Some((was.rev.as_u64(), was.data)));
+}
+
+/// For an account that is active here nothing of the kind is kept: it brings
+/// back a space it had put by, and goes on.
+#[test]
+fn an_active_accounts_repo_came_from_nowhere_when_it_brings_a_space() {
+    let w = world("meta-active");
+    let own = uri(ALICE, "own");
+    w.create(&own, LISTED, START);
+    w.write(&w.alice, &own, START + 1);
+    let kept = export(&w, &own);
+    w.put_members(&own, &[(CAROL, WRITES)], START + 1);
+    assert!(import(&w, &own, &kept, START + 2).unwrap().repo.is_some());
+    assert_eq!(source(&w, &own), None);
+}
+
+/// Where a repo came from is of the move that brought it. An account that goes
+/// and comes back is brought by another one.
+#[test]
+fn where_a_repo_came_from_is_forgotten_when_the_account_goes() {
+    let w = world("meta-goes");
+    let far = uri(FAR, "room");
+    let other = space_support::archive(BOB, &far, START, &std::collections::BTreeMap::new());
+    let one = space_support::archive(ALICE, &far, START, &std::collections::BTreeMap::new());
+    let mut store = w.store.another().unwrap();
+    for (who, star) in [(&w.alice, &one), (&w.bob, &other)] {
+        store
+            .space_import_repo(who, space(&far), &mut &star[..], START)
+            .unwrap();
+    }
+    assert!(source(&w, &far).is_some());
+    w.store.deactivate(ALICE, START).unwrap();
+    assert_eq!(source(&w, &far), None);
+    let of_bob = w.store.space_head(&w.bob, space(&far)).unwrap().unwrap();
+    assert!(w.store.space_source(&of_bob).unwrap().is_some());
+    // Brought again while it is not active, it is kept, and saying once more
+    // that it is not active is nothing new.
+    store
+        .space_import_repo(&w.alice, space(&far), &mut &one[..], START)
+        .unwrap();
+    w.store.deactivate(ALICE, START).unwrap();
+    assert!(source(&w, &far).is_some());
+    w.store.activate(ALICE, START).unwrap();
+    assert!(source(&w, &far).is_some());
+}
+
+/// A space that is deleted at the old server between two runs of a move is
+/// deleted here too, though its authority is not active.
+#[test]
+fn a_space_deleted_where_it_came_from_is_deleted_here_as_any_other() {
+    let w = world("meta-deleted-meanwhile");
+    let (own, kept) = (uri(ALICE, "own"), uri(ALICE, "kept"));
+    for uri in [&own, &kept] {
+        w.create(uri, LISTED, START);
+        w.put_members(uri, &[(BOB, WRITES)], START);
+        w.write(&w.alice, uri, START + 1);
+        w.write(&w.bob, uri, START + 1);
+    }
+    w.store.deactivate(ALICE, START).unwrap();
+    let hosted = w.hosted(&own);
+    let refused = w.store.space_delete(&hosted, START + 2);
+    assert!(refused.is_err(), "{refused:?}");
+    w.store.space_deleted_meanwhile(&hosted, START + 2).unwrap();
+    assert_eq!(w.hosted(&own).policy(), None);
+    assert_eq!(w.members(&own).len(), 0);
+    assert_eq!(w.paths(ALICE, &own), [""; 0]);
+    // What another has written in it is theirs.
+    assert_eq!(w.paths(BOB, &own).len(), 1);
+    assert_eq!(w.members(&kept).len(), 1);
+    assert!(!w.paths(ALICE, &kept).is_empty());
+    // Once more changes nothing.
+    let rev = w.hosted(&own).rev;
+    w.store.space_deleted_meanwhile(&hosted, START + 9).unwrap();
+    assert_eq!(w.hosted(&own).rev, rev);
+    check_whole(&w.conn);
+}
+
+/// The spaces an account is in, by what the store says of it.
+fn spaces_of(w: &World) -> Vec<String> {
+    let mut found = Vec::new();
+    w.store
+        .spaces_of(&w.alice, None, None, None, &mut |uri| {
+            found.push(uri.to_owned());
+            true
+        })
+        .unwrap();
+    found
+}
+
+/// Its repo in it stays here for a while, and is no longer in the list of what
+/// it has: not as long as the space has not come back.
+#[test]
+fn a_space_its_authority_took_along_is_not_among_what_it_has_here() {
+    let w = world("meta-taken");
+    let (own, far) = (uri(ALICE, "own"), uri(FAR, "room"));
+    w.create(&own, LISTED, START);
+    w.write(&w.alice, &own, START);
+    w.write(&w.alice, &far, START);
+    let kept = export(&w, &own);
+    assert_eq!(spaces_of(&w), [own.clone(), far.clone()]);
+    w.store.deactivate(ALICE, START).unwrap();
+    assert_eq!(spaces_of(&w), [own.clone(), far.clone()]);
+    w.store.spaces_left(&w.alice).unwrap();
+    assert_eq!(spaces_of(&w), std::slice::from_ref(&far));
+    import(&w, &own, &kept, START).unwrap();
+    assert_eq!(spaces_of(&w), [own, far]);
 }

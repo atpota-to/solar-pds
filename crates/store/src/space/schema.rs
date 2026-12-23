@@ -39,7 +39,7 @@ CREATE TABLE space (
 -- failed. They are in the commit's own row, so what is owed is on disk with
 -- what it is owed for.
 -- source_rev and source_data are the head of the archive the repo came from,
--- until it is first written to here.
+-- until it is first written to here or the account is deactivated.
 CREATE TABLE space_repo (
     id          INTEGER PRIMARY KEY,
     space       INTEGER NOT NULL,
