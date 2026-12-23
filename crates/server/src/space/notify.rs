@@ -90,8 +90,11 @@ pub(super) fn credentials_revoked(
         // No credential for that space opens anything here yet. It may once
         // somebody here has written there.
         let spaces = &memory.spaces;
-        spaces.revoke_ahead(by.as_str(), space, &jtis, memory.now_ms());
-        return Ok(nothing());
+        return if spaces.revoke_ahead(by.as_str(), space, &jtis, memory.now_ms()) {
+            Ok(nothing())
+        } else {
+            Err(too_many_taken_back())
+        };
     }
     let kept = {
         let app = office.app();
@@ -126,12 +129,13 @@ pub(super) fn credentials_revoked(
     ))
 }
 
-/// The refusal of more credentials taken back than are kept of one space.
+/// The refusal of more credentials taken back than are kept of one space, or
+/// of one authority where nobody here has a repo in it.
 fn too_many_taken_back() -> Failure {
     Failure::new(
         429,
         "RateLimitExceeded",
-        "too many credentials have been taken back for this space: try again later",
+        "more credentials have been taken back than are remembered here: say it again later",
     )
     .after(UNTIL_FORGOTTEN)
 }

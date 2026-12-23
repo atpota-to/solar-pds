@@ -558,38 +558,52 @@ fn one_space_cannot_have_so_many_taken_back_that_there_is_no_room_for_others() {
 }
 
 /// Of spaces that nobody here has a repo in, no authority keeps out what
-/// another one takes back, and none has more than its share.
+/// another one takes back, and none has more than its share. It is told when
+/// not all was kept, and nothing that was goes to make room for more of it.
 #[test]
 fn what_is_taken_back_ahead_makes_room_for_whoever_comes_next() {
     let memory = SpaceMemory::new();
     let names: Vec<String> = (0..=MOST_AHEAD_OF_ONE).map(|n| n.to_string()).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let (first, last) = (names[0], names[MOST_AHEAD_OF_ONE]);
-    let has = |who: &str, jti: &str| memory.is_revoked(&format!("space of {who}"), jti, 1);
-    let take = |who: &str, jtis: &[&str]| {
-        memory.revoke_ahead(who, &format!("space of {who}"), jtis, 0);
-    };
+    let space = |who: &str| format!("space of {who}");
+    let has = |who: &str, jti: &str| memory.is_revoked(&space(who), jti, 1);
+    let take = |who: &str, jtis: &[&str]| memory.revoke_ahead(who, &space(who), jtis, 0);
+    // One has two hundred, whatever it brings at once.
+    assert!(!take("one", &names));
+    assert!(has("one", first) && !has("one", last));
     let share = &names[..MOST_AHEAD_OF_ONE];
-    for who in ["one", "two", "three", "four", "five"] {
-        take(who, share);
-        assert!(has(who, first) && !has(who, last), "{who}");
+    for who in ["two", "three", "four", "five"] {
+        assert!(take(who, share), "{who}");
     }
     assert_eq!(hold(&memory.ahead).len(), MOST_AHEAD);
     // The sixth pushes out the oldest of whoever has the most.
-    take("six", &["a"]);
+    assert!(take("six", &["a"]));
     assert!(has("six", "a") && !has("one", first) && has("one", names[1]));
-    // One more of the second takes the place of its own first, also in
-    // another space of theirs, and one that is said again is the newest.
-    take("two", &[first]);
-    memory.revoke_ahead("two", "another", &[last], 0);
-    assert!(memory.is_revoked("another", last, 1) && !memory.is_revoked("another", first, 1));
-    assert!(has("two", first) && !has("two", names[1]) && has("two", names[2]));
+    // One more of the second is not kept, in another space of theirs neither,
+    // and one that is there may be said again.
+    assert!(!take("two", &[last]) && !memory.revoke_ahead("two", "another", &[last], 0));
+    assert!(!has("two", last) && !memory.is_revoked("another", last, 1));
+    assert!(take("two", share) && share.iter().all(|jti| has("two", jti)));
     assert_eq!(hold(&memory.ahead).len(), MOST_AHEAD);
     // It is another list than that of what could not be written down.
     assert!(memory.revoke("seven", &["a"], 0));
     assert!(!memory.is_revoked("space of six", "a", REVOKED_LASTS_MS));
-    memory.revoke_ahead("six", "space of six", &["b"], REVOKED_LASTS_MS);
+    assert!(memory.revoke_ahead("six", "space of six", &["b"], REVOKED_LASTS_MS));
     assert_eq!(hold(&memory.ahead).len(), 1);
+}
+
+/// Where a crowd of authorities has all the room, each with one, the next is
+/// told how it is and loses nothing of its own.
+#[test]
+fn whoever_takes_back_more_than_a_crowd_leaves_room_for_is_told() {
+    let memory = SpaceMemory::new();
+    for n in 0..MOST_AHEAD {
+        assert!(memory.revoke_ahead(&format!("one {n}"), "its own", &["a"], 0));
+    }
+    assert!(!memory.revoke_ahead("next", "room", &["a", "b"], 0));
+    assert!(memory.is_revoked("room", "a", 1) && !memory.is_revoked("room", "b", 1));
+    assert_eq!(hold(&memory.ahead).len(), MOST_AHEAD);
 }
 
 #[test]

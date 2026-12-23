@@ -155,25 +155,29 @@ impl SpaceMemory {
     }
 
     /// Remembers that the authority of a space that nobody here has a repo in
-    /// has taken credentials back. There is always room: when that authority
-    /// has as many as it may its own oldest goes, and when there are as many as
-    /// can be, the oldest of whoever has the most.
-    pub(super) fn revoke_ahead(&self, by: &str, space: &str, jtis: &[&str], now_ms: u64) {
+    /// has taken credentials back. Returns whether there was room for all of
+    /// them. Those that fit are kept, and none that it took back before goes to
+    /// make room.
+    ///
+    /// When there are as many as can be the oldest goes of another authority
+    /// that has more, though it was told that this one is remembered. Else five
+    /// of them could keep all others from being heard for an hour.
+    pub(super) fn revoke_ahead(&self, by: &str, space: &str, jtis: &[&str], now_ms: u64) -> bool {
         let by = short(&[by]);
         let mut ahead = hold(&self.ahead);
         ahead.retain(|(.., until)| *until > now_ms);
+        let mut all = true;
         for jti in jtis {
             let what = short(&[space, jti]);
             ahead.retain(|(who, there, _)| (*who, *there) != (by, what));
-            if ahead.iter().filter(|(who, ..)| *who == by).count() >= MOST_AHEAD_OF_ONE {
-                if let Some(first) = ahead.iter().position(|(who, ..)| *who == by) {
-                    ahead.remove(first);
-                }
-            } else if ahead.len() >= MOST_AHEAD {
-                make_way(&mut ahead);
+            let own = ahead.iter().filter(|(who, ..)| *who == by).count();
+            if own < MOST_AHEAD_OF_ONE && (ahead.len() < MOST_AHEAD || make_way(&mut ahead, own)) {
+                ahead.push((by, what, now_ms.saturating_add(REVOKED_LASTS_MS)));
+            } else {
+                all = false;
             }
-            ahead.push((by, what, now_ms.saturating_add(REVOKED_LASTS_MS)));
         }
+        all
     }
 
     /// Whether a credential is one of either.
@@ -677,11 +681,12 @@ impl Once {
     /// See [`SpaceMemory::use_up`].
     fn keep(&mut self, used: &Used<'_>, known: bool) {
         if self.known.len() + self.others.len() >= MOST_ONCE {
-            make_way(if self.others.is_empty() {
+            let list = if self.others.is_empty() {
                 &mut self.known
             } else {
                 &mut self.others
-            });
+            };
+            make_way(list, 0);
         }
         let (who, what) = used.short();
         let list = if known {
@@ -694,8 +699,9 @@ impl Once {
 }
 
 /// Lets go of the oldest of whoever has the most, or of all of them if they
-/// have as many.
-fn make_way(list: &mut Vec<Named>) {
+/// have as many. Returns whether it did, which it does if that is more than
+/// `own`.
+fn make_way(list: &mut Vec<Named>, own: usize) -> bool {
     let mut all: Vec<u64> = list.iter().map(|(who, ..)| *who).collect();
     all.sort_unstable();
     let has = |who: u64| {
@@ -703,10 +709,12 @@ fn make_way(list: &mut Vec<Named>) {
         upto - all.partition_point(|other| *other < who)
     };
     let runs = all.chunk_by(|one, next| one == next);
-    let most = runs.map(<[u64]>::len).max();
-    if let Some(at) = list.iter().position(|(who, ..)| Some(has(*who)) == most) {
-        list.remove(at);
-    }
+    let most = runs.map(<[u64]>::len).max().unwrap_or(0);
+    let first = list.iter().position(|(who, ..)| has(*who) == most);
+    first
+        .filter(|_| most > own)
+        .map(|at| list.remove(at))
+        .is_some()
 }
 
 /// How long a credential that was taken back is remembered, in milliseconds:

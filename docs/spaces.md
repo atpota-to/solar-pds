@@ -352,7 +352,8 @@ A credential is taken back by `notifyCredentialsRevoked`, which this server
 honours when it hears it and never sends. It holds for every repo of the space
 here, whichever account it was sent to. Where nobody here has a repo in the
 space yet it is only remembered until the server stops, since anybody can say
-so of a space of their own.
+so of a space of their own. A 200 means that all of them are refused from now
+on, and a 429 that there was no room for some.
 
 ## what is bounded
 
@@ -414,6 +415,10 @@ another, and is told to come back for the rest.
 While all 64 listeners of a space are live, no stranger's is added. One of
 somebody known in the space takes the place of a stranger's: of whoever has
 the most, the one that ends first.
+
+When 1,000 credentials are remembered that were taken back for spaces nobody
+here has a repo in, and another authority takes one back, the oldest is forgotten
+of whichever has the most.
 
 A token that asks to be let in is used up when somebody is let in by it, and
 not when they are refused. When more are used than are remembered, the oldest
