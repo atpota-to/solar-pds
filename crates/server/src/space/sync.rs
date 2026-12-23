@@ -25,7 +25,7 @@ use super::memory::{Single, Used, short};
 use super::page::PAGE_BYTES;
 use super::{Call, Caller, Given, Office, passing};
 use crate::oauth::clients::{self, SURE_MS};
-use crate::oauth::{Ask, Errand, Fault, Missing, Trouble, gate, hold, random};
+use crate::oauth::{Ask, Errand, Fault, Missing, NoTurn, Trouble, gate, hold, random};
 use crate::respond::procedure::{json_body, new_token_id};
 use crate::respond::{
     App, Failure, JSON, Response, field, internal, invalid, log, named, with, writes_closed,
@@ -620,13 +620,24 @@ fn confirm(
         headers: &[],
         json: &body,
     };
-    let told = match errand.ask(&ask, PATIENCE) {
+    // Whether the address has all the time it is to have, or most of that went
+    // to other servers before.
+    let mut fair = true;
+    let asked = errand.begin().map_err(Missing::from).and_then(|_| {
+        fair = errand.has_time();
+        errand.ask(&ask, PATIENCE)
+    });
+    let told = match asked {
         Ok(told) => told,
-        Err(missing) => {
+        Err(mut missing) => {
             if let Missing::Theirs(Trouble::Unreachable(why)) = &missing {
                 errand.unreachable(&url, why);
+                if !fair {
+                    missing = NoTurn::Busy.into();
+                }
             }
-            // Want of a turn is this server's own. Anything else is theirs.
+            // Want of a turn, or of time, is this server's own. Anything else is
+            // theirs.
             return Err(match missing {
                 Missing::NoTurn(_) => passing(&missing).unwrap_or_else(refused),
                 Missing::Theirs(_) => refused(),

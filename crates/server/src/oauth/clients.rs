@@ -5,7 +5,7 @@
 //! it signs with, and whoever controls that address is the app. One under
 //! development says as much in the id itself.
 
-use super::outside::{Cache, Errand, HOW_ASKED, Missing, Trouble, Wanted};
+use super::outside::{Cache, Errand, HOW_ASKED, Missing, NoTurn, Trouble, Wanted};
 use super::{Fault, hold};
 use solarpds_drisl::{Value, from_json};
 use solarpds_oauth::assertion::read_keys;
@@ -109,7 +109,13 @@ pub(crate) fn find(errand: &mut Errand<'_>, id: &str, at_most_ms: u64) -> Result
     if let Some(kept) = kept(errand, id, at_most_ms) {
         return kept;
     }
+    // What did not come because the time had gone to somebody else's server is
+    // held neither against the app nor against whoever comes with it.
+    let fair = errand.has_time();
     let app = read(errand, &document).map(Arc::new);
+    if app.is_err() && !fair {
+        return Err(NoTurn::Busy.into());
+    }
     let size = app
         .as_ref()
         .map_or_else(|why| why.description.len(), |app| app.size());

@@ -332,7 +332,8 @@ they say is what the reference says, but for
   `personalspace.` that is not served is a 501 `MethodNotImplemented`, and is
   passed on only if `atproto-proxy` names a service this server knows.
 - 503 means that the same request may be good later: this server is waking,
-  has its writes closed or is busy, or a DID could not be looked up just now.
+  has its writes closed or is busy, a DID could not be looked up just now, or
+  one server that had to be asked took so long that the next had no time left.
   Word of a write in a space whose keeper's account is not active here, as one
   that is moving away is, gets it too: said again later, it goes to where the
   account is by then.

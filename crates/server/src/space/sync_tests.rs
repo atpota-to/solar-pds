@@ -1190,6 +1190,32 @@ fn what_happens_to_a_space_while_a_reader_confirms_counts() {
     refused(&by_ben(), 400, "SpaceDeleted");
 }
 
+/// An address is refused for what it did with the ten seconds it is due, and
+/// not because most of the time had gone to other servers before it was asked.
+#[test]
+fn an_address_that_was_left_no_time_is_not_refused_but_to_be_asked_again() {
+    let cast = cast();
+    let space = cast.ann.space("open");
+    cast.willing("reader.test");
+    let refused = |secs_left| {
+        let until = Instant::now() + Duration::from_secs(secs_left);
+        let mut errand = Errand::own(&cast.home.memory, until);
+        let notify = Notify {
+            origin: Some(READER.into()),
+            token: "secret",
+        };
+        let said = confirm(&mut errand, SpaceRef::new(&space).unwrap(), &notify);
+        said.err().map(|why| (why.status, why.error))
+    };
+    assert_eq!([refused(11), refused(9)], [None; 2]);
+    cast.world.make("reader.test", Ill::Down);
+    assert_eq!(refused(11), Some((400, "RegistrationNotConfirmed")));
+    assert_eq!(refused(9), Some((503, "ServiceUnavailable")));
+    // Whatever it answers is its own doing.
+    cast.world.make("reader.test", Ill::Says(500, None));
+    assert_eq!(refused(9), Some((400, "RegistrationNotConfirmed")));
+}
+
 #[test]
 fn an_address_is_told_of_changes_only_once_it_has_said_that_it_wants_to_be() {
     let cast = cast();
