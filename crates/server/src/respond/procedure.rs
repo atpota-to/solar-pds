@@ -781,11 +781,7 @@ pub(crate) fn next_rkey() -> String {
 /// when it looks the account up, before the records are looked at, as an
 /// authentication failure.
 pub(crate) fn deactivated() -> Failure {
-    Failure {
-        status: 401,
-        error: "AccountDeactivated",
-        message: "Account is deactivated".into(),
-    }
+    Failure::new(401, "AccountDeactivated", "Account is deactivated")
 }
 
 fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {

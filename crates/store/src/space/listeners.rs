@@ -53,6 +53,25 @@ const DELETION: i64 = 2;
 /// Nothing any more: it has been told that it has lapsed.
 const TOLD: i64 = 3;
 
+/// The registrations that are owed word, by what their rows say.
+macro_rules! owed_listeners {
+    ($which:literal) => {
+        concat!(
+            "SELECT l.id, l.expires, l.owed, l.owed_since, l.tries, l.endpoint, l.token,
+                    s.uri, s.rev, a.did
+             FROM space_listener l JOIN space s ON s.id = l.space JOIN account a ON a.id = s.host
+             WHERE l.owed IN (?1, ?2) AND a.status IS NULL AND ",
+            $which,
+            " ORDER BY l.id"
+        )
+    };
+}
+
+/// All of them.
+const OWED_LISTENERS: &str = owed_listeners!("?3 IS NULL");
+/// One of them, found by its number and not among all.
+const OWED_LISTENER: &str = owed_listeners!("l.id = ?3");
+
 /// What is known of registrations and is not on disk yet, by their numbers.
 #[derive(Debug, Default)]
 pub(crate) struct Listening {
@@ -471,6 +490,21 @@ impl Store {
         space: &str,
         now_micros: u64,
     ) -> Result<Vec<(String, String)>, Error> {
+        let listening = self.space_listening(space, now_micros)?;
+        let listeners = listening.into_iter();
+        Ok(listeners
+            .map(|(endpoint, token, _)| (endpoint, token))
+            .collect())
+    }
+
+    /// The same, each with when its registration ends, in microseconds. That
+    /// changes with every renewal, so it tells whether the service has been
+    /// heard from since.
+    pub fn space_listening(
+        &self,
+        space: &str,
+        now_micros: u64,
+    ) -> Result<Vec<(String, String, u64)>, Error> {
         let mut listeners = Vec::new();
         if !schema::present(&self.conn)? {
             return Ok(listeners);
@@ -487,26 +521,25 @@ impl Store {
             let renewal = self.listening.renewal(row.get(0)?, expires, owed);
             let (expires, owed) = renewal.map_or((expires, owed), |until| (until, NOTHING));
             if owed == NOTHING && expires > now {
-                listeners.push((row.get(3)?, row.get(4)?));
+                let expires = u64::try_from(expires).unwrap_or(0);
+                listeners.push((row.get(3)?, row.get(4)?, expires));
             }
         }
         Ok(listeners)
     }
 
-    /// The listeners' half of [`Store::space_each_owed`]. Returns whether
-    /// `each` wants more.
+    /// The listeners' half of [`Store::space_each_owed`], or one of them.
+    /// Returns whether `each` wants more.
     pub(super) fn each_owed_listener(
         &self,
+        only: Option<i64>,
         each: &mut dyn FnMut(Owed) -> bool,
     ) -> Result<bool, Error> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT l.id, l.expires, l.owed, l.owed_since, l.tries, l.endpoint, l.token,
-                    s.uri, s.rev, a.did
-             FROM space_listener l JOIN space s ON s.id = l.space JOIN account a ON a.id = s.host
-             WHERE l.owed IN (?1, ?2) AND a.status IS NULL
-             ORDER BY l.id",
-        )?;
-        let mut found = stmt.query((EXPIRY, DELETION))?;
+        let mut stmt = self.conn.prepare_cached(match only {
+            None => OWED_LISTENERS,
+            Some(_) => OWED_LISTENER,
+        })?;
+        let mut found = stmt.query((EXPIRY, DELETION, only))?;
         while let Some(row) = found.next()? {
             let (id, owed) = (row.get(0)?, row.get(2)?);
             let since: i64 = row.get::<_, Option<i64>>(3)?.unwrap_or(0);

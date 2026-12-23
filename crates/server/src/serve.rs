@@ -337,23 +337,28 @@ impl Shared {
     /// `data_version`, so whatever writes through it must wake the
     /// subscribers itself with [`crate::Events::poke`], as a write asked
     /// for over the network does.
-    fn news(&self) {
-        let (version, events) = {
-            let app = self.app();
-            (app.store().data_version(), app.events().clone())
+    ///
+    /// Whoever tells other servers hears of it too, and of every `word` even
+    /// if nothing was committed elsewhere: it may say that the server is awake
+    /// again, or is to wind down. They look at the store only if there is
+    /// something in it for them, since the server's own commits come here as
+    /// words as well.
+    fn news(&self, word: bool) {
+        let app = self.app();
+        let version = app.store().data_version().ok();
+        let moved = {
+            let mut seen = self.version.lock().unwrap_or_else(PoisonError::into_inner);
+            let moved = version.is_none() || *seen != version;
+            *seen = version.or(*seen);
+            moved
         };
-        let mut seen = self.version.lock().unwrap_or_else(PoisonError::into_inner);
-        match version {
-            Ok(version) if *seen == Some(version) => {}
-            Ok(version) => {
-                *seen = Some(version);
-                drop(seen);
-                events.poke();
-            }
-            Err(_) => {
-                drop(seen);
-                events.poke();
-            }
+        if word || moved {
+            self.notifier.heard(app.store());
+        }
+        let events = app.events().clone();
+        drop(app);
+        if moved {
+            events.poke();
         }
     }
 
@@ -841,7 +846,7 @@ fn serve_with(
     listen_for_news(&shared);
     // What another server was to be told when this one stopped is still to be
     // told.
-    shared.notifier.poke();
+    shared.notifier.heard(shared.app().store());
     let mut failures = 0u32;
     loop {
         let stream = match listener.accept() {
@@ -936,13 +941,7 @@ fn listen_for_news(shared: &Arc<Shared>) {
                 let mut byte = [0u8; 16];
                 loop {
                     match socket.recv(&mut byte) {
-                        Ok(_) => {
-                            shared.news();
-                            // Whoever sent it may have written nothing and
-                            // still be saying something: that the server is
-                            // awake again, or is to wind down.
-                            shared.notifier.poke();
-                        }
+                        Ok(_) => shared.news(true),
                         Err(e) if e.kind() == ErrorKind::Interrupted => {}
                         Err(e) => {
                             log(format_args!("listening for other processes' writes: {e}"));
@@ -1994,7 +1993,7 @@ fn subscription(
                 Ok(Some((frame, used))) => {
                     buf.drain(..used.min(buf.len()));
                     held.heard();
-                    shared.news();
+                    shared.news(false);
                     out.clear();
                     match frame.opcode {
                         websocket::PING => {

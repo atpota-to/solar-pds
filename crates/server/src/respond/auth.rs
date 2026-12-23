@@ -117,21 +117,17 @@ pub(crate) enum Grant {
 
 /// A refusal of the token itself.
 pub(crate) fn auth_failure(status: u16, error: &'static str, message: &'static str) -> Failure {
-    Failure {
-        status,
-        error,
-        message: message.into(),
-    }
+    Failure::new(status, error, message)
 }
 
 /// The refusal of something the person did not agree to, as the reference
 /// words it. An app that reads it knows what to ask for.
 pub(crate) fn missing(scope: &str) -> Failure {
-    Failure {
-        status: 403,
-        error: "ScopeMissingError",
-        message: format!("Missing required scope \"{scope}\"").into(),
-    }
+    Failure::new(
+        403,
+        "ScopeMissingError",
+        format!("Missing required scope \"{scope}\""),
+    )
 }
 
 /// The refusal of a method no OAuth session may ask.

@@ -448,8 +448,9 @@ impl<'t> ServiceToken<'t> {
         iss: Did<'_>,
         counts: &Mutex<Counts>,
     ) -> Result<(), Failure> {
-        if hold(counts).is_over(iss.as_str(), office.memory.now_ms()) {
-            return Err(too_many());
+        let wait = hold(counts).wait(iss.as_str(), office.memory.now_ms());
+        if let Some(wait) = wait {
+            return Err(too_many(wait));
         }
         let mut errand = office.errand(call);
         // Of the two signatures there are for each, both are good: this is
@@ -459,18 +460,53 @@ impl<'t> ServiceToken<'t> {
     }
 }
 
-/// The refusal of one notice more than there may be.
-fn too_many() -> Failure {
+/// The refusal of one notice more than there may be, until this many seconds
+/// from now.
+fn too_many(wait: u64) -> Failure {
     Failure::new(
         429,
         "RateLimitExceeded",
         "too many notices have come: try again later",
     )
+    .after(wait)
+}
+
+/// Counts a notice whose signature is good, or says when to come back.
+/// `stranger_in` is as for [`Counts::count`].
+fn counted(
+    counts: &Mutex<Counts>,
+    issuer: Did<'_>,
+    stranger_in: Option<&str>,
+    now_ms: u64,
+) -> Result<(), Failure> {
+    let mut counts = hold(counts);
+    if counts.count(issuer.as_str(), stranger_in, now_ms) {
+        return Ok(());
+    }
+    let wait = stranger_in.and_then(|space| counts.wait_of_strangers(space, now_ms));
+    Err(too_many(wait.unwrap_or(1)))
+}
+
+/// Checks what the service token of a request says for itself, for a notice
+/// whose body is not one: whoever has no such token hears that first.
+pub(crate) fn is_notice(office: Office<'_>, call: &Call) -> Result<(), Failure> {
+    ServiceToken::of(office.memory, call).map(drop)
 }
 
 /// The refusal of a notice that is signed for something else than it says.
 fn forbidden(message: &'static str) -> Failure {
     Failure::new(403, "Forbidden", message)
+}
+
+/// The refusal of a notice for a space whose authority's account is not active
+/// here, whether there is or was such a space or not.
+pub(super) fn not_active() -> Failure {
+    Failure::new(
+        503,
+        "ServiceUnavailable",
+        "the account whose space this is is not active here: look up where it is, or try again \
+         later",
+    )
 }
 
 /// Another server's word that a repo of an account of its own has a new
@@ -503,12 +539,7 @@ impl RepoNotice {
         if self.active {
             return no_space();
         }
-        Failure::new(
-            503,
-            "ServiceUnavailable",
-            "the account whose space this is is not active here: look up where it is, or try \
-             again later",
-        )
+        not_active()
     }
 }
 
@@ -559,9 +590,7 @@ pub(crate) fn repo_notice(
     drop(app);
     // A space that is not here is counted as one that is.
     let stranger = member.is_none().then_some(space.as_str());
-    if !hold(counts).count(repo.as_str(), stranger, memory.now_ms()) {
-        return Err(too_many());
-    }
+    counted(counts, repo, stranger, memory.now_ms())?;
     Ok(RepoNotice {
         authority: here,
         hosted,
@@ -607,9 +636,7 @@ pub(crate) fn revocation_notice(
         app.store().space_head(&account, space)?.is_some()
     };
     let stranger = (!has_repo).then_some(space.as_str());
-    if !hold(counts).count(authority.as_str(), stranger, memory.now_ms()) {
-        return Err(too_many());
-    }
+    counted(counts, authority, stranger, memory.now_ms())?;
     Ok(RevocationNotice { account, has_repo })
 }
 

@@ -85,6 +85,7 @@ fn notice(url: &str) -> Ask<'_> {
         method: "POST",
         url,
         authorization: None,
+        headers: &[],
         json: b"{}",
     }
 }

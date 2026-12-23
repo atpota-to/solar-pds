@@ -295,6 +295,8 @@ pub(crate) struct Failure {
     pub error: &'static str,
     /// What is wrong, for a person.
     pub message: Cow<'static, str>,
+    /// In how many seconds to come back, where that is known.
+    wait: Option<u64>,
 }
 
 impl Failure {
@@ -308,6 +310,15 @@ impl Failure {
             status,
             error,
             message: message.into(),
+            wait: None,
+        }
+    }
+
+    /// The same, saying in how many seconds to come back.
+    pub(crate) fn after(self, secs: u64) -> Failure {
+        Failure {
+            wait: Some(secs),
+            ..self
         }
     }
 }
@@ -320,6 +331,7 @@ pub(crate) fn invalid(message: impl Into<Cow<'static, str>>) -> Failure {
         status: 400,
         error: "InvalidRequest",
         message: message.into(),
+        wait: None,
     }
 }
 
@@ -329,6 +341,7 @@ pub(crate) fn named(error: &'static str, message: String) -> Failure {
         status: 400,
         error,
         message: message.into(),
+        wait: None,
     }
 }
 
@@ -359,8 +372,10 @@ pub(crate) fn failed(failure: &Failure) -> Response {
             oauth::challenge(failure.error, &failure.message).into(),
         ));
     }
-    if failure.status == 429 {
-        response.headers.push(("retry-after", "60".into()));
+    let usual = (failure.status == 429).then_some(60);
+    if let Some(wait) = failure.wait.or(usual) {
+        let wait = wait.to_string().into();
+        response.headers.push(("retry-after", wait));
     }
     response
 }
@@ -373,6 +388,7 @@ pub(crate) fn internal(what: impl std::fmt::Display) -> Failure {
         status: 500,
         error: "InternalServerError",
         message: "Internal Server Error".into(),
+        wait: None,
     }
 }
 
@@ -386,6 +402,7 @@ impl From<solarpds_store::Error> for Failure {
                 status: 503,
                 error: "ServiceUnavailable",
                 message: e.to_string().into(),
+                wait: None,
             },
             e => internal(e),
         }
@@ -1203,11 +1220,7 @@ fn route(app: &App, request: &Request<'_>, credentials: &Credentials) -> Handled
             b"This is an atproto personal data server.\n\nMost of what it serves is under /xrpc/\n"
                 .to_vec(),
         )),
-        _ => Err(Failure {
-            status: 404,
-            error: "NotFound",
-            message: "Not Found".into(),
-        }),
+        _ => Err(Failure::new(404, "NotFound", "Not Found")),
     }
 }
 
@@ -1291,11 +1304,7 @@ pub(crate) fn forwarded_for(request: &Request<'_>) -> Option<String> {
 
 /// The refusal of a method this server has not.
 pub(crate) fn not_implemented() -> Failure {
-    Failure {
-        status: 501,
-        error: "MethodNotImplemented",
-        message: "Method Not Implemented".into(),
-    }
+    Failure::new(501, "MethodNotImplemented", "Method Not Implemented")
 }
 
 /// What a procedure needs, if `request` asks for one: what its body is,

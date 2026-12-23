@@ -597,6 +597,7 @@ fn two_servers_know_each_others_people() {
                 method: "POST",
                 url: "https://one.test/xrpc/com.atproto.space.testNotice",
                 authorization: token.trim_end().strip_prefix("Authorization: "),
+                headers: &[],
                 json: body.as_bytes(),
             },
             Instant::now() + support::LONG,

@@ -238,11 +238,7 @@ fn named_service(proxy_to: &str) -> Result<(&str, &str), Failure> {
 }
 
 fn bad_token_method() -> Failure {
-    Failure {
-        status: 400,
-        error: "InvalidToken",
-        message: "Bad token method".into(),
-    }
+    Failure::new(400, "InvalidToken", "Bad token method")
 }
 
 /// Checks a request for another service and makes what it is sent with,
