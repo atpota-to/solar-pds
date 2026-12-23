@@ -545,8 +545,9 @@ fn whose_repo_is_in_a_space_is_told_to_nobody_who_was_not_let_in() {
         let [of_has, of_not, _] = people
             .each_ref()
             .map(|who| ask(method, &good, &who.did, who));
-        // Neither has that file.
-        let same = method.ends_with("getBlob");
+        // What the others are not told is there to be told. Neither has a file,
+        // so of those there is nothing.
+        let same = method.ends_with("getBlob") || method.ends_with("listBlobs");
         assert_eq!(of_has.0 == of_not.0, same, "{method}");
     }
 }

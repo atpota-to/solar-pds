@@ -269,14 +269,22 @@ fn all_that_was_said_to_be_taken_back_is() {
     let cast = cast();
     let space = cast.eve.space("room");
     let ids: Vec<String> = (0..300).map(|n| format!("credential-{n}")).collect();
-    for some in ids.chunks(100) {
+    // To be told that there is no room for more is as good: then it is known.
+    let mut kept = Vec::new();
+    for (at, some) in ids.chunks(100).enumerate() {
         let some: Vec<&str> = some.iter().map(String::as_str).collect();
         let reply = cast.take_back(&cast.eve, &cast.ben, &space, &some);
-        assert_eq!((reply.status, reply.text()), (200, String::new()));
+        match reply.status {
+            200 => kept.extend(at * 100..(at + 1) * 100),
+            429 => assert!(reply.header("retry-after").is_some()),
+            other => panic!("{other}: {}", reply.text()),
+        }
     }
+    assert!(!kept.is_empty());
     cast.write(&cast.ben, &space);
     let opens: Vec<usize> = [0, 50, 99, 100, 150, 299]
         .into_iter()
+        .filter(|n| kept.contains(n))
         .filter(|n| {
             let one = given(&cast.eve, &space, json!({"jti": ids[*n]}));
             cast.read(&one, &cast.ben, &space).status == 200

@@ -861,3 +861,9 @@ mod review32_leaks_new_key;
 
 #[cfg(test)]
 mod review32_leaks_apps;
+
+#[cfg(test)]
+mod review32_leaks_room;
+
+#[cfg(test)]
+mod review32_leaks_asked;

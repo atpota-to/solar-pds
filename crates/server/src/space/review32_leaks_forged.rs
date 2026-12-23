@@ -38,7 +38,7 @@ pub(super) fn whole(reply: &Reply, who: &Person) -> (u16, Vec<String>, String) {
     (
         reply.status,
         headers,
-        reply.text().replace(&who.did, "whom"),
+        String::from_utf8_lossy(&reply.body).replace(&who.did, "whom"),
     )
 }
 
