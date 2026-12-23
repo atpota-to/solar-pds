@@ -440,6 +440,8 @@ const differs = {
   'the key named, and the proof of another': 'no token is at fault, so it is not called one',
   'a short challenge': 'no verifier can have made it, so it is refused before the person is asked',
   'no redirect': 'the profile asks for it; the reference takes the only one the client has',
+  'response type token':
+    'the name RFC 6749 has for it; the reference looks first at what the client lists, and says only that the request is wrong',
   'a request inside a request': 'RFC 9126 says it must not be there; the reference passes over it',
   'a request object': 'refused, where the reference passes over it and what it says',
   // A client drops its session at an invalid_grant, so here that is said

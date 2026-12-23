@@ -4,7 +4,7 @@
   "description": "Runs the reference PDS and the reference PLC directory on this machine, for moving accounts to and from. Test use only.",
   "type": "module",
   "dependencies": {
-    "@atproto/pds": "0.6.1",
+    "@atproto/pds": "0.7.3",
     "@did-plc/server": "0.0.1"
   }
 }
