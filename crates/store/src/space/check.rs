@@ -9,14 +9,13 @@
 //! be as much of it as there are records. Nothing is changed.
 
 use super::read::{cid_at, maybe_cid_at, text_at};
-use super::repo::{digest_column, too_long};
+use super::repo::too_long;
 use super::{MODULE, schema};
-use crate::{Account, Error, Store, rev_column};
+use crate::{Account, Error, Store};
 use rusqlite::OptionalExtension;
 use solarpds_drisl::Cid;
 use solarpds_repo::blob_refs;
 use solarpds_space::{SetHash, star};
-use solarpds_syntax::Tid;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -52,8 +51,8 @@ pub enum Fault {
     /// A record names this blob, and it is not here. So it is while a move is
     /// under way, until it has been copied.
     BlobMissing(Cid),
-    /// There are rows that belong to no repo, in this table: they take up room
-    /// for nothing.
+    /// There are rows in this table that are nobody's: they take up room for
+    /// nothing.
     StrayRows(&'static str),
 }
 
@@ -94,7 +93,7 @@ impl fmt::Display for Fault {
             }
             Fault::BlobMissing(cid) => write!(f, "The blob {cid} is not here."),
             Fault::StrayRows(table) => {
-                write!(f, "The table {table} has rows that belong to no repo.")
+                write!(f, "The table {table} has rows that are nobody's.")
             }
         }
     }
@@ -120,13 +119,13 @@ pub struct Checked {
     pub blobs: u64,
 }
 
-/// The head of a repo as its row says it.
+/// The head of a repo as its row says it, whatever that is.
 struct Head {
     rows: i64,
-    rev: Tid,
-    data: [u8; 32],
+    rev: i64,
+    data: Vec<u8>,
     ops: i64,
-    floor: Option<Tid>,
+    floor: Option<i64>,
 }
 
 /// The tables whose rows go by a number that has to be somebody's.
@@ -151,7 +150,10 @@ impl Store {
     /// hangs on them, and gives `each` what is not as it must be and where.
     ///
     /// Each repo is read as of one moment, and others may write between two of
-    /// them. Every record is read and hashed, so this takes a while.
+    /// them. Every record is read and hashed, so this takes a while. What
+    /// cannot be read as what it should be is a fault like any other, and does
+    /// not end the check. A file that SQLite cannot read is another matter: see
+    /// [`Store::quick_check`](crate::Store::quick_check).
     pub fn space_check(&self, each: &mut dyn FnMut(FaultAt<'_>, Fault)) -> Result<Checked, Error> {
         let mut checked = Checked::default();
         if !schema::present(&self.conn)? {
@@ -189,8 +191,8 @@ impl Store {
         let (did, space, head) = {
             let mut stmt = self.conn.prepare_cached(
                 "SELECT a.did, s.uri, r.rows, r.rev, r.data, r.ops, r.floor
-                 FROM space_repo r JOIN space s ON s.id = r.space
-                 JOIN account a ON a.id = r.account
+                 FROM space_repo r LEFT JOIN space s ON s.id = r.space
+                 LEFT JOIN account a ON a.id = r.account
                  WHERE r.id = ?1",
             )?;
             let mut found = stmt.query([repo])?;
@@ -199,17 +201,22 @@ impl Store {
             };
             let head = Head {
                 rows: row.get(2)?,
-                rev: rev_column(row.get(3)?)?,
-                data: digest_column(row.get_ref(4)?.as_blob().map_err(rusqlite::Error::from)?)?,
+                rev: row.get(3)?,
+                data: row.get(4)?,
                 ops: row.get(5)?,
-                floor: row.get::<_, Option<i64>>(6)?.map(rev_column).transpose()?,
+                floor: row.get(6)?,
             };
-            (row.get::<_, String>(0)?, row.get::<_, String>(1)?, head)
+            let did: Option<String> = row.get(0)?;
+            let space: Option<String> = row.get(1)?;
+            (did, space, head)
         };
         let at = FaultAt {
-            did: Some(&did),
-            space: Some(&space),
+            did: did.as_deref(),
+            space: space.as_deref(),
         };
+        if did.is_none() || space.is_none() {
+            each(at, Fault::StrayRows("space_repo"));
+        }
         checked.repos += 1;
         self.check_records(&head, checked, &mut |fault| each(at, fault))?;
         self.check_log(&head, &mut |fault| each(at, fault))
@@ -251,12 +258,16 @@ impl Store {
                 .map(|found| found.cid)
                 .collect();
             let mut here = BTreeSet::new();
+            let mut readable = true;
             let mut found = names.query((head.rows, path))?;
             while let Some(row) = found.next()? {
                 noted += 1;
-                here.insert(cid_at(row, 0)?);
+                match cid_at(row, 0) {
+                    Ok(cid) => _ = here.insert(cid),
+                    Err(_) => readable = false,
+                }
             }
-            if named != here {
+            if named != here || !readable {
                 each(Fault::Names(path.to_owned()));
             }
         }
@@ -302,18 +313,19 @@ impl Store {
         while let Some(row) = rows.next()? {
             count += 1;
             if end.is_none() {
-                end = Some(rev_column(row.get(3)?)?);
+                end = Some(row.get::<_, i64>(3)?);
             }
             let path = text_at(row, 0)?;
-            let (now, before) = (maybe_cid_at(row, 1)?, maybe_cid_at(row, 2)?);
+            let before = maybe_cid_at(row, 2);
+            // The CID of a record that cannot be read is a fault of its own.
             let led_to = match wanted.get(path) {
-                Some(wanted) => *wanted,
-                None => maybe_cid_at(row, 4)?,
+                Some(wanted) => Some(*wanted),
+                None => maybe_cid_at(row, 4).ok(),
             };
-            if now != led_to {
+            if maybe_cid_at(row, 1).ok() != led_to || before.is_err() {
                 each(Fault::LogStep(path.to_owned()));
             }
-            wanted.insert(path.to_owned(), before);
+            wanted.insert(path.to_owned(), before.unwrap_or_default());
         }
         // A log that nothing was let go from begins before there was a record.
         if head.floor.is_none() {
@@ -364,7 +376,13 @@ impl Store {
             if row.get(1)? {
                 checked.blobs += 1;
             } else if !row.get::<_, bool>(2)? {
-                each(no_space, Fault::HeldForNothing(cid_at(row, 0)?));
+                each(
+                    no_space,
+                    match cid_at(row, 0) {
+                        Ok(cid) => Fault::HeldForNothing(cid),
+                        Err(_) => Fault::StrayRows("blob_hold"),
+                    },
+                );
             }
         }
 
@@ -406,19 +424,23 @@ impl Store {
         )?;
         let mut rows = named.query((account.id, MODULE.0, rows))?;
         while let Some(row) = rows.next()? {
-            let cid = cid_at(row, 0)?;
+            // One that cannot be read is a fault of the record's.
+            let Ok(cid) = cid_at(row, 0) else {
+                continue;
+            };
             let held: bool = row.get(1)?;
             let here = self.blob_held(account, &cid)?.is_some();
             if (held && here) || before.exists((account.id, space, cid.as_bytes().as_slice()))? {
                 continue;
             }
-            let uri: String = self
+            let uri: Option<String> = self
                 .conn
                 .prepare_cached("SELECT uri FROM space WHERE id = ?1")?
-                .query_row([space], |row| row.get(0))?;
+                .query_row([space], |row| row.get(0))
+                .optional()?;
             let at = FaultAt {
                 did: Some(&account.did),
-                space: Some(&uri),
+                space: uri.as_deref(),
             };
             if !held {
                 checked.blobs += 1;

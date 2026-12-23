@@ -306,6 +306,47 @@ fn each_kind_of_damage_is_found_where_it_is() {
             vec![accounts(Fault::HeldForNothing(Cid::of_raw(b"nobody's")))],
         ),
         (
+            "a head that cannot be read",
+            format!("UPDATE space_repo SET rev = -5, data = x'00' WHERE rows = {rows}"),
+            vec![here(Fault::Digest), here(Fault::LogEnd)],
+        ),
+        (
+            "a repo in a space that is not there",
+            format!("UPDATE space_repo SET space = 900 WHERE rows = {rows}"),
+            vec![(Some(ALICE.to_owned()), None, Fault::StrayRows("space_repo"))],
+        ),
+        (
+            "a record whose CID cannot be read",
+            format!("UPDATE space_record SET cid = x'01' WHERE repo = {rows} AND path = '{b}'"),
+            vec![
+                here(Fault::Record(b.to_owned())),
+                here(Fault::SetHash),
+                here(Fault::Digest),
+                step(b),
+            ],
+        ),
+        (
+            "an operation whose CID cannot be read",
+            format!("UPDATE space_op SET cid = x'01' WHERE repo = {rows} AND path = '{b}'"),
+            vec![step(b)],
+        ),
+        (
+            "a name of a blob that cannot be read",
+            format!(
+                "UPDATE space_record_blob SET cid = x'01' WHERE repo = {rows} AND path = '{b}'"
+            ),
+            vec![names(b)],
+        ),
+        (
+            "a hold on something that cannot be read",
+            format!(
+                "INSERT INTO blob_hold (account, cid, module, mime, size)
+                 VALUES ({}, x'01', 'space', 'image/png', 1)",
+                w.alice.id
+            ),
+            vec![accounts(Fault::StrayRows("blob_hold"))],
+        ),
+        (
             "rows that are nobody's",
             format!(
                 "INSERT INTO space_record (repo, path, cid, bytes)
