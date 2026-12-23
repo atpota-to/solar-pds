@@ -1,6 +1,8 @@
 //! Word that somebody elsewhere has written, brought to this server between
-//! the last look at the other one and the end of a move. Whoever brings it is
-//! told that it was taken, and never says it again.
+//! the last look at the other one and the end of a move. Whoever is told that
+//! it was taken never says it again, so it may be taken only where the space
+//! then is. In that time the account is not active here, and the server sends
+//! whoever brings word away until later.
 
 #![allow(
     clippy::unwrap_used,
@@ -19,16 +21,22 @@ use review31_moving::{Scene, writer_at};
 use solarpds_store::Store;
 use solarpds_syntax::{Did, Tid};
 
-/// Takes word of a write by somebody elsewhere, as `notifyRepoUpdate` does,
-/// whether or not the space's authority is active. That it does is held by
-/// `review31_moving_word.rs` beside the server.
-fn takes_word(store: &Store, uri: &str, rev: Tid) {
+/// Brings word of a write by somebody elsewhere, and says whether it was
+/// taken. As in the server, which looks right before it writes the word down,
+/// that is so only while the space's authority is active here. That the
+/// server does so is held by `review31_moving_word.rs` beside it.
+fn takes_word(store: &Store, did: &str, uri: &str, rev: Tid) -> bool {
+    let account = store.account(did).unwrap().unwrap();
+    if store.account_status(&account).unwrap().is_some() {
+        return false;
+    }
     let hosted = store.hosted_space(space(uri)).unwrap().unwrap();
     let who = Did::new(FAR).unwrap();
     store
         .space_wrote(&hosted, None, who, rev, &[2; 32], now())
         .unwrap()
         .unwrap();
+    true
 }
 
 #[test]
@@ -38,16 +46,20 @@ fn word_taken_here_while_an_account_leaves_is_known_where_it_goes() {
     found(&scene.here(), &scene.did, &own, &[FAR], true);
     let rev = Tid::from_parts(now(), 0).unwrap();
     let (db, uri) = (scene.dir.file("here.db"), own.clone());
+    let did = scene.did.clone();
+    let (said, taken) = std::sync::mpsc::channel();
     scene.other.twist(move |req| {
         if req.nsid == "com.atproto.server.activateAccount" {
-            takes_word(&Store::open_existing(&db).unwrap(), &uri, rev);
+            let here = Store::open_existing(&db).unwrap();
+            said.send(takes_word(&here, &did, &uri, rev)).unwrap();
         }
         None
     });
     scene.leave(&[]).done();
+    let taken: Vec<bool> = taken.try_iter().collect();
     assert_eq!(
-        writer_at(&scene.other.store(), &own, FAR),
-        Some(rev),
+        taken,
+        [false],
         "it is not known where the space is now, and gone here"
     );
 }
@@ -70,12 +82,12 @@ fn word_taken_here_before_a_move_in_is_finished_is_kept() {
     scene.directory.straight();
     // From here on everybody finds this server in the account's document.
     let rev = Tid::from_parts(now(), 0).unwrap();
-    takes_word(&scene.here(), &own, rev);
-    assert_eq!(writer_at(&scene.here(), &own, FAR), Some(rev));
-    scene.finish().done();
-    assert_eq!(
-        writer_at(&scene.here(), &own, FAR),
-        Some(rev),
-        "finishing the move has replaced it with what the old server knew"
+    assert!(
+        !takes_word(&scene.here(), &scene.did, &own, rev),
+        "finishing the move would replace it with what the old server knew"
     );
+    scene.finish().done();
+    // They come again, as they were told to.
+    assert!(takes_word(&scene.here(), &scene.did, &own, rev));
+    assert_eq!(writer_at(&scene.here(), &own, FAR), Some(rev));
 }
