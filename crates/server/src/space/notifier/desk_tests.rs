@@ -184,8 +184,10 @@ fn one_server_is_told_one_thing_at_a_time_and_others_meanwhile() {
 
 #[test]
 fn what_people_wrote_goes_first_then_what_listeners_hear_then_the_asking_and_ends_last() {
-    let mut desk = Desk::default();
-    desk.ask = true;
+    let mut desk = Desk {
+        ask: true,
+        ..Desk::default()
+    };
     desk.begin_asking(5, NOW);
     desk.writers(far(&["one"]), NOW);
     happens(&mut desk, "a", 1, NOW);
