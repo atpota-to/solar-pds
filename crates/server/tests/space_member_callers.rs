@@ -415,6 +415,45 @@ fn each_method_is_answered_to_whom_it_is_for_and_to_nobody_else() {
     assert_eq!(seen, METHODS.len() * 19);
 }
 
+#[test]
+fn an_app_is_told_to_the_word_which_scope_it_lacks() {
+    // An app reads there what to ask the person for, so the words are part of
+    // the protocol.
+    let scene = Scene::new();
+    let client = Client::public(1);
+    let by = By::App(scene.server.sign_in(&scene.ann, &client, "atproto"));
+    let of = |rest: &str| {
+        let kay = &scene.kay.did;
+        format!("space:com.example.room?authority={kay}&skey=main&{rest}")
+    };
+    let writes = |action: &str| of(&format!("collection={NOTE}&action={action}"));
+    for (method, ask) in METHODS {
+        let scope = match (method, ask) {
+            ("createRecord", _) => writes("create"),
+            // There is one there, and so it would be changed.
+            ("putRecord", _) => writes("update"),
+            (_, Ask::Write) => writes("delete"),
+            ("listSpaces", _) => "space:com.example.room?authority=*&action=read_self".into(),
+            ("getDelegationToken", _) => of("action=read"),
+            _ => of("action=read_self"),
+        };
+        let refused = scene.ask(method, ask, &by);
+        assert_eq!(refused.error(), (403, "ScopeMissingError".into()));
+        assert_eq!(
+            refused.json()["message"],
+            format!("Missing required scope \"{scope}\""),
+            "{method}"
+        );
+    }
+    // A list of every space takes a scope for every space.
+    let By::App(session) = &by else { panic!() };
+    let all = session.call("GET", "/xrpc/com.atproto.space.listSpaces", "", "");
+    assert_eq!(
+        all.json()["message"],
+        "Missing required scope \"space:*?authority=*&action=read_self\""
+    );
+}
+
 /// An answer with every name of a space and of an account in it made one.
 fn without(reply: &Reply, names: &[&str]) -> (u16, String) {
     let mut text = reply.text();

@@ -335,7 +335,12 @@ fn a_record_can_be_a_mebibyte_long_and_no_longer() {
             json!({"collection": NOTE, "rkey": "big", "record": record}),
         )
     };
-    assert_eq!(put(&over).error(), (400, "InvalidRequest".into()));
+    let refused = put(&over);
+    assert_eq!(refused.error(), (400, "InvalidRequest".into()));
+    assert_eq!(
+        refused.json()["message"],
+        "Record too large: 1048577 bytes, max 1048576"
+    );
     let one = json!({
         "$type": "com.atproto.space.applyWrites#create",
         "collection": NOTE,

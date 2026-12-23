@@ -385,6 +385,17 @@ fn what_someone_writes_in_a_space_kept_here_is_in_its_list_by_the_time_it_is_ans
         let refused = own.session.get(&theirs);
         assert_eq!(refused.error(), (400, "RepoNotFound".into()));
     }
+    // What the space itself is at is for the one who keeps it, though it is
+    // kept here.
+    let listed = |own: &Own<'_>| {
+        let list = own.session.get(&target("listSpaces", &[])).json();
+        list["spaces"][0].clone()
+    };
+    assert_eq!(listed(&ben)["spaceRev"].as_str().map(str::len), Some(13));
+    for own in [&ann, &cat] {
+        assert_eq!(listed(own)["repoRev"], rev(own));
+        assert!(listed(own).get("spaceRev").is_none());
+    }
     // Nobody elsewhere has to be told of any of it.
     assert!(server.store().space_owed(9).unwrap().is_empty());
     assert_eq!(world.count_asked("https://"), 0);

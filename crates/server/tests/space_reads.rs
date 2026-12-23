@@ -252,6 +252,60 @@ fn a_page_ends_at_a_quarter_of_a_mebibyte_and_has_one_entry_at_least() {
 }
 
 #[test]
+fn a_page_has_as_many_as_the_method_says_if_nobody_says_how_many() {
+    let scene = Scene::new();
+    let app = Client::public(1);
+    let own = Own::of(&scene.server, &scene.ann, &app, &scene.space);
+    let files: Vec<Value> = (0..501)
+        .map(|n| scene.upload(format!("file {n}").as_bytes(), "text/plain"))
+        .collect();
+    let writes: Vec<Value> = (0..101)
+        .map(|n| {
+            let files = if n == 0 { &files[..] } else { &[] };
+            json!({
+                "$type": "com.atproto.space.applyWrites#create",
+                "collection": NOTE, "rkey": format!("n{n}"), "value": {"files": files},
+            })
+        })
+        .collect();
+    let made = own.post("applyWrites", json!({"writes": writes}));
+    assert_eq!(made.status, 200, "{}", made.text());
+    for (method, list, many) in [
+        ("listRecords", "records", 50),
+        ("listRepoOps", "ops", 100),
+        ("listBlobs", "cids", 500),
+    ] {
+        let page = own.get(method, &[("excludeValues", "true")]).json();
+        assert_eq!(page[list].as_array().unwrap().len(), many, "{method}");
+        assert!(page["cursor"].is_string(), "{method}");
+        // It goes on from there to the end, and there is no more of it then.
+        let more = [("cursor", page["cursor"].as_str().unwrap())];
+        let rest = own.get(method, &[more[0], ("limit", "1000")]).json();
+        let all = if method == "listBlobs" { 501 } else { 101 };
+        let left = rest[list].as_array().unwrap().len();
+        assert_eq!(left, all - many, "{method}");
+        assert!(rest.get("cursor").is_none(), "{method}");
+    }
+
+    // One here already, and as many again of Kay's as a page has.
+    for n in 0..50 {
+        let space = scene.kay.space(&format!("s{n}"));
+        let path = format!("{NOTE}/one");
+        scene.server.write(&scene.ann, &space, &path, &note("one"));
+    }
+    let list = |more: &str| {
+        let list = format!("com.atproto.space.listSpaces{more}");
+        own.session.get(&list).json()
+    };
+    let page = list("");
+    assert_eq!(page["spaces"].as_array().unwrap().len(), 50);
+    assert_eq!(page["cursor"], page["spaces"][49]["space"]);
+    let whole = list("?limit=100");
+    assert_eq!(whole["spaces"].as_array().unwrap().len(), 51);
+    assert!(whole.get("cursor").is_none());
+}
+
+#[test]
 fn an_operation_has_its_record_with_it_while_that_is_what_is_there() {
     let scene = Scene::new();
     let app = Client::public(1);
@@ -294,6 +348,17 @@ fn an_operation_has_its_record_with_it_while_that_is_what_is_there() {
     assert_eq!(after(one["rev"].as_str().unwrap()), 3);
     assert_eq!(after(answer["commit"]["rev"].as_str().unwrap()), 0);
     assert_eq!(after("jzzzzzzzzzzzz"), 0);
+
+    // Of a cursor and a revision, whichever is later counts.
+    let from = |cursor: &str, since: &str| {
+        let more = [("cursor", cursor), ("since", since)];
+        let answer = own.get("listRepoOps", &more).json();
+        answer["ops"].as_array().unwrap().len()
+    };
+    let revs: Vec<&str> = ops.iter().map(|op| op["rev"].as_str().unwrap()).collect();
+    assert_eq!(from(&format!("{}/0", revs[0]), revs[2]), 1);
+    assert_eq!(from(&format!("{}/0", revs[2]), revs[0]), 1);
+    assert_eq!(from(&format!("{}/0", revs[1]), revs[1]), 2);
 }
 
 /// A method, what it is asked, and the name of the refusal.
