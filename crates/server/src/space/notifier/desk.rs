@@ -1011,6 +1011,11 @@ impl Desk {
         self.last_id
     }
 
+    /// How many wait for something.
+    pub(super) fn waiting(&self) -> usize {
+        self.waits.len()
+    }
+
     /// Whether what they wait for is over.
     pub(super) fn is_over(&self, wait: u64) -> bool {
         let waits = self.waits.iter().find(|other| other.id == wait);

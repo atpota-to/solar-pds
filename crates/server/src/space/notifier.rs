@@ -53,6 +53,11 @@ const LINES: u32 = 10;
 /// Five minutes, in milliseconds.
 const LINES_MS: u64 = 5 * 60 * 1000;
 
+/// How many may wait for the first try of something at once, each of whom keeps a
+/// connection with it: a quarter of those there are. Anybody can name spaces on
+/// servers that take their time.
+const MOST_WAITING: usize = 16;
+
 /// One look at what there is to tell, and the telling of what is due. It
 /// says when something is due that is not yet, or `None` if there is nothing
 /// more.
@@ -322,12 +327,17 @@ impl Notifier {
     /// is the number a commit has for it. It is over as soon as that one try
     /// is, however it went, whoever else is still being told something, and at
     /// once if there is nothing to try now: the server it is for may have been
-    /// down a moment ago. After `most` it is over in any case.
+    /// down a moment ago. After `most` it is over in any case. If a good many
+    /// wait already it only pokes.
     ///
     /// Not to be called with the store in hand, which would be waiting for
     /// something that waits for it.
     pub(crate) fn poke_and_wait(&self, repo: i64, most: Duration) {
         let mut state = self.state();
+        if state.desk.waiting() >= MOST_WAITING {
+            self.count(&mut state);
+            return;
+        }
         // They are known to wait before anything can be done about it.
         let poke = state.pokes + 1;
         let wait = state.desk.wait_for(repo, poke);

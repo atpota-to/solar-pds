@@ -208,6 +208,7 @@ before that has the host told once more.
 The host of the space is told first. When an account that has nothing in a
 space hosted elsewhere writes there, the app waits for that, for three seconds
 at the most, because it may ask the host right after whether the account is in.
+With sixteen waiting like that the next is answered at once.
 Other writes are answered at once. The host then tells the listeners: at
 once if the space was quiet, and otherwise together, one round in two
 seconds.
@@ -407,6 +408,7 @@ says otherwise. The times in which things are told are
 | the same to the PLC directory, for anybody | 4; 4; 300 | `FOR_PLC`, the same |
 | questions to the apps that manage spaces at once; to one app; for strangers; for the strangers of one network in five minutes | 4; 3; 2; 300 | `FOR_APPS`, the same |
 | other servers told at once | 3 | `SENDERS`, the same |
+| writes that wait until the space's host has been told | 16 | `MOST_WAITING`, [`server/src/space/notifier.rs`](../crates/server/src/space/notifier.rs) |
 
 No stranger alone takes all the room that strangers have. Ten of them, at two
 networks, can: then nobody new is heard of in that one space for the rest of

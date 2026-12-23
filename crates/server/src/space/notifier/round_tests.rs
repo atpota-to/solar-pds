@@ -604,6 +604,13 @@ fn a_host_is_told_one_thing_at_a_time_and_few_hosts_at_once() {
     assert_eq!(at_once(PowerState::Thrifty), 1);
 }
 
+/// The number of the one repo that somebody of Ben's server has in a space.
+fn number(two: &Two, space: &str) -> i64 {
+    let db = rusqlite::Connection::open(&two.away.server.path).unwrap();
+    let sql = "SELECT r.id FROM space_repo r JOIN space s ON s.id = r.space WHERE s.uri = ?1";
+    db.query_row(sql, [space], |row| row.get(0)).unwrap()
+}
+
 #[test]
 fn who_waits_for_the_first_try_waits_for_no_other_server() {
     let two = two();
@@ -618,15 +625,10 @@ fn who_waits_for_the_first_try_waits_for_no_other_server() {
         two.away.server.write(&two.bea, &space, path, &note("a"));
         two.world.first_asked(&format!("https://{at}/"));
     }
-    let number = |space: &str| -> i64 {
-        let db = rusqlite::Connection::open(&two.away.server.path).unwrap();
-        let sql = "SELECT r.id FROM space_repo r JOIN space s ON s.id = r.space WHERE s.uri = ?1";
-        db.query_row(sql, [space], |row| row.get(0)).unwrap()
-    };
     let rev = two.ben_writes("quick");
     let began = Instant::now();
     let notifier = two.away.notifier();
-    notifier.poke_and_wait(number(&two.space), Duration::from_secs(3));
+    notifier.poke_and_wait(number(&two, &two.space), Duration::from_secs(3));
     assert!(
         began.elapsed() < Duration::from_secs(2),
         "{:?}",
@@ -641,16 +643,48 @@ fn who_waits_for_the_first_try_waits_for_no_other_server() {
     for _ in 0..2 {
         two.ben_writes("nobody hears this");
         let began = Instant::now();
-        notifier.poke_and_wait(number(&two.space), Duration::from_secs(3));
+        notifier.poke_and_wait(number(&two, &two.space), Duration::from_secs(3));
         assert!(began.elapsed() < Duration::from_secs(1));
     }
     assert_eq!(two.world.count_asked(HOME), 2);
     // For one that is slow itself it is over when the time is.
     let slow = Person::new("slow", "slow.test").space("a");
     let began = Instant::now();
-    notifier.poke_and_wait(number(&slow), Duration::from_millis(300));
+    notifier.poke_and_wait(number(&two, &slow), Duration::from_millis(300));
     assert!(began.elapsed() >= Duration::from_millis(300));
     assert!(began.elapsed() < Duration::from_secs(2));
+}
+
+/// Somebody writes in many spaces on a server that takes its time. They keep no
+/// more than a quarter of the connections with that, and whoever comes then is
+/// answered at once, and their word told all the same.
+#[test]
+fn only_so_many_wait_for_a_first_try_at_once() {
+    let two = two();
+    let keeper = Person::new("slow", "slow.test");
+    keeper.publish(&two.world);
+    let slow = Ill::Slow(Duration::from_secs(4));
+    two.world.make("slow.test", slow);
+    let (space, path) = (keeper.space("a"), "com.example.note/a");
+    two.away.server.write(&two.bea, &space, path, &note("a"));
+    let slow = number(&two, &space);
+    let notifier = two.away.notifier();
+    std::thread::scope(|scope| {
+        let most = super::super::MOST_WAITING;
+        for _ in 0..most {
+            scope.spawn(|| notifier.poke_and_wait(slow, Duration::from_secs(3)));
+        }
+        until("they do not wait", || {
+            notifier.state().desk.waiting() == most
+        });
+        let rev = two.ben_writes("quick");
+        notifier.poke_and_wait(number(&two, &two.space), Duration::from_secs(60));
+        assert_eq!(notifier.state().desk.waiting(), most, "nobody was to go");
+        until("nobody hears of it", || {
+            writers(&two.home, &two.space) == [(two.ben.did.clone(), rev.clone())]
+        });
+    });
+    assert_eq!(notifier.state().desk.waiting(), 0);
 }
 
 #[test]
