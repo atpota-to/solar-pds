@@ -23,6 +23,7 @@ use space_support::{ALICE, BOB, START, account};
 use std::path::Path;
 
 const IMAGE: &[u8] = b"a picture, as far as anybody here knows";
+const SIZE: u64 = IMAGE.len() as u64;
 
 /// How a version 11 server lets one unused blob go.
 const OLD_DELETE: &str =
@@ -37,6 +38,22 @@ fn hold(db: &Path, account: i64, cid: &Cid, module: &str, mime: &str, size: Opti
             (account, cid.as_bytes().as_slice(), module, mime, size),
         )
         .unwrap();
+}
+
+/// The type and size that are kept of a blob that is here, and when it came if
+/// nothing needed it then.
+fn row(db: &Path, cid: &Cid) -> (String, u64, Option<i64>) {
+    Connection::open(db)
+        .unwrap()
+        .query_row(
+            "SELECT mime, size, added FROM blob WHERE cid = ?1",
+            [cid.as_bytes().as_slice()],
+            |row| {
+                let size: i64 = row.get(1)?;
+                Ok((row.get(0)?, size.unsigned_abs(), row.get(2)?))
+            },
+        )
+        .unwrap()
 }
 
 fn let_go(db: &Path, module: &str) {
@@ -110,18 +127,16 @@ fn a_blob_only_a_hold_names_is_taken_in_as_the_hold_says() {
         store.add_blob(&alice, &mut &IMAGE[..]),
         Err(BlobError::NotReferenced(c)) if c == cid
     ));
+    // Nobody has checked the size that a record in a space gives, and the
+    // bytes are what was asked for whatever it is.
     hold(&db, alice.id, &cid, "space", "image/webp", Some(7));
-    assert!(matches!(
-        store.add_blob(&alice, &mut &IMAGE[..]),
-        Err(BlobError::WrongSize { expected: 7, .. })
-    ));
-    let_go(&db, "space");
-    let size = i64::try_from(IMAGE.len()).unwrap();
-    hold(&db, alice.id, &cid, "space", "image/webp", Some(size));
     match store.add_blob(&alice, &mut &IMAGE[..]).unwrap() {
-        BlobAdded::Added(info) => assert_eq!(info.mime, "image/webp"),
+        BlobAdded::Added(info) => {
+            assert_eq!((info.mime.as_str(), info.size), ("image/webp", SIZE));
+        }
         other => panic!("{other:?}"),
     }
+    assert_eq!(row(&db, &cid), ("image/webp".into(), SIZE, None));
     assert!(matches!(
         store.add_blob(&alice, &mut &IMAGE[..]).unwrap(),
         BlobAdded::AlreadyHere(_)
@@ -141,6 +156,106 @@ fn a_blob_only_a_hold_names_is_taken_in_as_the_hold_says() {
     match store.add_blob(&alice, &mut &other[..]).unwrap() {
         BlobAdded::Added(info) => assert_eq!(info.mime, "image/gif"),
         other => panic!("{other:?}"),
+    }
+}
+
+/// What an app says in a space of a file that is not here yet does not decide
+/// what another app can upload.
+#[test]
+fn an_upload_is_what_it_says_and_not_what_a_hold_says() {
+    // What the hold says, what the upload says, and what comes of it. An upload
+    // that says nothing is what the hold says: a picture that is copied without
+    // its type has to go on fitting the record that shows it.
+    let bytes = "application/octet-stream";
+    for (n, held, size, said, kept) in [
+        (1, "image/png", Some(7), "image/png", "image/png"),
+        (2, "text/html", None, "image/png", "image/png"),
+        (3, "image/png", None, bytes, "image/png"),
+        (4, "image/png", Some(-1), "*/*", "image/png"),
+        (5, bytes, None, bytes, bytes),
+    ] {
+        let dir = TempDir::new(&format!("space-hold-says-{n}"));
+        let db = dir.file("s.db");
+        let store = Store::open(&db).unwrap();
+        let alice = account(&store, ALICE, false);
+        let cid = Cid::of_raw(IMAGE);
+        hold(&db, alice.id, &cid, "space", held, size);
+        match store
+            .upload_blob(&alice, &mut &IMAGE[..], said, START)
+            .unwrap()
+        {
+            BlobAdded::Added(info) => {
+                assert_eq!((info.mime.as_str(), info.size), (kept, SIZE), "{n}");
+            }
+            other => panic!("{other:?}"),
+        }
+        // Needed, so that it has no hour to be taken up in.
+        assert_eq!(row(&db, &cid), (kept.into(), SIZE, None), "{n}");
+        // A public record that gives the type it has now is taken.
+        let post = post_with_image("shown", &cid, kept, IMAGE.len());
+        let write = RecordWrite::Create {
+            collection: "app.bsky.feed.post",
+            rkey: "one",
+            record: &post,
+        };
+        store.write(ALICE, &[write], START).unwrap();
+    }
+}
+
+/// The type a file has here is what the records that show it are held to, so
+/// that nobody changes it under them, and whoever uploads it is told what it is.
+#[test]
+fn a_blob_that_is_here_stays_what_it_is() {
+    let dir = TempDir::new("space-hold-stays");
+    let db = dir.file("s.db");
+    let store = Store::open(&db).unwrap();
+    let alice = account(&store, ALICE, false);
+    let cid = Cid::of_raw(IMAGE);
+    store
+        .upload_blob(&alice, &mut &IMAGE[..], "text/html", START)
+        .unwrap();
+    // The hold is of another type than the blob, as when its record came first
+    // and whoever brought the blob knew better.
+    hold(&db, alice.id, &cid, "space", "image/webp", Some(7));
+    let before = row(&db, &cid);
+    match store
+        .upload_blob(&alice, &mut &IMAGE[..], "image/png", START + 1)
+        .unwrap()
+    {
+        BlobAdded::AlreadyHere(info) => {
+            assert_eq!((info.mime.as_str(), info.size), ("text/html", SIZE));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(row(&db, &cid), before);
+}
+
+/// It is a hold's word alone that is passed over.
+#[test]
+fn a_public_record_with_a_wrong_size_still_refuses() {
+    let dir = TempDir::new("space-hold-public-size");
+    let db = dir.file("s.db");
+    let store = Store::open(&db).unwrap();
+    let alice = account(&store, ALICE, false);
+    let cid = Cid::of_raw(IMAGE);
+    let size = i64::try_from(SIZE).unwrap();
+    hold(&db, alice.id, &cid, "space", "image/png", Some(size));
+    Connection::open(&db)
+        .unwrap()
+        .execute(
+            "INSERT INTO record_blob (account, cid, collection, rkey, mime, size)
+             VALUES (?1, ?2, 'zz.last.record', 'r', 'image/gif', 7)",
+            (alice.id, cid.as_bytes().as_slice()),
+        )
+        .unwrap();
+    for done in [
+        store.add_blob(&alice, &mut &IMAGE[..]),
+        store.upload_blob(&alice, &mut &IMAGE[..], "image/png", START),
+    ] {
+        assert!(
+            matches!(done, Err(BlobError::WrongSize { expected: 7, .. })),
+            "{done:?}"
+        );
     }
 }
 

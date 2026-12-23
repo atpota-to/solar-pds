@@ -277,12 +277,13 @@ for (const mode of ['fragment', 'query']) {
   await tab.waitForURL('https://pds.test/oauth/authorize**')
   await picture(tab, 'sign-in-spaces')
   const mine = 'create, change and delete your own records there'
+  const seen = 'see their settings and who is in them'
   assert.deepEqual(await tab.locator('li:visible').allInnerTexts(), [
     "Your handle and your account's permanent id, which are public",
-    `Your own ${DIARY} spaces: read everything their members put there; ${mine} (${NOTE}); make new ones`,
+    `Your own ${DIARY} spaces: read everything their members put there; ${mine} (${NOTE}); make new ones; ${seen}`,
     'Pictures',
-    `Every ${ROOM} space you are in, and those you join later: read everything their members put there; ${mine} (${NOTE}, ${PHOTO})`,
-    `Your own ${ROOM} spaces: read everything their members put there; ${mine} (${NOTE}, ${PHOTO}); make new ones; change their settings and who is in them`,
+    `Every ${ROOM} space you are in, and those you join later: read everything their members put there; ${mine} (${NOTE}, ${PHOTO}); for those you keep yourself, ${seen}`,
+    `Your own ${ROOM} spaces: read everything their members put there; ${mine} (${NOTE}, ${PHOTO}); make new ones; see and change their settings and who is in them`,
   ])
   const said = await tab.locator('body').innerText()
   for (const sentence of [

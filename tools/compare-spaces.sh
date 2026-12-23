@@ -8,12 +8,12 @@
 #
 # A and B are each `reference` or `solar`. Without any, Solar PDS is asked in
 # one place with the reference in the other, and then in both. --only runs the
-# chapters with these words in their title, --words also lists the refusals
-# that differ only in what they say to a person, --said writes all that was
-# said into a folder, and --keep, with `reference reference`, writes it down
-# as what is expected from then on. tests/oracles/spaces/README.md has the
-# rest: what is asked, how to read a difference, and where one is listed that
-# is meant to be.
+# chapters with these words in their title, and fails if there is none, --words
+# also lists the refusals that differ only in what they say to a person, --said
+# writes all that was said into a folder, and --keep, with `reference
+# reference`, writes it down as what is expected from then on.
+# tests/oracles/spaces/README.md has the rest: what is asked, how to read a
+# difference, and where one is listed that is meant to be.
 #
 # Every server has a name of its own that ends in .test, and nothing here
 # asks anything of the internet: names, the PLC directory and the apps are

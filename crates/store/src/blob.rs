@@ -8,7 +8,9 @@
 //!
 //! Those are the public records. Something else that needs a blob says so with
 //! a hold on it, in a table of its own: the blob is then kept, and taken in,
-//! as one a record refers to is, and is not served to everybody.
+//! as one a record refers to is, and is not served to everybody. What a hold
+//! says of the blob is what somebody wrote in a space, which nobody has
+//! checked, so it never decides what an upload is.
 //!
 //! A blob can also be here before any record refers to it, as for a new
 //! post: the image goes first and the record after. One that no record has
@@ -41,8 +43,8 @@ pub const KEEP_UNUSED_MICROS: u64 = 60 * 60 * 1_000_000;
 pub struct BlobInfo {
     /// Its CID.
     pub cid: Cid,
-    /// Its MIME type: what the records that refer to it give, or, before
-    /// any does, what it was taken in as.
+    /// Its MIME type: what the public records that referred to it when it was
+    /// taken in give, or, if none did, what it was taken in as.
     pub mime: String,
     /// Its size in bytes.
     pub size: u64,
@@ -66,7 +68,7 @@ pub enum BlobError {
     Store(Error),
     /// No record in the account refers to a blob with these bytes.
     NotReferenced(Cid),
-    /// A record gives the blob a different size from the bytes offered.
+    /// A public record gives the blob a different size from the bytes offered.
     WrongSize {
         /// The blob's CID.
         cid: Cid,
@@ -166,11 +168,22 @@ pub(crate) fn find_references(conn: &Connection) -> Result<(), Error> {
 /// holds a lock on its scratch file, so one that can be locked here is no
 /// longer being written. The lock is the kernel's, so this holds for
 /// processes in other containers too, whatever their process numbers.
-pub(crate) fn clear_stale(root: &Path) {
+///
+/// The folders are closed to others on the way, where they are not: see
+/// [`make_dir`]. `store` is the store's file.
+pub(crate) fn clear_stale(root: &Path, store: &Path) {
     let Ok(accounts) = fs::read_dir(root) else {
         return;
     };
+    #[cfg(unix)]
+    let owner = fs::metadata(store).map(|meta| std::os::unix::fs::MetadataExt::uid(&meta));
+    #[cfg(not(unix))]
+    let _ = store;
     for account in accounts.flatten() {
+        #[cfg(unix)]
+        if let Ok(owner) = owner {
+            close_dir(&account, owner);
+        }
         let Ok(files) = fs::read_dir(account.path()) else {
             continue;
         };
@@ -189,6 +202,67 @@ pub(crate) fn clear_stale(root: &Path) {
                 let _ = fs::remove_file(file.path());
             }
         }
+    }
+}
+
+/// Makes a folder that blobs are kept in, if it is not there, for its owner
+/// alone. What people keep in spaces is among them, and the folder is what
+/// keeps it from everybody else on the machine: nobody else gets to a file in
+/// it, whatever that file's own mode. The files are therefore made as any
+/// other. One that root has made and closed as well could not be read by a
+/// server that runs as somebody else.
+///
+/// For the same reason a folder is given to whoever has the store's file,
+/// `store`, as SQLite does with the files it makes beside it: a command may be
+/// run as root on such a server's store. Where it cannot be given, it stays with
+/// whoever made it.
+fn make_dir(dir: &Path, store: &Path) -> std::io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    match builder.create(dir) {
+        Ok(()) => {}
+        // It is there, or is a link to one that is, on a larger disk say.
+        Err(_) if dir.is_dir() => return Ok(()),
+        Err(e) => return Err(e),
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, lchown};
+        if let (Ok(made), Ok(store)) = (fs::symlink_metadata(dir), fs::metadata(store))
+            && made.uid() != store.uid()
+        {
+            // Not through a link, should one have been put in its place.
+            let _ = lchown(dir, Some(store.uid()), Some(store.gid()));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = store;
+    Ok(())
+}
+
+/// Closes an account's folder that was made before [`make_dir`] made them
+/// closed. One that is not the store's owner's is left as it is, since the
+/// server might then not get in itself, and so is whatever else is kept beside
+/// them. It is as good as can be had: a disk that keeps no modes keeps no store
+/// from being opened.
+#[cfg(unix)]
+fn close_dir(entry: &fs::DirEntry, owner: u32) {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let open = |meta: &fs::Metadata| {
+        meta.is_dir() && meta.uid() == owner && meta.permissions().mode() & 0o077 != 0
+    };
+    let account = entry.file_name().as_encoded_bytes().starts_with(b"did");
+    // A link is not followed. What is changed is what was opened, looked at
+    // once more, and not whatever has the name by then.
+    if account
+        && entry.metadata().is_ok_and(|meta| open(&meta))
+        && let Ok(dir) = File::open(entry.path())
+        && let Ok(meta) = dir.metadata()
+        && open(&meta)
+    {
+        let closed = meta.permissions().mode() & 0o7700;
+        let _ = dir.set_permissions(fs::Permissions::from_mode(closed));
     }
 }
 
@@ -303,6 +377,12 @@ fn file_holds(path: &Path, cid: &Cid, size: u64) -> bool {
         }
     }
     hasher.finish(Codec::Raw) == *cid
+}
+
+/// Whether an upload of this MIME type says what the bytes are. The one that a
+/// file has whose sender gave none does not, and nor does what stands for any.
+fn says_what_it_is(mime: &str) -> bool {
+    !matches!(mime, "application/octet-stream" | "*/*")
 }
 
 /// Whether `path` still names the open `file`.
@@ -429,10 +509,11 @@ impl Store {
     /// held for one in a space, as after an import.
     ///
     /// The bytes are written to a scratch file and hashed as they arrive,
-    /// and kept only if some record refers to their CID and no record gives
-    /// it a different size. The file is on disk before the store says the
-    /// blob is here, so a power cut can leave a stray file and never a
-    /// missing one.
+    /// and kept only if some record refers to their CID and no public record
+    /// gives it a different size. The MIME type is that of the first public
+    /// record, or else the one it is held as. The file is on disk before the
+    /// store says the blob is here, so a power cut can leave a stray file and
+    /// never a missing one.
     pub fn add_blob(
         &self,
         account: &Account,
@@ -444,12 +525,15 @@ impl Store {
     /// Takes in a blob for a record about to be written, as a client
     /// uploads an image before the post that shows it.
     ///
-    /// If a record already refers to the blob, this is [`Store::add_blob`],
-    /// and the record's MIME type wins over `mime`. Otherwise the blob is
-    /// kept as `mime` and not served; a record that refers to it within
-    /// [`KEEP_UNUSED_MICROS`] of `now_micros`, with the same MIME type and
-    /// size, makes it the record's. Taking the same bytes in again starts
-    /// the time again.
+    /// If a public record already refers to the blob, this is
+    /// [`Store::add_blob`], and the record's MIME type wins over `mime`. If it
+    /// is only held for a record in a space, `mime` wins, unless it says no
+    /// more than that these are bytes. Otherwise the blob is kept as `mime` and
+    /// not served; a record that refers to it within [`KEEP_UNUSED_MICROS`] of
+    /// `now_micros`, with the same MIME type and size, makes it the record's.
+    /// Taking the same bytes in again starts the time again.
+    ///
+    /// One that is here already, for a record or a hold, stays what it is.
     pub fn upload_blob(
         &self,
         account: &Account,
@@ -479,7 +563,8 @@ impl Store {
     pub fn begin_blob(&self, account: &Account) -> Result<Intake, BlobError> {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let dir = self.blob_dir(account);
-        fs::create_dir_all(&dir).map_err(Error::from)?;
+        make_dir(&self.blob_root(), &self.path).map_err(Error::from)?;
+        make_dir(&dir, &self.path).map_err(Error::from)?;
         // The scratch file is locked until it has its own name, so that
         // another process opening the store does not take it for one left
         // behind. That process may have removed it in the moment before it
@@ -549,10 +634,9 @@ impl Store {
         };
 
         // What the records say about it, the public ones first and then what
-        // a module holds it for. Each reference with a size must agree with
-        // the bytes.
+        // a module holds it for.
         let mut stmt = self.conn.prepare_cached(
-            "SELECT mime, size FROM (
+            "SELECT mime, size, held FROM (
                SELECT 0 AS held, collection, rkey, mime, size FROM record_blob
                WHERE account = ?1 AND cid = ?2
                UNION ALL
@@ -560,19 +644,28 @@ impl Store {
                WHERE account = ?1 AND cid = ?2)
              ORDER BY held, collection, rkey",
         )?;
-        let refs: Vec<(String, Option<i64>)> = stmt
+        let refs: Vec<(String, Option<i64>, bool)> = stmt
             .query_map((account.id, cid.as_bytes().as_slice()), |row| {
-                Ok((row.get(0)?, row.get(1)?))
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
             })?
             .collect::<Result<_, _>>()?;
         let (mime, added) = match (refs.first(), unreferenced) {
-            (Some((mime, _)), _) => (mime.clone(), None),
+            // Any app that may write in one space can say there what it likes
+            // of a file, one that is not here included, and what another app
+            // uploads is not to depend on that.
+            (Some((_, _, true)), Some((mime, _))) if says_what_it_is(mime) => {
+                (mime.to_owned(), None)
+            }
+            (Some((mime, _, _)), _) => (mime.clone(), None),
             (None, Some((mime, now))) => (mime.to_owned(), Some(now)),
             (None, None) => return Err(BlobError::NotReferenced(cid)),
         };
+        // Each public reference with a size must agree with the bytes. That a
+        // hold does not is for the same reason nothing against them.
         if let Some(expected) = refs
             .iter()
-            .filter_map(|(_, size)| *size)
+            .filter(|(_, _, held)| !held)
+            .filter_map(|(_, size, _)| *size)
             .find(|expected| u64::try_from(*expected).ok() != Some(size))
         {
             return Err(BlobError::WrongSize {
@@ -595,8 +688,13 @@ impl Store {
             && fs::metadata(&info.path)
                 .map(|m| m.len() == size)
                 .unwrap_or(false);
-        if whole && !refs.is_empty() && self.blob_held(account, &cid)?.is_some() {
-            return Ok(BlobAdded::AlreadyHere(info));
+        if whole
+            && !refs.is_empty()
+            && let Some((mime, _)) = self.blob_held(account, &cid)?
+        {
+            // As what it is here, which the next record that shows it has to
+            // give.
+            return Ok(BlobAdded::AlreadyHere(BlobInfo { mime, ..info }));
         }
 
         let size = i64::try_from(size).map_err(|_| BlobError::TooLarge)?;

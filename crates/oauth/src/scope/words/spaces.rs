@@ -5,7 +5,7 @@
 //! others is told apart from one that could reach only the person's own, and
 //! one that could reach every space there is has a heading to itself.
 
-use super::super::{Actions, SpaceScope};
+use super::super::{Actions, ManageOp, SpaceScope};
 use super::{Group, combined, cut, doing, list};
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -16,10 +16,12 @@ const MAX_KEY: usize = 40;
 /// What a space is. Few people will have heard of one.
 const WHAT_ONE_IS: &str = "A space is a place only its members can see into, such as a group \
                            chat, a forum or a shared album.";
-/// What it means to let an app into every one.
+/// What it means to let an app into those of every type and every account. It is
+/// said as well where the key is given: most types that have one space for each
+/// account give it the same key, so that a key leaves out next to nothing.
 const EVERY_ONE: &str = "A space is a place only its members can see into, such as a group chat, a \
-                         forum or a shared album. This is what every app keeps for members only, \
-                         and will keep later. Few apps need it.";
+                         forum or a shared album. This reaches what any app keeps for members \
+                         only, and will keep later. Few apps need it.";
 
 /// The spaces a scope is about. They sort in the order they are said: the
 /// widest first.
@@ -65,7 +67,7 @@ pub(super) fn describe(scopes: &[&SpaceScope<'_>], me: Option<&str>) -> (Vec<Gro
             continue;
         };
         let mut line = spaces.which();
-        let what = spaces.what(same);
+        let what = spaces.what(same, me.is_some());
         if what.is_empty() {
             nothing.push(line);
             continue;
@@ -76,7 +78,7 @@ pub(super) fn describe(scopes: &[&SpaceScope<'_>], me: Option<&str>) -> (Vec<Gro
             Spaces {
                 whose: Whose::Anyones,
                 kind: None,
-                key: None,
+                ..
             } => every.push(line),
             Spaces {
                 whose: Whose::Own, ..
@@ -164,8 +166,9 @@ impl<'s> Spaces<'s> {
     }
 
     /// Says what the scopes let an app do there, a few words for each. There
-    /// are none if that is nothing.
-    fn what(&self, scopes: &[(Spaces<'_>, &SpaceScope<'_>)]) -> Vec<String> {
+    /// are none if that is nothing. `known` is whether it is known whose account
+    /// it is.
+    fn what(&self, scopes: &[(Spaces<'_>, &SpaceScope<'_>)], known: bool) -> Vec<String> {
         let one = self.is_one();
         let scopes = || scopes.iter().map(|(_, scope)| *scope);
         let mut what: Vec<String> = Vec::new();
@@ -209,39 +212,58 @@ impl<'s> Spaces<'s> {
             what.push(line);
         }
 
-        let manages = scopes().fold(0, |all, scope| all | scope.manages.0);
-        let words = if one {
-            [
-                "make it",
-                "change its settings and who is in it",
-                "delete it for everyone in it",
-            ]
-        } else if self.whose == Whose::Anyones {
-            [
-                "make new ones of your own",
-                "change their settings and who is in them",
-                "delete them for everyone in them",
-            ]
-        } else {
-            [
-                "make new ones",
-                "change their settings and who is in them",
-                "delete them for everyone in them",
-            ]
+        // Any leave to read in a space also shows an app the policy of one that
+        // the account keeps itself, and who is in it, whether or not that is
+        // told to those who are. Of another account's it gets to know what
+        // anybody in it does and no more. Once it is known whose account this
+        // is, a DID that is still given as one is another's.
+        let another = known && matches!(self.whose, Whose::Theirs(_));
+        let sees = !another && scopes().any(|scope| scope.reads || scope.reads_own);
+        let may = |op| scopes().any(|scope| scope.manages.has(op));
+        let settings = match (sees, may(ManageOp::Update)) {
+            (true, true) => "see and change ",
+            (true, false) => "see ",
+            (false, true) => "change ",
+            (false, false) => "",
         };
-        // Nobody can manage a space but the account that keeps it, and those
-        // it makes are its own.
+        let make = match self.whose {
+            _ if one => "make it",
+            Whose::Anyones => "make new ones of your own",
+            _ => "make new ones",
+        };
+        let (of_them, delete) = if one {
+            (
+                "its settings and who is in it",
+                "delete it for everyone in it",
+            )
+        } else {
+            (
+                "their settings and who is in them",
+                "delete them for everyone in them",
+            )
+        };
+        // Nobody can do this but with a space of the account's own, and those it
+        // makes are its own.
         let (mut if_own, from) = match self.whose {
             Whose::Own => ("", 0),
             Whose::Anyones => ("for those you keep yourself, ", 1),
             Whose::Theirs(_) => ("if that account is this one, ", 0),
         };
-        for (at, words) in words.into_iter().enumerate() {
-            if manages & (1 << at) != 0 && at < from {
-                what.push(words.into());
-            } else if manages & (1 << at) != 0 {
-                let mut line = String::from(core::mem::take(&mut if_own));
-                line.push_str(words);
+        for (at, (given, start, end)) in [
+            (may(ManageOp::Create), make, ""),
+            (!settings.is_empty(), settings, of_them),
+            (may(ManageOp::Delete), delete, ""),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if given {
+                let mut line = String::new();
+                if at >= from {
+                    line.push_str(core::mem::take(&mut if_own));
+                }
+                line.push_str(start);
+                line.push_str(end);
                 what.push(line);
             }
         }
@@ -293,7 +315,7 @@ mod tests {
             ),
             (
                 "space:*?authority=*&skey=main",
-                "Reach spaces you share with others",
+                "Reach every space you are in",
                 "Every space called \"main\" you are in, and those you join later",
             ),
             (
@@ -342,18 +364,22 @@ mod tests {
     #[test]
     fn a_line_says_what_can_be_read_written_and_managed_there() {
         for (scope, what) in [
-            ("space:a.b.c", "read everything their members put there"),
+            (
+                "space:a.b.c",
+                "read everything their members put there; see their settings and who is in them",
+            ),
             (
                 "space:a.b.c?skey=x",
-                "read everything its members put there",
+                "read everything its members put there; see its settings and who is in it",
             ),
             (
                 "space:a.b.c?action=read_self",
-                "see which there are, and read what you put there",
+                "see which there are, and read what you put there; see their settings and who is \
+                 in them",
             ),
             (
                 "space:a.b.c?skey=x&action=read_self",
-                "read what you put there",
+                "read what you put there; see its settings and who is in it",
             ),
             (
                 "space:a.b.c?collection=x.y.z&collection=a.b.d&action=create",
@@ -362,16 +388,32 @@ mod tests {
             (
                 "space:a.b.c?collection=*",
                 "read everything their members put there; create, change and delete your own \
-                 records there of every kind",
+                 records there of every kind; see their settings and who is in them",
             ),
             (
                 "space:a.b.c?action=read_self&manage=create&manage=update&manage=delete",
-                "see which there are, and read what you put there; make new ones; change their \
-                 settings and who is in them; delete them for everyone in them",
+                "see which there are, and read what you put there; make new ones; see and change \
+                 their settings and who is in them; delete them for everyone in them",
+            ),
+            (
+                "space:a.b.c?skey=x&manage=update",
+                "read everything its members put there; see and change its settings and who is in \
+                 it",
             ),
             (
                 "space:a.b.c?skey=x&action=read_self&manage=delete&manage=create",
-                "read what you put there; make it; delete it for everyone in it",
+                "read what you put there; make it; see its settings and who is in it; delete it \
+                 for everyone in it",
+            ),
+            // What only writes or manages is shown nothing.
+            (
+                "space:a.b.c?collection=a.b.d&action=create&manage=create&manage=update",
+                "create your own records there (a.b.d); make new ones; change their settings and \
+                 who is in them",
+            ),
+            (
+                "space:a.b.c?skey=x&action=create&manage=delete",
+                "delete it for everyone in it",
             ),
         ] {
             let line = line(scope);
@@ -381,38 +423,75 @@ mod tests {
     }
 
     #[test]
-    fn only_the_one_who_keeps_a_space_is_said_to_manage_it() {
+    fn only_of_a_space_the_account_keeps_is_it_said_that_it_is_managed_or_who_is_in_it() {
+        assert_eq!(
+            line("space:a.b.c?authority=*&action=read"),
+            "Every a.b.c space you are in, and those you join later: read everything their members \
+             put there; for those you keep yourself, see their settings and who is in them"
+        );
         assert_eq!(
             line("space:a.b.c?authority=*&action=read_self&manage=update&manage=delete"),
             "Every a.b.c space you are in, and those you join later: see which there are, and \
-             read what you put there; for those you keep yourself, change their settings and who \
-             is in them; delete them for everyone in them"
+             read what you put there; for those you keep yourself, see and change their settings \
+             and who is in them; delete them for everyone in them"
         );
         assert_eq!(
             line("space:*?authority=*&skey=x&action=read_self&manage=create&manage=delete"),
             "Every space called \"x\" you are in, and those you join later: read what you put \
-             there; make new ones of your own; for those you keep yourself, delete them for \
-             everyone in them"
+             there; make new ones of your own; for those you keep yourself, see their settings \
+             and who is in them; delete them for everyone in them"
         );
-        let scope = format!("space:a.b.c?authority={DID}&action=read_self&manage=update");
         assert_eq!(
-            line(&scope),
+            line("space:a.b.c?authority=*&collection=a.b.d&action=create&manage=delete"),
+            "Every a.b.c space you are in, and those you join later: create your own records \
+             there (a.b.d); for those you keep yourself, delete them for everyone in them"
+        );
+    }
+
+    #[test]
+    fn of_a_named_account_it_is_said_unless_it_is_known_to_be_another() {
+        let reads = format!("space:a.b.c?authority={DID}&skey=x&action=read");
+        let manages = format!("space:a.b.c?authority={DID}&action=read_self&manage=update");
+        // Whose account it is is not known before somebody has signed in.
+        assert_eq!(
+            line(&reads),
+            format!(
+                "The a.b.c space called \"x\" kept by {DID}: read everything its members put \
+                 there; if that account is this one, see its settings and who is in it"
+            )
+        );
+        assert_eq!(
+            line(&manages),
             format!(
                 "The a.b.c spaces kept by {DID}: see which there are, and read what you put \
-                 there; if that account is this one, change their settings and who is in them"
+                 there; if that account is this one, see and change their settings and who is in \
+                 them"
             )
         );
         // On a page for that account they are its own.
         assert_eq!(
-            for_account(&scope, Some(DID)),
+            for_account(&manages, Some(DID)),
             [
                 "Reach your own spaces: Your own a.b.c spaces: see which there are, and read what \
-                 you put there; change their settings and who is in them"
+                 you put there; see and change their settings and who is in them"
             ]
         );
+        // On one for another, nothing of who is in them is shown to the app.
+        let other = Some("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz");
         assert_eq!(
-            for_account(&scope, Some("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz")),
-            lines(&scope)
+            for_account(&reads, other),
+            [format!(
+                "Reach spaces you share with others: The a.b.c space called \"x\" kept by {DID}: \
+                 read everything its members put there"
+            )]
+        );
+        assert_eq!(
+            for_account(&manages, other),
+            [format!(
+                "Reach spaces you share with others: The a.b.c spaces kept by {DID}: see which \
+                 there are, and read what you put there; if that account is this one, change their \
+                 settings and who is in them"
+            )]
         );
     }
 
@@ -427,8 +506,9 @@ mod tests {
             [
                 "Reach your own spaces: Your own a.b.c spaces: see which there are, and read what \
                  you put there; create and delete your own records there (a.b.d); delete your own \
-                 records there (a.b.e); create your own records there (a.b.f); make new ones | \
-                 Your own a.b.c space called \"x\": read everything its members put there"
+                 records there (a.b.e); create your own records there (a.b.f); make new ones; see \
+                 their settings and who is in them | Your own a.b.c space called \"x\": read \
+                 everything its members put there; see its settings and who is in it"
             ]
         );
         // What may be done with every kind of record is not said again of one.
@@ -458,7 +538,8 @@ mod tests {
         // Beside one that gives something it has nothing to add.
         assert_eq!(
             line("space:a.b.c?action=create space:a.b.c?action=read"),
-            "Your own a.b.c spaces: read everything their members put there"
+            "Your own a.b.c spaces: read everything their members put there; see their settings \
+             and who is in them"
         );
     }
 
@@ -474,13 +555,16 @@ mod tests {
         let notes: Vec<bool> = all.iter().map(|group| group.note.is_some()).collect();
         assert_eq!(notes, [true, false, false, false]);
         assert!(all[0].note.unwrap().ends_with("Few apps need it."));
-        for list in [
-            "space:a.b.c?authority=*",
-            "space:*",
-            "space:*?authority=*&skey=x",
+        // A key narrows it by next to nothing. A type does, and so does whose
+        // they are.
+        for (list, grave) in [
+            ("space:*?authority=*&skey=x", true),
+            ("space:a.b.c?authority=*", false),
+            ("space:*?authority=did:web:example.com", false),
+            ("space:*", false),
         ] {
             let groups = groups(list);
-            assert_eq!((groups.len(), groups[0].grave), (1, false), "{list}");
+            assert_eq!((groups.len(), groups[0].grave), (1, grave), "{list}");
             assert!(groups[0].note.unwrap().starts_with("A space is a place"));
         }
     }

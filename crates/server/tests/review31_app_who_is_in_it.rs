@@ -38,11 +38,13 @@ const FRIEND: &str = "did:plc:zzzzzzzzzzzzzzzzzzzzzzzz";
 /// The permission to keep spaces, with which the person's own are made.
 const KEEPS: &str = "space:com.example.diary?collection=*&manage=create&manage=update";
 
-/// Three ways to ask for the least there is.
-const LEAST: [&str; 3] = [
+/// Three ways to ask for the least there is, and one to read everything, which
+/// was said to be no more than that.
+const LEAST: [&str; 4] = [
     "space:com.example.diary?action=read_self",
     "space:com.example.diary?action=read_self&skey=self",
     "space:com.example.diary?action=read_self&authority=*",
+    "space:com.example.diary?action=read",
 ];
 
 /// Has the person let an app in with the page, and gives it with its access
@@ -126,7 +128,7 @@ fn an_app_that_is_told_who_is_in_a_persons_spaces_is_said_to_be_on_the_page() {
             let target = format!("{nsid}?{}", form(&[("space", &space)]));
             let told = app.call(&server, &access, "GET", &target, "", "");
             let names = String::from_utf8_lossy(&told.body).contains(FRIEND);
-            let said = line.contains("who ") || line.contains("member");
+            let said = line.contains("settings") && line.contains("who is in");
             if names && !said {
                 untold.push(format!(
                     "{nsid} with {scope}, of which the page said {line:?}"

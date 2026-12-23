@@ -1,6 +1,6 @@
 //! Taking in a whole repo from a CAR file.
 
-use crate::{Account, Error, ImportError, Store, rev_value};
+use crate::{Account, Error, ImportError, Store, rev_value, session};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_drisl::{Cid, Codec};
 use solarpds_mst::{BlockStore, Error as TreeError, Visit, WalkOptions, walk};
@@ -87,8 +87,9 @@ pub(crate) fn clear_stale(store: &Path) {
     }
 }
 
-/// A name for a scratch file beside a store that no other has: what
-/// [`staging_prefix`] says, and what is there by it is nothing anyone needs.
+/// A name beside a store for the scratch database of an import, which needs one
+/// for as long as it is there: what [`staging_prefix`] says, and what is there by
+/// it is nothing anyone needs. A file that needs none is [`Store::scratch`]'s.
 fn scratch_path(store: &Path) -> Result<PathBuf, Error> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let name = format!(
@@ -103,24 +104,34 @@ fn scratch_path(store: &Path) -> Result<PathBuf, Error> {
 }
 
 impl Store {
-    /// An empty file beside the store, to be written and then read, by nobody
-    /// but its owner. It has no name by the time this returns, so nothing is
-    /// left of it once it is closed, or if the process ends or the power goes.
-    /// It is on the disk the store is on: where a system keeps temporary files
+    /// A new file beside the store, for something large on its way in or out. It
+    /// can be read and written, and has no name by the time it is given out: what
+    /// is in it is gone once it is closed, however that comes about, and nothing
+    /// else can open it.
+    ///
+    /// It is on the disk the store is on, which is where there is room for what
+    /// the store takes in, if there is any. Where a system keeps temporary files
     /// may be its memory.
-    pub fn scratch_file(&self) -> Result<File, Error> {
-        let path = scratch_path(&self.path)?;
+    pub fn scratch(&self) -> Result<File, Error> {
+        let prefix = staging_prefix(&self.path).ok_or(Error::Path)?;
         let mut options = File::options();
         options.read(true).write(true).create_new(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let file = options.open(&path)?;
-        // If the power goes just here, an empty file is left until the store
-        // is next opened. Another process that opens it at this very moment
-        // takes the name away first, which is as good.
-        match std::fs::remove_file(&path) {
-            Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
-            _ => Ok(file),
+        loop {
+            // If this is cut short before the name is gone, the next opening of
+            // the store clears away what has it.
+            let name = u64::from_le_bytes(session::random::<8>()?);
+            let path = self.path.with_file_name(format!("{prefix}-{name:016x}"));
+            let file = match options.open(&path) {
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                other => other?,
+            };
+            return match std::fs::remove_file(&path) {
+                // Another process has just opened the store.
+                Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
+                _ => Ok(file),
+            };
         }
     }
 }

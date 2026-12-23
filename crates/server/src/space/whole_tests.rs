@@ -70,7 +70,7 @@ fn a_disk_with_no_room_left_is_a_refusal_and_leaves_nothing_behind() {
     assert_eq!(refused.status, 500);
 
     // The same connection is good for the next one, and so is the store.
-    let mut file = own.scratch_file().unwrap();
+    let mut file = own.scratch().unwrap();
     let (length, covered) = write_out(&own, whose, space, &mut file).unwrap();
     assert_eq!(file.metadata().unwrap().len(), length);
     assert!(length > 2_100_000, "{length}");

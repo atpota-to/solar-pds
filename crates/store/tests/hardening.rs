@@ -136,7 +136,7 @@ fn a_scratch_file_has_no_name_and_is_nobody_elses() {
     let path = dir.file("a.db");
     let store = Store::open(&path).unwrap();
     let there = files_starting(&dir, "");
-    let (mut one, mut two) = (store.scratch_file().unwrap(), store.scratch_file().unwrap());
+    let (mut one, mut two) = (store.scratch().unwrap(), store.scratch().unwrap());
     assert_eq!(files_starting(&dir, ""), there);
     #[cfg(unix)]
     {
@@ -173,7 +173,7 @@ fn a_scratch_file_is_made_while_others_open_the_store() {
                 }
             });
         }
-        let made: Vec<_> = (0..5000).map(|_| store.scratch_file().map(drop)).collect();
+        let made: Vec<_> = (0..5000).map(|_| store.scratch().map(drop)).collect();
         over.store(true, std::sync::atomic::Ordering::Relaxed);
         for one in made {
             one.unwrap();

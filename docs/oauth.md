@@ -87,6 +87,8 @@ every space you are in, spaces you share with others, your own. The first is
 marked as a warning. A line names the spaces and says what the app could do
 there: read everything their members put there or only what you did, write your
 own records and of which kinds, make spaces, change who is in them, delete them.
+Any app that may read there also sees the settings of the spaces you keep
+yourself, and who is in them, and the line says that too.
 If an app asks to write in spaces that others keep and the account
 [has no key for that yet](spaces.md#turning-it-on), the page says so,
 because it would seem to be the app that does not work.
@@ -99,8 +101,11 @@ names the app beside the buttons too, and says there not to copy the address
 that comes next if that is one on the person's own machine.
 
 If the account is switched off, an app that signs in to it can read what
-nobody else can any more. The page says so, and is shown once more if it was
-not known whose account it would be until the password was typed.
+nobody else can any more, and can change nothing, but for one thing that a move
+needs: with leave for all of it, it can put a copy that it brings in the place
+of what the account has in a space, or of who is in one. The page says so, and
+is shown once more if it was not known whose account it would be until the
+password was typed.
 
 Every approval takes the password. Nothing in the browser says who was here
 before, so there is nothing to steal from it. An app that asks to be let in

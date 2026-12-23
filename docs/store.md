@@ -76,12 +76,23 @@ record must give it the same type and size. A blob no record refers to is
 removed, file and all, the next time the store is opened an hour or more after
 it came. So is one whose last record has gone. A record in a space keeps a
 blob as a public one does, through `blob_hold`, and such a blob is not served
-to everybody.
+to everybody. What that record says of the blob is not gone by, since nobody
+but the app that wrote it may have seen it: its size refuses no upload, and
+its type counts only where the upload names none. One that is here already
+stays the type it is.
 
 The store file is made readable and writable by its owner alone, and SQLite
 gives its `-wal` and `-shm` files the same mode. A signing key is refused in
 a store that other users can read, such as one made before this was so, and
 so is a write; `chmod 600` on the three files puts that right.
+
+The pictures of spaces are as private as the store, so an account's folder in
+`<store>.blobs` is its owner's alone too. One made before this was so is closed
+the next time the store is opened, if it belongs to whoever the store belongs
+to; one that a command run as root has left to root is not, since the server
+might then not get in. `<store>.blobs` itself is left as it is, and can be a
+link to a larger disk. A disk that keeps no modes, such as one formatted as
+FAT, closes nothing.
 
 A blob is taken in through a scratch file, `.incoming-<process>-<n>-<random>`,
 made only where nothing is, and locked while it is written. Opening the store removes scratch files left
@@ -137,8 +148,9 @@ the store has to do with it:
   in, and an account that is deactivated keeps its password and its apps.
 
 Putting back an older copy of a store brings back the password and the apps of
-its time, one signed out since among them. A new password ends them all. It is
-one of the things to do [after a copy is put
+its time, one signed out since among them. A new password ends them all. It
+brings back the spaces of that time too, and who was in them. Both are among
+the things to see to [after a copy is put
 back](power.md#after-a-copy-is-put-back).
 
 ## one write

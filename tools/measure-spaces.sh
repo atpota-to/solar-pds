@@ -15,7 +15,9 @@
 # - A repo of 10,000 records in a space, read whole and brought back.
 #
 # It takes about four minutes, most of it waiting to see that nothing wakes.
-# The times are this machine's, and vary with what else it is doing.
+# The times are this machine's, and vary with what else it is doing. The totals
+# of memory depend as well on how the program's file came to be in the kernel's
+# memory, as tools/measure-server.py says, and nothing is done about that here.
 #
 # With --keep the store of the first is left at PATH, for
 # `tools/measure-server.py --store PATH`.

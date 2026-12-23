@@ -14,7 +14,8 @@ tools/compare-spaces.sh reference reference  # nothing of ours: has the referenc
 
 A pair takes six to nine minutes, most of it spent waiting: for a notice
 that must not come, for a host that is away. `--only` takes part of a
-chapter's title and leaves the others out.
+chapter's title and leaves the others out. If no title has it, nothing is
+started, the titles are listed, and it ends with 2.
 
 Every chapter is told of A and of B, and one with two servers in it both ways
 round, with the host of the space at A and at B. So one pair with Solar PDS in

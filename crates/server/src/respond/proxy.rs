@@ -416,7 +416,9 @@ pub(crate) fn sign(app: &App, prepared: &mut Prepared) -> Result<(), Failure> {
 pub(crate) const FEED_SKELETON: &str = "app.bsky.feed.getFeedSkeleton";
 
 /// A service token for one method of one service, signed with the account's
-/// key: the audience is the service's DID alone, as the reference makes it.
+/// key. The audience, `aud`, is what the caller gives: the service's DID alone
+/// for what is passed on, as the reference makes it, and the DID with the
+/// service behind a `#` for what is asked or told about a space.
 pub(crate) fn service_token(
     app: &App,
     account: &Account,

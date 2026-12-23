@@ -153,12 +153,11 @@ the pinned `@atproto/api` has documents for, kept as text in the program
 ([`crates/lexicon/src/lexicons.txt`](../crates/lexicon/src/lexicons.txt), made
 by [`tools/extract-lexicons.mjs`](../tools/extract-lexicons.mjs)), and only
 the definitions a record can reach, 21 KB. They were taken with `@atproto/pds`
-0.6.1, and 0.7.3 checks the same types. Each is read when a record needs it
-and let go after. The reference checks 14 more types, `site.standard`,
-`social.grain`, `place.stream` and two of its own spaces among them, from
-compiled code with no document to take; here they are `unknown`. The checker,
-[`crates/lexicon`](../crates/lexicon), takes the official vectors for records
-and for the string formats, and
+0.7.3. Each is read when a record needs it and let go after. The reference
+checks 14 more types, `site.standard`, `social.grain`, `place.stream` and two of
+its own spaces among them, from compiled code with no document to take; here
+they are `unknown`. The checker, [`crates/lexicon`](../crates/lexicon), takes
+the official vectors for records and for the string formats, and
 [`tools/compare-validation.sh`](../tools/compare-validation.sh) makes the same
 writes to the reference PDS (0.7.3) and to this server, valid and invalid, and
 compares the answers: all agree but the one of a type the reference knows only
@@ -498,8 +497,11 @@ uses spaces on: what they cost one that does is in [spaces.md](spaces.md).
 The rest of what is resident is pages of the program's own file, which the
 kernel can drop and read again. How many of them it has mapped depends on how
 the file was read before the server was started: the same file has come out some
-500 KiB higher or lower, with what the server allocated unchanged. So compare
-two versions only if both were measured the same way.
+500 KiB higher or lower, with what the server allocated unchanged. So the script
+starts the program with none of its file in memory, as after a boot. The totals
+above and those before them were measured without that, and are 350 to 450 KiB
+higher than with it, so do not hold a new one against them. What the server
+allocated is the same either way.
 
 With the largest real repo to hand (220,262 records, 84 MB), four exports at
 once peaked at 4.5 MiB and took 1.3 s on loopback, as the server was on

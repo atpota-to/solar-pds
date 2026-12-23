@@ -160,7 +160,8 @@ A copy of the store is its file and the folder `<store>.blobs`, taken after
 `wind-down`. It is asleep, as it was when it was taken, and older than what
 others have read from the box since. Put both where they were with the server
 stopped, and see that nothing of the old store is left beside them: its `-wal`
-and `-shm` files are the ones to look for. Then:
+and `-shm` files are the ones to look for. An older file with a newer `-wal`
+beside it is read as a mix of the two times, and nothing need notice. Then:
 
 1. `wake`, once the machine has the right time.
 2. `solarpds spaces check`, which says whether everything in spaces came
@@ -170,9 +171,19 @@ and `-shm` files are the ones to look for. Then:
 4. A new [account password](oauth.md#using-it) for each account that has one,
    since the copy still has apps in it that were signed out of later. An app
    password that was revoked later is back too, and has to be revoked again.
+5. A look at the spaces the accounts here keep, each of which is as it was on
+   the day of the copy. Somebody who was taken off the list since is on it
+   again, a space that was deleted since is there again, a rule that was made
+   stricter since is the older one, and a record deleted since is back, there
+   and in anybody else's space. `solarpds spaces list` says which spaces there
+   are and how many members each has. There is no command that puts the rest
+   right: that is done with the app each space is for. From when the server is
+   started until it is done, the older list and the older rule say who is let
+   in.
 
-On a store nobody has used spaces on, the second looks at 0 repos and the third
-says that there is nothing to renew. Why the third is needed is in
+On a store nobody has used spaces on, the second looks at 0 repos, the third
+says that there is nothing to renew, and there is nothing for the fifth to look
+at. Why the third is needed is in
 [spaces](spaces.md#after-a-copy-was-put-back). There is no such step for the
 public repo: see [the sequence floor](store.md#what-is-not-done-and-what-is-not-known).
 

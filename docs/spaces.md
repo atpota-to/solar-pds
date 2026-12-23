@@ -49,7 +49,7 @@ confidentiality".
 
 | who | what they can read |
 | --- | --- |
-| an app you approved for it | what the page said when you approved it: what you wrote in the space, or what everybody did |
+| an app you approved for it | what the page said when you approved it: what you wrote in the space, or what everybody did, and, of a space you keep, who is in it |
 | whoever the authority lets in | everything everybody wrote there, through an app |
 | whoever has this machine, its SD card or a copy of the store | everything its accounts wrote in spaces, and who is in the spaces they keep. Nothing is encrypted on the disk |
 | whoever runs the server that hosts a space | everything in it, if they want to: the key that signs people in to the space is on that server |
@@ -130,8 +130,10 @@ when it starts, after `listening on`, with the command to run.
 
 Without the key an app can still keep a space for the account alone: make
 one, write in it and read it. What is refused is writing in anybody else's
-space, keeping a space that others can read, and letting another service
-read even a personal one. Taking out what was written always works. The app
+space, keeping a space that others can read, either of them by an archive as
+well, and letting another service read even a personal one. An account that is
+switched off can bring any archive, since a move needs that. Taking out what
+was written always works. The app
 is told `InvalidRequest`, with a sentence that names the command, and the
 log has it once for each account.
 
@@ -289,7 +291,10 @@ itself that a copy was put back.
 revision by the machine's clock, and everybody then reads all of it from here
 once more. If the clock is ahead, nobody takes anything from here until that
 time has come, so without the flag the command shows the time it would go by
-and changes nothing. It is one step of several:
+and changes nothing.
+
+It does not put right who is in the spaces kept here, which is as it was on the
+day of the copy. That is another of the steps, and
 [power](power.md#after-a-copy-is-put-back) has them in order.
 
 ## moving house
