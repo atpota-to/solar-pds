@@ -760,7 +760,9 @@ since the sign-in. (`832ada6`, `68822da`)
 - Anything over the internet: a real app's document, a real permission set
   from its publisher, real name servers, a relay.
 - A board, an SD card, a real power cut. The tests were run as ARM only under
-  emulation, which says nothing of speed.
+  emulation, which says nothing of speed. That run was of 832ada6, the last
+  commit that changed the program: 236 test programs each for 32-bit and
+  64-bit, 1,147 tests passed on both, none failed and 4 ignored.
 - Firefox, Safari, a phone, a screen reader.
 - IPv6, which the machine used does not have.
 - Against `tools/compare-moving.sh`, an account with OAuth sessions moving
