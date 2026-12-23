@@ -723,3 +723,7 @@ fn written(writer: Writer) -> Value {
     let fields = fields.into_iter();
     Value::Map(Map::from_iter(fields.map(|(k, v)| (Key::from(k), v))))
 }
+
+#[cfg(test)]
+#[path = "sync_tests.rs"]
+mod tests;

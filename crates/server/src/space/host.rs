@@ -453,3 +453,7 @@ pub(super) fn json(value: &Value, out: &mut Vec<u8>) -> Result<(), Failure> {
     }
     to_json(&drisl, out).map_err(internal)
 }
+
+#[cfg(test)]
+#[path = "host_tests.rs"]
+mod tests;

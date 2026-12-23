@@ -166,15 +166,15 @@ fn once(office: Office<'_>, _: &Call, _: &Caller, given: Given<'_>) -> Result<Re
 }
 
 /// A server with a look into what it remembers.
-struct Here {
+pub(in crate::space) struct Here {
     /// The server.
-    server: Server,
+    pub(in crate::space) server: Server,
     /// What it remembers.
-    memory: Arc<Memory>,
+    pub(in crate::space) memory: Arc<Memory>,
 }
 
 /// Starts a server of this name with these people on it.
-fn start(world: &Arc<World>, host: &str, people: &[&Person]) -> Here {
+pub(in crate::space) fn start(world: &Arc<World>, host: &str, people: &[&Person]) -> Here {
     let seen = Mutex::new(None);
     let see = |app: &App| *hold(&seen) = Some(app.oauth().clone());
     let server = start_seen(world, host, people, Limits::default(), &[], &see);
@@ -189,7 +189,7 @@ impl Here {
     }
 
     /// Sets the time of day by which it judges tokens.
-    fn set_clock(&self, secs: u64) {
+    pub(in crate::space) fn set_clock(&self, secs: u64) {
         self.memory.spaces.clock.store(secs, Ordering::SeqCst);
     }
 
@@ -200,7 +200,7 @@ impl Here {
     }
 
     /// Reads with a syncer's credential, shown to whose repo it is.
-    fn show(&self, syncer: &Syncer, space: &str, repo: &Person) -> Reply {
+    pub(in crate::space) fn show(&self, syncer: &Syncer, space: &str, repo: &Person) -> Reply {
         self.read(&syncer.headers(&repo.did), space, &repo.did)
     }
 
