@@ -171,9 +171,12 @@ const jwkOf = (key) => {
 }
 
 // An app that can prove what it is: a client document and its key, at a name.
+// That ends in .internal, which nobody can have either: neither server lets
+// anybody sign in to an app under .test, and Solar PDS holds an attestation to
+// the same rule. The reference goes to nothing under example.com or its like.
 export const app = async (page, label) => {
   const key = await P256Keypair.create({ exportable: true })
-  const host = `${label}-${++count}.apps.test`
+  const host = `${label}-${++count}.apps.internal`
   const id = `https://${host}/client.json`
   page.know(id, label)
   world.json(id, {

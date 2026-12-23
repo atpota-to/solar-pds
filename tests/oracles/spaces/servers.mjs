@@ -5,7 +5,7 @@ import { execFile, spawn } from 'node:child_process'
 import http from 'node:http'
 import readline from 'node:readline'
 import { promisify } from 'node:util'
-import { PATIENCE, world } from './scene.mjs'
+import { PATIENCE, sleep, world } from './scene.mjs'
 import { NodeOAuthClient } from '@atproto/oauth-client-node'
 
 const run = promisify(execFile)
@@ -53,8 +53,14 @@ export const elsewhere = () => {
 
 class Server {
   constructor(name, hostname, address) {
-    Object.assign(this, { name, hostname, address: new URL(address), origin: `https://${hostname}` })
+    Object.assign(this, { name, hostname, address: new URL(address), origin: `https://${hostname}`, began: performance.now() })
     world.names.set(hostname, address)
+  }
+
+  // Waits until it has run for so many seconds, which it counts itself by a
+  // stopwatch that the test does not move.
+  async hasRunFor(seconds) {
+    await sleep(Math.max(0, this.began + seconds * 1000 - performance.now()))
   }
 
   // One request as it is written here, with headers a client library would
@@ -293,6 +299,9 @@ class Solar extends Server {
       child.once('exit', (code) => reject(new Error(`${name}: the server ended with ${code} before it listened`)))
     })
     const server = new Solar(name, hostname, `http://${line.split(' ').pop()}`)
+    // A token that is good once is not taken in the second it started in,
+    // since it may have been used before that.
+    await server.hasRunFor(1)
     return Object.assign(server, { store, directory, child, programs, clock: `${folder}/clock` })
   }
 

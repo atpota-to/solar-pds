@@ -105,10 +105,12 @@ that changes from run to run.
 ## How the world is played
 
 Everything runs on this machine, and nothing asks the internet anything.
-`scene.mjs` has the names: every server has an https name under `.test`, and
-clients, the reference and Solar PDS each find through the same map where a
-name leads. So no DID document, client document or endpoint says anything that
-it would not say outside. The PLC directory is the reference's.
+`scene.mjs` has the names: every server has an https name under `.test`, an
+app that proves what it is one under `.internal`, and clients, the reference
+and Solar PDS each find through the same map where a name leads. A name that is
+not in it leads nowhere, as one nobody has does outside. So no DID document,
+client document or endpoint says anything that it would not say outside. The
+PLC directory is the reference's.
 
 One Node process holds the reference servers, the clients, the syncers and the
 managing app. Solar PDS is a program beside it: `solarpds` for its command

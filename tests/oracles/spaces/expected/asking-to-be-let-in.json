@@ -134,13 +134,6 @@
   "message": "token expired",
   "status": 400
  },
- "one that ended a moment ago": {
-  "body": {
-   "credential": "<token>",
-   "spaceRev": "<tid 1>"
-  },
-  "status": 200
- },
  "one from a time to come": {
   "body": {
    "credential": "<token>",
@@ -163,6 +156,11 @@
   "message": "Invalid delegation token: fetch failed",
   "status": 400
  },
+ "one by a DID the directory does not have": {
+  "error": "InvalidDelegationToken",
+  "message": "could not resolve DID: <did 1>",
+  "status": 400
+ },
  "one by another member, but signed by her": {
   "error": "InvalidDelegationToken",
   "message": "invalid token signature",
@@ -172,6 +170,13 @@
   "error": "InvalidDelegationToken",
   "message": "space token subject is not a space URI: club",
   "status": 400
+ },
+ "one that ended a moment ago": {
+  "body": {
+   "credential": "<token>",
+   "spaceRev": "<tid 1>"
+  },
+  "status": 200
  },
  "one that lasts ten minutes": 200,
  "one that lasts a year": {
@@ -239,7 +244,7 @@
  },
  "by an app nobody finds": {
   "error": "InvalidClientAttestation",
-  "message": "Could not resolve client metadata for \"https://nowhere.apps.test/client.json\"",
+  "message": "Could not resolve client metadata for \"https://nowhere.apps.internal/client.json\"",
   "status": 400
  },
  "that has nothing in it": {

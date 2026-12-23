@@ -118,6 +118,11 @@
   "message": "Internal Server Error",
   "status": 500
  },
+ "by a DID the directory does not have": {
+  "error": "AuthenticationRequired",
+  "message": "could not resolve iss did",
+  "status": 401
+ },
  "signed by somebody else": {
   "error": "BadJwtSignature",
   "message": "jwt signature does not match jwt issuer",

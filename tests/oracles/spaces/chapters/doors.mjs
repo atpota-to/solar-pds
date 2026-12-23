@@ -17,6 +17,9 @@ import { heard } from './together.mjs'
 const S = 'com.atproto.space.'
 const M = 'com.atproto.memberspace.'
 const make = (person, skey, policy) => person.app.post(`${S}createSpace`, { spaceType: ROOM, skey, policy })
+// Two that are nobody's: the name of one leads to no server, which may be so
+// only just now, and of the other the directory says that it has no such DID.
+const NOBODY = { 'nobody has': 'did:web:nobody.test', 'the directory does not have': 'did:plc:nobodyhasthisone22222222' }
 
 // ── Credentials ──
 // Bob's server is asked for his repo in a space whose authority is somebody
@@ -115,7 +118,6 @@ export const credentials = (server) => async (page) => {
     'for what is no space': [{ sub: 'club' }],
     'for a space of another authority': [{ sub: `at:space/did:web:other.test/${ROOM}/club` }],
     'by what is no DID': [{ iss: 'authority' }],
-    'by a DID nobody has': [{ iss: 'did:web:nobody.test', sub: `at:space/did:web:nobody.test/${ROOM}/club` }],
     'with an audience, which it does not need': [{ aud: 'did:web:other.test' }],
   }
   for (const [name, [more, header]] of Object.entries(wrong)) await page.step(`one ${name}`, async () => list(await by(more, header)), ({ status }) => status)
@@ -123,26 +125,53 @@ export const credentials = (server) => async (page) => {
     const other = await Secp256k1Keypair.create()
     return list({ ...(await by({ cnf: { kid: other.did() } })), key })
   })
+  // Each is asked for its own space, as nobody has to look for who made a
+  // credential that is for another.
+  for (const [name, did] of Object.entries(NOBODY)) {
+    await page.step(`one by a DID ${name}`, async () => list({ ...(await by({ iss: did, sub: spaceOf({ did }, 'club') })), space: spaceOf({ did }, 'club') }))
+  }
   await page.step('one signed by somebody else', async () => list(await by({}, {}, key, { ...authority, key: await Secp256k1Keypair.create() })))
   await page.step('one with nothing in it', () => list({ ...good, token: 'nonsense' }))
   await page.step('one of two parts', () => list({ ...good, token: good.token.split('.').slice(0, 2).join('.') }))
-  await page.step('one with a letter changed', () => list({ ...good, token: `${good.token.slice(0, -2)}${good.token.at(-2) === 'A' ? 'B' : 'A'}${good.token.at(-1)}` }))
   await page.step('one for another space than is asked for', async () => {
     const other = spaceOf(authority, 'other')
     return server.ask('GET', `${S}listRecords`, { query: { space: other, repo: bob.did }, headers: await signed(good, bob.did) })
   })
 
-  // The authority changes its key: the document is looked at afresh.
-  const document = documents.get(authority.did)
-  const next = await Secp256k1Keypair.create()
-  await page.step('one by a key the authority has since changed to', async () => {
-    documents.set(authority.did, { ...document, verificationMethod: [{ ...document.verificationMethod[0], publicKeyMultibase: next.did().slice(8) }, document.verificationMethod[1]] })
-    return list(await by({}, {}, key, { ...authority, key: next }))
+  // A signature that is not made with the key that is known has the document
+  // looked at afresh. How often is for each server to say, so each of these is
+  // about somebody whose document has not been looked at for that before.
+  const another = async (part) => {
+    const from = await stray(page, part)
+    const at = spaceOf(from, 'club')
+    await desk(bob, at).create('one', note('from Bob'))
+    const one = { space: at, key, token: await credentialToken(from, at, key) }
+    const { status } = await list(one)
+    if (status !== 200) throw new Error(`${part} is not known: ${status}`)
+    return { from, one }
+  }
+  const changed = (from, next) => {
+    const document = documents.get(from.did)
+    const [, ...rest] = document.verificationMethod
+    documents.set(from.did, { ...document, verificationMethod: [{ ...document.verificationMethod[0], publicKeyMultibase: next.did().slice(8) }, ...rest] })
+    return { ...from, key: next }
+  }
+  const spoilt = ({ token, ...one }) => ({ ...one, token: `${token.slice(0, -2)}${token.at(-2) === 'A' ? 'B' : 'A'}${token.at(-1)}` })
+  const second = await another('a second authority')
+  await page.step('one with a letter changed', () => list(spoilt(second.one)))
+  await page.step('another with a letter changed, a moment later', async () => list(spoilt({ ...second.one, token: await credentialToken(second.from, second.one.space, key) })))
+  await page.step('and a good one', () => list(second.one), ({ status }) => status)
+  await page.step('one by a key the authority has since changed to, a moment after those', async () => {
+    const from = changed(second.from, await Secp256k1Keypair.create())
+    return list({ ...second.one, token: await credentialToken(from, second.one.space, key) })
   }, ({ status }) => status)
+  const third = await another('a third authority')
+  const fresh = { ...third.one, token: await credentialToken(changed(third.from, await Secp256k1Keypair.create()), third.one.space, key) }
+  await page.step('one by a key the authority has since changed to', () => list(fresh), ({ status }) => status)
+  await page.step('one of a minute ago, by the key it had before', async () => list({ ...third.one, token: await credentialToken(third.from, third.one.space, key, { iat: clock.seconds() - 60, exp: clock.seconds() + 540 }) }))
 
   // Bob's account sleeps.
   await server.deactivate(bob)
-  const fresh = await by({}, {}, key, { ...authority, key: next })
   await page.step('while the account sleeps', () => list(fresh))
   await server.activate(bob)
   await page.step('when it is awake again', () => list(fresh), ({ status }) => status)
@@ -150,9 +179,10 @@ export const credentials = (server) => async (page) => {
 
 // ── Asking to be let in ──
 export const lettingIn = (host, guest) => async (page) => {
-  // A server that has just started may take a token from before for one that
-  // was used already. So it is past that time, whatever was run before this.
-  clock.moveOn(900)
+  // A server that has just started may take a token from before that for one
+  // that was used already. The oldest that is to be let in here was made ten
+  // seconds ago.
+  await host.hasRunFor(12)
   const alice = await arrive(page, host, 'alice')
   const bob = await arrive(page, guest, 'bob')
   const space = spaceOf(alice, 'club')
@@ -198,15 +228,15 @@ export const lettingIn = (host, guest) => async (page) => {
     'of another type': [{}, { typ: 'JWT' }],
     'by another key': [{}, { kid: '#other' }],
     'that has ended': [{ iat: now - 120, exp: now - 60 }],
-    'that ended a moment ago': [{ iat: now - 62, exp: now - 2 }],
     'from a time to come': [{ iat: now + 60, exp: now + 120 }],
     'without a number': [{ jti: undefined }],
     'by what is no DID': [{ iss: 'erin' }],
-    'by a DID nobody has': [{ iss: 'did:web:nobody.test' }],
+    ...Object.fromEntries(Object.entries(NOBODY).map(([name, iss]) => [`by a DID ${name}`, [{ iss }]])),
     'by another member, but signed by her': [{ iss: bob.did }],
     'for what is no space': [{ sub: 'club' }],
   }
   for (const [name, [more, header]] of Object.entries(wrong)) await page.step(`one ${name}`, () => by(more, header))
+  await page.step('one that ended a moment ago', () => by({ iat: clock.seconds() - 10, exp: clock.seconds() - 2 }))
   await page.step('one that lasts ten minutes', () => by({ exp: clock.seconds() + 600 }), ({ status }) => status)
   await page.step('one that lasts a year', () => by({ exp: clock.seconds() + 365 * 86400 }))
   await page.step('one with nothing in it', () => ask({ delegationToken: 'nonsense' }))
@@ -230,7 +260,7 @@ export const lettingIn = (host, guest) => async (page) => {
   await page.step('for another audience', async () => as(bob, { clientAttestation: await known.attest('did:web:other.test#atproto_pds') }))
   await page.step('signed by the key of another app', async () => as(bob, { clientAttestation: await (await import('@atproto/space')).createClientAttestation({ clientId: known.id, aud: audience, kid: 'one', keypair: other.key }) }))
   await page.step('by a key it does not have', async () => as(bob, { clientAttestation: await (await import('@atproto/space')).createClientAttestation({ clientId: known.id, aud: audience, kid: 'two', keypair: known.key }) }))
-  await page.step('by an app nobody finds', async () => as(bob, { clientAttestation: await (await import('@atproto/space')).createClientAttestation({ clientId: 'https://nowhere.apps.test/client.json', aud: audience, kid: 'one', keypair: known.key }) }))
+  await page.step('by an app nobody finds', async () => as(bob, { clientAttestation: await (await import('@atproto/space')).createClientAttestation({ clientId: 'https://nowhere.apps.internal/client.json', aud: audience, kid: 'one', keypair: known.key }) }))
   await page.step('that has nothing in it', () => as(bob, { clientAttestation: 'nonsense' }))
   await page.step('a wrong one where none is needed', async () => {
     await alice.app.post(`${S}updateSpace`, { space, policy: member() })
@@ -350,7 +380,7 @@ export const notices = (server) => async (page) => {
   await page.step('for no method', () => tell({}, { lxm: undefined }))
   await page.step('that has ended', () => tell({}, { iat: clock.seconds() - 120, exp: clock.seconds() - 60 }))
   await page.step('of another type', () => tell({}, { header: { typ: 'at+jwt' } }))
-  await page.step('by a DID nobody has', () => tell({ repo: 'did:web:nobody.test' }, { iss: 'did:web:nobody.test' }))
+  for (const [name, did] of Object.entries(NOBODY)) await page.step(`by a DID ${name}`, () => tell({ repo: did }, { iss: did }))
   await page.step('signed by somebody else', () => tell({}, { from: { ...erin, key: frank.key } }))
   await page.step('with nothing to say who sends it', () => server.ask('POST', lxm, { json: { space, repo: erin.did, repoRev: revAt(), data: data(1) } }))
   await page.step('with what is no token', () => server.ask('POST', lxm, { json: { space, repo: erin.did, repoRev: revAt(), data: data(1) }, headers: { authorization: 'Bearer nonsense' } }))

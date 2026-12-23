@@ -63,7 +63,13 @@ export class World {
       if (path === '/ask') return this.passOn(what, req, res)
       const found = path === '/txt' ? { type: 'text/plain', body: this.txt.get(what) } : this.at.get(what)
       if (found?.body) return res.writeHead(200, { 'content-type': found.type }).end(found.body)
-      if (path === '/get' && this.names.has(new URL(what).host)) return this.passOn(what, req, res)
+      if (path === '/get') {
+        const { host } = new URL(what)
+        if (this.names.has(host)) return this.passOn(what, req, res)
+        // Where something is put at an address, the rest of that server has
+        // nothing. A name nobody has leads to no server that could say so.
+        if (![...this.at.keys()].some((url) => new URL(url).host === host)) return res.destroy()
+      }
       res.writeHead(404).end()
     })
     await new Promise((resolve) => this.server.listen(0, '127.0.0.1', resolve))
