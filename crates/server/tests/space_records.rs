@@ -542,6 +542,28 @@ fn an_app_writes_no_more_than_it_was_let() {
     }
     assert_eq!(told(&removes.post("putRecord", at("one"))), lacks("update"));
 
+    // What is no record at all is said to be none before that.
+    for (method, more) in [
+        (
+            "createRecord",
+            json!({"collection": NOTE, "record": "words"}),
+        ),
+        (
+            "putRecord",
+            json!({"collection": NOTE, "rkey": "new", "record": [1]}),
+        ),
+        (
+            "applyWrites",
+            json!({"writes": [{
+                "$type": "com.atproto.space.applyWrites#create",
+                "collection": NOTE, "value": null,
+            }]}),
+        ),
+    ] {
+        let refused = removes.post(method, more);
+        assert_eq!(refused.error(), (400, "InvalidRequest".into()), "{method}");
+    }
+
     // Each write of a batch is looked at, and what a record is refused for
     // comes before what an app may not do.
     let kind = |name: &str| format!("com.atproto.space.applyWrites#{name}");
@@ -823,6 +845,8 @@ fn a_deactivated_account_reads_its_own_and_writes_nothing() {
     let own = Own::of(&server, &ann, &app, &space);
     own.put("one", "one");
     let before = own.commit();
+    let other = Client::public(2);
+    let other = Own::with(&server, &ann, &other, &space, "atproto");
     server.deactivate(&ann);
     let at = |rkey: &str| json!({"collection": NOTE, "rkey": rkey, "record": note(rkey)});
     // It is told so before anything else that is wrong with what it asks.
@@ -844,10 +868,12 @@ fn a_deactivated_account_reads_its_own_and_writes_nothing() {
     let path = "/xrpc/com.atproto.space.putRecord";
     let refused = own.session.call("POST", path, kind, "no JSON");
     assert_eq!(refused.error(), (401, "AccountDeactivated".into()));
-    let token = own
-        .session
-        .get(&home::target("getDelegationToken", &[("space", &space)]));
-    assert_eq!(token.error(), (401, "AccountDeactivated".into()));
+    // Whatever the app may do.
+    for own in [&own, &other] {
+        let token = home::target("getDelegationToken", &[("space", &space)]);
+        let refused = own.session.get(&token);
+        assert_eq!(refused.error(), (401, "AccountDeactivated".into()));
+    }
 
     assert_eq!(own.commit(), before);
     assert_eq!(own.records().len(), 1);

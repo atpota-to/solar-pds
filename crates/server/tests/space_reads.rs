@@ -17,6 +17,7 @@ use home::{Mirror, NOTE, Own, POST, Visit, commit_header, note, pages};
 use serde_json::{Value, json};
 use solarpds_drisl::Cid;
 use solarpds_space::Commit;
+use solarpds_syntax::SpaceRef;
 use space_support::oauth::{Client, Reply, now};
 use space_support::syncer::{Mac, Syncer};
 use space_support::{Person, Server, World, start};
@@ -808,6 +809,34 @@ fn a_blob_is_given_out_for_the_record_in_that_repo_that_names_it_and_no_other() 
     assert_eq!(own.post("deleteRecord", gone).status, 200);
     nowhere(ask(&own));
     assert_eq!(ask(&other).status, 200);
+}
+
+#[test]
+fn a_blob_whose_file_is_gone_is_not_found_and_one_cut_short_is_not_sent() {
+    let scene = Scene::new();
+    let app = Client::public(1);
+    let own = Own::of(&scene.server, &scene.ann, &app, &scene.space);
+    let files = ["one file", "another file"].map(|file| {
+        let blob = scene.upload(file.as_bytes(), "text/plain");
+        let cid = blob["ref"]["$link"].as_str().unwrap().to_owned();
+        let more = json!({"collection": NOTE, "rkey": cid, "record": {"file": blob}});
+        assert_eq!(own.post("putRecord", more).status, 200);
+        let store = scene.server.store();
+        let account = scene.server.account(&scene.ann);
+        let space = SpaceRef::new(&scene.space).unwrap();
+        let head = store.space_head(&account, space).unwrap().unwrap();
+        let kept = store.space_blob(&head, &Cid::parse(&cid).unwrap()).unwrap();
+        (cid, kept.unwrap().path)
+    });
+    let [gone, short] = &files;
+    let ask = |cid: &str| own.get("getBlob", &[("cid", cid)]);
+    assert_eq!(ask(&gone.0).text(), "one file");
+    std::fs::remove_file(&gone.1).unwrap();
+    assert_eq!(ask(&gone.0).error(), (400, "BlobNotFound".into()));
+    std::fs::write(&short.1, "another").unwrap();
+    let refused = ask(&short.0);
+    assert_eq!(refused.error(), (500, "InternalServerError".into()));
+    assert!(!refused.text().contains("another"));
 }
 
 #[test]
