@@ -83,40 +83,15 @@ fn at_its_start_the_server_says_in_one_line_that_spaces_are_not_on() {
 /// for the first line and went away does not end the server.
 #[test]
 fn an_empty_server_says_nothing_and_one_nobody_listens_to_goes_on() {
-    use std::io::{BufRead, Read, Write};
     let dir = TempDir::new("spaces-start-empty");
     drop(Store::open(&dir.file("s.db")).unwrap());
     assert_eq!(serve(&dir, &[]).stop(), (String::new(), String::new()));
 
     old(&dir, &directory(), 3, true, None);
     for _ in 0..5 {
-        let mut child = spaces_command::program()
-            .current_dir(&dir.0)
-            .args(["serve", "s.db", "--hostname", "pds.example.com"])
-            .args(["--listen", "127.0.0.1:0"])
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut first = String::new();
-        {
-            // A buffer of one, so that no more than the line is waited for.
-            let out = child.stdout.take().unwrap();
-            std::io::BufReader::with_capacity(1, out)
-                .read_line(&mut first)
-                .unwrap();
-        }
-        let address = first.trim().strip_prefix("listening on ").unwrap();
-        let mut stream = std::net::TcpStream::connect(address).unwrap();
-        write!(
-            stream,
-            "GET /xrpc/_health HTTP/1.1\r\nHost: pds.example.com\r\nConnection: close\r\n\r\n"
-        )
-        .unwrap();
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
-        let _ = child.kill();
-        let _ = child.wait();
-        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+        let mut server = serve(&dir, &[]);
+        server.hang_up();
+        assert!(server.get("/xrpc/_health").contains("version"));
     }
 }
 

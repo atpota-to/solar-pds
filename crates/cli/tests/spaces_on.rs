@@ -336,6 +336,25 @@ fn what_somebody_else_changed_meanwhile_is_not_undone() {
     assert_eq!(directory.log(&bob.did).len(), 3);
     assert!(!is_on(&dir, &bob.did));
     assert_eq!(stands(&dir, &bob.did).0, stood);
+
+    // What they change besides is kept as it then is, not as it was sent.
+    let carol = old(&dir, &directory, 5, true, None);
+    let genesis = directory.log(&carol.did)[0].clone();
+    let (did, recovery) = (carol.did.clone(), key(5 ^ 0x80));
+    directory.inside().post = Post::Then(Box::new(move |ours| {
+        let state = plc::check_log(&did, &[genesis.clone(), ours.clone()]);
+        let mut state = state.unwrap().unwrap();
+        state.also_known_as = vec!["at://later.example.com".into()];
+        plc::sign(&state.operation(plc::cid(ours).as_ref()), &recovery).unwrap()
+    }));
+    let on = ["spaces", "on", "s.db", &carol.did, "--plc", &directory.url];
+    fine(&dir, &on);
+    let (document, handle, ..) = stands(&dir, &carol.did);
+    assert_eq!(handle.as_deref(), Some("later.example.com"));
+    assert_eq!(
+        Value::decode(&document.unwrap()).unwrap(),
+        plc::document(&carol.did, &directory.state(&carol.did))
+    );
 }
 
 /// An account that has moved away, or is still on its way in, is another

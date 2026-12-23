@@ -393,7 +393,7 @@ pub fn events_after(dir: &TempDir, after: i64) -> Vec<String> {
 pub struct Running {
     child: std::process::Child,
     pub address: String,
-    out: std::io::BufReader<std::process::ChildStdout>,
+    out: Box<dyn std::io::BufRead>,
 }
 
 /// Starts the server on the store in `dir`, and waits until it listens.
@@ -413,22 +413,33 @@ pub fn serve_with(mut program: Command, dir: &TempDir, more: &[&str]) -> Running
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    let mut out = std::io::BufReader::new(child.stdout.take().unwrap());
+    // No more is read than the line that is waited for.
+    let out = child.stdout.take().unwrap();
+    let out = Box::new(std::io::BufReader::with_capacity(1, out));
+    // Held from here on, so that it is stopped if the line is not what it
+    // should be.
+    let mut running = Running {
+        child,
+        address: String::new(),
+        out,
+    };
     let mut first = String::new();
-    out.read_line(&mut first).unwrap();
-    let address = first
+    running.out.read_line(&mut first).unwrap();
+    running.address = first
         .trim()
         .strip_prefix("listening on ")
         .unwrap()
         .to_owned();
-    Running {
-        child,
-        address,
-        out,
-    }
+    running
 }
 
 impl Running {
+    /// Lets go of what it says: whoever reads it is gone from now on.
+    pub fn hang_up(&mut self) {
+        let nothing = std::fs::File::open("/dev/null").unwrap();
+        self.out = Box::new(std::io::BufReader::new(nothing));
+    }
+
     /// The body of an answer to a GET.
     pub fn get(&self, path: &str) -> String {
         let mut stream = TcpStream::connect(&self.address).unwrap();
