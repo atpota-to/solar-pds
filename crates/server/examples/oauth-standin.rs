@@ -1,14 +1,19 @@
 //! The server with a stand-in for the rest of the internet, for
-//! `tools/compare-oauth.sh`. Test use only: it is never part of the program
-//! people run.
+//! `tools/compare-oauth.sh` and `tools/compare-spaces.sh`. Test use only: it
+//! is never part of the program people run.
 //!
-//! What an app is, and what a permission set holds, this server reads from
-//! other servers, over TLS and at public addresses only. A test on one
-//! machine has neither. Here every such request goes to one address
-//! instead, which is told what was wanted:
+//! What an app is, what a permission set holds and who another account is,
+//! this server reads from other servers, and it sends them what spaces have
+//! it say, over TLS and at public addresses only. A test on one machine has
+//! neither. Here every such request goes to one address instead, which is
+//! told what was wanted:
 //!
 //! - `GET <stand-in>/get?<url>` for what is at a URL,
-//! - `GET <stand-in>/txt?<name>` for TXT records, one to a line.
+//! - `GET <stand-in>/txt?<name>` for TXT records, one to a line,
+//! - `<method> <stand-in>/ask?<url>` for a request with a head and a body.
+//!   Its `Authorization` and its JSON go along, and the status, the body and
+//!   the `Retry-After` come back, all as they are. For a name that leads
+//!   nowhere the stand-in hangs up.
 //!
 //! Everything else is the server as it is.
 //!
@@ -17,7 +22,7 @@
 //! Prints `listening on <address>` once it is.
 
 use solarpds_fetch::{Limits as FetchLimits, request};
-use solarpds_server::{App, Config, Limits, Outside, Trouble, Wanted, serve};
+use solarpds_server::{App, Ask, Config, Limits, MAX_TOLD, Outside, Told, Trouble, Wanted, serve};
 use solarpds_store::Store;
 use std::net::TcpListener;
 use std::path::Path;
@@ -27,8 +32,8 @@ use std::time::Instant;
 struct StandIn(String);
 
 impl StandIn {
-    /// Asks it for one thing.
-    fn ask(&self, what: &str, most: usize) -> Result<Vec<u8>, Trouble> {
+    /// Asks it for one thing, which is there or is not.
+    fn read(&self, what: &str, most: usize) -> Result<Vec<u8>, Trouble> {
         let limits = FetchLimits {
             max_answer: most + 16 * 1024,
             ..FetchLimits::default()
@@ -45,13 +50,38 @@ impl StandIn {
 
 impl Outside for StandIn {
     fn get(&self, url: &str, wanted: Wanted, _: Instant) -> Result<Vec<u8>, Trouble> {
-        self.ask(&format!("get?{url}"), wanted.most())
+        self.read(&format!("get?{url}"), wanted.most())
     }
 
     fn texts(&self, name: &str, _: Instant) -> Result<Vec<String>, Trouble> {
-        let all = self.ask(&format!("txt?{name}"), 4096)?;
+        let all = self.read(&format!("txt?{name}"), 4096)?;
         let all = String::from_utf8_lossy(&all);
         Ok(all.lines().map(str::to_owned).collect())
+    }
+
+    fn ask(&self, ask: &Ask<'_>, until: Instant) -> Result<Told, Trouble> {
+        let limits = FetchLimits {
+            max_answer: MAX_TOLD + 16 * 1024,
+            deadline: Some(until),
+            ..FetchLimits::default()
+        };
+        let mut headers = vec![("accept", "application/json")];
+        if !ask.json.is_empty() {
+            headers.push(("content-type", "application/json"));
+        }
+        if let Some(authorization) = ask.authorization {
+            headers.push(("authorization", authorization));
+        }
+        let url = format!("{}/ask?{}", self.0, ask.url);
+        let answer = request(ask.method, &url, &headers, ask.json, &limits)
+            .map_err(|e| Trouble::Unreachable(e.to_string()))?;
+        Ok(Told {
+            status: answer.status,
+            retry_after: answer
+                .header("retry-after")
+                .and_then(|v| v.trim().parse().ok()),
+            body: answer.body,
+        })
     }
 }
 
