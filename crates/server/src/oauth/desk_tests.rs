@@ -187,6 +187,15 @@ impl Desk {
         self.send(Route::Token, proof, &refresh_fields(token))
     }
 
+    /// Refreshes as an app that has a key, and shows it.
+    fn refresh_keyed(&self, token: &str) -> (u16, String) {
+        let assertion = assertion(CLIENT, &key(3));
+        let mut fields = refresh_fields(token).to_vec();
+        fields.push(("client_assertion_type", assertion::ASSERTION_TYPE));
+        fields.push(("client_assertion", &assertion));
+        self.send(Route::Token, self.proof(&key(5), "/oauth/token"), &fields)
+    }
+
     /// Makes a session at generation 1 for an app with no key of its own,
     /// and returns it.
     fn session(&self) -> SessionId {
@@ -427,14 +436,61 @@ fn a_document_read_a_while_ago_does_not_do_when_it_is_time_to_look_again() {
     desk.memory.outside = Box::new(OneApp(key(4)));
     desk.memory.pass(Duration::from_secs(120));
     let token = desk.memory.kept.refresh(&session, 1);
-    let assertion = assertion(CLIENT, &key(3));
-    let mut fields = refresh_fields(&token).to_vec();
-    fields.push(("client_assertion_type", assertion::ASSERTION_TYPE));
-    fields.push(("client_assertion", &assertion));
-    let proof = desk.proof(&key(5), "/oauth/token");
-    let answer = desk.send(Route::Token, proof, &fields);
+    let answer = desk.refresh_keyed(&token);
     assert!(says(&answer, 400, "invalid_grant"), "{answer:?}");
     assert_eq!(desk.generation(&session), None);
+}
+
+/// Review of 4f3ff35: that what is remembered of the session counts there.
+#[test]
+fn with_the_clock_behind_it_is_time_to_look_again_by_what_went_by_in_the_session() {
+    let mut desk = Desk::new("desk-look-behind");
+    let (x, y) = coordinates(&key(3));
+    let id = "k1".to_owned();
+    let session = desk.approved(Some(&solarpds_store::ClientKey { id, x, y }));
+    // The last post was made with the clock ninety days ahead, and the
+    // session has gone on for ten days from there.
+    let day = 86_400_000_000;
+    let post = i64::try_from(unix_micros()).unwrap() + 90 * day;
+    let db = rusqlite::Connection::open(&desk.path).unwrap();
+    let event = "INSERT INTO event (account, time, frame) VALUES (1, ?1, x'00')";
+    assert_eq!(db.execute(event, [post]).unwrap(), 1);
+    let dated = "UPDATE oauth_session SET generation = 1, created = ?1, key_checked = ?1,
+                     refreshed = ?1, expires = ?1 + ?2";
+    let changed = db.execute(dated, [post + 10 * day, 700 * day]).unwrap();
+    assert_eq!(changed, 1);
+    // The app has lost its key and taken it out of its document. That is not
+    // seen as soon as it comes, since the document was read just now.
+    desk.memory.outside = Box::new(OneApp(key(4)));
+    let token = desk.memory.kept.refresh(&session, 1);
+    assert_eq!(desk.refresh_keyed(&token).0, 200);
+    // It is by the time six hours have gone by.
+    desk.memory.pass(Duration::from_secs(7 * 3600));
+    let token = desk.memory.kept.refresh(&session, 2);
+    let answer = desk.refresh_keyed(&token);
+    assert!(says(&answer, 400, "invalid_grant"), "{answer:?}");
+    assert_eq!(desk.generation(&session), None);
+}
+
+/// Review of 4f3ff35: the tokens from before a refresh are timed by it.
+#[test]
+fn when_a_session_was_last_given_the_tokens_before_is_noted_at_each_refresh() {
+    let mut desk = Desk::new("desk-earlier");
+    let session = desk.session();
+    let ago = |desk: &Desk| {
+        let recall = desk.memory.recall(&session);
+        (recall.given_ago / 60_000, recall.earlier_ago / 60_000)
+    };
+    for generation in 1..4 {
+        desk.memory.pass(Duration::from_secs(10 * 60));
+        let token = desk.memory.kept.refresh(&session, generation);
+        assert_eq!(desk.refresh(&token).0, 200);
+        assert_eq!(ago(&desk), (0, 10));
+        // Two pages that ask at once are given the same, and it is no other.
+        assert_eq!(desk.refresh(&token).0, 200);
+        assert_eq!(ago(&desk), (0, 10));
+    }
+    assert_eq!(desk.generation(&session), Some(4));
 }
 
 #[test]

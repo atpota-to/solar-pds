@@ -398,10 +398,13 @@ fn exchanged(office: Office<'_>, call: &Call, body: &[u8]) -> Result<Vec<u8>, Fa
     // The row says who to expect. It is read again before anything is
     // written: others may be at it.
     let gone = || over("the session is over");
-    let (there, now) = {
+    let (there, look_is_due) = {
         let app = office.app();
         let there = app.store().oauth_session(session.as_bytes())?;
-        (there.ok_or_else(gone)?, memory.time(app.store())?)
+        let there = there.ok_or_else(gone)?;
+        let hour = memory.hour(app.store())?;
+        let due = row(&there).look_is_due(hour, &memory.recall(&session));
+        (there, due)
     };
     // Whoever has another key than the session's is refused below for that,
     // whether or not they come again with the same proof. Nothing is
@@ -436,7 +439,7 @@ fn exchanged(office: Office<'_>, call: &Call, body: &[u8]) -> Result<Vec<u8>, Fa
             other => other?,
         };
         use_once(memory, client_id, &signed, true)?;
-        if matches!(brought, Brought::Refresh(_)) && row(&there).look_is_due(now) {
+        if matches!(brought, Brought::Refresh(_)) && look_is_due {
             look = look_again(memory, call, client_id, &keys);
         }
     }
@@ -449,6 +452,7 @@ fn exchanged(office: Office<'_>, call: &Call, body: &[u8]) -> Result<Vec<u8>, Fa
     let mut verdict = Verdict::Later;
     let there = store.turn(session.as_bytes(), |there| {
         let row = row(there);
+        let recall = memory.recall(&session);
         verdict = match brought {
             Brought::Code {
                 redirect_uri,
@@ -463,24 +467,21 @@ fn exchanged(office: Office<'_>, call: &Call, body: &[u8]) -> Result<Vec<u8>, Fa
                     replayed_proof,
                 },
                 awake,
-                hour.for_code(row.created),
+                hour.for_code(&row, &recall),
             ),
-            Brought::Refresh(generation) => {
-                let recall = memory.recall(&session);
-                judge_refresh(
-                    &row,
-                    &RefreshBrought {
-                        client_id,
-                        jkt: &proof.jkt,
-                        generation,
-                        replayed_proof,
-                        look,
-                    },
-                    recall,
-                    awake,
-                    hour.for_session(row.refreshed, &recall),
-                )
-            }
+            Brought::Refresh(generation) => judge_refresh(
+                &row,
+                &RefreshBrought {
+                    client_id,
+                    jkt: &proof.jkt,
+                    generation,
+                    replayed_proof,
+                    look,
+                },
+                recall,
+                awake,
+                hour.for_session(row.refreshed, &recall),
+            ),
         };
         match verdict {
             Verdict::Move(change, _) => moved(change),
@@ -509,7 +510,7 @@ fn exchanged(office: Office<'_>, call: &Call, body: &[u8]) -> Result<Vec<u8>, Fa
     };
     // With the store still in hand, so that whoever comes next with the
     // token this one brought finds it noted that this one was answered.
-    hold(&memory.seen).gave(session, memory.now_ms());
+    hold(&memory.seen).gave(session, grant.generation, memory.now_ms());
     drop(app);
     tokens(memory, &session, &there, &proof.jkt, grant)
 }

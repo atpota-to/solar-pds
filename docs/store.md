@@ -406,9 +406,9 @@ there. And a record without a `$type` is accepted, for the reason given above.
   even after a restore from backup. They never go back in one store; a
   restored copy carries on from wherever the copy was taken.
 - **A clock once far ahead makes OAuth's time jump.** Ages are judged by the
-  later of the clock and the newest time written down. A commit made with
-  the clock a year ahead ends every session approved before it, and those
-  apps have to sign in again.
+  later of the clock and the newest commit or event. One made with the clock
+  a year ahead ends every session approved before it, and those apps have to
+  sign in again.
 - **Not read by a person.** Every review was by an AI agent, and the counts
   in their reports are their own claims. The review of writes and the
   firehose is in [server.md](server.md#what-a-review-of-writes-and-the-firehose-found).

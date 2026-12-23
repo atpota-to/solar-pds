@@ -73,7 +73,7 @@ impl Session {
             other => panic!("{other:?}"),
         };
         self.generation = given;
-        self.seen.gave(ID, now_ms);
+        self.seen.gave(ID, given, now_ms);
         Some(given)
     }
 }
@@ -88,7 +88,7 @@ fn noticed_after(patient: bool) -> Option<u64> {
         brought: 0,
         seen: Seen::new(),
     };
-    session.seen.gave(ID, 0);
+    session.seen.gave(ID, 1, 0);
     session.seen.note(ID, 1);
     let (mut app, mut thief) = (1, 1);
     let mut now = 0;

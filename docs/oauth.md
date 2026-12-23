@@ -197,12 +197,13 @@ would be a way for a stranger to shut the owner out.
 Ages are judged by the latest of the machine's clock, the newest post or
 event in the store and, for each session by itself, its own last refresh, so
 a board that starts with its clock behind does not take an old token for a
-new one. An access token is over as well once its session was last given any
-25 minutes ago, which is counted by the time since the start and not by the
-clock. Proofs are judged by that time alone, through the nonce in them. While
-the store is [waking](power.md), a token refused only for its age is told 503
-and not that its session is over, because an app told that throws the session
-away.
+new one. An access token is over as well once it is 25 minutes since its
+session was last given one, and one from before a refresh once it is that long
+since the last of those was given. That is counted by the time since the
+start and not by the clock. Proofs are judged by that time alone, through the
+nonce in them. While the store is [waking](power.md), a token refused only
+for its age is told 503 and not that its session is over, because an app told
+that throws the session away.
 
 A clock far *ahead* is not noticed: an app that refreshes under it is
 signed out. If something was posted meanwhile, the time goes on from there
@@ -221,9 +222,9 @@ On purpose, each for the reason given:
    bytes for most apps where the reference's is 70, and the page's address
    with it. What the app asks for is in it by its places in the list its
    document has, so an app that moves any of that in its list, or takes it
-   out, while someone is at the page has to send them again. If the address would pass 8,000 bytes, the
-   answer is `invalid_request`; only an app under development, with a very
-   long id, has been seen to come to that in a test.
+   out, while someone is at the page has to send them again. If the address
+   would pass 8,000 bytes, the answer is `invalid_request`; only an app under
+   development, with a very long id, has been seen to come to that in a test.
 2. ES256 is the only algorithm, the one the specification asks of everyone.
 3. The times in a proof are not looked at, only its nonce.
 4. A refresh that comes twice within a minute gets its answer again, and
@@ -348,6 +349,14 @@ for TLS and takes a fifth of the time `p256` does.
   tokens for longer than a minute would mend that and hide a thief for
   longer. Two servers over one store, which this program warns of, do the
   same to such an app without any lateness.
+- **A used code that seems new.** A code that comes a second time within ten
+  minutes ends its session, as the first may have been a thief's. Where the
+  clock is behind and nothing has been posted since someone signed in to an
+  app that never refreshed, nothing says how old the code is, so for ten
+  minutes after each start it is taken for that new. So is the code of a
+  sign-in made while the clock was ahead, until that time comes. Whoever
+  finds one in a browser's history then can sign that person out of that
+  app, and gets nothing by it.
 - **Second factors, passkeys, a password of one's own choosing.** The
   password is the one the program made.
 - **Email.** `transition:email` is granted and there is no address to give.
