@@ -343,6 +343,35 @@ fn what_is_answered_to_an_ask_is_told_whatever_it_is_but_for_its_length() {
     }
 }
 
+/// The real network, asked for what it does not go out for.
+#[test]
+fn the_network_is_asked_at_public_names_over_https_and_not_once_time_is_up() {
+    let later = Instant::now() + WHOLE_TURN;
+    for url in [
+        "http://pds.example.com/xrpc/a.b.c",
+        "https://127.0.0.1/xrpc/a.b.c",
+        "https://[::1]/xrpc/a.b.c",
+        "https://pds.example.com:8443/xrpc/a.b.c",
+        "https://me@pds.example.com/xrpc/a.b.c",
+        "https://localhost/xrpc/a.b.c",
+    ] {
+        let asked = Network.ask(&notice(url), later).err();
+        let got = Network.get_for_spaces(url, Wanted::Identity, later).err();
+        for refused in [asked, got] {
+            let unasked = match &refused {
+                Some(Trouble::Unfit(_)) => true,
+                Some(Trouble::Unreachable(why)) => why.starts_with("not a public address"),
+                _ => false,
+            };
+            assert!(unasked, "{url}: {refused:?}");
+        }
+    }
+    let began = Instant::now();
+    let asked = Network.ask(&notice(WEB), began);
+    assert!(matches!(asked, Err(Trouble::Unreachable(_))), "{asked:?}");
+    assert!(began.elapsed() < Duration::from_secs(1));
+}
+
 /// A stand-in that has nothing to say of spaces.
 struct Plain;
 
