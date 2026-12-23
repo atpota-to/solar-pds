@@ -3,14 +3,14 @@
 #![forbid(unsafe_code)]
 extern crate alloc;
 
-use alloc::string::String;
-use alloc::vec::Vec;
 use solarpds_repo::PublicKey;
 
 mod blake3;
 mod commit;
 mod fields;
+mod kem;
 mod lthash;
+mod mac;
 mod policy;
 mod tokens;
 
@@ -19,7 +19,9 @@ mod tokens;
 mod common;
 
 pub use commit::{COMMIT_VERSION, Commit, CommitError, REPO_ARCHIVE_TYPE};
+pub use kem::KemKey;
 pub use lthash::{SetHash, TooLong};
+pub use mac::{MacError, MacHeaders, MacRequest, Profile, record_header};
 pub use policy::{
     Access, Apps, Decision, MEMBER_COLLECTION, Member, POLICY_COLLECTION, POLICY_RKEY, Policy,
     PolicyError, member_rkey, reserved, rkey_member,
@@ -81,76 +83,6 @@ pub mod star {
             Err(StarError::CutShort)
         }
     }
-}
-
-/// The key a MAC's key is agreed with.
-#[derive(Clone)]
-pub struct KemKey(p256::NonZeroScalar);
-impl core::fmt::Debug for KemKey {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str("KemKey")
-    }
-}
-impl KemKey {
-    pub fn from_bytes(bytes: &[u8; 32]) -> Option<KemKey> {
-        p256::NonZeroScalar::try_from(&bytes[..]).ok().map(KemKey)
-    }
-    pub fn public(&self) -> PublicKey {
-        PublicKey::P256(p256::ecdsa::VerifyingKey::from(
-            p256::PublicKey::from_secret_scalar(&self.0),
-        ))
-    }
-    /// The export of HPKE's export-only mode, `None` for a point that is no good.
-    pub fn export(&self, key_share: &[u8]) -> Option<[u8; 32]> {
-        let theirs = p256::PublicKey::from_sec1_bytes(key_share).ok()?;
-        let point =
-            (p256::ProjectivePoint::from(*theirs.as_affine()) * self.0.as_ref()).to_affine();
-        use p256::elliptic_curve::sec1::ToEncodedPoint;
-        let mut out = [0; 32];
-        out.copy_from_slice(point.to_encoded_point(false).x()?);
-        Some(out)
-    }
-}
-
-/// Which of the two things is covered.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Profile {
-    Commit,
-    Record,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MacError {
-    Malformed,
-    KeyShare,
-    Unsupported,
-}
-/// A MAC that was asked for.
-#[derive(Debug, Clone)]
-pub struct MacRequest {
-    pub key_share: Vec<u8>,
-    label: String,
-    params: String,
-}
-impl MacRequest {
-    pub fn find(accept_signature: &str, profile: Profile) -> Result<Option<MacRequest>, MacError> {
-        let _ = (accept_signature, profile);
-        Ok(None)
-    }
-    /// `mac_key` is [`KemKey::export`]'s, which its caller may remember.
-    pub fn answer(&self, mac_key: &[u8; 32], covered: String) -> MacHeaders {
-        let _ = (mac_key, &self.params);
-        MacHeaders {
-            covered: ("Atproto-Space-Commit", covered),
-            signature_input: String::new(),
-            signature: self.label.clone(),
-        }
-    }
-}
-#[derive(Debug, Clone)]
-pub struct MacHeaders {
-    pub covered: (&'static str, String),
-    pub signature_input: String,
-    pub signature: String,
 }
 
 /// The four headers of a credential's use, each with its lines joined.
