@@ -17,8 +17,8 @@ use solarpds_store::Store;
 use spaces_command::{directory, fine, kem_of, key, now_micros, old, serve, store};
 
 /// Nobody who has never heard of spaces must take the line for an error: it is
-/// one, it begins with what is well, it is not among the errors, and there is
-/// none once there is nothing to do.
+/// one, it says what they are and what can be done, it is not among the errors,
+/// and there is none once there is nothing to do.
 #[test]
 fn at_its_start_the_server_says_in_one_line_that_spaces_are_not_on() {
     let dir = TempDir::new("spaces-start");
@@ -27,10 +27,13 @@ fn at_its_start_the_server_says_in_one_line_that_spaces_are_not_on() {
     let (out, err) = serve(&dir, &[]).stop();
     assert_eq!(err, "");
     assert_eq!(out.lines().count(), 1, "{out}");
-    assert!(out.starts_with("everything works"), "{out}");
+    assert!(
+        out.starts_with("spaces, which some newer apps use, can be"),
+        "{out}"
+    );
     let command = format!("`solarpds spaces on s.db {}`", alice.did);
     assert!(out.contains(&command), "{out}");
-    for alarming in ["error", "warning", "fail", "wrong", "missing", "key"] {
+    for alarming in ["error", "warning", "fail", "wrong", "missing", "not", "key"] {
         assert!(!out.to_ascii_lowercase().contains(alarming), "{out}");
     }
 

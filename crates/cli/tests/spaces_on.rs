@@ -22,7 +22,8 @@ use spaces_command::{
     Get, Old, Post, directory, events_after, fine, is_on, kem_of, key, now_micros, old, program,
     refused, solarpds, stands, store, text, the,
 };
-use std::sync::{Arc, Barrier};
+use std::process::Child;
+use std::sync::{Arc, Barrier, Mutex};
 
 /// What the last operation has, without what is another in every one.
 fn fields(op: &Value) -> Vec<(String, Value)> {
@@ -578,6 +579,50 @@ fn what_was_published_and_could_not_be_kept_is_kept_later() {
     fine(&dir, &on);
     assert!(is_on(&dir, &bob.did));
     assert_eq!(directory.inside().posts, posts, "it was sent twice");
+}
+
+/// The power goes at the moment the operation is on its way. It is taken, and
+/// nobody is there to hear of it. The same command later finds it, and the key
+/// is the one that was on the disk before it was sent.
+#[test]
+fn a_run_that_is_cut_off_while_it_sends_is_taken_up_by_the_next() {
+    let dir = TempDir::new("spaces-on-killed");
+    let directory = directory();
+    let alice = old(&dir, &directory, 3, true, None);
+    let (.., seen) = stands(&dir, &alice.did);
+    let running: Arc<Mutex<Option<Child>>> = Arc::default();
+    let cut_off = running.clone();
+    let (gone, wait) = std::sync::mpsc::channel();
+    directory.inside().post = Post::Doing(Box::new(move || {
+        let mut child = loop {
+            if let Some(child) = cut_off.lock().unwrap().take() {
+                break child;
+            }
+            std::thread::yield_now();
+        };
+        child.kill().unwrap();
+        assert!(!child.wait().unwrap().success());
+        gone.send(()).unwrap();
+    }));
+    let on = ["spaces", "on", "s.db", &alice.did, "--plc", &directory.url];
+    let child = program()
+        .current_dir(&dir.0)
+        .args(on)
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    *running.lock().unwrap() = Some(child);
+    wait.recv().unwrap();
+    while directory.log(&alice.did).len() < 2 {
+        std::thread::yield_now();
+    }
+    assert!(!is_on(&dir, &alice.did));
+    let kem = kem_of(&dir, &alice.did).unwrap();
+    fine(&dir, &on);
+    assert!(is_on(&dir, &alice.did));
+    assert_eq!(kem_of(&dir, &alice.did), Some(kem));
+    assert_eq!(directory.inside().posts, 1);
+    assert_eq!(events_after(&dir, seen), ["#identity"]);
 }
 
 /// Two at once: each has read the directory before the other sends anything.

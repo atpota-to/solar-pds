@@ -1367,22 +1367,22 @@ fn check_hostname(hostname: &str) -> Result<(), String> {
 }
 
 /// What to say when the server starts of accounts whose spaces are not on, if
-/// there are any that are active: one line, however many there are. Nothing is
-/// wrong with them, and it must not read as if there were. Nor does it keep the
-/// server from starting if it cannot be found out.
+/// there are any that are active: one line, however many there are. It says what
+/// can be done and not what is missing, since everything else works without, and
+/// nobody must take it for an error. Nor does it keep the server from starting
+/// if it cannot be found out.
 fn spaces_off(store: &Store, path: &str) -> Option<String> {
     let found = store.spaces_off().ok()?;
     let one = found.one?;
     Some(if found.off == 1 {
         format!(
-            "everything works, but for spaces, which some newer apps use: \
-             `solarpds spaces on {path} {one}` switches them on"
+            "spaces, which some newer apps use, can be switched on with \
+             `solarpds spaces on {path} {one}`"
         )
     } else {
         format!(
-            "everything works, but for spaces, which some newer apps use, for {} of {} accounts: \
-             `solarpds spaces on` switches them on, and `solarpds spaces list {path}` says for \
-             whom",
+            "spaces, which some newer apps use, can be switched on for {} of {} accounts with \
+             `solarpds spaces on`: `solarpds spaces list {path}` says for which",
             found.off, found.active
         )
     })
