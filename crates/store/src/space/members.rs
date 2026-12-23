@@ -301,6 +301,10 @@ impl Store {
     /// do. One that is named twice gets what comes last. One that may not write
     /// any more is taken out of the set of writers.
     ///
+    /// They are taken in the order in which each is first named, and so are the
+    /// steps of the space's revision and the operations of the commit: whoever
+    /// reads those sees what was done as it was asked for.
+    ///
     /// The authority may do both whatever the list says of it, and stays a
     /// writer.
     ///
@@ -311,10 +315,7 @@ impl Store {
         members: &[(Did<'_>, Member)],
         now_micros: u64,
     ) -> Result<Changed, SpaceError> {
-        let members: BTreeMap<&str, Member> = members
-            .iter()
-            .map(|(did, member)| (did.as_str(), *member))
-            .collect();
+        let members = in_order(members);
         self.change_members(space, now_micros, |tx, listed, removed| {
             let mut records = Vec::new();
             for (did, member) in &members {
@@ -438,6 +439,18 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// Each account once, where it is first named, with what is said of it last.
+fn in_order<'m>(members: &[(Did<'m>, Member)]) -> Vec<(&'m str, Member)> {
+    let mut last: BTreeMap<&str, Member> = members
+        .iter()
+        .map(|(did, member)| (did.as_str(), *member))
+        .collect();
+    members
+        .iter()
+        .filter_map(|(did, _)| last.remove_entry(did.as_str()))
+        .collect()
 }
 
 /// The next [`PER_COMMIT`] members after one of them, by DID.

@@ -8,7 +8,7 @@ use super::host::{live, stored_space, take_on};
 use super::members::{MAX_MEMBERS, put_member};
 use super::repo::digest_column;
 use super::writers::{AHEAD_MICROS, MAX_WRITERS, keep_writer};
-use super::{Bound, Changed, Hosted, SpaceCommitted, SpaceError, schema};
+use super::{Bound, Changed, Hosted, SpaceCommitted, SpaceError, SpaceHead, schema};
 use crate::{Account, Error, Store, rev_column, rev_value};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_space::meta::{self, Entry, MetaError, Reader};
@@ -33,7 +33,13 @@ struct Importing<'t> {
     writers: i64,
     /// The highest of the space's revisions that a writer had.
     newest: Option<i64>,
+    /// What the set of writers here said of the account's own repo.
+    own: Option<WriterRow>,
 }
+
+/// What a set of writers says of one that is in it: its repo's revision and
+/// digest, and the space's revision with which they came.
+type WriterRow = (i64, [u8; 32], i64);
 
 impl Importing<'_> {
     /// Takes one part of the archive.
@@ -44,6 +50,7 @@ impl Importing<'_> {
             Entry::Space(_) | Entry::End => {}
             Entry::Policy(policy) => {
                 let id = take_on(self.tx, self.account, self.space, &policy)?;
+                self.own = writer_row(self.tx, id, &self.account.did)?;
                 judge_again(self.tx, id, self.account.id)?;
                 for table in ["space_member", "space_writer"] {
                     self.tx
@@ -148,6 +155,11 @@ impl Store {
     /// they are. What of the space's state is published is written to the
     /// account's repo in it, whether or not that has been brought here yet.
     ///
+    /// The account's own repo is in the set of writers afterwards if it has one
+    /// here, whatever the archive says of it. An archive that says of it just
+    /// what was known here leaves that as it was: so one that is given twice
+    /// makes the same space both times.
+    ///
     /// For an account that is on its way here that is no writing of its own: the
     /// repo still counts as one from elsewhere, from the archive it came in, or
     /// from what it was before. So a move that is run again sees that the repo
@@ -179,6 +191,7 @@ impl Store {
             members: 0,
             writers: 0,
             newest: None,
+            own: None,
         };
         let mut reader = Reader::new();
         let mut piece = vec![0; PIECE];
@@ -197,7 +210,9 @@ impl Store {
             }
         }
         reader.finish().map_err(SpaceError::Meta)?;
-        let Importing { id, newest, .. } = importing;
+        let Importing {
+            id, newest, own, ..
+        } = importing;
         let id = id.ok_or(SpaceError::Meta(MetaError::NoPolicy))?;
         let had: Option<i64> =
             tx.query_row("SELECT rev FROM space WHERE id = ?1", [id], |row| {
@@ -214,9 +229,10 @@ impl Store {
         }
         if repo.is_none()
             && let Some(head) = self.space_head(account, space)?
+            && !already_said(own, writer_row(&tx, id, &account.did)?, &head)
         {
-            // The archive says where the account's repo stood elsewhere, and
-            // here it stands somewhere else.
+            // The archive says where the account's repo stood elsewhere, or
+            // nothing of it, and here it stands somewhere else.
             let mut now = SpaceCommitted {
                 repo: head.repo,
                 rev: head.rev,
@@ -310,6 +326,29 @@ impl Store {
         self.announce();
         Ok(())
     }
+}
+
+/// What a space's set of writers says of an account, if it is in it.
+fn writer_row(tx: &Transaction<'_>, space: i64, did: &str) -> Result<Option<WriterRow>, Error> {
+    let mut stmt = tx.prepare_cached(
+        "SELECT repo_rev, data, space_rev FROM space_writer
+         WHERE space = ?1 AND did = ?2 AND removed IS NULL",
+    )?;
+    let mut found = stmt.query((space, did))?;
+    let Some(row) = found.next()? else {
+        return Ok(None);
+    };
+    let data = digest_column(row.get_ref(1)?.as_blob().map_err(rusqlite::Error::from)?)?;
+    Ok(Some((row.get(0)?, data, row.get(2)?)))
+}
+
+/// Whether the set of writers said where the account's own repo stands, and
+/// says the same after an archive has been taken in. Nobody who follows the
+/// space is then to hear of it. If anything of it is another, or the account
+/// had been taken out of the set, they are.
+fn already_said(before: Option<WriterRow>, after: Option<WriterRow>, head: &SpaceHead) -> bool {
+    before == after
+        && after.is_some_and(|(rev, data, _)| Some(rev) == rev_value(head.rev) && data == head.data)
 }
 
 /// What the authority's repo in a space counts as having come from: the head of
