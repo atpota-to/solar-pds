@@ -153,12 +153,11 @@ the pinned `@atproto/api` has documents for, kept as text in the program
 ([`crates/lexicon/src/lexicons.txt`](../crates/lexicon/src/lexicons.txt), made
 by [`tools/extract-lexicons.mjs`](../tools/extract-lexicons.mjs)), and only
 the definitions a record can reach, 21 KB. They were taken with `@atproto/pds`
-0.6.1, and 0.7.3 checks the same types. Each is read when a record needs it
-and let go after. The reference checks 14 more types, `site.standard`,
-`social.grain`, `place.stream` and two of its own spaces among them, from
-compiled code with no document to take; here they are `unknown`. The checker,
-[`crates/lexicon`](../crates/lexicon), takes the official vectors for records
-and for the string formats, and
+0.7.3. Each is read when a record needs it and let go after. The reference
+checks 14 more types, `site.standard`, `social.grain`, `place.stream` and two of
+its own spaces among them, from compiled code with no document to take; here
+they are `unknown`. The checker, [`crates/lexicon`](../crates/lexicon), takes
+the official vectors for records and for the string formats, and
 [`tools/compare-validation.sh`](../tools/compare-validation.sh) makes the same
 writes to the reference PDS (0.7.3) and to this server, valid and invalid, and
 compares the answers: all agree but the one of a type the reference knows only
