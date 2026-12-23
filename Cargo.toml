@@ -89,3 +89,23 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Smaller still, for what runs a few times for each request: the way through
+# them, not the loops over a repo's blocks and bytes. Those are in the crates
+# left at "s", in SQLite and in the ciphers. It takes a tenth off the static
+# ARM file. An import is 1% more instructions, an export 4%, and a page of 100
+# records takes about a tenth longer to put together.
+#
+# The program itself is told again to leave its symbols out: Cargo forgets the
+# line above for a package that is named here.
+[profile.release.package]
+solarpds = { opt-level = "z", strip = true }
+solarpds-server = { opt-level = "z" }
+solarpds-store = { opt-level = "z" }
+solarpds-oauth = { opt-level = "z" }
+solarpds-space = { opt-level = "z" }
+solarpds-fetch = { opt-level = "z" }
+solarpds-lexicon = { opt-level = "z" }
+rusqlite = { opt-level = "z" }
+rustls = { opt-level = "z" }
+rustls-webpki = { opt-level = "z" }
