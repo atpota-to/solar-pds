@@ -15,6 +15,7 @@ use super::identities::Identities;
 use crate::oauth::hold;
 use solarpds_drisl::sha256;
 use solarpds_space::{CLOCK_SKEW_SECS, MAX_DELEGATION_SECS};
+use std::collections::BTreeSet;
 use std::sync::Mutex;
 
 /// A minute, in milliseconds.
@@ -39,6 +40,9 @@ pub(crate) struct SpaceMemory {
     once: Mutex<Once>,
     /// The credentials taken back that could not be written down.
     revoked: Mutex<Revoked>,
+    /// The accounts here that were refused something since the start because
+    /// their spaces are not on.
+    off: Mutex<BTreeSet<String>>,
     /// The time of day a test has set, in seconds, or 0 if none has.
     #[cfg(test)]
     pub(super) clock: std::sync::atomic::AtomicU64,
@@ -58,6 +62,7 @@ impl SpaceMemory {
             revocations: Mutex::new(Counts::new()),
             once: Mutex::new(Once::new()),
             revoked: Mutex::new(Revoked::new()),
+            off: Mutex::default(),
             #[cfg(test)]
             clock: std::sync::atomic::AtomicU64::new(0),
             #[cfg(test)]
@@ -107,6 +112,13 @@ impl SpaceMemory {
             .filter(|jti| !revoked.put(space, jti, now_ms))
             .count();
         left_out == 0
+    }
+
+    /// Notes that something was refused to an account here because its spaces
+    /// are not on. Returns whether it is the first time since the start, which
+    /// is when the log says so.
+    pub(super) fn first_off(&self, did: &str) -> bool {
+        hold(&self.off).insert(did.to_owned())
     }
 
     /// Whether a credential is one of those.

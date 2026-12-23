@@ -94,12 +94,18 @@ pub enum Ill {
     Says(u16, Option<u64>),
 }
 
+/// What works out an answer from what it was asked.
+type Living = Arc<dyn Fn(&Asked) -> Told + Send + Sync>;
+
 /// The rest of the internet, as every server of a test sees it.
 #[derive(Default)]
 pub struct World {
     /// What is said at an address, by its URL with or without what follows
     /// a `?`. Or the TXT records of a name, with a line for each.
     there: Mutex<HashMap<String, Told>>,
+    /// Who works out what is said at an address, by its URL without what
+    /// follows a `?`.
+    living: Mutex<HashMap<String, Living>>,
     /// Where the servers are that are real, by name.
     servers: Mutex<HashMap<String, SocketAddr>>,
     /// Who is ill, by name.
@@ -127,6 +133,15 @@ impl World {
             body: body.into(),
         };
         self.there.lock().unwrap().insert(at.into(), told);
+    }
+
+    /// Has the answer at an address worked out from what is asked there. It
+    /// may take its time, and do something meanwhile.
+    pub fn does(&self, at: &str, works_out: impl Fn(&Asked) -> Told + Send + Sync + 'static) {
+        self.living
+            .lock()
+            .unwrap()
+            .insert(at.into(), Arc::new(works_out));
     }
 
     /// Makes a server ill.
@@ -170,7 +185,7 @@ impl World {
     fn answer(&self, ask: Asked, body: &[u8], until: Instant) -> Result<Told, Trouble> {
         let (by, at) = (ask.by.clone(), ask.at.clone());
         let (method, authorization) = (ask.method, ask.authorization.clone());
-        self.asked.lock().unwrap().push(ask);
+        self.asked.lock().unwrap().push(ask.clone());
         let unreachable = |why: &str| Trouble::Unreachable(format!("{at}: {why}"));
         let rest = at.strip_prefix("https://");
         let host = rest.map_or(at.as_str(), |rest| rest.split('/').next().unwrap());
@@ -193,8 +208,13 @@ impl World {
         if Instant::now() >= until {
             return Err(unreachable("out of time"));
         }
+        let bare = at.split('?').next().unwrap();
+        let living = self.living.lock().unwrap().get(bare).cloned();
+        if let Some(works_out) = living {
+            return Ok(works_out(&ask));
+        }
         let there = self.there.lock().unwrap();
-        let found = there.get(&at).or_else(|| there.get(at.split('?').next()?));
+        let found = there.get(&at).or_else(|| there.get(bare));
         if let Some(told) = found {
             return Ok(told.clone());
         }
