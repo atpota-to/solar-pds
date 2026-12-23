@@ -770,3 +770,6 @@ fn a_slow_app_holds_up_no_notice_but_those_it_is_asked_about() {
         assert_eq!(slow.join().unwrap(), 200);
     });
 }
+
+#[path = "review31_truth_notify.rs"]
+mod review31_truth_notify;
