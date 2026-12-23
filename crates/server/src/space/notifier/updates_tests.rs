@@ -247,3 +247,6 @@ fn a_listener_that_registers_again_is_there_after_all() {
     }
     assert_eq!(quiet.0.len(), MOST_QUIET);
 }
+
+#[path = "review31_truth_updates.rs"]
+mod review31_truth_updates;

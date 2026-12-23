@@ -359,3 +359,6 @@ fn that_an_account_is_not_on_is_said_once_and_of_no_more_than_there_is_room_for(
     assert_eq!(more.count(), MOST_OFF - 2);
     assert!(!memory.first_off("one"));
 }
+
+#[path = "review31_truth_memory.rs"]
+mod review31_truth_memory;

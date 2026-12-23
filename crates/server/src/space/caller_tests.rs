@@ -1534,3 +1534,6 @@ fn every_mac_the_reference_asked_for_is_answered_or_refused_as_it_would() {
     }
     assert_eq!(answers.len(), 3);
 }
+
+#[path = "review31_truth_caller.rs"]
+mod review31_truth_caller;
