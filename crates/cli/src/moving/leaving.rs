@@ -8,6 +8,7 @@
 
 use super::listed::{each_space, head_there};
 use super::remote::{Failed, Remote, object};
+use super::unended;
 use solarpds_drisl::{Cid, Value};
 use solarpds_store::space::archive_whole;
 use solarpds_store::{Account, Store};
@@ -82,7 +83,7 @@ impl Leaving<'_> {
             format!(
                 "{why}. {did} has {spaces} spaces here, and is as it was. If the password is one \
                  made for an app, give the account's own, which may bring spaces in, {stay}",
-                why = why.words
+                why = unended(&why.words)
             )
         })
     }
@@ -96,10 +97,11 @@ impl Leaving<'_> {
         self.each(&mut |space| {
             let failed = |why: String| {
                 format!(
-                    "what {did} has in {space} could not be brought to {}: {why}. Run move-out \
+                    "what {did} has in {space} could not be brought to {}: {}. Run move-out \
                      again to try again, or give --without-spaces to move without any of its \
                      spaces",
-                    self.new.base
+                    self.new.base,
+                    unended(&why)
                 )
             };
             // The space first: the new server writes some of the authority's

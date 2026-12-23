@@ -88,6 +88,17 @@ fn a_space_and_its_repo_come_in_and_the_space_goes_out_as_it_came() {
     let repo = archive(&ann.did, far, then, &notes(3, 3));
     assert_taken(&bring(&session, REPO, &repo), "elsewhere");
     assert_eq!(records(&server, &ann, far), Some(notes(3, 3)));
+
+    // Of a space that its authority has deleted there is nothing to give, and
+    // its repo does not come back without it.
+    let hosted = store.hosted_space(SpaceRef::new(&main).unwrap());
+    let hosted = hosted.unwrap().unwrap();
+    store.space_delete(&hosted, now() * 1_000_000).unwrap();
+    assert_eq!(named(&give(&session, &main)), (400, "SpaceNotFound".into()));
+    let repo = archive(&ann.did, &main, then, &notes(2, 3));
+    let gone = bring(&session, REPO, &repo);
+    assert_eq!(named(&gone), (400, "SpaceNotFound".into()));
+    assert_eq!(records(&server, &ann, &main), Some(notes(0, 0)));
     assert_eq!(beside(&server), ["s.db"]);
 }
 

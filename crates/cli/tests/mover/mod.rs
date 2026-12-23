@@ -103,6 +103,7 @@ impl Ran {
     #[track_caller]
     pub fn stopped(self, saying: &[&str]) -> String {
         assert!(!self.ok, "it did not stop: {}", self.said);
+        assert!(!self.said.contains(".. "), "{}", self.said);
         for words in saying {
             assert!(self.said.contains(words), "no {words:?} in:\n{}", self.said);
         }

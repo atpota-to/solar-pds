@@ -9,6 +9,7 @@
 use super::into::take_blob;
 use super::listed::{Head, Heard, Listed, each_space};
 use super::remote::{Failed, Remote};
+use super::unended;
 use crate::now_micros;
 use solarpds_drisl::Cid;
 use solarpds_store::space::SpaceError;
@@ -157,8 +158,9 @@ impl Arriving<'_> {
             let space = listed.space()?;
             let without = |why: String| {
                 format!(
-                    "{space}: {why}. Run move-in again to try again, or give --without-spaces to \
-                     move without any of {did}'s spaces"
+                    "{space}: {}. Run move-in again to try again, or give --without-spaces to \
+                     move without any of {did}'s spaces",
+                    unended(&why)
                 )
             };
             let copied = format!(

@@ -3,7 +3,7 @@
 use super::leaving::{Leaving, count};
 use super::remote::{Remote, json, object, text_of};
 use super::{
-    Sent, Stop, current, handle_free, keep_identity, password_from_stdin, send_operation,
+    Sent, Stop, current, handle_free, keep_identity, password_from_stdin, send_operation, unended,
     writes_open,
 };
 use crate::{USAGE, now_micros, open};
@@ -223,7 +223,7 @@ fn finish(
         .map_err(|e| {
             format!(
                 "{}. The PLC directory names {to} for {did}, where it is not active yet: {again}",
-                e.words
+                unended(&e.words)
             )
         })?;
     if let Err(e) = keep_identity(store, did, now) {
@@ -248,8 +248,9 @@ fn finish(
     };
     leaving.let_go().map_err(|e| {
         format!(
-            "{did} has moved, but its spaces have not been let go of here: {e}. What others on \
-             this server write in them does not reach {to} until they are: {again}"
+            "{did} has moved, but its spaces have not been let go of here: {}. What others on \
+             this server write in them does not reach {to} until they are: {again}",
+            unended(&e)
         )
     })
 }

@@ -35,6 +35,12 @@ fn canonical(state: &State) -> State {
     plc::state_of(&state.operation(None)).unwrap_or_else(|_| state.clone())
 }
 
+/// What went wrong, for a sentence of our own to follow it: another server's
+/// words may have a full stop of their own.
+fn unended(why: &str) -> &str {
+    why.trim_end_matches(['.', ' '])
+}
+
 /// What a DID is now, from the directory, checked; refused if tombstoned.
 fn current(directory: &str, did: &str) -> Result<(State, Vec<Value>), String> {
     let (state, log) = plc_directory::state(directory, did)?;
