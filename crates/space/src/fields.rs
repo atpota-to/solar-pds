@@ -449,8 +449,12 @@ pub(crate) fn base64(bytes: &[u8], out: &mut String) {
 fn from_base64(text: &str) -> Option<Vec<u8>> {
     let body = text.trim_end_matches('=');
     let padding = text.len() - body.len();
-    if body.len() % 4 == 1 || (padding > 0 && body.len() % 4 + padding != 4) {
-        return None;
+    // One character over is less than a byte. None over needs no padding.
+    match body.len() % 4 {
+        1 => return None,
+        0 if padding > 0 => return None,
+        over if padding > 0 && over + padding != 4 => return None,
+        _ => {}
     }
     let mut out = Vec::with_capacity(body.len() * 3 / 4);
     let (mut held, mut bits) = (0u32, 0u32);
@@ -570,7 +574,7 @@ mod tests {
         assert!(Dictionary::read(&format!("a=({})", many(256, " "))).is_ok());
         assert!(Dictionary::read(&format!("a=({})", many(257, " "))).is_err());
         // The same key over and over is one.
-        assert!(Dictionary::read(&"a,".repeat(5000).trim_end_matches(',').to_string()).is_ok());
+        assert!(Dictionary::read("a,".repeat(5000).trim_end_matches(',')).is_ok());
     }
 
     #[test]
@@ -600,7 +604,8 @@ mod tests {
             assert_eq!(from_base64(text.trim_end_matches('=')), Some(bytes));
         }
         for bad in [
-            "A", "=", "==", "AA=", "AAA==", "AAAA=", "AA==AA==", "A=AA", "A A=", "AA-_",
+            "====", "AAAA====", "A", "=", "==", "AA=", "AAA==", "AAAA=", "AA==AA==", "A=AA",
+            "A A=", "AA-_",
         ] {
             assert_eq!(from_base64(bad), None, "{bad}");
         }

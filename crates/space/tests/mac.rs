@@ -9,7 +9,7 @@ use common::{Rng, damage, unhex, vectors};
 use solarpds_drisl::Cid;
 use solarpds_repo::PublicKey;
 use solarpds_space::{Commit, KemKey, MacError, MacRequest, Profile, record_header};
-use solarpds_syntax::{Did, RepoPath, SpaceRef, Tid};
+use solarpds_syntax::{Did, SpaceRef, Tid};
 
 fn profile(name: &str) -> Profile {
     match name {

@@ -3,8 +3,6 @@
 #![forbid(unsafe_code)]
 extern crate alloc;
 
-use solarpds_repo::PublicKey;
-
 mod blake3;
 mod commit;
 mod fields;
@@ -12,6 +10,7 @@ mod kem;
 mod lthash;
 mod mac;
 mod policy;
+mod signature;
 mod tokens;
 
 #[cfg(test)]
@@ -26,6 +25,7 @@ pub use policy::{
     Access, Apps, Decision, MEMBER_COLLECTION, Member, POLICY_COLLECTION, POLICY_RKEY, Policy,
     PolicyError, member_rkey, reserved, rkey_member,
 };
+pub use signature::{CredentialUse, SignatureError, Verify};
 pub use tokens::{
     CLOCK_SKEW_SECS, CREDENTIAL_SECS, DELEGATION_SECS, Kind, MAX_CREDENTIAL_SECS,
     MAX_DELEGATION_SECS, MAX_TOKEN_LEN, Token, TokenError, credential_claims, delegation_claims,
@@ -82,29 +82,5 @@ pub mod star {
         pub fn finish(self) -> Result<(), StarError> {
             Err(StarError::CutShort)
         }
-    }
-}
-
-/// The four headers of a credential's use, each with its lines joined.
-#[derive(Debug, Clone, Copy)]
-pub struct CredentialUse<'h> {
-    pub authorization: &'h str,
-    pub audience: &'h str,
-    pub signature_input: &'h str,
-    pub signature: &'h str,
-}
-/// Checks a P-256 signature, high S or low.
-pub type Verify = fn(key: &[u8; 65], message: &[u8], signature: &[u8; 64]) -> bool;
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SignatureError {
-    Missing,
-    Malformed,
-    Audience,
-    Bad,
-}
-impl CredentialUse<'_> {
-    pub fn check(&self, key: &PublicKey, verify: Verify) -> Result<(), SignatureError> {
-        let _ = (key, verify, self.audience);
-        Err(SignatureError::Bad)
     }
 }

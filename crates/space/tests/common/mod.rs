@@ -4,7 +4,7 @@
 //! The tests inside the crate use it too, through `lib.rs`.
 
 // Each test file is a program of its own, and none uses all of this.
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 extern crate std;
