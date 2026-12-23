@@ -115,7 +115,10 @@ fn a_did_that_names_another_servers_key_is_put_right() {
         let kem = methods.filter(|(name, _)| name == "atproto_kem");
         kem.map(|(_, key)| key.clone()).collect::<Vec<_>>()
     };
-    assert_eq!(named(&directory.state(&alice.did)), [kem.clone()]);
+    assert_eq!(
+        named(&directory.state(&alice.did)),
+        std::slice::from_ref(&kem)
+    );
     assert!(is_on(&dir, &alice.did));
 
     // Somebody puts another in its place, and the store has not heard of it: it
@@ -129,7 +132,10 @@ fn a_did_that_names_another_servers_key_is_put_right() {
     assert!(directory.inside().take(&alice.did, op));
     let (.., seen) = stands(&dir, &alice.did);
     fine(&dir, &on);
-    assert_eq!(named(&directory.state(&alice.did)), [kem.clone()]);
+    assert_eq!(
+        named(&directory.state(&alice.did)),
+        std::slice::from_ref(&kem)
+    );
     assert_eq!(kem_of(&dir, &alice.did), Some(kem));
     assert_eq!(events_after(&dir, seen), ["#identity"]);
 }
@@ -578,7 +584,7 @@ fn a_handle_that_another_account_has_stops_it_before_anything_is_published() {
     let directory = directory();
     let alice = old(&dir, &directory, 3, true, None);
     let mut state = directory.state(&alice.did);
-    old(&dir, &directory, 4, true, None);
+    let bob = old(&dir, &directory, 4, true, None);
     state.also_known_as = vec!["at://a4.example.com".into()];
     let last = plc::cid(&directory.log(&alice.did)[0]).unwrap();
     let op = plc::sign(&state.operation(Some(&last)), &alice.recovery).unwrap();
@@ -589,6 +595,31 @@ fn a_handle_that_another_account_has_stops_it_before_anything_is_published() {
     assert!(said.contains("another account here"), "{said}");
     assert_eq!(directory.inside().posts, 0);
     assert_eq!(stands(&dir, &alice.did), stood);
+
+    // Published by the owner all the same, it waits until the handle is free.
+    let secret = SigningKey::from_bytes(Curve::P256, &[5; 32]).unwrap();
+    {
+        let store = store(&dir);
+        let account = the(&store, &alice.did);
+        store.set_kem_key(&account, &secret.to_bytes()).unwrap();
+    }
+    let state = state.with_method("atproto_kem", &secret.public());
+    let last = plc::cid(directory.log(&alice.did).last().unwrap()).unwrap();
+    let op = plc::sign(&state.operation(Some(&last)), &alice.recovery).unwrap();
+    assert!(directory.inside().take(&alice.did, op));
+    let said = refused(&dir, &on);
+    assert!(said.contains("once that is settled"), "{said}");
+    assert!(!is_on(&dir, &alice.did));
+    {
+        let store = store(&dir);
+        let document = store.did_doc(&the(&store, &bob.did)).unwrap().unwrap();
+        store
+            .set_identity(&bob.did, Some("free.example.com"), &document, now_micros())
+            .unwrap();
+    }
+    fine(&dir, &on);
+    assert!(is_on(&dir, &alice.did));
+    assert_eq!(directory.inside().posts, 0);
 }
 
 /// A handle that the owner chose here among several the DID has stays, and so

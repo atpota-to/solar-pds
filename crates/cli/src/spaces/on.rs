@@ -174,7 +174,9 @@ impl On<'_> {
                  it is signed with {ours}. The account has moved to another server, or has not \
                  finished moving to this one. The server it lives on is where its spaces are \
                  switched on",
-                named.unwrap_or("no key")
+                named.map_or("no key".to_owned(), |named| {
+                    solarpds_fetch::printable(named.as_bytes(), 200)
+                })
             )),
         }
     }
@@ -304,7 +306,12 @@ impl On<'_> {
     /// spaces are on.
     fn keep(&self, state: &State) -> Result<(), String> {
         let did = &self.account.did;
-        let handle = self.handle(state)?;
+        let handle = self.handle(state).map_err(|e| {
+            format!(
+                "the PLC directory has the key for spaces, and the store cannot keep the new DID \
+                 document as long as {e}. Run this again once that is settled"
+            )
+        })?;
         let mut document = Vec::new();
         if !plc::document(did, state).encode(&mut document) {
             return Err("the DID document could not be written".into());
