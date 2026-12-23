@@ -1366,13 +1366,12 @@ fn check_hostname(hostname: &str) -> Result<(), String> {
 
 /// What to say when the server starts of accounts whose spaces are not on, if
 /// there are any that are active: one line, however many there are. Nothing is
-/// wrong with them, and it must not read as if there were.
-fn spaces_off(store: &Store, path: &str) -> Result<Option<String>, String> {
-    let found = store.spaces_off().map_err(|e| e.to_string())?;
-    let Some(one) = found.one else {
-        return Ok(None);
-    };
-    Ok(Some(if found.off == 1 {
+/// wrong with them, and it must not read as if there were. Nor does it keep the
+/// server from starting if it cannot be found out.
+fn spaces_off(store: &Store, path: &str) -> Option<String> {
+    let found = store.spaces_off().ok()?;
+    let one = found.one?;
+    Some(if found.off == 1 {
         format!(
             "everything works, but for spaces, which some newer apps use: \
              `solarpds spaces on {path} {one}` switches them on"
@@ -1384,7 +1383,7 @@ fn spaces_off(store: &Store, path: &str) -> Result<Option<String>, String> {
              whom",
             found.off, found.active
         )
-    }))
+    })
 }
 
 fn serve(args: &[String]) -> Result<(), String> {
@@ -1427,7 +1426,7 @@ fn serve(args: &[String]) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
         }
     }
-    let off = spaces_off(&store, path)?;
+    let off = spaces_off(&store, path);
     let mut app = App::new(
         store,
         Config {
