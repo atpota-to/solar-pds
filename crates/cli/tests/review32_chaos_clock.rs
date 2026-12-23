@@ -13,7 +13,8 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::indexing_slicing
+    clippy::indexing_slicing,
+    clippy::duplicate_mod
 )]
 
 #[path = "../../store/tests/common/mod.rs"]

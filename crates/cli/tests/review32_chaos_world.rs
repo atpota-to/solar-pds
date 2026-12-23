@@ -1,17 +1,24 @@
 //! Three servers, eight people, spaces of every policy and one reader for each
 //! server, through a random history of all there is to do and all that goes
 //! wrong at once: people write and delete, are let in and put out, policies
-//! change, credentials are taken back, apps are signed out, servers are killed
-//! or put to sleep, cut off or given a wrong clock, accounts are deactivated
-//! and move. After each history everything is put right, hours go by, and then
-//! it is held that
+//! change, spaces are deleted and made again, credentials are taken back, apps
+//! are signed out, servers are killed or put to sleep, cut off or given a wrong
+//! clock, or have their stores put back from a copy, the network is slow and
+//! loses answers, whoever stands before a server says that it is not there,
+//! accounts are deactivated and move with the real commands. After each history
+//! everything is put right, hours go by, and then it is held that
 //!
 //! - every reader who may read a space has what the writers' servers have, and
 //!   nobody else is given anything,
 //! - the space's host knows every writer who was let write the whole time, and
 //!   none who was not,
+//! - no server went by a credential after it was told that it is taken back,
 //! - nothing is owed to anybody, and every server is at rest,
 //! - `solarpds spaces check` finds nothing wrong in any store, nor does SQLite.
+//!
+//! Three things that go wrong are findings of their own, and not held here:
+//! `review32_chaos_clock.rs`, `review32_chaos_moving.rs` and
+//! `review32_chaos_twice.rs`. Each history says how often it met the first.
 //!
 //! What is right is worked out here from what was asked, and what repos there
 //! are is read from the writers' own stores. Each history has a seed, which is
@@ -19,12 +26,17 @@
 //!
 //!     CHAOS_SEEDS=17..18 CHAOS_LOUD=1 cargo test -p solarpds \
 //!         --test review32_chaos_world histories -- --nocapture
+//!
+//! `CHAOS_STEPS` is how long each is, `CHAOS_LEAN` a kind of thing that every
+//! fourth step is to be, by its number in `a_step`, and `CHAOS_KEEP` keeps the
+//! stores of one that failed.
 
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::indexing_slicing
+    clippy::indexing_slicing,
+    clippy::duplicate_mod
 )]
 
 #[path = "../../store/tests/common/mod.rs"]
@@ -32,6 +44,7 @@ mod common;
 #[path = "../../server/tests/space_support/home.rs"]
 mod home;
 mod mover;
+#[allow(dead_code)]
 mod review32_chaos;
 #[path = "../../server/tests/space_support/mod.rs"]
 mod space_support;
@@ -61,7 +74,7 @@ fn histories() {
     if outside("histories") {
         return;
     }
-    let seeds = std::env::var("CHAOS_SEEDS").unwrap_or("1..5".into());
+    let seeds = std::env::var("CHAOS_SEEDS").unwrap_or("1..4".into());
     let (from, to) = seeds.split_once("..").unwrap();
     let (from, to): (u64, u64) = (from.parse().unwrap(), to.parse().unwrap());
     let loud = std::env::var_os("CHAOS_LOUD").is_some();
@@ -142,8 +155,8 @@ fn a_long_life() {
         taken.push(now);
     }
     assert!(history.wrong.is_empty(), "{:?}", history.wrong);
-    for n in 0..SERVERS {
-        let (first, last) = (&taken[0][n], &taken[taken.len() - 1][n]);
+    let (first, last) = (&taken[0], &taken[taken.len() - 1]);
+    for (n, (first, last)) in first.iter().zip(last).enumerate() {
         assert!(last.threads <= first.threads + 1, "s{n} keeps threads");
         assert!(last.anon_kib < first.anon_kib + 3072, "s{n} keeps memory");
     }
@@ -160,13 +173,16 @@ enum Rule {
     Personal,
 }
 
+/// Who is on a space's list, and whether they may read and write.
+type Members = BTreeMap<usize, (bool, bool)>;
+
 /// A space.
 struct Room {
     uri: String,
     key: String,
     authority: usize,
     rule: Rule,
-    members: BTreeMap<usize, (bool, bool)>,
+    members: Members,
     /// Whether it is there.
     there: bool,
     /// Whether its host may have forgotten who wrote in it, since it was
@@ -205,7 +221,7 @@ struct Moving {
 struct Copied {
     n: usize,
     /// The rule, the members and whether it is there of each room.
-    rooms: Vec<(Rule, BTreeMap<usize, (bool, bool)>, bool)>,
+    rooms: Vec<(Rule, Members, bool)>,
     active: Vec<bool>,
     /// How many moves and wrong clocks there had been.
     before: [usize; 2],

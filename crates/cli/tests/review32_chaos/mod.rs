@@ -8,10 +8,10 @@
 //! compiles and every process here is started with, the test itself included.
 
 #![allow(
-    dead_code,
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
+    clippy::unreachable,
     clippy::indexing_slicing
 )]
 
