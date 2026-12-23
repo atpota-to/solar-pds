@@ -1,16 +1,18 @@
 //! The `move-out` command: an account goes from here to another PDS, in one run.
 
-use super::leaving::{Leaving, count};
+use super::leaving::{Leaving, LetGo, count};
 use super::remote::{Remote, json, object, text_of};
 use super::{
-    Sent, Stop, current, handle_free, keep_identity, names, password_from_stdin, send_operation,
-    unended, writes_open,
+    Sent, Stop, a_few, current, handle_free, keep_identity, names, password_from_stdin,
+    send_operation, space_given, unended, writes_open,
 };
 use crate::{USAGE, now_micros, open};
 use solarpds_drisl::{Cid, Value, json_string};
 use solarpds_repo::plc::{self, State};
 use solarpds_server::plc_directory;
 use solarpds_store::{Account, Store};
+use solarpds_syntax::SpaceRef;
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::Seek;
 
@@ -20,6 +22,7 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
     let (mut to, mut password, mut handle, mut email, mut invite) = (None, None, None, None, None);
     let mut directory = plc_directory::DEFAULT;
     let mut without_spaces = false;
+    let mut let_go = Vec::new();
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let mut value = |name: &str| {
@@ -29,6 +32,7 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
         };
         match arg.as_str() {
             "--without-spaces" => without_spaces = true,
+            "--let-go" => let_go.push(space_given("--let-go", value("--let-go")?)?),
             "--to" => to = Some(value("--to")?),
             "--password" => password = Some(value("--password")?),
             "--handle" => handle = Some(value("--handle")?),
@@ -41,6 +45,13 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
     let ([store_path, did], Some(to), Some(password)) = (plain.as_slice(), to, password) else {
         return Err(USAGE.into());
     };
+    for space in &let_go {
+        if SpaceRef::new(space).is_ok_and(|space| space.authority().as_str() != *did) {
+            return Err(format!(
+                "--let-go {space}: that is not a space of {did}'s own, and only those are let go of"
+            ));
+        }
+    }
     let read;
     let password = match password {
         "-" => {
@@ -66,7 +77,15 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
         println!("the PLC directory names {to} for {did} already: finishing the move");
         let mut new = Remote::new(to);
         new.sign_in(did, password)?;
-        return finish(&store, &account, &new, &state, without_spaces);
+        let left = Finish {
+            store: &store,
+            path: store_path,
+            account: &account,
+            new: &new,
+            without_spaces,
+            let_go: &let_go,
+        };
+        return left.finish(&state, None);
     }
     if !state.rotation_keys.contains(&ours) {
         return Err(format!(
@@ -164,7 +183,7 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
              this server, run `solarpds activate {store_path} {did}`"
         );
     }
-    let moved = (|| -> Result<State, Stop> {
+    let moved = (|| -> Result<(State, BTreeSet<String>), Stop> {
         let wanted = send_to_new(&store, &account, &state, &new, &ours)?;
         // An app may have made the first of them just before the account was
         // deactivated.
@@ -176,74 +195,117 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
             );
             leaving.send_again(&sent)?;
         }
+        let deleted = if without_spaces {
+            BTreeSet::new()
+        } else {
+            leaving.deleted_here()?
+        };
         let prev = log
             .last()
             .and_then(plc::cid)
             .ok_or("the DID's chain has no last operation")?;
         let op = plc::sign(&wanted.operation(Some(&prev)), &rotation)
             .ok_or("the operation could not be signed")?;
-        send_operation(directory, did, &log, op, &wanted)
+        let now_state = send_operation(directory, did, &log, op, &wanted)?;
+        Ok((now_state, deleted))
     })();
-    let now_state = match moved {
-        Ok(now_state) => now_state,
+    let (now_state, deleted) = match moved {
+        Ok(moved) => moved,
         Err(stop) => {
             stopped(&store, store_path, did, to, was_active, stop.sent);
             return Err(stop.why);
         }
     };
-    finish(&store, &account, &new, &now_state, without_spaces)
+    let left = Finish {
+        store: &store,
+        path: store_path,
+        account: &account,
+        new: &new,
+        without_spaces,
+        let_go: &let_go,
+    };
+    left.finish(&now_state, Some(&deleted))
 }
 
-/// What is left once the directory names the new server: the account active
-/// there, and its spaces let go of here. If this is cut short, running
-/// `move-out` again does it.
-fn finish(
-    store: &Store,
-    account: &Account,
-    new: &Remote,
-    now: &State,
+/// What is left once the directory names the new server. If it is cut short,
+/// running `move-out` again does it.
+struct Finish<'a> {
+    /// The store the account leaves.
+    store: &'a Store,
+    /// The path of that store.
+    path: &'a str,
+    /// The account, as it is here.
+    account: &'a Account,
+    /// The server it is at, with its session there.
+    new: &'a Remote,
+    /// Whether what it has in spaces stays here.
     without_spaces: bool,
-) -> Result<(), String> {
-    let (did, to) = (account.did.as_str(), new.base.as_str());
-    let again = "run this same command again to finish the move";
-    // The new server first: once the directory names it, the account is to
-    // be active there whatever else happens. The document kept here is for
-    // the record, and a store that will not take it (writes closed
-    // meanwhile) is said, not a reason to stop.
-    new.post_empty("com.atproto.server.activateAccount")
-        .map_err(|e| {
+    /// The spaces to let go of though the new server does not have them.
+    let_go: &'a [String],
+}
+
+impl Finish<'_> {
+    /// Makes the account active at the new server, and lets go of its spaces
+    /// here. `now` is what its DID is; `deleted` is as in [`Leaving::let_go`].
+    fn finish(&self, now: &State, deleted: Option<&BTreeSet<String>>) -> Result<(), String> {
+        let (did, to) = (self.account.did.as_str(), self.new.base.as_str());
+        let again = "run this same command again to finish the move";
+        // The new server first: once the directory names it, the account is to
+        // be active there whatever else happens. The document kept here is for
+        // the record, and a store that will not take it (writes closed
+        // meanwhile) is said, not a reason to stop.
+        self.new
+            .post_empty("com.atproto.server.activateAccount")
+            .map_err(|e| {
+                format!(
+                    "{}. The PLC directory names {to} for {did}, where it is not active yet: \
+                     {again}",
+                    unended(&e.words)
+                )
+            })?;
+        if let Err(e) = keep_identity(self.store, did, now) {
+            println!("the new DID document was not kept here: {e}");
+        }
+        println!(
+            "{did} has moved to {to}: the PLC directory names it, it is active there and \
+             deactivated here"
+        );
+        if self.without_spaces {
+            if count(self.store, self.account)? != 0 {
+                println!(
+                    "what {did} has in spaces is still here, as --without-spaces asks, and this \
+                     run did not send it to {to}. Nobody is served it while {did} is not active \
+                     here, and no command removes it: it goes only with {path}, {path}.blobs and \
+                     every copy made of them",
+                    path = self.path
+                );
+            }
+            return Ok(());
+        }
+        let leaving = Leaving {
+            store: self.store,
+            account: self.account,
+            new: self.new,
+        };
+        let LetGo { kept, named } = leaving.let_go(deleted, self.let_go).map_err(|e| {
             format!(
-                "{}. The PLC directory names {to} for {did}, where it is not active yet: {again}",
-                unended(&e.words)
+                "{did} has moved, but its spaces have not been let go of here: {}. What others on \
+                 this server write in them does not reach {to} until they are: {again}",
+                unended(&e)
             )
         })?;
-    if let Err(e) = keep_identity(store, did, now) {
-        println!("the new DID document was not kept here: {e}");
-    }
-    println!(
-        "{did} has moved to {to}: the PLC directory names it, it is active there and \
-         deactivated here"
-    );
-    if without_spaces {
-        if count(store, account)? != 0 {
-            println!(
-                "what {did} has in spaces is still here, as --without-spaces asks, and not at {to}"
-            );
+        if kept != 0 {
+            return Err(format!(
+                "{did} has moved, but these of its spaces have not been let go of here: {}. {to} \
+                 does not have all that is here of them, and what others on this server write in \
+                 them does not reach it until they are. Any others have been let go of. If {did} \
+                 deleted one there, run this same command again with `--let-go <space>`; if not, \
+                 run it again as it is once {to} has them",
+                a_few(&named, kept)
+            ));
         }
-        return Ok(());
+        leaving.say_what_stays(self.path)
     }
-    let leaving = Leaving {
-        store,
-        account,
-        new,
-    };
-    leaving.let_go().map_err(|e| {
-        format!(
-            "{did} has moved, but its spaces have not been let go of here: {}. What others on \
-             this server write in them does not reach {to} until they are: {again}",
-            unended(&e)
-        )
-    })
 }
 
 /// After a `move-out` that stopped: the account is made active here again

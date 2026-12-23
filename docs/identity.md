@@ -163,6 +163,7 @@ solarpds move-in <store> --from <pds url> --handle <handle> --password <password
                  [--leave-space <space>]... [--replace-space <space>]...
 solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
                   [--email <email>] [--invite <code>] [--plc <url>] [--without-spaces]
+                  [--let-go <space>]...
 ```
 
 A password given as `-` is read from the first line of standard input,
@@ -229,9 +230,21 @@ so that it is never active in two places. Running the same command again once
 the directory answers finishes the move if the operation is there. It signs
 the operation the new server recommends, keeping any other rotation keys, such
 as the owner's recovery key, ahead of the new server's; checks and sends it;
-and activates the account there. Only then, and once the new server says that
-it has each space the account keeps, is what this store has of those let go
-of.
+and activates the account there. Only then does this store let go of the
+account's own spaces, each once the new server says that it has it and what the
+account wrote in it. One that it does not have is named and stays here, and the
+command ends with 1; if the account has deleted it there meanwhile,
+`--let-go <space>` lets go of it all the same. Until a space is let go of, what
+others on this server write in it does not reach the new one. A space that the
+account had deleted here is deleted at the new server too if that has it from
+before, which is asked before the operation is sent. A run that only finishes a
+move cannot tell by then whether it was made again there, so it names the space
+and leaves it.
+
+What the account wrote in spaces stays in this store after it has moved, as its
+public repo does. Nobody is served it, and no command removes it: it goes only
+with the store's file, the folder of its blobs and the copies made of them. The
+last lines of `move-out` say so.
 
 With `--without-spaces` either command leaves what is in spaces where it is.
 After `move-in` that is at the old server, where nobody can read it once the

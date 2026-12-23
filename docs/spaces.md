@@ -290,7 +290,8 @@ names it. It stops as well if an account that has spaces is to go to a server
 that knows of none. `--without-spaces` moves without them and leaves them
 where they are, where nobody can read them once the account has moved.
 `move-in` can leave a single one there with `--leave-space`, and changes
-nothing of a space that stayed here once, unless `--replace-space` says so. The
+nothing of a space that stayed here once, unless `--replace-space` says so.
+After `move-out` a copy of what the account wrote stays in the store. The
 commands, and what a move can lose, are in
 [identity](identity.md#moving-in-and-out).
 

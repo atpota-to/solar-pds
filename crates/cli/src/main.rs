@@ -36,6 +36,7 @@
 //!                  [--replace-space <space>]...
 //! solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
 //!                   [--email <email>] [--invite <code>] [--plc <url>] [--without-spaces]
+//!                   [--let-go <space>]...
 //! solarpds plc check <did> <log.json|->
 //! solarpds plc genesis <key-file> --handle <handle> --pds <url>
 //!                      [--signing-key <did:key>] [--rotation-key <did:key>]...
@@ -137,6 +138,9 @@
 //! `move-in` changes neither and names the space. `--replace-space` then has
 //! what the old server has take the place of what is here, also where that is
 //! nothing, and `--leave-space` leaves that one space as it is at both.
+//! `move-out` lets go here of the account's own spaces once the new server has
+//! them, and of one that it does not have only if `--let-go` names it. What the
+//! account wrote stays in the store all the same, where nobody is served it.
 //!
 //! `plc check` checks a `did:plc`'s operations, as the PLC directory's
 //! `https://plc.directory/<did>/log` gives them, from a file or standard
@@ -271,6 +275,7 @@ const USAGE: &str = "usage:
                    [--replace-space <space>]...
   solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
                     [--email <email>] [--invite <code>] [--plc <url>] [--without-spaces]
+                    [--let-go <space>]...
   solarpds plc check <did> <log.json|->
   solarpds plc genesis <key-file> --handle <handle> --pds <url>
                        [--signing-key <did:key>] [--rotation-key <did:key>]...

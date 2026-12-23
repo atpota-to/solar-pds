@@ -345,6 +345,28 @@ impl Store {
         Ok(())
     }
 
+    /// The spaces of its own that the account has here and has deleted, in the
+    /// order of their references.
+    pub fn spaces_deleted(
+        &self,
+        account: &Account,
+        each: &mut dyn FnMut(&str),
+    ) -> Result<(), Error> {
+        if !schema::present(&self.conn)? {
+            return Ok(());
+        }
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT uri FROM space
+             WHERE uri > ?1 AND uri < ?2 AND host = ?3 AND policy IS NULL ORDER BY uri",
+        )?;
+        let (from, to) = own_uris(&account.did);
+        let mut found = stmt.query((from, to, account.id))?;
+        while let Some(row) = found.next()? {
+            each(row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?);
+        }
+        Ok(())
+    }
+
     /// Empties the repo in a space of an account that is on its way here, which
     /// has nothing in it any more where it comes from. The repo then came from
     /// nowhere, whether or not there was anything to delete: that is what this
@@ -549,15 +571,20 @@ pub(crate) fn forget_sources(tx: &Transaction<'_>, account: i64, did: &str) -> R
              WHERE account = ?1 AND source_rev IS NOT NULL",
             [account],
         )?;
-        // By their names, which begin with its DID, and not along everybody's.
-        // The character after a slash is a zero.
+        // By their names, and not along everybody's.
         tx.execute(
             "UPDATE space SET deleted = NULL
              WHERE uri > ?1 AND uri < ?2 AND policy IS NOT NULL AND deleted IS NOT NULL",
-            (format!("at:space/{did}/"), format!("at:space/{did}0")),
+            own_uris(did),
         )?;
     }
     Ok(())
+}
+
+/// What the references of an account's own spaces are after, and before: they
+/// begin with its DID and a slash, and the character after a slash is a zero.
+fn own_uris(did: &str) -> (String, String) {
+    (format!("at:space/{did}/"), format!("at:space/{did}0"))
 }
 
 /// Has every writer of a space who is an account here, but for its authority,

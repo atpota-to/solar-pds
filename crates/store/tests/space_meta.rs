@@ -17,7 +17,7 @@ use solarpds_space::meta::{self, MetaError};
 use solarpds_store::space::{
     Bound, Changed, MAX_MEMBERS, MAX_SPACES, MAX_WRITERS, Outcome, Owed, SpaceError,
 };
-use solarpds_store::{Error, PowerState};
+use solarpds_store::{Account, Error, PowerState};
 use space_support::{ALICE, BOB, FAR, START, check_whole, space, uri};
 use space_world::{
     ANYONE, CAROL, DAVE, DAY, HOUR, LISTED, MANAGED, MEMBERS, MINUTE, OPEN, PERSONAL, READS,
@@ -1052,4 +1052,34 @@ fn a_repo_that_is_gone_where_the_account_comes_from_is_emptied_here() {
         })
         .collect();
     assert_eq!(owed, [far]);
+}
+
+/// What an account that leaves has deleted here is known until it is let go of,
+/// so that it can be deleted where it goes too.
+#[test]
+fn what_an_account_has_deleted_of_its_own_is_known() {
+    let w = world("meta-deleted-own");
+    let (gone, kept, left) = (uri(ALICE, "gone"), uri(ALICE, "kept"), uri(ALICE, "left"));
+    let deleted = |who: &Account| {
+        let mut found = Vec::new();
+        w.store
+            .spaces_deleted(who, &mut |uri| found.push(uri.to_owned()))
+            .unwrap();
+        found
+    };
+    assert_eq!(deleted(&w.alice), [""; 0]);
+    let bobs = uri(BOB, "gone");
+    w.store
+        .space_create(&w.bob, space(&bobs), &policy(ANYONE), START)
+        .unwrap();
+    w.store.space_delete(&w.hosted(&bobs), START).unwrap();
+    for uri in [&gone, &kept, &left] {
+        w.create(uri, ANYONE, START);
+    }
+    w.store.space_delete(&w.hosted(&gone), START).unwrap();
+    assert_eq!(deleted(&w.alice), std::slice::from_ref(&gone));
+    assert_eq!(deleted(&w.bob), [bobs]);
+    w.store.deactivate(ALICE, START).unwrap();
+    w.store.spaces_left(&w.alice).unwrap();
+    assert_eq!(deleted(&w.alice), [""; 0]);
 }

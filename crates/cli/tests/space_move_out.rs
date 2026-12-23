@@ -791,6 +791,107 @@ fn a_space_deleted_here_is_deleted_there_too() {
     assert!(members(&scene.new.store(), &theirs).is_some());
 }
 
+#[test]
+fn what_is_deleted_here_is_asked_after_before_anything_is_final() {
+    // It has no other space. Whether the new server has that one is asked while
+    // the account can still not be used there.
+    let scene = Scene::new("deleted-only");
+    let own = scene.own();
+    let here = scene.here();
+    found(&here, &scene.did, &own, &[], false);
+    let hosted = here.hosted_space(space(&own)).unwrap().unwrap();
+    here.space_delete(&hosted, now()).unwrap();
+    drop(here);
+    let before = scene.spaces_here();
+    scene.new.twist(|req| {
+        (req.nsid == LIST).then(|| Reply::error(500, "InternalServerError", "not today"))
+    });
+    scene
+        .leave()
+        .stopped(&["not today", "is active here again"]);
+    scene.as_it_was(&before);
+    // Unless none of it is to go along.
+    scene.new.asked(LIST);
+    scene.run(&["--without-spaces"]).done();
+    assert_eq!(scene.new.asked(LIST), 0);
+    scene.moved();
+}
+
+// ── What stays here ──
+
+/// In which spaces it is known here that what the account has there went along.
+fn went_along(scene: &Scene) -> Vec<String> {
+    let here = scene.here();
+    let who = here.account(&scene.did).unwrap().unwrap();
+    let mut went = Vec::new();
+    here.spaces_with_source(&who, &mut |space| went.push(space.to_owned()))
+        .unwrap();
+    went
+}
+
+#[test]
+fn whoever_leaves_is_told_what_stays_here() {
+    let scene = Scene::furnished("told");
+    let said = scene.leave().done();
+    let last = said.lines().rev().take(2).collect::<Vec<_>>().join("\n");
+    for words in [
+        &format!(
+            "a copy of what {} had in 2 spaces stays in here.db",
+            scene.did
+        ),
+        "no command removes it",
+        &format!("if {} comes home with move-in, what", scene.did),
+    ] {
+        says(&last, words);
+    }
+    assert_eq!(went_along(&scene).len(), 2);
+    // An account that was in none is told nothing of them.
+    let scene = Scene::new("told-nothing");
+    let said = scene.leave().done();
+    assert!(!said.contains("a copy of what"), "{said}");
+}
+
+#[test]
+fn nothing_is_taken_for_gone_along_while_a_space_is_kept_back() {
+    let scene = Scene::furnished("kept-back");
+    let own = scene.own();
+    let far = scene.far();
+    let (new, moved) = (scene.new.clone(), AtomicBool::new(false));
+    let list = json!({"spaces": [{"space": far}]});
+    scene.new.twist(move |req| match req.nsid.as_str() {
+        "com.atproto.server.activateAccount" => {
+            moved.store(true, Ordering::SeqCst);
+            Some(new.answer(req))
+        }
+        LIST if moved.load(Ordering::SeqCst) => Some(Reply::json(&list)),
+        _ => None,
+    });
+    scene
+        .leave()
+        .stopped(&["is not let go of here", "have not been let go of here"]);
+    assert_eq!(went_along(&scene), [""; 0]);
+    assert!(members(&scene.here(), &own).is_some());
+    let said = scene.run(&["--let-go", &own]).done();
+    assert_eq!(went_along(&scene).len(), 2, "{said}");
+    assert_eq!(members(&scene.here(), &own), None);
+    // Named once more it does no harm.
+    scene.run(&["--let-go", &own]).done();
+}
+
+#[test]
+fn only_a_space_of_its_own_can_be_let_go_of() {
+    let scene = Scene::furnished("not-its-own");
+    let before = scene.spaces_here();
+    for (space, why) in [
+        (scene.far(), "that is not a space of"),
+        (room(&scene.stays, "own"), "that is not a space of"),
+        ("own".into(), "which is not the name of a space"),
+    ] {
+        scene.run(&["--let-go", &space]).stopped(&[why]);
+    }
+    scene.as_it_was(&before);
+}
+
 // ── Two accounts of one server ──
 
 #[test]
