@@ -10,7 +10,7 @@
 
 use super::clients::{self, Documents};
 use super::desk;
-use super::outside::{FOR_SPACES, Network, Outside, Said, Turns};
+use super::outside::{Network, Outside, Said, SpaceTurns, Turns};
 use super::sets::{self, Sets};
 use super::{hold, unix_micros};
 use crate::respond::{Failure, Proved, Response};
@@ -59,8 +59,8 @@ pub(crate) struct Memory {
     pub(super) sets: Mutex<Sets>,
     /// Who is asking other servers at this moment.
     pub(super) turns: Turns,
-    /// The same for what is asked for spaces.
-    pub(super) space_turns: Turns,
+    /// The same for what spaces need.
+    pub(super) space_turns: SpaceTurns,
     /// What the log has been told of servers that could not be reached.
     pub(super) said: Mutex<Said>,
     /// Held while a JSON body is parsed, or a long proof or assertion.
@@ -95,7 +95,7 @@ impl Memory {
             documents: Mutex::new(clients::documents()),
             sets: Mutex::new(sets::none()),
             turns: Turns::new(),
-            space_turns: Turns::within(FOR_SPACES),
+            space_turns: SpaceTurns::new(),
             said: Mutex::new(Said::new()),
             parsing: Mutex::new(()),
             outside: Box::new(Network),
@@ -210,7 +210,9 @@ impl Memory {
     }
 }
 
-/// Adds `value` to a header that is a list, or puts the header there.
+/// Adds `value`, a list, to a header that is one, short of what it has
+/// already, or puts the header there. A header sent twice would mean the
+/// same, and not every client reads it so.
 pub(crate) fn add(
     headers: &mut Vec<(&'static str, Cow<'static, str>)>,
     name: &'static str,

@@ -21,19 +21,18 @@
 //! What is slow, a request to another server or a body still arriving, is
 //! waited for with the store free.
 
-mod clients;
+pub(crate) mod clients;
 mod desk;
-mod gate;
+pub(crate) mod gate;
 mod memory;
-mod outside;
+pub(crate) mod outside;
 mod pages;
-mod sets;
+pub(crate) mod sets;
 
 pub(crate) use desk::row;
-pub(crate) use gate::verify;
 pub(crate) use memory::{EXPOSED, Memory, add};
 pub use outside::{Ask, MAX_TOLD, Outside, Told, Trouble, Wanted};
-pub(crate) use outside::{Cache, Errand, Missing, NoTurn, SENDERS};
+pub(crate) use outside::{Errand, Missing, NoTurn, SENDERS};
 
 use crate::respond::{App, Body, Response};
 use solarpds_http::Request;
@@ -91,11 +90,11 @@ pub(crate) fn hold<T>(part: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Fault {
     /// The status it is answered with.
-    status: u16,
+    pub status: u16,
     /// The code, for a program to read.
-    code: &'static str,
+    pub code: &'static str,
     /// What is wrong, for whoever writes the client. Printable ASCII.
-    description: Cow<'static, str>,
+    pub description: Cow<'static, str>,
 }
 
 impl Fault {

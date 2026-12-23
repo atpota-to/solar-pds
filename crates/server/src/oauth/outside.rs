@@ -66,12 +66,28 @@ pub trait Outside: Send + Sync {
     /// given up on at `until`, and not begun if that has passed.
     fn get(&self, url: &str, wanted: Wanted, until: Instant) -> Result<Vec<u8>, Trouble>;
 
+    /// As [`Outside::get`], for something about a space. What comes is the
+    /// same. The network counts the names it looks up for these apart, so
+    /// that a crowd at the spaces cannot keep anyone from signing in.
+    fn get_for_spaces(
+        &self,
+        url: &str,
+        wanted: Wanted,
+        until: Instant,
+    ) -> Result<Vec<u8>, Trouble> {
+        self.get(url, wanted, until)
+    }
+
     /// The TXT records of a name, of which there may be none, each in one
     /// piece. The same goes for `until`.
     fn texts(&self, name: &str, until: Instant) -> Result<Vec<String>, Trouble>;
 
-    /// Asks with a head and a body. Whatever is answered is given back; only
-    /// what did not come is an error. The same goes for `until`.
+    /// Asks with a head and a body, which only spaces do. Whatever is
+    /// answered is given back; only what did not come is an error. The same
+    /// goes for `until`.
+    ///
+    /// Whoever stands in for the network and has nothing to say to this
+    /// need not write it: then nothing can be asked so.
     fn ask(&self, ask: &Ask<'_>, until: Instant) -> Result<Told, Trouble> {
         let _ = (ask, until);
         Err(Trouble::Unreachable(
@@ -80,8 +96,8 @@ pub trait Outside: Send + Sync {
     }
 }
 
-/// A request that says who sends it, as a space's notices do, or that has a
-/// body.
+/// A request that says who sends it, or that has a body, as a space's
+/// notices have both.
 #[derive(Debug, Clone, Copy)]
 pub struct Ask<'a> {
     /// `GET` or `POST`.
@@ -95,18 +111,34 @@ pub struct Ask<'a> {
 }
 
 /// What was answered, whatever its status.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Told {
     /// The status.
     pub status: u16,
-    /// The `Retry-After` header, if it is a number of seconds.
+    /// The `Retry-After` header, if it is a number of seconds. A date, which
+    /// it may be too, is not read: it says as much of the other server's
+    /// clock as of how long to wait.
     pub retry_after: Option<u64>,
     /// The body, of no more than [`MAX_TOLD`] bytes.
     pub body: Vec<u8>,
 }
 
-/// The longest body of an answer to an [`Ask`].
+/// The longest body of an answer to an [`Ask`], in bytes. One that is longer
+/// is as good as no answer.
 pub const MAX_TOLD: usize = 64 * 1024;
+
+/// How much longer than its body an answer may be, in bytes: its head is
+/// counted with it.
+const HEAD: usize = 16 * 1024;
+
+/// One of the two ways the network is asked.
+type Request = fn(
+    &str,
+    &str,
+    &[(&str, &str)],
+    &[u8],
+    &solarpds_fetch::Limits,
+) -> Result<solarpds_fetch::Answer, solarpds_fetch::Error>;
 
 /// The real one.
 pub(crate) struct Network;
@@ -160,23 +192,50 @@ fn body(answer: solarpds_fetch::Answer, wanted: Wanted) -> Result<Vec<u8>, Troub
     Ok(answer.body)
 }
 
+/// What is at `url`, asked for through `request`.
+fn read(request: Request, url: &str, wanted: Wanted, until: Instant) -> Result<Vec<u8>, Trouble> {
+    let accept = match wanted {
+        Wanted::Document | Wanted::Keys => "application/json",
+        Wanted::Identity => "application/did+ld+json, application/json",
+        Wanted::Record => "application/vnd.ipld.car",
+    };
+    let limits = solarpds_fetch::Limits {
+        max_answer: wanted.most() + HEAD,
+        deadline: Some(until),
+        ..solarpds_fetch::Limits::default()
+    };
+    request("GET", url, &[("accept", accept)], &[], &limits)
+        .map_err(|e| trouble(&e))
+        .and_then(|answer| body(answer, wanted))
+}
+
+/// What came back to an [`Ask`], whatever it says.
+fn told(answer: solarpds_fetch::Answer) -> Result<Told, Trouble> {
+    if answer.body.len() > MAX_TOLD {
+        return Err(Trouble::Unfit("it is too large"));
+    }
+    let retry_after = answer
+        .header("retry-after")
+        .and_then(|given| given.trim().parse().ok());
+    Ok(Told {
+        status: answer.status,
+        retry_after,
+        body: answer.body,
+    })
+}
+
 impl Outside for Network {
     fn get(&self, url: &str, wanted: Wanted, until: Instant) -> Result<Vec<u8>, Trouble> {
-        let accept = match wanted {
-            Wanted::Document | Wanted::Keys => "application/json",
-            Wanted::Identity => "application/did+ld+json, application/json",
-            Wanted::Record => "application/vnd.ipld.car",
-        };
-        let limits = solarpds_fetch::Limits {
-            // The head is counted with the body.
-            max_answer: wanted.most() + 16 * 1024,
-            deadline: Some(until),
-            ..solarpds_fetch::Limits::default()
-        };
-        let accept = [("accept", accept)];
-        solarpds_fetch::request_public("GET", url, &accept, &[], &limits)
-            .map_err(|e| trouble(&e))
-            .and_then(|answer| body(answer, wanted))
+        read(solarpds_fetch::request_public, url, wanted, until)
+    }
+
+    fn get_for_spaces(
+        &self,
+        url: &str,
+        wanted: Wanted,
+        until: Instant,
+    ) -> Result<Vec<u8>, Trouble> {
+        read(solarpds_fetch::request_for_spaces, url, wanted, until)
     }
 
     fn texts(&self, name: &str, until: Instant) -> Result<Vec<String>, Trouble> {
@@ -185,7 +244,7 @@ impl Outside for Network {
 
     fn ask(&self, ask: &Ask<'_>, until: Instant) -> Result<Told, Trouble> {
         let limits = solarpds_fetch::Limits {
-            max_answer: MAX_TOLD + 16 * 1024,
+            max_answer: MAX_TOLD + HEAD,
             deadline: Some(until),
             ..solarpds_fetch::Limits::default()
         };
@@ -196,16 +255,9 @@ impl Outside for Network {
         if let Some(authorization) = ask.authorization {
             headers.push(("authorization", authorization));
         }
-        let answer =
-            solarpds_fetch::request_public(ask.method, ask.url, &headers, ask.json, &limits)
-                .map_err(|e| trouble(&e))?;
-        Ok(Told {
-            status: answer.status,
-            retry_after: answer
-                .header("retry-after")
-                .and_then(|v| v.trim().parse().ok()),
-            body: answer.body,
-        })
+        solarpds_fetch::request_for_spaces(ask.method, ask.url, &headers, ask.json, &limits)
+            .map_err(|e| trouble(&e))
+            .and_then(told)
     }
 }
 
@@ -220,7 +272,11 @@ const ALL_TURNS: usize = TURNS + 1;
 // Nor must names that never answer leave that one turn without a lookup. One
 // can hang for longer than the turn it was asked in, through the next and
 // into the one after.
-const _: () = assert!(solarpds_fetch::MAX_LOOKUPS >= 3 * (ALL_TURNS + FOR_SPACES.all + SENDERS));
+const _: () = assert!(solarpds_fetch::MAX_LOOKUPS >= 3 * ALL_TURNS);
+// The same for spaces and for the notices this server sends of them, which
+// have lookups of their own.
+const _: () =
+    assert!(solarpds_fetch::MAX_SPACE_LOOKUPS >= 3 * (FOR_PLC.all + FOR_SPACES.all + SENDERS));
 /// How many may wait for a turn at once, each holding a connection.
 const WAITING: usize = 8;
 /// How many of those may be from one network.
@@ -264,35 +320,58 @@ pub(crate) struct Bounds {
     pub all: usize,
     /// Those that anyone may have.
     pub strangers: usize,
+    /// How many one asker may have at once.
+    pub each: usize,
     /// How many may wait for one.
     pub waiting: usize,
-    /// How many of those from one network.
+    /// How many of those may be one asker's.
     pub waiting_each: usize,
-}
-
-impl Default for Bounds {
-    fn default() -> Bounds {
-        SIGNING_IN
-    }
+    /// How many one network may have in [`WINDOW_MS`].
+    pub share: u32,
+    /// How long those may take, together, in milliseconds.
+    pub share_ms: u64,
 }
 
 /// For signing in.
 pub(crate) const SIGNING_IN: Bounds = Bounds {
     all: ALL_TURNS,
     strangers: TURNS,
+    each: 1,
     waiting: WAITING,
     waiting_each: WAITING_EACH,
+    share: SHARE,
+    share_ms: SHARE_MS,
 };
 
-/// For spaces, apart, so that a crowd at one does not shut the other.
+/// For what spaces need of anyone's server, apart from signing in, so that
+/// a crowd at the one does not shut the other.
 pub(crate) const FOR_SPACES: Bounds = Bounds {
     all: 4,
     strangers: 4,
+    each: 1,
     waiting: 2,
     waiting_each: 1,
+    share: SHARE,
+    share_ms: SHARE_MS,
 };
 
-/// How many notices are on their way at once.
+/// For what spaces need of the PLC directory, which answers in a moment
+/// whoever a stranger names. Apart from the last, because a large server is
+/// one network and sends notices for all who live there, each with a DID to
+/// look up: its share is as many as that takes, and servers that never
+/// answer do not use it up. How long they take is not held against anyone.
+/// If it is long, that is the directory's doing.
+pub(crate) const FOR_PLC: Bounds = Bounds {
+    all: 4,
+    strangers: 4,
+    each: 2,
+    waiting: 4,
+    waiting_each: 2,
+    share: 300,
+    share_ms: u64::MAX,
+};
+
+/// How many of this server's own notices are on their way at once.
 pub(crate) const SENDERS: usize = 4;
 
 /// Who is asking other servers, and who asked lately.
@@ -304,7 +383,6 @@ pub(crate) struct Turns {
 }
 
 /// What [`Turns`] keeps.
-#[derive(Default)]
 struct Asking {
     /// How many there are.
     bounds: Bounds,
@@ -314,6 +392,13 @@ struct Asking {
     waiting: Vec<Asker>,
     /// What each network has had lately.
     counts: Vec<Count>,
+}
+
+/// Nobody asking, with the bounds of signing in.
+impl Default for Asking {
+    fn default() -> Asking {
+        Asking::within(SIGNING_IN)
+    }
 }
 
 /// What one network has had.
@@ -329,13 +414,24 @@ struct Count {
 }
 
 impl Asking {
-    /// Whether `asker` could have a turn now. A network has one at a time,
-    /// and one more for who has a session.
+    /// Nobody asking.
+    fn within(bounds: Bounds) -> Asking {
+        Asking {
+            bounds,
+            running: Vec::new(),
+            waiting: Vec::new(),
+            counts: Vec::new(),
+        }
+    }
+
+    /// Whether `asker` could have a turn now. To sign in, a network has one
+    /// at a time, and one more for who has a session.
     fn has_room(&self, asker: Asker) -> bool {
         let strangers = self.running.iter().filter(|other| !other.signed_in);
+        let own = self.running.iter().filter(|other| **other == asker);
         self.running.len() < self.bounds.all
             && (asker.signed_in || strangers.count() < self.bounds.strangers)
-            && !self.running.contains(&asker)
+            && own.count() < self.bounds.each
     }
 
     /// Whether `asker` may wait for a turn.
@@ -350,7 +446,7 @@ impl Asking {
             .retain(|count| now_ms.saturating_sub(count.began) < WINDOW_MS);
         if let Some(count) = self.counts.iter_mut().find(|count| count.from == from) {
             count.turns += 1;
-            return count.turns <= SHARE && count.took < SHARE_MS;
+            return count.turns <= self.bounds.share && count.took < self.bounds.share_ms;
         }
         // With this many networks asking, the one counted for longest makes
         // room. It is the turns that hold off a crowd.
@@ -374,7 +470,7 @@ impl Asking {
     fn has_had_its_time(&self, from: Option<IpAddr>) -> bool {
         self.counts
             .iter()
-            .any(|count| count.from == from && count.took >= SHARE_MS)
+            .any(|count| count.from == from && count.took >= self.bounds.share_ms)
     }
 
     /// Takes `who` out of a list, once.
@@ -423,18 +519,15 @@ impl Drop for Turn<'_> {
 }
 
 impl Turns {
-    /// Nobody asking.
+    /// Nobody asking, with as many turns as signing in has.
     pub(crate) fn new() -> Turns {
         Turns::within(SIGNING_IN)
     }
 
-    /// The same, with other bounds.
+    /// Nobody asking, within these bounds.
     pub(crate) fn within(bounds: Bounds) -> Turns {
         Turns {
-            state: Mutex::new(Asking {
-                bounds,
-                ..Asking::default()
-            }),
+            state: Mutex::new(Asking::within(bounds)),
             freed: Condvar::new(),
         }
     }
@@ -491,26 +584,62 @@ impl From<NoTurn> for Missing {
     }
 }
 
+/// The turns kept for spaces.
+pub(crate) struct SpaceTurns {
+    /// To ask the PLC directory.
+    plc: Turns,
+    /// To ask anyone else.
+    rest: Turns,
+}
+
+impl SpaceTurns {
+    /// Nobody asking.
+    pub(crate) fn new() -> SpaceTurns {
+        SpaceTurns {
+            plc: Turns::within(FOR_PLC),
+            rest: Turns::within(FOR_SPACES),
+        }
+    }
+}
+
+/// Which turns an errand takes.
+#[derive(Clone, Copy)]
+enum Way<'a> {
+    /// One of these, held to the end of the errand.
+    Held(&'a Turns),
+    /// One of those for spaces.
+    Spaces(&'a SpaceTurns),
+    /// None. It is this server's own, and over by then.
+    Own(Instant),
+}
+
 /// Everything one request needs from other servers. It takes a turn when
 /// the first of it is asked for, and has that one until it is dropped, so
 /// that a request which has begun is not left half way for want of another.
 /// It must not be kept while the store is taken: see [`super::Office::app`].
+///
+/// One about a space has a turn of its own for each question to the PLC
+/// directory, given back with the answer. So it never waits for one kind
+/// while it keeps the other from somebody, but for the moment the directory
+/// takes, and a server that does not answer holds up nobody whose DID is
+/// all that is wanted.
 pub(crate) struct Errand<'a> {
     /// The memory, which has the way out.
     memory: &'a Memory,
-    /// The turns it takes one of, or `None` for the server's own errands,
-    /// which have a time and no turn: see [`Errand::own`].
-    turns: Option<&'a Turns>,
-    /// When one of the server's own must be over.
-    own_until: Option<Instant>,
+    /// Which turns it takes.
+    way: Way<'a>,
     /// Who asks.
     asker: Asker,
     /// When it began, by the memory's clock. What it reads is dated by this
     /// and not by when it came, so that nothing is ever thought newer than
     /// it is.
     began_ms: u64,
-    /// The turn, once there is one.
+    /// The turn it holds, once there is one.
     turn: Option<Turn<'a>>,
+    /// When it must be over whatever turn it takes yet: the end of the first
+    /// it had to ask the PLC directory, or of its own time. The end of the
+    /// turn it holds counts too: see [`Errand::until`].
+    over: Option<Instant>,
 }
 
 impl<'a> Errand<'a> {
@@ -519,14 +648,14 @@ impl<'a> Errand<'a> {
     pub(crate) fn new(memory: &'a Memory, from: Option<IpAddr>) -> Errand<'a> {
         Errand {
             memory,
-            turns: Some(&memory.turns),
-            own_until: None,
+            way: Way::Held(&memory.turns),
             asker: Asker {
                 from,
                 signed_in: false,
             },
             began_ms: memory.now_ms(),
             turn: None,
+            over: None,
         }
     }
 
@@ -539,20 +668,25 @@ impl<'a> Errand<'a> {
     }
 
     /// An errand for a request about a space, which takes one of the turns
-    /// kept for those.
+    /// kept for those: which kind is told by what is asked.
     pub(crate) fn for_spaces(memory: &'a Memory, from: Option<IpAddr>) -> Errand<'a> {
-        let mut errand = Errand::new(memory, from);
-        errand.turns = Some(&memory.space_turns);
-        errand
+        Errand {
+            way: Way::Spaces(&memory.space_turns),
+            ..Errand::new(memory, from)
+        }
     }
 
-    /// One of the server's own, which nobody asked for: a notice. How many
-    /// run at once is for the notifier to say.
+    /// One of the server's own, which nobody asked for: a notice. It takes
+    /// no turn, since how many run at once is for the notifier to say, and
+    /// is over at `until`.
+    // Until there is something for the notifier to send.
+    #[allow(dead_code)]
     pub(crate) fn own(memory: &'a Memory, until: Instant) -> Errand<'a> {
-        let mut errand = Errand::new(memory, None);
-        errand.turns = None;
-        errand.own_until = Some(until);
-        errand
+        Errand {
+            way: Way::Own(until),
+            over: Some(until),
+            ..Errand::new(memory, None)
+        }
     }
 
     /// The memory it is run from.
@@ -581,40 +715,63 @@ impl<'a> Errand<'a> {
     /// names first a server that never answers, and then someone else's
     /// permission set, would leave that set refused to everyone.
     pub(crate) fn has_time(&self) -> bool {
-        self.turn
-            .as_ref()
-            .is_none_or(|turn| turn.until.saturating_duration_since(Instant::now()) >= FAIR)
+        self.until()
+            .is_none_or(|until| until.saturating_duration_since(Instant::now()) >= FAIR)
+    }
+
+    /// When everything asked in it must be over: as long after its first
+    /// turn as a turn lasts, however many it takes. `None` until it has one.
+    fn until(&self) -> Option<Instant> {
+        let turn = self.turn.as_ref().map(|turn| turn.until);
+        turn.into_iter().chain(self.over).min()
     }
 
     /// Waits for a turn, if it has none yet, and says when it must be over.
     /// While it waited somebody else may have read what it was going to:
     /// the caller looks in its cache once more.
     pub(crate) fn begin(&mut self) -> Result<Instant, NoTurn> {
-        if let Some(turn) = &self.turn {
-            return Ok(turn.until);
-        }
-        let Some(turns) = self.turns else {
-            return Ok(self.own_until.unwrap_or_else(Instant::now));
+        let turns = match self.way {
+            Way::Own(until) => return Ok(until),
+            Way::Held(turns) => turns,
+            Way::Spaces(turns) => &turns.rest,
         };
-        let turn = turns.take(self.asker, self.began_ms)?;
-        let until = turn.until;
-        self.turn = Some(turn);
-        Ok(until)
+        if self.turn.is_none() {
+            self.turn = Some(turns.take(self.asker, self.began_ms)?);
+        }
+        Ok(self.until().unwrap_or_else(Instant::now))
+    }
+
+    /// The same for one question, at `url`: how long it may take, and the
+    /// turn to give back with its answer, if it has one of its own.
+    fn begin_at(&mut self, url: &str) -> Result<(Instant, Option<Turn<'a>>), NoTurn> {
+        match self.way {
+            Way::Spaces(turns) if at_plc(url) => {
+                let turn = turns.plc.take(self.asker, self.began_ms)?;
+                let until = self.until().unwrap_or(turn.until);
+                self.over = Some(until);
+                Ok((until, Some(turn)))
+            }
+            _ => Ok((self.begin()?, None)),
+        }
     }
 
     /// What is at `url`. See [`Outside::get`].
     pub(crate) fn get(&mut self, url: &str, wanted: Wanted) -> Result<Vec<u8>, Missing> {
-        let until = self.begin()?;
-        self.memory
-            .outside
-            .get(url, wanted, until)
-            .map_err(Missing::Theirs)
+        let (until, _turn) = self.begin_at(url)?;
+        let outside = &self.memory.outside;
+        match self.way {
+            Way::Held(_) => outside.get(url, wanted, until),
+            Way::Spaces(_) | Way::Own(_) => outside.get_for_spaces(url, wanted, until),
+        }
+        .map_err(Missing::Theirs)
     }
 
     /// Asks with a head and a body, for no longer than `most` and what is
     /// left of the turn. See [`Outside::ask`].
+    #[allow(dead_code)]
     pub(crate) fn ask(&mut self, ask: &Ask<'_>, most: Duration) -> Result<Told, Missing> {
-        let until = self.begin()?.min(Instant::now() + most);
+        let (until, _turn) = self.begin_at(ask.url)?;
+        let until = until.min(Instant::now() + most);
         self.memory.outside.ask(ask, until).map_err(Missing::Theirs)
     }
 
@@ -626,6 +783,12 @@ impl<'a> Errand<'a> {
             .texts(name, until)
             .map_err(Missing::Theirs)
     }
+}
+
+/// Whether an address is one of the PLC directory's.
+fn at_plc(url: &str) -> bool {
+    url.strip_prefix(crate::plc_directory::DEFAULT)
+        .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// The most lines about what could not be reached that go to the log in
@@ -809,3 +972,7 @@ impl<V, E: Clone> Cache<V, E> {
 #[cfg(test)]
 #[path = "outside_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "outside_space_tests.rs"]
+mod space_tests;

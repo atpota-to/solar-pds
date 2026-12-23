@@ -36,8 +36,8 @@ const MOST_BYTES: usize = 256 * 1024;
 /// How long one is kept, in milliseconds: an hour. A set hardly ever
 /// changes, and each takes three requests to read.
 const LASTS_MS: u64 = 60 * 60 * 1000;
-/// The longest record a set is read from, in bytes. The longest seen is
-/// seven kilobytes. A record can take forty-eight times its length while it
+/// The longest record a lexicon is read from, in bytes. The longest set seen
+/// is seven kilobytes. A record can take forty-eight times its length while it
 /// is read, and a proof has room for a quarter of a megabyte.
 const MOST_RECORD: usize = 32 * 1024;
 
@@ -180,6 +180,20 @@ fn find(errand: &mut Errand<'_>, nsid: &str) -> Result<Arc<PermissionSet>, Missi
 
 /// Reads a set from where it is kept, checking all of it.
 fn read(errand: &mut Errand<'_>, nsid: &str) -> Result<PermissionSet, Missing> {
+    let record = published(errand, nsid)?;
+    let _parsing = hold(&errand.memory().parsing);
+    let record = Value::decode(&record)
+        .map_err(|_| Missing::Theirs(Trouble::Unfit("its record cannot be read")))?;
+    PermissionSet::read(nsid, &record).map_err(|why| Missing::Theirs(unfit(why)))
+}
+
+/// The record of the lexicon called `nsid`, a set or any other, from its
+/// publisher's repo, with the proof that it is there checked. What it says
+/// is for the caller to read, holding [`Memory::parsing`]: a stranger wrote
+/// it.
+///
+/// [`Memory::parsing`]: crate::oauth::Memory::parsing
+pub(crate) fn published(errand: &mut Errand<'_>, nsid: &str) -> Result<Vec<u8>, Missing> {
     let unfit = |why| Missing::Theirs(Trouble::Unfit(why));
     let name = dns_name(nsid).ok_or(unfit("its name has no domain"))?;
     let did = publisher(&errand.texts(&name)?).map_err(unfit)?;
@@ -198,9 +212,7 @@ fn read(errand: &mut Errand<'_>, nsid: &str) -> Result<PermissionSet, Missing> {
     if record.len() > MOST_RECORD {
         return Err(unfit("it is too long"));
     }
-    let _parsing = hold(&errand.memory().parsing);
-    let record = Value::decode(&record).map_err(|_| unfit("its record cannot be read"))?;
-    PermissionSet::read(nsid, &record).map_err(|why| Missing::Theirs(self::unfit(why)))
+    Ok(record)
 }
 
 /// The DID that the TXT records of a set's domain name: there must be one
@@ -219,7 +231,7 @@ fn publisher(records: &[String]) -> Result<String, &'static str> {
 
 /// Where a DID's document is. Only the two kinds atproto has, and of the
 /// second only those that are a domain and nothing more, as atproto has it.
-fn document_url(did: &str) -> Option<String> {
+pub(crate) fn document_url(did: &str) -> Option<String> {
     if let Some(host) = did.strip_prefix("did:web:") {
         return Handle::new(host)
             .is_ok()
@@ -239,7 +251,7 @@ fn text<'v>(value: &'v Value, name: &str) -> Option<&'v str> {
 
 /// What the document of `did` says that is needed here: the key that signs
 /// their repo, and the host it is on.
-fn identity(
+pub(crate) fn identity(
     errand: &Errand<'_>,
     document: &[u8],
     did: &str,
@@ -259,7 +271,7 @@ fn identity(
 
 /// The host the repo of `did` is on, by its document. The address has to be
 /// `https://` and a name, and nothing more but a slash.
-fn host<'v>(document: &'v Value, did: &str) -> Option<&'v str> {
+pub(crate) fn host<'v>(document: &'v Value, did: &str) -> Option<&'v str> {
     let Some(Value::Array(services)) = document.get("service") else {
         return None;
     };
@@ -278,7 +290,12 @@ fn host<'v>(document: &'v Value, did: &str) -> Option<&'v str> {
 /// it is there: a commit signed with `key`, the parts of the repo's tree on
 /// the way to it, and it. Each block is what its name says, by its hash, so
 /// whoever sent them could have left some out and not changed any.
-fn proven(car: &[u8], did: &str, key: &PublicKey, path: &str) -> Result<Vec<u8>, &'static str> {
+pub(crate) fn proven(
+    car: &[u8],
+    did: &str,
+    key: &PublicKey,
+    path: &str,
+) -> Result<Vec<u8>, &'static str> {
     const BROKEN: &str = "the proof of its record is not well formed";
     let car = CarReader::new(car).map_err(|_| BROKEN)?;
     let &[root] = car.roots() else {

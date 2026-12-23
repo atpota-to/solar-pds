@@ -1,0 +1,364 @@
+//! What is asked of other servers for spaces: whose turn it takes, for how
+//! long, and what is made of the answer. A stand-in for the network, and
+//! nothing waited for that can be given.
+
+use super::*;
+use solarpds_fetch::Answer;
+use std::net::Ipv4Addr;
+
+/// A DID's document in the PLC directory.
+const PLC: &str = "https://plc.directory/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+/// One on a server of its own.
+const WEB: &str = "https://web.example.com/.well-known/did.json";
+
+/// The rest of the internet, which has an answer to everything, and says
+/// until when it was to give it.
+#[derive(Default, Clone)]
+struct World {
+    /// Each question: how it was asked, where, and until when.
+    asked: Arc<Mutex<Vec<(&'static str, String, Instant)>>>,
+}
+
+impl World {
+    /// The memory of a server that has this for its network.
+    fn memory(&self) -> Memory {
+        let mut memory = Memory::new("pds.test", &[1; 32], &[2; 32]);
+        memory.outside = Box::new(self.clone());
+        memory
+    }
+
+    /// Notes a question.
+    fn note(&self, how: &'static str, at: &str, until: Instant) {
+        hold(&self.asked).push((how, at.into(), until));
+    }
+
+    /// What was asked since this was last called.
+    fn asked(&self) -> Vec<(&'static str, String, Instant)> {
+        std::mem::take(&mut *hold(&self.asked))
+    }
+}
+
+impl Outside for World {
+    fn get(&self, url: &str, _: Wanted, until: Instant) -> Result<Vec<u8>, Trouble> {
+        self.note("get", url, until);
+        Ok(Vec::new())
+    }
+
+    fn get_for_spaces(&self, url: &str, _: Wanted, until: Instant) -> Result<Vec<u8>, Trouble> {
+        self.note("get for spaces", url, until);
+        Ok(Vec::new())
+    }
+
+    fn texts(&self, name: &str, until: Instant) -> Result<Vec<String>, Trouble> {
+        self.note("texts", name, until);
+        Ok(Vec::new())
+    }
+
+    fn ask(&self, ask: &Ask<'_>, until: Instant) -> Result<Told, Trouble> {
+        self.note(ask.method, ask.url, until);
+        Ok(Told {
+            status: 429,
+            retry_after: Some(7),
+            body: b"{}".to_vec(),
+        })
+    }
+}
+
+/// Network number `n`.
+fn network(n: u8) -> Option<IpAddr> {
+    Some(Ipv4Addr::new(198, 18, n, 0).into())
+}
+
+/// Someone from network `n`.
+fn asker(n: u8) -> Asker {
+    Asker {
+        from: network(n),
+        signed_in: false,
+    }
+}
+
+/// A notice to `url`.
+fn notice(url: &str) -> Ask<'_> {
+    Ask {
+        method: "POST",
+        url,
+        authorization: None,
+        json: b"{}",
+    }
+}
+
+/// How many have turns of each kind: to sign in, at the directory, and at
+/// anyone else's server for a space.
+fn running(memory: &Memory) -> (usize, usize, usize) {
+    let count = |turns: &Turns| hold(&turns.state).running.len();
+    let spaces = &memory.space_turns;
+    (
+        count(&memory.turns),
+        count(&spaces.plc),
+        count(&spaces.rest),
+    )
+}
+
+/// Every turn of a kind, each held by another network.
+fn all_of(turns: &Turns, how_many: u8) -> Vec<Turn<'_>> {
+    let held: Vec<_> = (1..=how_many)
+        .map(|n| turns.take(asker(n), 0).ok().unwrap())
+        .collect();
+    assert!(!hold(&turns.state).has_room(asker(200)));
+    held
+}
+
+#[test]
+fn a_crowd_at_one_of_the_three_does_not_shut_the_others() {
+    let world = World::default();
+    let memory = world.memory();
+    let can_sign_in = |n| {
+        let mut errand = Errand::new(&memory, network(n));
+        errand.get(WEB, Wanted::Document).is_ok()
+    };
+    let can_ask = |n, url| {
+        let mut errand = Errand::for_spaces(&memory, network(n));
+        errand.get(url, Wanted::Identity).is_ok()
+    };
+    // Nobody waits here: a kind that is full has all who may wait for it.
+    let full = |turns: &Turns| {
+        let mut state = hold(&turns.state);
+        let crowd = (100..100 + state.bounds.waiting).map(|n| asker(n as u8));
+        state.waiting.extend(crowd);
+    };
+    let empty = |turns: &Turns| hold(&turns.state).waiting.clear();
+
+    let held = all_of(&memory.space_turns.rest, 4);
+    full(&memory.space_turns.rest);
+    assert!(!can_ask(20, WEB));
+    assert!(can_ask(21, PLC));
+    assert!(can_sign_in(22));
+    drop(held);
+    empty(&memory.space_turns.rest);
+
+    let held = all_of(&memory.space_turns.plc, 4);
+    full(&memory.space_turns.plc);
+    assert!(!can_ask(23, PLC));
+    assert!(can_ask(24, WEB));
+    assert!(can_sign_in(25));
+    drop(held);
+    empty(&memory.space_turns.plc);
+
+    let held = all_of(&memory.turns, 8);
+    full(&memory.turns);
+    assert!(!can_sign_in(26));
+    assert!(can_ask(27, PLC) && can_ask(27, WEB));
+    drop(held);
+    assert_eq!(running(&memory), (0, 0, 0));
+}
+
+#[test]
+fn a_turn_at_the_directory_goes_back_with_the_answer_and_the_other_at_the_end() {
+    let world = World::default();
+    let memory = world.memory();
+    let mut errand = Errand::for_spaces(&memory, network(1));
+    assert_eq!(running(&memory), (0, 0, 0));
+    errand.get(PLC, Wanted::Identity).unwrap();
+    assert_eq!(running(&memory), (0, 0, 0));
+    errand.texts("_atproto.example.com").unwrap();
+    assert_eq!(running(&memory), (0, 0, 1));
+    // With the one in hand it has the other for a moment all the same, and
+    // it takes no second one of the first kind.
+    errand.get(PLC, Wanted::Identity).unwrap();
+    errand.get(WEB, Wanted::Identity).unwrap();
+    errand.ask(&notice(WEB), WHOLE_TURN).unwrap();
+    assert_eq!(running(&memory), (0, 0, 1));
+    assert_eq!(hold(&memory.space_turns.rest.state).counts[0].turns, 1);
+    assert_eq!(hold(&memory.space_turns.plc.state).counts[0].turns, 2);
+    drop(errand);
+    assert_eq!(running(&memory), (0, 0, 0));
+    let how: Vec<_> = world.asked().into_iter().map(|asked| asked.0).collect();
+    let spaces = "get for spaces";
+    assert_eq!(how, [spaces, "texts", spaces, spaces, "POST"]);
+}
+
+#[test]
+fn only_the_directory_itself_is_the_directory() {
+    let world = World::default();
+    let memory = world.memory();
+    for url in [
+        "https://plc.directory.example.com/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+        "https://plc.directory@example.com/",
+        "https://plc.directory",
+        "http://plc.directory/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+        "https://example.com/https://plc.directory/",
+    ] {
+        let mut errand = Errand::for_spaces(&memory, network(1));
+        errand.get(url, Wanted::Identity).unwrap();
+        assert_eq!(running(&memory), (0, 0, 1), "{url}");
+    }
+    assert!(hold(&memory.space_turns.plc.state).counts.is_empty());
+}
+
+#[test]
+fn everything_an_errand_asks_is_over_by_the_same_time_whatever_turns_it_takes() {
+    let world = World::default();
+    let memory = world.memory();
+    let before = Instant::now();
+    let mut errand = Errand::for_spaces(&memory, network(1));
+    errand.get(PLC, Wanted::Identity).unwrap();
+    std::thread::sleep(Duration::from_millis(30));
+    errand.get(WEB, Wanted::Identity).unwrap();
+    std::thread::sleep(Duration::from_millis(30));
+    errand.get(PLC, Wanted::Identity).unwrap();
+    let untils: Vec<_> = world.asked().into_iter().map(|asked| asked.2).collect();
+    assert!(untils[0] >= before + WHOLE_TURN);
+    assert_eq!(untils, [untils[0]; 3]);
+    assert!(errand.has_time());
+    // No more is asked once that has come.
+    errand.over = Some(Instant::now());
+    assert!(!errand.has_time());
+    errand.get(PLC, Wanted::Identity).unwrap();
+    assert!(world.asked()[0].2 <= Instant::now());
+}
+
+#[test]
+fn an_ask_has_no_longer_than_it_was_given() {
+    let world = World::default();
+    let memory = world.memory();
+    let mut errand = Errand::for_spaces(&memory, network(1));
+    let before = Instant::now();
+    let told = errand.ask(&notice(WEB), Duration::from_secs(3)).unwrap();
+    // Any status is an answer to it.
+    assert_eq!((told.status, told.retry_after), (429, Some(7)));
+    let until = world.asked()[0].2;
+    assert!(until >= before + Duration::from_secs(3));
+    assert!(until <= Instant::now() + Duration::from_secs(3));
+    // Nor longer than is left.
+    errand.ask(&notice(WEB), Duration::from_secs(300)).unwrap();
+    assert!(world.asked()[0].2 <= Instant::now() + WHOLE_TURN);
+}
+
+#[test]
+fn what_the_server_sends_of_its_own_waits_for_nobodys_turn() {
+    let world = World::default();
+    let memory = world.memory();
+    let _all = (
+        all_of(&memory.turns, 8),
+        all_of(&memory.space_turns.plc, 4),
+        all_of(&memory.space_turns.rest, 4),
+    );
+    let until = Instant::now() + Duration::from_secs(9);
+    let mut errand = Errand::own(&memory, until);
+    errand.get(PLC, Wanted::Identity).unwrap();
+    errand.get(WEB, Wanted::Identity).unwrap();
+    errand.texts("_atproto.example.com").unwrap();
+    errand.ask(&notice(WEB), WHOLE_TURN).unwrap();
+    assert_eq!(running(&memory), (8, 4, 4));
+    let asked = world.asked();
+    assert_eq!(asked.len(), 4);
+    assert!(asked.iter().all(|asked| asked.2 == until));
+    // It has no lookups of those kept for signing in.
+    assert!(asked.iter().all(|asked| asked.0 != "get"));
+}
+
+#[test]
+fn a_large_server_can_have_every_did_looked_up_that_it_sends_notices_for() {
+    let memory = World::default().memory();
+    let turns = &memory.space_turns;
+    // Two at once.
+    let one = turns.plc.take(asker(1), 0).ok().unwrap();
+    let two = turns.plc.take(asker(1), 0).ok().unwrap();
+    assert!(!hold(&turns.plc.state).has_room(asker(1)));
+    assert!(hold(&turns.plc.state).has_room(asker(2)));
+    drop((one, two));
+    // Three hundred in five minutes, however long the directory takes.
+    for n in 2..300 {
+        let turn = turns.plc.take(asker(1), 0);
+        let mut turn = turn.unwrap_or_else(|why| panic!("{n}: {why:?}"));
+        turn.began -= Duration::from_secs(19);
+    }
+    let after = |now_ms| turns.plc.take(asker(1), now_ms).err();
+    assert_eq!(after(0), Some(NoTurn::TooOften));
+    assert_eq!(after(WINDOW_MS), None);
+    // That is not so of anyone else's server, which may be one that a
+    // stranger keeps to hold turns with.
+    for _ in 0..5 {
+        let mut turn = turns.rest.take(asker(1), 0).ok().unwrap();
+        turn.began -= WHOLE_TURN;
+        assert!(!hold(&turns.rest.state).has_room(asker(1)));
+    }
+    let refused = turns.rest.take(asker(1), 0).err();
+    assert_eq!(refused, Some(NoTurn::TooOften));
+}
+
+#[test]
+fn few_wait_for_a_turn_about_a_space_and_the_rest_are_told_at_once() {
+    let memory = World::default().memory();
+    let turns = &memory.space_turns;
+    let may_wait = |turns: &Turns, n| hold(&turns.state).may_wait(asker(n));
+    let waits = |turns: &Turns, n| hold(&turns.state).waiting.push(asker(n));
+    // Each holds a connection meanwhile, and there are not many.
+    waits(&turns.rest, 1);
+    assert!(!may_wait(&turns.rest, 1) && may_wait(&turns.rest, 2));
+    waits(&turns.rest, 2);
+    assert!(!may_wait(&turns.rest, 3));
+    waits(&turns.plc, 1);
+    waits(&turns.plc, 1);
+    assert!(!may_wait(&turns.plc, 1) && may_wait(&turns.plc, 2));
+    waits(&turns.plc, 2);
+    waits(&turns.plc, 2);
+    assert!(!may_wait(&turns.plc, 3));
+}
+
+/// An answer with these headers.
+fn answer(status: u16, headers: &[(&str, &str)], length: usize) -> Answer {
+    let own = |(name, value): &(&str, &str)| ((*name).to_owned(), (*value).to_owned());
+    Answer {
+        status,
+        headers: headers.iter().map(own).collect(),
+        body: vec![b' '; length],
+    }
+}
+
+#[test]
+fn what_is_answered_to_an_ask_is_told_whatever_it_is_but_for_its_length() {
+    for status in [200, 204, 301, 404, 429, 500] {
+        let told = told(answer(status, &[], 2)).unwrap();
+        assert_eq!((told.status, told.retry_after), (status, None));
+        assert_eq!(told.body, b"  ");
+    }
+    assert!(told(answer(200, &[], MAX_TOLD)).is_ok());
+    let refused = told(answer(200, &[], MAX_TOLD + 1)).err();
+    assert_eq!(refused, Some(Trouble::Unfit("it is too large")));
+    // How long to wait is a number of seconds, or is not said.
+    for (given, seconds) in [
+        ("120", Some(120)),
+        (" 5 ", Some(5)),
+        ("0", Some(0)),
+        ("-5", None),
+        ("1.5", None),
+        ("Fri, 31 Dec 1999 23:59:59 GMT", None),
+        ("99999999999999999999999", None),
+    ] {
+        let told = told(answer(429, &[("retry-after", given)], 0)).unwrap();
+        assert_eq!(told.retry_after, seconds, "{given:?}");
+    }
+}
+
+/// A stand-in that has nothing to say of spaces.
+struct Plain;
+
+impl Outside for Plain {
+    fn get(&self, _: &str, _: Wanted, _: Instant) -> Result<Vec<u8>, Trouble> {
+        Ok(b"here".to_vec())
+    }
+
+    fn texts(&self, _: &str, _: Instant) -> Result<Vec<String>, Trouble> {
+        Ok(Vec::new())
+    }
+}
+
+#[test]
+fn a_stand_in_with_no_way_to_ask_says_so_and_still_gives_what_is_got() {
+    let until = Instant::now() + WHOLE_TURN;
+    let got = Plain.get_for_spaces(WEB, Wanted::Identity, until);
+    assert_eq!(got, Ok(b"here".to_vec()));
+    let asked = Plain.ask(&notice(WEB), until);
+    assert!(matches!(asked, Err(Trouble::Unreachable(_))), "{asked:?}");
+}

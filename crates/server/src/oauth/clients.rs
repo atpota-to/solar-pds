@@ -33,11 +33,11 @@ const LASTS_MS: u64 = 10 * 60 * 1000;
 /// A request is refused only on the word of a copy no older than this, in
 /// milliseconds. An older one is read again first: whoever runs the app may
 /// have put right what was wrong with it.
-pub(super) const SURE_MS: u64 = 60_000;
+pub(crate) const SURE_MS: u64 = 60_000;
 
 /// An app, as its document has it.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct App {
+pub(crate) struct App {
     /// Where it may be answered, and what it may ask for.
     pub client: Client,
     /// The keys it says who it is with, by their ids, if that is how it
@@ -65,7 +65,7 @@ impl App {
 
 /// An app that was found.
 #[derive(Debug, Clone)]
-pub(super) struct Found {
+pub(crate) struct Found {
     /// The app.
     pub app: Arc<App>,
     /// How long ago its document was read, in milliseconds.
@@ -83,7 +83,7 @@ pub(super) const fn documents() -> Documents {
 /// A document that is wrong or cannot be had is `invalid_client_metadata`.
 /// That is a refusal of this one request: a client does not take it to mean
 /// that it is signed out.
-pub(super) fn find(errand: &mut Errand<'_>, id: &str, at_most_ms: u64) -> Result<Found, Fault> {
+pub(crate) fn find(errand: &mut Errand<'_>, id: &str, at_most_ms: u64) -> Result<Found, Fault> {
     let document = match ClientId::parse(id)? {
         ClientId::Loopback(client) => {
             return Ok(Found {
