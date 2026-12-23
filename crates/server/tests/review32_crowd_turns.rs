@@ -144,6 +144,16 @@ fn tell(home: &Server, from: &str, who: &Person, space: &str) -> Reply {
     home.ask("POST", METHOD, &headers, &body.to_string())
 }
 
+/// Says that it is over when it is let go of, also by a test that fails: who
+/// goes on until then would go on for ever.
+struct Over<'a>(&'a AtomicBool);
+
+impl Drop for Over<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
 /// How many connections one person asks from, again and again.
 const HANDS: usize = 14;
 
@@ -174,6 +184,7 @@ fn beside(
                 }
             });
         }
+        let _over = Over(&over);
         std::thread::sleep(Duration::from_millis(500));
         let mut refused = 0;
         for _ in 0..12 {
@@ -186,7 +197,6 @@ fn beside(
             }
             std::thread::sleep(Duration::from_millis(250));
         }
-        over.store(true, Ordering::SeqCst);
         refused
     });
     let asked = world.asked();
@@ -244,6 +254,70 @@ fn a_writer_is_let_in_whatever_somebody_does_who_only_has_an_account_here() {
         "of 12 that Ben asked for so many were refused, while the app was asked {asked} times \
          about Eve alone"
     );
+}
+
+/// Eve has an account here and Dan another, who keeps two spaces whose apps
+/// take six seconds to say anything. She asks about both from as many
+/// connections as she likes, and so do two strangers. Ben is let in all the
+/// same where he writes, by an app that is well: neither one who is known nor
+/// all strangers together have the last place to be asked in, or to wait in.
+#[test]
+fn a_writer_is_let_in_while_somebody_who_lives_here_has_two_slow_apps_asked() {
+    let world = World::new();
+    let [ann, eve, dan] = ["ann", "eve", "dan"].map(|name| Person::new(name, "home.test"));
+    let home = start(&world, "home.test", &[&ann, &eve, &dan]);
+    let ben = Person::new("ben", "away.test");
+    ben.publish(&world);
+    let kept = |of: &Person, name: &str| {
+        let host = format!("{name}.test");
+        manager(&world, &host);
+        world.does(&format!("https://{host}/{CHECK}"), |_| may(true));
+        managed(&home, of, name, &host)
+    };
+    let space = kept(&ann, "well");
+    assert_eq!(tell(&home, "203.0.113.9", &ben, &space).status, 200);
+    let slow = ["slow", "slower"].map(|name| {
+        let space = kept(&dan, name);
+        // What the app is called is looked up while it is well.
+        assert_eq!(authorize(&home, "20.0.9.1", &space, json!({})).status, 200);
+        world.make(&format!("{name}.test"), Ill::Slow(Duration::from_secs(6)));
+        space
+    });
+    let tokens = slow.each_ref().map(|space| sent(&eve, space));
+    let over = AtomicBool::new(false);
+    world.asked();
+    let answers = std::thread::scope(|scope| {
+        for hand in 0..32 {
+            let (home, over, space) = (&home, &over, &slow[hand % 2]);
+            // Half of them ask for her, and half in nobody's name.
+            let (from, input) = match hand / 2 % 4 {
+                0 | 1 => ("20.0.0.1", json!({"delegationToken": tokens[hand % 2]})),
+                2 => ("20.0.1.1", json!({})),
+                _ => ("20.0.2.1", json!({})),
+            };
+            scope.spawn(move || {
+                while !over.load(Ordering::SeqCst) {
+                    if authorize(home, from, space, input.clone()).status != 200 {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                }
+            });
+        }
+        let _over = Over(&over);
+        until("the slow apps are not asked", || {
+            world.count_asked("https://slow") >= 4
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        (0..12)
+            .map(|_| {
+                let input = json!({"delegationToken": sent(&ben, &space)});
+                let reply = authorize(&home, "203.0.113.9", &space, input);
+                std::thread::sleep(Duration::from_millis(250));
+                reply.status
+            })
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(answers, [200; 12]);
 }
 
 /// The control: a stranger who does the same is in nobody's way.
