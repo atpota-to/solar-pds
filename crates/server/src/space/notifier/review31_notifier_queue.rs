@@ -122,3 +122,50 @@ fn word_for_a_server_that_is_quick_does_not_wait_for_two_slow_listeners() {
     }
     assert!(waited.iter().all(|s| *s < 2), "seconds waited: {waited:?}");
 }
+
+/// Four and twenty apps listened to Ann's space, each on a server of its own,
+/// and have let that lapse. None of the servers is there any more, which is
+/// known of each only once it has not answered: after ten seconds, which are
+/// less here. Somebody writes, so each is to be told that it has lapsed, and
+/// then Ann writes at Ben's.
+#[test]
+fn word_for_a_server_that_is_quick_does_not_wait_for_all_who_listened_once_and_are_gone() {
+    let two = two();
+    let far = two.ben.space("far");
+    let policy = crate::space_support::by_members(true, true);
+    two.away.server.keep_space(&two.ben, &far, &policy, &[]);
+    let path = "com.example.note/one";
+    let is_heard =
+        |rev: &str| writers(&two.away, &far).contains(&(two.ann.did.clone(), rev.into()));
+    let first = two.home.server.write(&two.ann, &far, path, &note("a"));
+    until("the first is not heard", || is_heard(&first));
+    rests(&two.home);
+    for n in 0..24 {
+        let listener = solarpds_store::space::Listener {
+            endpoint: &format!("https://gone{n}.test"),
+            token: "secret",
+            who: &format!("did:web:gone{n}.test"),
+            expires_micros: (now() + 600) * 1_000_000,
+        };
+        let store = two.home.server.store();
+        let of = super::round::tests::hosted(&two.home, &two.space);
+        store
+            .space_listen(&of, listener, now() * 1_000_000)
+            .unwrap();
+        let slow = Ill::Slow(Duration::from_millis(300));
+        two.world.make(&format!("gone{n}.test"), slow);
+    }
+    let db = rusqlite::Connection::open(&two.home.server.path).unwrap();
+    let past = i64::try_from((now() - 5) * 1_000_000).unwrap();
+    db.execute("UPDATE space_listener SET expires = ?1", [past])
+        .unwrap();
+    two.world.asked();
+    two.hears_of("did:web:far.test", 1);
+    let rev = two.home.server.write(&two.ann, &far, path, &note("b"));
+    until("Ben's server is not told", || is_heard(&rev));
+    let asked = two.world.asked();
+    let sent = asked.iter().filter(|a| a.at.contains("//gone")).count();
+    // The two that were on their way when she wrote. Two more may have begun
+    // by the time her word was seen.
+    assert!(sent <= 4, "{sent} of 24 went first");
+}

@@ -2,7 +2,7 @@
 //! which an app manages: nobody of them is on a list. They have six hundred
 //! notices an hour between them, and all such spaces here have three thousand.
 
-use super::round::tests::{REPO_UPDATE, writers};
+use super::round::tests::{CHECK, REPO_UPDATE, says, writers};
 use crate::oauth_support::{Reply, now};
 use crate::space::caller::tests::{Here, start};
 use crate::space_support::{Person, World, by_members};
@@ -10,6 +10,7 @@ use serde_json::json;
 use solarpds_syntax::Tid;
 use std::cell::Cell;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Ann, who keeps an open space at home, and as many others elsewhere.
 struct Crowd {
@@ -50,8 +51,9 @@ impl Crowd {
         who
     }
 
-    /// The server of `who` says that they have written in `space`.
-    fn tell(&self, who: &Person, space: &str) -> (Reply, Tid) {
+    /// What the server of `who` says to tell that they have written in
+    /// `space`: its headers and its body, and the revision.
+    fn word(&self, who: &Person, space: &str) -> (String, String, Tid) {
         self.revs.set(self.revs.get() + 1);
         let at = (now() - 1000) * 1_000_000 + self.revs.get();
         let rev = Tid::from_parts(at, 0).unwrap();
@@ -64,9 +66,14 @@ impl Crowd {
             "repoRev": rev.to_string(),
             "data": {"$bytes": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk"},
         });
+        (headers, body.to_string(), rev)
+    }
+
+    /// The server of `who` says that they have written in `space`.
+    fn tell(&self, who: &Person, space: &str) -> (Reply, Tid) {
+        let (headers, body, rev) = self.word(who, space);
         let server = &self.home.server;
-        let reply = server.ask("POST", REPO_UPDATE, &headers, &body.to_string());
-        (reply, rev)
+        (server.ask("POST", REPO_UPDATE, &headers, &body), rev)
     }
 
     /// Whether Ann's server knows that `who` is at this revision.
@@ -143,4 +150,53 @@ fn two_strangers_who_name_spaces_that_are_not_there_shut_nobody_out() {
         reply.status,
         reply.text()
     );
+}
+
+/// Five people of one server, which sends each word as it is written and not
+/// one after the other, as the reference does. They answer the same question
+/// in a space that an app manages, which takes a third of a second to say
+/// that they may.
+#[test]
+fn five_people_of_one_server_who_write_at_the_same_moment_are_all_heard() {
+    let mut crowd = crowd();
+    crowd.space = crowd.ann.space("managed");
+    let policy = json!({
+        "$type": "com.atproto.managedspace.policy",
+        "managingApp": "did:web:manager.test#access",
+    });
+    let server = &crowd.home.server;
+    server.keep_space(&crowd.ann, &crowd.space, &policy, &[]);
+    let document = json!({
+        "id": "did:web:manager.test",
+        "service": [{
+            "id": "#access",
+            "type": "SpaceManager",
+            "serviceEndpoint": "https://manager.test",
+        }],
+    });
+    let at = "https://manager.test/.well-known/did.json";
+    crowd.world.put(at, document.to_string());
+    crowd.world.does(CHECK, |_| {
+        std::thread::sleep(Duration::from_millis(300));
+        says(200, json!({"read": true, "write": true}))
+    });
+    let people: Vec<Person> = (0..5).map(|n| crowd.person(&format!("p{n}"))).collect();
+    // Everybody has written before, one after the other.
+    for who in &people {
+        assert_eq!(crowd.tell(who, &crowd.space).0.status, 200);
+    }
+    let words: Vec<_> = people
+        .iter()
+        .map(|who| crowd.word(who, &crowd.space))
+        .collect();
+    let answers: Vec<u16> = std::thread::scope(|scope| {
+        let sent: Vec<_> = words
+            .iter()
+            .map(|(headers, body, _)| {
+                scope.spawn(move || server.ask("POST", REPO_UPDATE, headers, body).status)
+            })
+            .collect();
+        sent.into_iter().map(|one| one.join().unwrap()).collect()
+    });
+    assert_eq!(answers, [200; 5]);
 }

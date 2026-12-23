@@ -441,3 +441,11 @@ mod review31_notifier_storm;
 #[cfg(test)]
 #[path = "notifier/review31_notifier_rest.rs"]
 mod review31_notifier_rest;
+
+#[cfg(test)]
+#[path = "notifier/review31_notifier_again.rs"]
+mod review31_notifier_again;
+
+#[cfg(test)]
+#[path = "notifier/review31_notifier_held.rs"]
+mod review31_notifier_held;

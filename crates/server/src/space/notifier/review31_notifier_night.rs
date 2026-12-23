@@ -26,6 +26,7 @@ fn a_member_who_first_wrote_while_it_slept_is_found_when_it_wakes() {
     let store = two.home.server.store();
     let at = now() * 1_000_000;
     store.set_power(PowerState::Asleep, None, at).unwrap();
+    settle(&two.home);
     rests(&two.home);
     let rev = Tid::from_parts(at, 0).unwrap();
     is_at(&two, rev);
@@ -58,6 +59,7 @@ fn what_was_missed_in_a_second_nap_within_the_hour_is_found_in_the_end() {
     let store = two.home.server.store();
     let at = now() * 1_000_000;
     store.set_power(PowerState::Asleep, None, at).unwrap();
+    settle(&two.home);
     rests(&two.home);
     let missed = Tid::from_parts(known.timestamp_micros() + 5, 0).unwrap();
     is_at(&two, missed);
@@ -107,5 +109,40 @@ fn what_was_missed_is_asked_for_if_the_network_comes_after_the_server() {
         writers(&two.home, &two.space),
         [(two.ben.did.clone(), missed.to_string())],
         "his server was asked {asked} times in {minutes} minutes"
+    );
+}
+
+/// A board with no clock of its own that keeps time comes up with the time at
+/// which it went down, and is told the right one a moment after it has begun
+/// to ask. What it hears then seems to be from hours ahead.
+#[test]
+fn what_was_missed_is_asked_for_if_the_right_time_comes_after_the_server() {
+    let two = two();
+    let slept = now() * 1_000_000;
+    two.hears_of(&two.ben.did, 1);
+    settle(&two.home);
+    let store = two.home.server.store();
+    store.set_power(PowerState::Asleep, None, slept).unwrap();
+    settle(&two.home);
+    rests(&two.home);
+    // He wrote just now, and by the board's clock it is eight hours ago.
+    let missed = Tid::from_parts(slept, 0).unwrap();
+    is_at(&two, missed);
+    two.home.set_clock(now() - 8 * 3600);
+    store.set_power(PowerState::Awake, None, slept).unwrap();
+    settle(&two.home);
+    rests(&two.home);
+    let asked = two.world.count_asked(LATEST);
+    assert_eq!(asked, 1);
+    let start = now();
+    for minutes in 1..=12 * 6 {
+        two.home.set_clock(start + minutes * 600);
+        after(&two.home, 10 * 60 * 1000);
+    }
+    let asked = two.world.count_asked(LATEST);
+    assert_eq!(
+        writers(&two.home, &two.space),
+        [(two.ben.did.clone(), missed.to_string())],
+        "his server was asked {asked} times in twelve hours"
     );
 }
