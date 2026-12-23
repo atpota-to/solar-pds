@@ -272,11 +272,11 @@ impl Store {
                 )?
                 .execute((row.id, row.expires, EXPIRY, now))?;
             } else if row.renewed {
-                // The row still says it has lapsed, or is about to.
+                // The row still says that it has lapsed, or is about to.
                 tx.prepare_cached(
                     "UPDATE space_listener SET expires = ?2, owed = ?3, owed_since = NULL,
                        tries = 0
-                     WHERE id = ?1 AND (expires <= ?4 OR owed != ?3)",
+                     WHERE id = ?1 AND expires <= ?4",
                 )?
                 .execute((row.id, row.expires, NOTHING, now))?;
             }

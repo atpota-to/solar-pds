@@ -15,7 +15,8 @@ mod space_support;
 use common::TempDir;
 use rusqlite::Connection;
 use solarpds_store::Store;
-use solarpds_store::space::{Outcome, SpaceWrite};
+use solarpds_store::space::{Listener, MAX_LISTENERS, Outcome, SpaceWrite};
+use solarpds_syntax::{Did, Tid};
 use space_support::{
     ALICE, BOB, FAR, PERSONAL, START, account, host, make_tables, put, record, space, uri,
 };
@@ -106,4 +107,75 @@ fn a_write_is_one_sync_and_a_few_pages_however_much_the_repo_holds() {
         assert_eq!(usual, pages, "{costs:?}");
         assert!(most <= pages + 8, "{costs:?}");
     }
+}
+
+/// The same for a space's own half, with as many services listening as can and
+/// some thousands of writers.
+#[test]
+fn word_from_elsewhere_is_one_sync_and_a_renewal_is_none() {
+    let dir = TempDir::new("space-costs-host");
+    let db = dir.file("s.db");
+    let store = Store::open(&db).unwrap();
+    let alice = account(&store, ALICE, true);
+    let conn = Connection::open(&db).unwrap();
+    let own = uri(ALICE, "own");
+    let policy = r#"{"$type":"com.atproto.memberspace.policy","publicWrite":true}"#;
+    make_tables(&store, &alice);
+    host(&db, &alice, &own, policy);
+    conn.execute_batch(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)
+         INSERT INTO space_writer (space, did, repo_rev, data, space_rev)
+         SELECT s.id, 'did:web:n' || i || '.test', 1, randomblob(32), i
+         FROM n, space s WHERE s.host IS NOT NULL",
+    )
+    .unwrap();
+    let begin = || {
+        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .unwrap();
+    };
+    let hosted = store.hosted_space(space(&own)).unwrap().unwrap();
+    let listen = |n: usize, until: u64| {
+        let listener = Listener {
+            endpoint: &format!("https://n{n}.test/"),
+            token: "secret",
+            who: &format!("did:web:n{n}.test"),
+            expires_micros: until,
+        };
+        store.space_listen(&hosted, listener, START).unwrap();
+    };
+    for n in 0..MAX_LISTENERS {
+        listen(n, START + 1_000_000);
+    }
+    begin();
+    for n in 0..MAX_LISTENERS {
+        listen(n, START + 2_000_000);
+    }
+    assert_eq!(logged(&db), (0, 0));
+
+    let mut costs = Vec::new();
+    for n in 0..50 {
+        let who = format!("did:web:n{}.test", n * 97 + 1);
+        begin();
+        store
+            .space_wrote(
+                &hosted,
+                None,
+                Did::new(&who).unwrap(),
+                Tid::from_parts(START + n, 0).unwrap(),
+                &[7; 32],
+                START + n,
+            )
+            .unwrap()
+            .unwrap();
+        let (pages, commits) = logged(&db);
+        assert_eq!(commits, 1, "one sync");
+        costs.push(pages);
+    }
+    // The space's revision, the writer, and its place in the index before and
+    // after. Now and then a page is full and is split, as above.
+    costs.sort_unstable();
+    let (usual, most) = (costs[25], costs[49]);
+    println!("{usual} pages as a rule, {most} at most");
+    assert_eq!(usual, 4, "{costs:?}");
+    assert!(most <= 4 + 8, "{costs:?}");
 }

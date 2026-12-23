@@ -496,6 +496,53 @@ fn a_writer_who_was_taken_out_is_not_told_of_when_the_authority_leaves() {
     assert_eq!(w.owed().len(), 1);
 }
 
+/// What was settled here while nothing could be written is only remembered, and
+/// the new host knows nothing of it.
+#[test]
+fn what_is_only_remembered_as_told_does_not_outlast_the_space() {
+    let w = world("meta-remembered");
+    let own = uri(ALICE, "own");
+    w.create(&own, MANAGED, START);
+    w.write(&w.bob, &own, START);
+    let owed = w.owed();
+    w.power(PowerState::WindingDown);
+    w.store
+        .space_outcome(&owed[0], Outcome::Told, START)
+        .unwrap();
+    w.power(PowerState::Awake);
+    assert_eq!(w.owed(), []);
+    w.store.deactivate(ALICE, START).unwrap();
+    w.store.spaces_left(&w.alice).unwrap();
+    assert!(matches!(w.owed()[..], [Owed::Repo { .. }]));
+}
+
+/// Each space is let go by itself. One that cannot be stops the rest, and they
+/// go when it is asked for again.
+#[test]
+fn letting_go_that_is_cut_short_goes_on_when_it_is_asked_for_again() {
+    let w = world("meta-cut-short");
+    let (one, two) = (uri(ALICE, "one"), uri(ALICE, "two"));
+    for uri in [&one, &two] {
+        w.create(uri, ANYONE, START);
+        w.write(&w.bob, uri, START);
+    }
+    w.store.deactivate(ALICE, START).unwrap();
+    w.conn
+        .execute_batch(&format!(
+            "CREATE TRIGGER stop BEFORE UPDATE ON space WHEN new.uri = '{two}'
+             BEGIN SELECT RAISE(ABORT, 'stop'); END"
+        ))
+        .unwrap();
+    assert!(w.store.spaces_left(&w.alice).is_err());
+    assert!(w.store.hosted_space(space(&one)).unwrap().is_none());
+    assert_eq!(w.live(&two), [BOB], "all of it is still there");
+    assert_eq!(w.owed().len(), 1);
+    w.conn.execute_batch("DROP TRIGGER stop").unwrap();
+    w.store.spaces_left(&w.alice).unwrap();
+    assert!(w.store.hosted_space(space(&two)).unwrap().is_none());
+    assert_eq!(w.owed().len(), 2);
+}
+
 /// The spaces of others here are not the leaving account's to let go.
 #[test]
 fn only_the_spaces_of_the_one_who_leaves_are_let_go() {
