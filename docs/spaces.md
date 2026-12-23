@@ -544,7 +544,7 @@ The comparison on 23 December 2026, in answers:
 
 | who hosts, who visits | the same | refused the same, in other words | different on purpose | wrong |
 | --- | --- | --- | --- | --- |
-| Solar and the reference, either way round | 1,852 | 161 | 55 | 0 |
+| Solar and the reference, either way round | 1,850 | 161 | 57 | 0 |
 | Solar and Solar | 1,592 | 322 | 104 | 0 |
 | the reference and the reference | 2,068 | 0 | 0 | 0 |
 
