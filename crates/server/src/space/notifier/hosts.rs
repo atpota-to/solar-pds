@@ -7,13 +7,16 @@
 //! six hours. When it is over one thing is sent, and if that is taken the
 //! rest follows.
 //!
-//! What somebody writes after the server failed does not wait that long. It
-//! goes within a minute of the failure, or as late as the server asked for:
-//! it may have come back long before the hour is over, and whoever writes now
-//! has people there who would read it now. A server that does not come back is tried once a minute
-//! for that at most, and only while people here go on writing to it. It does
-//! not make the longer wait any longer, so what was written before is not put
-//! off by it.
+//! What somebody writes after the server failed does not wait that long: it
+//! may have come back long before the hour is over, and whoever writes now has
+//! people there who would read it now. After one failure it goes within
+//! seconds, for that is mostly a connection that was cut or a server that was
+//! started anew. If that fails too it goes within a minute of the last
+//! failure. Either way it waits as long as the server asked for. So a server
+//! that does not come back is tried about once a minute for that at most, and
+//! only while people here go on writing to it. It does not make the longer wait
+//! any longer, but for that minute, so what was written before is not put off
+//! by it.
 //!
 //! A server that answers is not down, whatever it says. It is told everything
 //! else, and what it would not take now waits by itself: see the desk.
@@ -28,6 +31,9 @@ use std::collections::BTreeMap;
 pub(super) const MINUTE_MS: u64 = 60 * 1000;
 /// An hour.
 pub(super) const HOUR_MS: u64 = 60 * MINUTE_MS;
+
+/// How long after the first failure what is newer waits, in milliseconds.
+const SOON_MS: u64 = 2_000;
 
 /// The longest a server is waited for because it said so.
 const LONGEST_ASKED_MS: u64 = 6 * HOUR_MS;
@@ -70,8 +76,8 @@ impl Hosts {
         self.until_with(place, None, now_ms)
     }
 
-    /// The same with word of a repo that is at `rev`, which waits no longer
-    /// than a minute if it is of later than the last failure.
+    /// The same with word of a repo that is at `rev`, which waits for seconds,
+    /// or a minute, if it is of later than the last failure.
     pub(super) fn until_with(&self, place: &str, rev: Option<Tid>, now_ms: u64) -> Option<u64> {
         let host = self.failed.get(place)?;
         let until_ms = if rev > host.newest {
@@ -87,23 +93,30 @@ impl Hosts {
     /// spreads what would otherwise come all at once.
     pub(super) fn failed(&mut self, place: &str, asked: Option<u64>, now_ms: u64, luck: u16) {
         let before = self.failed.get(place).copied();
-        let soon_ms = now_ms.saturating_add(pause(1, asked, luck));
+        let after = |wait_ms: u64| now_ms.saturating_add(wait_ms);
         let host = match before {
             // It was tried before its time, with something newer.
-            Some(host) if host.until_ms > now_ms => Host {
-                until_ms: host.until_ms.max(soon_ms),
-                soon_ms,
-                ..host
-            },
+            Some(host) if host.until_ms > now_ms => {
+                let soon_ms = after(pause(1, asked, luck));
+                Host {
+                    until_ms: host.until_ms.max(soon_ms),
+                    soon_ms,
+                    ..host
+                }
+            }
             _ => {
                 let fails = before
                     .filter(|host| now_ms.saturating_sub(host.until_ms) < FORGOTTEN_MS)
                     .map_or(0, |host| host.fails)
                     .saturating_add(1);
+                let soon = match fails {
+                    1 => SOON_MS.max(given(asked)),
+                    _ => pause(1, asked, luck),
+                };
                 Host {
                     fails,
-                    until_ms: now_ms.saturating_add(pause(fails, asked, luck)),
-                    soon_ms,
+                    until_ms: after(pause(fails, asked, luck)),
+                    soon_ms: after(soon),
                     newest: before.and_then(|host| host.newest),
                 }
             }

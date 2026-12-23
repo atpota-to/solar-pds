@@ -219,7 +219,8 @@ is kept for it, for three days at the least.
 
 A host that does not answer is tried again within a minute, and then after
 waits that grow to an hour, or when it says, up to six hours. What somebody
-writes meanwhile is tried within a minute, unless the host asked for longer.
+writes meanwhile is tried within seconds of a first failure and within a minute
+of a later one, unless the host asked for longer.
 After seven days of that, and eight tries at the least, a host is left alone
 until the account writes in that space again. Reading and writing here go on
 meanwhile. `solarpds spaces list` shows who has still to hear of what.

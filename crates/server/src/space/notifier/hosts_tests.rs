@@ -138,6 +138,44 @@ fn what_is_newer_than_the_last_failure_waits_for_a_minute_and_makes_no_wait_long
 }
 
 #[test]
+fn after_one_failure_what_is_newer_waits_for_seconds_and_after_the_next_for_a_minute() {
+    let rev = |n: u64| Some(Tid::from_parts(1_790_000_000_000_000 + n, 0).unwrap());
+    for luck in LUCK {
+        let mut hosts = Hosts::default();
+        hosts.failed(AT, None, 0, luck);
+        hosts.missed(AT, rev(1));
+        assert_eq!(hosts.until_with(AT, rev(2), 0), Some(SOON_MS));
+        assert_eq!(hosts.until_with(AT, rev(2), SOON_MS), None);
+        // What it should have heard then waits as it did.
+        let minute = pause(1, None, luck);
+        assert_eq!(hosts.until_with(AT, rev(1), SOON_MS), Some(minute));
+        // It is down after all.
+        hosts.failed(AT, None, SOON_MS, luck);
+        hosts.missed(AT, rev(2));
+        for rev in [rev(2), rev(3)] {
+            let until = hosts.until_with(AT, rev, SOON_MS);
+            assert_eq!(until, Some(SOON_MS + minute));
+        }
+        // The same if that is found out when the wait was over.
+        let mut hosts = Hosts::default();
+        hosts.failed(AT, None, 0, luck);
+        hosts.failed(AT, None, minute, luck);
+        assert_eq!(hosts.until_with(AT, rev(3), minute), Some(2 * minute));
+        // One that has answered since begins anew.
+        hosts.passed(AT);
+        hosts.failed(AT, None, 0, luck);
+        assert_eq!(hosts.until_with(AT, rev(3), 0), Some(SOON_MS));
+        // Whoever says how long is given that long by what is newer too.
+        let mut hosts = Hosts::default();
+        hosts.failed(AT, Some(60), 0, luck);
+        assert_eq!(hosts.until_with(AT, rev(1), 0), Some(MINUTE_MS));
+        let mut hosts = Hosts::default();
+        hosts.failed(AT, Some(u64::MAX), 0, luck);
+        assert_eq!(hosts.until_with(AT, rev(1), 0), Some(6 * HOUR_MS));
+    }
+}
+
+#[test]
 fn a_crowd_of_servers_that_are_down_takes_no_more_room_than_there_is() {
     let mut hosts = Hosts::default();
     hosts.failed("the first", Some(3600), 0, 0);

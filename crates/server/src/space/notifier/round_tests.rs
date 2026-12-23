@@ -288,11 +288,14 @@ fn a_host_that_is_away_for_a_night_hears_everything_once_it_is_back() {
     settle(&two.away);
     two.write(&two.bea, "evening");
     let last = two.ben_writes("later that evening");
-    // Neither another repo nor another revision makes it any sooner than
-    // half a minute.
+    // What is newer is tried once more within seconds, and neither another
+    // repo nor another revision makes the next try any sooner than half a
+    // minute after that.
     settle(&two.away);
-    after(&two.away, 29 * 1000);
-    assert_eq!(asked_at(&two.world, HOME).len(), 1);
+    for _ in 0..10 {
+        after(&two.away, 2_900);
+    }
+    assert_eq!(asked_at(&two.world, HOME).len(), 2);
     let failed = || owed(&two.away).iter().sum::<u32>() as usize;
     let before = failed();
     let mut tries = 0;

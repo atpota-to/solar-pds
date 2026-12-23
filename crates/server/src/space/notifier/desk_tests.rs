@@ -297,14 +297,24 @@ fn a_server_that_is_down_is_tried_once_when_its_wait_is_over_and_then_told_the_r
     let all: Vec<Owed> = (1..=5).map(|n| owed(n, "one", 1, 0)).collect();
     desk.looks(&all, NOW);
     assert_eq!(desk.goes(End::Failed(None), NOW), [1]);
-    // A poke does not make it any sooner, nor does something newer make the
-    // first wait any shorter.
+    // A poke does not make it any sooner. Something newer is tried within
+    // seconds, once.
     let mut all = all;
+    desk.looks(&all, NOW + 1);
+    assert!(!desk.has_work());
+    assert_eq!(desk.next_ms(), Some(NOW + MINUTE_MS));
     all[2] = owed(3, "one", 2, 0);
     desk.looks(&all, NOW + 1);
     assert!(!desk.has_work());
+    let soon = NOW + 2000;
+    assert_eq!(desk.next_ms(), Some(soon));
+    desk.looks(&all, soon);
+    assert_eq!(desk.goes(End::Failed(None), soon), [3]);
+    all[2] = owed(3, "one", 2, 1);
+    desk.looks(&all, soon);
+    assert!(!desk.has_work());
     let due = desk.next_ms().unwrap();
-    assert_eq!(due, NOW + MINUTE_MS);
+    assert_eq!(due, soon + MINUTE_MS);
     assert!(!desk.wants_look(due - 1));
     assert!(desk.wants_look(due));
     all[0] = owed(1, "one", 1, 1);
@@ -318,7 +328,7 @@ fn a_server_that_is_down_is_tried_once_when_its_wait_is_over_and_then_told_the_r
     all[1] = owed(2, "one", 1, 1);
     let due = due + 2 * MINUTE_MS;
     desk.looks(&all, due);
-    assert_eq!(desk.goes(End::Answered, due), [3, 4, 5, 1, 2]);
+    assert_eq!(desk.goes(End::Answered, due), [4, 5, 1, 2, 3]);
     assert_eq!(desk.next_ms(), None);
 }
 
@@ -380,6 +390,23 @@ fn whoever_writes_on_to_a_server_that_is_down_has_it_asked_once_a_minute_at_most
     // turn.
     assert!((58..=60).contains(&asked[1]), "{asked:?}");
     assert_eq!(asked[0], 1);
+}
+
+/// From the moment it goes down on.
+#[test]
+fn a_server_that_goes_down_while_people_write_is_tried_twice_and_then_once_a_minute() {
+    let mut desk = Desk::default();
+    let mut tried = Vec::new();
+    for ten in 0..6 * 60 {
+        let now = NOW + ten * 10_000;
+        desk.looks(&[owed(1, "one", 1 + ten, 3)], now);
+        if !desk.goes(End::Failed(None), now).is_empty() {
+            tried.push(ten * 10);
+        }
+    }
+    assert_eq!(tried[..4], [0, 10, 70, 130], "in seconds");
+    let gaps = tried[1..].windows(2).map(|two| two[1] - two[0]);
+    assert_eq!(gaps.min(), Some(60));
 }
 
 #[test]
