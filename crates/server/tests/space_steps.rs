@@ -283,7 +283,7 @@ fn a_listener_hears_every_step_of_a_space_in_order_and_what_each_came_after() {
     *follower.mailbox.holds_up.lock().unwrap() = true;
     does(&ann_own, "space.deleteSpace", json!({}));
     let gone = json!({"$type": DELETED});
-    assert_eq!(follower.letters(1), [gone.clone()]);
+    assert_eq!(follower.letters(1), std::slice::from_ref(&gone));
     assert_eq!(create(policy(false)).json(), json!({"space": space}));
     let again = wrote(&ann_own);
     *follower.mailbox.holds_up.lock().unwrap() = false;
