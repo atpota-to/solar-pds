@@ -10,9 +10,9 @@
 //! It is written at once when a repo's host has never answered before, since
 //! those are counted and bounded, and when it had failed to before.
 
-use super::Outcome;
+use super::{Outcome, SpaceHead};
 use crate::session::micros;
-use crate::{Error, Store, rev_value};
+use crate::{Error, Store, rev_column, rev_value};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_syntax::Tid;
 use std::cell::RefCell;
@@ -77,7 +77,70 @@ impl Told {
     }
 }
 
+/// How far word of a repo has come to the host of its space, as it is written
+/// down: see [`Store::space_word`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Word {
+    /// The host has the repo's head, or has refused it: there is nothing more
+    /// to tell it.
+    Settled,
+    /// It is not written down that the host has. A running server that has told
+    /// it writes that down with the next write to the repo.
+    Under {
+        /// The last revision the host is known to have.
+        last: Tid,
+    },
+    /// The host has never had word of the repo, and nothing has gone wrong so
+    /// far.
+    New,
+    /// The host could not be told so far.
+    Failing {
+        /// When it first could not, in microseconds since 1970.
+        since: u64,
+        /// How often it has been tried.
+        tries: u32,
+    },
+    /// The host could not be told for so long that it is tried again only when
+    /// the repo is next written to.
+    GivenUp {
+        /// How often it was tried.
+        tries: u32,
+    },
+}
+
 impl Store {
+    /// How far word of a repo has come to the host of its space, for whoever
+    /// runs the server to see. What a running server only remembers is not in
+    /// it.
+    pub fn space_word(&self, head: &SpaceHead) -> Result<Word, Error> {
+        type Row = (i64, Option<i64>, Option<i64>, i64);
+        let row: Option<Row> = self
+            .conn
+            .prepare_cached("SELECT rev, told, owed_since, tries FROM space_repo WHERE id = ?1")?
+            .query_row([head.repo], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
+            .optional()?;
+        let Some((rev, told, owed_since, tries)) = row else {
+            return Ok(Word::Settled);
+        };
+        if told.is_some_and(|told| told >= rev) {
+            return Ok(Word::Settled);
+        }
+        let tried = u32::try_from(tries).unwrap_or(u32::MAX);
+        Ok(match (owed_since, told) {
+            (Some(GIVEN_UP), _) if tries >= GIVE_UP_TRIES => Word::GivenUp { tries: tried },
+            (Some(since), _) if since != GIVEN_UP => Word::Failing {
+                since: u64::try_from(since).unwrap_or(0),
+                tries: tried,
+            },
+            (_, Some(told)) => Word::Under {
+                last: rev_column(told)?,
+            },
+            (_, None) => Word::New,
+        })
+    }
+
     /// Whether a repo's head, at `rev`, is owed to its space's host. `told` is
     /// what its row says.
     pub(super) fn is_owed(&self, repo: i64, rev: i64, told: Option<i64>) -> bool {

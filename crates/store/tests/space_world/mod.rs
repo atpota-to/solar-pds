@@ -14,7 +14,7 @@ use crate::common::TempDir;
 use crate::space_support::{ALICE, BOB, START, account, check_whole, on_disk, put, record, space};
 use rusqlite::Connection;
 use solarpds_space::{Member, Policy};
-use solarpds_store::space::{Hosted, Listener, Owed, SpaceCommitted, SpaceStep};
+use solarpds_store::space::{Fault, Hosted, Listener, Owed, SpaceCommitted, SpaceStep};
 use solarpds_store::{Account, PowerState, Store};
 use solarpds_syntax::{Did, Tid};
 use std::collections::BTreeMap;
@@ -78,7 +78,31 @@ pub struct World {
     pub alice: Account,
     pub bob: Account,
     pub conn: Connection,
+    agrees: Agrees,
     dir: TempDir,
+}
+
+/// Holds, when a test is over, that what it did has left no set of writers that
+/// does not agree with the repos here: the check of a store must not take
+/// anything that can come about by itself for damage.
+struct Agrees(PathBuf);
+
+impl Drop for Agrees {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            return;
+        }
+        let store = Store::open_existing(&self.0).unwrap();
+        let mut found = Vec::new();
+        store
+            .space_check(&mut |at, fault| {
+                if matches!(fault, Fault::Writer | Fault::SpaceRev) {
+                    found.push(format!("{at:?} {fault}"));
+                }
+            })
+            .unwrap();
+        assert!(found.is_empty(), "{found:?}");
+    }
 }
 
 pub fn world(name: &str) -> World {
@@ -89,6 +113,7 @@ pub fn world(name: &str) -> World {
     let bob = account(&store, BOB, true);
     let conn = Connection::open(&db).unwrap();
     World {
+        agrees: Agrees(db.clone()),
         db,
         store,
         alice,
@@ -108,6 +133,7 @@ impl World {
             alice,
             bob,
             conn,
+            agrees,
             dir,
         } = self;
         drop(store);
@@ -117,6 +143,7 @@ impl World {
             alice,
             bob,
             conn,
+            agrees,
             dir,
         }
     }
@@ -245,6 +272,13 @@ impl World {
                  INSERT INTO space_writer (space, did, repo_rev, data, space_rev)
                  SELECT ?1, 'did:web:n' || i || '.test', 1, zeroblob(32), i FROM n",
                 (self.id(uri), from, to),
+            )
+            .unwrap();
+        // Which it has heard of, one after another.
+        self.conn
+            .execute(
+                "UPDATE space SET rev = max(ifnull(rev, 0), ?2) WHERE id = ?1",
+                (self.id(uri), to),
             )
             .unwrap();
     }

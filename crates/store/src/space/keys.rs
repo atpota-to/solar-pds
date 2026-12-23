@@ -34,6 +34,25 @@ pub(crate) fn keep_kem_key(
     Ok(())
 }
 
+/// Whether a DID document, as it is kept, names this key as `#atproto_kem`.
+fn names(document: &[u8], held: &[u8; 32]) -> bool {
+    let named = Value::decode(document)
+        .ok()
+        .and_then(|document| document_key(&document, "#atproto_kem"));
+    KemKey::from_bytes(held).is_some_and(|held| named == Some(held.public()))
+}
+
+/// See [`Store::spaces_off`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SpacesOff {
+    /// How many accounts are active.
+    pub active: u64,
+    /// How many of those have their spaces off.
+    pub off: u64,
+    /// The DID of one of them.
+    pub one: Option<String>,
+}
+
 impl Store {
     /// The secret half of the account's `#atproto_kem` key, if it has one.
     pub fn kem_key(&self, account: &Account) -> Result<Option<[u8; 32]>, Error> {
@@ -64,21 +83,66 @@ impl Store {
         Ok(())
     }
 
+    /// The account's `#atproto_kem` key: the one it has, or else this one, which
+    /// is kept for it from then on. So a key that has been published, or is
+    /// about to be, is never lost to another one: not even if two programs ask
+    /// at the same moment.
+    ///
+    /// Refuses bytes that are no key as [`Store::set_kem_key`] does.
+    pub fn kem_key_or(&self, account: &Account, new: &[u8; 32]) -> Result<[u8; 32], Error> {
+        self.check_private()?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        if let Some(held) = self.kem_key(account)? {
+            return Ok(held);
+        }
+        crate::power::open_for_writes(&tx)?;
+        keep_kem_key(&tx, account.id, new)?;
+        tx.commit()?;
+        Ok(*new)
+    }
+
     /// Whether the account's spaces are on: it has a KEM key here, and its DID
     /// document, as it is kept here, names that key as `#atproto_kem`. Without
     /// that nobody else could read what it writes in a space, since no answer
     /// for it could be checked.
     pub fn spaces_on(&self, account: &Account) -> Result<bool, Error> {
-        let Some(held) = self.kem_key(account)?.as_ref().and_then(KemKey::from_bytes) else {
+        let Some(held) = self.kem_key(account)? else {
             return Ok(false);
         };
-        let Some(document) = self.did_doc(account)? else {
-            return Ok(false);
-        };
-        let named = Value::decode(&document)
-            .ok()
-            .and_then(|document| document_key(&document, "#atproto_kem"));
-        Ok(named == Some(held.public()))
+        Ok(self
+            .did_doc(account)?
+            .is_some_and(|document| names(&document, &held)))
+    }
+
+    /// How many of the accounts that are active have their spaces off, and one
+    /// of those, for whoever runs the server to be told of all of them at once.
+    pub fn spaces_off(&self) -> Result<SpacesOff, Error> {
+        let mut found = SpacesOff::default();
+        let mut stmt = self.conn.prepare(
+            "SELECT a.did, k.key, a.did_doc
+             FROM account a LEFT JOIN account_key k ON k.account = a.id AND k.name = ?1
+             WHERE a.status IS NULL",
+        )?;
+        let mut rows = stmt.query([KEM])?;
+        while let Some(row) = rows.next()? {
+            found.active += 1;
+            // An account without a key has no document read for it.
+            let on = match row.get::<_, Option<Vec<u8>>>(1)?.map(<[u8; 32]>::try_from) {
+                Some(Ok(held)) => row
+                    .get_ref(2)?
+                    .as_blob_or_null()
+                    .map_err(rusqlite::Error::from)?
+                    .is_some_and(|document| names(document, &held)),
+                Some(Err(_)) | None => false,
+            };
+            if !on {
+                found.off += 1;
+                if found.one.is_none() {
+                    found.one = Some(row.get(0)?);
+                }
+            }
+        }
+        Ok(found)
     }
 
     /// A token of one of the two kinds spaces have, from its claims as a JSON

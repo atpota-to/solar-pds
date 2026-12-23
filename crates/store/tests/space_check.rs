@@ -10,6 +10,7 @@
 
 mod common;
 mod space_support;
+mod space_world;
 
 use common::TempDir;
 use rusqlite::Connection;
@@ -456,4 +457,120 @@ fn what_waits_to_be_cleared_is_no_fault() {
             )
             .unwrap();
     }
+}
+
+/// Where a space's own half is here too, what it has of the repos here has to
+/// be what they are. What may come about by itself is no fault: a writer that
+/// was refused since, one that was taken out, one that has moved away, and one
+/// that was brought here from a server whose clock was ahead.
+#[test]
+fn a_spaces_writers_are_held_against_the_repos_that_are_here() {
+    let w = space_world::world("check-writers");
+    let own = uri(ALICE, "own");
+    let hosted = w.create(&own, space_world::ANYONE, START);
+    w.write(&w.alice, &own, START + 1_000_000);
+    w.write(&w.bob, &own, START + 2_000_000);
+    w.wrote(&own, FAR, START + 3_000_000).unwrap();
+    let faults = || {
+        let mut found = Vec::new();
+        w.store
+            .space_check(&mut |at, fault| {
+                found.push((
+                    at.did.map(str::to_owned),
+                    at.space.map(str::to_owned),
+                    fault,
+                ));
+            })
+            .unwrap();
+        found
+    };
+    assert_eq!(faults(), []);
+    let of = |who: &str| vec![(Some(who.to_owned()), Some(own.clone()), Fault::Writer)];
+    let minute = 60_000_000i64 << 10;
+    let writer =
+        |who: &str, change: &str| format!("UPDATE space_writer SET {change} WHERE did = '{who}'");
+    let cases = [
+        (
+            "another digest",
+            writer(BOB, "data = zeroblob(32)"),
+            of(BOB),
+        ),
+        (
+            "a later one",
+            writer(BOB, &format!("repo_rev = repo_rev + {}", 6 * minute)),
+            of(BOB),
+        ),
+        (
+            "a little later",
+            writer(BOB, &format!("repo_rev = repo_rev + {}", 4 * minute)),
+            vec![],
+        ),
+        (
+            "refused since",
+            writer(BOB, "repo_rev = repo_rev - 1024"),
+            vec![],
+        ),
+        (
+            "none",
+            format!("DELETE FROM space_writer WHERE did = '{BOB}'"),
+            vec![],
+        ),
+        (
+            "the authority's is older",
+            writer(ALICE, "repo_rev = repo_rev - 1024"),
+            of(ALICE),
+        ),
+        (
+            "the authority's is later",
+            writer(ALICE, "repo_rev = repo_rev + 1024"),
+            of(ALICE),
+        ),
+        (
+            "the authority taken out",
+            writer(ALICE, "removed = 1, repo_rev = repo_rev - 1024"),
+            vec![],
+        ),
+        ("a stranger's", writer(FAR, "data = zeroblob(32)"), vec![]),
+        (
+            "the space's own revision is behind",
+            "UPDATE space SET rev = rev - 1024".to_owned(),
+            vec![(Some(ALICE.to_owned()), Some(own.clone()), Fault::SpaceRev)],
+        ),
+        (
+            "the space has none",
+            "UPDATE space SET rev = NULL".to_owned(),
+            vec![(Some(ALICE.to_owned()), Some(own.clone()), Fault::SpaceRev)],
+        ),
+    ];
+    for (name, sql, want) in cases {
+        w.conn
+            .execute_batch(
+                "DROP TABLE IF EXISTS temp.was; DROP TABLE IF EXISTS temp.at;
+                 CREATE TEMP TABLE was AS SELECT * FROM main.space_writer;
+                 CREATE TEMP TABLE at AS SELECT rev FROM main.space;",
+            )
+            .unwrap();
+        assert_eq!(w.conn.execute(&sql, []).unwrap(), 1, "{name}");
+        assert_eq!(faults(), want, "{name}");
+        w.conn
+            .execute_batch(
+                "DELETE FROM space_writer; INSERT INTO space_writer SELECT * FROM temp.was;
+                 UPDATE space SET rev = (SELECT rev FROM temp.at);",
+            )
+            .unwrap();
+        assert_eq!(faults(), [], "{name}");
+    }
+    // One who has moved away goes on where they are now, and this server hears
+    // of it as the space's host.
+    w.store.deactivate(BOB, START).unwrap();
+    w.conn
+        .execute(
+            &writer(BOB, &format!("repo_rev = repo_rev + {}", 900 * minute)),
+            [],
+        )
+        .unwrap();
+    assert_eq!(faults(), []);
+    // And a space that has been deleted has no writers to hold against anyone.
+    w.store.space_delete(&hosted, START + 9_000_000).unwrap();
+    assert_eq!(faults(), []);
 }
