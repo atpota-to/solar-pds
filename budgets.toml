@@ -172,7 +172,10 @@ import_written_per_file_byte = 5.5
 # it. How many of the program's pages are mapped also depends on how the file
 # got into the kernel's page cache: a copy of it, or a file the linker has just
 # written, has moved this by up to 500 KiB, and the server's own memory not at
-# all. Compare two versions only if both were measured the same way.
+# all. So the script starts the program with none of its file in memory, as
+# after a boot. The totals up to 5e56bf4, here and below, were measured without
+# that and are 350 to 450 KiB higher than with it: hold a new one against
+# another that was measured with it.
 settled_kib = 3750
 # The same moment, the server's own memory alone: RssAnon, what it
 # allocated, without the program's pages. Measured: 344 at 5799f60, 356 to 368

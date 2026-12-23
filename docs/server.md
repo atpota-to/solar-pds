@@ -497,8 +497,11 @@ uses spaces on: what they cost one that does is in [spaces.md](spaces.md).
 The rest of what is resident is pages of the program's own file, which the
 kernel can drop and read again. How many of them it has mapped depends on how
 the file was read before the server was started: the same file has come out some
-500 KiB higher or lower, with what the server allocated unchanged. So compare
-two versions only if both were measured the same way.
+500 KiB higher or lower, with what the server allocated unchanged. So the script
+starts the program with none of its file in memory, as after a boot. The totals
+above and those before them were measured without that, and are 350 to 450 KiB
+higher than with it, so do not hold a new one against them. What the server
+allocated is the same either way.
 
 With the largest real repo to hand (220,262 records, 84 MB), four exports at
 once peaked at 4.5 MiB and took 1.3 s on loopback, as the server was on

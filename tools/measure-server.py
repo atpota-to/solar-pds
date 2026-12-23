@@ -28,6 +28,15 @@ otherwise, because the static builds are what run on a board and the C
 library they carry has its own allocator. tools/build-static.sh x86_64 makes
 it. The numbers are for x86-64; ARM will differ a little.
 
+The server is started from a copy of the program that has just been dropped
+from the kernel's memory, as after a boot. How many of a program's pages are
+mapped depends on how its file came to be in memory, and one that the linker or
+`cp` has just written gives totals some 500 KiB away from the same one read from
+the disk. The copy is in the temporary folder. If that is a disk in memory
+(TMPDIR says where it is), nothing can be dropped and the totals are higher.
+Those of up to 5e56bf4 were measured without this, and are 350 to 450 KiB
+higher than they would be with it. What the server allocated is the same.
+
 With --store the repo is added to a copy of that store, to see what a server
 does that has more to look after, such as spaces and somebody to tell of them.
 
@@ -72,6 +81,16 @@ def status(pid):
     return out
 
 
+def dropped(program, folder):
+    """A copy of a program in a folder, with none of it in the kernel's memory."""
+    copy = shutil.copy(program, folder)
+    with open(copy, "rb") as f:
+        # What is not on the disk yet cannot be dropped.
+        os.fsync(f.fileno())
+        os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+    return copy
+
+
 def switches(pid):
     """Voluntary and involuntary context switches so far, for each thread."""
     counts = {}
@@ -108,7 +127,7 @@ def main():
         car_bytes = os.path.getsize(car)
 
         server = subprocess.Popen(
-            [solarpds, "serve", store, "--hostname", "pds.test", "--listen", "127.0.0.1:0"],
+            [dropped(solarpds, tmp), "serve", store, "--hostname", "pds.test", "--listen", "127.0.0.1:0"],
             stdout=subprocess.PIPE, text=True,
         )
         try:
