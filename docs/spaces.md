@@ -373,7 +373,11 @@ On purpose, these are the ones an app or a person may notice:
    refuses what it was given. A signature that fits no known key has the DID's
    document read again, once a minute at the most. One that comes in between is
    a 503 as well, unless it says that it was made before the known key was
-   read.
+   read. What was known of a DID goes on being good for a day while the
+   directory or their server does not answer, and for an hour while others
+   have taken every turn to ask. Whoever's own network has asked too much is
+   told 429, and so is everybody else behind the same address, for five
+   minutes at the most.
 4. Word of a write from somebody who may not write in the space is refused
    with `SpaceNotFound`, so that they do not learn which spaces an account
    keeps. Whoever asks after a personal space that is deleted hears the same.

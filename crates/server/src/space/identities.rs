@@ -5,14 +5,22 @@
 //! better than anyone. Every other is looked up by its document, one that
 //! has been deactivated here too, since it may have moved away. What was
 //! looked up is good for ten minutes. When it cannot be had again just then,
-//! the last there was serves for up to a day, so that a crowd which has
-//! taken every turn, or a directory that is down, does not stop those who
-//! came before.
+//! the last there was may still serve, and for how long goes by why that is:
+//!
+//! - A directory or a server that is down does not stop those who came before:
+//!   up to a day.
+//! - A crowd that has taken every turn: up to an hour. Whoever is judged by
+//!   it can be one of the crowd.
+//! - Whoever asks has used up what their own network may ask: not at all. Else
+//!   they would say themselves by how old a key they are judged.
 //!
 //! A signature that a kept key does not check has the document read once
 //! more, since the key may have been changed: see [`signed`]. That is done
 //! once a minute for each DID and no more, as anyone can send a signature
-//! that is no good.
+//! that is no good. A document that was read just now, for that very
+//! signature, counts as the one of that minute. So whoever sends such
+//! signatures in somebody's name gets the same answers, after the same
+//! look-ups, whether that somebody was known here a moment ago or not.
 //!
 //! Nothing here says no for good unless it knows. While a document cannot be
 //! had, whoever asks is told to come back.
@@ -21,7 +29,7 @@ use super::memory::short;
 use super::{Failure, Office, passing};
 use crate::oauth::outside::Cache;
 use crate::oauth::sets::document_url;
-use crate::oauth::{Errand, Memory, Missing, Trouble, Wanted, hold};
+use crate::oauth::{Errand, Memory, Missing, NoTurn, Trouble, Wanted, hold};
 use crate::respond::internal;
 use solarpds_drisl::{Value, from_json};
 use solarpds_repo::{PublicKey, atproto_key};
@@ -35,7 +43,10 @@ const MOST: usize = 512;
 const MOST_BYTES: usize = 256 * 1024;
 /// How long one is gone by without asking again, in milliseconds.
 const FRESH_MS: u64 = 10 * 60 * 1000;
-/// How long one serves when it cannot be asked for again.
+/// How long one serves when it cannot be asked for again because everyone's
+/// turns are taken.
+const CROWDED_MS: u64 = 60 * 60 * 1000;
+/// The same when it does not come though it was asked for.
 const LASTS_MS: u64 = 24 * 60 * 60 * 1000;
 /// How long after a document was read because a signature was no good by it
 /// that is done again.
@@ -237,13 +248,23 @@ pub(crate) fn signed(
     if let Some(late) = first.late {
         return Err(Unsigned::NotNow(late));
     }
-    let Some(read_ms) = first.read_ms.filter(|read| *read < errand.began_ms()) else {
-        // It is the store's own, or was read just now.
+    let Some(read_ms) = first.read_ms else {
+        // It is the store's own.
         return Err(why);
     };
     let memory = errand.memory();
     let identities = &memory.spaces.identities;
-    if !hold(identities).may_look_again(did.as_str(), memory.now_ms()) {
+    let may = hold(identities).may_look_again(did.as_str(), memory.now_ms());
+    if read_ms >= errand.began_ms() {
+        // It was read just now, and that was the look of this minute.
+        return Err(why);
+    }
+    if !may {
+        // Where that look found nothing, nobody who asks about somebody that
+        // was never known here is told more.
+        if let Some(Err(trouble)) = kept(memory, did.as_str(), read_ms.saturating_add(1)) {
+            return Err(unknown(&Missing::Theirs(trouble)).into());
+        }
         let age_secs = memory.now_ms().saturating_sub(read_ms) / 1000;
         let read = memory.spaces.now_secs().saturating_sub(age_secs);
         let older = |made: u64| made.saturating_add(CLOCK_SKEW_SECS) < read;
@@ -282,7 +303,8 @@ fn unknown(why: &Missing) -> Unknown {
 }
 
 /// Who `did` is, by what was read no longer than `at_most_ms` ago, or by what
-/// is older if nothing newer can be had just now.
+/// is older if nothing newer can be had just now and that is not the doing of
+/// whoever asks.
 fn known(
     office: Office<'_>,
     errand: &mut Errand<'_>,
@@ -302,7 +324,13 @@ fn known(
         Err(missing) => missing,
     };
     let why = unknown(&missing);
-    match (&why, kept(errand.memory(), did.as_str(), 0)) {
+    let oldest = match missing {
+        Missing::NoTurn(NoTurn::TooOften) => return Err(why),
+        Missing::NoTurn(NoTurn::Busy) => errand.began_ms().saturating_sub(CROWDED_MS),
+        // It goes by itself when it is a day old.
+        Missing::Theirs(_) => 0,
+    };
+    match (&why, kept(errand.memory(), did.as_str(), oldest)) {
         (Unknown::NotNow(late), Some(Ok((identity, read_ms)))) => Ok(Known {
             identity,
             read_ms: Some(read_ms),

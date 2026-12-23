@@ -843,3 +843,6 @@ mod tests;
 
 #[cfg(test)]
 mod review31_reader_stale_key;
+
+#[cfg(test)]
+mod doors_tests;
