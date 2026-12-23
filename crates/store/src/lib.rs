@@ -176,7 +176,7 @@ impl Store {
             listening: space::Listening::default(),
             revoked: space::Revoked::default(),
         };
-        blob::clear_stale(&store.blob_root());
+        blob::clear_stale(&store.blob_root(), &store.path);
         // Blobs no record took up. This is tidying: if another process holds
         // the write lock, it waits for the next time.
         // Not while writes are closed, which `clear_unused_blobs` sees for

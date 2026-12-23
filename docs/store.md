@@ -83,6 +83,14 @@ gives its `-wal` and `-shm` files the same mode. A signing key is refused in
 a store that other users can read, such as one made before this was so, and
 so is a write; `chmod 600` on the three files puts that right.
 
+The pictures of spaces are as private as the store, so an account's folder in
+`<store>.blobs` is its owner's alone too. One made before this was so is closed
+the next time the store is opened, if it belongs to whoever the store belongs
+to; one that a command run as root has left to root is not, since the server
+might then not get in. `<store>.blobs` itself is left as it is, and can be a
+link to a larger disk. A disk that keeps no modes, such as one formatted as
+FAT, closes nothing.
+
 A blob is taken in through a scratch file, `.incoming-<process>-<n>-<random>`,
 made only where nothing is, and locked while it is written. Opening the store removes scratch files left
 by uploads that were cut short, and only those it can lock: one being

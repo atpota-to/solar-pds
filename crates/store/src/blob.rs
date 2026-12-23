@@ -166,11 +166,22 @@ pub(crate) fn find_references(conn: &Connection) -> Result<(), Error> {
 /// holds a lock on its scratch file, so one that can be locked here is no
 /// longer being written. The lock is the kernel's, so this holds for
 /// processes in other containers too, whatever their process numbers.
-pub(crate) fn clear_stale(root: &Path) {
+///
+/// The folders are closed to others on the way, where they are not: see
+/// [`make_dir`]. `store` is the store's file.
+pub(crate) fn clear_stale(root: &Path, store: &Path) {
     let Ok(accounts) = fs::read_dir(root) else {
         return;
     };
+    #[cfg(unix)]
+    let owner = fs::metadata(store).map(|meta| std::os::unix::fs::MetadataExt::uid(&meta));
+    #[cfg(not(unix))]
+    let _ = store;
     for account in accounts.flatten() {
+        #[cfg(unix)]
+        if let Ok(owner) = owner {
+            close_dir(&account, owner);
+        }
         let Ok(files) = fs::read_dir(account.path()) else {
             continue;
         };
@@ -189,6 +200,67 @@ pub(crate) fn clear_stale(root: &Path) {
                 let _ = fs::remove_file(file.path());
             }
         }
+    }
+}
+
+/// Makes a folder that blobs are kept in, if it is not there, for its owner
+/// alone. What people keep in spaces is among them, and the folder is what
+/// keeps it from everybody else on the machine: nobody else gets to a file in
+/// it, whatever that file's own mode. The files are therefore made as any
+/// other. One that root has made and closed as well could not be read by a
+/// server that runs as somebody else.
+///
+/// For the same reason a folder is given to whoever has the store's file,
+/// `store`, as SQLite does with the files it makes beside it: a command may be
+/// run as root on such a server's store. Where it cannot be given, it stays with
+/// whoever made it.
+fn make_dir(dir: &Path, store: &Path) -> std::io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    match builder.create(dir) {
+        Ok(()) => {}
+        // It is there, or is a link to one that is, on a larger disk say.
+        Err(_) if dir.is_dir() => return Ok(()),
+        Err(e) => return Err(e),
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, lchown};
+        if let (Ok(made), Ok(store)) = (fs::symlink_metadata(dir), fs::metadata(store))
+            && made.uid() != store.uid()
+        {
+            // Not through a link, should one have been put in its place.
+            let _ = lchown(dir, Some(store.uid()), Some(store.gid()));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = store;
+    Ok(())
+}
+
+/// Closes an account's folder that was made before [`make_dir`] made them
+/// closed. One that is not the store's owner's is left as it is, since the
+/// server might then not get in itself, and so is whatever else is kept beside
+/// them. It is as good as can be had: a disk that keeps no modes keeps no store
+/// from being opened.
+#[cfg(unix)]
+fn close_dir(entry: &fs::DirEntry, owner: u32) {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let open = |meta: &fs::Metadata| {
+        meta.is_dir() && meta.uid() == owner && meta.permissions().mode() & 0o077 != 0
+    };
+    let account = entry.file_name().as_encoded_bytes().starts_with(b"did");
+    // A link is not followed. What is changed is what was opened, looked at
+    // once more, and not whatever has the name by then.
+    if account
+        && entry.metadata().is_ok_and(|meta| open(&meta))
+        && let Ok(dir) = File::open(entry.path())
+        && let Ok(meta) = dir.metadata()
+        && open(&meta)
+    {
+        let closed = meta.permissions().mode() & 0o7700;
+        let _ = dir.set_permissions(fs::Permissions::from_mode(closed));
     }
 }
 
@@ -479,7 +551,8 @@ impl Store {
     pub fn begin_blob(&self, account: &Account) -> Result<Intake, BlobError> {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let dir = self.blob_dir(account);
-        fs::create_dir_all(&dir).map_err(Error::from)?;
+        make_dir(&self.blob_root(), &self.path).map_err(Error::from)?;
+        make_dir(&dir, &self.path).map_err(Error::from)?;
         // The scratch file is locked until it has its own name, so that
         // another process opening the store does not take it for one left
         // behind. That process may have removed it in the moment before it
