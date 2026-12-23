@@ -4,12 +4,24 @@
 //! whom, so that a server that is down is asked once in a while and not once
 //! for every repo it should hear of. The wait grows from a minute to an
 //! hour, and a server that says how long to wait is given that long, up to
-//! six hours. Nothing that happens here shortens it. When it is over one
-//! thing is sent, and if that is taken the rest follows.
+//! six hours. When it is over one thing is sent, and if that is taken the
+//! rest follows.
+//!
+//! What somebody writes after the server failed does not wait that long. It
+//! goes within a minute of the failure, or as late as the server asked for:
+//! it may have come back long before the hour is over, and whoever writes now
+//! has people there who would read it now. A server that does not come back is tried once a minute
+//! for that at most, and only while people here go on writing to it. It does
+//! not make the longer wait any longer, so what was written before is not put
+//! off by it.
+//!
+//! A server that answers is not down, whatever it says. It is told everything
+//! else, and what it would not take now waits by itself: see the desk.
 //!
 //! Before it is known which server an account is on, the account stands for
 //! it. None of this is kept when the server stops.
 
+use solarpds_syntax::Tid;
 use std::collections::BTreeMap;
 
 /// A minute, in milliseconds.
@@ -35,6 +47,11 @@ struct Host {
     fails: u32,
     /// Until when it is left alone.
     until_ms: u64,
+    /// Until when it is with word that is newer than `newest`.
+    soon_ms: u64,
+    /// The newest revision it should have heard of when it last failed, if
+    /// that was about a repo at all.
+    newest: Option<Tid>,
 }
 
 /// The servers that could not be told something, and where accounts are.
@@ -50,33 +67,65 @@ pub(super) struct Hosts {
 impl Hosts {
     /// Until when a place is left alone, if it is.
     pub(super) fn until(&self, place: &str, now_ms: u64) -> Option<u64> {
+        self.until_with(place, None, now_ms)
+    }
+
+    /// The same with word of a repo that is at `rev`, which waits no longer
+    /// than a minute if it is of later than the last failure.
+    pub(super) fn until_with(&self, place: &str, rev: Option<Tid>, now_ms: u64) -> Option<u64> {
         let host = self.failed.get(place)?;
-        (host.until_ms > now_ms).then_some(host.until_ms)
+        let until_ms = if rev > host.newest {
+            host.soon_ms
+        } else {
+            host.until_ms
+        };
+        (until_ms > now_ms).then_some(until_ms)
     }
 
     /// Notes that a place could not be told something. `asked` is for how
     /// many seconds it wants to be left alone, if it said so, and `luck`
     /// spreads what would otherwise come all at once.
     pub(super) fn failed(&mut self, place: &str, asked: Option<u64>, now_ms: u64, luck: u16) {
-        let before = self.failed.get(place);
-        let fails = before
-            .filter(|host| now_ms.saturating_sub(host.until_ms) < FORGOTTEN_MS)
-            .map_or(0, |host| host.fails)
-            .saturating_add(1);
-        let asked_ms = asked
-            .unwrap_or(0)
-            .saturating_mul(1000)
-            .min(LONGEST_ASKED_MS);
-        let until_ms = now_ms.saturating_add(spread(growing(MINUTE_MS, fails), luck).max(asked_ms));
+        let before = self.failed.get(place).copied();
+        let soon_ms = now_ms.saturating_add(pause(1, asked, luck));
+        let host = match before {
+            // It was tried before its time, with something newer.
+            Some(host) if host.until_ms > now_ms => Host {
+                until_ms: host.until_ms.max(soon_ms),
+                soon_ms,
+                ..host
+            },
+            _ => {
+                let fails = before
+                    .filter(|host| now_ms.saturating_sub(host.until_ms) < FORGOTTEN_MS)
+                    .map_or(0, |host| host.fails)
+                    .saturating_add(1);
+                Host {
+                    fails,
+                    until_ms: now_ms.saturating_add(pause(fails, asked, luck)),
+                    soon_ms,
+                    newest: before.and_then(|host| host.newest),
+                }
+            }
+        };
         if before.is_none() {
             make_room(&mut self.failed, MOST, |host| host.until_ms);
         }
-        self.failed.insert(place.into(), Host { fails, until_ms });
+        self.failed.insert(place.into(), host);
     }
 
-    /// Notes that a place has answered.
-    pub(super) fn passed(&mut self, place: &str) {
-        self.failed.remove(place);
+    /// Notes the newest revision that a place which has just failed should have
+    /// heard of. Only word that is newer is of later.
+    pub(super) fn missed(&mut self, place: &str, rev: Option<Tid>) {
+        if let Some(host) = self.failed.get_mut(place) {
+            host.newest = host.newest.max(rev);
+        }
+    }
+
+    /// Notes that a place has answered, and gives whether it had failed: then
+    /// there may be more for it that waits.
+    pub(super) fn passed(&mut self, place: &str) -> bool {
+        self.failed.remove(place).is_some()
     }
 
     /// Notes which server something stands for.
@@ -105,6 +154,21 @@ impl Hosts {
     pub(super) fn begin_anew(&mut self) {
         self.failed.clear();
     }
+}
+
+/// How long to wait, in milliseconds, after so many failures in a row, if
+/// whoever is waited for wants to be left alone for `asked` seconds.
+pub(super) fn pause(fails: u32, asked: Option<u64>, luck: u16) -> u64 {
+    spread(growing(MINUTE_MS, fails), luck).max(given(asked))
+}
+
+/// How long somebody is given who wants to be left alone for `asked` seconds,
+/// in milliseconds.
+pub(super) fn given(asked: Option<u64>) -> u64 {
+    asked
+        .unwrap_or(0)
+        .saturating_mul(1000)
+        .min(LONGEST_ASKED_MS)
 }
 
 /// A wait that doubles with every failure, from `first_ms` to an hour.

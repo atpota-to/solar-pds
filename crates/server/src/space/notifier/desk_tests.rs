@@ -2,6 +2,7 @@
 //! nobody to tell: what is owed is made up, and so is what comes of it.
 
 use super::super::News;
+use super::super::hosts::HOUR_MS;
 use super::*;
 use crate::space_support::{Person, World, by_members, start};
 use solarpds_store::space::SpaceStep;
@@ -296,7 +297,8 @@ fn a_server_that_is_down_is_tried_once_when_its_wait_is_over_and_then_told_the_r
     let all: Vec<Owed> = (1..=5).map(|n| owed(n, "one", 1, 0)).collect();
     desk.looks(&all, NOW);
     assert_eq!(desk.goes(End::Failed(None), NOW), [1]);
-    // A poke does not make it any sooner, nor does something newer.
+    // A poke does not make it any sooner, nor does something newer make the
+    // first wait any shorter.
     let mut all = all;
     all[2] = owed(3, "one", 2, 0);
     desk.looks(&all, NOW + 1);
@@ -318,6 +320,173 @@ fn a_server_that_is_down_is_tried_once_when_its_wait_is_over_and_then_told_the_r
     desk.looks(&all, due);
     assert_eq!(desk.goes(End::Answered, due), [3, 4, 5, 1, 2]);
     assert_eq!(desk.next_ms(), None);
+}
+
+/// Failures at one server until it is left alone for an hour. Gives when the
+/// last was.
+fn down_for_long(desk: &mut Desk, all: &[Owed]) -> u64 {
+    let mut now = NOW;
+    for _ in 0..7 {
+        desk.looks(all, now);
+        assert_eq!(desk.goes(End::Failed(None), now).len(), 1);
+        now = desk.next_ms().unwrap();
+    }
+    now - HOUR_MS
+}
+
+#[test]
+fn what_is_written_while_a_server_is_down_waits_for_a_minute_and_not_for_an_hour() {
+    let mut desk = Desk::default();
+    let mut all = vec![owed(1, "one", 1, 0), owed(2, "one", 1, 0)];
+    let last = down_for_long(&mut desk, &all);
+    // Someone writes, and it is not forgotten when to try that.
+    all[1] = owed(2, "one", 2, 3);
+    let soon = last + MINUTE_MS;
+    desk.looks(&all, last + 1);
+    assert!(!desk.has_work());
+    assert_eq!(desk.next_ms(), Some(soon));
+    desk.looks(&all, soon);
+    assert_eq!(desk.goes(End::Failed(None), soon), [2]);
+    // The same is not tried like that again, and what it was is no newer than
+    // itself.
+    desk.looks(&all, soon + MINUTE_MS);
+    assert!(!desk.has_work());
+    assert_eq!(desk.next_ms(), Some(last + HOUR_MS));
+    // The next is. The server is back, and so everything goes at once.
+    all.push(owed(3, "one", 3, 0));
+    desk.looks(&all, soon + MINUTE_MS);
+    assert_eq!(desk.goes(End::Answered, soon + MINUTE_MS), [3]);
+    assert!(desk.wants_look(soon + MINUTE_MS));
+    desk.looks(&all[..2], soon + MINUTE_MS);
+    assert_eq!(desk.goes(End::Answered, soon + MINUTE_MS), [1, 2]);
+}
+
+#[test]
+fn whoever_writes_on_to_a_server_that_is_down_has_it_asked_once_a_minute_at_most() {
+    let mut desk = Desk::default();
+    let mut all = vec![owed(1, "one", 1, 0), owed(2, "one", 1, 0)];
+    let last = down_for_long(&mut desk, &all);
+    // One writes ten times a minute, and the other does not.
+    let mut asked = [0, 0];
+    for tenth in 1..=600 {
+        let now = last + tenth * MINUTE_MS / 10;
+        all[1] = owed(2, "one", 1 + tenth, 3);
+        desk.looks(&all, now);
+        for repo in desk.goes(End::Failed(None), now) {
+            asked[repo as usize - 1] += 1;
+        }
+    }
+    // Neither does that keep what the other wrote from being tried in its
+    // turn.
+    assert!((58..=60).contains(&asked[1]), "{asked:?}");
+    assert_eq!(asked[0], 1);
+}
+
+#[test]
+fn what_cannot_be_taken_now_waits_by_itself_and_longer_each_time() {
+    let mut desk = Desk::default();
+    let bad = owed(1, "one", 1, 0);
+    let all = [bad.clone(), owed(2, "one", 1, 0), owed(3, "one", 1, 0)];
+    desk.looks(&all, NOW);
+    let id = desk.next().unwrap();
+    desk.done(id, End::NotNow(None), 0, NOW, u16::MAX);
+    // The server is there, and is told everything else, now and later.
+    assert_eq!(desk.goes(End::Answered, NOW), [2, 3]);
+    let mut now = NOW;
+    let mut waits = Vec::new();
+    for _ in 0..9 {
+        desk.looks(&[bad.clone(), owed(2, "one", 2, 0)], now);
+        assert_eq!(desk.goes(End::Answered, now), [2], "only the other");
+        let next = desk.next_ms().unwrap();
+        waits.push((next - now) / MINUTE_MS);
+        now = next;
+        desk.looks(std::slice::from_ref(&bad), now);
+        assert_eq!(desk.goes(End::NotNow(None), now), [1]);
+    }
+    assert_eq!(waits, [1, 2, 4, 8, 16, 32, 60, 60, 60]);
+    // A newer revision of the same is told at once, and its own wait begins
+    // from the beginning.
+    let newer = [owed(1, "one", 2, 0)];
+    assert!(desk.is_news(&newer[0], now));
+    desk.looks(&newer, now);
+    assert_eq!(desk.goes(End::NotNow(None), now), [1]);
+    assert_eq!(desk.next_ms(), Some(now + MINUTE_MS));
+    desk.looks(&newer, now + 1);
+    assert!(!desk.has_work());
+    // One that says how long is given that long, and no longer than others.
+    let later = now + MINUTE_MS;
+    desk.looks(&newer, later);
+    assert_eq!(desk.goes(End::NotNow(Some(600)), later), [1]);
+    assert_eq!(desk.next_ms(), Some(later + 10 * MINUTE_MS));
+    // Once it has been taken nothing of that is left.
+    desk.looks(&newer, later + 10 * MINUTE_MS);
+    assert_eq!(desk.goes(End::Answered, later + 10 * MINUTE_MS), [1]);
+    assert!(desk.held.is_empty());
+}
+
+#[test]
+fn a_refusal_is_not_forgotten_for_an_answer_that_was_none() {
+    let mut desk = Desk::default();
+    let one = [owed(1, "one", 1, 0)];
+    desk.looks(&one, NOW);
+    assert_eq!(desk.goes(End::Refused, NOW), [1]);
+    desk.looks(&one, NOW + MINUTE_MS);
+    let later = NOW + MINUTE_MS;
+    assert_eq!(desk.goes(End::NotNow(None), later), [1]);
+    desk.looks(&one, later + MINUTE_MS);
+    let id = desk.next().unwrap();
+    assert!(desk.renew(id, &one[0]), "the next no is the last");
+}
+
+#[test]
+fn what_there_has_been_too_much_of_waits_as_long_as_was_asked_whatever_is_written() {
+    let mut desk = Desk::default();
+    let all = |n: u64| [owed(1, "one", n, 0), owed(2, "one", n, 0)];
+    desk.looks(&all(1), NOW);
+    let id = desk.next().unwrap();
+    desk.done(id, End::TooMuch(Some(600)), 0, NOW, u16::MAX);
+    assert_eq!(desk.goes(End::Answered, NOW), [2]);
+    let asked = NOW + 10 * MINUTE_MS;
+    desk.looks(&all(2), asked - 1);
+    assert_eq!(desk.goes(End::Answered, asked - 1), [2], "only the other");
+    assert_eq!(desk.next_ms(), Some(asked));
+    desk.looks(&all(2)[..1], asked);
+    assert_eq!(desk.goes(End::TooMuch(None), asked), [1]);
+    // Nobody said how long, so only the same waits.
+    desk.looks(&all(2)[..1], asked);
+    assert!(!desk.has_work());
+    desk.looks(&all(3)[..1], asked);
+    assert!(desk.has_work());
+}
+
+#[test]
+fn when_more_waits_by_itself_than_can_be_remembered_its_server_waits() {
+    let mut desk = Desk::default();
+    let crowd = |n: i64| -> Vec<Owed> { (0..n).map(|n| owed(n, "one", 1, 0)).collect() };
+    let most = MOST_HELD as i64;
+    let mut all = crowd(most + 100);
+    let mut told = 0;
+    let mut tells = |desk: &mut Desk, all: &[Owed], now: u64| {
+        let before = told;
+        loop {
+            desk.looks(all, now);
+            let round = desk.goes(End::NotNow(None), now).len();
+            told += round;
+            if round == 0 {
+                return told - before;
+            }
+        }
+    };
+    // Each is told once, up to the first there is no room to remember.
+    assert_eq!(tells(&mut desk, &all, NOW), MOST_HELD + 1);
+    assert_eq!(desk.held.len(), MOST_HELD);
+    assert_eq!(tells(&mut desk, &all, NOW + 1), 0);
+    // Who is owed nothing any more takes up no room.
+    all.drain(..200);
+    assert_eq!(tells(&mut desk, &all, NOW + 1), 0);
+    assert_eq!(desk.held.len(), MOST_HELD - 200);
+    desk.hosts.begin_anew();
+    assert_eq!(tells(&mut desk, &all, NOW + 1), 100);
 }
 
 #[test]

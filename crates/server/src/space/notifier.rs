@@ -407,5 +407,9 @@ impl std::fmt::Debug for Notifier {
 }
 
 #[cfg(test)]
+#[path = "notifier/heard_tests.rs"]
+mod heard_tests;
+
+#[cfg(test)]
 #[path = "notifier_tests.rs"]
 mod tests;

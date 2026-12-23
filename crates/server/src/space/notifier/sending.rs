@@ -8,9 +8,18 @@
 //! An answer is one of three things. Most mean that the other server has
 //! heard, whether it liked it or not, and nothing more is said of that
 //! revision. Some may pass: then the store writes down that it has failed
-//! once more, and the server is left alone for a while. And what a server
-//! answers that does not know such notices is no answer to this one: it stays
-//! owed, and is not said again until there is more to say.
+//! once more. And what a server answers that does not know such notices is no
+//! answer to this one: it stays owed, and is not said again until there is
+//! more to say.
+//!
+//! Of what may pass it matters who said it. A server that calls the error by
+//! a name has looked at what it was told, and there is something about this
+//! repo or this space: the app that manages the space is not there, or the
+//! writer's document cannot be read just now. It says nothing of the other
+//! spaces there, and everything else is told to it as before. An error with
+//! no name comes from whatever stands in front of a server that is not there,
+//! and is the same to everybody. That is no answer, and the server is left
+//! alone.
 
 use super::desk::{End, Task, name};
 use super::hosts::{HOUR_MS, MINUTE_MS, growing};
@@ -19,7 +28,7 @@ use super::{News, asking};
 use crate::oauth::{Ask, Errand, Missing, Told, Trouble};
 use crate::respond::service_token;
 use crate::space::identities::{identity, origin};
-use crate::space::managed::place;
+use crate::space::managed::{self, place};
 use crate::space::notify::{Refused, Word, accept};
 use crate::space::{Office, may_pass};
 use solarpds_drisl::{Key, Map, Value, from_json, to_json};
@@ -36,6 +45,16 @@ pub(super) const WHOLE: Duration = Duration::from_secs(15);
 
 /// How long one server has to answer, as long as the reference gives it.
 pub(super) const PATIENCE: Duration = Duration::from_secs(10);
+
+/// How long a space's host has to answer. It may have to ask the app that
+/// manages the space first, and wait for that as long as anybody does. If it
+/// were given up on before it can say that the app is not there, it would be
+/// taken to be down itself, for all the spaces it has.
+const HOST_PATIENCE: Duration = Duration::from_secs(13);
+const _: () = assert!(
+    HOST_PATIENCE.as_secs() > managed::PATIENCE.as_secs()
+        && HOST_PATIENCE.as_secs() < WHOLE.as_secs()
+);
 
 /// How far ahead of its own clock a server lets a revision be, in
 /// microseconds: five minutes.
@@ -78,7 +97,13 @@ enum Verdict {
     Refused,
     /// The server knows no such notice, or says that it is somewhere else.
     NotThere,
-    /// It may be taken later: after so many seconds, if the server said.
+    /// It may be taken later: after so many seconds, if the server said. This
+    /// one is there, and has nothing against anything else it is told.
+    NotNow(Option<u64>),
+    /// The same, since this repo has been spoken of too often.
+    TooMuch(Option<u64>),
+    /// Nobody is there to take anything, or nobody that knows what this is.
+    /// It may be otherwise later: after so many seconds, if they said.
     Later(Option<u64>),
 }
 
@@ -90,7 +115,12 @@ fn verdict(told: &Told) -> Verdict {
         300..=399 | 501 => Verdict::NotThere,
         400 if error(told).as_deref() == Some("FutureRev") => Verdict::TooNew,
         401 | 403 => Verdict::Unsigned,
-        status if may_pass(status) => Verdict::Later(told.retry_after),
+        status if may_pass(status) => match (status, is_there(told)) {
+            (_, false) => Verdict::Later(told.retry_after),
+            // How often is counted for each writer, by the reference too.
+            (429, true) => Verdict::TooMuch(told.retry_after),
+            (_, true) => Verdict::NotNow(told.retry_after),
+        },
         400..=499 => Verdict::Refused,
         // It speaks no HTTP that anyone could go by.
         _ => Verdict::Later(None),
@@ -103,6 +133,13 @@ fn error(told: &Told) -> Option<String> {
         Value::Text(error) => Some(error.clone()),
         _ => None,
     }
+}
+
+/// Whether an answer comes from the server that was asked, and not from what
+/// stands in front of it and says that it is not there: every server that
+/// speaks XRPC gives its errors names.
+pub(super) fn is_there(told: &Told) -> bool {
+    error(told).is_some()
 }
 
 /// A line for the log about an answer.
@@ -190,7 +227,8 @@ fn repo(office: Office<'_>, job: u64, owed: &Owed) -> End {
             ("data", Value::Bytes(data.to_vec())),
         ]);
         let authorization = format!("Bearer {token}");
-        let told = match post(&mut errand, &at, REPO_UPDATE, Some(&authorization), &body) {
+        let ask = (REPO_UPDATE, HOST_PATIENCE, Some(authorization.as_str()));
+        let told = match post(&mut errand, &at, ask, &body) {
             Ok(told) => told,
             Err(why) => {
                 let end = unanswered(&why);
@@ -210,6 +248,14 @@ fn repo(office: Office<'_>, job: u64, owed: &Owed) -> End {
             Verdict::Later(asked) => {
                 write(office, &now, Outcome::Again);
                 return End::Failed(asked);
+            }
+            Verdict::NotNow(asked) => {
+                write(office, &now, Outcome::Again);
+                return End::NotNow(asked);
+            }
+            Verdict::TooMuch(asked) => {
+                write(office, &now, Outcome::Again);
+                return End::TooMuch(asked);
             }
             Verdict::TooNew => {
                 write(office, &now, Outcome::Again);
@@ -364,8 +410,12 @@ fn judge(office: Office<'_>, job: u64, owed: &Owed) -> End {
             return End::Held(Some(office.memory.now_ms().saturating_add(wait)));
         }
         Err(Refused::App(why)) => {
-            let end = unanswered(&why);
-            if let End::Failed(_) = end {
+            let end = match &why {
+                // The app is there, and what it says of this one is no answer.
+                Missing::Theirs(Trouble::Status(_) | Trouble::Unfit(_)) => End::NotNow(None),
+                _ => unanswered(&why),
+            };
+            if let End::Failed(_) | End::NotNow(_) = end {
                 write(office, &now, Outcome::Again);
             }
             return end;
@@ -427,13 +477,8 @@ fn listener(office: Office<'_>, job: u64, owed: &Owed) -> End {
         object(said)
     };
     let mut errand = Errand::own(office.memory, Instant::now() + PATIENCE);
-    let told = match post(
-        &mut errand,
-        &at,
-        SPACE_UPDATE,
-        None,
-        &said(space, token, update),
-    ) {
+    let body = said(space, token, update);
+    let told = match post(&mut errand, &at, (SPACE_UPDATE, PATIENCE, None), &body) {
         Ok(told) => told,
         Err(why) => {
             let end = unanswered(&why);
@@ -452,6 +497,10 @@ fn listener(office: Office<'_>, job: u64, owed: &Owed) -> End {
         Verdict::Later(asked) => {
             write(office, &now, Outcome::Again);
             End::Failed(asked)
+        }
+        Verdict::NotNow(asked) | Verdict::TooMuch(asked) => {
+            write(office, &now, Outcome::Again);
+            End::NotNow(asked)
         }
         // There is no next step at which to try again, and it is not for
         // ever: the store gives up on it in the end.
@@ -509,7 +558,7 @@ fn live(office: Office<'_>, listener: &Listener, update: &Update) -> End {
     };
     let mut errand = Errand::own(office.memory, Instant::now() + PATIENCE);
     let body = said(&listener.space, &listener.token, step);
-    match post(&mut errand, &at, SPACE_UPDATE, None, &body) {
+    match post(&mut errand, &at, (SPACE_UPDATE, PATIENCE, None), &body) {
         Ok(told) if may_pass(told.status) => End::Unheard(told.retry_after),
         // Whatever they make of it, they are there.
         Ok(_) => End::Answered,
@@ -526,12 +575,13 @@ fn said(space: &str, token: &str, update: Value) -> Value {
     ])
 }
 
-/// Sends one notice. Nobody has the store meanwhile, nor anything else.
+/// Sends one notice: by which method, how long is waited for the answer, and
+/// what it is signed with, if it is. Nobody has the store meanwhile, nor
+/// anything else.
 fn post(
     errand: &mut Errand<'_>,
     at: &str,
-    method: &str,
-    authorization: Option<&str>,
+    (method, patience, authorization): (&str, Duration, Option<&str>),
     body: &Value,
 ) -> Result<Told, Missing> {
     let url = format!("{at}/xrpc/{method}");
@@ -542,7 +592,7 @@ fn post(
         headers: &[],
         json: &json(body),
     };
-    errand.ask(&ask, PATIENCE).inspect_err(|missing| {
+    errand.ask(&ask, patience).inspect_err(|missing| {
         if let Missing::Theirs(Trouble::Unreachable(why)) = missing {
             errand.unreachable(&url, why);
         }

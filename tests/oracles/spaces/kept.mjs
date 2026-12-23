@@ -166,4 +166,22 @@ export const KEPT = [
     answer: 'it did',
     why: 'the reference goes on taking the space to be its own, so that a member who stayed is not heard of at the new server. Solar PDS lets go of it, and tells the new one',
   },
+  {
+    chapter: 'moving',
+    where: 'guest',
+    step: 'all there is after',
+    answer: (expected) => {
+      const { repo, kept } = expected
+      const { repoRev } = kept.writers.find(({ did }) => did === repo.commit.repo)
+      return { ...expected, repo: { ...repo, commit: { ...repo.commit, rev: repoRev } } }
+    },
+    why: 'her repo has a new revision at her new server, and there the list of writers says so from the start. A reader who goes by the list and looks finds what it was told. The reference has the revision of the old server there until she writes again',
+  },
+  {
+    chapter: 'moving',
+    where: 'host',
+    step: 'the old server, asked for the repo of one who stayed',
+    answer: refusal(401, 'BadJwtSignature'),
+    why: 'the credential is signed with a key that is hers no more, and her old server knows that as soon as she has left. The reference knows it once it reads her document again, some time within the hour. A reader asks for a new credential after a 401 and gets it from her new server',
+  },
 ]

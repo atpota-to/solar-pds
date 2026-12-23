@@ -68,24 +68,73 @@ fn a_server_that_says_how_long_to_wait_is_given_that_if_it_is_longer() {
 #[test]
 fn a_server_that_has_answered_begins_anew() {
     let mut hosts = Hosts::default();
+    let mut now = 0;
     for _ in 0..5 {
-        hosts.failed(AT, None, 0, u16::MAX);
+        hosts.failed(AT, None, now, u16::MAX);
+        now = hosts.until(AT, now).unwrap();
     }
-    assert!(hosts.until(AT, 15 * MINUTE_MS).is_some());
-    hosts.passed(AT);
+    assert_eq!(now, 31 * MINUTE_MS);
+    assert!(hosts.passed(AT));
     assert_eq!(hosts.until(AT, 0), None);
+    assert!(!hosts.passed(AT), "it had not failed since");
     hosts.failed(AT, None, 0, u16::MAX);
     assert_eq!(hosts.until(AT, 0), Some(MINUTE_MS));
     // Another is another.
     assert_eq!(hosts.until("https://one.test", 0), None);
     // So does one that was not heard of for a day, and so do all of them
     // after a sleep.
-    hosts.failed(AT, None, 0, u16::MAX);
+    hosts.failed(AT, None, MINUTE_MS, u16::MAX);
+    assert_eq!(hosts.until(AT, MINUTE_MS), Some(3 * MINUTE_MS));
     let next_day = 25 * HOUR_MS;
     hosts.failed(AT, None, next_day, u16::MAX);
     assert_eq!(hosts.until(AT, next_day), Some(next_day + MINUTE_MS));
     hosts.begin_anew();
     assert_eq!(hosts.until(AT, next_day), None);
+}
+
+#[test]
+fn what_is_newer_than_the_last_failure_waits_for_a_minute_and_makes_no_wait_longer() {
+    let mut hosts = Hosts::default();
+    let rev = |n: u64| Some(Tid::from_parts(1_790_000_000_000_000 + n, 0).unwrap());
+    let mut now = 0;
+    for _ in 0..7 {
+        hosts.failed(AT, None, now, u16::MAX);
+        hosts.missed(AT, rev(5));
+        now = hosts.until(AT, now).unwrap();
+    }
+    hosts.failed(AT, None, now, u16::MAX);
+    let hour = now + HOUR_MS;
+    // Only what is newer, and nothing that is no word of a repo.
+    for old in [None, rev(4), rev(5)] {
+        assert_eq!(hosts.until_with(AT, old, now), Some(hour));
+    }
+    let soon = now + MINUTE_MS;
+    assert_eq!(hosts.until_with(AT, rev(6), now), Some(soon));
+    assert_eq!(hosts.until_with(AT, rev(6), soon), None);
+    assert_eq!(hosts.until(AT, soon), Some(hour));
+    // That was not taken either. The next minute begins, for what is newer
+    // still, and the hour ends when it would have.
+    hosts.failed(AT, None, soon, u16::MAX);
+    hosts.missed(AT, rev(6));
+    assert_eq!(hosts.until_with(AT, rev(6), soon), Some(hour));
+    assert_eq!(hosts.until_with(AT, rev(7), soon), Some(soon + MINUTE_MS));
+    // What is known of the newest is not forgotten for something older, nor
+    // for something that has no revision.
+    for old in [None, rev(1)] {
+        hosts.missed(AT, old);
+        assert_eq!(hosts.until_with(AT, rev(6), soon), Some(hour));
+    }
+    // Whoever says how long is given that long by everything.
+    hosts.failed(AT, Some(7200), soon + MINUTE_MS, u16::MAX);
+    let asked = soon + MINUTE_MS + 2 * HOUR_MS;
+    for rev in [None, rev(9)] {
+        assert_eq!(hosts.until_with(AT, rev, soon), Some(asked));
+    }
+    // Nothing is tried twice within the least there is between two tries.
+    let mut hosts = Hosts::default();
+    hosts.failed(AT, None, 0, u16::MAX);
+    hosts.failed(AT, None, MINUTE_MS - 1, u16::MAX);
+    assert_eq!(hosts.until(AT, MINUTE_MS), Some(2 * MINUTE_MS - 1));
 }
 
 #[test]

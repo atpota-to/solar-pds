@@ -2,8 +2,8 @@
 //! their repo makes of it, and what comes of each answer.
 
 use super::super::round::tests::{
-    CHECK, LATEST, READER, Two, after, asked_at, hosted, is_at, managed, rests, says, settle, two,
-    updates, writers,
+    CHECK, LATEST, READER, Two, after, asked_at, hosted, is_at, managed, refuses, rests, says,
+    settle, two, updates, writers,
 };
 use super::*;
 use crate::oauth_support::{claims, now};
@@ -167,18 +167,26 @@ fn who_is_not_there_to_ask_is_passed_over() {
 
 /// One that has never heard of the question is there all the same, and hears
 /// what it is owed. One that cannot answer now is not asked for the next
-/// writer it has.
+/// writer it has, unless it says that this is about the first.
 #[test]
 fn a_server_that_does_not_know_the_question_is_not_left_alone_for_it() {
-    for (status, times) in [(501, 2), (404, 2), (503, 1), (429, 1)] {
+    for (answer, times) in [
+        (says(501, ""), 2),
+        (says(404, ""), 2),
+        (says(503, ""), 1),
+        (says(429, ""), 1),
+        (refuses(503, "ServiceUnavailable"), 2),
+        (refuses(429, "RateLimitExceeded"), 1),
+    ] {
         let mut two = two();
         two.hears_of(&two.ben.did, 1);
         two.hears_of(&two.bea.did, 2);
-        two.world.say(LATEST, status, None, "");
+        let said = answer.clone();
+        two.world.does(LATEST, move |_| said.clone());
         again(&mut two);
         let asked = two.world.asked();
         let asked = asked.iter().filter(|asked| asked.at.starts_with(LATEST));
-        assert_eq!(asked.count(), times, "{status}");
+        assert_eq!(asked.count(), times, "{answer:?}");
     }
 }
 

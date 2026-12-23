@@ -288,7 +288,8 @@ fn a_host_that_is_away_for_a_night_hears_everything_once_it_is_back() {
     settle(&two.away);
     two.write(&two.bea, "evening");
     let last = two.ben_writes("later that evening");
-    // Neither another repo nor another revision makes it any sooner.
+    // Neither another repo nor another revision makes it any sooner than
+    // half a minute.
     settle(&two.away);
     after(&two.away, 29 * 1000);
     assert_eq!(asked_at(&two.world, HOME).len(), 1);
