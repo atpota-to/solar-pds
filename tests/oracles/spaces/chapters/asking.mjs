@@ -112,7 +112,7 @@ export const wrongWords = (server) => async (page) => {
   await page.step('a page of a word', () => app.get('com.atproto.space.listRecords', { ...mine, limit: 'many' }))
   await page.step('a body that is no JSON', () => app.ask('POST', 'com.atproto.space.deleteSpace', { body: '{', type: 'application/json' }), ({ status, json }) => ({ status, error: json?.error }))
   await page.step('a body without what it must have', () => app.post('com.atproto.space.createRecord', { space, repo: me.did, collection: NOTE }))
-  await page.step('a body packed in a way nobody knows', () => app.ask('POST', 'com.atproto.space.deleteSpace', { json: { space }, headers: { 'content-encoding': 'nonsense' } }))
+  await page.step('a body packed in a way nobody knows', () => app.ask('POST', 'com.atproto.space.updateSpace', { json: { space, policy: member() }, headers: { 'content-encoding': 'nonsense' } }))
   await page.step('no body', () => app.ask('POST', 'com.atproto.space.deleteSpace', {}))
   await page.step('an archive said to be JSON', () => app.ask('POST', 'com.atproto.space.importRepo', { body: '{}', type: 'application/json' }))
   await page.step('a method with another service named, which is answered here all the same', () =>

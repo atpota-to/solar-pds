@@ -75,6 +75,20 @@ export const KEPT = [
     why: 'a name under those of spaces is never handed on to the AppView, which has no part in them',
   },
 
+  // ── Requests that are not ──
+  {
+    chapter: 'requests that are not',
+    step: 'a body that is no JSON',
+    answer: refusal(400, 'InvalidRequest'),
+    why: 'SyntaxError is what the language of the reference calls its own fault, and no lexicon has it. InvalidRequest is what every method may say',
+  },
+  {
+    chapter: 'writing',
+    step: 'a record past what a request may hold',
+    answer: refusal(400, 'InvalidRequest'),
+    why: 'Solar PDS says so of a body or a record that is too large in its other methods too, and the name the reference has here is again that of a fault inside it',
+  },
+
   // ── Notices ──
   {
     chapter: 'notices taken',
