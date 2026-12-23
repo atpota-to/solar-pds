@@ -163,6 +163,7 @@ solarpds move-in <store> --from <pds url> --handle <handle> --password <password
                  [--leave-space <space>]... [--replace-space <space>]...
 solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
                   [--email <email>] [--invite <code>] [--plc <url>] [--without-spaces]
+                  [--leave-space <space>]... [--replace-space <space>]...
                   [--let-go <space>]...
 ```
 
@@ -223,9 +224,7 @@ there already, as when moving back. If the account is in a space it stops
 before anything here changes if that server is from before spaces, or if the
 password is one made for an app, which may not bring them in. A server from
 before spaces usually says so before the account is made there; if not, the
-account stays there, deactivated, the run says so, and the next one finds it.
-Then it deactivates the account here, so that a write made while the move runs
-is refused rather than left behind. It sends the repo, written to a file
+account XX It sends the repo, written to a file
 beside the store and sent from it; the blobs the new server says it is
 missing; the preferences; and then each space, with what the new server has of
 it compared with what was sent.
@@ -234,14 +233,13 @@ Once all of it is there, it signs the operation the new server recommends,
 keeping any other rotation keys, such as the owner's recovery key, ahead of
 the new server's; checks and sends it; and activates the account there. Only
 then does this store let go of the account's own spaces, each once the new
-server says that it has it and what the account wrote in it. One that it does
-not have is named and stays here, and the command ends with 1; if the account
-has deleted it there meanwhile, `--let-go <space>` lets go of it all the same.
-Until a space is let go of, what others on this server write in it does not
-reach the new one. A space that the account had deleted here is deleted at the
-new server too if that has it from before, which is asked before the operation
-is sent. A run that only finishes a move cannot tell by then whether it was
-made again there, so it names the space and leaves it.
+server lists it, if what is here of it has been there as it is. One of which
+that is not so is named and stays here, and the command ends with 1; `--let-go
+<space>` lets go of it all the same. Until a space is let go of, what others on
+this server write in it does not reach the new one. A space that the account had
+deleted here is deleted at the new server too if that has it from before, and
+has not changed it since. A run that only finishes a move cannot tell by then
+whether it was made again there, so it names the space and leaves it.
 
 If anything fails before the directory can have taken the operation, because
 it was never sent or the directory refused it, the account is made active here
@@ -265,27 +263,58 @@ account is deactivated there. After `move-out` it is still in this store. It is
 also the way to move to a server from before spaces. Coming from one needs
 nothing: `move-in` says that there are none to bring.
 
-`--leave-space <space>` has `move-in` leave one space as it is, at the old
-server and here, so that one that cannot be copied does not keep the others.
-It may be given more than once, and the second run needs it as well.
+### a space that both servers have something of
 
-An account that comes home can find something of its spaces here from before.
-What went along when it left is what the other server had then, so what that
-server has now takes its place, and where that is nothing, because it was
-deleted there, it is deleted here too. That is taken from the server that the
-account went to from here, and only once it has said so when asked for the space
-by name. If the account has been on to another server since, that one may never
-have been given what is here, and is not believed.
+An account that comes home, or goes back to where it was, can find something of
+its spaces from before. For each space [the store](store.md) keeps with which
+server it was last the same, and what stood here and there at that time. Both
+commands look at what is here, at what is there and at that, and decide before
+they change anything of the space:
 
-What stayed here with `--without-spaces` was said to stay, so if the old server
-has something else by now in one of those spaces, `move-in` changes neither. It
-names the space, says how to keep the records that are here in a file, and asks
-for no code. `--replace-space <space>` then has what the old server has take the
-place of what the account has here, also where that is nothing, and in a space
-of its own the policy and the members go with it. `--leave-space` keeps what is
-here. Once a space has been copied the next run needs no `--replace-space` for
-it. A space that somebody else here keeps stays as it is, but for what this
-account wrote in it.
+- What only the other server has changed since is taken by `move-in`, and left
+  there by `move-out`. That it is gone there is such a change, so `move-in`
+  deletes here what was deleted there, and says so.
+- What only this one has changed stays here with `move-in`, and is sent with
+  `move-out`. One that was deleted here stays deleted, and is deleted there.
+- If both have changed it, or it is not known that it ever was the same, nobody
+  guesses. The space is named, with how to have which, nothing of it is changed,
+  and the move stops before anything is final. `move-out` stops before the account
+  is deactivated here, and changes nothing at either server.
+
+Whether something was changed is told by the digest of what the account wrote,
+and by one of the policy and the members. A revision tells nothing: two servers
+that do not know of each other each count on.
+
+`--replace-space <space>` has what the account has where it is take the place of
+what the server it goes to has, also where that is nothing, and in a space of
+its own the policy and the members go with it. `--leave-space <space>` leaves one
+space as it is at both, which is also for one that cannot be copied, so that it
+does not keep the others. Both may be given more than once. The second run of
+`move-in` needs `--leave-space` as well, and no `--replace-space` once the space
+has been copied.
+
+What is here is only taken for old if it was the same at the very server that is
+asked, and if that is the one the directory names. If the account has been on to
+another server since, that one may never have been given what is here. It is
+believed when it has something of a space that is not here, and otherwise the
+space is named. Nothing is taken for gone because a list leaves it out: the
+server is asked for each space by its name, and has to answer that there is no
+such space, or no repo of the account's in it. A space that its list leaves out
+and that it has is a fault of that server's, and stops the move.
+
+A server that answers so is believed, though, also when it is wrong. One that was
+itself put back to a copy from before the space was made answers so. So does one
+that the account has left since, for a space that went on to the next server: if
+the account then came back to it without its spaces, and comes here from there,
+what is here of them is deleted, though the server in between still has them.
+Each is named when it is deleted.
+
+A server that an account was sent to by another's `move-out` is not told which
+one that was. If the account leaves it, and is fetched again later with
+`move-in` run there, that asks about each space that is not the same at both.
+
+A space that somebody else here keeps stays as it is, but for what this account
+wrote in it.
 
 Only one move of an account may be under way at a time. Two runs at once are
 kept from making it active at both servers, but one that was held up goes on

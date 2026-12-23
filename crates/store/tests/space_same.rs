@@ -72,6 +72,7 @@ fn bring(from: &World, to: &World, uri: &str, server: &str) {
             space(uri),
             &mut &meta(from, uri)[..],
             server,
+            true,
             START,
         )
         .unwrap();
@@ -128,6 +129,7 @@ fn what_came_from_a_server_is_the_same_there_until_it_is_another_here() {
             space(&own),
             &mut &meta(&old, &own)[..],
             OLD,
+            true,
             START,
         )
         .unwrap();
@@ -181,31 +183,39 @@ fn a_repo_that_is_here_as_it_was_there_has_not_to_come_again() {
     old.write(&old.alice, &own, START + 1);
     w.store.deactivate(ALICE, START).unwrap();
     bring(&old, &w, &own, OLD);
-    let there = same(&w, &own).unwrap().there;
-    assert!(there.is_some());
+    let before = same(&w, &own).unwrap();
+    assert!(before.there.is_some());
 
     // Somebody has been let in meanwhile, and nothing was written.
-    let import = |server: &str| {
+    let import = |repo_follows: bool| {
         let bytes = meta(&old, &own);
+        let own = space(&own);
         w.store
-            .space_meta_import_from(&w.alice, space(&own), &mut &bytes[..], server, START)
+            .space_meta_import_from(&w.alice, own, &mut &bytes[..], OLD, repo_follows, START)
             .unwrap();
-        same(&w, &own).unwrap()
+        same(&w, own.as_str()).unwrap()
     };
     old.put_members(&own, &[(BOB, WRITES)], START + 2);
-    let again = import(OLD);
-    assert_eq!((again.settings, again.there), (live(&old, &own), there));
-    // Of another server nothing is known of that.
-    assert_eq!(import(NEW).there, None);
-    // And here it is another by now.
-    bring(&old, &w, &own, OLD);
+    let settings = live(&old, &own);
+    assert_ne!(before.settings, settings);
+    let again = SameAt { settings, ..before };
+    assert_eq!(import(false), again);
+
+    // What was written here since is not at the other server, and it is still
+    // known what was. Unless it is to go, when what is here has nothing to say.
     w.store.activate(ALICE, START + 3).unwrap();
-    w.store
-        .space_clear(&w.alice, space(&own), &|_| true, START + 3)
-        .unwrap();
+    w.write(&w.alice, &own, START + 3);
     w.store.deactivate(ALICE, START + 4).unwrap();
-    let again = import(OLD);
-    assert_eq!((again.here, again.there), (nothing_written(), None));
+    assert_eq!(import(false), again);
+    let head = w.store.space_head(&w.alice, space(&own)).unwrap().unwrap();
+    let here = w.store.space_written_data(&head).unwrap();
+    assert_ne!(here, again.here);
+    let to_go = SameAt {
+        here,
+        there: None,
+        ..again
+    };
+    assert_eq!(import(true), to_go);
 }
 
 #[test]
@@ -259,6 +269,7 @@ fn an_archive_that_is_no_good_changes_nothing_that_is_known() {
             space(&own),
             &mut &meta[..meta.len() - 1],
             NEW,
+            true,
             START,
         )
         .unwrap_err();

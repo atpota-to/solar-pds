@@ -196,20 +196,23 @@ impl Store {
         archive: &mut dyn Read,
         now_micros: u64,
     ) -> Result<Changed, SpaceError> {
-        self.space_meta_import_from(account, space, archive, "", now_micros)
+        self.space_meta_import_from(account, space, archive, "", true, now_micros)
     }
 
     /// The same of an archive that came from the server at this address: see
     /// [`SameAt::server`]. If the account is not active here, the space's settings
-    /// are then the same at both, and it is kept that they are. What there was of
-    /// the account's repo in it has still to come, unless what is here of that is
-    /// what was the same there before.
+    /// are then the same at both, and it is kept that they are.
+    ///
+    /// `repo_follows` is whether the account's repo in it is to come from there
+    /// too, in the place of what is here of it. Without that, what was known of the
+    /// repo is so still.
     pub fn space_meta_import_from(
         &self,
         account: &Account,
         space: SpaceRef<'_>,
         archive: &mut dyn Read,
         server: &str,
+        repo_follows: bool,
         now_micros: u64,
     ) -> Result<Changed, SpaceError> {
         if space.authority().as_str() != account.did {
@@ -279,16 +282,17 @@ impl Store {
             }
         }
         if moving {
-            let here = self.written_now(account, space)?;
             let known = self.space_same(account, space)?;
+            let (here, there) = match known.filter(|_| !repo_follows) {
+                Some(known) => (known.here, known.there),
+                None => (self.written_now(account, space)?, None),
+            };
             let same = SameAt {
                 server: server.to_owned(),
                 went: false,
                 settings: self.space_settings(account, space)?,
                 here,
-                there: known
-                    .filter(|known| known.server == server && known.here == here)
-                    .and_then(|known| known.there),
+                there,
             };
             keep(&tx, account.id, id, &same)?;
         }

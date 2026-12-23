@@ -100,4 +100,10 @@ fn new_revisions_do_not_have_a_third_server_believed() {
         "{}",
         ran.said
     );
+    // She is asked about both, before anything is final.
+    assert!(!ran.ok);
+    for uri in [&own, &far] {
+        says(&ran.said, &format!("--replace-space {uri} to have"));
+    }
+    assert_eq!(third.asked(CODE), 0);
 }

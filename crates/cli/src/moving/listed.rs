@@ -5,9 +5,13 @@
 use super::remote::{Failed, Remote, text_of};
 use super::space_of;
 use solarpds_drisl::Value;
+use solarpds_store::Store;
+use solarpds_store::space::{Settings, SpaceError, archive_settings};
 use solarpds_syntax::{SpaceRef, Tid};
 use std::collections::HashSet;
+use std::fs::File;
 use std::hash::{BuildHasher, RandomState};
+use std::io::{Read, Seek};
 
 /// Where a repo stands: its revision, and the digest of its records.
 pub(super) type Head = (Tid, [u8; 32]);
@@ -23,6 +27,10 @@ const MOST: usize = 200_000;
 /// How many pages in a row may name nothing new. A server that leaves something
 /// out of a page may send an empty one, and has more after it.
 const EMPTY_PAGES: usize = 20;
+
+/// The most taken of a space's policy, members and writers, in bytes: as much as
+/// a server takes of them from an app.
+const MAX_META: u64 = 4 * 1024 * 1024;
 
 /// How long a cursor may be, in bytes.
 const CURSOR: usize = 1024;
@@ -41,13 +49,6 @@ impl Listed {
     /// Its reference, which was looked at when the list was read.
     pub(super) fn space(&self) -> Result<SpaceRef<'_>, String> {
         space_of(&self.space)
-    }
-
-    /// Whether the account is the space's authority, and so brings its policy
-    /// and its members along besides its own repo.
-    pub(super) fn is_of(&self, did: &str) -> bool {
-        self.space()
-            .is_ok_and(|space| space.authority().as_str() == did)
     }
 }
 
@@ -168,6 +169,56 @@ pub(super) fn head_there(server: &Remote, space: &str, did: &str) -> Result<Opti
             ),
         }),
     }
+}
+
+/// What a server has of a space besides the repos in it, where the account is the
+/// space's authority: the settings, and the archive they came in, with the
+/// writers. Without one it is gone there, which only a server that says so by
+/// name is believed.
+///
+/// It is written to a file of `store`'s first, since that is locked for as long
+/// as it takes an archive in.
+pub(super) fn settings_there(
+    server: &Remote,
+    space: SpaceRef<'_>,
+    store: &Store,
+) -> Result<(Settings, Option<File>), Failed> {
+    let here = |words: String| Failed {
+        status: None,
+        error: None,
+        words,
+    };
+    let there = |words: String| Failed {
+        status: Some(200),
+        ..here(words)
+    };
+    let query = [("space", space.as_str())];
+    let mut answer = match server.open("com.atproto.space.exportSpaceMeta", &query) {
+        Err(e) if e.is("SpaceNotFound") || e.is("SpaceDeleted") => {
+            return Ok((Settings::Deleted, None));
+        }
+        answer => answer?,
+    };
+    let mut file = store.scratch().map_err(|e| here(e.to_string()))?;
+    let copied = std::io::copy(&mut (&mut answer.body).take(MAX_META + 1), &mut file);
+    if let Some(failure) = answer.body.failure() {
+        return Err(there(format!(
+            "its policy and members did not come whole: {failure}"
+        )));
+    }
+    if copied.map_err(|e| here(e.to_string()))? > MAX_META {
+        return Err(there("its policy and members are more than 4 MiB".into()));
+    }
+    let digest = file
+        .rewind()
+        .map_err(|e| SpaceError::Store(solarpds_store::Error::Io(e)))
+        .and_then(|()| archive_settings(&mut file))
+        .map_err(|e| match e {
+            SpaceError::Store(e) => here(e.to_string()),
+            e => there(e.to_string()),
+        })?;
+    file.rewind().map_err(|e| here(e.to_string()))?;
+    Ok((Settings::Live(digest), Some(file)))
 }
 
 /// A revision and a digest as answers give them.

@@ -19,16 +19,17 @@ mod leaving;
 mod listed;
 mod out;
 mod remote;
+mod same;
 
 pub use into::move_in;
 pub use out::move_out;
 
 use crate::now_micros;
-use remote::{Failed, Remote, text_of};
+use remote::{Failed, Remote};
 use solarpds_drisl::Value;
-use solarpds_repo::plc::{self, PDS_SERVICE, State};
+use solarpds_repo::plc::{self, State};
 use solarpds_server::plc_directory::{self, SubmitError};
-use solarpds_store::{Account, Store};
+use solarpds_store::Store;
 use solarpds_syntax::SpaceRef;
 use std::fmt;
 
@@ -51,10 +52,14 @@ fn current(directory: &str, did: &str) -> Result<(State, Vec<Value>), String> {
     Ok((state, log))
 }
 
+/// A server's address, written as every other way to write it is.
+fn address(url: &str) -> String {
+    url.trim_end_matches('/').to_ascii_lowercase()
+}
+
 /// Whether two addresses are the same server's, however each is written.
 fn same_address(one: &str, other: &str) -> bool {
-    let plain = |url: &str| url.trim_end_matches('/').to_ascii_lowercase();
-    plain(one) == plain(other)
+    address(one) == address(other)
 }
 
 /// Whether a DID's state names the server at this address as the account's.
@@ -62,38 +67,29 @@ fn names(state: &State, address: &str) -> bool {
     state.pds().is_some_and(|pds| same_address(pds, address))
 }
 
-/// Whether a server is the one that a DID's state names as the account's, though
-/// it is asked at another address than it goes by. It is if what it would have
-/// the identity say, to the session there is, is what the identity says: where
-/// it is, and the key it signs the account's repo with, which no other has.
-fn is_named(state: &State, server: &Remote) -> Result<bool, Failed> {
-    let recommended = server.get("com.atproto.identity.getRecommendedDidCredentials", &[])?;
-    let Ok(its) = plc::state_of(&recommended) else {
-        return Ok(false);
-    };
-    Ok(its.pds().is_some_and(|pds| names(state, pds))
-        && its.signing_key().is_some()
-        && its.signing_key() == state.signing_key())
+/// What a server would have the account's identity say, to the session there is:
+/// where it is, and the key it signs the account's repo with.
+fn recommended(server: &Remote) -> Result<State, Failed> {
+    let said = server.get("com.atproto.identity.getRecommendedDidCredentials", &[])?;
+    plc::state_of(&said).map_err(|e| Failed {
+        status: Some(200),
+        error: None,
+        words: format!("{}'s recommended credentials: {e}", server.base),
+    })
 }
 
-/// The address of the account's server in the DID document that is kept here.
-/// Once the account has moved away that is the server it went to.
-fn kept_pds(store: &Store, account: &Account) -> Result<Option<String>, String> {
-    let Some(doc) = store.did_doc(account).map_err(|e| e.to_string())? else {
-        return Ok(None);
-    };
-    let doc = Value::decode(&doc).map_err(|e| e.to_string())?;
-    let Some(Value::Array(services)) = doc.get("service") else {
-        return Ok(None);
-    };
-    let pds = services.iter().find(|service| {
-        text_of(service, "id")
-            .and_then(|id| id.rsplit_once('#'))
-            .is_some_and(|(_, name)| name == PDS_SERVICE)
-    });
-    Ok(pds
-        .and_then(|pds| text_of(pds, "serviceEndpoint"))
-        .map(str::to_owned))
+/// Whether two states name the same key for an account's repo, which only the
+/// server that the account is at has.
+fn same_key(one: &State, other: &State) -> bool {
+    one.signing_key().is_some() && one.signing_key() == other.signing_key()
+}
+
+/// Whether a server is the one that a DID's state names as the account's, though
+/// it is asked at another address than it goes by. It is if what it would have
+/// the identity say is what the identity says.
+fn is_named(state: &State, server: &Remote) -> Result<bool, Failed> {
+    let its = recommended(server)?;
+    Ok(its.pds().is_some_and(|pds| names(state, pds)) && same_key(&its, state))
 }
 
 /// A word as it is typed into a shell: as it is, unless there is something in it
@@ -115,6 +111,17 @@ fn space_given(flag: &str, space: &str) -> Result<String, String> {
             "{flag} is given {space:?}, which is not the name of a space: one is named like \
              at:space/did:web:forum.example.com/com.example.group/general"
         )),
+    }
+}
+
+/// Refuses a space that is given to this flag and to `--leave-space`.
+fn either_goes_or_stays(goes: &[String], flag: &str, stays: &[String]) -> Result<(), String> {
+    match goes.iter().find(|space| stays.contains(space)) {
+        Some(space) => Err(format!(
+            "{space} is given to both {flag} and --leave-space: what is here of it either goes or \
+             stays"
+        )),
+        None => Ok(()),
     }
 }
 

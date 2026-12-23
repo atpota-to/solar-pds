@@ -3,12 +3,12 @@
 use super::arriving::{Arriving, as_it_left};
 use super::remote::{Failed, Remote, object, text_of};
 use super::{
-    Sent, canonical, current, handle_free, keep_identity, names, password_from_stdin, same_address,
-    send_operation, space_given, typed, unended, writes_open,
+    Sent, canonical, current, either_goes_or_stays, handle_free, keep_identity, names,
+    password_from_stdin, same_address, send_operation, space_given, typed, unended, writes_open,
 };
 use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_kem_key, new_signing_key, now_micros, open};
 use solarpds_drisl::{Cid, Key, Map, Value};
-use solarpds_repo::plc::{PDS_KIND, PDS_SERVICE, Service, State};
+use solarpds_repo::plc::{self, PDS_KIND, PDS_SERVICE, Service, State};
 use solarpds_repo::{Curve, PublicKey, SigningKey};
 use solarpds_server::plc_directory;
 use solarpds_store::{Account, BlobAdded, BlobError, ImportOptions, Store};
@@ -97,15 +97,7 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
     for key in &recovery {
         PublicKey::from_did_key(key).map_err(|_| format!("{key:?} is not a did:key"))?;
     }
-    if let Some(space) = replace_space
-        .iter()
-        .find(|space| leave_space.contains(space))
-    {
-        return Err(format!(
-            "{space} is given to both --replace-space and --leave-space: what is here of it either \
-             goes or stays"
-        ));
-    }
+    either_goes_or_stays(&replace_space, "--replace-space", &leave_space)?;
     if without_spaces && !replace_space.is_empty() {
         return Err(
             "--replace-space takes what the old server has in a space, and --without-spaces takes \
@@ -359,7 +351,7 @@ impl MoveIn<'_> {
             state,
             replace: &self.replace_space,
             leave: &self.leave_space,
-            straight: OnceCell::new(),
+            server: OnceCell::new(),
         }
     }
 
@@ -496,7 +488,14 @@ impl MoveIn<'_> {
         let has_kem = is == canonical(&wanted);
         if has_kem || is == canonical(&without_kem) {
             println!("the PLC directory names this server for {did} already: finishing the move");
-            self.look_back(&old, &mut store, &account, &state)?;
+            // Where the account was before it was here.
+            let before = log
+                .iter()
+                .rev()
+                .filter_map(|op| plc::state_of(op).ok())
+                .find(|was| !names(was, &self.address()))
+                .unwrap_or_else(|| state.clone());
+            self.look_back(&old, &mut store, &account, &before)?;
             let finished = self.finish_after(&old, &store, &did, &state);
             // An older version of this program left the key for spaces as it
             // was. The move is sound, and is not to be made twice for that.

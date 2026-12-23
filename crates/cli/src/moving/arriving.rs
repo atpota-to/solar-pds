@@ -7,30 +7,27 @@
 //! here is not asked for.
 //!
 //! An account that was here before may have left something here, and written or
-//! deleted something else since. What went along with it when it left is what
-//! the old server had then, so what that has now takes its place, also where it
-//! is nothing. What did not go along was said to stay here. Both cannot be had,
-//! so where there is something else at the old server its owner is asked which:
-//! see [`Way`].
+//! deleted something else since. What is to be done with each space is decided
+//! before anything of it is changed, by [`way`]: what has not been changed here
+//! since it was the same there gives way to what the old server has now, also
+//! where that is nothing. Where it cannot be told, the account's owner is asked.
 
 use super::into::take_blob;
-use super::listed::{Head, Heard, Listed, each_space, head_there};
+use super::listed::{Head, Heard, Listed, each_space, head_there, settings_there};
 use super::remote::{Failed, Remote};
-use super::{Few, is_named, kept_pds, names, same_address, space_of, typed, unended};
+use super::same::{Going, Side, Way, same_now, way};
+use super::{Few, address, names, recommended, same_key, space_of, typed, unended};
 use crate::now_micros;
 use solarpds_drisl::Cid;
 use solarpds_repo::plc::State;
-use solarpds_space::SetHash;
-use solarpds_store::space::{ArchiveError, SpaceError, SpaceHead};
+use solarpds_store::space::{
+    ArchiveError, SameAt, Settings, SpaceError, SpaceHead, nothing_written,
+};
 use solarpds_store::{Account, Store};
 use solarpds_syntax::SpaceRef;
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
-use std::io::{Read, Seek};
-
-/// The most taken of a space's policy, members and writers, in bytes: as much as
-/// a server takes of them from an app.
-const MAX_META: u64 = 4 * 1024 * 1024;
+use std::fs::File;
 
 /// What an account has in spaces, being copied here.
 pub(super) struct Arriving<'a> {
@@ -42,16 +39,17 @@ pub(super) struct Arriving<'a> {
     pub(super) path: &'a str,
     /// The account, as it is here.
     pub(super) account: &'a Account,
-    /// What the account's DID is now.
+    /// What the account's DID was while it was somewhere else, which is now if
+    /// it names no server here yet.
     pub(super) state: &'a State,
     /// The spaces in which what the old server has is to take the place of what
     /// is here, whatever that is.
     pub(super) replace: &'a [String],
     /// The spaces that are to stay as they are, at both.
     pub(super) leave: &'a [String],
-    /// Whether the account comes straight home, once that has been asked: see
-    /// [`Arriving::straight`].
-    pub(super) straight: OnceCell<bool>,
+    /// The old server's address as the identity names it, once that has been
+    /// asked: see [`Arriving::server`].
+    pub(super) server: OnceCell<String>,
 }
 
 /// What came of copying.
@@ -119,23 +117,20 @@ impl From<Trouble> for String {
     }
 }
 
-/// What is to be done with what is here of a space, by what the old server has.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Way {
-    /// It was asked for that nothing is done with it.
-    Leave,
-    /// It is a copy of what is there, or neither has anything.
-    Same,
-    /// It is newer than what is there, and no copy of it: the account wrote it
-    /// here, before it left without its spaces.
-    Newer,
-    /// What is there is to take its place.
-    Bring,
-    /// It is from there, or went there when the account left, and there is
-    /// nothing there any more: it is to go.
-    Clear,
-    /// It is not from there and did not go there, and there is something else.
-    Both,
+/// A space that has been looked at, here and at the old server.
+struct Seen {
+    /// What is here.
+    here: Side,
+    /// What is there.
+    there: Side,
+    /// When it was last the same at another server.
+    known: Option<SameAt>,
+    /// What is to be done with it.
+    way: Way,
+    /// Whether that is only so because it was asked for by name.
+    named: bool,
+    /// The settings that are there, as they came, if it is the account's own.
+    settings: Option<File>,
 }
 
 impl Arriving<'_> {
@@ -182,7 +177,6 @@ impl Arriving<'_> {
     /// others write in them all the time, which is no reason to begin again.
     pub(super) fn check(&mut self) -> Result<(), String> {
         let (old, did, left) = (self.old, self.account.did.as_str(), self.leave);
-        let again = "run move-in again without --token to copy it again";
         let mut unlisted = self.here_or_named()?;
         let without = |space: &str, why: String| {
             format!(
@@ -195,42 +189,14 @@ impl Arriving<'_> {
         let heard = each_space(old, did, left, &mut |listed| {
             unlisted.remove(&listed.space);
             let space = listed.space()?;
-            let without = |why| without(space.as_str(), why);
-            let copied = format!(
-                "what {did} has in {space} at {} has not been copied here: {again}",
-                old.base
-            );
-            let there = listed.head.clone().map_err(without)?;
-            let way = self.way(space, there, false)?;
-            match way {
-                Way::Leave => {
-                    println!("{}", self.is_left(space, true));
-                    return Ok(());
-                }
-                Way::Both => {
-                    return Err(format!(
-                        "{space}: {}. Run move-in again without --token",
-                        self.both(space, there)
-                    ));
-                }
-                _ => {}
+            if self.is_to_stay(space) {
+                println!("{}", self.is_left(space, true));
+                return Ok(());
             }
-            if listed.is_of(did) {
-                if !self.is_brought(space)? {
-                    return Err(copied);
-                }
-                self.bring_meta(space).map_err(|e| without(e.into()))?;
-            }
-            match way {
-                Way::Bring if self.is_empty(space)? => Err(copied),
-                Way::Bring => Err(format!(
-                    "{did} has been written to in {space} at {} since it was copied here; the \
-                     copy here would lose that: {again}",
-                    old.base
-                )),
-                Way::Clear => Err(self.is_gone(space)),
-                Way::Leave | Way::Same | Way::Newer | Way::Both => Ok(()),
-            }
+            let without = |why| without(&listed.space, why);
+            let head = listed.head.clone().map_err(without)?;
+            let seen = self.look(space, head).map_err(|e| without(e.into()))?;
+            self.is_still(space, seen, &without)
         })?;
         if heard == Heard::NoSuchMethod {
             return match self.brought()? {
@@ -247,29 +213,68 @@ impl Arriving<'_> {
             let named = space_of(space)?;
             if left.contains(space) {
                 println!("{}", self.is_left(named, false));
-            } else if self.here(named)? {
-                if self.is_brought(named)? {
-                    return Err(format!(
-                        "{space} has been deleted at {} since it was copied here: run move-in \
-                         again without --token to delete it here too",
-                        old.base
-                    ));
-                }
-            } else {
-                let way = self.left_out(named).map_err(|e| without(space, e.into()))?;
-                match way {
-                    Way::Clear => return Err(self.is_gone(named)),
-                    Way::Both => {
-                        return Err(format!(
-                            "{space}: {}. Run move-in again without --token",
-                            self.both(named, None)
-                        ));
-                    }
-                    _ => {}
-                }
+                continue;
             }
+            let without = |why| without(space, why);
+            let Some(seen) = self.left_out(named).map_err(|e| without(e.into()))? else {
+                continue;
+            };
+            // One that was brought by its name is as it was brought.
+            if !seen.is_gone() && seen.way != Way::Same {
+                return Err(without(self.leaves_out(named).into()));
+            }
+            self.is_still(named, seen, &without)?;
         }
         Ok(())
+    }
+
+    /// Whether a space is here as this move is to have it; if not, the error says
+    /// what is to be done, or is what `without` makes of a fault. If only others
+    /// have been at it since it was copied, that is copied once more.
+    fn is_still(
+        &mut self,
+        space: SpaceRef<'_>,
+        seen: Seen,
+        without: &dyn Fn(String) -> String,
+    ) -> Result<(), String> {
+        let (did, from) = (&self.account.did, &self.old.base);
+        let again = "run move-in again without --token to copy it again";
+        let gone = seen.is_gone();
+        match seen.way {
+            Way::Ask => {
+                return Err(format!(
+                    "{space}: {}. Run move-in again without --token",
+                    self.both(space, &seen)
+                ));
+            }
+            Way::Theirs if gone && seen.here.is_live() => {
+                return Err(format!(
+                    "{space} has been deleted at {from} since it was copied here: run move-in \
+                     again without --token to delete it here too"
+                ));
+            }
+            Way::Theirs if seen.is_cleared() && seen.here.is_written() => {
+                return Err(format!(
+                    "{from} has nothing of {did}'s in {space} any more, and here there is still \
+                     what it had: run move-in again without --token to delete it here too"
+                ));
+            }
+            Way::Theirs if !gone && !seen.is_copied() => {
+                return Err(format!(
+                    "what {did} has in {space} at {from} has not been copied here: {again}"
+                ));
+            }
+            Way::Theirs if !gone && !seen.is_same_repo() => {
+                return Err(format!(
+                    "{did} has been written to in {space} at {from} since it was copied here; the \
+                     copy here would lose that: {again}"
+                ));
+            }
+            Way::Theirs | Way::Same | Way::Ours => {}
+        }
+        self.take(space, seen, false)
+            .map(|_| ())
+            .map_err(|e| without(e.into()))
     }
 
     /// Copies the blobs the repos here name that are not here yet; returns how
@@ -353,60 +358,19 @@ impl Arriving<'_> {
     }
 
     /// Copies what the account has in one space, if it is not here as it is
-    /// there; says whether there was anything to copy. What is to be done is
-    /// known before anything of the space is changed.
+    /// there; says whether there was anything to copy.
     fn bring(&mut self, listed: &Listed, moved: bool) -> Result<bool, Trouble> {
         let space = listed.space()?;
         if self.is_to_stay(space) {
             println!("{}", self.is_left(space, true));
             return Ok(false);
         }
-        let own = listed.is_of(&self.account.did);
-        let there = listed.head.clone().map_err(Trouble::This)?;
-        let way = self.way(space, there, moved)?;
-        if way == Way::Both {
-            return Err(Trouble::This(if moved {
-                format!(
-                    "what is here did not come from {}, and is left",
-                    self.old.base
-                )
-            } else {
-                self.both(space, there)
-            }));
+        let head = listed.head.clone().map_err(Trouble::This)?;
+        let mut seen = self.look(space, head)?;
+        if !moved && self.is_to_go(space) {
+            seen.replace();
         }
-        let mut new = false;
-        // The space first, which the authority's own repo in it needs here: some
-        // of what is in that is written from the policy and the members.
-        if own {
-            new = !self.here(space)?;
-            self.bring_meta(space)?;
-        }
-        match way {
-            Way::Leave | Way::Both | Way::Same => Ok(new),
-            Way::Newer => {
-                println!(
-                    "what {} has in {space} is newer here than at {}, and is left as it is",
-                    self.account.did, self.old.base
-                );
-                Ok(new)
-            }
-            // An archive of nothing deletes what is here as well.
-            Way::Bring => {
-                let written = self.is_written(space)?;
-                self.bring_repo(space)?;
-                if written && there.is_some_and(|there| has_nothing(&there)) {
-                    self.say_cleared(space);
-                    return Ok(new);
-                }
-                Ok(true)
-            }
-            // It is not the old server that says what the account has.
-            Way::Clear if moved => Ok(new),
-            Way::Clear => {
-                self.clear(space)?;
-                Ok(new)
-            }
-        }
+        self.take(space, seen, moved)
     }
 
     /// Sees to a space that is here, or was named, and that the old server does
@@ -417,88 +381,202 @@ impl Arriving<'_> {
             println!("{}", self.is_left(named, false));
             return Ok(false);
         }
-        let (live, replace) = (self.here(named)?, self.is_to_go(named));
-        if live && !replace && !self.is_brought(named)? {
-            println!(
-                "{space} is here, and not at {}: it is left as it is, and is {}'s again once the \
-                 move is done",
-                self.old.base, self.account.did
-            );
+        let Some(mut seen) = self.left_out(named)? else {
             return Ok(false);
-        }
-        if replace {
-            let there = head_there(self.old, space, &self.account.did)?;
-            if there.is_some_and(|there| !has_nothing(&there)) {
-                let listed = Listed {
-                    space: space.to_owned(),
-                    head: Ok(there),
-                };
-                return self.bring(&listed, false);
-            }
-        }
-        let way = self.left_out(named)?;
-        if live {
-            self.gone(named)?;
-            return Ok(false);
-        }
-        match way {
-            Way::Clear => self.clear(named)?,
-            Way::Both => return Err(Trouble::This(self.both(named, None))),
-            // There is nothing in it, and it is not to be looked at again.
-            _ if self.source(named)?.is_some() => self.empty(named).map(|_| ())?,
-            _ => {}
-        }
-        Ok(false)
-    }
-
-    /// What is to be done with what is here of a space that the old server does
-    /// not list. If something of it could be deleted, that server is asked once
-    /// more for the repo by its name: a list may leave something out, which is
-    /// not that the account has deleted it.
-    fn left_out(&self, space: SpaceRef<'_>) -> Result<Way, Trouble> {
-        let way = self.way(space, None, false)?;
-        if !matches!(way, Way::Clear | Way::Both) {
-            return Ok(way);
-        }
-        let did = self.account.did.as_str();
-        match head_there(self.old, space.as_str(), did)? {
-            Some(there) if !has_nothing(&there) => Err(Trouble::This(format!(
-                "{} leaves it out of its list of {did}'s spaces, and has a repo of {did}'s in it. \
-                 Nothing of it was changed here",
-                self.old.base
-            ))),
-            _ => Ok(way),
-        }
-    }
-
-    /// Copies the policy, the members and the writers of a space that is the
-    /// account's own.
-    fn bring_meta(&self, space: SpaceRef<'_>) -> Result<(), Trouble> {
-        let mut answer = self.old.open(
-            "com.atproto.space.exportSpaceMeta",
-            &[("space", space.as_str())],
-        )?;
-        // To a file first, since the store is locked for as long as it is read.
-        let mut file = self.store.scratch().map_err(|e| e.to_string())?;
-        let copied = std::io::copy(&mut (&mut answer.body).take(MAX_META + 1), &mut file);
-        let length = match (copied, answer.body.failure()) {
-            (_, Some(failure)) => {
-                return Err(Trouble::This(format!(
-                    "its policy and members did not come whole: {failure}"
-                )));
-            }
-            (copied, None) => copied.map_err(|e| e.to_string())?,
         };
-        if length > MAX_META {
-            return Err(Trouble::This(
-                "its policy and members are more than 4 MiB".into(),
-            ));
+        if self.is_to_go(named) {
+            seen.replace();
+        } else if !seen.is_gone() {
+            return Err(self.leaves_out(named));
         }
-        file.rewind().map_err(|e| e.to_string())?;
-        self.store
-            .space_meta_import(self.account, space, &mut file, now_micros()?)
-            .map_err(|e| trouble(&e))?;
+        self.take(named, seen, false)
+    }
+
+    /// Looks at a space that the old server does not list. It is asked for it by
+    /// name: a list may leave something out, which is not that the account has
+    /// deleted it. `None` if there is nothing of it here that could go.
+    fn left_out(&self, space: SpaceRef<'_>) -> Result<Option<Seen>, Trouble> {
+        let (here, known) = Side::here(self.store, self.account, space)?;
+        let was = known.is_some_and(|known| known.here != nothing_written());
+        if !here.is_live() && !here.is_written() && !was && !self.is_to_go(space) {
+            return Ok(None);
+        }
+        let (settings, file) = self.settings(space)?;
+        let head = match settings {
+            Settings::Deleted => None,
+            _ => head_there(self.old, space.as_str(), &self.account.did)?,
+        };
+        self.seen(space, Side::there(settings, head), file)
+            .map(Some)
+    }
+
+    /// The fault of a list that leaves out a space of which the old server says,
+    /// when it is asked for it, that it has something.
+    fn leaves_out(&self, space: SpaceRef<'_>) -> Trouble {
+        let did = &self.account.did;
+        Trouble::This(format!(
+            "{} leaves it out of its list of {did}'s spaces, and has {}. Nothing of it was changed \
+             here. Give --replace-space {} to have what is there all the same",
+            self.old.base,
+            if self.is_own(space) {
+                "it".to_owned()
+            } else {
+                format!("a repo of {did}'s in it")
+            },
+            typed(space.as_str())
+        ))
+    }
+
+    /// Looks at a space that is on the old server's list, where the account's
+    /// repo in it stands there at `head`.
+    fn look(&self, space: SpaceRef<'_>, head: Option<Head>) -> Result<Seen, Trouble> {
+        let (settings, file) = self.settings(space)?;
+        // What a list still says of one that is gone is nothing to go by.
+        let head = head.filter(|_| settings != Settings::Deleted);
+        self.seen(space, Side::there(settings, head), file)
+    }
+
+    /// The settings that the old server has of a space, if it is the account's
+    /// own, and the archive they came in.
+    fn settings(&self, space: SpaceRef<'_>) -> Result<(Settings, Option<File>), Failed> {
+        if self.is_own(space) {
+            settings_there(self.old, space, self.store)
+        } else {
+            Ok((Settings::Not, None))
+        }
+    }
+
+    /// Decides on a space of which that is there.
+    fn seen(
+        &self,
+        space: SpaceRef<'_>,
+        there: Side,
+        settings: Option<File>,
+    ) -> Result<Seen, Trouble> {
+        let (here, known) = Side::here(self.store, self.account, space)?;
+        let way = way(Going::In, &here, &there, known.as_ref(), self.server()?);
+        Ok(Seen {
+            here,
+            there,
+            known,
+            way,
+            named: false,
+            settings,
+        })
+    }
+
+    /// Does with a space what is to be done with it; says whether anything was
+    /// copied. `moved` is as in [`Arriving::copy`].
+    fn take(&mut self, space: SpaceRef<'_>, mut seen: Seen, moved: bool) -> Result<bool, Trouble> {
+        let (did, from) = (&self.account.did, &self.old.base);
+        match seen.way {
+            Way::Ask if moved => Err(Trouble::This(format!(
+                "what is here did not come from {from}, and is left"
+            ))),
+            Way::Ask => Err(Trouble::This(self.both(space, &seen))),
+            Way::Ours => {
+                self.settings_too(space, &mut seen)?;
+                if seen.here.settings == Settings::Deleted {
+                    println!(
+                        "{space} was deleted here, and {from} still has it: it is left there, and \
+                         stays deleted here"
+                    );
+                } else if !seen.there.is_nothing() {
+                    println!(
+                        "what {did} has in {space} is newer here than at {from}, and is left as it is"
+                    );
+                } else if seen.here.is_live() {
+                    println!(
+                        "{space} is here, and not at {from}: it is left as it is, and is {did}'s \
+                         again once the move is done"
+                    );
+                } else if seen.here.is_written() {
+                    println!(
+                        "what {did} has in {space} is here, and not at {from}: it is left as it is"
+                    );
+                }
+                Ok(false)
+            }
+            // It is not the old server that says any more what the account has.
+            Way::Theirs if moved && (seen.is_gone() || seen.is_cleared()) => {
+                if seen.here.is_live() || seen.here.is_written() {
+                    println!(
+                        "{from} has nothing of {did}'s in {space} any more: what is here is left as it is"
+                    );
+                }
+                Ok(false)
+            }
+            Way::Theirs if seen.is_gone() => {
+                self.gone(space, &seen)?;
+                Ok(false)
+            }
+            Way::Same | Way::Theirs => self.have(space, seen),
+        }
+    }
+
+    /// Has a space here as the old server has it; says whether anything of it was
+    /// copied.
+    fn have(&mut self, space: SpaceRef<'_>, mut seen: Seen) -> Result<bool, Trouble> {
+        // The space first, which the authority's own repo in it needs here: some
+        // of what is in that is written from the policy and the members.
+        let follows = !seen.is_same_repo();
+        let mut new = self.bring_settings(space, &mut seen, follows)?;
+        if follows {
+            if seen.is_cleared() && seen.here.is_written() {
+                self.clear(space)?;
+            } else if seen.there.repo.is_some() {
+                self.bring_repo(space)?;
+                new = true;
+            }
+        }
+        self.settle(space, &seen.there)?;
+        Ok(new)
+    }
+
+    /// Has the settings of a space of which the repo here is to stay as the old
+    /// server has them, if there is nothing here that they would take the place
+    /// of. Those are the same, but who has written in it since is not.
+    fn settings_too(&self, space: SpaceRef<'_>, seen: &mut Seen) -> Result<(), Trouble> {
+        if seen.here.settings == Settings::Not || seen.here.settings == seen.there.settings {
+            self.bring_settings(space, seen, false)?;
+        }
         Ok(())
+    }
+
+    /// Brings the policy, the members and the writers of a space, if it is one of
+    /// the account's own that is there; says whether it was not here. `follows` is
+    /// whether the repo is to come too.
+    fn bring_settings(
+        &self,
+        space: SpaceRef<'_>,
+        seen: &mut Seen,
+        follows: bool,
+    ) -> Result<bool, Trouble> {
+        let Some(settings) = &mut seen.settings else {
+            return Ok(false);
+        };
+        let (server, now) = (self.server()?, now_micros()?);
+        self.store
+            .space_meta_import_from(self.account, space, settings, server, follows, now)
+            .map_err(|e| trouble(&e))?;
+        Ok(!seen.here.is_live())
+    }
+
+    /// Keeps that a space is the same here now as at the old server, if there is
+    /// anything of it, and that is not known already.
+    fn settle(&self, space: SpaceRef<'_>, there: &Side) -> Result<(), String> {
+        let (here, known) = Side::here(self.store, self.account, space)?;
+        let nothing = !here.is_live() && !here.is_written() && there.repo.is_none();
+        if (nothing && known.is_none()) || (self.is_own(space) && here.settings == Settings::Not) {
+            return Ok(());
+        }
+        let now = same_now(&here, there, self.server()?, false);
+        if known.as_ref() == Some(&now) {
+            return Ok(());
+        }
+        self.store
+            .space_same_keep(self.account, space, &now)
+            .map_err(|e| e.to_string())
     }
 
     /// Copies the account's repo in a space, in the place of what is here of it.
@@ -507,10 +585,15 @@ impl Arriving<'_> {
             ("space", space.as_str()),
             ("repo", self.account.did.as_str()),
         ];
+        let server = self.server()?.to_owned();
         let mut answer = self.old.open("com.atproto.space.getRepo", &query)?;
-        let taken =
-            self.store
-                .space_import_repo(self.account, space, &mut answer.body, now_micros()?);
+        let taken = self.store.space_import_repo_from(
+            self.account,
+            space,
+            &mut answer.body,
+            &server,
+            now_micros()?,
+        );
         match (taken, answer.body.failure()) {
             (Ok(_), _) => Ok(()),
             (Err(_), Some(failure)) => Err(Trouble::This(format!(
@@ -528,27 +611,23 @@ impl Arriving<'_> {
         }
     }
 
-    /// Deletes a space of the account's own here that the old server does not
-    /// have any more: this move had brought it, or was told to.
-    fn gone(&self, space: SpaceRef<'_>) -> Result<(), String> {
-        let brought = self.is_brought(space)?;
+    /// Deletes what is here of a space, of which the old server has nothing any
+    /// more, and says so.
+    fn gone(&self, space: SpaceRef<'_>, seen: &Seen) -> Result<(), String> {
         let hosted = self.store.hosted_space(space).map_err(|e| e.to_string())?;
-        let Some(hosted) = hosted.filter(|_| self.is_own(space)) else {
-            return Ok(());
+        let Some(hosted) = hosted.filter(|_| seen.here.is_live()) else {
+            return self.clear(space);
         };
         self.store
-            .space_deleted_meanwhile(&hosted, &self.old.base, now_micros()?)
+            .space_deleted_meanwhile(&hosted, self.server()?, now_micros()?)
             .map_err(|e| e.to_string())?;
-        self.empty(space)?;
-        if brought {
-            println!(
-                "{space} has been deleted at {} since it was copied here, and is deleted here too",
-                self.old.base
-            );
+        let from = &self.old.base;
+        if seen.named {
+            println!("{space} is not at {from}, and is deleted here, as --replace-space asks");
         } else {
             println!(
-                "{space} is not at {}, and is deleted here, as --replace-space asks",
-                self.old.base
+                "{space} has been deleted at {from} since it was copied here, and is deleted here \
+                 too"
             );
         }
         Ok(())
@@ -557,59 +636,40 @@ impl Arriving<'_> {
     /// Deletes what is here of the account's repo in a space, since the old
     /// server has nothing of it any more, and says so.
     fn clear(&self, space: SpaceRef<'_>) -> Result<(), String> {
-        if self.empty(space)? {
-            self.say_cleared(space);
+        let cleared = self
+            .store
+            .space_repo_gone(self.account, space, self.server()?, now_micros()?)
+            .map_err(|e| e.to_string())?;
+        if cleared {
+            println!(
+                "{space}: {} has nothing of {}'s in it any more, and what was here of it from \
+                 before is deleted here too",
+                self.old.base, self.account.did
+            );
         }
         Ok(())
     }
 
-    /// Deletes it without a word; says whether there was anything.
-    fn empty(&self, space: SpaceRef<'_>) -> Result<bool, String> {
-        self.store
-            .space_repo_gone(self.account, space, &self.old.base, now_micros()?)
-            .map_err(|e| e.to_string())
-    }
-
-    /// Says that what was here of a space is deleted.
-    fn say_cleared(&self, space: SpaceRef<'_>) {
-        println!(
-            "{space}: {} has nothing of {}'s in it any more, and what was here of it from before is \
-             deleted here too",
-            self.old.base, self.account.did
-        );
-    }
-
     /// The names of the spaces that this has to come by, whether or not the old
-    /// server lists them: the account's own that are here and not deleted, those
-    /// with something in them that came from elsewhere or went there, and those
-    /// that were named to the command.
+    /// server lists them: those of which there is anything here, or was when they
+    /// were last the same there, and those that were named to the command.
     fn here_or_named(&self) -> Result<BTreeSet<String>, String> {
-        let mut names = BTreeSet::new();
-        for named in self.replace.iter().chain(self.leave) {
-            names.insert(named.clone());
-        }
-        let did = self.account.did.as_str();
-        let authority = solarpds_syntax::Did::new(did).map_err(|e| e.to_string())?;
+        let mut names: BTreeSet<String> = self.replace.iter().chain(self.leave).cloned().collect();
         self.store
-            .spaces_of(self.account, Some(authority), None, None, &mut |space| {
-                names.insert(space.to_owned());
-                true
-            })
-            .map_err(|e| e.to_string())?;
-        self.store
-            .spaces_with_source(self.account, &mut |space| {
+            .spaces_here(self.account, &mut |space| {
                 names.insert(space.to_owned());
             })
             .map_err(|e| e.to_string())?;
         Ok(names)
     }
 
-    /// Whether anything is known here of a space: it is here, or was, or the
-    /// account has a repo in it.
+    /// Whether anything is known here of a space: it is here, whoever's it is, or
+    /// was, or the account has a repo in it.
     fn was_here(&self, space: &str) -> Result<bool, String> {
         let space = space_of(space)?;
+        let (here, known) = Side::here(self.store, self.account, space)?;
         let hosted = self.store.hosted_space(space).map_err(|e| e.to_string())?;
-        Ok(hosted.is_some() || self.head(space)?.is_some())
+        Ok(hosted.is_some() || here.repo.is_some() || known.is_some())
     }
 
     /// Whether a space is the account's own. One that somebody else who lives
@@ -619,21 +679,6 @@ impl Arriving<'_> {
         space.authority().as_str() == self.account.did
     }
 
-    /// Whether a space of the account's own is here, and not deleted.
-    fn here(&self, space: SpaceRef<'_>) -> Result<bool, String> {
-        if !self.is_own(space) {
-            return Ok(false);
-        }
-        let hosted = self.store.hosted_space(space).map_err(|e| e.to_string())?;
-        Ok(hosted.is_some_and(|hosted| hosted.policy().is_some()))
-    }
-
-    /// Whether the policy and the members of a space of the account's own were
-    /// brought by this move.
-    fn is_settled(&self, space: SpaceRef<'_>) -> Result<bool, String> {
-        Ok(self.is_own(space) && self.store.space_brought(space).map_err(|e| e.to_string())?)
-    }
-
     /// Where the account's repo in a space stands here, if there is one.
     fn head(&self, space: SpaceRef<'_>) -> Result<Option<SpaceHead>, String> {
         self.store
@@ -641,67 +686,40 @@ impl Arriving<'_> {
             .map_err(|e| e.to_string())
     }
 
-    /// Whether there is anything here that the account wrote in a space.
-    fn is_written(&self, space: SpaceRef<'_>) -> Result<bool, String> {
-        match self.head(space)? {
-            Some(head) => self.store.space_written(&head).map_err(|e| e.to_string()),
-            None => Ok(false),
-        }
-    }
-
-    /// Whether nothing of the account's repo in a space has been copied: there
-    /// is none, or only what is written in it from the policy and the members.
-    fn is_empty(&self, space: SpaceRef<'_>) -> Result<bool, String> {
-        let head = self.head(space)?.map(|head| (head.rev, head.data));
-        let from = self.source(space)?.or(head);
-        Ok(from.is_none_or(|(rev, _)| rev.as_u64() == 0))
-    }
-
-    /// Where the repo here stood when it was copied, if a move did that, or when
-    /// it went along with the account.
-    fn source(&self, space: SpaceRef<'_>) -> Result<Option<Head>, String> {
-        match self.head(space)? {
-            Some(head) => self.store.space_source(&head).map_err(|e| e.to_string()),
-            None => Ok(None),
-        }
-    }
-
-    /// Whether this move has brought something of a space.
-    fn is_brought(&self, space: SpaceRef<'_>) -> Result<bool, String> {
-        if self.is_settled(space)? {
-            return Ok(true);
-        }
-        let head = self.head(space)?;
-        let source = self.source(space)?;
-        // One that went along has its own head for that.
-        Ok(source.is_some_and(|(rev, _)| head.is_some_and(|head| head.rev != rev)))
-    }
-
-    /// A space this move has brought something of, if it has of any.
+    /// A space of which this move has brought something from the old server, if
+    /// it has of any.
     fn brought(&self) -> Result<Option<String>, String> {
+        let server = self.server()?;
         for space in self.here_or_named()? {
-            if self.is_brought(space_of(&space)?)? {
+            let (here, known) = Side::here(self.store, self.account, space_of(&space)?)?;
+            let from_there = known.is_some_and(|known| !known.went && known.server == server);
+            if from_there && (here.is_live() || here.is_written()) {
                 return Ok(Some(space));
             }
         }
         Ok(None)
     }
 
-    /// Whether the account comes straight home from the server it went to when it
-    /// left here, so that what that has is what became of what went along: the
-    /// identity that was kept here then names the server that the directory names
-    /// now, and that is the one that is being asked. If it has been on to another
-    /// since, that one may never have been given what is here.
-    fn straight(&self) -> Result<bool, String> {
-        if let Some(straight) = self.straight.get() {
-            return Ok(*straight);
+    /// The old server's address as the account's identity names it, by which it
+    /// is known when what is here was last the same there. It may be asked at
+    /// another. Nothing if the identity names another server: that one is where the
+    /// account is, and whatever is at this one may be from long before, or it may
+    /// never have been given what is here.
+    fn server(&self) -> Result<&str, Failed> {
+        if let Some(server) = self.server.get() {
+            return Ok(server);
         }
-        let went = kept_pds(self.store, self.account)?;
-        let same = |went: String| self.state.pds().is_some_and(|now| same_address(now, &went));
-        let straight = went.is_some_and(same)
-            && (names(self.state, &self.old.base)
-                || is_named(self.state, self.old).unwrap_or(false));
-        Ok(*self.straight.get_or_init(|| straight))
+        let is = names(self.state, &self.old.base)
+            || match recommended(self.old) {
+                Ok(its) => same_key(&its, self.state),
+                // It cannot say, or not in words that are known here.
+                Err(e) if e.no_such_method() || e.status == Some(200) => false,
+                Err(e) => return Err(e),
+            };
+        let named = self.state.pds().filter(|_| is);
+        Ok(self
+            .server
+            .get_or_init(|| named.map(address).unwrap_or_default()))
     }
 
     /// Whether a space was named as one that is to stay as it is.
@@ -712,54 +730,6 @@ impl Arriving<'_> {
     /// Whether a space was named as one of which what is here is to go.
     fn is_to_go(&self, space: SpaceRef<'_>) -> bool {
         self.replace.iter().any(|named| named == space.as_str())
-    }
-
-    /// What is to be done with what is here of a space, where the account's repo
-    /// in it at the old server is as `there`: `None` if it has none. `moved` is as
-    /// in [`Arriving::copy`].
-    ///
-    /// A repo that is taken in is given a later revision here than it had there,
-    /// so one that is a copy goes by what it was copied from.
-    fn way(&self, space: SpaceRef<'_>, there: Option<Head>, moved: bool) -> Result<Way, String> {
-        if self.is_to_stay(space) {
-            return Ok(Way::Leave);
-        }
-        let own = self.is_own(space);
-        let replace = !moved && self.is_to_go(space);
-        let settled = self.is_settled(space)?;
-        // The policy and the members would be replaced, whatever is in the repo.
-        if self.here(space)? && !settled && !replace {
-            return Ok(Way::Both);
-        }
-        let Some(head) = self.head(space)? else {
-            return Ok(there.map_or(Way::Same, |_| Way::Bring));
-        };
-        let here = (head.rev, head.data);
-        let source = self.store.space_source(&head).map_err(|e| e.to_string())?;
-        let from = source.unwrap_or(here);
-        if there == Some(from) {
-            return Ok(Way::Same);
-        }
-        if !self.store.space_written(&head).map_err(|e| e.to_string())? {
-            return Ok(there.map_or(Way::Same, |_| Way::Bring));
-        }
-        let went = source.is_some_and(|(rev, _)| rev == head.rev);
-        if replace || settled || (source.is_some() && (!went || self.straight()?)) {
-            return Ok(match there {
-                None => Way::Clear,
-                Some(there) if from.0 > there.0 && !replace => Way::Newer,
-                Some(_) => Way::Bring,
-            });
-        }
-        // What is here has not been seen by whoever wrote what is there, or
-        // deleted it.
-        Ok(match there.filter(|there| !has_nothing(there)) {
-            Some((_, data)) if data == head.data => Way::Bring,
-            Some((rev, _)) if source.is_none() && head.rev > rev => Way::Newer,
-            // The members of a space of its own would be those from there.
-            None if source.is_none() && !own => Way::Same,
-            _ => Way::Both,
-        })
     }
 
     /// Says that a space is left as it is, whether or not the old server has it.
@@ -774,26 +744,25 @@ impl Arriving<'_> {
         }
     }
 
-    /// Says that what was copied of a space is gone where it came from.
-    fn is_gone(&self, space: SpaceRef<'_>) -> String {
-        format!(
-            "{} has nothing of {}'s in {space} any more, and here there is still what it had: run \
-             move-in again without --token to delete it here too",
-            self.old.base, self.account.did
-        )
-    }
-
     /// Says that both servers have something of a space, and how to have which.
-    fn both(&self, space: SpaceRef<'_>, there: Option<Head>) -> String {
+    fn both(&self, space: SpaceRef<'_>, seen: &Seen) -> String {
         let (did, from) = (&self.account.did, &self.old.base);
-        let live = self.here(space).unwrap_or(false);
         let named = typed(space.as_str());
-        let theirs = if there.is_some_and(|there| !has_nothing(&there)) || live {
-            "something else"
-        } else {
+        if seen.here.settings == Settings::Deleted {
+            return format!(
+                "{did} deleted it here, and {from} has it, from before or changed since. Nothing of \
+                 it was changed here. Give --replace-space {named} to have it here again as {from} \
+                 has it, or --leave-space {named} to leave it deleted here and leave there what is \
+                 there"
+            );
+        }
+        let theirs = if seen.there.is_nothing() {
             "nothing of it"
+        } else {
+            "something else"
         };
-        let export = if self.is_written(space).unwrap_or(true) {
+        let live = seen.here.is_live();
+        let export = if seen.here.is_written() {
             format!(
                 ". `solarpds spaces export {} {did} {named} <file>` keeps the records that are \
                  here{}",
@@ -807,25 +776,47 @@ impl Arriving<'_> {
         } else {
             String::new()
         };
-        let unfinished = if live {
-            format!(
-                ". If a move from here to {from} was never finished, run that move-out again first"
-            )
-        } else {
-            String::new()
-        };
         format!(
             "{did} has something in it here that did not come from {from}, and {from} has {theirs}. \
              Nothing of it was changed here{export}. Give --replace-space {named} to have what \
              {from} has take its place, or --leave-space {named} to keep what is here and leave \
-             there what is there{unfinished}"
+             there what is there"
         )
     }
 }
 
-/// Whether a repo has no record in it.
-fn has_nothing((_, data): &Head) -> bool {
-    *data == SetHash::empty().data()
+impl Seen {
+    /// Has what is there take the place of what is here, whatever that is.
+    fn replace(&mut self) {
+        if !matches!(self.way, Way::Same | Way::Theirs) {
+            (self.way, self.named) = (Way::Theirs, true);
+        }
+    }
+
+    /// Whether there is nothing of it there: no space, if it is the account's own,
+    /// and no repo in any other.
+    fn is_gone(&self) -> bool {
+        self.there.is_nothing()
+    }
+
+    /// Whether the account has nothing in it there.
+    fn is_cleared(&self) -> bool {
+        !self.there.is_written()
+    }
+
+    /// Whether the account has written the same in it at both.
+    fn is_same_repo(&self) -> bool {
+        self.here.has_written_as(&self.there, self.known.as_ref())
+    }
+
+    /// Whether a move that is not finished has brought all of it here.
+    fn is_copied(&self) -> bool {
+        let came = self
+            .known
+            .as_ref()
+            .is_some_and(|known| !known.went && known.there.is_some());
+        came && (!self.there.is_live() || self.here.is_live())
+    }
 }
 
 /// Says of an account that comes home without its spaces, or from a server that
@@ -838,18 +829,15 @@ pub(super) fn as_it_left(
 ) -> Result<Option<String>, String> {
     let mut all = Vec::new();
     store
-        .spaces_with_source(account, &mut |space| all.push(space.to_owned()))
+        .spaces_here(account, &mut |space| all.push(space.to_owned()))
         .map_err(|e| e.to_string())?;
     let mut few = Few::default();
     for space in all {
-        let at = space_of(&space)?;
-        let Some(head) = store.space_head(account, at).map_err(|e| e.to_string())? else {
-            continue;
-        };
-        let source = store.space_source(&head).map_err(|e| e.to_string())?;
-        if source.is_some_and(|(rev, _)| rev == head.rev)
-            && store.space_written(&head).map_err(|e| e.to_string())?
-        {
+        let (here, known) = Side::here(store, account, space_of(&space)?)?;
+        let as_it_was = known.is_some_and(|known| {
+            known.went && here.repo.and_then(|repo| repo.written) == Some(known.here)
+        });
+        if here.is_written() && as_it_was {
             few.add(&space);
         }
     }
