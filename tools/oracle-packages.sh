@@ -10,11 +10,14 @@
 # and say nothing of it. So each package in the lock file is looked up.
 # One that is only for another system may be missing.
 #
+# npm is told to ask for no audit: that would send the registry the list of
+# what is here, and look the folder's own name up there.
+#
 # Needs Node.
 set -eu
 cd "$(dirname "$0")/../tests/oracles"
 for oracle in "$@"; do
-  node - "$oracle" <<'JS' || (cd "$oracle" && npm ci)
+  node - "$oracle" <<'JS' || (cd "$oracle" && npm ci --no-audit --no-fund)
 const fs = require('node:fs')
 const folder = process.argv[2]
 const { packages } = JSON.parse(fs.readFileSync(`${folder}/package-lock.json`, 'utf8'))
