@@ -52,7 +52,7 @@ pub use import::{ArchiveError, ArchiveHead, archive_head, archive_whole};
 pub use keys::SpacesOff;
 pub use listeners::{MAX_LISTENERS, MAX_LISTENERS_EACH, MAX_LISTENERS_UNNAMED};
 pub use members::MAX_MEMBERS;
-pub(crate) use meta::forget_sources;
+pub(crate) use meta::{forget_sources, judge_from_now};
 pub use read::SpaceSize;
 pub use renew::Renewed;
 pub use repo::{MAX_SPACE_RECORD, MAX_SPACE_WRITES, MAX_UNHEARD};
@@ -157,7 +157,9 @@ pub struct SpaceCommitted {
     /// Whether nobody has still to be told: the space's authority is here and
     /// has taken it, or refused it.
     pub told: bool,
-    /// Whether the account had no repo in the space before this.
+    /// Whether the account had nothing in the space before this and has
+    /// something now, as whoever joins a space has, also for the second time.
+    /// An import says it only of a repo that it made.
     pub first: bool,
 }
 

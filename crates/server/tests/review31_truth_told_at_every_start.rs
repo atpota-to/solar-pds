@@ -63,5 +63,6 @@ fn a_host_that_has_heard_all_is_not_told_again_at_every_start() {
         mornings.push(world.count_asked(HEARD) - before);
     }
     println!("told in {writes} writes, and then at each start: {mornings:?}");
+    assert!(mornings[0] <= 5, "{mornings:?}");
     assert_eq!(mornings[1..], [0, 0, 0], "{mornings:?}");
 }

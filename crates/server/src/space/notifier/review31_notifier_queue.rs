@@ -120,7 +120,12 @@ fn word_for_a_server_that_is_quick_does_not_wait_for_two_slow_listeners() {
         two.world.asked();
         two.home.memory.skip_ms(3000);
     }
-    assert!(waited.iter().all(|s| *s < 2), "seconds waited: {waited:?}");
+    // That the two are slow is known once each has answered: until then both
+    // may be told something at once, and the first is waited for.
+    assert!(
+        waited[1..].iter().all(|s| *s < 2),
+        "seconds waited: {waited:?}"
+    );
 }
 
 /// Four and twenty apps listened to Ann's space, each on a server of its own,

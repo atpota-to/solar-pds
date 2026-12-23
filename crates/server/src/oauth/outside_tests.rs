@@ -548,6 +548,23 @@ fn a_failure_does_not_put_out_a_copy_that_is_still_good() {
 }
 
 #[test]
+fn a_failure_that_is_forgotten_leaves_the_copy_and_what_others_have() {
+    let mut cache = cache(4);
+    cache.keep("a", Ok(Arc::new(1)), 0, 0);
+    for name in ["a", "b", "c"] {
+        cache.keep(name, Err("down"), 0, 100_000);
+    }
+    for name in ["a", "b", "nobody"] {
+        cache.forget_failure(name);
+    }
+    assert!(cache.find("a", SURE_MS, 100_001).is_none());
+    assert_eq!(has(&mut cache, "a", 100_001), Some(Ok((1, 100_001))));
+    assert_eq!(has(&mut cache, "b", 100_001), None);
+    assert_eq!(has(&mut cache, "c", 100_001), Some(Err("down")));
+    assert_eq!(cache.entries.len(), 2);
+}
+
+#[test]
 fn what_is_unused_for_longest_makes_room_for_what_is_new() {
     let mut cache = cache(3);
     for (n, name) in ["a", "b", "c"].into_iter().enumerate() {

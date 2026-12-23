@@ -21,7 +21,8 @@
 //!   left alone for a while, and [`updates`], what those who listen to a space
 //!   are to hear.
 //! - [`sending`] tells somebody something and judges the answer, and
-//!   [`asking`] asks a writer's server where a repo is.
+//!   [`asking`] asks a writer's server where a repo is. [`whom`] is which
+//!   writers are asked that, and when.
 
 mod asking;
 mod desk;
@@ -29,6 +30,7 @@ mod hosts;
 mod round;
 mod sending;
 mod updates;
+mod whom;
 
 use super::Office;
 use crate::oauth::{Memory, hold};
@@ -112,6 +114,10 @@ struct State {
     /// Whether the store has been looked at since the server started or last
     /// woke.
     settled: bool,
+    /// Whether what the hosts of spaces have heard is to be written down once
+    /// there is nothing left to tell for now, as after that first look: see
+    /// [`Store::space_write_told`].
+    noting: bool,
     /// The lines that went to the log lately.
     lines: Lines,
 }

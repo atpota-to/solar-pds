@@ -93,7 +93,7 @@ pub(in crate::space) fn after(here: &Here, ms: u64) {
 }
 
 /// Whether a server is telling anybody anything, or has a timer for it.
-fn is_running(here: &Here) -> bool {
+pub(in crate::space) fn is_running(here: &Here) -> bool {
     here.notifier().state().running
 }
 
@@ -288,11 +288,14 @@ fn a_host_that_is_away_for_a_night_hears_everything_once_it_is_back() {
     settle(&two.away);
     two.write(&two.bea, "evening");
     let last = two.ben_writes("later that evening");
-    // Neither another repo nor another revision makes it any sooner than
-    // half a minute.
+    // What is newer is tried once more within seconds, and neither another
+    // repo nor another revision makes the next try any sooner than half a
+    // minute after that.
     settle(&two.away);
-    after(&two.away, 29 * 1000);
-    assert_eq!(asked_at(&two.world, HOME).len(), 1);
+    for _ in 0..10 {
+        after(&two.away, 2_900);
+    }
+    assert_eq!(asked_at(&two.world, HOME).len(), 2);
     let failed = || owed(&two.away).iter().sum::<u32>() as usize;
     let before = failed();
     let mut tries = 0;
@@ -806,6 +809,49 @@ fn what_was_owed_when_a_server_stopped_is_told_when_it_starts() {
 }
 
 #[test]
+fn what_a_host_has_heard_is_written_down_once_after_a_start_and_after_a_sleep() {
+    let mut two = two();
+    let db = rusqlite::Connection::open(&two.away.server.path).unwrap();
+    let ask = |sql: &str| -> i64 { db.query_row(sql, [], |row| row.get(0)).unwrap() };
+    let is_noted = || ask("SELECT told = rev FROM space_repo") == 1;
+    let hears = |two: &Two, text: &str| {
+        two.world.asked();
+        two.ben_writes(text);
+        settle(&two.away);
+        assert_eq!(two.world.count_asked(HOME), 1);
+        assert!(owed(&two.away).is_empty());
+    };
+    hears(&two, "a");
+    assert!(is_noted(), "the first time it is written down at once");
+    hears(&two, "b");
+    assert!(!is_noted(), "a sync for each notice is one too many");
+    // Whoever starts anew knows nothing of it, and says it once more.
+    two.world.asked();
+    two.away.restart();
+    settle(&two.away);
+    assert_eq!(two.world.count_asked(HOME), 1);
+    assert!(is_noted());
+    // From here on there is nothing to say and nothing to write.
+    let before = ask("PRAGMA data_version");
+    two.away.restart();
+    settle(&two.away);
+    rests(&two.away);
+    assert_eq!(two.world.count_asked(HOME), 1);
+    assert_eq!(ask("PRAGMA data_version"), before);
+    // A sleep does the same, with nothing said, and not before it is over.
+    hears(&two, "c");
+    let store = two.away.server.store();
+    let at = now() * 1_000_000;
+    store.set_power(PowerState::Asleep, None, at).unwrap();
+    settle(&two.away);
+    assert!(!is_noted());
+    store.set_power(PowerState::Awake, None, at).unwrap();
+    settle(&two.away);
+    assert!(is_noted());
+    assert_eq!(two.world.count_asked(HOME), 1);
+}
+
+#[test]
 fn going_to_sleep_in_the_middle_of_a_notice_ends_with_that_one() {
     let two = two();
     let path = two.away.server.path.clone();
@@ -1153,14 +1199,21 @@ fn a_listener_that_does_not_answer_is_told_again_once_it_does_or_registers_again
     two.hears_of("did:web:far.test", 1);
     settle(&two.home);
     assert_eq!(asked_at(&two.world, READER).len(), 1);
+    // It is not there for the next step either.
+    two.home.memory.skip_ms(5000);
+    two.hears_of("did:web:far.test", 2);
+    settle(&two.home);
+    assert_eq!(asked_at(&two.world, READER).len(), 1);
     two.world.heal("reader.test");
     two.world.put(READER, "");
-    two.hears_of("did:web:far.test", 2);
-    after(&two.home, 5 * MINUTE_MS);
+    two.home.memory.skip_ms(5000);
+    two.hears_of("did:web:far.test", 3);
+    settle(&two.home);
+    after(&two.home, MINUTE_MS);
     assert_eq!(two.world.asked().len(), 0, "it is left alone for a while");
     rests(&two.home);
-    two.home.memory.skip_ms(5 * MINUTE_MS);
-    let rev = two.hears_of("did:web:far.test", 3);
+    two.home.memory.skip_ms(MINUTE_MS);
+    let rev = two.hears_of("did:web:far.test", 4);
     settle(&two.home);
     let told = updates(&asked_at(&two.world, READER));
     assert_eq!(told.len(), 1);
@@ -1171,16 +1224,18 @@ fn a_listener_that_does_not_answer_is_told_again_once_it_does_or_registers_again
     // One that says that it cannot hear just now and asks again is told
     // again.
     two.world.make("reader.test", Ill::Says(503, None));
-    two.home.memory.skip_ms(2000);
-    two.hears_of("did:web:far.test", 4);
-    settle(&two.home);
+    for n in [5, 6] {
+        two.home.memory.skip_ms(3000);
+        two.hears_of("did:web:far.test", n);
+        settle(&two.home);
+    }
     two.world.heal("reader.test");
-    two.world.asked();
+    assert_eq!(asked_at(&two.world, READER).len(), 2);
     let db = rusqlite::Connection::open(&two.home.server.path).unwrap();
     db.execute("UPDATE space_listener SET expires = expires + 1", [])
         .unwrap();
     two.home.memory.skip_ms(2000);
-    two.hears_of("did:web:far.test", 5);
+    two.hears_of("did:web:far.test", 7);
     settle(&two.home);
     assert_eq!(asked_at(&two.world, READER).len(), 1);
 }
@@ -1350,6 +1405,49 @@ fn a_policy_that_changes_while_the_app_is_asked_is_what_counts() {
     assert_eq!((writers(&home, &space), owed(&home)), (vec![], vec![]));
 }
 
+/// Ann has an account here that is not active, with her space, as when she is
+/// on her way in. Until she is, word of it is for the server that her document
+/// names, whatever that makes of it.
+#[test]
+fn word_of_a_space_is_for_this_server_once_its_authority_is_active_and_not_before() {
+    let old = format!("https://old.test/xrpc/{REPO_UPDATE}");
+    // Her server knows no such notice, or is down, or her document names this
+    // one already.
+    for (n, there) in [Some(501), Some(530), None].into_iter().enumerate() {
+        let world = World::new();
+        let ann = Person::new("ann", "home.test");
+        let ben = Person::new("ben", "home.test");
+        let home = start(&world, "home.test", &[&ann, &ben]);
+        let space = ann.space("a");
+        home.server
+            .keep_space(&ann, &space, &by_members(true, true), &[]);
+        if there.is_some() {
+            let mut away = Person::new("ann", "home.test");
+            away.host = "old.test".into();
+            away.publish(&world);
+        }
+        let store = home.server.store();
+        store.deactivate(&ann.did, now() * 1_000_000).unwrap();
+        settle(&home);
+        world.does(&old, move |_| says(there.unwrap_or(500), ""));
+        let path = "com.example.note/a";
+        let rev = home.server.write(&ben, &space, path, &note("a"));
+        settle(&home);
+        let told = usize::from(there.is_some());
+        assert_eq!(world.count_asked(&old), told, "{n}");
+        assert_eq!(owed(&home).len(), 1, "{n}");
+        assert_eq!(writers(&home, &space), [], "{n}");
+        store.activate(&ann.did, now() * 1_000_000).unwrap();
+        until("he is not known", || {
+            writers(&home, &space) == [(ben.did.clone(), rev.clone())]
+        });
+        settle(&home);
+        assert!(owed(&home).is_empty(), "{n}");
+        assert_eq!(world.count_asked(&old), told, "{n}");
+        rests(&home);
+    }
+}
+
 /// Where Ben's server is asked where his repo is.
 pub(in crate::space) const LATEST: &str =
     "https://away.test/xrpc/com.atproto.space.getLatestCommit";
@@ -1385,18 +1483,21 @@ fn after_a_sleep_writers_elsewhere_are_asked_what_was_missed() {
     );
     settle(&two.home);
     rests(&two.home);
-    // A nap within the hour asks nobody. The next one after it does.
+    // A nap within the hour asks nobody until that is over. The next one after
+    // it does.
     let store = two.home.server.store();
     let nap = |two: &Two| {
         let at = now() * 1_000_000;
         store.set_power(PowerState::Asleep, None, at).unwrap();
-        rests(&two.home);
         settle(&two.home);
+        rests(&two.home);
         store.set_power(PowerState::Awake, None, at).unwrap();
         settle(&two.home);
     };
     nap(&two);
     assert_eq!(two.world.count_asked(LATEST), 0);
+    let left = two.home.notifier().state().desk.next_ms().unwrap() - two.home.memory.now_ms();
+    assert!((59 * MINUTE_MS..=HOUR_MS).contains(&left), "{left}");
     two.home.set_clock(now() + 2 * 3600);
     nap(&two);
     assert_eq!(two.world.count_asked(LATEST), 1);

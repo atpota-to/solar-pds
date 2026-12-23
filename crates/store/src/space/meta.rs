@@ -161,7 +161,8 @@ impl Store {
     /// place of its own. All or nothing.
     ///
     /// Others here who had written in the space since it came are judged again, by
-    /// what the archive says of its policy and its members.
+    /// what the archive says of its policy and its members, or are told of again
+    /// to the server it comes from while the account is not active here.
     ///
     /// The space's revision is then later than any in the archive, than the one
     /// it had here, and than the clock. Services that asked to be told stay as
@@ -412,6 +413,32 @@ fn judge_again(tx: &Transaction<'_>, space: i64, authority: i64) -> Result<(), E
              WHERE w.space = r.space AND a.id = r.account AND w.removed IS NULL)",
         (space, authority),
     )?;
+    Ok(())
+}
+
+/// Has what others here wrote in an account's spaces judged here, in the
+/// transaction that makes the account active: until then the server it came from
+/// was their host.
+///
+/// That is what no host has taken yet, one that was given up on included. And it
+/// is what that server took after the space had been copied here, which is not
+/// in the copy: whatever is of later than the space's own revision, and not
+/// known of here. What is of before that and not known was refused, or its
+/// writer taken out, and would come back by this.
+pub(crate) fn judge_from_now(tx: &Transaction<'_>, authority: i64) -> Result<(), Error> {
+    if schema::present(tx)? {
+        tx.execute(
+            "UPDATE space_repo AS r SET told = NULL, owed_since = NULL, tries = 0
+             WHERE EXISTS (
+               SELECT 1 FROM space s
+               WHERE s.id = r.space AND s.host = ?1 AND s.policy IS NOT NULL
+                 AND (r.told IS NULL OR r.told < r.rev OR r.rev > ifnull(s.rev, 0)
+                   AND NOT EXISTS (
+                     SELECT 1 FROM space_writer w JOIN account a ON a.did = w.did
+                     WHERE w.space = s.id AND a.id = r.account AND w.repo_rev >= r.rev)))",
+            [authority],
+        )?;
+    }
     Ok(())
 }
 

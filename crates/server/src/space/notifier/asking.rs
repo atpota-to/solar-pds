@@ -4,8 +4,10 @@
 //! Each of them tells this server when it writes, and gives up on one that it
 //! cannot reach, some after a day. What was said while this server slept may
 //! never be said again until that writer writes once more. So each is asked,
-//! once and one after the other, and an answer that is newer than what is
-//! known is taken as their word for it.
+//! one after the other, and an answer that is newer than what is known is taken
+//! as their word for it. Whoever is not there, or says something that nothing
+//! can be made of just yet, is asked again: see [`super::whom`]. Any other
+//! answer is the last.
 //!
 //! The question is the one that somebody asks who keeps a copy of the space.
 //! It takes a credential, which the space's authority makes for itself. The
@@ -13,9 +15,10 @@
 //! writer's own document names, as a notice of theirs would.
 
 use super::desk::End;
-use super::sending::{PATIENCE, WHOLE, claim, is_there, whereabouts};
+use super::sending::{PATIENCE, WHOLE, claim, is_there};
 use crate::oauth::{Ask, Errand, Missing, Told, random};
 use crate::respond::procedure::new_token_id;
+use crate::space::identities::{forget_failure, identity, origin};
 use crate::space::managed::in_query;
 use crate::space::notify::{Refused, Word, accept};
 use crate::space::{Office, may_pass};
@@ -40,9 +43,18 @@ pub(super) fn ask(office: Office<'_>, job: u64, writer: &FarWriter) -> End {
         return End::Nothing;
     };
     let mut errand = Errand::own(office.memory, Instant::now() + WHOLE);
-    let Some(at) = whereabouts(office, &mut errand, did, false) else {
+    let Ok(who) = identity(office, &mut errand, did, false) else {
+        // They may be here themselves in a moment.
+        forget_failure(office.memory, did);
         return End::Nowhere;
     };
+    let Some(at) = who.pds() else {
+        return End::Nowhere;
+    };
+    if Some(&at) == origin(&office.memory.origin).as_ref() {
+        // They are here, and not active. There is nobody to ask.
+        return End::Nothing;
+    }
     if let Some(end) = claim(office, job, &at) {
         return end;
     }
@@ -68,10 +80,14 @@ pub(super) fn ask(office: Office<'_>, job: u64, writer: &FarWriter) -> End {
             End::Failed(told.retry_after)
         };
     }
+    // The credential is no good to it, as when the clock here is not right yet.
+    if told.status == 401 {
+        return End::NotNow(told.retry_after);
+    }
     let word = (told.status == 200)
         .then(|| read(&told.body, space, did))
         .flatten();
-    let Some((rev, data)) = word.filter(|(rev, _)| *rev > writer.repo_rev) else {
+    let Some((rev, data)) = word.filter(|(rev, _)| Some(*rev) > writer.repo_rev) else {
         return End::Answered;
     };
     let word = Word {
@@ -80,12 +96,12 @@ pub(super) fn ask(office: Office<'_>, job: u64, writer: &FarWriter) -> End {
         rev,
         data,
     };
-    if let Err(Refused::App(_) | Refused::Here(_)) = accept(office, &mut errand, &word, None) {
-        // It could not be taken now, and nobody will say it again: they are to
-        // be asked again some other time.
-        office.notifier.state().desk.ask_all();
+    match accept(office, &mut errand, &word, None) {
+        // It cannot be taken now, and nobody will say it again. One that seems
+        // to be from hours ahead is not once the clock here is right.
+        Err(Refused::App(_) | Refused::Here(_) | Refused::Future) => End::NotNow(None),
+        Ok(_) | Err(Refused::No) => End::Answered,
     }
-    End::Answered
 }
 
 /// A credential for a space, made out to `key` by the space's authority. None

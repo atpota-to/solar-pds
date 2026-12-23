@@ -198,17 +198,20 @@ not come in.
 
 What a space's host has still to be told is on the disk with the write
 itself, so that stopping the server loses none of it. A thread tells it and
-ends when there is nothing left to tell.
+ends when there is nothing left to tell. That a host has heard is written
+down later, so the first start after a write may tell it once more, and the
+starts after that do not.
 
-The host of the space is told first. The first time an account writes in a
-space that is hosted elsewhere, the app waits for that, for three seconds at
-the most, because it may ask the host right after whether the account is in.
-Later writes are answered at once. The host then tells the listeners: at
+The host of the space is told first. When an account that has nothing in a
+space hosted elsewhere writes there, the app waits for that, for three seconds
+at the most, because it may ask the host right after whether the account is in.
+Other writes are answered at once. The host then tells the listeners: at
 once if the space was quiet, and otherwise together, one round in two
 seconds.
 
-A listener that cannot be reached is not told the same thing later, and is
-left alone for ten minutes, or longer if that goes on. Each message says
+A listener that cannot be reached is not told the same thing later. If it
+misses two in a row it is left alone for a minute, and for longer if that goes
+on, up to an hour. Each message says
 which one it follows, so a listener sees the gap and reads what it has not
 got. Only word that a space was deleted, or that its registration has ended,
 is kept for it, for three days at the least.
@@ -217,7 +220,8 @@ is kept for it, for three days at the least.
 
 A host that does not answer is tried again within a minute, and then after
 waits that grow to an hour, or when it says, up to six hours. What somebody
-writes meanwhile is tried within a minute, unless the host asked for longer.
+writes meanwhile is tried within seconds of a first failure and within a minute
+of a later one, unless the host asked for longer.
 After seven days of that, and eight tries at the least, a host is left alone
 until the account writes in that space again. Reading and writing here go on
 meanwhile. `solarpds spaces list` shows who has still to hear of what.
@@ -235,7 +239,17 @@ sleeping box can keep an app that reads that way from showing the space.
 
 After it starts or wakes, the server says what it still had to say, and asks
 each writer elsewhere that wrote in its spaces in the last thirty days what
-they have now, one after another. It does not do that twice within an hour.
+they have now, one after another. After a second nap within an hour it waits
+until that hour is over. A box is often there before the network is, so those
+who could not be reached, up to 128 of them, are asked again after a minute, and
+then after waits that grow to an hour, for a day.
+
+Somebody on a space's list who has not written yet may have written for the
+first time meanwhile. Of those with a repo elsewhere up to 64 are asked as well,
+others each time. Their servers, and the directory their DIDs are looked up in,
+learn by it that this server wants to know of them, and their servers also in
+which space. What anybody else on the list wrote first during a sleep is heard
+of with the next thing they write.
 
 What the [power states](power.md#the-states) mean for spaces:
 
@@ -349,7 +363,7 @@ says otherwise. The times in which things are told are
 | how far ahead of the clock another server's revision may be | 5 minutes | `AHEAD_MICROS`, the same |
 | listeners of a space; those who did not say who they are; those of one account or network | 64; 48; 4 | `MAX_LISTENERS`, `MAX_LISTENERS_UNNAMED`, `MAX_LISTENERS_EACH`, [`store/src/space/listeners.rs`](../crates/store/src/space/listeners.rs) |
 | changes to a repo that a reader can catch up on without reading all of it | 4,096, or 30 days | `KEEP_OPS`, `KEEP_OPS_MICROS`, [`store/src/space/oplog.rs`](../crates/store/src/space/oplog.rs) |
-| a page of a list, of writers too, which then says where the next begins; of members | about 256 KiB, or one record if that is longer; 1 MiB | `PAGE_BYTES`, [`server/src/space/page.rs`](../crates/server/src/space/page.rs); `MAX_LIST_BYTES`, [`server/src/respond.rs`](../crates/server/src/respond.rs) |
+| a page of a list, which then says where the next begins | about 256 KiB, or one record if that is longer | `PAGE_BYTES`, [`server/src/space/page.rs`](../crates/server/src/space/page.rs) |
 | an archive of a repo taken in; of a space's rule and people | 128 MiB; 4 MiB | `MAX_REPO`, `MAX_META`, [`server/src/space.rs`](../crates/server/src/space.rs) |
 | archives taken in at once; for one account | 4; 2 | `MOST`, `MOST_EACH`, [`server/src/space/moving.rs`](../crates/server/src/space/moving.rs) |
 | a token that asks to be let in: how long it may last | 10 minutes | `MAX_DELEGATION_SECS`, [`space/src/tokens.rs`](../crates/space/src/tokens.rs) |
@@ -422,7 +436,9 @@ On purpose, these are the ones an app or a person may notice:
    waits to be told.
 10. When an account leaves with a space, this server stops being its host at
     once and tells the new one what people here write. The reference goes on
-    taking it for its own.
+    taking it for its own. It is the same for any account that is here and not
+    active, as one half moved in: what people here write in its spaces is told
+    to the server its document names, and judged here once it is active.
 11. A space taken in from an archive keeps its authority among the writers.
 12. An app that signs in without a key is known by one in its document's
     `jwks`, and not by one at its `jwks_uri`, which is asked for an app that
@@ -550,7 +566,7 @@ in 319 to 348 ms, and the server had 6,404 KiB at the most.
 
 | on the disk | bytes |
 | --- | --- |
-| the tables, once, with the first space | 73,728 |
+| the tables, once, with the first space | 81,920 |
 | a repo in a space, with one small record | 4,628 |
 | each further record of 80 bytes | 245 |
 | a space kept here | 205 |

@@ -39,8 +39,16 @@ pub(super) const AHEAD_MICROS: u64 = 5 * 60 * 1_000_000;
 /// after a sleep, in microseconds: thirty days.
 const ASK_AFTER_MICROS: u64 = 30 * 24 * 60 * 60 * 1_000_000;
 
-/// A writer of a space here whose repo is on another server: see
-/// [`Store::space_writers_elsewhere`](crate::Store::space_writers_elsewhere).
+/// How many who are on a list are looked at, from one place on, to find some
+/// who may write and never have: see
+/// [`Store::space_members_unheard`](crate::Store::space_members_unheard).
+/// There may be a great many, nearly none of whom is one.
+const LOOKED_AT: usize = 1_000;
+
+/// A writer of a space here whose repo is on another server, or somebody who may
+/// be one: see
+/// [`Store::space_writers_elsewhere`](crate::Store::space_writers_elsewhere) and
+/// [`Store::space_members_unheard`](crate::Store::space_members_unheard).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FarWriter {
     /// The number the store has for the space.
@@ -49,8 +57,9 @@ pub struct FarWriter {
     pub space: String,
     /// Whose repo it is.
     pub did: String,
-    /// The repo's revision, as far as is known here.
-    pub repo_rev: Tid,
+    /// The repo's revision, as far as is known here, or `None` for one that
+    /// nothing has been heard of.
+    pub repo_rev: Option<Tid>,
 }
 
 /// Puts a writer's row in the set, as one that is in it.
@@ -218,8 +227,8 @@ impl Store {
     /// Tells a space's own half of a commit to a repo in it, in the commit's
     /// own transaction, if that half is here. What it did is put in `done`.
     ///
-    /// The authority is a writer whatever its policy. For anybody else the
-    /// policy says; where it says to ask a managing app, that cannot be done
+    /// The authority is a writer whatever its policy, and before its account is
+    /// active here as well. For anybody else the policy says; where it says to ask a managing app, that cannot be done
     /// here, and word stays owed: see [`Owed::Judge`](super::Owed::Judge). A
     /// writer that is refused, or there is no room for, is told nothing: the
     /// commit stands, nobody is owed word of it, and it is in no set of writers,
@@ -232,12 +241,16 @@ impl Store {
         done: &mut SpaceCommitted,
         now_micros: u64,
     ) -> Result<(), SpaceError> {
-        if !self.judged_here(tx, space)? {
+        let authority = space.authority();
+        let own = authority.as_str() == did;
+        let here = hosted_row(tx, space)?;
+        // An authority that is still on its way in is brought here with its own
+        // spaces, and is among their writers from the start.
+        let brought = own && matches!(here, Some((_, Some(_))));
+        if !brought && !self.judged_here(tx, space)? {
             return Ok(());
         }
-        let authority = space.authority();
-        if let Some((id, Some(policy))) = hosted_row(tx, space)? {
-            let own = authority.as_str() == did;
+        if let Some((id, Some(policy))) = here {
             let decision = if own {
                 Decision::Yes
             } else {
@@ -405,10 +418,69 @@ impl Store {
                 at: row.get(0)?,
                 space: row.get(1)?,
                 did: row.get(2)?,
-                repo_rev: rev_column(row.get(3)?)?,
+                repo_rev: Some(rev_column(row.get(3)?)?),
             });
         }
         Ok(writers)
+    }
+
+    /// Up to `most` of those who are on the list of a space here as people who
+    /// may write, that are not active accounts here and have never been heard of
+    /// as a writer of it. Someone who first wrote while this server slept is one
+    /// of them, and all that is known of them is that they are on the list.
+    ///
+    /// `luck` is any number, and another each time: it says where in the lists
+    /// to begin, so that with more of them than are given each has a chance. No
+    /// more than 2,000 are looked at.
+    ///
+    /// Nothing while the power state lets nothing be written.
+    pub fn space_members_unheard(&self, luck: u64, most: usize) -> Result<Vec<FarWriter>, Error> {
+        let mut unheard = Vec::new();
+        if !schema::present(&self.conn)? {
+            return Ok(unheard);
+        }
+        match crate::power::open_for_writes(&self.conn) {
+            Err(Error::WritesClosed) => return Ok(unheard),
+            other => other?,
+        }
+        let last = "SELECT max(space) FROM space_member";
+        let last: Option<i64> = self
+            .conn
+            .prepare_cached(last)?
+            .query_row([], |row| row.get(0))?;
+        let Some(last) = last.and_then(|last| u64::try_from(last).ok()) else {
+            return Ok(unheard);
+        };
+        // By one part of it the space, and by the other the first letters of
+        // the DID, of which nearly all are of the one kind.
+        let at = i64::try_from((luck >> 10) % last.max(1) + 1).unwrap_or(0);
+        let letter = |n: u64| {
+            let letters = b"abcdefghijklmnopqrstuvwxyz234567";
+            let at = usize::try_from(n % 32).unwrap_or(0);
+            letters.get(at).copied().map_or('a', char::from)
+        };
+        let did = format!("did:plc:{}{}", letter(luck), letter(luck >> 5));
+        // To the end, and then from the beginning on as far as that.
+        for from in [(at, did.as_str()), (0, "")] {
+            let mut stmt = self.conn.prepare_cached(UNHEARD)?;
+            let left = most.saturating_sub(unheard.len());
+            let left = i64::try_from(left).unwrap_or(i64::MAX);
+            let looked_at = i64::try_from(LOOKED_AT).unwrap_or(i64::MAX);
+            let mut found = stmt.query((from.0, from.1, looked_at, left))?;
+            while let Some(row) = found.next()? {
+                let one = FarWriter {
+                    at: row.get(0)?,
+                    space: row.get(1)?,
+                    did: row.get(2)?,
+                    repo_rev: None,
+                };
+                if from.0 == 0 && (one.at, one.did.as_str()) > (at, did.as_str()) {
+                    break;
+                }
+                unheard.push(one);
+            }
+        }
+        Ok(unheard)
     }
 }
 
@@ -420,6 +492,19 @@ const FAR_WRITERS: &str = "SELECT w.space, s.uri, w.did, w.repo_rev
        AND s.id = w.space AND h.id = s.host AND h.status IS NULL
        AND NOT EXISTS (SELECT 1 FROM account a WHERE a.did = w.did AND a.status IS NULL)
      ORDER BY w.space, w.did LIMIT ?4";
+
+/// See [`Store::space_members_unheard`]. Those who may only read count among
+/// the ones that are looked at, or a long list of them would be read whole.
+/// Whoever has been taken out of the writers has been heard of, and is not to
+/// come back by being asked.
+const UNHEARD: &str = "SELECT m.space, s.uri, m.did
+     FROM (SELECT space, did, write FROM space_member WHERE (space, did) > (?1, ?2)
+           ORDER BY space, did LIMIT ?3) m CROSS JOIN space s CROSS JOIN account h
+     WHERE m.write = 1 AND s.id = m.space AND s.policy IS NOT NULL
+       AND h.id = s.host AND h.status IS NULL
+       AND NOT EXISTS (SELECT 1 FROM space_writer w WHERE w.space = m.space AND w.did = m.did)
+       AND NOT EXISTS (SELECT 1 FROM account a WHERE a.did = m.did AND a.status IS NULL)
+     LIMIT ?4";
 
 impl Store {
     /// Whether someone is in a space's set of writers, and was not taken out
@@ -456,5 +541,15 @@ mod tests {
             "{plan:?}"
         );
         assert!(!plan.iter().any(|step| step.contains("TEMP B-TREE")));
+    }
+
+    /// Nor is anything of the lists sorted to find those who are unheard, or
+    /// read before the place it begins at.
+    #[test]
+    fn those_unheard_are_found_from_where_it_is_begun() {
+        let plan = schema::plan(UNHEARD).join(", ");
+        let from = "SEARCH space_member USING PRIMARY KEY ((space,did)>(?,?))";
+        assert!(plan.contains(from), "{plan}");
+        assert!(!plan.contains("TEMP B-TREE"), "{plan}");
     }
 }

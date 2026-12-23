@@ -82,6 +82,11 @@ impl Here {
     /// Writes a note at `rkey` in `space`, and says when the write came to
     /// be answered and what was committed.
     fn write(&self, space: &str, rkey: &str) -> (Duration, SpaceCommitted) {
+        self.does(space, &[(rkey, true)])
+    }
+
+    /// The same for a few notes at once, each of which is written or deleted.
+    fn does(&self, space: &str, notes: &[(&str, bool)]) -> (Duration, SpaceCommitted) {
         let memory = hold(&self.app).oauth().clone();
         let office = Office::new(&self.app, &memory, &self.notifier);
         let app = office.app();
@@ -98,19 +103,31 @@ impl Here {
             app,
         };
         let space = SpaceRef::new(space).unwrap();
-        let path = format!("com.example.note/{rkey}");
-        let mut record = Vec::new();
-        let value = json!({"$type": "com.example.note", "text": rkey}).to_string();
-        assert!(
-            solarpds_drisl::from_json(value.as_bytes())
-                .unwrap()
-                .encode(&mut record)
-        );
-        let write = SpaceWrite::Put {
-            path: RepoPath::new(&path).unwrap(),
-            record: &record,
-        };
-        let done = writer.write(space, &[write]).unwrap().unwrap();
+        let made: Vec<(String, Vec<u8>)> = notes
+            .iter()
+            .map(|(rkey, _)| {
+                let value = json!({"$type": "com.example.note", "text": rkey}).to_string();
+                let value = solarpds_drisl::from_json(value.as_bytes()).unwrap();
+                let mut record = Vec::new();
+                assert!(value.encode(&mut record));
+                (format!("com.example.note/{rkey}"), record)
+            })
+            .collect();
+        let writes: Vec<SpaceWrite<'_>> = notes
+            .iter()
+            .zip(&made)
+            .map(|((_, is_written), (path, record))| {
+                let path = RepoPath::new(path).unwrap();
+                match is_written {
+                    true => SpaceWrite::Put { path, record },
+                    false => SpaceWrite::Delete {
+                        path,
+                        or_nothing: false,
+                    },
+                }
+            })
+            .collect();
+        let done = writer.write(space, &writes).unwrap().unwrap();
         let began = Instant::now();
         writer.tell(space, Some(&done));
         (began.elapsed(), done)
@@ -150,6 +167,40 @@ fn the_first_write_in_anothers_space_waits_until_its_host_was_told() {
     assert!(!done.first);
     assert_eq!(here.round(), [done.rev.to_string()]);
     here.go_on.send(()).unwrap();
+}
+
+/// Somebody who left has a repo there with nothing in it.
+#[test]
+fn whoever_comes_back_to_a_space_waits_like_one_who_is_new_there() {
+    let here = Here::new("back");
+    let space = here.kay.space("main");
+    let answered = |what: &(dyn Fn() -> SpaceCommitted + Sync)| -> bool {
+        std::thread::scope(|scope| {
+            let write = scope.spawn(what);
+            here.round();
+            std::thread::sleep(Duration::from_millis(150));
+            let waits = !write.is_finished();
+            here.go_on.send(()).unwrap();
+            assert_eq!(write.join().unwrap().first, waits);
+            waits
+        })
+    };
+    let write = |rkey: &'static str| (rkey, true);
+    let delete = |rkey: &'static str| (rkey, false);
+    // What is written at once, and whether that waits.
+    let steps: [(&[(&str, bool)], bool); 8] = [
+        (&[write("one"), delete("one")], false),
+        (&[write("one")], true),
+        (&[write("two")], false),
+        (&[delete("one")], false),
+        (&[delete("two")], false),
+        (&[write("one"), delete("one")], false),
+        (&[write("one"), write("two")], true),
+        (&[delete("one"), write("three")], false),
+    ];
+    for (step, waits) in steps {
+        assert_eq!(answered(&|| here.does(&space, step).1), waits, "{step:?}");
+    }
 }
 
 #[test]

@@ -44,7 +44,7 @@ fn a_member_who_first_wrote_while_it_slept_is_found_when_it_wakes() {
 }
 
 /// It is asked at most once an hour. A server that naps twice in one hour has
-/// missed what was said in the second nap, and no timer makes up for it.
+/// missed what was said in the second nap, until the hour is over.
 #[test]
 fn what_was_missed_in_a_second_nap_within_the_hour_is_found_in_the_end() {
     let mut two = two();
@@ -65,15 +65,15 @@ fn what_was_missed_in_a_second_nap_within_the_hour_is_found_in_the_end() {
     is_at(&two, missed);
     store.set_power(PowerState::Awake, None, at).unwrap();
     settle(&two.home);
-    rests(&two.home);
+    assert!(two.home.notifier().state().desk.next_ms().is_some());
     // Hours go by, and nobody writes.
     two.home.set_clock(now() + 5 * 3600);
-    two.home.memory.skip_ms(5 * 3600 * 1000);
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    after(&two.home, 5 * 3600 * 1000);
     assert_eq!(
         writers(&two.home, &two.space),
         [(two.ben.did.clone(), missed.to_string())]
     );
+    rests(&two.home);
 }
 
 /// The power of the house was gone. The box is there before the router is, so
@@ -92,7 +92,6 @@ fn what_was_missed_is_asked_for_if_the_network_comes_after_the_server() {
     }
     two.home.restart();
     settle(&two.home);
-    rests(&two.home);
     for host in everybody {
         two.world.heal(host);
     }
@@ -131,7 +130,6 @@ fn what_was_missed_is_asked_for_if_the_right_time_comes_after_the_server() {
     two.home.set_clock(now() - 8 * 3600);
     store.set_power(PowerState::Awake, None, slept).unwrap();
     settle(&two.home);
-    rests(&two.home);
     let asked = two.world.count_asked(LATEST);
     assert_eq!(asked, 1);
     let start = now();

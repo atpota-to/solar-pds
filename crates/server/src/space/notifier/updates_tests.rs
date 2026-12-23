@@ -57,6 +57,17 @@ fn who(updates: &[Update]) -> Vec<(&str, u64)> {
     updates.iter().map(|u| (u.news.did(), at(u))).collect()
 }
 
+/// What each of these says it follows that whoever has heard those before it,
+/// and `before`, has not heard.
+fn gaps(told: &[Update], before: Option<Tid>) -> Vec<Tid> {
+    let heard = std::iter::once(before).chain(told.iter().map(|one| Some(one.rev)));
+    let missing = told
+        .iter()
+        .zip(heard)
+        .filter(|(one, last)| one.prev != *last);
+    missing.filter_map(|(one, _)| one.prev).collect()
+}
+
 #[test]
 fn steps_are_told_in_the_order_they_were_made_in() {
     let mut queue = Queue::default();
@@ -120,6 +131,37 @@ fn whoever_wrote_and_how_often_a_listener_misses_nothing_it_is_not_told_of() {
     }
 }
 
+/// Two or three who write at the same moment may hand in their steps in any
+/// order. Whoever has heard everything before them must not be told of a gap
+/// where there is none, since it would then ask for all that it has already.
+#[test]
+fn review31_in_whatever_order_steps_are_handed_in_no_gap_is_made_up() {
+    const ORDERS: [[u64; 3]; 6] = [
+        [1, 2, 3],
+        [1, 3, 2],
+        [2, 1, 3],
+        [2, 3, 1],
+        [3, 1, 2],
+        [3, 2, 1],
+    ];
+    let mut wrong = Vec::new();
+    for case in 0..27 {
+        let writer = |n: u64| ["ann", "ben", "cat"][case / 3usize.pow(n as u32 - 1) % 3];
+        for order in ORDERS {
+            let mut queue = Queue::default();
+            for n in order {
+                queue.add(update(writer(n), n));
+            }
+            let told = all(queue);
+            if !unbroken(&told, None) || told.last().map(|last| last.rev) != Some(rev(3)) {
+                let by = order.map(|n| (writer(n), n));
+                wrong.push(format!("{by:?} is told as {:?}", who(&told)));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}: {wrong:#?}", wrong.len());
+}
+
 #[test]
 fn a_gap_that_was_there_is_not_closed() {
     // The second was lost before it came here.
@@ -128,8 +170,90 @@ fn a_gap_that_was_there_is_not_closed() {
     queue.add(update("ben", 3));
     queue.add(update("ann", 4));
     let told = all(queue);
-    assert_eq!(who(&told), [("ben", 3), ("ann", 4)]);
-    assert_eq!(told[0].prev, Some(rev(2)));
+    assert_eq!(who(&told), [("ann", 1), ("ben", 3), ("ann", 4)]);
+    assert_eq!(told[1].prev, Some(rev(2)));
+    // It shows wherever it is, and in whatever order the others came.
+    for case in 0..27 {
+        let writer = |n: u64| ["ann", "ben", "cat"][case / 3usize.pow(n as u32 - 1) % 3];
+        for order in [
+            [1, 2, 3],
+            [1, 3, 2],
+            [2, 1, 3],
+            [2, 3, 1],
+            [3, 1, 2],
+            [3, 2, 1],
+        ] {
+            let mut queue = Queue::default();
+            for n in order.into_iter().filter(|n| *n != 2) {
+                queue.add(update(writer(n), n));
+            }
+            assert_eq!(gaps(&all(queue), None), [rev(2)], "{case} {order:?}");
+        }
+    }
+}
+
+/// Of a great many steps some are lost, and the others come in any order. What
+/// is told is what it would be if they had come in the right one: of each run
+/// that hangs together what is the last by its writer, and its end.
+#[test]
+fn every_gap_that_there_is_can_be_seen_and_no_other() {
+    let mut luck = 1_u64;
+    let mut random = |below: u64| {
+        luck = luck.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (luck >> 33) % below
+    };
+    for case in 0..2_000 {
+        let steps = 2 + random(30);
+        let writer: Vec<String> = (0..=steps).map(|_| random(5).to_string()).collect();
+        let one_in = 2 + random(9);
+        let mut here: Vec<u64> = (1..=steps).filter(|_| random(one_in) != 0).collect();
+        let is_last = |n: u64, here: &[u64]| {
+            let by = |m: &&u64| **m > n && writer[**m as usize] == writer[n as usize];
+            !here.iter().any(|m| by(&m)) || !here.contains(&(n + 1))
+        };
+        let mut wanted: Vec<(u64, u64)> = Vec::new();
+        let mut before = 0;
+        for n in &here {
+            if !here.contains(&(n - 1)) {
+                before = n - 1;
+            }
+            if is_last(*n, &here) {
+                wanted.push((*n, before));
+                before = *n;
+            }
+        }
+        for at in (1..here.len()).rev() {
+            here.swap(at, random(at as u64 + 1) as usize);
+        }
+        let mut queue = Queue::default();
+        for n in &here {
+            queue.add(update(&writer[*n as usize], *n));
+        }
+        let told: Vec<(Tid, Option<Tid>)> =
+            all(queue).iter().map(|one| (one.rev, one.prev)).collect();
+        let wanted: Vec<(Tid, Option<Tid>)> = wanted
+            .iter()
+            .map(|(n, before)| (rev(*n), (*before > 0).then(|| rev(*before))))
+            .collect();
+        assert_eq!(told, wanted, "{case}: {here:?} by {writer:?}");
+    }
+}
+
+/// One who writes all the time and of whose steps every other is lost does not
+/// fill the memory.
+#[test]
+fn steps_that_cannot_be_put_together_take_no_more_room_than_others() {
+    let mut queue = Queue::default();
+    for n in 1..=1_000 {
+        queue.add(update("ann", 2 * n));
+        assert!(queue.0.len() <= MOST_WAITING);
+    }
+    assert_eq!(all(queue.clone()).last().unwrap().rev, rev(2_000));
+    // And one that comes when it is long too late is let go, not a later one.
+    queue.add(update("ben", 1));
+    let told = all(queue);
+    assert_eq!(told.len(), MOST_WAITING);
+    assert!(told.iter().all(|one| one.news.did() == "ann"));
 }
 
 #[test]
@@ -206,8 +330,11 @@ fn a_listener_that_does_not_answer_is_told_nothing_for_a_while() {
     let mut quiet = Quiet::default();
     let one = listener("one", 100);
     assert!(!quiet.has(&one, 0));
+    // One miss is not counted against it, but it is counted.
     let mut now = 0;
-    for minutes in [10, 20, 40, 60, 60] {
+    quiet.add(&one, None, now);
+    assert!(!quiet.has(&one, now));
+    for minutes in [1, 2, 4, 8, 16, 32, 60, 60] {
         quiet.add(&one, None, now);
         let until = now + minutes * MINUTE_MS;
         assert!(quiet.has(&one, until - 1), "{minutes}");
@@ -217,15 +344,19 @@ fn a_listener_that_does_not_answer_is_told_nothing_for_a_while() {
     // Another who is told at the same address is another.
     quiet.add(&one, None, now);
     assert!(!quiet.has(&listener("two", 100), now));
-    // One that answers is told everything again.
+    // One that answers is told everything again, and nothing is left of what
+    // was counted.
     quiet.remove(&one);
     assert!(!quiet.has(&one, now));
     quiet.add(&one, None, now);
-    assert!(!quiet.has(&one, now + 10 * MINUTE_MS), "it begins anew");
-    // One that says how long is given that, up to an hour.
+    assert!(!quiet.has(&one, now), "it begins anew");
+    quiet.add(&one, None, now);
+    assert!(!quiet.has(&one, now + MINUTE_MS));
+    // One that says how long is given that, up to an hour, the first time too.
     let two = listener("two", 100);
     quiet.add(&two, Some(1800), now);
     assert!(quiet.has(&two, now + 30 * MINUTE_MS - 1));
+    assert!(!quiet.has(&two, now + 30 * MINUTE_MS));
     quiet.add(&two, Some(u64::MAX), now);
     assert!(!quiet.has(&two, now + HOUR_MS));
 }
@@ -233,12 +364,17 @@ fn a_listener_that_does_not_answer_is_told_nothing_for_a_while() {
 #[test]
 fn a_listener_that_registers_again_is_there_after_all() {
     let mut quiet = Quiet::default();
-    quiet.add(&listener("one", 100), None, 0);
+    let misses_two = |quiet: &mut Quiet, one: &Listener| {
+        for _ in 0..2 {
+            quiet.add(one, None, 0);
+        }
+    };
+    misses_two(&mut quiet, &listener("one", 100));
     assert!(quiet.has(&listener("one", 100), 1));
     assert!(!quiet.has(&listener("one", 200), 1));
     // That is not forgotten when it is looked at once.
     assert!(!quiet.has(&listener("one", 200), 2));
-    quiet.add(&listener("one", 200), None, 2);
+    misses_two(&mut quiet, &listener("one", 200));
     assert!(quiet.has(&listener("one", 200), 3));
     quiet.clear();
     assert!(!quiet.has(&listener("one", 200), 3));

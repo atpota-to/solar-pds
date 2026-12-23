@@ -86,8 +86,15 @@ fn sent(member: &Person, space: &str) -> String {
 }
 
 /// A server elsewhere that wants to be told of what happens in a space, and
-/// says to everything it is told that it has it.
+/// says to everything it is told that it has it. Whoever is on it has written
+/// nothing.
 fn listens(world: &World, host: &str) {
+    let latest = format!("https://{host}/xrpc/com.atproto.space.getLatestCommit");
+    world.does(&latest, |_| Told {
+        status: 400,
+        retry_after: None,
+        body: json!({"error": "RepoNotFound"}).to_string().into_bytes(),
+    });
     let confirms = format!("https://{host}/xrpc/com.atproto.space.confirmRegistration");
     world.does(&confirms, |asked| Told {
         status: 200,
@@ -127,16 +134,19 @@ fn a_server_with_a_space_that_twenty_listen_to() {
         .collect();
     let space = kay.space("main");
     let may: Vec<(&Person, bool, bool)> = members.iter().map(|m| (m, true, true)).collect();
+    for member in &members {
+        member.publish(&world);
+        listens(&world, &member.host);
+    }
     let here = Apart::start(&world, &program(), "home.test", &[&kay], &|server| {
         server.keep_space(&kay, &space, &by_members(false, true), &may);
     });
     std::thread::sleep(Duration::from_millis(500));
-    line("started, with a space and its members", here.taken());
+    line("started, and every member asked for", here.taken());
+    world.asked();
 
     // Every member's server asks to be told, and one other reads.
     for member in &members {
-        member.publish(&world);
-        listens(&world, &member.host);
         let mut syncer = Syncer::new(1);
         let endpoint = format!("https://{}", member.host);
         let more = json!({

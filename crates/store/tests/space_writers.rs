@@ -420,10 +420,23 @@ fn an_account_here_waits_for_the_app_and_is_judged_like_anybody_else() {
     let w = w.restart();
     assert_eq!(w.owed(), std::slice::from_ref(&expected));
 
-    // The app cannot be asked for an authority that is not active.
+    // An authority that is not active may be anywhere: it is for the server
+    // that its document names to hear of it, and to ask the app.
     w.store.deactivate(ALICE, START).unwrap();
-    assert_eq!(w.owed(), []);
+    assert_eq!(
+        w.owed(),
+        [Owed::Repo {
+            repo: done.repo,
+            space: own.clone(),
+            did: BOB.to_owned(),
+            rev: done.rev,
+            data: done.data,
+            owed_since: None,
+            tries: 0,
+        }]
+    );
     w.store.activate(ALICE, START).unwrap();
+    assert_eq!(w.owed(), std::slice::from_ref(&expected));
 
     // It does not answer.
     w.store
@@ -560,7 +573,8 @@ fn those_who_wrote_lately_elsewhere_are_the_ones_to_ask_after_a_sleep() {
         .unwrap()
         .pop()
     {
-        assert_eq!(next.repo_rev, w.writers(&next.space)[&next.did].repo_rev);
+        let known = w.writers(&next.space)[&next.did].repo_rev;
+        assert_eq!(next.repo_rev, Some(known));
         found.push((next.space.clone(), next.did.clone()));
         after = Some(next);
     }
@@ -586,6 +600,114 @@ fn those_who_wrote_lately_elsewhere_are_the_ones_to_ask_after_a_sleep() {
     w.power(PowerState::Awake);
     w.store.deactivate(ALICE, now).unwrap();
     assert_eq!(ask(&w, None, 9), []);
+}
+
+/// Of those on a list who may write, whoever has never been heard of is the one
+/// to ask. Each has a chance, whoever else there is.
+#[test]
+fn whoever_is_on_a_list_and_was_never_heard_of_may_have_written_during_a_sleep() {
+    let w = world("writers-unheard");
+    let (one, two) = (uri(ALICE, "one"), uri(ALICE, "two"));
+    let unheard = |luck: u64, most: usize| -> Vec<(String, String)> {
+        let found = w.store.space_members_unheard(luck, most).unwrap();
+        assert!(found.iter().all(|one| one.repo_rev.is_none()));
+        found.into_iter().map(|one| (one.space, one.did)).collect()
+    };
+    assert_eq!(unheard(7, 9), [], "there is no list");
+    for uri in [&one, &two] {
+        w.create(uri, MEMBERS, START);
+        let list = [(BOB, WRITES), (CAROL, WRITES), (DAVE, READS)];
+        w.put_members(uri, &list, START);
+    }
+    // Not Bob, who is here, nor Dave, who may only read.
+    let carol = |uri: &String| (uri.clone(), CAROL.to_owned());
+    for luck in 0..64 {
+        let mut found = unheard(luck * 1_234_567, 9);
+        found.sort();
+        assert_eq!(found, [carol(&one), carol(&two)], "{luck}");
+        assert_eq!(unheard(luck, 1).len(), 1);
+    }
+    // Nor one who has written, whenever that was, or was taken out for it.
+    w.wrote(&one, CAROL, START).unwrap();
+    assert_eq!(unheard(7, 9), [carol(&two)]);
+    w.wrote(&two, CAROL, START).unwrap();
+    w.store
+        .space_writer_remove(&w.hosted(&two), did(CAROL), START)
+        .unwrap();
+    assert_eq!(unheard(7, 9), []);
+    // An account that has moved away is elsewhere.
+    w.store.deactivate(BOB, START).unwrap();
+    assert_eq!(unheard(7, 9).len(), 2);
+    // Nobody for a space that is deleted, nor for one whose authority could not
+    // ask, nor while the news could not be kept.
+    w.store.space_delete(&w.hosted(&two), START).unwrap();
+    assert_eq!(unheard(7, 9), [(one.clone(), BOB.to_owned())]);
+    w.power(PowerState::Waking);
+    assert_eq!(unheard(7, 9), []);
+    w.power(PowerState::Awake);
+    w.store.deactivate(ALICE, START).unwrap();
+    assert_eq!(unheard(7, 9), []);
+}
+
+/// A list can be longer than what is looked at, and nearly everybody on it may
+/// have written.
+#[test]
+fn of_a_long_list_each_who_was_never_heard_of_is_found_some_time() {
+    let w = world("writers-unheard-many");
+    let own = uri(ALICE, "own");
+    w.create(&own, MEMBERS, START);
+    let id = w.id(&own);
+    let tx = w.conn.unchecked_transaction().unwrap();
+    let letters = b"abcdefghijklmnopqrstuvwxyz234567";
+    let name = |n: usize| {
+        let at = |n: usize| char::from(letters[n % 32]);
+        format!("did:plc:{}{}{}{n:021}", at(n / 32), at(n), at(n / 1024))
+    };
+    for n in 0..5_000 {
+        tx.execute(
+            "INSERT INTO space_member (space, did, read, write) VALUES (?1, ?2, 1, 1)",
+            (id, name(n)),
+        )
+        .unwrap();
+        if n % 50 != 0 {
+            tx.execute(
+                "INSERT INTO space_writer (space, did, repo_rev, data, space_rev)
+                 VALUES (?1, ?2, ?3, zeroblob(32), ?3)",
+                (id, name(n), number(rev(START))),
+            )
+            .unwrap();
+        }
+    }
+    tx.commit().unwrap();
+    let mut found = std::collections::BTreeSet::new();
+    let mut luck = 1_u64;
+    for _ in 0..60 {
+        luck = luck.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        let some = w.store.space_members_unheard(luck >> 8, 64).unwrap();
+        assert!((1..=64).contains(&some.len()), "{}", some.len());
+        found.extend(some.into_iter().map(|one| one.did));
+    }
+    assert_eq!(found.len(), 100);
+    // Those who may only read are not among them, and take their room in what
+    // is looked at.
+    w.conn
+        .execute("UPDATE space_member SET write = 0", [])
+        .unwrap();
+    w.conn
+        .execute(
+            "UPDATE space_member SET write = 1 WHERE did = ?1",
+            [name(50)],
+        )
+        .unwrap();
+    let times = (0..60).filter(|_| {
+        luck = luck.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        let found = w.store.space_members_unheard(luck >> 8, 64).unwrap();
+        assert!(found.iter().all(|one| one.did == name(50)));
+        found.len() == 1
+    });
+    assert!((1..60).contains(&times.count()));
+    // The rows are made up, and no revision of the space goes with them.
+    w.conn.execute("DELETE FROM space_writer", []).unwrap();
 }
 
 /// An account here had written in it while it was elsewhere, and its host there

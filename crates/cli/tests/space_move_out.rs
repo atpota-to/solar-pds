@@ -327,7 +327,7 @@ fn more_spaces_than_a_page_holds_all_go() {
 }
 
 #[test]
-fn who_writes_in_the_space_while_it_moves_is_known_there() {
+fn who_writes_in_the_space_while_it_moves_is_known_there_or_told_of() {
     // The other account's write arrives here after the writers were sent.
     let scene = Scene::furnished("meanwhile");
     let (db, own, stays) = (scene.dir.file("here.db"), scene.own(), scene.stays.clone());
@@ -347,9 +347,17 @@ fn who_writes_in_the_space_while_it_moves_is_known_there() {
     let here = scene.here();
     let who = here.account(&scene.stays).unwrap().unwrap();
     let head = here.space_head(&who, space(&scene.own())).unwrap().unwrap();
+    // She was not active here any more by then, so it was not for this server
+    // to judge. Her new one has it from the writers that were sent, or is
+    // still to be told of it.
     let heard = writers(&scene.new.store(), &scene.own());
-    let (_, rev) = heard.iter().find(|(did, _)| *did == scene.stays).unwrap();
-    assert_eq!(*rev, head.rev, "what it heard of the writer is from before");
+    let known = heard.contains(&(scene.stays.clone(), head.rev));
+    let owed = here.space_owed(1000).unwrap();
+    let owed = owed.iter().any(|owed| {
+        matches!(owed, Owed::Repo { did, space, rev, .. }
+            if *did == scene.stays && *space == scene.own() && *rev == head.rev)
+    });
+    assert!(known || owed, "it hears nothing of it: {heard:?}");
 }
 
 // ── A new server that cannot take them ──

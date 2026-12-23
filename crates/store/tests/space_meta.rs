@@ -583,6 +583,113 @@ fn when_an_authority_leaves_its_spaces_new_host_is_told_of_everybody_here() {
     assert_eq!(w.live(&own), [ALICE, BOB, CAROL]);
 }
 
+/// The only thing that is owed, which is Bob's.
+fn only(w: &World) -> Option<Owed> {
+    let mut owed = w.owed();
+    assert!(owed.len() <= 1, "{owed:?}");
+    owed.pop()
+}
+
+/// While an authority is on its way here it lives elsewhere, and what others
+/// write in its spaces is for the server there. That may never have taken it,
+/// or have taken it after the space was copied: either way nobody but this one
+/// can say it once the account is active, and it is the one to say it to.
+#[test]
+fn what_is_written_while_an_authority_is_on_its_way_here_is_judged_once_it_is_active() {
+    for (n, outcome) in [
+        None,
+        Some(Outcome::Again),
+        Some(Outcome::GivenUp),
+        Some(Outcome::Told),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let w = world(&format!("meta-on-the-way-{n}"));
+        let own = uri(ALICE, "own");
+        w.store.deactivate(ALICE, START).unwrap();
+        // The copy knows of what Bob wrote before it.
+        let first = w.write(&w.bob, &own, START);
+        w.store
+            .space_outcome(&only(&w).unwrap(), Outcome::Told, START)
+            .unwrap();
+        let copy = archive(&own, ANYONE, &[(BOB, START, START + 1)]);
+        import(&w, &own, &copy, START + 2).unwrap();
+        assert_eq!(first.rev, w.writers(&own)[BOB].repo_rev);
+        assert_eq!(only(&w), None);
+
+        let done = w.write(&w.bob, &own, START + 3);
+        assert!(!done.told && done.step.is_none());
+        let there = only(&w).unwrap();
+        assert!(matches!(&there, Owed::Repo { rev, .. } if *rev == done.rev));
+        if let Some(outcome) = outcome {
+            w.store.space_outcome(&there, outcome, START + 4).unwrap();
+            // As it is on disk, for whoever makes the account active.
+            w.store.space_write_told().unwrap();
+        }
+        w.store.activate(ALICE, START + 5).unwrap();
+        let here = only(&w).unwrap();
+        assert!(
+            matches!(&here, Owed::Judge { rev, tries: 0, owed_since: None, .. }
+                if *rev == done.rev),
+            "after {outcome:?}: {here:?}"
+        );
+        // What the server there says only now is no word of this one.
+        w.store
+            .space_outcome(&there, Outcome::Told, START + 5)
+            .unwrap();
+        assert_eq!(only(&w), Some(here.clone()));
+        let Owed::Judge { rev, data, .. } = &here else {
+            panic!("{here:?}");
+        };
+        w.store
+            .space_wrote(&w.hosted(&own), None, did(BOB), *rev, data, START + 6)
+            .unwrap()
+            .unwrap();
+        w.store
+            .space_outcome(&here, Outcome::Told, START + 6)
+            .unwrap();
+        assert_eq!((w.live(&own), only(&w)), (names(&[BOB]), None));
+        assert_eq!(w.writers(&own)[BOB].repo_rev, done.rev);
+        // A sleep of the account, with nothing written, owes nothing.
+        w.store.deactivate(ALICE, START + 7).unwrap();
+        w.store.activate(ALICE, START + 8).unwrap();
+        assert_eq!(only(&w), None);
+    }
+}
+
+/// Whoever the server there had refused, or taken out, before the space was
+/// copied is not in the copy, and is not brought back by what they had written
+/// by then.
+#[test]
+fn whoever_is_not_in_the_copy_is_not_judged_for_what_they_wrote_before_it() {
+    let w = world("meta-not-in-it");
+    let own = uri(ALICE, "own");
+    w.store.deactivate(ALICE, START).unwrap();
+    w.write(&w.bob, &own, START);
+    w.store
+        .space_outcome(&only(&w).unwrap(), Outcome::Told, START)
+        .unwrap();
+    assert_eq!(w.owed(), []);
+    let copy = archive(&own, ANYONE, &[(CAROL, START, START + 1)]);
+    import(&w, &own, &copy, START + 2).unwrap();
+    w.store.activate(ALICE, START + 3).unwrap();
+    assert_eq!((w.live(&own), only(&w)), (names(&[CAROL]), None));
+}
+
+/// What an authority brings of its own is in its own list, active or not.
+#[test]
+fn an_authority_that_is_not_active_yet_is_a_writer_of_its_own_space() {
+    let w = world("meta-own-writer");
+    let own = uri(ALICE, "own");
+    w.store.deactivate(ALICE, START).unwrap();
+    // Its policy is published in its repo, which is a write of its own.
+    import(&w, &own, &archive(&own, LISTED, &[]), START).unwrap();
+    assert_eq!(w.live(&own), [ALICE]);
+    w.store.activate(ALICE, START + 1).unwrap();
+    assert_eq!(only(&w), None);
+}
+
 /// Somebody the authority has taken out would be let in again by word of what
 /// they had written before.
 #[test]

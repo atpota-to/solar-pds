@@ -10,6 +10,7 @@
 use super::desk::End;
 use super::sending::one;
 use super::updates::Listener;
+use super::whom::More;
 use super::{Notifier, STACK, State};
 use crate::oauth::{SENDERS, random};
 use crate::respond::log;
@@ -26,6 +27,11 @@ const STORE_AGAIN: Duration = Duration::from_secs(60);
 
 /// How many writers elsewhere are taken from the store at once.
 const PAGE: usize = 16;
+
+/// How many are asked, after a start or a sleep, of those who may write in the
+/// spaces here and have never been heard of. For each a stranger's server learns
+/// that they are on a list here, and most have written nothing.
+const UNHEARD: usize = 64;
 
 /// Whoever is telling somebody something, for as long as they last.
 type Hands<'s> = Vec<ScopedJoinHandle<'s, ()>>;
@@ -52,12 +58,28 @@ pub(super) fn round(office: Office<'_>) -> Option<Instant> {
                 continue;
             }
             rest(hands);
+            note_told(office);
             let now_ms = office.memory.now_ms();
             let next_ms = notifier.state().desk.next_ms()?;
             let wait = Duration::from_millis(next_ms.saturating_sub(now_ms));
             return Some(Instant::now() + wait);
         }
     })
+}
+
+/// Once all has been told that there was to tell after a start or a sleep:
+/// writes down what the hosts of spaces have heard, or each start would tell
+/// them all of it again. Not after every round: that would be a sync for nearly
+/// every notice.
+fn note_told(office: Office<'_>) {
+    if !std::mem::take(&mut office.notifier.state().noting) {
+        return;
+    }
+    let written = office.app().store().space_write_told();
+    if let Err(why) = written {
+        let line = format!("writing down what other servers have heard: {why}");
+        office.notifier.say(office.memory.now_ms(), &line);
+    }
 }
 
 /// Waits for whoever is still there to be gone. One that a defect has ended
@@ -208,6 +230,7 @@ fn look(office: Office<'_>, seen: u64) -> Result<(), Error> {
         });
         if !std::mem::replace(&mut state.settled, true) {
             state.desk.begin_anew();
+            state.noting = true;
         }
     }
     store.space_each_owed(&mut |owed: Owed| {
@@ -255,11 +278,20 @@ fn listeners(notifier: &Notifier, store: &Store, now: (u64, u64)) -> Result<(), 
 fn writers(notifier: &Notifier, store: &Store, now: (u64, u64)) -> Result<(), Error> {
     let (now_ms, now_micros) = now;
     let mut state = notifier.state();
-    state.desk.begin_asking(now_micros);
-    while let Some(after) = state.desk.wants_writers() {
-        let after = after.cloned();
+    state.desk.begin_asking(now_micros, now_ms);
+    while let Some(more) = state.desk.wants_writers() {
+        let after = match more {
+            More::Writers(after) => Some(after.cloned()),
+            More::Unheard => None,
+        };
         drop(state);
-        let page = store.space_writers_elsewhere(after.as_ref(), now_micros, PAGE)?;
+        let page = match after {
+            Some(after) => store.space_writers_elsewhere(after.as_ref(), now_micros, PAGE)?,
+            None => {
+                let luck = random::<8>().map_or(now_micros, u64::from_be_bytes);
+                store.space_members_unheard(luck, UNHEARD)?
+            }
+        };
         state = notifier.state();
         state.desk.writers(page, now_ms);
     }
