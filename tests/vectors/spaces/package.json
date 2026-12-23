@@ -1,0 +1,17 @@
+{
+  "name": "space-vectors",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Makes the vectors for spaces from the reference's own packages.",
+  "type": "module",
+  "dependencies": {
+    "@atproto/crypto": "0.5.9",
+    "@atproto/lex-cbor": "^0.1.13",
+    "@atproto/lex-data": "^0.1.13",
+    "@atproto/space": "0.1.3",
+    "@atproto/star": "0.1.2",
+    "@atproto/syntax": "0.8.0",
+    "jose": "5.10.0",
+    "structured-headers": "1.0.1"
+  }
+}

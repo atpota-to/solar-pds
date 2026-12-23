@@ -3,7 +3,9 @@
 //! syntax vectors. Where the two disagree, the difference is said where the
 //! format is checked.
 
-use solarpds_syntax::{AtIdentifier, Did, Handle, Nsid, RecordKey, Tid};
+use solarpds_syntax::{
+    AtIdentifier, Did, Handle, Nsid, RecordKey, SpaceRef, Tid, space_record_uri,
+};
 
 /// Whether `s` is in the named format. An unknown format is no constraint.
 pub fn check(format: &str, s: &str) -> bool {
@@ -19,7 +21,9 @@ pub fn check(format: &str, s: &str) -> bool {
         "language" => language(s),
         "tid" => Tid::parse(s).is_ok(),
         "record-key" => RecordKey::new(s).is_ok(),
-        "space-ref" => solarpds_syntax::SpaceRef::new(s).is_ok(),
+        // The reference lets a fragment through here, and then refuses the
+        // value where it is used.
+        "space-ref" => SpaceRef::new(s).is_ok(),
         _ => true,
     }
 }
@@ -140,7 +144,9 @@ pub fn uri(s: &str) -> bool {
 
 /// An AT URI, strictly, as record validation has it: `at://`, a DID or a
 /// handle, then perhaps a collection's NSID and a record key; no query, no
-/// trailing slash; a fragment only as a JSON pointer.
+/// trailing slash; a fragment only as a JSON pointer. Or, with the same rule
+/// for a fragment, the name of a space or of a record in one, which starts with
+/// `at:space/` and has only DIDs in it.
 pub fn at_uri(s: &str) -> bool {
     if s.len() > 8192
         || !s
@@ -149,16 +155,9 @@ pub fn at_uri(s: &str) -> bool {
     {
         return false;
     }
-    if s.starts_with("at:space/") {
-        return solarpds_syntax::SpaceRef::new(s).is_ok()
-            || solarpds_syntax::space_record_uri(s).is_some();
-    }
-    let Some(rest) = s.strip_prefix("at://") else {
-        return false;
-    };
-    let (path, fragment) = match rest.split_once('#') {
+    let (path, fragment) = match s.split_once('#') {
         Some((path, fragment)) => (path, Some(fragment)),
-        None => (rest, None),
+        None => (s, None),
     };
     if path.contains('?') {
         return false;
@@ -171,6 +170,12 @@ pub fn at_uri(s: &str) -> bool {
     {
         return false;
     }
+    if path.starts_with("at:space/") {
+        return SpaceRef::new(path).is_ok() || space_record_uri(path).is_some();
+    }
+    let Some(path) = path.strip_prefix("at://") else {
+        return false;
+    };
     let mut parts = path.split('/');
     let authority = parts.next().unwrap_or_default();
     if AtIdentifier::new(authority).is_err() {

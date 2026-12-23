@@ -1,6 +1,19 @@
-//! BLAKE3 for one chunk (at most 1,024 bytes of input), with as much output
-//! as is asked for. No tree and no key.
+//! BLAKE3, as much of it as the set hash needs: one chunk of input, which is
+//! at most 1,024 bytes, with as much output as is asked for.
+//!
+//! BLAKE3 cuts longer input into chunks and hashes them as a tree. The longest
+//! path a record can have, with its CID, is 890 bytes, so there is only ever
+//! one chunk, and no tree is built here. There is no key either. What is left
+//! is the compression function and a loop over 64-byte blocks. The `blake3`
+//! crate does all of it, and would add three crates, a build script and ten
+//! kilobytes to the program for a hash that is taken once for each write.
+//!
+//! Checked against the official vectors, and against `@noble/hashes`.
 
+/// The most input this takes, in bytes: one chunk.
+pub(crate) const CHUNK_LEN: usize = 1024;
+
+/// The first words of the fractional parts of square roots, as in SHA-256.
 const IV: [u32; 8] = [
     0x6a09_e667,
     0xbb67_ae85,
@@ -11,13 +24,17 @@ const IV: [u32; 8] = [
     0x1f83_d9ab,
     0x5be0_cd19,
 ];
+/// Marks the first block of a chunk.
 const CHUNK_START: u32 = 1;
+/// Marks the last block of a chunk.
 const CHUNK_END: u32 = 2;
+/// Marks the last block of the tree, which here is the chunk's last.
 const ROOT: u32 = 8;
 /// Which message word each of a round's sixteen places takes: the paper's
 /// permutation, applied over and over, written out.
 const ORDER: [[u8; 16]; 7] = order();
 
+/// Works out [`ORDER`] when the program is built.
 const fn order() -> [[u8; 16]; 7] {
     let step = [2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8];
     let mut all = [[0u8; 16]; 7];
@@ -38,6 +55,7 @@ const fn order() -> [[u8; 16]; 7] {
     all
 }
 
+/// The quarter round: stirs two words of the message into four of the state.
 #[inline(always)]
 fn mix([a, b, c, d]: [u32; 4], x: u32, y: u32) -> [u32; 4] {
     let a = a.wrapping_add(b).wrapping_add(x);
@@ -53,6 +71,9 @@ fn mix([a, b, c, d]: [u32; 4], x: u32, y: u32) -> [u32; 4] {
 
 /// The compression function: sixteen words, of which the first eight are the
 /// next chaining value.
+///
+/// The state is held as four columns of four words, so that a round is four
+/// quarter rounds down the columns and four along the diagonals.
 fn compress(cv: &[u32; 8], m: &[u32; 16], counter: u64, len: u32, flags: u32) -> [u32; 16] {
     let [c0, c1, c2, c3, c4, c5, c6, c7] = *cv;
     let mut r0 = [c0, c4, IV[0], counter as u32];
@@ -94,6 +115,7 @@ fn compress(cv: &[u32; 8], m: &[u32; 16], counter: u64, len: u32, flags: u32) ->
     ]
 }
 
+/// A block's sixteen words, with zeros where it ends early.
 fn words(block: &[u8]) -> [u32; 16] {
     let mut m = [0u32; 16];
     for (word, bytes) in m.iter_mut().zip(block.chunks(4)) {
@@ -106,12 +128,18 @@ fn words(block: &[u8]) -> [u32; 16] {
     m
 }
 
-/// Hands `each` the output as 16-word blocks, `blocks` of them. `None` if
-/// `input` is longer than one chunk.
+/// Hashes `input` and hands `each` the output in blocks of 16 words, numbered
+/// from 0, `blocks` of them. The bytes of the output are those of the words,
+/// each with its lowest byte first.
+///
+/// `None` if `input` is longer than [`CHUNK_LEN`], and then `each` is never
+/// called.
 pub(crate) fn xof(input: &[u8], blocks: u64, mut each: impl FnMut(usize, [u32; 16])) -> Option<()> {
-    if input.len() > 1024 {
+    if input.len() > CHUNK_LEN {
         return None;
     }
+    // The last block is kept back, since only it makes output. Empty input is
+    // one empty block.
     let last_at = input.len().saturating_sub(1) / 64 * 64;
     let (whole, last) = input.split_at(last_at);
     let mut cv = IV;
@@ -137,4 +165,60 @@ pub(crate) fn xof(input: &[u8], blocks: u64, mut each: impl FnMut(usize, [u32; 1
         );
     }
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::{hex, vectors};
+    use alloc::vec::Vec;
+
+    /// `len` bytes of output for `input`, or `None` if it is too long.
+    fn output(input: &[u8], len: usize) -> Option<Vec<u8>> {
+        let mut out = Vec::new();
+        xof(input, len.div_ceil(64) as u64, |n, words| {
+            assert_eq!(n * 64, out.len(), "the blocks come in order");
+            out.extend(words.iter().flat_map(|w| w.to_le_bytes()));
+        })?;
+        out.truncate(len);
+        Some(out)
+    }
+
+    #[test]
+    fn every_official_vector_of_one_chunk_comes_out_right() {
+        let official = vectors("blake3-official.json");
+        let mut held = 0;
+        for case in official["cases"].as_array().unwrap() {
+            let len = case["input_len"].as_u64().unwrap() as usize;
+            let input: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+            let want = case["hash"].as_str().unwrap();
+            match output(&input, want.len() / 2) {
+                Some(ours) => {
+                    assert_eq!(hex(&ours), want, "{len} bytes");
+                    held += 1;
+                }
+                None => assert!(len > CHUNK_LEN, "{len} bytes were refused"),
+            }
+        }
+        // 0 to 8, 63 to 65, 127 to 129, 1,023 and 1,024 bytes.
+        assert_eq!(held, 17);
+    }
+
+    #[test]
+    fn a_chunk_is_the_most_it_takes_and_nothing_is_handed_over_for_more() {
+        assert!(output(&[b'x'; 1024], 64).is_some());
+        for len in [1025, 1026, 2048, 100_000] {
+            let mut called = false;
+            assert_eq!(xof(&alloc::vec![b'x'; len], 1, |_, _| called = true), None);
+            assert!(!called, "{len} bytes");
+        }
+    }
+
+    #[test]
+    fn asking_for_more_output_leaves_the_start_of_it_as_it_was() {
+        let long = output(b"abc", 2048).unwrap();
+        for len in [0, 1, 32, 64, 65, 200] {
+            assert_eq!(output(b"abc", len).unwrap(), &long[..len]);
+        }
+    }
 }
