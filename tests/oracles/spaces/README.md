@@ -81,9 +81,9 @@ held to as well: if the two say the same after all, or Solar PDS says
 something else again, that is a fault, and so is an entry no step fits. Put a
 difference there only when it is meant, with a reason a reader can judge.
 
-The list was written on 23 December 2026, before Solar PDS had spaces, from
-what was decided about them. So no entry has been seen to be true yet: if one
-is wrong on the first run, look at which of the two is right.
+The list was begun on 23 December 2026, before Solar PDS had spaces, from what
+was decided about them. Every entry has been seen to be true since, on the same
+day, with Solar PDS in the one place, in the other and in both.
 
 Two things are left out of an answer rather than listed. The order in which a
 scope says what it says means nothing, and of an answer's headers only what
