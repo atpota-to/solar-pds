@@ -9,9 +9,8 @@ use super::schema;
 use crate::{Account, Error, Store};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_drisl::Value;
-use solarpds_repo::token::base64url;
-use solarpds_repo::{Curve, PublicKey, document_key};
-use solarpds_space::{KemKey, Kind};
+use solarpds_repo::{PublicKey, document_key};
+use solarpds_space::{KemKey, Kind, sign_token};
 use solarpds_syntax::Did;
 
 /// The key's name in `account_key`, which is its name in a DID document
@@ -85,34 +84,15 @@ impl Store {
     /// A token of one of the two kinds spaces have, from its claims as a JSON
     /// object, signed with the account's own signing key, which never leaves
     /// the store. `None` if the store holds none.
-    ///
-    /// The header names the key as `#atproto`, as the reference implementation
-    /// does.
     pub fn space_sign(
         &self,
         account: &Account,
         kind: Kind,
         claims: &[u8],
     ) -> Result<Option<String>, Error> {
-        let Some(key) = self.held_key(account)? else {
-            return Ok(None);
-        };
-        let typ = match kind {
-            Kind::Delegation => "atproto-space-delegation+jwt",
-            Kind::Credential => "atproto-space-credential+jwt",
-        };
-        let alg = match key.curve() {
-            Curve::K256 => "ES256K",
-            Curve::P256 => "ES256",
-        };
-        let header = format!("{{\"alg\":\"{alg}\",\"typ\":\"{typ}\",\"kid\":\"#atproto\"}}");
-        let mut token = base64url(header.as_bytes());
-        token.push('.');
-        token.push_str(&base64url(claims));
-        let signature = key.sign(token.as_bytes());
-        token.push('.');
-        token.push_str(&base64url(&signature));
-        Ok(Some(token))
+        Ok(self
+            .held_key(account)?
+            .map(|key| sign_token(kind, claims, &key)))
     }
 
     /// The key that what an account signs is checked against, if the account
