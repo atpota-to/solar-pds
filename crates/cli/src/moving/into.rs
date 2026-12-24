@@ -135,15 +135,8 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
 }
 
 impl MoveIn<'_> {
-    /// Signs in to the old server; returns it, the DID, and the DID's state
-    /// and chain, checked.
-    fn begin(&self) -> Result<(Remote, String, State, Vec<Value>), String> {
-        let mut old = Remote::new(self.from);
-        let session = old.sign_in(self.handle, self.password)?;
-        self.begun(old, &session)
-    }
-
-    /// The same once there is a session at the old server.
+    /// Once there is a session at the old server: gives that server, the DID, and the
+    /// DID's state and chain, checked.
     fn begun(
         &self,
         old: Remote,
@@ -177,26 +170,52 @@ impl MoveIn<'_> {
 
     /// Whether an account that is here and not active came by an operation of which this
     /// store has kept nothing: the document that is kept names another server, and this
-    /// store has the keys that the directory names. The second run finishes that move.
-    fn is_unfinished(
-        &self,
-        store: &Store,
-        account: &Account,
-        state: &State,
-    ) -> Result<bool, String> {
-        let named = state
-            .verification_methods
-            .iter()
-            .find(|(name, _)| name == "atproto_kem");
-        let has_kem = match named {
-            Some((_, named)) => {
-                let secret = store.kem_key(account).map_err(|e| e.to_string())?;
-                let key = secret.and_then(|key| SigningKey::from_bytes(Curve::P256, &key).ok());
-                key.is_some_and(|key| key.public().to_did_key() == *named)
-            }
-            None => true,
+    /// store has the key that the directory names for the repo. The second run finishes
+    /// that move, also if the directory names a key for spaces that is not here.
+    fn is_unfinished(store: &Store, account: &Account, state: &State) -> Result<bool, String> {
+        Ok(has_its_key(store, account, state)? && is_news(store, account, state)?)
+    }
+
+    /// What there is to do for an account that is here and not active though its identity
+    /// names this server: the one that counts, however it came to be deactivated.
+    fn way_on(&self, store: &Store, account: &Account, state: &State) -> Result<String, String> {
+        let (did, from) = (&account.did, self.from);
+        if !Self::is_unfinished(store, account, state)? {
+            return Ok(format!(
+                "the PLC directory names this server for {did}, not {from}: if a move here was \
+                 under way, finish it by running move-in again with --token; if not, run \
+                 `solarpds activate {} {did}` to make the account active here again",
+                typed(self.store)
+            ));
+        }
+        // As the operation was made, or the second run would not know it again.
+        let ours = self.rotation_keys(store)?;
+        let mut recovery = state.rotation_keys.clone();
+        recovery.retain(|key| ours.last() != Some(key));
+        Ok(format!(
+            "the PLC directory names this server for {did}, not {from}, and {did} is not active here \
+             yet, as where a move here was not finished, or where this store was put back to a copy \
+             made while {did} was away. This finishes the move, with any word for the code:\n  {}",
+            self.second_run(&recovery)
+        ))
+    }
+
+    /// Why nothing is copied when the old server does not let the account in, and what
+    /// there is to do if it is to be active here all the same: that server may be gone by
+    /// then, or have the account no more.
+    fn not_let_in(&self, why: Failed) -> String {
+        let named = || {
+            let store = open(self.store, false)?;
+            let Some((did, state)) = self.named_here(&store)? else {
+                return Ok(None);
+            };
+            let account = self.account(&store, &did)?;
+            self.way_on(&store, &account, &state).map(Some)
         };
-        Ok(has_kem && has_its_key(store, account, state)? && is_news(store, account, state)?)
+        match named() {
+            Ok::<_, String>(Some(way_on)) => format!("{}. But {way_on}", unended(&why.words)),
+            _ => why.words,
+        }
     }
 
     /// The first half: the copy, and the code asked for. Run again, it
@@ -204,7 +223,11 @@ impl MoveIn<'_> {
     /// repo older than the old server's, as one moved away from here and
     /// written to since leaves, is copied again.
     fn copy(&self) -> Result<(), String> {
-        let (old, did, state, log) = self.begin()?;
+        let mut old = Remote::new(self.from);
+        let session = old
+            .sign_in(self.handle, self.password)
+            .map_err(|why| self.not_let_in(why))?;
+        let (old, did, state, log) = self.begun(old, &session)?;
         let mut store = open(self.store, true)?;
         let here = store.account(&did).map_err(|e| e.to_string())?;
         if let Some(account) = &here
@@ -221,27 +244,7 @@ impl MoveIn<'_> {
             let Some(account) = &here else {
                 return Err(self.is_lost(&did));
             };
-            if self.is_unfinished(&store, account, &state)? {
-                // As the operation was made, or the second run would not know it again.
-                let ours = self.rotation_keys(&store)?;
-                let mut recovery = state.rotation_keys.clone();
-                recovery.retain(|key| ours.last() != Some(key));
-                return Err(format!(
-                    "the PLC directory names this server for {did}, not {}, and {did} is not \
-                     active here yet, as where a move here was not finished, or where this store \
-                     was put back to a copy made while {did} was away. This finishes the move, with \
-                     any word for the code:\n  {}",
-                    self.from,
-                    self.second_run(&recovery)
-                ));
-            }
-            return Err(format!(
-                "the PLC directory names this server for {did}, not {}: if a move here was \
-                 under way, finish it by running move-in again with --token; if not, run \
-                 `solarpds activate {} {did}` to make the account active here again",
-                self.from,
-                typed(self.store)
-            ));
+            return Err(self.way_on(&store, account, &state)?);
         }
         let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &did)])?;
         let latest_rev = revision(&latest).ok_or("the old server names no revision")?;
@@ -594,11 +597,13 @@ impl MoveIn<'_> {
             self.look_once_more(&old, &mut store, &account, &before);
             let finished = self.finish_after(&old, &store, &did, &state);
             // An older version of this program left the key for spaces as it
-            // was. The move is sound, and is not to be made twice for that.
+            // was, and a copy of the store may be from before the key was made. The
+            // move is sound, and is not to be made twice for that.
             if !has_kem {
                 println!(
-                    "the operation was sent by a version of this program from before spaces, so \
-                     the identity of {did} names no key of this server's for them. One thing is \
+                    "the identity of {did} names no key for spaces that this store has, as where the \
+                     operation was sent by a version of this program from before spaces, or the \
+                     store was put back to a copy from before the key was made. One thing is \
                      left to do, to turn them on: `solarpds spaces on {} {did}{}`",
                     typed(self.store),
                     if self.directory == plc_directory::DEFAULT {
@@ -871,8 +876,8 @@ impl MoveIn<'_> {
                 let (stale, absent) = (copied.stale, copied.absent);
                 if stale.all != 0 {
                     println!(
-                        "{} of {did}'s spaces could not be copied once more from {}: they are here \
-                         as they were, and what was changed there since is not: {stale}",
+                        "{} of {did}'s spaces could not be copied once more from {}, and what was \
+                         changed there since is not here, or not all of it: {stale}",
                         stale.all, self.from
                     );
                 }
