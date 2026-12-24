@@ -8,7 +8,7 @@ drawer of one's own for drafts and bookmarks. Solar PDS keeps what its
 accounts write in anybody's spaces, and is the host of the spaces they keep
 themselves.
 
-> **Status, 23 December 2026.** Built in a day by AI agents, and compared on
+> **Status, 24 December 2026.** Built in two days by AI agents, and compared on
 > one machine with the reference PDS (`@atproto/pds` 0.7.3) and its published
 > clients, with the rest of the internet played by a stand-in. No real host,
 > app, board or person has tried it, and no person has read the code. The
@@ -622,6 +622,15 @@ For whoever changes it. Each file's own first lines say more.
   back. [`tools/compare-moving.sh`](../tools/compare-moving.sh) takes an
   account with two spaces from the reference PDS to here, back, here again,
   and once more each way.
+- **Twelve reviews**, one after another: the first of all of it, each of the
+  others of what had been changed since. They found 162 things, 58 of medium
+  weight and the rest low, and more than half of them in moving accounts.
+  Nearly every round found something that had come in with a mend of the round
+  before.
+  What was found, what held, what is known and left as it is and what nobody
+  tried is in
+  [`research/reviews/2026-12-24-5e56bf4`](../research/reviews/2026-12-24-5e56bf4).
+  The reviewers were AI agents and so were the authors.
 
 The comparison on 23 December 2026, in answers:
 
@@ -639,24 +648,25 @@ tests do.
 
 ## what it costs
 
-Measured on 23 December 2026 on x86-64, with nothing else running, but for
+Measured on 24 December 2026 on x86-64, with nothing else running, but for
 the size, which is that of the program for 64-bit ARM. No board has run it.
 The program before is that of `ac1bf6c`, the last without spaces, and this one
-is `5e56bf4`.
+is `f91b9e4`. Each was measured four times, one after the other in turn.
 
 | a server that has no spaces | before | with this |
 | --- | --- | --- |
-| the program, one static file | 3,443,840 bytes | 3,076,040 |
-| memory at rest | 3,116 to 3,124 KiB | 3,624 |
-| of that, the server's own | 356 to 368 | 372 |
-| memory with 16 connections held | 5,724 to 5,736 | 6,224 |
-| of that, the server's own | 2,964 to 2,976 | 2,972 |
+| the program, one static file | 3,443,840 bytes | 3,191,880 |
+| memory at rest | 2,956 to 2,980 KiB | 3,148 to 3,176 |
+| of that, the server's own | 356 to 380 | 356 to 384 |
+| memory with 16 connections held | 5,584 to 5,608 | 5,864 to 5,896 |
+| of that, the server's own | 2,956 to 2,980 | 2,948 to 2,980 |
 | times a thread wakes in 20 quiet seconds | 0 | 0 |
 | crates in the program | 48 | 48 |
 
-Spaces made the program 734,464 bytes larger. It is smaller all the same
-because parts of SQLite it does not use, the tables for unwinding and some
-speed outside the loops over a repo were taken out at the same time. The
+Spaces made the program 734,464 bytes larger, and what the reviews had changed
+another 115,840. It is smaller all the same because parts of SQLite it does not
+use, the tables for unwinding and some speed outside the loops over a repo were
+taken out at the same time. The
 memory that is not the server's own is
 [the program's file](server.md#what-it-costs).
 
@@ -665,17 +675,17 @@ A server that uses them, with one space and 20 listeners on other servers
 
 | | memory | of that, its own |
 | --- | --- | --- |
-| started | 3,280 KiB | 396 |
-| 20 listen | 3,688 | 452 |
-| 16 connections, each having had a page and an archive | 4,420 | 1,056 |
-| as the last of 200 writes is told | 4,608 | 1,244 |
-| at rest again | 4,028 | 664 |
+| started, and every member asked for | 3,532 KiB | 448 |
+| 20 listen | 3,636 | 472 |
+| 16 connections, each having had a page and an archive | 4,496 | 1,096 |
+| as the last of 200 writes is told | 4,644 | 1,244 |
+| at rest again | 4,092 | 692 |
 
-The 200 writes took 1.43 seconds, and everybody had heard of all of them
-1.37 seconds later, in 80 requests. At rest no thread woke in a minute.
+The 200 writes took 0.76 seconds, and everybody had heard of all of them 0.05
+seconds later, in 60 requests. At rest no thread woke in a minute.
 
-A repo of 10,000 records, 3.66 MB, goes out whole in 21 to 25 ms and comes in
-in 319 to 348 ms, and the server had 6,404 KiB at the most.
+A repo of 10,000 records, 3.66 MB, goes out whole in 14 to 17 ms and comes in
+in 258 to 348 ms, and the server had 6,316 KiB at the most.
 
 | on the disk | bytes |
 | --- | --- |

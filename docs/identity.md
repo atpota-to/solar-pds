@@ -1,6 +1,6 @@
 # identity
 
-> **Status, 23 December 2026.** Step 5 of the [build plan](build-plan.md)
+> **Status, 24 December 2026.** Step 5 of the [build plan](build-plan.md)
 > has met its check on this machine: an account that is in two
 > [spaces](spaces.md) moved from the reference PDS to Solar PDS and back, with
 > the reference PLC directory between them (`tools/compare-moving.sh`). The core

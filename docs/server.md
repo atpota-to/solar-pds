@@ -463,7 +463,8 @@ connects.
   new images and updates to what a record already is. Before this review,
   10,101 commits were verified by the consumer alone; with both, CI runs
   1,100 on each change.
-- All of it runs for 64-bit and 32-bit ARM under emulation as well.
+- It runs for 64-bit and 32-bit ARM under emulation as well: see
+  [targets.md](targets.md#arm-linux).
 - **The reference implementation as the client**
   ([`tools/compare-server.sh`](../tools/compare-server.sh)). Bluesky's own
   TypeScript library fetches a repo from the running server and verifies
@@ -484,26 +485,27 @@ library checks the data, not the manners.
 Measured by [`tools/measure-server.py`](../tools/measure-server.py) on the
 static x86-64 build, with the made-up 20,001-record repo, and held to
 ceilings in [`budgets.toml`](../budgets.toml), which has the story of each
-number. Last measured on 23 December 2026, at 5e56bf4. This is a server nobody
-uses spaces on: what they cost one that does is in [spaces.md](spaces.md).
+number. Last measured on 24 December 2026, at f91b9e4, five times: a figure here
+is the highest of the five. This is a server nobody uses spaces on: what they
+cost one that does is in [spaces.md](spaces.md).
 
 | | measured | the plan's target |
 | --- | --- | --- |
-| resident after 200 requests, nothing connected | 3.5 MiB (3,624 KiB), of which 372 KiB is what the server allocated | 8 MiB idle |
-| resident with 16 connections open, after each has taken a listing and a whole export | 6.1 MiB (6,224 KiB), of which 2,972 KiB is what the server allocated, and about 2 MiB of that SQLite's cache | |
+| resident after 200 requests, nothing connected | 3.1 MiB (3,176 KiB), of which 384 KiB is what the server allocated | 8 MiB idle |
+| resident with 16 connections open, after each has taken a listing and a whole export | 5.8 MiB (5,896 KiB), of which 2,980 KiB is what the server allocated, and about 2 MiB of that SQLite's cache | |
 | times any thread ran in 20 s idle, 16 connections and a firehose subscriber open | 0 | none |
-| most ever resident, after 50 whole-repo exports | 6.2 MiB (6,320 KiB) | 64 MiB peak |
+| most ever resident, after 50 whole-repo exports | 5.9 MiB (6,028 KiB) | 64 MiB peak |
 | growth in memory from the 5th round of exports to the 25th | 4 KiB | |
-| the static binary for 64-bit ARM | 3,076,040 bytes | 6 MB |
+| the static binary for 64-bit ARM | 3,191,880 bytes | 6 MB |
 
 The rest of what is resident is pages of the program's own file, which the
 kernel can drop and read again. How many of them it has mapped depends on how
 the file was read before the server was started: the same file has come out some
 500 KiB higher or lower, with what the server allocated unchanged. So the script
 starts the program with none of its file in memory, as after a boot. The totals
-above and those before them were measured without that, and are 350 to 450 KiB
-higher than with it, so do not hold a new one against them. What the server
-allocated is the same either way.
+of up to 5e56bf4 were measured without that, and are 350 to 450 KiB higher than
+with it, so do not hold those above against them. What the server allocated is
+the same either way.
 
 With the largest real repo to hand (220,262 records, 84 MB), four exports at
 once peaked at 4.5 MiB and took 1.3 s on loopback, as the server was on

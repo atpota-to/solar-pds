@@ -1,9 +1,9 @@
 # where it builds, and what was checked there
 
-> **Status, 23 December 2026.** Everything here was built and run on one
+> **Status, 24 December 2026.** Everything here was built and run on one
 > x86-64 machine. ARM was reached through emulation, which tells you whether
 > the code is right and nothing about speed or power. No board has run any of
-> it. The sizes are of 23 December, and the rest is of 1 December unless it
+> it. The sizes are of 24 December, and the rest is of 1 December unless it
 > says otherwise. Nothing was built for the ESP32-S3's processor. Espressif's
 > compiler for it could not be installed in the session that tried, and stock
 > Rust's own Xtensa back end could not link the core: see [the
@@ -14,20 +14,32 @@
 | target | built | tests | what was measured |
 | --- | --- | --- | --- |
 | x86-64 Linux | yes | all, on every change | everything in [`budgets.toml`](../budgets.toml) |
-| 64-bit ARM Linux (Pi Zero 2 W, Pi 3, 4, 5) | yes | all, under emulation, on every change | static binary size; the core's heap |
-| 32-bit ARM Linux (ARMv7) | yes | all, under emulation, on every change | static binary size; the core's heap |
+| 64-bit ARM Linux (Pi Zero 2 W, Pi 3, 4, 5) | yes | all but the reviewers', under emulation, on every change | static binary size; the core's heap |
+| 32-bit ARM Linux (ARMv7) | yes | all but the reviewers', under emulation, on every change | static binary size; the core's heap |
 | 32-bit RISC-V, no operating system (the ESP32-C3's kind of processor) | the core, the HTTP layer, and the rules of [OAuth](oauth.md) and of [spaces](spaces.md) | none | flash size of the first two |
 | ESP32-S3 (Xtensa) | no: tried, see below | none | nothing |
 
 ## ARM Linux
 
 [`tools/test-arm.sh`](../tools/test-arm.sh) builds the whole workspace for
-64-bit and 32-bit ARM and runs every test under QEMU's user-mode emulation,
-the ones that drive the server over sockets included. The last full run on
-record is of 832ada6, from the night before spaces came in: 1,147 tests passed
-on each, and none failed. The tests of spaces had not been run as ARM when
-this was written. The 32-bit run is there mostly because a 32-bit word is
-where arithmetic on lengths goes wrong, and none did.
+64-bit and 32-bit ARM and runs its tests under QEMU's user-mode emulation,
+the ones that drive the server over sockets included. The tests that reviewers
+left, whose names begin with `review`, take more than half of the time and hold
+what the rules are, not how a processor counts. They are left out unless
+`SOLARPDS_TEST_WHOLE=1` is set. The few that move a program's clock from
+inside it do nothing under emulation and are counted as passed, because an
+emulator's clock is not the program's.
+
+The last full run was on 24 December 2026, of 73cbde0, on two cores of an x86-64
+machine. For 64 bits 1,715 tests passed and none failed, in 25 minutes. For 32
+bits 1,714 passed and one failed, in 32. That one kills a program at random
+moments of a write and wants enough of the kills to fall inside it; the
+emulator is slower, and too few did. It fits its moments to the machine now. After
+that only the command line changed. Its 199 tests, that one among them, passed on
+both at f91b9e4.
+
+The 32-bit run is there mostly because a 32-bit word is where arithmetic on
+lengths goes wrong, and none did.
 
 [`tools/build-static.sh`](../tools/build-static.sh) builds the two programs as
 single static files, the form they would be copied onto a board in, and puts
@@ -36,7 +48,7 @@ check the export.
 
 | | 64-bit ARM | 32-bit ARM | 64-bit x86 |
 | --- | --- | --- | --- |
-| `solarpds`: the command line, the store, SQLite and the server | 3,076,040 bytes | 3,395,360 bytes | 3,816,960 bytes |
+| `solarpds`: the command line, the store, SQLite and the server | 3,191,880 bytes | 3,535,776 bytes | 3,965,824 bytes |
 | `repocheck`: the core and no SQLite | 577,224 bytes | 687,932 bytes | 684,904 bytes |
 
 The build plan's ceiling for the finished server is 6 MB. What each step added
@@ -125,9 +137,9 @@ be set (`Store::set_cache_kib`, or `SOLARPDS_CACHE_KIB` for the command).
 | import them | 4,459,200 | 655,320 | 479,640 | 479,640 |
 | deepest stack in any of these | 9,216 | 6,704 | 6,464 | 6,464 |
 
-The table is of 1 December. On 23 December the column for 64 KiB, which
-[`budgets.toml`](../budgets.toml) holds to a ceiling, was 11 to 12 KB more in
-each row, and the deepest stack was 8,128 bytes.
+The table is of 1 December. On 24 December the column for 64 KiB, which
+[`budgets.toml`](../budgets.toml) holds to a ceiling, was 11 to 13 KB more in
+each row, and the deepest stack was 8,480 bytes.
 
 Three things in that table are worth reading twice.
 
@@ -163,7 +175,7 @@ share that I would vouch for.
 | --- | --- | --- |
 | flash, core, firehose frames included | about 153 KB (measured for 32-bit RISC-V; Xtensa has not been built) | megabytes |
 | flash, reading requests and writing responses and JSON, and WebSocket | 21 KB more (measured the same way) | megabytes |
-| flash, SQLite, the store, the server and the command line | about 2.6 MB more, going by the two ARM programs above | megabytes |
+| flash, SQLite, the store, the server and the command line | 2.6 to 2.8 MB more, going by the two ARM programs above | megabytes |
 | RAM, core: one commit | 48 KB | 512 KB on the chip |
 | RAM, store: read or export | 205 KB | 512 KB less the radio's share: tight |
 | RAM, store: import | 492 KB | does not fit on the chip alone; fits in PSRAM |
