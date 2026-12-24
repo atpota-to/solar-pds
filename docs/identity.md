@@ -133,11 +133,12 @@ change it, and the firehose tells relays, as the reference tells them: an
 `#account` event when an account is deactivated, and on activation an
 `#account` event, an `#identity` event and a `#sync` event carrying the
 signed commit, so that a relay that has never seen the repo can start from
-it. A commit that another server signed, as an account that comes here has
-it, is signed anew then with the account's key here, over the same tree and
-at the next revision: only that key is in the DID document by now, for
-relays and for the next server to check it by. Activation is refused while the stored DID document names another key
-than the one the store signs with, since relays would refuse the repo.
+it. A commit that another server signed, as an account that comes here has it,
+is signed anew then with the account's key here, over the same tree and at the
+next revision: only that key is in the DID document by now, for relays and for
+the next server to check it by. Activation is refused while the stored DID
+document names another key than the one the store signs with, since relays
+would refuse the repo.
 
 A deactivated account, as in the reference: `getRepoStatus` and `listRepos`
 say `active: false` and `status: deactivated`; the sync calls and
@@ -272,10 +273,10 @@ last lines of `move-out` say so.
 With `--without-spaces` either command leaves what is in spaces where it is.
 After `move-in` that is at the old server, where nobody can read it once the
 account is deactivated there. What is here all the same, from when the account
-left or from an earlier run, is the account's again, and the first of it is
-named. After `move-out` it is still in this store. It is
-also the way to move to a server from before spaces. Coming from one needs
-nothing: `move-in` says that there are none to bring.
+left or from an earlier run, is the account's again, and the first few such
+spaces are named. After `move-out` it is still in this store. It is also the
+way to move to a server from before spaces. Coming from one needs nothing:
+`move-in` says that there are none to bring.
 
 ### a space that both servers have something of
 
