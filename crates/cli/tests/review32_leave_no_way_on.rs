@@ -17,6 +17,7 @@ use mover::*;
 use review31_moving::Scene;
 use review32_leave::*;
 use solarpds_store::Store;
+use solarpds_testkit::run;
 use std::process::Stdio;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
@@ -259,7 +260,7 @@ fn what_is_written_here_between_two_runs_does_not_stay_behind_without_a_word() {
                 while active(&here, &did) != Some(true) {
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                let ran = std::process::Command::new(env!("CARGO_BIN_EXE_solarpds"))
+                let ran = run::command(env!("CARGO_BIN_EXE_solarpds"))
                     .args(write.split(' '))
                     .current_dir(&dir)
                     .status();

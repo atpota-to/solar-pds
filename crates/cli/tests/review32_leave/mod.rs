@@ -9,6 +9,7 @@ use crate::review31_moving::Scene;
 use solarpds_drisl::Value;
 use solarpds_repo::plc;
 use solarpds_store::Store;
+use solarpds_testkit::run;
 use std::collections::BTreeMap;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -283,7 +284,7 @@ pub fn printed(said: &str, begins: &str) -> String {
 pub fn pasted(dir: &TempDir, line: &str) -> Ran {
     let bin = dir.file("bin");
     let _ = std::fs::create_dir(&bin);
-    let _ = std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_solarpds"), bin.join("solarpds"));
+    run::known_as("solarpds", &bin, env!("CARGO_BIN_EXE_solarpds"));
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
     let line = line
         .replace("<password>", "the-password")

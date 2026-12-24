@@ -15,6 +15,7 @@ mod common;
 use common::{TempDir, key};
 use solarpds_drisl::Cid;
 use solarpds_store::Store;
+use solarpds_testkit::run;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
 use std::os::unix::process::CommandExt;
@@ -48,7 +49,7 @@ fn a_command() {
 fn as_root(at: &Path, umask: &str) {
     let ran = Command::new("sh")
         .args(["-c", &format!("umask {umask}; exec \"$0\" \"$@\"")])
-        .arg(std::env::current_exe().unwrap())
+        .args(run::words(std::env::current_exe().unwrap()))
         .args(["--exact", "a_command"])
         .env(AT, at)
         .output()

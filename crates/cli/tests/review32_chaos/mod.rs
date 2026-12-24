@@ -29,6 +29,7 @@ use solarpds_repo::plc;
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_server::{App, Config, Limits, serve};
 use solarpds_store::{Approved, NewSession, Store};
+use solarpds_testkit::run;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::net::{SocketAddr, TcpListener};
@@ -121,6 +122,12 @@ impl Clock {
 pub fn outside(name: &str) -> bool {
     if std::env::var_os("CHAOS_LIBRARY").is_some() {
         return false;
+    }
+    if run::is_emulated() {
+        println!(
+            "not run: the clock is moved inside the program, and an emulator's is not its own"
+        );
+        return true;
     }
     let dir = TempDir::new(&format!("chaos-clock-{name}"));
     let library = dir.file("clock.so");

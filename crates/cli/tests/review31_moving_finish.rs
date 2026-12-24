@@ -17,6 +17,7 @@ use mover::*;
 use review31_moving::Scene;
 use serde_json::Value as Json;
 use solarpds_repo::{Curve, SigningKey};
+use solarpds_testkit::run;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The line a first run ends with, for the second.
@@ -79,10 +80,9 @@ fn the_second_run_as_it_is_printed_has_all_that_the_first_was_told() {
     let line = line
         .replace("<password>", "the-password")
         .replace("<code>", "12345-ABCDE")
-        .replacen("solarpds", "\"$PROGRAM\"", 1);
+        .replacen("solarpds", &run::typed(env!("CARGO_BIN_EXE_solarpds")), 1);
     let ran = std::process::Command::new("sh")
         .args(["-c", &line])
-        .env("PROGRAM", env!("CARGO_BIN_EXE_solarpds"))
         .current_dir(&scene.dir.0)
         .output()
         .unwrap();

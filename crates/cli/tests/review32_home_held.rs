@@ -18,6 +18,7 @@ mod review32_home;
 use mover::*;
 use review31_moving::Scene;
 use review32_home::*;
+use solarpds_testkit::run;
 use std::process::Command;
 
 /// Runs a printed command with a shell in the scene's folder.
@@ -33,7 +34,10 @@ fn typed_in(scene: &Scene, line: &str) -> Ran {
     Ran::of(
         &Command::new("sh")
             .current_dir(&scene.dir.0)
-            .args(["-c", &format!("{}{line}", env!("CARGO_BIN_EXE_solarpds"))])
+            .args([
+                "-c",
+                &format!("{}{line}", run::typed(env!("CARGO_BIN_EXE_solarpds"))),
+            ])
             .output()
             .unwrap(),
     )

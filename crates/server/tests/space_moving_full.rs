@@ -11,6 +11,7 @@
 
 mod space_support;
 
+use solarpds_testkit::run;
 use space_support::mover::{
     ALL, REPO, archive, assert_taken, beside, bring, earlier, give, named, notes, records,
 };
@@ -27,8 +28,8 @@ fn a_server_with_no_room_refuses_an_archive_and_goes_on() {
     let run = Command::new("sh")
         .arg("-c")
         // Without the first, a file that would be too large ends the process.
-        .arg("trap '' XFSZ; ulimit -f 8192; exec \"$0\" --ignored --exact --nocapture with_no_room")
-        .arg(std::env::current_exe().unwrap())
+        .arg("trap '' XFSZ; ulimit -f 8192; exec \"$0\" \"$@\" --ignored --exact --nocapture with_no_room")
+        .args(run::words(std::env::current_exe().unwrap()))
         .output()
         .unwrap();
     let said = String::from_utf8_lossy(&run.stdout);

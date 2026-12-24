@@ -25,7 +25,7 @@ use solarpds_store as StoreCrate;
 use solarpds_store::PowerState;
 use solarpds_store::space::Outcome;
 use solarpds_syntax as SyntaxCrate;
-use solarpds_testkit::Rng;
+use solarpds_testkit::{Rng, run};
 use space_support::{START, check_whole};
 use std::process::Command;
 
@@ -55,10 +55,10 @@ fn a_disk_that_is_full_at_any_write_leaves_everything_whole_and_told_later() {
         }
         let this = std::env::current_exe().unwrap();
         let name = "a_disk_that_is_full_at_any_write_leaves_everything_whole_and_told_later";
-        let line = format!("trap '' XFSZ; exec \"$0\" --exact {name} --nocapture");
+        let line = format!("trap '' XFSZ; exec \"$0\" \"$@\" --exact {name} --nocapture");
         let done = Command::new("sh")
             .args(["-c", &line])
-            .arg(this)
+            .args(run::words(this))
             .env(LIMITED, "1")
             .output()
             .unwrap();

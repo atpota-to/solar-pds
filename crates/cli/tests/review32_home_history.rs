@@ -44,6 +44,7 @@ use solarpds_space::{Member, Policy};
 use solarpds_store::Store;
 use solarpds_store::space::SpaceWrite;
 use solarpds_syntax::{Did, RepoPath};
+use solarpds_testkit::run;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -1375,7 +1376,10 @@ impl World {
             let mut command = Command::new("sh");
             command.current_dir(&self.scene.dir.0).args([
                 "-c",
-                &format!("exec {} move-in {second}", env!("CARGO_BIN_EXE_solarpds")),
+                &format!(
+                    "exec {} move-in {second}",
+                    run::typed(env!("CARGO_BIN_EXE_solarpds"))
+                ),
             ]);
             let named = self.is_named(to);
             let (ran, killed) = self.run(command, kill);
@@ -1440,7 +1444,10 @@ impl World {
             .replace("<file>", "kept.star");
         let ran = Command::new("sh")
             .current_dir(&self.scene.dir.0)
-            .args(["-c", &format!("{}{line}", env!("CARGO_BIN_EXE_solarpds"))])
+            .args([
+                "-c",
+                &format!("{}{line}", run::typed(env!("CARGO_BIN_EXE_solarpds"))),
+            ])
             .output()
             .unwrap();
         if !ran.status.success() || file.metadata().map_or(0, |file| file.len()) == 0 {

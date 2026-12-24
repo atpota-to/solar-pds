@@ -15,6 +15,7 @@ mod review31_moving;
 
 use mover::*;
 use review31_moving::Scene;
+use solarpds_testkit::run;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -48,7 +49,7 @@ fn the_pictures_of_a_private_space_are_their_owners_alone() {
     let mut args = scene.in_args();
     let copied = std::process::Command::new("sh")
         .args(["-c", "umask 022; exec \"$0\" \"$@\""])
-        .arg(env!("CARGO_BIN_EXE_solarpds"))
+        .args(run::words(env!("CARGO_BIN_EXE_solarpds")))
         .args(args.drain(..))
         .current_dir(scene.dir.file("here.db").parent().unwrap())
         .output()
