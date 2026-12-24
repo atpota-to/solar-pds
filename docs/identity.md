@@ -351,8 +351,10 @@ space as it is at both, which is also for one that cannot be copied, so that it
 does not keep the others. If an earlier run had stopped part way in that space,
 what is left where the account goes can be the new policy and members over what
 was written there before: whoever was let in since can then read what had been
-deleted before they came. Both commands say so of such a space, also with
-`--without-spaces`. Both flags may be given more than once. The second run of
+deleted before they came. The run that stops says so. Both commands say so again
+when they leave such a space, also with `--without-spaces`, but for one that
+`move-out` was given `--replace-space` for and that this server knew nothing of
+at the other. Both flags may be given more than once. The second run of
 `move-in` needs `--leave-space` as well, and no `--replace-space` once the space
 has been copied.
 

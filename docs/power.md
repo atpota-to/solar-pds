@@ -163,15 +163,17 @@ come back later.
 
 ```sh
 solarpds wind-down store.db
-cp store.db /mnt/copies/
-cp -rL store.db.blobs /mnt/copies/
+mkdir /mnt/copies/2026-12-24
+cp store.db /mnt/copies/2026-12-24/
+cp -rL store.db.blobs /mnt/copies/2026-12-24/
 solarpds wake store.db
 ```
 
 Copy once `wind-down` has said that the store is checkpointed, and run it again
 if it has not. `wake` is needed whether the copying went well or not: nobody can
 write here until it has passed. With `-L` what is behind a link is copied too, if
-the folder is one.
+the folder is one. A copy that is made over the last one leaves none if the power
+fails meanwhile, and so each has a folder of its own here.
 
 Nothing in a copy is encrypted. It has what everybody here wrote in spaces, the
 keys that sign for the accounts here, and the key that can change their
@@ -201,37 +203,46 @@ Then:
 1. `wake`, once the machine has the right time.
 2. `solarpds spaces check`, which says whether everything in spaces came
    through whole.
-3. For each account that has moved away since the copy was made, `solarpds
-   deactivate`, and then the `move-out` that it left by once more. It is active
-   here again as it was then, and what others here write in the spaces it keeps
-   goes no further than this server. If a space of its own was changed at the
-   new server since, the command says that it is not let go of here, and with
+3. For each account that has moved away since the copy was made and has not come
+   home, `solarpds deactivate`, and then the `move-out` that it left by once more.
+   It is active here again as it was then, and what others here write in the spaces
+   it keeps goes no further than this server. If a space of its own was changed at
+   the new server since, the command says that it is not let go of here, and with
    which `--let-go` it is. What is at the new server stays as it is.
+
+   An account that has moved away since and has come home again as well is in use
+   here already, as it was on the day of the copy, and there is nothing to do for
+   it in this step. What it wrote while it was away is at the other server, and not
+   here.
 
    An account that was away when the copy was made, and has come home since, is
    in it as it was when it left, deactivated, and is active nowhere. The first run
    of the `move-in` that it came by prints the command that finishes its move once
-   more, with what it has in spaces at the other server. What it posted in public
-   while it was away is not brought. It is still at that server, until the account
-   moves there once more: that puts the posts from here in the place of those.
+   more, with what it has in spaces at the other server. If it has no account there
+   any more, or that server is gone, the command finishes the move without it, or
+   says what does.
+
+   What either of these two posted in public while it was away is not brought by
+   anything. It is still at the other server, until the account moves there once
+   more: that puts the posts from here in the place of those, and nobody is asked.
 4. `solarpds spaces renew --trust-clock`. Without it, those who follow the
-   accounts here in spaces take nothing new from this server. It changes nothing
-   but the revisions, which are of that day from then on. If a move asks one day
-   [which of two is to stay](identity.md#a-space-that-both-servers-have-something-of),
-   what was written at the other server since the copy was made is later than what
-   is here from the copy all the same.
+   accounts here in spaces take nothing new from this server. It names the third
+   step once more, for whoever has not done it. It changes nothing but the
+   revisions, which are of that day from then on. If a move asks one day [which
+   of two is to stay](identity.md#a-space-that-both-servers-have-something-of),
+   what was written at the other server since the copy was made is later than
+   what is here from the copy all the same.
 5. A new [account password](oauth.md#using-it) for each account that has one,
    since the copy still has apps in it that were signed out of later. An app
    password that was revoked later is back too, and has to be revoked again.
-6. A look at the spaces the accounts here keep, each of which is as it was on
-   the day of the copy. Somebody who was taken off the list since is on it
-   again, a space that was deleted since is there again, a rule that was made
-   stricter since is the older one, and a record deleted since is back, there
-   and in anybody else's space. `solarpds spaces list` says which spaces there
-   are and how many members each has. There is no command that puts the rest
-   right: that is done with the app each space is for. From when the server is
-   started until it is done, the older list and the older rule say who is let
-   in.
+6. Start the server, and look at the spaces the accounts here keep, each of
+   which is as it was on the day of the copy. Somebody who was taken off the
+   list since is on it again, a space that was deleted since is there again, a
+   rule that was made stricter since is the older one, and a record deleted
+   since is back, there and in anybody else's space. `solarpds spaces list` says
+   which spaces there are and how many members each has. There is no command
+   that puts the rest right: that is done with the app each space is for. Until
+   it is done, the older list and the older rule say who is let in.
 
 On a store nobody has used spaces on, the second looks at 0 repos, the fourth
 says that there is nothing to renew, and there is nothing for the sixth to look
