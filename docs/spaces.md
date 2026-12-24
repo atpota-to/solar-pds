@@ -341,10 +341,24 @@ taken out by the time of the copy stays out until they write again. The time of
 the copy goes by this server's clock, before the copy is asked for, or, if the
 old server still had word to come from here, by the oldest of that: then it can
 let in somebody who was taken out since. An app that brings a space does not say
-when it asked for the copy, so the last write that the copy knows of stands for
-that: somebody who wrote after it and was then taken out is back, and has to be
-taken out again. If a space stayed here when its account left, whoever was taken
-out here before that is still out when it comes home.
+when it asked for the copy, and nor does `move-out` at another server, so the
+last write that the copy knows of stands for that: somebody who wrote after it
+and was then taken out is back, and has to be taken out again. If a space stayed
+here when its account left, whoever was taken out here before that is still out
+when it comes home.
+
+That somebody was taken out is known only at the server where it was done. So
+there are two more cases in which people with an account here are back without
+having written since, if the rule still lets them write:
+
+- A space stayed here when its account left, and an app or `move-out` at another
+  server brings it home. Whoever was one of its writers here when it left is
+  judged again, and is back though they were taken out at the other server.
+- An account leaves here by `move-out`. The new server is told of everybody here
+  who wrote in its spaces, but for those who were taken out here. If somebody
+  was taken out at a server where the account was before, it hears of them too.
+
+They have to be taken out once more, and are then out until they write again.
 
 If a space cannot be brought, the move stops before anything is final and
 names it. It stops as well if an account that has spaces is to go to a server

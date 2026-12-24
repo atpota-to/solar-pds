@@ -1,8 +1,14 @@
-//! Somebody who was taken out of a space's writers is out until they write again,
-//! says `docs/spaces.md`, "moving house". Here the keeper of the space goes from one
-//! server to another and back, by the real `move-in` and `move-out`, and nobody
-//! writes who was taken out. Once they live at the server that the keeper leaves,
-//! and once at the one that the keeper comes home to.
+//! Somebody who was taken out of a space's writers at one server is one again at
+//! the next, without having written since, in two ways that `docs/spaces.md` names
+//! under "moving house". Here the keeper of the space goes from one server to
+//! another and back, by the real `move-in` and `move-out`, and nobody writes who was
+//! taken out. Once they live at the server that the keeper leaves, which was never
+//! told that they were taken out elsewhere, and once at the one that the keeper
+//! comes home to, which judges again whom it had in the space before.
+//!
+//! What that comes to is held here: they are in only where they could be by writing
+//! again, taken out once more they stay out, and where the rule does not let them
+//! write any more they are out all the time.
 
 #![allow(
     clippy::unwrap_used,
@@ -19,9 +25,9 @@ mod review31_moving;
 use mover::*;
 use review31_moving::{Scene, writer_at};
 use serde_json::json;
-use solarpds_space::Policy;
+use solarpds_space::{Member, Policy};
 use solarpds_store::Store;
-use solarpds_store::space::{Outcome, Owed};
+use solarpds_store::space::{Outcome, Owed, SpaceError};
 use solarpds_syntax::Did;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -31,14 +37,32 @@ fn now() -> u64 {
     u64::try_from(since.as_micros()).unwrap()
 }
 
+/// The rule that members may write, and everybody else or not.
+fn rule(everybody: bool) -> Policy {
+    let policy = json!({"$type": "com.atproto.memberspace.policy", "publicWrite": everybody});
+    let policy = solarpds_drisl::from_json(policy.to_string().as_bytes()).unwrap();
+    Policy::read(&policy).unwrap()
+}
+
 /// Makes a space in which anybody may write.
 fn open_to_all(store: &Store, did: &str, uri: &str) {
     let who = store.account(did).unwrap().unwrap();
-    let policy = json!({"$type": "com.atproto.memberspace.policy", "publicWrite": true});
-    let policy = solarpds_drisl::from_json(policy.to_string().as_bytes()).unwrap();
     store
-        .space_create(&who, space(uri), &Policy::read(&policy).unwrap(), now())
+        .space_create(&who, space(uri), &rule(true), now())
         .unwrap();
+}
+
+/// Has nobody but this one write in it from now on.
+fn only(store: &Store, uri: &str, who: &str) {
+    let hosted = store.hosted_space(space(uri)).unwrap().unwrap();
+    let may = Member {
+        read: true,
+        write: true,
+    };
+    store
+        .space_members_put(&hosted, &[(Did::new(who).unwrap(), may)], now())
+        .unwrap();
+    store.space_update(&hosted, &rule(false), now()).unwrap();
 }
 
 /// Takes somebody off a space's list of writers.
@@ -78,9 +102,15 @@ fn told(one: &Store, other: &Store) {
                     _ => elsewhere,
                 };
                 let hosted = host.hosted_space(space(uri)).unwrap().unwrap();
-                host.space_wrote(&hosted, None, Did::new(did).unwrap(), *rev, data, now())
-                    .unwrap();
-                at.space_outcome(&owed, Outcome::Told, now()).unwrap();
+                let who = Did::new(did).unwrap();
+                let outcome = match host.space_wrote(&hosted, None, who, *rev, data, now()) {
+                    Err(SpaceError::MayNotWrite) => Outcome::Refused,
+                    taken => {
+                        taken.unwrap();
+                        Outcome::Told
+                    }
+                };
+                at.space_outcome(&owed, outcome, now()).unwrap();
             }
         }
     }
@@ -88,13 +118,30 @@ fn told(one: &Store, other: &Store) {
     assert_eq!(other.space_owed(10).unwrap(), []);
 }
 
+/// Where somebody stands at the end who was taken out and has not written since:
+/// back if they `may` write, and then out for good once they are taken out there.
+fn back_if(may: bool, host: &Store, other: &Store, uri: &str, who: &str) {
+    let last = |store: &Store| {
+        let whose = store.account(who).unwrap()?;
+        let head = store.space_head(&whose, space(uri)).unwrap().unwrap();
+        Some(head.rev)
+    };
+    let wrote = last(host).or_else(|| last(other));
+    assert_eq!(writer_at(host, uri, who), wrote.filter(|_| may));
+    if may {
+        take_out(host, uri, who);
+        told(host, other);
+        assert_eq!(writer_at(host, uri, who), None, "taken out once more");
+    }
+}
+
 /// The keeper is at the other server. Two who live here write in the space there,
 /// and the first is taken out. The keeper moves in here, where only the second is a
 /// writer, and moves out again to where they came from, by `move-out` with nothing
-/// left behind.
-#[test]
-fn who_was_taken_out_is_not_back_when_the_keeper_has_been_at_their_server() {
-    let scene = Scene::coming("w-their-server");
+/// left behind. That server is told of whoever wrote here, since this one was never
+/// told that somebody was taken out there.
+fn been_at_their_server(name: &str, may: bool) {
+    let scene = Scene::coming(name);
     let own = scene.own();
     let rude = make_account(
         &scene.dir,
@@ -108,6 +155,9 @@ fn who_was_taken_out_is_not_back_when_the_keeper_has_been_at_their_server() {
     write(&scene.here(), &rude, &own, "one", "a rude word", &[]);
     told(&scene.here(), &there);
     take_out(&there, &own, &rude);
+    if !may {
+        only(&there, &own, &scene.stays);
+    }
     write(&scene.here(), &scene.stays, &own, "two", "hello", &[]);
     told(&scene.here(), &there);
     assert_eq!(writer_at(&there, &own, &rude), None);
@@ -127,20 +177,26 @@ fn who_was_taken_out_is_not_back_when_the_keeper_has_been_at_their_server() {
     told(&scene.here(), &there);
     assert_eq!(active(&there, &scene.did), Some(true));
     assert!(writer_at(&there, &own, &scene.stays).is_some());
-    assert_eq!(
-        writer_at(&there, &own, &rude),
-        None,
-        "they have not written since they were taken out"
-    );
+    back_if(may, &there, &scene.here(), &own, &rude);
+}
+
+#[test]
+fn who_was_taken_out_elsewhere_is_back_when_the_keeper_leaves_their_server_by_move_out() {
+    been_at_their_server("w-their-server", true);
+}
+
+#[test]
+fn who_was_taken_out_and_may_not_write_is_not_back_when_the_keeper_leaves_their_server() {
+    been_at_their_server("w-their-server-not", false);
 }
 
 /// The keeper is at the other server, and so is somebody who writes in the space.
 /// The keeper moves in here, takes them out here, and somebody else writes. Then the
 /// keeper goes home by `move-out`. The other server has the space still, as it was
-/// when the keeper left. The copy that it gets knows of a later write than the one of
-/// whoever was taken out. `running` is whether the other server does what it owes
-/// right after it has taken the copy, while this one is the host.
-fn comes_home(name: &str, running: bool) {
+/// when the keeper left, and is not told when the copy was asked for: it judges
+/// everybody again who was in the space then. `running` is whether it does what it
+/// owes right after it has taken the copy, while this one is the host.
+fn comes_home(name: &str, may: bool, running: bool) {
     let scene = Scene::coming(name);
     let own = scene.own();
     let rude = make_account(
@@ -162,6 +218,9 @@ fn comes_home(name: &str, running: bool) {
     told(&here, &there);
     assert!(writer_at(&here, &own, &rude).is_some());
     take_out(&here, &own, &rude);
+    if !may {
+        only(&here, &own, &scene.stays);
+    }
     write(&here, &scene.stays, &own, "two", "hello", &[]);
     told(&here, &there);
     assert_eq!(writer_at(&here, &own, &rude), None);
@@ -188,19 +247,20 @@ fn comes_home(name: &str, running: bool) {
     told(&scene.here(), &there);
     assert_eq!(active(&there, &scene.did), Some(true));
     assert!(writer_at(&there, &own, &scene.stays).is_some());
-    assert_eq!(
-        writer_at(&there, &own, &rude),
-        None,
-        "they wrote before the last write that the copy knows of, and not since"
-    );
+    back_if(may, &there, &scene.here(), &own, &rude);
 }
 
 #[test]
-fn who_was_taken_out_at_the_server_between_is_not_back_when_the_keeper_comes_home() {
-    comes_home("w-between", false);
+fn who_was_taken_out_at_the_server_between_is_back_when_the_keeper_comes_home_by_move_out() {
+    comes_home("w-between", true, false);
 }
 
 #[test]
-fn who_was_taken_out_at_the_server_between_is_not_back_if_that_was_told_of_them_again() {
-    comes_home("w-between-told", true);
+fn it_is_the_same_if_the_server_between_was_told_of_them_again() {
+    comes_home("w-between-told", true, true);
+}
+
+#[test]
+fn who_was_taken_out_and_may_not_write_is_not_back_when_the_keeper_comes_home() {
+    comes_home("w-between-not", false, false);
 }

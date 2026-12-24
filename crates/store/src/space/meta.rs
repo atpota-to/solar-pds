@@ -439,7 +439,9 @@ impl Store {
     /// The account's own repo in each stays.
     ///
     /// Not told of is a repo whose writer was taken out of the space after what
-    /// it wrote last: at the new host too it would come back by that.
+    /// it wrote last: at the new host too it would come back by that. One whose
+    /// writer was taken out where the space was before is told of all the same,
+    /// since nobody has said so here.
     ///
     /// The spaces' own revisions stay, so that they do not go back if the
     /// account comes home. If this is cut short, it goes on when it is called
