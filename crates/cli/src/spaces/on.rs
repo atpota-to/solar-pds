@@ -53,7 +53,7 @@ pub(super) fn on(args: &[String]) -> Result<(), String> {
     let store = open(path, false)?;
     let account = account_of(&store, did)?;
     // Before anything is made or published: what is published has to be kept.
-    writes_open(&store)?;
+    writes_open(&store, path)?;
     let signing = store
         .signing_key_public(&account)
         .map_err(|e| e.to_string())?

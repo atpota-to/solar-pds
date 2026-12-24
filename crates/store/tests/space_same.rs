@@ -14,7 +14,8 @@ mod space_world;
 
 use solarpds_store::Account;
 use solarpds_store::space::{
-    CameFrom, SameAt, Settings, SpaceError, archive_settings, archive_whole, nothing_written,
+    CameFrom, ON_ITS_WAY, SameAt, Settings, SpaceError, archive_settings, archive_whole,
+    nothing_written,
 };
 use solarpds_syntax::Tid;
 use space_support::{ALICE, BOB, FAR, START, archive, check_whole, record, space, uri};
@@ -233,6 +234,36 @@ fn a_repo_that_is_here_as_it_was_there_has_not_to_come_again() {
         ..before
     };
     assert_eq!(import(true), to_go);
+}
+
+#[test]
+fn from_before_a_space_is_sent_again_what_was_here_is_not_known_to_be_there() {
+    let (old, w) = (world("same-going-old"), world("same-going"));
+    let (own, other) = (uri(ALICE, "own"), uri(ALICE, "other"));
+    for uri in [&own, &other] {
+        old.create(uri, MEMBERS, START);
+        old.write(&old.alice, uri, START + 1);
+    }
+    let going = |uri: &str| w.store.space_same_going(&w.alice, space(uri));
+    // Of what nothing is known nothing is kept.
+    going(&own).unwrap();
+    assert!(!is_there(&w));
+    w.store.deactivate(ALICE, START).unwrap();
+    bring(&old, &w, &own, OLD);
+    bring(&old, &w, &other, OLD);
+    let (before, others) = (same(&w, &own).unwrap(), same(&w, &other));
+    going(&own).unwrap();
+    let marked = SameAt {
+        here: ON_ITS_WAY,
+        ..before.clone()
+    };
+    assert_eq!(same(&w, &own), Some(marked));
+    assert_eq!(same(&w, &other), others);
+    // It is there now.
+    w.store
+        .space_same_keep(&w.alice, space(&own), &before)
+        .unwrap();
+    assert_eq!(same(&w, &own), Some(before));
 }
 
 #[test]

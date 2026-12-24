@@ -122,7 +122,26 @@ impl Scene {
 
     /// Everything the store has of spaces, to see that nothing has changed.
     fn spaces_here(&self) -> Vec<String> {
-        let conn = Connection::open(self.dir.file("here.db")).unwrap();
+        Self::rows(&Connection::open(self.dir.file("here.db")).unwrap())
+    }
+
+    /// The same without which word others here have still to send the host of a space:
+    /// once the account is at another server that has to hear of what they wrote.
+    fn spaces_here_but_what_is_owed(&self) -> Vec<String> {
+        let mut conn = Connection::open(self.dir.file("here.db")).unwrap();
+        // This is not kept.
+        let tx = conn.transaction().unwrap();
+        tx.execute(
+            "UPDATE space_repo SET told = NULL, owed_since = NULL, tries = 0
+             WHERE account != (SELECT id FROM account WHERE did = ?1)",
+            [&self.did],
+        )
+        .unwrap();
+        Self::rows(&tx)
+    }
+
+    /// Every row of these tables.
+    fn rows(conn: &Connection) -> Vec<String> {
         let mut out = Vec::new();
         let mut tables = conn
             .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name LIKE 'space%'")
@@ -420,13 +439,13 @@ fn an_account_that_was_made_there_for_nothing_is_said_to_be_there() {
 #[test]
 fn without_spaces_moves_and_keeps_them_here() {
     let scene = Scene::furnished("without");
-    let before = scene.spaces_here();
+    let before = scene.spaces_here_but_what_is_owed();
     let unknown = Reply::error(501, "MethodNotImplemented", "Method Not Implemented");
     scene.new.before_spaces(&unknown);
     let said = scene.run(&["--without-spaces"]).done();
     says(&said, "is still here, as --without-spaces asks");
     scene.moved();
-    assert_eq!(scene.spaces_here(), before);
+    assert_eq!(scene.spaces_here_but_what_is_owed(), before);
     for nsid in [LIST, IMPORT, IMPORT_META] {
         assert_eq!(scene.new.asked(nsid), 0, "{nsid}");
     }
@@ -434,7 +453,7 @@ fn without_spaces_moves_and_keeps_them_here() {
     // server does not have.
     let ran = scene.leave();
     assert!(!ran.ok, "{}", ran.said);
-    assert_eq!(scene.spaces_here(), before);
+    assert_eq!(scene.spaces_here_but_what_is_owed(), before);
 }
 
 #[test]
@@ -894,7 +913,7 @@ fn a_server_that_the_account_is_not_at_does_not_have_it_finished_there() {
 #[test]
 fn a_new_server_that_lost_a_space_does_not_have_it_let_go_of_here() {
     let scene = Scene::furnished("lost-there");
-    let before = scene.spaces_here();
+    let before = scene.spaces_here_but_what_is_owed();
     let moved = Arc::new(AtomicBool::new(false));
     let flag = moved.clone();
     let far = scene.far();
@@ -917,7 +936,7 @@ fn a_new_server_that_lost_a_space_does_not_have_it_let_go_of_here() {
     ]);
     assert!(moved.load(Ordering::SeqCst));
     scene.moved();
-    assert_eq!(scene.spaces_here(), before);
+    assert_eq!(scene.spaces_here_but_what_is_owed(), before);
     scene.new.straight();
     scene.leave().done();
     assert_eq!(members(&scene.here(), &scene.own()), None);

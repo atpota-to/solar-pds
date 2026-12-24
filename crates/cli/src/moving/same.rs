@@ -19,7 +19,7 @@
 
 use super::address;
 use super::listed::Head;
-use solarpds_store::space::{SameAt, Settings, nothing_written};
+use solarpds_store::space::{ON_ITS_WAY, SameAt, Settings, nothing_written};
 use solarpds_store::{Account, Store};
 use solarpds_syntax::{SpaceRef, Tid};
 
@@ -95,6 +95,12 @@ impl Side {
         };
         let settings = store.space_settings(account, space).map_err(fault)?;
         let known = store.space_same(account, space).map_err(fault)?;
+        // A space of the account's own that was deleted here and is forgotten, or was
+        // let go of, leaves a repo with nothing in it. That is nothing the account
+        // has here, and nothing that could be newer than what is there.
+        let own = space.authority().as_str() == account.did;
+        let left = own && settings == Settings::Not;
+        let repo = repo.filter(|repo| !left || !repo.is_empty());
         Ok((Side { settings, repo }, known))
     }
 
@@ -121,9 +127,11 @@ impl Side {
     }
 
     /// Whether this, which is here, is as it was when it was `known` to be the same
-    /// at a server. What was let go of since is as good as it was.
+    /// at a server. What was let go of since is as good as it was. Nothing is where
+    /// something else may have got there since.
     pub(super) fn is_as(&self, known: &SameAt) -> bool {
-        (self.settings == Settings::Not || self.settings == known.settings)
+        known.here != ON_ITS_WAY
+            && (self.settings == Settings::Not || self.settings == known.settings)
             && (self.repo.is_none() || self.digest() == known.here)
     }
 
@@ -197,9 +205,10 @@ pub(super) fn way(
     let with_it =
         known.filter(|known| !server.is_empty() && known.server == server && !back(known));
 
-    // What was about to be sent need not have got there.
+    // What was about to be sent need not have got there. Or it may have, and what was
+    // here before it is not what is there any more.
     let half = with_it.filter(|known| known.went && known.there.is_none());
-    let was_there = with_it.filter(|_| half.is_none());
+    let was_there = with_it.filter(|known| half.is_none() && known.here != ON_ITS_WAY);
 
     let settings = here.settings == there.settings;
     let repo = here.has_written_as(there, known);
@@ -224,8 +233,16 @@ pub(super) fn way(
         repo || match known {
             None => there.repo.is_none(),
             Some(known) => known.there.is_some_and(|(rev, then)| {
+                // Another server than the one it was the same at counts on from where
+                // it stands itself. Is that later than what is here, what was written
+                // here since may have been there, and been taken back.
                 let counts = known.server.is_empty() || known.server == server;
-                let later = |repo: Repo| counts && repo.rev > rev;
+                let rev = if counts {
+                    Some(rev)
+                } else {
+                    here.repo.map(|repo| repo.rev)
+                };
+                let later = |repo: Repo| rev.is_some_and(|rev| repo.rev > rev);
                 !there.repo.is_some_and(later)
                     && (there.repo.map_or(nothing, |repo| repo.all) == then
                         || there.repo.and_then(|repo| repo.written) == Some(known.here))
@@ -501,6 +518,13 @@ mod tests {
                 }
             }
         }
+        // It was the same elsewhere, and at the one that is asked it has been written to
+        // since it was here last.
+        let far = known(THIRD, true, ".aA");
+        let (here, there) = (side(".b", 9, true), side(".A", 10, false));
+        for going in [In, Out] {
+            assert_eq!(way(going, &here, &there, Some(&far), THIS), Ask);
+        }
         // An identity that names another server than the one that is asked.
         let far = known(THIS, true, ".aA");
         let (here, there) = (side(".a", 9, true), side(".b", 7, false));
@@ -606,6 +630,27 @@ mod tests {
         is("sa", "tb", Some(&half), [Ask, Ask]);
         is("sa", "..", Some(&half), [Ours, Ours]);
         is("sa", "sa", Some(&half), [Same, Same]);
+    }
+
+    /// A move out that was stopped, to a server that had the space before. What was
+    /// changed here for it may be there, and may have been taken back here since.
+    #[test]
+    fn what_was_here_before_something_was_sent_is_not_known_to_be_there() {
+        let mut going = known(THIS, true, "saA");
+        going.here = ON_ITS_WAY;
+        for (here, there, expected) in [
+            // Nothing had got there. What is there is known as well as it was.
+            ("sa", "sA", [Ours, Ours]),
+            ("sb", "sA", [Ours, Ours]),
+            // Something had.
+            ("sa", "sb", [Ask, Ask]),
+            ("sa", "tA", [Ask, Ask]),
+            ("sb", "sb", [Same, Same]),
+            ("tb", "tb", [Same, Same]),
+        ] {
+            is(here, there, Some(&going), expected);
+        }
+        assert!(!side("s.", 9, true).is_as(&going));
     }
 
     /// Each server writes some of a repo itself, and need not write it alike.

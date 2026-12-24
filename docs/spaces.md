@@ -335,21 +335,25 @@ writers. The account gets a new key for spaces at the new server, and people
 who stayed go on writing in its spaces without doing anything.
 
 The list of writers is a copy, taken for the last time right before the account
-is activated here, and the old server is the host until then. What somebody with an account here writes in between is judged
-here then, if the copy does not have it. Whoever the old server had refused or
-taken out by the time of the copy stays out until they write again. The time of
-the copy goes by this server's clock, before the copy is asked for, or, if the
-old server still had word to come from here, by the oldest of that: then it can
-let in somebody who was taken out since. An app that brings a space does not say
-when it asked for the copy, so the last write that the copy knows of stands for
-that: somebody who wrote after it and was then taken out is back, and has to be
-taken out again. If a space stayed here when its account left, whoever was taken
-out here before that is still out when it comes home.
+is activated here, and the old server is the host until then. What somebody with
+an account here writes in between is judged here then, if the copy does not have
+it. Whoever the old server had refused or taken out by the time of the copy
+stays out until they write again. The time of the copy goes by this server's
+clock, before the copy is asked for, or, if the old server still had word to
+come from here, by the oldest of that: then it can let in somebody who was taken
+out since. The `move-out` of another server, or an app, gives the copy and does
+not say when it was made, so the newest write that it knows of stands for that.
+Somebody with an account here who wrote after it, was taken out, and may still
+write by the rule is among the writers again then, and has to be taken out once
+more. If a space stayed here when its account left, whoever was taken out here
+before that is still out when it comes home.
 
 If a space cannot be brought, the move stops before anything is final and
 names it. It stops as well if an account that has spaces is to go to a server
 that knows of none. `--without-spaces` moves without them and leaves them
-where they are, where nobody can read them once the account has moved.
+where they are, where nobody can read them once the account has moved. What
+others here wrote in those the account keeps is told to the server it is at from
+then on all the same, as that may have them from before.
 `--leave-space` leaves a single one as it is at both, such as one with a record
 nested more than 32 deep, which is more than is taken here. If the server that
 the account goes to has something of a space from before, and it is not known

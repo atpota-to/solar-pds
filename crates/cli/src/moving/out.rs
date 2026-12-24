@@ -97,7 +97,7 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
         }
         why
     };
-    writes_open(&store).map_err(idle)?;
+    writes_open(&store, store_path).map_err(idle)?;
     let (state, log) = current(directory, did).map_err(idle)?;
     let rotation = store.plc_rotation_key().map_err(|e| e.to_string())?;
     let ours = rotation.public().to_did_key();
@@ -400,7 +400,9 @@ impl Going<'_> {
 
     /// Signs in at the new server as the account, or makes it there if it cannot
     /// be signed in to; says whether it was there. Moving back to where it was,
-    /// it is there already, deactivated.
+    /// it is there already, deactivated. Refused if that server says that it is
+    /// active, as after a move here whose last step failed: its apps may have gone on
+    /// writing there, and the repo from here would take the place of that.
     fn sign_in_or_make(
         &self,
         new: &mut Remote,
@@ -409,9 +411,27 @@ impl Going<'_> {
         made: &Value,
     ) -> Result<bool, String> {
         let (did, to) = (self.account.did.as_str(), self.to);
-        let Err(signing_in) = new.sign_in(did, password) else {
-            println!("{did} has an account at {to} already, deactivated: it is brought up to date");
-            return Ok(true);
+        let signing_in = match new.sign_in(did, password) {
+            Err(why) => why,
+            Ok(session) => {
+                let there = session.get("active");
+                if there == Some(&Value::Bool(true)) {
+                    return Err(format!(
+                        "{did} is active at {to} too, though the PLC directory names this server \
+                         for it. What was written there since it left is not here, and this move \
+                         would put what is here in its place, so nothing was changed. Keep what is \
+                         only there, and have the account deactivated there: the last command of the \
+                         move-in from there does that when it is run again, and so does an app. Then \
+                         run this same command again"
+                    ));
+                }
+                let idle = match there {
+                    Some(Value::Bool(false)) => ", deactivated",
+                    _ => "",
+                };
+                println!("{did} has an account at {to} already{idle}: it is brought up to date");
+                return Ok(true);
+            }
         };
         // A token for the new server, signed with the account's own key, that
         // shows the new account is the DID's.
@@ -583,6 +603,13 @@ impl Finish<'_> {
         );
         if self.without_spaces {
             if count(self.store, self.account)? != 0 {
+                self.tell_from_now_on().map_err(|e| {
+                    format!(
+                        "{did} has moved, but what others on this server had written in its spaces \
+                         by then is not told to {to} yet: {}. Until it is, {again}",
+                        unended(&e)
+                    )
+                })?;
                 println!(
                     "what {did} has in spaces is still here, as --without-spaces asks, and this \
                      run did not send it to {to}: what that has in them from before is served \
@@ -605,20 +632,44 @@ impl Finish<'_> {
         let kept = leaving.let_go(deleted, self.let_go).map_err(|e| {
             format!(
                 "{did} has moved, but its spaces have not been let go of here: {}. What others on \
-                 this server write in them does not reach {to} until they are: {again}",
+                 this server had written in them by then is not told to {to} until that is done: \
+                 {again}",
                 unended(&e)
             )
         })?;
         if kept.all != 0 {
+            let mut flags = Vec::new();
+            for space in &kept.named {
+                flags.push(format!("--let-go {}", typed(space)));
+            }
             return Err(format!(
-                "{did} has moved, but these of its spaces have not been let go of here: {kept}. {to} \
-                 does not have all that is here of them, and what others on this server write in \
-                 them does not reach it until they are. Any others have been let go of. If {did} \
-                 deleted one there, run this same command again with `--let-go <space>`; if not, \
-                 run it again as it is once {to} has them"
+                "{did} has moved, but these of its spaces have not been let go of here: {kept}. Why \
+                 is said of each above; any others have been let go of. Where {to} has something \
+                 else of one because it was changed there after {did} left, as when this store was \
+                 put back to a copy from before, or where {did} deleted it there, run this same \
+                 command again with `--let-go <space>`, which lets go of it here all the same: what \
+                 {did} wrote in it stays in this store, and what is at {to} stays as it is. That is \
+                 `{}` for those named here. Only where {to} is to have one and does not have it, run \
+                 this same command again as it is once it has",
+                flags.join(" ")
             ));
         }
         leaving.say_what_stays(self.path)
+    }
+
+    /// Has what others here wrote in the account's spaces told to the server that it
+    /// is at, where all of them stay here as they are. That server may have them from
+    /// before, with these people in them.
+    fn tell_from_now_on(&self) -> Result<(), String> {
+        let mut all = BTreeSet::new();
+        self.store
+            .spaces_here(self.account, &mut |space| {
+                all.insert(space.to_owned());
+            })
+            .map_err(|e| e.to_string())?;
+        self.store
+            .spaces_left_but(self.account, &all)
+            .map_err(|e| e.to_string())
     }
 }
 

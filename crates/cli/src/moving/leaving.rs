@@ -14,6 +14,7 @@
 //! account comes home, what the other server has of them then is what became of
 //! them.
 
+use super::asked::{what_is_here, what_is_there};
 use super::listed::{Head, each_space, head_there, settings_there, side_there};
 use super::remote::{Failed, Remote, object};
 use super::same::{Going, Side, Way, half_sent, same_now, way};
@@ -255,8 +256,8 @@ impl Leaving<'_> {
             return Ok(looked);
         }
         println!(
-            "{} of {did}'s spaces have something at {to} that did not come from here, and something \
-             else here, and nobody can tell which is to stay:",
+            "{} of {did}'s spaces have something at {to} and something else here, and it is not known \
+             here which of the two is the later, or whether one has all that the other has:",
             asked.all
         );
         for told in told {
@@ -438,62 +439,23 @@ impl Leaving<'_> {
         there: Result<Side, String>,
     ) -> Result<String, String> {
         let (did, to) = (&self.account.did, &self.new.base);
-        let fault = |e: solarpds_store::Error| e.to_string();
         let named = typed(space.as_str());
-        let ours = if here.settings == Settings::Deleted {
+        let deleted = here.settings == Settings::Deleted;
+        let ours = if deleted {
             format!("{did} has deleted it here")
         } else {
-            let mut ours = match self.head(space)? {
-                Some(head) => format!(
-                    "here there are {} records in it, at revision {}",
-                    self.store
-                        .space_size(&head, u64::MAX)
-                        .map_err(fault)?
-                        .records,
-                    head.rev
-                ),
-                None => format!("here {did} has no repo in it"),
-            };
-            if let Some(hosted) = self.store.hosted_space(space).map_err(fault)?
-                && here.is_live()
-            {
-                let mut members = 0u32;
-                self.store
-                    .space_members(&hosted, None, &mut |_, _| {
-                        members += 1;
-                        true
-                    })
-                    .map_err(fault)?;
-                ours.push_str(&format!(", and {members} members"));
-            }
-            ours
+            what_is_here(self.store, self.account, space, here)?
+        };
+        let replace = if deleted {
+            "have it deleted there too"
+        } else if !here.is_written() && there.as_ref().is_ok_and(Side::is_written) {
+            "have what is written there deleted, as nothing is here"
+        } else {
+            "have what is here take the place of what is there"
         };
         let theirs = match there {
             Err(why) => format!("what {to} has is not known: {}", unended(&why)),
-            Ok(there) => {
-                let mut theirs = match there.repo {
-                    Some(repo) if there.is_left_over() => format!(
-                        "{to} has what was written in it before it went on from there, at revision \
-                         {}",
-                        repo.rev
-                    ),
-                    Some(repo) => format!("{to} has a repo in it at revision {}", repo.rev),
-                    None => format!("{to} has no repo in it"),
-                };
-                if there.is_live() {
-                    theirs.push_str(if there.settings == here.settings {
-                        ", and the same policy and members"
-                    } else {
-                        ", and another policy or other members"
-                    });
-                }
-                theirs
-            }
-        };
-        let replace = if here.settings == Settings::Deleted {
-            "have it deleted there too"
-        } else {
-            "have what is here take the place of what is there"
+            Ok(there) => what_is_there(to, did, here, &there),
         };
         Ok(format!(
             "{space}: {ours}; {theirs}. Give --replace-space {named} to {replace}, or --leave-space \
@@ -516,16 +478,24 @@ impl Leaving<'_> {
             let failed = |why: String| {
                 format!(
                     "what {did} has in {space} could not be brought to {}: {}. Run move-out \
-                     again to try again, or give --without-spaces to move without any of its \
-                     spaces",
+                     again to try again, give --leave-space {} to leave that one here and take the \
+                     others along, or give --without-spaces to move without any of its spaces",
                     self.new.base,
-                    unended(&why)
+                    unended(&why),
+                    typed(space.as_str())
                 )
             };
             // As it was before it was sent: what is changed here meanwhile is not
             // there.
-            let (here, _) = Side::here(self.store, self.account, space)?;
+            let (here, known) = Side::here(self.store, self.account, space)?;
             let server = self.server().map_err(|e| failed(e.words))?;
+            // Should this stop part way, and what was changed here for it be taken back,
+            // what is here would look as if it were there still.
+            if known.is_some_and(|known| known.server == server && known.there.is_some()) {
+                self.store
+                    .space_same_going(self.account, space)
+                    .map_err(|e| failed(e.to_string()))?;
+            }
             let keep = |same: &SameAt| {
                 self.store
                     .space_same_keep(self.account, space, same)
@@ -548,9 +518,11 @@ impl Leaving<'_> {
             }
             let empty = looked.empty.contains(space.as_str());
             let there = self.send_repo(space, empty).map_err(failed)?;
-            sent.blobs += self.send_blobs(space, &mut blobs).map_err(failed)?;
+            // Before the blobs, which may take long or fail: the next run sends those
+            // again whatever is known.
             let there = Side::there(here.settings, there);
             keep(&same_now(&here, &there, &server, true))?;
+            sent.blobs += self.send_blobs(space, &mut blobs).map_err(failed)?;
             sent.spaces += 1;
             Ok(())
         })?;
@@ -780,7 +752,7 @@ impl Leaving<'_> {
         if lacks.all != 0 {
             println!(
                 "what {did} has here in {lacks} is nowhere else as it is here, as far as this store \
-                 knows: it did not go to {to}"
+                 knows: this run did not send it to {to}"
             );
         }
         Ok(())

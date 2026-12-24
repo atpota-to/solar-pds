@@ -160,6 +160,21 @@ impl MoveIn<'_> {
         Ok((old, did, state, log))
     }
 
+    /// Says of an account that is not in this store, though its identity names this
+    /// server, how that comes about and what is left to do. No command of this program
+    /// makes it active anywhere.
+    fn is_lost(&self, did: &str) -> String {
+        format!(
+            "the PLC directory names this server for {did}, and the account is not in this store, as \
+             when the store was put back to a copy from before it came here. Put back a copy that \
+             was made after it came, if there is one. {} still has the account as {did} left it, \
+             deactivated, and does not make it active while the identity names this server: that \
+             changes only with an operation signed by one of the identity's rotation keys, for which \
+             this program has no command",
+            self.from
+        )
+    }
+
     /// The first half: the copy, and the code asked for. Run again, it
     /// carries on where it left off: a copy cut short is finished, and a
     /// repo older than the old server's, as one moved away from here and
@@ -179,6 +194,9 @@ impl MoveIn<'_> {
         // The directory naming this server, the account here is the one
         // that counts, however it came to be deactivated.
         if names(&state, &self.address()) {
+            if here.is_none() {
+                return Err(self.is_lost(&did));
+            }
             return Err(format!(
                 "the PLC directory names this server for {did}, not {}: if a move here was \
                  under way, finish it by running move-in again with --token; if not, run \
@@ -474,7 +492,11 @@ impl MoveIn<'_> {
             .account(&did)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| {
-                format!("{did} has not been copied here: run move-in without --token first")
+                if names(&state, &self.address()) {
+                    self.is_lost(&did)
+                } else {
+                    format!("{did} has not been copied here: run move-in without --token first")
+                }
             })?;
         if store
             .account_status(&account)
@@ -489,7 +511,7 @@ impl MoveIn<'_> {
             }
             return Err(format!("{did} is already here, and active"));
         }
-        writes_open(&store)?;
+        writes_open(&store, self.store)?;
         let signing = store
             .signing_key_public(&account)
             .map_err(|e| e.to_string())?
@@ -531,7 +553,7 @@ impl MoveIn<'_> {
                 .filter_map(|op| plc::state_of(op).ok())
                 .find(|was| !names(was, &self.address()))
                 .unwrap_or_else(|| state.clone());
-            self.look_back(&old, &mut store, &account, &before)?;
+            self.look_once_more(&old, &mut store, &account, &before);
             let finished = self.finish_after(&old, &store, &did, &state);
             // An older version of this program left the key for spaces as it
             // was. The move is sound, and is not to be made twice for that.
@@ -587,7 +609,17 @@ impl MoveIn<'_> {
             .collect();
         fields.push((Key("token".to_owned()), Value::Text(token.to_owned())));
         let fields = Map::from_entries(fields).map_err(|_| "the operation could not be made")?;
-        let signed = old.post("com.atproto.identity.signPlcOperation", &Value::Map(fields))?;
+        // A code is good for one use, also where the answer to that is lost, and for a
+        // quarter of an hour.
+        let signed = old
+            .post("com.atproto.identity.signPlcOperation", &Value::Map(fields))
+            .map_err(|e| {
+                format!(
+                    "{}. Nothing has moved: if the code is wrong, spent or too old, run move-in \
+                     without --token for a new one",
+                    unended(&e.words)
+                )
+            })?;
         let op = signed
             .get("operation")
             .cloned()
@@ -610,12 +642,12 @@ impl MoveIn<'_> {
             }
             stop.why
         })?;
+        // Whatever comes of the rest, whoever reads this knows where the move stands.
+        println!("the PLC directory names {} for {did} now", self.address());
         // The old server has taken word of what others wrote until now, and they
-        // will not say it again. Nothing of this stops the move any more.
-        if !self.without_spaces
-            && let Err(why) = self.look_back(&old, &mut store, &account, &state)
-        {
-            println!("what {did} has in spaces was not looked at once more: {why}");
+        // will not say it again.
+        if !self.without_spaces {
+            self.look_once_more(&old, &mut store, &account, &state);
         }
         self.finish_after(&old, &store, &did, &now)
     }
@@ -629,8 +661,9 @@ impl MoveIn<'_> {
         let Some((did, now)) = self.named_here(&store)? else {
             return Err(why.words);
         };
-        writes_open(&store)?;
-        keep_identity(&store, &did, &now)?;
+        writes_open(&store, self.store)?;
+        let not_yet = |why: String| self.not_yet(&did, &why);
+        keep_identity(&store, &did, &now).map_err(not_yet)?;
         // It is there, and may only have been given the wrong password. With the right
         // one it can be asked what was written there since.
         let refused =
@@ -656,7 +689,7 @@ impl MoveIn<'_> {
         self.say_as_it_was(&store, &self.account(&store, &did)?)?;
         store
             .activate(&did, now_micros()?)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| not_yet(e.to_string()))?;
         self.say_moved(&did);
         Err(format!(
             "one thing is left: {did} is not deactivated at {from}, which goes on serving what it has \
@@ -744,6 +777,17 @@ impl MoveIn<'_> {
         }
     }
 
+    /// Looks back, and goes on whatever comes of it: once the directory names this
+    /// server nothing but the store itself may keep the account from being active here.
+    fn look_once_more(&self, old: &Remote, store: &mut Store, account: &Account, state: &State) {
+        if let Err(why) = self.look_back(old, store, account, state) {
+            println!(
+                "what {} has at {} was not all looked at once more: {why}",
+                account.did, self.from
+            );
+        }
+    }
+
     /// Says what may be missing here of an account whose identity names this
     /// server already, and copies what it has in spaces once more. Nothing of
     /// it stops the move: the account must be active somewhere, and that can
@@ -785,11 +829,22 @@ impl MoveIn<'_> {
             Ok(copied)
         });
         match copied {
-            Ok(copied) if copied.failed.all == 0 => {}
-            Ok(copied) => println!(
-                "what {did} has in {} of its spaces at {} is not here: {}",
-                copied.failed.all, self.from, copied.failed
-            ),
+            Ok(copied) => {
+                let (stale, absent) = (copied.stale, copied.absent);
+                if stale.all != 0 {
+                    println!(
+                        "{} of {did}'s spaces could not be copied once more from {}: they are here \
+                         as they were, and what was changed there since is not: {stale}",
+                        stale.all, self.from
+                    );
+                }
+                if absent.all != 0 {
+                    println!(
+                        "what {did} has in {} of its spaces at {} is not here: {absent}",
+                        absent.all, self.from
+                    );
+                }
+            }
             Err(e) => println!(
                 "what {did} has in spaces at {} may not all be here: {e}",
                 self.from
@@ -811,13 +866,25 @@ impl MoveIn<'_> {
         did: &str,
         now: &State,
     ) -> Result<(), String> {
-        keep_identity(store, did, now)?;
+        let not_yet = |why: String| self.not_yet(did, &why);
+        keep_identity(store, did, now).map_err(not_yet)?;
         store
             .activate(did, now_micros()?)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| not_yet(e.to_string()))?;
         // Whatever the old server says now, that is so.
         self.say_moved(did);
         self.let_go(old, did)
+    }
+
+    /// Says of what kept the account from becoming active here that its identity leads
+    /// here already, and that it is active nowhere until this is run again.
+    fn not_yet(&self, did: &str, why: &str) -> String {
+        format!(
+            "{}. The PLC directory names {} for {did} already, and it is not active here yet: once \
+             that is put right, run this same command again",
+            unended(why),
+            self.address()
+        )
     }
 
     /// Says that the move is made.

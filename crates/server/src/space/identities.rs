@@ -4,8 +4,10 @@
 //! An account that is active here is read from the store, which knows it
 //! better than anyone. Every other is looked up by its document, one that
 //! has been deactivated here too, since it may have moved away. What was
-//! looked up is good for ten minutes. When it cannot be had again just then,
-//! the last there was may still serve, and for how long goes by why that is:
+//! looked up is good for ten minutes, or for one if it is of an account that is
+//! here and is not active: that comes and goes, and its document changes when it
+//! does. When it cannot be had again just then, the last there was may still
+//! serve, and for how long goes by why that is:
 //!
 //! - A directory or a server that is down does not stop those who came before:
 //!   up to a day.
@@ -320,13 +322,20 @@ fn known(
     did: Did<'_>,
     at_most_ms: u64,
 ) -> Result<Known, Unknown> {
-    if let Some(own) = own(office, did).map_err(Unknown::NotNow)? {
-        return Ok(Known {
-            identity: Arc::new(own),
-            read_ms: None,
-            late: None,
-        });
-    }
+    let at_most_ms = match own(office, did).map_err(Unknown::NotNow)? {
+        Own::Active(own) => {
+            return Ok(Known {
+                identity: Arc::new(own),
+                read_ms: None,
+                late: None,
+            });
+        }
+        // What was read may be from before it came here and went on to somewhere
+        // else. The server it names then may still take word for the spaces of the
+        // account, and nobody at the right one hears of it.
+        Own::Away => at_most_ms.min(AGAIN_MS),
+        Own::Not => at_most_ms,
+    };
     let since = errand.began_ms().saturating_sub(at_most_ms);
     let missing = match look_up(errand, did, since) {
         Ok(known) => return Ok(known),
@@ -349,16 +358,26 @@ fn known(
     }
 }
 
+/// What this server has of somebody.
+enum Own {
+    /// An account that is active, and this is who they are.
+    Active(Identity),
+    /// An account that is not.
+    Away,
+    /// No account.
+    Not,
+}
+
 /// Who an account here is, if there is one and it is active.
-fn own(office: Office<'_>, did: Did<'_>) -> Result<Option<Identity>, Failure> {
+fn own(office: Office<'_>, did: Did<'_>) -> Result<Own, Failure> {
     let (key, document) = {
         let app = office.app();
         let store = app.store();
         let Some(account) = store.account(did.as_str())? else {
-            return Ok(None);
+            return Ok(Own::Not);
         };
         if store.account_status(&account)?.is_some() {
-            return Ok(None);
+            return Ok(Own::Away);
         }
         (store.service_token_key(&account)?, store.did_doc(&account)?)
     };
@@ -374,7 +393,7 @@ fn own(office: Office<'_>, did: Did<'_>) -> Result<Option<Identity>, Failure> {
             endpoint: office.memory.origin.clone(),
         }],
     };
-    Ok(Some(Identity { key, services }))
+    Ok(Own::Active(Identity { key, services }))
 }
 
 /// Someone who is kept, and when their document was read.
