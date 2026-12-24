@@ -212,7 +212,8 @@ Then:
    in it as it was when it left, deactivated, and is active nowhere. The first run
    of the `move-in` that it came by prints the command that finishes its move once
    more, with what it has in spaces at the other server. What it posted in public
-   while it was away is not brought, and is still at that server.
+   while it was away is not brought. It is still at that server, until the account
+   moves there once more: that puts the posts from here in the place of those.
 4. `solarpds spaces renew --trust-clock`. Without it, those who follow the
    accounts here in spaces take nothing new from this server. It changes nothing
    but the revisions, which are of that day from then on. If a move asks one day
