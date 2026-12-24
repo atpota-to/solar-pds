@@ -64,8 +64,9 @@ fn brings_what_she_chose(name: &str, first: bool) {
             None => &said,
         };
         let line = printed(part, "solarpds move-in");
-        // A mend by words says that this is to be asked for again.
-        if part.contains("--replace-space") && !line.contains("--replace-space") {
+        // A run that finishes a move replaces nothing by now. It says so once for both
+        // commands, and what brings it (`move_ways_on.rs` does that).
+        if said.contains("--replace-space is left out") {
             return;
         }
         said = pasted(&scene.dir, &line).said;

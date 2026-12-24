@@ -411,9 +411,8 @@ impl Arriving<'_> {
         }
         let head = listed.head.clone().map_err(Trouble::This)?;
         let mut seen = self.look(space, Some(head))?;
-        // Once the move is made only where nothing here says which is the later: whoever was
-        // deactivated here since may have written in it, and that is known.
-        if self.is_to_go(space) && (!moved || seen.way == Way::Ask) {
+        // Once the move is made nothing here is replaced: it may be nowhere else by then.
+        if !moved && self.is_to_go(space) {
             seen.replace();
         }
         self.take(space, seen, moved)

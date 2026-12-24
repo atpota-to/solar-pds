@@ -62,12 +62,14 @@ fn has_what_she_asked_for(name: &str, anew: bool) {
         })
     });
     let said = does(&first);
+    let told = said.contains("--replace-space is left out");
     let second = printed(&said, "solarpds move-in");
     let said = does(&second);
     assert!(said.contains("Run this same command again with the name and the password"));
     assert_eq!(active(&scene.here(), &scene.did), Some(false));
-    // A mend by words says by now what becomes of the flag.
-    if said.contains("--replace-space") {
+    // A run that finishes a move replaces nothing by now. The first of the two has said so,
+    // and what brings it (`move_ways_on.rs` does that).
+    if told {
         return;
     }
     scene.other.straight();

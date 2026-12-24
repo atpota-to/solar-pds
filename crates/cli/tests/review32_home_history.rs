@@ -1424,19 +1424,39 @@ impl World {
                 return false;
             }
             // The directory has another address for this server than the one that is given
-            // here, and a name is asked about once then. The command that is printed has the
-            // DID, with which nothing more is asked.
-            let one = "If the two are one server, this finishes the move";
+            // here, and a name is asked about then. Two commands are printed, and either is
+            // to lead on: the one for the address in the log, with what was said of spaces
+            // before, as it is told to be given again, or the one for this address.
             if named
-                && !second.contains("--handle did:")
-                && let Some((_, line)) = ran.said.split_once(one)
+                && ran
+                    .said
+                    .contains("his finishes the move, with any word for the code")
             {
-                second = line
-                    .lines()
-                    .find_map(|line| line.strip_prefix("  solarpds move-in "))
-                    .unwrap_or_else(|| self.wrong(&format!("no command: {}", ran.said)))
-                    .replace("<password>", "the-password")
-                    .replace("<code>", "12345");
+                let other_way = self.dice.chance(50);
+                let command = |said: &str| {
+                    said.lines()
+                        .find_map(|line| line.strip_prefix("  solarpds move-in "))
+                        .unwrap_or_else(|| self.wrong(&format!("no command: {}", ran.said)))
+                        .replace("<password>", "the-password")
+                        .replace("<code>", "12345")
+                };
+                second = match ran.said.split_once("If the two are one server") {
+                    Some((other, _)) if other_way => {
+                        let mut words = second.split(' ');
+                        let mut line = command(other);
+                        while let Some(word) = words.next() {
+                            if word == "--without-spaces" {
+                                line = format!("{line} {word}");
+                            } else if word == "--leave-space" {
+                                line = format!("{line} {word} {}", words.next().unwrap());
+                            }
+                        }
+                        line
+                    }
+                    Some((_, one)) => command(one),
+                    None => command(&ran.said),
+                };
+                self.told.push(format!("    goes on with {second}"));
                 continue;
             }
             self.wrong(&format!("the second run stopped: {}", ran.said));

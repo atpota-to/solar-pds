@@ -204,15 +204,18 @@ is a move while the directory names this server: then either a move here was not
 finished, which running the second half again does, with any word for the code
 by then, or the account here is the one that counts and is to be activated. The
 run gives the command that finishes the move, which does no harm in the second
-case: what was changed here since stays, and `--replace-space` is left out,
-which the run says. If the account has been here before, went to another server
-and came home, the directory's log says which server that was. If it has another
-address for it than `--from`, the run says so and gives the command that begins
-again with that one, since what was written there is there still. A server that
-is one of many behind one address is in the log by its own, so both may be the
-same, and only whoever is moving can tell. Bytes the old server gives back for a
-blob that are not that blob, and a blob it will not give, are said and passed
-over, and the rest still come.
+case: what was changed here since stays. Such a command replaces nothing here,
+so `--replace-space` does nothing in it. The run says so, and which two moves
+bring the other server's copy afterwards. If the account was at several servers
+before, the directory's log says which was the last. If it has another address
+for that one than `--from`, the run says so and gives the command that begins
+again with it, since what was written there is there still. What was said of
+spaces with `--leave-space` or `--without-spaces` is not in that command, and is
+to be said again if it holds for that server too. A server that is one of many
+behind one address is in the log by its own, so both may be the same, and only
+whoever is moving can tell. Bytes the old server gives back for a blob that are
+not that blob, and a blob it will not give, are said and passed over, and the
+rest still come.
 
 The second run, with `--token` and the code, refuses if anything has been
 written to the old server since the copy, which would be lost, or if a blob the
@@ -244,9 +247,9 @@ Finishing needs no answer from the old server. If it has none and `--handle` is
 the account's DID, the move is finished without it, and the same command
 deactivates the account there once it is back. Whatever was written in spaces
 there since the copy is left behind then, so if that server is only asleep it is
-better to wait. An account that has been here before, and whose last server has
-another address in the log, is not finished by itself in that case. The run says
-what to do if the two are one server and what if they are not.
+better to wait. If the account was at several servers, and the last has another
+address in the log, the move is not finished by itself in that case. The run
+says what to do if the two are one server and what if they are not.
 
 If the old server does not let the account in, nobody has said whose move it is,
 and anybody can have any name put into the directory. So nothing is done then
@@ -258,7 +261,10 @@ it. The commands that `move-in` prints in such a case have the DID in them and
 none of the identity's keys, and a run that was given a DID goes no further with
 a session for another. If the old server does let the account in, its word is
 taken for whose the name is, but not to finish a move once more for an account
-that lives here by what is kept here: that run asks for the DID as well.
+that lives here by the document that is kept here: whoever runs this server may
+have deactivated it on purpose. That run asks for the DID as well, and says so.
+The same goes for an account that has come here twice and whose last server has
+another address in the log.
 
 What an app writes at the old server after it was last looked at, and before
 the account is deactivated there, is not brought along. For the public repo that

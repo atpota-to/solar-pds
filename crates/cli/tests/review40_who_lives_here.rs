@@ -1,8 +1,7 @@
 //! A run of `move-in` that finishes a move goes by the DID document that is kept here: an
 //! account lives here if that names this server, and is on its way if not. These are the
-//! places that write that document, and what a run says of the account afterwards. Whoever
-//! lives here is told that `--replace-space` is left out, and for one on the way it is in
-//! the command that is printed.
+//! places that write that document, and what a run that was given a name says of the account
+//! afterwards: that it may be one that lives here already, or nothing of the kind.
 
 #![allow(
     clippy::unwrap_used,
@@ -24,7 +23,7 @@ use review32_leave::*;
 /// Whether the first run says of this account, which is deactivated, that it lives here.
 #[track_caller]
 fn lives_here(scene: &Scene, did: &str) -> bool {
-    let (own, who) = (room(did, "own"), did.to_owned());
+    let who = did.to_owned();
     scene.other.twist(move |req| {
         (req.nsid == "com.atproto.server.createSession").then(|| {
             Reply::json(&serde_json::json!({
@@ -32,16 +31,9 @@ fn lives_here(scene: &Scene, did: &str) -> bool {
             }))
         })
     });
-    let mut args = scene.in_args();
-    args[5] = did;
-    let said = scene
-        .run(args, &["--replace-space", &own])
-        .stopped(&["This finishes the move"]);
+    let said = scene.copy().stopped(&["This finishes the move", did]);
     scene.other.straight();
-    let line = printed(&said, "solarpds move-in");
-    let left_out = said.contains("--replace-space is left out");
-    assert_eq!(line.contains("--replace-space"), !left_out, "{said}");
-    left_out
+    said.contains("It may be one that lives here already")
 }
 
 /// Has the directory take the operation of her second run, and give no answer to it.

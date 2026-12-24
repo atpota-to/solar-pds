@@ -550,12 +550,11 @@ fn nor_does_the_command_that_finishes_a_move_change_what_was_done_here_since() {
     assert_eq!(notes(&scene.here(), &scene.did, &own), ["three", "two"]);
 }
 
-/// A password that is mistyped in the command that finishes a move costs nothing of what
-/// `--replace-space` was given for: the document that is kept here for `activate` would have
-/// it left out from then on. What is said for want of an account there leads through as well.
+/// `--replace-space` does nothing in a run that finishes a move, since what is here may be
+/// nowhere else. Each run says so before it is left, and what is said to bring it does.
 #[test]
-fn a_mistyped_password_does_not_cost_what_is_to_be_replaced() {
-    let scene = Scene::going("replace-mistyped");
+fn what_is_not_replaced_when_a_move_is_finished_comes_with_another() {
+    let scene = Scene::going("replace-later");
     let own = scene.own();
     found(&scene.here(), &scene.did, &own, &[&scene.stays], false);
     write(&scene.here(), &scene.did, &own, "one", "before", &[]);
@@ -571,31 +570,35 @@ fn a_mistyped_password_does_not_cost_what_is_to_be_replaced() {
         "solarpds move-in",
     );
     pasted(&scene.dir, &line).done();
-    for gone in [false, true] {
-        run("rm -f here.db here.db-* && cp copy/here.db . && solarpds wake here.db");
-        let first = scene
-            .run(scene.in_args(), &chosen)
-            .stopped(&["finishes the move"]);
-        let line = printed(&first, "solarpds move-in");
-        assert!(line.contains(&chosen.join(" ")), "{line}");
-        let words = "Invalid identifier or password";
-        scene
-            .other
-            .twist(move |_| Some(Reply::error(401, "AuthenticationRequired", words)));
-        let said = pasted(&scene.dir, &line).stopped(&["without --replace-space"]);
-        assert!(!said.contains("solarpds activate"), "{said}");
-        if gone {
-            let line = line.replace(&format!(" {}", chosen.join(" ")), "");
-            let said = pasted(&scene.dir, &line).stopped(&[words]);
-            pasted(&scene.dir, &printed(&said, "solarpds activate")).done();
-            assert_eq!(notes(&scene.here(), &scene.did, &own), ["one"]);
-        } else {
-            straight(&scene);
-            pasted(&scene.dir, &line).done();
-            assert_eq!(notes(&scene.here(), &scene.did, &own), ["two"]);
-        }
-        assert_eq!(active(&scene.here(), &scene.did), Some(true));
-    }
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["two"]);
+
+    run("rm -f here.db here.db-* && cp copy/here.db . && solarpds wake here.db");
+    let left_out = "--replace-space is left out";
+    let words = "Invalid identifier or password";
+    let mut args = scene.in_args();
+    args[5] = &scene.did;
+    scene
+        .other
+        .twist(move |_| Some(Reply::error(401, "AuthenticationRequired", words)));
+    scene
+        .run(args.clone(), &chosen)
+        .stopped(&[words, left_out, &own]);
+    straight(&scene);
+    let first = scene.run(args, &chosen).stopped(&[left_out, &own]);
+    let line = printed(&first, "solarpds move-in");
+    assert!(!line.contains(chosen[0]), "{line}");
+    let line = format!("{line} {}", chosen.join(" "));
+    let last = pasted(&scene.dir, &line).done();
+    assert!(last.contains(left_out), "{last}");
+    assert!(whereabouts(&scene).here && !whereabouts(&scene).there);
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["one"]);
+
+    // What it says after that.
+    scene.leave(&["--leave-space", &own]).done();
+    let first = scene.run(scene.in_args(), &chosen).done();
+    pasted(&scene.dir, &printed(&first, "solarpds move-in")).done();
+    assert!(whereabouts(&scene).here && !whereabouts(&scene).there);
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["two"]);
 }
 
 /// Many servers are behind one address, and the directory has another for each of them.

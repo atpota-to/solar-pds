@@ -52,7 +52,7 @@ struct Candidate {
     /// Its DID.
     did: String,
     /// The name that the directory has for it, if that is one, the one that it has in this
-    /// store, if that is another, and whether it lives here by what this store has.
+    /// store, if that is another, and whether it may live here already.
     known: Vec<String>,
 }
 
@@ -68,8 +68,8 @@ impl Candidate {
             .clone()
             .filter(|it| Some(it) != there.as_ref());
         let here = here.map(|it| format!("{it} in this store"));
-        let since = lives_here
-            .then(|| "by what this store has it lives here, and is not on its way".to_owned());
+        let since =
+            lives_here.then(|| "it may be one that lives here, deactivated on purpose".to_owned());
         Candidate {
             did: account.did.clone(),
             known: there.into_iter().chain(here).chain(since).collect(),
@@ -296,34 +296,32 @@ impl MoveIn<'_> {
                 typed(self.store)
             ));
         }
-        let begins = format!(
+        let mut begins = format!(
             "the PLC directory names this server for {did}, not {from}, and {did} is not active \
              here, as where a move here was not finished, where this store was put back to a copy \
              made while {did} was away, or where it was deactivated here"
         );
-        let mut finishes = self.second_run(did);
-        // No first run has copied anything for it, so what `--replace-space` named is named
-        // once more. But whoever lives here may have nowhere else what is here, and of a
-        // server that lets nobody in there is nothing to take its place.
-        if why.is_none() && !self.replace_space.is_empty() {
-            if is_news(store, &asleep.account, &asleep.state)? {
-                for space in &self.replace_space {
-                    finishes.push_str(&format!(" --replace-space {}", typed(space)));
-                }
-            } else {
-                finishes.push_str(&format!("\n{}", self.not_replaced(did)));
-            }
+        let finishes = self.second_run(did);
+        if !self.replace_space.is_empty() {
+            begins = format!("{begins}. {}", self.not_replaced());
         }
-        if let Some(last) = self.another_was_last(&asleep.log) {
+        // Whoever gave a name may be somebody else.
+        if !self.has_did() && !is_news(store, &asleep.account, &asleep.state)? {
+            begins.push_str(
+                ". It may be one that lives here already, and was deactivated on purpose: if it is \
+                 not the account that moves, do nothing for it",
+            );
+        }
+        if let Some(last) = self.last_of_several(&asleep.log) {
             let when = match why {
                 None => "this finishes the move",
                 Some(why) if why.is_refusal() => {
-                    "run this same command again with the right name and password. If it has no \
+                    "run this same command again with the right name and password; and if it has no \
                      account there any more, this says what to do"
                 }
                 Some(_) => {
-                    "run this same command again when it answers. If it is gone for good, this says \
-                     what to do"
+                    "run this same command again when it answers; and if it is gone for good, this \
+                     says what to do"
                 }
             };
             let one = format!("{when}, with any word for the code:\n  {finishes}");
@@ -384,15 +382,31 @@ impl MoveIn<'_> {
         states.find(|was| !names(was, &self.address()))
     }
 
-    /// Says that the account was at another server last, by the directory's log, and how
-    /// to go on with that one: from the first run, which finishes nothing. `one` is what
-    /// to do if it is the same server. What was said of spaces was said of those at the
-    /// server that was given, and is asked for again.
+    /// What there is to do where the directory's log has another address for the last server
+    /// than the one that was given: the command that goes on with that one, and `one`, what
+    /// to do if it is the same server. What was given of spaces was meant for those at the
+    /// server that was given, so it is not in that command, and is said not to be.
     fn goes_on_with(&self, did: &str, last: &str, one: &str) -> String {
+        let mut given = Vec::new();
+        if self.without_spaces {
+            given.push("--without-spaces".to_owned());
+        }
+        for space in &self.leave_space {
+            given.push(format!("--leave-space {}", typed(space)));
+        }
+        let again = if given.is_empty() {
+            String::new()
+        } else {
+            format!(
+                ". It does not have {}: without that, what is there can take the place of what is \
+                 here, so add it if it is to hold for that server too",
+                given.join(" ")
+            )
+        };
         format!(
             "The directory's log has {last} for the server that {did} was at last, and not {}. If \
              that is another server, what {did} wrote there is there still, and this goes on with \
-             it:\n  {}\nIf the two are one server, {one}",
+             it{again}:\n  {}\nIf the two are one server, {one}",
             self.from,
             self.command(last, did)
         )
@@ -833,8 +847,8 @@ impl MoveIn<'_> {
             }
             println!("the PLC directory names this server for {did} already: finishing the move");
             self.say_keys(&store, &did, &state)?;
-            if lives_here && !self.replace_space.is_empty() {
-                println!("{}", self.not_replaced(&did));
+            if !self.replace_space.is_empty() {
+                println!("{}", self.not_replaced());
             }
             if let Some(last) = self.last_of_several(&log) {
                 println!(
@@ -847,7 +861,7 @@ impl MoveIn<'_> {
                 );
             }
             let before = self.last_before(&log).unwrap_or_else(|| state.clone());
-            self.look_once_more(&old, &mut store, &account, &before, lives_here);
+            self.look_once_more(&old, &mut store, &account, &before);
             let finished = self.finish_after(&old, &store, &did, &state);
             // An older version of this program left the key for spaces as it
             // was, and a copy of the store may be from before the key was made. The
@@ -960,7 +974,7 @@ impl MoveIn<'_> {
         // The old server has taken word of what others wrote until now, and they
         // will not say it again.
         if !self.without_spaces {
-            self.look_once_more(&old, &mut store, &account, &state, false);
+            self.look_once_more(&old, &mut store, &account, &state);
         }
         self.finish_after(&old, &store, &did, &now)
     }
@@ -999,22 +1013,16 @@ impl MoveIn<'_> {
         writes_open(&store, self.store)?;
         // Also to whoever goes on with `activate`, which knows nothing of them.
         self.say_keys(&store, did, &asleep.state)?;
-        let last = self.another_was_last(&asleep.log);
+        let last = self.last_of_several(&asleep.log);
         if refused || last.is_some() {
-            // `activate` asks nobody, and goes by the document that is kept here. Once that
-            // names this server nothing here is replaced any more, so whoever wants
-            // something replaced says first that they do not.
-            let active = if self.replace_space.is_empty() {
-                keep_identity(&store, did, &asleep.state)
-                    .map_err(|why| self.not_yet(&store, did, why))?;
-                format!(
-                    "`solarpds activate {} {did}` makes it active here, without what was written \
-                     there since it was copied",
-                    typed(self.store)
-                )
-            } else {
-                "run this same command without --replace-space, which says what to do".to_owned()
-            };
+            // `activate` asks nobody, and goes by the document that is kept here.
+            keep_identity(&store, did, &asleep.state)
+                .map_err(|why| self.not_yet(&store, did, why))?;
+            let active = format!(
+                "`solarpds activate {} {did}` makes it active here, without what was written there \
+                 since it was copied",
+                typed(self.store)
+            );
             let again = if refused {
                 format!("with the name and the password that it has at {from}")
             } else {
@@ -1027,9 +1035,11 @@ impl MoveIn<'_> {
             };
             let run = |run: &str| format!("{run} this same command again {again}");
             let what = match last {
-                Some(last) => {
-                    self.goes_on_with(did, &last, &format!("{}. If {gone}, {active}", run("run")))
-                }
+                Some(last) => self.goes_on_with(
+                    did,
+                    &last,
+                    &format!("{}; and if {gone}, {active}", run("run")),
+                ),
                 None => format!(
                     "{}. If that is not the address of the server that it comes from, begin with \
                      the right one again, without --token. If {gone}, {active}",
@@ -1041,6 +1051,9 @@ impl MoveIn<'_> {
             ));
         }
         println!("{named}: finishing the move without {from}");
+        if !self.replace_space.is_empty() {
+            println!("{}", self.not_replaced());
+        }
         println!(
             "what was written to {did} there since it was copied here is not here, if anything was"
         );
@@ -1078,11 +1091,15 @@ impl MoveIn<'_> {
         }))
     }
 
-    /// Says that nothing takes the place of what is here of an account that lives here already.
-    fn not_replaced(&self, did: &str) -> String {
+    /// Says that a run which finishes a move leaves `--replace-space` out, and what brings
+    /// the other server's copy all the same.
+    fn not_replaced(&self) -> String {
         format!(
-            "--replace-space is left out: by what this store has {did} lives here, and is not on its \
-             way, and what is here of a space may be nowhere else"
+            "--replace-space is left out: a run that finishes a move replaces nothing here, since it \
+             may be nowhere else. What the other server has of {} stays there. Once the account is \
+             active here, `move-out` to that server with --leave-space for it, and then `move-in` \
+             with --replace-space, bring it",
+            self.replace_space.join(" and ")
         )
     }
 
@@ -1184,16 +1201,8 @@ impl MoveIn<'_> {
 
     /// Looks back, and goes on whatever comes of it: once the directory names this
     /// server nothing but the store itself may keep the account from being active here.
-    /// `lives_here` is whether the account lives here already, and nothing here is replaced.
-    fn look_once_more(
-        &self,
-        old: &Remote,
-        store: &mut Store,
-        account: &Account,
-        state: &State,
-        lives_here: bool,
-    ) {
-        if let Err(why) = self.look_back(old, store, account, state, lives_here) {
+    fn look_once_more(&self, old: &Remote, store: &mut Store, account: &Account, state: &State) {
+        if let Err(why) = self.look_back(old, store, account, state) {
             println!(
                 "what {} has at {} was not all looked at once more: {why}",
                 account.did, self.from
@@ -1211,7 +1220,6 @@ impl MoveIn<'_> {
         store: &mut Store,
         account: &Account,
         state: &State,
-        lives_here: bool,
     ) -> Result<(), String> {
         let did = &account.did;
         let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", did)]);
@@ -1242,9 +1250,6 @@ impl MoveIn<'_> {
             return self.say_as_it_was(store, account);
         }
         let mut arriving = self.arriving(old, store, account, state);
-        if lives_here {
-            arriving.replace = &[];
-        }
         let copied = arriving.copy(true).and_then(|copied| {
             arriving.copy_blobs()?;
             Ok(copied)
