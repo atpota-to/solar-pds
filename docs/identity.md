@@ -406,11 +406,11 @@ A run that finishes a move once more, as after a store was put back to a copy,
 leaves `--replace-space` out. What the other server has of a space that was
 changed here is still to be had after that, by a `move-out` to there with
 `--leave-space` for it and a `move-in` with `--replace-space`. Those are two
-whole moves. The first puts the public repo from here in the place of the one
-there, and nobody is asked: what was posted there and is not here is gone,
-unless it was kept before. Look first whether the account is still there and
-still has the space. If not, `move-out` makes the account anew, and
-`--replace-space` then deletes the space here.
+whole moves. The first puts the public repo and the preferences from here in the
+place of those there, and nobody is asked: what was posted or set there and is
+not here is gone, unless it was kept before. Look first whether the account is
+still there and still has the space. If not, `move-out` makes the account anew,
+and `--replace-space` then deletes the space here.
 
 What is here is only taken for old if it was the same at the very server that is
 asked, and if that is the one the directory names. If the account has been on to
@@ -429,11 +429,14 @@ asks before one of that name takes the place of what is left there.
 A server that was itself put back to a copy from before a space was made also
 answers that there is no such space. So one of the account's own is only deleted
 here if the server says that it was deleted there, as it says to those who
-follow a space. Otherwise the space stays here, and is named. Of what the
-account wrote in somebody else's space no server says that, and it goes here
-when it is gone there. That is named too. And once something was written there
-again, after the server was put back, nothing tells that from a change like any
-other: what it had lost is taken for deleted.
+follow a space. Otherwise the space stays here, and is named. If the space is
+there and no repo of the account's is, although there was something in one, the
+copy may be from before the first record, and the run asks: a repo that was
+emptied would still be there. Of what the account wrote in somebody else's space
+no server says that, and it goes here when it is gone there. That is named too.
+And once something was written there again, after the server was put back,
+nothing tells that from a change like any other: what it had lost is taken for
+deleted.
 
 Once the directory names this server it is not the old one that says what the
 account has. A run of `move-in` that only finishes the move brings what was

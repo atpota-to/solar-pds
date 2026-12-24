@@ -230,9 +230,10 @@ Then:
    than once, the `move-in` that counts is the last one. With the address of an
    earlier server the first run names the last by the directory's log.
 
-   What either of these two posted in public while it was away is not brought by
-   anything. It is still at the other server, until the account moves there once
-   more: that puts the posts from here in the place of those, and nobody is asked.
+   What either of these two posted in public while it was away, or changed in its
+   preferences, is not brought by anything. It is still at the other server, until
+   the account moves there once more: that puts the posts and the preferences from
+   here in the place of those, and nobody is asked.
 4. `solarpds spaces renew --trust-clock`. Without it, those who follow the
    accounts here in spaces take nothing new from this server. It names the third
    step once more, for whoever has not done it. It changes nothing but the

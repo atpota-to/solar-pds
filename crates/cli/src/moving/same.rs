@@ -195,12 +195,14 @@ pub(super) fn way(
 ) -> Way {
     let nothing = nothing_written();
     // A server whose repo is at an earlier revision than it was has been put back
-    // to a copy of itself, and knows nothing of what came after.
+    // to a copy of itself, and knows nothing of what came after. So may one be that
+    // has the account's own space and no repo in it, where there was something in one:
+    // a repo that the account has emptied is still there.
     let back = |known: &SameAt| {
-        known
-            .there
-            .zip(there.repo)
-            .is_some_and(|((then, _), now)| now.rev < then)
+        known.there.is_some_and(|(then, all)| match there.repo {
+            Some(now) => now.rev < then,
+            None => there.is_live() && all != nothing,
+        })
     };
     let with_it =
         known.filter(|known| !server.is_empty() && known.server == server && !back(known));
@@ -621,9 +623,13 @@ mod tests {
                 let since = side(since, 9, true);
                 assert_eq!(way(Out, &since, &there, Some(&half), THIS), Ours);
             }
-            // Without that it may have been emptied there.
+            // Without that it may have been emptied there. But an emptied repo is still
+            // there, so where there is none that server may have been put back to a copy.
             let filled = known(THIS, true, "saA");
-            assert_eq!(way(Out, &here, &there, Some(&filled), THIS), Theirs);
+            let expected = if there.repo.is_some() { Theirs } else { Ask };
+            for going in [In, Out] {
+                assert_eq!(way(going, &here, &there, Some(&filled), THIS), expected);
+            }
             if there.repo.is_some() {
                 assert_eq!(way(Out, &here, &there, None, THIS), Ask);
             }

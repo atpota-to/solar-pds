@@ -55,7 +55,16 @@ fn a_space_made_again_away_from_home_does_not_get_its_old_records_back() {
     drop(there);
     no_repos_there(&scene);
 
-    let said = scene.copy().done() + &scene.finish().done();
+    // A server that was put back to a copy from before the first record looks the same, so
+    // the account is asked (`review42_nothing_written_yet_in_the_copy.rs`), and nothing is
+    // changed until it has answered.
+    scene
+        .copy()
+        .stopped(&["has it with nothing of", "--replace-space", &own]);
+    assert_eq!(members(&scene.here(), &own), None);
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["secret"]);
+    let chosen = ["--replace-space", own.as_str()];
+    let said = scene.run(scene.in_args(), &chosen).done() + &scene.finish().done();
     let here = scene.here();
     assert_eq!(members(&here, &own), Some(vec![LATER.to_owned()]));
     let found = notes(&here, &scene.did, &own);

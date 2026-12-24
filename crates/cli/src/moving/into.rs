@@ -814,6 +814,9 @@ impl MoveIn<'_> {
             // is copied any more: the account is in use here.
             if names(&state, &self.address()) && has_its_key(&store, &account, &state)? {
                 self.say_moved(&did);
+                if !self.replace_space.is_empty() {
+                    println!("{}", self.not_replaced());
+                }
                 return self.let_go(&old, &did);
             }
             return Err(format!("{did} is already here, and active"));

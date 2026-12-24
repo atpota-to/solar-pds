@@ -377,17 +377,24 @@ fn went_along(name: &str) -> Scene {
 fn what_is_gone_where_it_went_goes_here_and_is_said_once() {
     let scene = went_along("gone");
     no_repos_there(&scene);
-    let said = scene.copy().done();
-    for space in [scene.own(), scene.far()] {
-        says(
-            &said,
-            &format!(
-                "{space}: {} has nothing of {}'s in it any more, and what was here of it from \
-                 before is deleted here too",
-                scene.other.url, scene.did
-            ),
-        );
-    }
+    // A space of its own that is there with no repo in it may be from a copy that the server
+    // was put back to, so that is asked about. In somebody else's nothing tells of that.
+    let own = scene.own();
+    let said = scene
+        .copy()
+        .stopped(&["has it with nothing of", "--replace-space", &own]);
+    let gone = format!(
+        "{}: {} has nothing of {}'s in it any more, and what was here of it from before is \
+         deleted here too",
+        scene.far(),
+        scene.other.url,
+        scene.did
+    );
+    says(&said, &gone);
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["letters"]);
+    scene
+        .run(scene.in_args(), &["--replace-space", &own])
+        .done();
     let empty = (vec![], vec![], Some(vec![FAR.to_owned()]));
     assert_eq!(is_here(&scene), empty);
     let said = scene.copy().done();
@@ -432,13 +439,23 @@ fn what_is_deleted_there_between_the_two_runs_is_noticed() {
     let before = is_here(&scene);
     scene.copy().done();
     no_repos_there(&scene);
-    scene.finish().stopped(&[
+    let own = scene.own();
+    let again = "Run move-in again without --token";
+    scene
+        .finish()
+        .stopped(&["has it with nothing of", &own, again]);
+    assert_eq!(scene.other.asked(SIGN), 0, "something was signed");
+    assert_eq!(is_here(&scene).1, before.1);
+    // In somebody else's space it is not asked, but it is not done before it is said.
+    let kept = [&["--leave-space", own.as_str()][..], &TOKEN].concat();
+    scene.run(scene.in_args(), &kept).stopped(&[
         "any more",
         "run move-in again without --token to delete it here too",
     ]);
     assert_eq!(scene.other.asked(SIGN), 0, "something was signed");
     assert_eq!(is_here(&scene).1, before.1);
-    scene.copy().done();
+    let chosen = ["--replace-space", own.as_str()];
+    scene.run(scene.in_args(), &chosen).done();
     scene.finish().done();
     assert_eq!(is_here(&scene), (vec![], vec![], Some(vec![FAR.into()])));
     is_home(&scene);

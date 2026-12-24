@@ -84,6 +84,12 @@ pub(super) fn what_is_there(server: &str, did: &str, here: &Side, there: &Side) 
         } else {
             ", and another policy or other members"
         });
+        if there.repo.is_none() && here.is_written() {
+            said.push_str(
+                ", as where it was made anew there, or that server was put back to a copy from \
+                 before anything was written in it",
+            );
+        }
     }
     said
 }
