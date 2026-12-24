@@ -188,7 +188,9 @@ taken in as it comes; then what the account has in spaces, with the blobs those
 records name; then the preferences, the birth date included. The repo in a space
 of the account's own is in a file beside the store, whole and checked, before
 the policy and the members are taken in: a space whose repo cannot be had is
-left here as it was. The account is here, deactivated, with a new signing key.
+left here as it was. That takes room for the repo twice for a while. If there is
+room for it only once, the run stops between the two and says so, and the same
+command goes on once there is more. The account is here, deactivated, with a new signing key.
 Last, the old server is asked to email the account a code, and the run says how
 many blobs the records refer to are still not here, which of the DID's rotation
 keys the move will not keep, and the command that finishes it, with all that
@@ -348,7 +350,7 @@ space as it is at both, which is also for one that cannot be copied, so that it
 does not keep the others. If an earlier run had stopped part way in that space,
 what is left where the account goes can be the new policy and members over what
 was written there before: whoever was let in since can then read what had been
-deleted before they came. `move-out` says so of such a space, also with
+deleted before they came. Both commands say so of such a space, also with
 `--without-spaces`. Both flags may be given more than once. The second run of
 `move-in` needs `--leave-space` as well, and no `--replace-space` once the space
 has been copied.

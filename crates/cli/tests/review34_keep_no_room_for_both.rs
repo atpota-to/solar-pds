@@ -1,10 +1,9 @@
 //! A space of somebody's own comes home. Its repo is in a file beside the store
 //! before its policy and members are taken in, and goes into the store after them.
 //! That takes as long as the repo is large, and as much room once more. If it stops
-//! there, because the disk is full or somebody stops it, and the space is then left
-//! at the other server, `--leave-space` says that what is here of it stays as it is.
-//! Whoever was let in there, once what was not for them had been deleted there, is
-//! not to read it here.
+//! there, because the disk is full or somebody stops it, the same command goes on with
+//! it. If the space is then left at the other server after all, whoever was let in there,
+//! once what was not for them had been deleted there, can read it here: that is said.
 
 #![allow(
     clippy::unwrap_used,
@@ -80,31 +79,35 @@ fn about_to_come(name: &str) -> Scene {
     scene
 }
 
-/// Leaves the space where it is and finishes the move, and holds that whoever was
-/// let in at the other server has nothing here that they were never to read.
+/// Leaves the space where it is, or all of them, and finishes the move. Whoever was let
+/// in at the other server can read here what was deleted there before, and both runs say
+/// so.
 #[track_caller]
-fn nobody_new_reads_the_old(scene: &Scene, first: &str) {
+fn it_is_said_who_reads_the_old(scene: &Scene, without: bool) {
     let own = scene.own();
-    let words = ["--leave-space", own.as_str()];
-    let mut said = scene.run(scene.in_args(), &words).done();
-    says(&said, "what is here of it stays as it is");
+    let words = if without {
+        vec!["--without-spaces"]
+    } else {
+        vec!["--leave-space", own.as_str()]
+    };
     let last = [&words[..], &["--token", "12345-ABCDE"]].concat();
-    said += &scene.run(scene.in_args(), &last).done();
+    for words in [words, last] {
+        let said = scene.run(scene.in_args(), &words).done();
+        says(
+            &said,
+            "whoever was let in there since can read what is here from before once",
+        );
+    }
     let here = scene.here();
     assert_eq!(active(&here, &scene.did), Some(true));
-    let what = notes(&here, &scene.did, &own);
-    let let_in = members(&here, &own).is_some_and(|who| who.contains(&LATER.to_owned()));
-    assert!(
-        !(let_in && what.contains(&"secret".to_owned())),
-        "{LATER} is let in to {own} here, which has \"secret\" in it, and was let in at the \
-         other server only once that was deleted there:\n{first}\n── and then:\n{said}"
-    );
+    assert!(notes(&here, &scene.did, &own).contains(&"secret".to_owned()));
+    assert!(members(&here, &own).unwrap().contains(&LATER.to_owned()));
 }
 
 /// Runs `move-in` where a file may be no larger than some MiB, which the repo in a
 /// file is not, and what is written to the store for it is. With as much room on a
 /// disk that is really full it ends in the same way.
-fn with_room_for_it_once(scene: &Scene, words: &[&str]) -> Ran {
+fn with_room_for_it_once(scene: &Scene, words: &[&str]) {
     let program = solarpds(&scene.dir, &[&scene.in_args(), words].concat());
     let limit = "trap '' XFSZ; ulimit -f 10200; exec \"$0\" \"$@\"";
     let ran = Command::new("sh")
@@ -117,14 +120,24 @@ fn with_room_for_it_once(scene: &Scene, words: &[&str]) -> Ran {
     let ran = Ran::of(&ran);
     assert!(!ran.ok, "there was room for both:\n{}", ran.said);
     says(&ran.said, &format!("{}: database: ", scene.own()));
-    ran
+    says(
+        &ran.said,
+        "once that is put right, run this same command again, which goes on from there",
+    );
 }
 
 #[test]
-fn a_disk_with_room_for_the_repo_once_does_not_let_in_who_was_let_in_there() {
+fn who_can_read_here_what_was_deleted_there_is_said_after_a_disk_was_full() {
     let scene = about_to_come("room-once");
-    let ran = with_room_for_it_once(&scene, &[]);
-    nobody_new_reads_the_old(&scene, &ran.said);
+    with_room_for_it_once(&scene, &[]);
+    it_is_said_who_reads_the_old(&scene, false);
+}
+
+#[test]
+fn it_is_said_as_well_of_a_move_without_spaces() {
+    let scene = about_to_come("room-without");
+    with_room_for_it_once(&scene, &[]);
+    it_is_said_who_reads_the_old(&scene, true);
 }
 
 /// The same command goes on once there is room, and asks nothing.
@@ -133,8 +146,9 @@ fn it_goes_on_once_there_is_room() {
     let scene = about_to_come("room-again");
     let own = scene.own();
     with_room_for_it_once(&scene, &[]);
-    scene.copy().done();
-    scene.finish().done();
+    let mut said = scene.copy().done();
+    said += &scene.finish().done();
+    assert!(!said.contains("an earlier run"), "{said}");
     let here = scene.here();
     let who = vec![FAR.to_owned(), LATER.to_owned()];
     assert_eq!(members(&here, &own), Some(who));
@@ -207,7 +221,7 @@ fn what_was_left_as_it_is_twice_is_not_replaced_later_unasked() {
 /// Somebody stops it while the repo goes into the store, which takes about a second
 /// for these thousand notes.
 #[test]
-fn a_run_stopped_while_the_repo_goes_in_does_not_let_in_who_was_let_in_there() {
+fn who_can_read_here_what_was_deleted_there_is_said_after_a_run_was_stopped() {
     let scene = about_to_come("room-stopped");
     let own = scene.own();
     let mut child = solarpds(&scene.dir, &scene.in_args())
@@ -224,5 +238,5 @@ fn a_run_stopped_while_the_repo_goes_in_does_not_let_in_who_was_let_in_there() {
     }
     child.kill().unwrap();
     child.wait().unwrap();
-    nobody_new_reads_the_old(&scene, "(stopped)");
+    it_is_said_who_reads_the_old(&scene, false);
 }
