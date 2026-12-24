@@ -1,12 +1,15 @@
-//! Third review, of the mend for crowd-5: somebody known in a space takes over
-//! the registration that they renew from somebody who is not.
+//! Third review, of the mend for crowd-5, by which somebody known in a space took
+//! over the registration that they renewed from somebody who is not.
 //!
-//! What it costs whoever takes one over. It counts as theirs for good, and they
-//! may have four: the app goes on renewing it for its other people, so it does
-//! not end though they never use that app again. Once it has lapsed, nobody can
-//! have it again while whoever it counts as has four others. And it has to be
-//! written down, where a renewal was only remembered, so it can fail where that
-//! did not.
+//! What it cost whoever took one over. It counted as theirs for good, and they
+//! may have four: the app went on renewing it for its other people, so it did
+//! not end though they never used that app again. And it had to be written down,
+//! where a renewal was only remembered, so it could fail where that did not. So
+//! nobody takes one over any more that is live.
+//!
+//! And what was so before that too: once one had lapsed, nobody could have it
+//! again while whoever it counted as had four others. Now it passes to the next
+//! who asks and has room for it.
 //!
 //! Then a random history of all that happens to registrations, with writes that
 //! fail in between, against what the rules in `listeners.rs` say.
@@ -25,7 +28,8 @@ mod space_world;
 use solarpds_store::Error;
 use solarpds_store::PowerState;
 use solarpds_store::space::{
-    Bound, Hosted, Listener, MAX_LISTENERS, MAX_LISTENERS_EACH, Outcome, Owed, SpaceError,
+    Bound, Hosted, Listener, MAX_LISTENERS, MAX_LISTENERS_EACH, MAX_LISTENERS_UNNAMED, Outcome,
+    Owed, SpaceError,
 };
 use solarpds_testkit::Rng;
 use space_support::{ALICE, BOB, START, uri};
@@ -197,14 +201,14 @@ fn let_in_while_bob_has_four(name: &str, first: &str) -> [usize; 3] {
     let_in
 }
 
-/// He took it over from a stranger.
+/// Bob opened it after a stranger had.
 #[test]
 fn nobody_shuts_everybody_out_of_an_app_that_they_took_over() {
     let let_in = let_in_while_bob_has_four("review33-keys-shuts-taken", "did:web:stranger.test");
     assert_eq!(let_in, [24; 3]);
 }
 
-/// He was the first to open it. This was so before anything was taken over.
+/// He was the first to open it.
 #[test]
 fn nobody_shuts_everybody_out_of_an_app_that_they_opened_first() {
     let let_in = let_in_while_bob_has_four("review33-keys-shuts-first", BOB);
@@ -362,11 +366,13 @@ impl History {
             self.now,
         );
         let after = self.rows();
+        let is_named = |who: &str| who.starts_with("did:");
+        let unnamed = before.values().filter(|row| !is_named(&row.who)).count();
         let takes = had.as_ref().is_some_and(|had| {
-            had.who != who
-                && !self.known(&had.who)
-                && self.known(who)
+            !live.contains_key(at)
+                && of(&had.who, at) >= MAX_LISTENERS_EACH
                 && of(who, at) < MAX_LISTENERS_EACH
+                && (is_named(who) || !is_named(&had.who) || unnamed < MAX_LISTENERS_UNNAMED)
         });
         match &said {
             Ok(_) => {
@@ -381,9 +387,10 @@ impl History {
                         assert_eq!(whose, who);
                         self.note("made");
                     }
-                    Some(_) if takes && !closed => {
+                    Some(_) if takes => {
+                        assert!(!closed);
                         assert_eq!(whose, who);
-                        self.note("taken over");
+                        self.note("passed on");
                     }
                     Some(had) => {
                         assert_eq!(whose, &had.who, "renewed by {who}");
@@ -413,14 +420,14 @@ impl History {
             }
             Err(SpaceError::TooMany(Bound::Listeners)) => {
                 assert!(!live.contains_key(at), "one that is live was refused");
+                assert!(!takes || closed, "there was room for it");
                 self.note("refused");
             }
             Err(SpaceError::Store(_)) if fails => {
-                // What only had to be remembered would not have failed: see
-                // the test above for the one that has to be written and is live.
-                // One that is owed word by its row is written as well.
+                // What only had to be remembered would not have failed. One
+                // that is owed word by its row is written as well.
                 let owed = had.as_ref().is_some_and(|had| had.row.1 != 0);
-                assert!(!live.contains_key(at) || takes || owed, "{said:?}");
+                assert!(!live.contains_key(at) || owed, "{said:?}");
                 self.note("failed");
             }
             Err(e) => panic!("{e:?}"),
@@ -624,7 +631,7 @@ fn whoever_was_promised_to_hear_does_whatever_else_happens() {
     }
     println!("{happened:?}");
     for what in [
-        "taken over",
+        "passed on",
         "gave way",
         "made room",
         "refused",

@@ -3,9 +3,10 @@
 //! somebody by what was opened, the pictures too.
 //!
 //! Two things are asked of it here. Whether all that was brought can be read by
-//! the server afterwards, also when the command was cut off and run again, or
-//! when a folder was root's before. And whether whoever the server runs as can
-//! have root make them a file of their own where they may make none.
+//! the server afterwards, also when the command was cut off and run again. What
+//! was root's before stays root's, as `docs/store.md` says, and is the server's
+//! once somebody has given it away as is said there. And whether whoever the
+//! server runs as can have root make them a file where they may make none.
 //!
 //! All of it needs root, and the one that cuts a command off needs `strace`.
 //! Without them nothing is tried, and that is said.
@@ -82,6 +83,20 @@ fn servers_store(dir: &TempDir) -> Option<PathBuf> {
     Some(at)
 }
 
+/// Gives all that is in the folder of blobs to the server, as the docs say.
+fn give_all(at: &Path) {
+    let owner = format!("{SERVER}:{SERVER}");
+    let mut blobs = at.as_os_str().to_owned();
+    blobs.push(".blobs");
+    let gave = Command::new("chown")
+        .arg("-R")
+        .arg(owner)
+        .arg(blobs)
+        .status()
+        .unwrap();
+    assert!(gave.success());
+}
+
 /// Does something as whoever the server runs as; says whether it was let.
 fn as_server(line: &str, with: &Path) -> bool {
     Command::new("sh")
@@ -114,7 +129,9 @@ fn unreadable(at: &Path) -> Vec<String> {
 
 /// A command that is cut off can be run again, and is told to be. It is cut off
 /// here at every call by which it makes, gives, fills or moves a file, and run
-/// again to its end; the server then has to be able to read everything.
+/// again to its end; the server then has to be able to read everything. Only a
+/// folder that was made and not given yet stays root's until somebody gives it
+/// away: there are two of them, and one call lies between the two of each.
 #[test]
 fn a_command_that_was_cut_off_anywhere_and_run_again_leaves_all_to_the_server() {
     if Command::new("strace").arg("-V").output().is_err() {
@@ -152,18 +169,22 @@ fn a_command_that_was_cut_off_anywhere_and_run_again_leaves_all_to_the_server() 
             let bad = unreadable(&at);
             if !bad.is_empty() {
                 left.push((call, nth, bad));
+                give_all(&at);
+                assert_eq!(unreadable(&at), [""; 0], "{call} {nth}");
             }
         }
     }
     assert!(cuts > 15, "it was cut off {cuts} times");
-    assert!(left.is_empty(), "of {cuts} cuts: {left:#?}");
+    let folders = left.iter().all(|(call, ..)| *call == "fchown");
+    assert!(folders && left.len() <= 2, "of {cuts} cuts: {left:#?}");
 }
 
 /// A folder that root made and closed, and did not give away, because it was
-/// made by a program from before, or could not be given then: the next command
-/// that is run as root brings its pictures into it, and gives those away.
+/// made by a program from before, or could not be given then. It is not given
+/// away for being there: once somebody has, the next command that is run as root
+/// brings its pictures into it and the server can read them.
 #[test]
-fn pictures_brought_into_a_folder_that_was_left_to_root_can_be_read_by_the_server() {
+fn pictures_in_a_folder_that_was_left_to_root_can_be_read_once_it_is_given_away() {
     let dir = TempDir::new("review33-keys-left-to-root");
     let Some(at) = servers_store(&dir) else {
         return;
@@ -173,14 +194,18 @@ fn pictures_brought_into_a_folder_that_was_left_to_root_can_be_read_by_the_serve
     chown(dir.file("s.db.blobs"), Some(SERVER), Some(SERVER)).unwrap();
     fs::set_permissions(&folder, Permissions::from_mode(0o700)).unwrap();
     assert!(as_root(&at, &["env"]));
+    assert_eq!(fs::metadata(&folder).unwrap().uid(), 0);
+    give_all(&at);
+    assert_eq!(unreadable(&at), [""; 0]);
+    assert!(as_root(&at, &["env"]));
     assert_eq!(unreadable(&at), [""; 0]);
 }
 
 /// The same for the pictures themselves. Posts show them, so that they are kept;
-/// root brought them when what it made was its own alone and not given away yet,
-/// and brings them again, since the server cannot show them.
+/// root brought them when what it made was its own alone and not given away yet.
+/// Bringing them again changes nothing, since they are here.
 #[test]
-fn pictures_that_were_left_to_root_can_be_read_by_the_server_once_they_are_brought_again() {
+fn pictures_that_were_left_to_root_can_be_read_once_they_are_given_away() {
     let dir = TempDir::new("review33-keys-pictures-left");
     let Some(at) = servers_store(&dir) else {
         return;
@@ -203,6 +228,7 @@ fn pictures_that_were_left_to_root_can_be_read_by_the_server_once_they_are_broug
         fs::set_permissions(&file, Permissions::from_mode(0o600)).unwrap();
     }
     assert!(as_root(&at, &["env"]));
+    give_all(&at);
     assert_eq!(unreadable(&at), [""; 0]);
 }
 
@@ -239,7 +265,13 @@ fn whoever_has_the_store_is_given_no_file_in_a_folder_of_roots() {
     fs::create_dir(&blobs).unwrap();
     symlink(&roots, blobs.join(DID)).unwrap();
     chown(&blobs, Some(SERVER), Some(SERVER)).unwrap();
-    as_root(&at, &["env"]);
+    assert!(
+        !as_root(&at, &["env"]),
+        "it is told that it was not brought"
+    );
+    // Nor one that is root's: what is in a picture is for others to say, and
+    // some folders are read whoever may run what is in them.
+    assert_eq!(fs::read_dir(&roots).unwrap().count(), 0);
 
     let mut theirs = Vec::new();
     for found in fs::read_dir(&roots).unwrap() {

@@ -7,8 +7,15 @@
 //! one secret, and renews that with every credential it is given, for whichever
 //! of its people it asked with. So one that was first given a credential for
 //! somebody who is not on the list, of a space that anybody may read, stays a
-//! stranger's when members ask with it. It gives way to the next member who
-//! registers, and all of its people stop hearing of what is new.
+//! stranger's when members ask with it, and may give way to the next member who
+//! registers.
+//!
+//! That is left so. A member once took over what they renewed, and it cost them
+//! more: what they had looked at once in four apps of others counted as theirs
+//! for as long as the others went on, and they were let in with no fifth (see
+//! `review33_keys_taken_over.rs`). This holds what is left of the harm: the app is
+//! back as soon as it asks with a member again, which it does before its
+//! credential ends, and is that member's then and gives way to nobody.
 //!
 //! The control: one that a member made first does not give way.
 
@@ -32,8 +39,9 @@ const APP: &str = "https://app.test/";
 
 /// Strangers have all the places but the app's, which was made for `first`
 /// and has been renewed for Carol, who is on the list. Then Bob registers
-/// another. Whether the app is told of what happens after that.
-fn is_told_after(name: &str, first: &str) -> bool {
+/// another. Whether the app is told of what happens after that, and again once
+/// it has asked with Carol, and again once Bob has registered two more.
+fn is_told_after(name: &str, first: &str) -> [bool; 3] {
     let w = world(name);
     let own = uri(ALICE, "own");
     w.create(&own, ANYONE, START);
@@ -46,24 +54,31 @@ fn is_told_after(name: &str, first: &str) -> bool {
         let until = START + 2 * HOUR;
         w.listen(&own, (&endpoint, &who), until, START).unwrap();
     }
-    let renewed = START + HOUR;
-    w.listen(&own, (APP, CAROL), renewed, START).unwrap();
-    assert!(w.told(&own, START).contains(&APP.to_owned()));
-    let new = ("https://bob.test/", BOB);
-    w.listen(&own, new, START + HOUR, START).unwrap();
-    w.told(&own, START).contains(&APP.to_owned())
+    let renews = || w.listen(&own, (APP, CAROL), START + HOUR, START).unwrap();
+    let is_told = || w.told(&own, START).contains(&APP.to_owned());
+    let bob = |n: usize| {
+        let at = format!("https://bob{n}.test/");
+        w.listen(&own, (&at, BOB), START + HOUR, START).unwrap();
+    };
+    renews();
+    assert!(is_told());
+    bob(0);
+    let after = is_told();
+    renews();
+    let again = is_told();
+    bob(1);
+    bob(2);
+    [after, again, is_told()]
 }
 
 #[test]
-fn what_a_member_has_renewed_does_not_give_way_like_a_strangers() {
-    assert!(is_told_after(
-        "listeners-renewed-by-member",
-        "did:web:first.test"
-    ));
+fn what_a_member_has_renewed_gives_way_like_a_strangers_and_is_back_with_the_next_renewal() {
+    let told = is_told_after("listeners-renewed-by-member", "did:web:first.test");
+    assert_eq!(told, [false, true, true]);
 }
 
 /// The control.
 #[test]
 fn what_a_member_has_made_does_not_give_way() {
-    assert!(is_told_after("listeners-made-by-member", CAROL));
+    assert_eq!(is_told_after("listeners-made-by-member", CAROL), [true; 3]);
 }

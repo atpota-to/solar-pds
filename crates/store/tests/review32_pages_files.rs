@@ -19,7 +19,7 @@ use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output};
 
 const DID: &str = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 /// Far enough ahead that opening the store clears nothing.
@@ -46,14 +46,19 @@ fn a_command() {
 
 /// Runs that as root, with files made as `umask` says.
 fn as_root(at: &Path, umask: &str) {
-    let ran = Command::new("sh")
+    let ran = run_as_root(at, umask);
+    assert!(ran.status.success(), "{ran:?}");
+}
+
+/// The same, and what came of it.
+fn run_as_root(at: &Path, umask: &str) -> Output {
+    Command::new("sh")
         .args(["-c", &format!("umask {umask}; exec \"$0\" \"$@\"")])
         .arg(std::env::current_exe().unwrap())
         .args(["--exact", "a_command"])
         .env(AT, at)
         .output()
-        .unwrap();
-    assert!(ran.status.success(), "{ran:?}");
+        .unwrap()
 }
 
 /// Whether whoever the server runs as can read a file.
@@ -121,10 +126,19 @@ fn a_link_in_the_place_of_a_folder_changes_nothing_elsewhere() {
     fs::set_permissions(&roots, fs::Permissions::from_mode(0o755)).unwrap();
     fs::create_dir(&blobs).unwrap();
     symlink(&roots, blobs.join(DID)).unwrap();
-    as_root(&at, "022");
-    as_root(&at, "022");
+    // Root makes nothing there: it would be for the server to say where.
+    for _ in 0..2 {
+        let ran = run_as_root(&at, "022");
+        assert!(!ran.status.success());
+        assert_eq!(fs::read_dir(&roots).unwrap().count(), 0);
+    }
     let meta = fs::metadata(&roots).unwrap();
     assert_eq!((meta.uid(), meta.permissions().mode() & 0o777), (0, 0o755));
+    // In one that is the server's it does, wherever that is.
+    chown(&roots, Some(SERVER), Some(SERVER)).unwrap();
+    as_root(&at, "022");
+    let file = roots.join(Cid::of_raw(PICTURE).to_string());
+    assert!(server_reads(&file));
 
     // A link to nothing: no folder is made where it leads.
     fs::remove_file(blobs.join(DID)).unwrap();

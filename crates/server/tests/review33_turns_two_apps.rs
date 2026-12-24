@@ -3,12 +3,15 @@
 //! one share between it: each of the apps they are signed in to, and their own
 //! server when it brings word of what they wrote.
 //!
-//! Before that mend each network had a share of its own for those who are
-//! known, and what apps that manage spaces were asked about them was not
-//! counted. Now one app whose own address hangs, or which asks often, keeps the
-//! person's next app from being let in, and has their own server told to wait
-//! with word of what they write. Nothing has to be wrong for it either: of two
-//! apps that follow sixteen spaces each, the second is not let in to all.
+//! With that mend an app which asked often kept the person's next app from being
+//! let in, and had their own server told to wait with word of what they wrote.
+//! Nothing had to be wrong for it either: of two apps that followed sixteen
+//! spaces each, the second was not let in to all. So what one person has had is
+//! counted for each network they are asked for from.
+//!
+//! What they have at one moment is still one person's, or two known people with
+//! two apps each could have all there is. So one app whose own address hangs has
+//! the next told to come again, until it has had its share.
 //!
 //! Each has a control: with the first app of somebody else, all is well.
 
@@ -197,9 +200,15 @@ fn beside_an_address_that_hangs(of: usize) -> Vec<String> {
     })
 }
 
+/// It is told to come again, and not that it was refused, nor that too much was
+/// asked for it. How long that can last is held beside the turns themselves, in
+/// `outside_space_tests.rs`.
 #[test]
-fn an_app_whose_address_hangs_holds_up_no_other_app_of_the_same_person() {
-    assert_eq!(beside_an_address_that_hangs(0), ["200"; 4]);
+fn an_app_whose_address_hangs_has_the_next_of_the_same_person_come_again() {
+    for answer in beside_an_address_that_hangs(0) {
+        let again = "503 too much is being asked of other servers: try again soon";
+        assert!(answer == "200" || answer == again, "{answer}");
+    }
 }
 
 /// The control: it is somebody else's app.
