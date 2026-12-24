@@ -138,6 +138,7 @@ fn everything_gets_a_later_revision_and_nothing_else_about_it_changes() {
     // One more for the space that the tables were made for.
     let want = Renewed {
         repos: repos.len() as u64 + 1,
+        kept: 0,
         spaces: 2,
     };
     assert_eq!(done, want);
@@ -204,9 +205,14 @@ fn nobody_becomes_a_writer_by_being_renewed() {
     show(&w.store, &w.bob, &shared, "com.example.note/a", &[]);
     show(&w.store, &w.alice, &shared, "com.example.note/a", &[]);
     let was = w.writer(&shared, BOB);
+    let repos = [ALICE, BOB].map(|did| on_disk(&w.conn, did, &shared).unwrap());
     w.store.deactivate(BOB, START).unwrap();
     w.store.deactivate(ALICE, START).unwrap();
-    w.store.space_renew(START + DAY).unwrap();
+    let done = w.store.space_renew(START + DAY).unwrap();
+    // One more for the space that the tables were made for.
+    assert_eq!((done.repos, done.kept), (0, 3));
+    let after = [ALICE, BOB].map(|did| on_disk(&w.conn, did, &shared).unwrap());
+    assert_eq!(after, repos);
     assert_eq!(w.writer(&shared, BOB), was);
     // The authority is always one of its own writers.
     let head = on_disk(&w.conn, ALICE, &shared).unwrap();

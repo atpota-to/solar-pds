@@ -20,6 +20,7 @@ use mover::*;
 use review31_moving::Scene;
 use review32_home::*;
 use serde_json::{Value as Json, json};
+use solarpds_store::Store;
 use solarpds_store::space::SpaceWrite;
 use solarpds_syntax::{Did, RepoPath};
 
@@ -36,6 +37,18 @@ fn leaves_out(pds: &Pds, out: &[&String]) {
             Reply::json(&page)
         })
     });
+}
+
+/// Deletes one of someone's records in a space.
+fn delete(store: &Store, did: &str, uri: &str, name: &str) {
+    let who = store.account(did).unwrap().unwrap();
+    let path = format!("{NOTE}/{name}");
+    let one = [SpaceWrite::Delete {
+        path: RepoPath::new(&path).unwrap(),
+        or_nothing: false,
+    }];
+    let done = store.space_write(&who, space(uri), &one, now());
+    done.unwrap().unwrap();
 }
 
 /// What a server has of the account's own space, and of what it wrote in it and in
@@ -222,16 +235,7 @@ fn what_was_deleted_at_the_server_that_fetched_it_does_not_come_back() {
     let more = ["--replace-space", &own, "--replace-space", &far];
     scene.run(args.clone(), &more).done();
     scene.run(args, &TOKEN).done();
-    let who = there.account(did).unwrap().unwrap();
-    let path = format!("{NOTE}/secret");
-    let delete = [SpaceWrite::Delete {
-        path: RepoPath::new(&path).unwrap(),
-        or_nothing: false,
-    }];
-    let done = there
-        .space_write(&who, space(&far), &delete, now())
-        .unwrap();
-    done.unwrap();
+    delete(&there, did, &far, "secret");
     let hosted = there.hosted_space(space(&own)).unwrap().unwrap();
     let put_out = [Did::new(&scene.stays).unwrap()];
     there
@@ -314,4 +318,48 @@ fn home(scene: &Scene) -> Pds {
     here.url = "https://here.test".into();
     here.db = scene.dir.file("here.db");
     here
+}
+
+/// A server that was put back from a copy has what was deleted since, and says so
+/// by its revisions also once `spaces renew` was run there.
+#[test]
+fn what_a_copy_put_back_brought_again_is_not_taken_for_the_newer() {
+    let scene = Scene::going("renewed");
+    let (far, did) = (scene.far(), &scene.did);
+    write(&scene.here(), did, &far, "letters", "years", &[]);
+    write(&scene.here(), did, &far, "secret", "not for long", &[]);
+    scene.leave(&[]).done();
+    let files = |folder: &str| {
+        ["other.db", "other.db-wal", "other.db-shm"].map(|name| scene.dir.0.join(folder).join(name))
+    };
+    std::fs::create_dir(scene.dir.file("copy")).unwrap();
+    for (from, to) in files("").iter().zip(files("copy")) {
+        _ = std::fs::copy(from, to);
+    }
+
+    let there = scene.other.store();
+    delete(&there, did, &far, "secret");
+    scene.copy().done();
+    scene.finish().done();
+    drop(there);
+    for (from, to) in files("copy").iter().zip(files("")) {
+        _ = std::fs::remove_file(&to);
+        _ = std::fs::copy(from, to);
+    }
+    scene.run(vec!["deactivate", "other.db", did], &[]).done();
+    let renew = vec!["spaces", "renew", "other.db", "--trust-clock"];
+    let said = scene.run(renew, &[]).done();
+    says(
+        &said,
+        "of accounts that are not active here stay at the revision",
+    );
+    assert_eq!(
+        notes(&scene.other.store(), did, &far),
+        ["letters", "secret"]
+    );
+
+    // The account goes there without them, and is back at what the copy has.
+    scene.leave(&["--without-spaces"]).done();
+    scene.copy().stopped(&[&format!("{far} was not copied")]);
+    assert_eq!(notes(&scene.here(), did, &far), ["letters"]);
 }

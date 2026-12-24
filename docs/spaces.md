@@ -289,7 +289,8 @@ itself that a copy was put back.
 
 `solarpds spaces renew <store> --trust-clock` gives everything in spaces a new
 revision by the machine's clock, and everybody then reads all of it from here
-once more. If the clock is ahead, nobody takes anything from here until that
+once more. Only what accounts that are not active here have written stays at the
+revision it has, which tells that it is older than what they took along. If the clock is ahead, nobody takes anything from here until that
 time has come, so without the flag the command shows the time it would go by
 and changes nothing.
 

@@ -641,5 +641,12 @@ fn renew(args: &[String]) -> Result<(), String> {
         count(renewed.repos, "repo in a space", "repos in spaces"),
         count(renewed.spaces, "space hosted here", "spaces hosted here")
     );
+    if renewed.kept != 0 {
+        println!(
+            "{} of accounts that are not active here stay at the revision they have. If one of \
+             those is made active here with `solarpds activate`, run this once more",
+            count(renewed.kept, "repo in a space", "repos in spaces")
+        );
+    }
     Ok(())
 }
