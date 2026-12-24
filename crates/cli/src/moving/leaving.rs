@@ -758,8 +758,8 @@ impl Leaving<'_> {
         }
         if lacks.all != 0 {
             println!(
-                "what {did} has here in {lacks} is nowhere else as it is here: {to} has nothing of \
-                 it, or something else"
+                "what {did} has here in {lacks} is nowhere else as it is here, as far as this store \
+                 knows: it did not go to {to}"
             );
         }
         Ok(())
