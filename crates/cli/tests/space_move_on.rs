@@ -248,3 +248,20 @@ fn what_was_deleted_at_the_server_that_fetched_it_does_not_come_back() {
     assert_eq!(notes(&scene.here(), did, &far), ["letters"]);
     assert_eq!(members(&scene.here(), &own), Some(vec![FAR.to_owned()]));
 }
+
+/// A server may say of a repo with nothing in it that there is none.
+#[test]
+fn a_repo_with_nothing_in_it_goes_to_a_server_that_has_none_then() {
+    let scene = Scene::going("hides");
+    let far = scene.far();
+    write(&scene.here(), &scene.did, &far, "letters", "years", &[]);
+    wipe(&scene.here(), &scene.did, &far);
+    let other = scene.other.clone();
+    scene.other.twist(move |req| {
+        (req.nsid == "com.atproto.space.getLatestCommit").then(|| {
+            assert_eq!(notes(&other.store(), &req.who, req.asked("space")), [""; 0]);
+            Reply::error(400, "RepoNotFound", "Could not find repo for space")
+        })
+    });
+    scene.leave(&[]).done();
+}

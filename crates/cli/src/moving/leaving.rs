@@ -812,6 +812,10 @@ impl Leaving<'_> {
         self.send_file("com.atproto.space.importRepo", &mut file)?;
 
         let Some((rev, data)) = head_there(self.new, space.as_str(), did)? else {
+            // Some servers say so of a repo with nothing in it.
+            if ours.1 == nothing_written() {
+                return Ok(None);
+            }
             return Err("it says that it took the repo, and then that it has none".into());
         };
         // Whoever follows the repo has seen this server's revisions, and takes a
