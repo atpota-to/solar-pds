@@ -1145,3 +1145,7 @@ mod tests;
 #[cfg(test)]
 #[path = "outside_space_tests.rs"]
 mod space_tests;
+
+#[cfg(test)]
+#[path = "review34_doors_turns.rs"]
+mod review34_doors_turns;
