@@ -17,7 +17,7 @@
 | `CarStream` in [`crates/repo`](../crates/repo) | A CAR reader that takes its input in pieces, so a file never has to be in memory whole |
 | [`tools/measure-store.py`](../tools/measure-store.py) | Imports and exports real repos and reports what each step cost |
 
-The tables follow the build plan. There are seventeen, and eleven more once
+The tables follow the build plan. There are seventeen, and twelve more once
 something is written in a space:
 
 | table | holds | key |
@@ -49,12 +49,15 @@ never has them. Most have what one account wrote in one space: `space` and
 `space_state` what their digest is worked out from, `space_op` what changed of
 late, and `space_record_blob` the pictures they name. `space_spare` is for
 tidying: the rows of a repo that is taken in or let go a piece at a time are
-found by it. The rest is for spaces an account here keeps: `space_member`,
-`space_writer`, `space_listener`, `space_since`, which has from when on the
-writers of a space that a move brought may be more than were copied, and
-`space_revoked`, which has credentials that were taken back. There is no tree,
-no signed commit and no event in any of them: [spaces.md](spaces.md) has how a
-repo in a space differs from a public one.
+found by it. `space_member`, `space_writer` and `space_listener` are for the
+spaces an account here keeps: who is in them, who has written, and which
+services are told. So is `space_since`, which is for one that a move brought:
+what somebody here wrote in it from the time that is kept there may be missing
+from the list of writers that came with it, and is
+[judged here](spaces.md#moving-house). `space_revoked` has the credentials of
+other hosts that were taken back. There is no tree, no signed commit and no
+event in any of them: [spaces.md](spaces.md) has how a repo in a space differs
+from a public one.
 
 One more table, `same_at`, is made by the first [move](identity.md#moving-in-and-out)
 of an account that has something in spaces. It has a row for each account and
@@ -90,16 +93,16 @@ stays the type it is.
 
 The store file is made readable and writable by its owner alone, and SQLite
 gives its `-wal` and `-shm` files the same mode. A signing key is refused in
-a store that other users can read, such as one made before this was so, and
+a store that other users can read, such as one that an older version made, and
 so is a write; `chmod 600` on the three files puts that right.
 
 The pictures of spaces are as private as the store, so an account's folder in
-`<store>.blobs` is its owner's alone too. One made before this was so is closed
-the next time the store is opened, if it belongs to whoever the store belongs
-to; one that a command run as root has left to root is not, since the server
-might then not get in. `<store>.blobs` itself is left as it is, and can be a
-link to a larger disk. A disk that keeps no modes, such as one formatted as
-FAT, closes nothing.
+`<store>.blobs` is its owner's alone too. One that others can look into, as
+older versions made them, is closed the next time the store is opened, if it
+belongs to whoever the store belongs to; one that a command run as root has left
+to root is not, since the server might then not get in. `<store>.blobs` itself
+is left as it is, and can be a link to a larger disk. A disk that keeps no
+modes, such as one formatted as FAT, closes nothing.
 
 A command that is run as root on the store of a server that runs as somebody
 else, as `move-in` may be, gives the folders and the pictures that it makes to
@@ -117,9 +120,10 @@ followed. It is better to run commands as whoever the server runs as, since root
 goes by what that one has put beside the store.
 
 A blob is taken in through a scratch file, `.incoming-<process>-<n>-<random>`,
-made only where nothing is, and locked while it is written. Opening the store removes scratch files left
-by uploads that were cut short, and only those it can lock: one being
-written by another process, in another container or not, is left alone.
+made only where nothing is, and locked while it is written. Opening the store
+removes scratch files left by uploads that were cut short, and only those it can
+lock: one being written by another process, in another container or not, is left
+alone.
 The finished file goes into place and its row in under the store's write
 lock, and an unused blob's row and file go together under the same lock,
 so the two cannot cross. A crash part way through removing one can leave a
@@ -141,10 +145,10 @@ the tables of a part this program does not know, is refused. An older program
 that has the store open while a newer one brings it up to date goes on as it
 was, and a trigger on `blob` sees to it that it removes no blob a space needs.
 
-The tables for spaces have a version of their own, which is still 1. What has
-been added to them since they were first made is tables and indexes and no
-columns, so a program from before can open the store all the same. A store that
-lacks some of them is given them when it is opened.
+The tables for spaces have a version of their own, which is 1. A table or an
+index can be added to them without a new one: a store that lacks it is given it
+when it is opened, and an older program that does not know it opens the store
+all the same.
 
 ## apps signed in with OAuth
 
