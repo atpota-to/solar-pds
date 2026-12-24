@@ -63,7 +63,8 @@ pub struct SameAt {
     /// The space's settings, at both.
     pub settings: Settings,
     /// The digest here of what the account itself wrote: see
-    /// [`Store::space_written_data`]. That of nothing if it had no repo in it.
+    /// [`Store::space_written_data`]. That of nothing if it had no repo in it, and
+    /// [`ON_ITS_WAY`] while something else may have got there since.
     pub here: [u8; 32],
     /// Where the repo stood there, with its digest as that server gives it; the
     /// revision 0 and that of nothing if there was none. `None` while only the
@@ -71,6 +72,11 @@ pub struct SameAt {
     /// repo is still to follow.
     pub there: Option<(Tid, [u8; 32])>,
 }
+
+/// What [`SameAt::here`] says from before something is sent to a server that has
+/// had something of the space, until that is known to be there. It is the digest of
+/// nothing that can be here, so what was here before is not taken for known there.
+pub const ON_ITS_WAY: [u8; 32] = [0; 32];
 
 /// The digest of a repo in which nothing is, or which is not there at all: to
 /// what was known of it before both are the same.
@@ -255,6 +261,25 @@ impl Store {
             return Err(SpaceError::Overtaken);
         }
         keep(&tx, account.id, space_number(&tx, space)?, same)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Keeps that what is here of a space is about to go to the server that it was
+    /// last the same at: see [`ON_ITS_WAY`]. That server may have it from then on
+    /// without this store hearing so, as when the program is stopped. What stood
+    /// there is as well known as it was.
+    pub fn space_same_going(&self, account: &Account, space: SpaceRef<'_>) -> Result<(), Error> {
+        self.check_private()?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        crate::power::open_for_writes(&tx)?;
+        if present(&tx)? {
+            tx.prepare_cached(
+                "UPDATE same_at SET here = ?3
+                 WHERE account = ?1 AND space = (SELECT id FROM space WHERE uri = ?2)",
+            )?
+            .execute((account.id, space.as_str(), ON_ITS_WAY.as_slice()))?;
+        }
         tx.commit()?;
         Ok(())
     }

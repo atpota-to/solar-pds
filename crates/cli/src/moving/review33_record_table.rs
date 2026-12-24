@@ -27,7 +27,7 @@
 //! enough and what is left to find besides: see [`is_mended`].
 
 use super::same::{Going, Repo, Side, Way, half_sent, same_now, way};
-use solarpds_store::space::{SameAt, Settings, nothing_written};
+use solarpds_store::space::{ON_ITS_WAY, SameAt, Settings, nothing_written};
 use solarpds_syntax::Tid;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -224,8 +224,6 @@ struct World {
 ///
 /// - the row of half a copy that takes the place of what the other server has not
 ///   seen does not say that it has;
-/// - what was known is forgotten before anything is sent that takes the place of
-///   what the other server has, until all of it is there;
 /// - settings that are brought alone are kept as what is the same in one go;
 /// - no other tool takes spaces along, and nobody makes a space anew that was
 ///   deleted, since what comes of both of those is for [`way`] itself.
@@ -643,8 +641,11 @@ impl World {
                 self.row = Some(half_sent(&here, server));
             }
         }
-        if is_mended() && (there.is_live() || !self.is_own) {
-            self.row = None;
+        if let Some(row) = &mut self.row
+            && row.server == server
+            && row.there.is_some()
+        {
+            row.here = ON_ITS_WAY;
         }
         if self.is_own {
             self.over(HERE, to, (true, false));

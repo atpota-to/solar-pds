@@ -524,8 +524,15 @@ impl Leaving<'_> {
             };
             // As it was before it was sent: what is changed here meanwhile is not
             // there.
-            let (here, _) = Side::here(self.store, self.account, space)?;
+            let (here, known) = Side::here(self.store, self.account, space)?;
             let server = self.server().map_err(|e| failed(e.words))?;
+            // Should this stop part way, and what was changed here for it be taken back,
+            // what is here would look as if it were there still.
+            if known.is_some_and(|known| known.server == server && known.there.is_some()) {
+                self.store
+                    .space_same_going(self.account, space)
+                    .map_err(|e| failed(e.to_string()))?;
+            }
             let keep = |same: &SameAt| {
                 self.store
                     .space_same_keep(self.account, space, same)
@@ -548,9 +555,11 @@ impl Leaving<'_> {
             }
             let empty = looked.empty.contains(space.as_str());
             let there = self.send_repo(space, empty).map_err(failed)?;
-            sent.blobs += self.send_blobs(space, &mut blobs).map_err(failed)?;
+            // Before the blobs, which may take long or fail: the next run sends those
+            // again whatever is known.
             let there = Side::there(here.settings, there);
             keep(&same_now(&here, &there, &server, true))?;
+            sent.blobs += self.send_blobs(space, &mut blobs).map_err(failed)?;
             sent.spaces += 1;
             Ok(())
         })?;

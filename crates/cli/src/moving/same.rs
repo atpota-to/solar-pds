@@ -19,7 +19,7 @@
 
 use super::address;
 use super::listed::Head;
-use solarpds_store::space::{SameAt, Settings, nothing_written};
+use solarpds_store::space::{ON_ITS_WAY, SameAt, Settings, nothing_written};
 use solarpds_store::{Account, Store};
 use solarpds_syntax::{SpaceRef, Tid};
 
@@ -127,9 +127,11 @@ impl Side {
     }
 
     /// Whether this, which is here, is as it was when it was `known` to be the same
-    /// at a server. What was let go of since is as good as it was.
+    /// at a server. What was let go of since is as good as it was. Nothing is where
+    /// something else may have got there since.
     pub(super) fn is_as(&self, known: &SameAt) -> bool {
-        (self.settings == Settings::Not || self.settings == known.settings)
+        known.here != ON_ITS_WAY
+            && (self.settings == Settings::Not || self.settings == known.settings)
             && (self.repo.is_none() || self.digest() == known.here)
     }
 
@@ -203,9 +205,10 @@ pub(super) fn way(
     let with_it =
         known.filter(|known| !server.is_empty() && known.server == server && !back(known));
 
-    // What was about to be sent need not have got there.
+    // What was about to be sent need not have got there. Or it may have, and what was
+    // here before it is not what is there any more.
     let half = with_it.filter(|known| known.went && known.there.is_none());
-    let was_there = with_it.filter(|_| half.is_none());
+    let was_there = with_it.filter(|known| half.is_none() && known.here != ON_ITS_WAY);
 
     let settings = here.settings == there.settings;
     let repo = here.has_written_as(there, known);
@@ -612,6 +615,27 @@ mod tests {
         is("sa", "tb", Some(&half), [Ask, Ask]);
         is("sa", "..", Some(&half), [Ours, Ours]);
         is("sa", "sa", Some(&half), [Same, Same]);
+    }
+
+    /// A move out that was stopped, to a server that had the space before. What was
+    /// changed here for it may be there, and may have been taken back here since.
+    #[test]
+    fn what_was_here_before_something_was_sent_is_not_known_to_be_there() {
+        let mut going = known(THIS, true, "saA");
+        going.here = ON_ITS_WAY;
+        for (here, there, expected) in [
+            // Nothing had got there. What is there is known as well as it was.
+            ("sa", "sA", [Ours, Ours]),
+            ("sb", "sA", [Ours, Ours]),
+            // Something had.
+            ("sa", "sb", [Ask, Ask]),
+            ("sa", "tA", [Ask, Ask]),
+            ("sb", "sb", [Same, Same]),
+            ("tb", "tb", [Same, Same]),
+        ] {
+            is(here, there, Some(&going), expected);
+        }
+        assert!(!side("s.", 9, true).is_as(&going));
     }
 
     /// Each server writes some of a repo itself, and need not write it alike.
