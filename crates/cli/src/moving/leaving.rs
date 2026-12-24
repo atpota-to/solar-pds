@@ -478,10 +478,11 @@ impl Leaving<'_> {
             let failed = |why: String| {
                 format!(
                     "what {did} has in {space} could not be brought to {}: {}. Run move-out \
-                     again to try again, or give --without-spaces to move without any of its \
-                     spaces",
+                     again to try again, give --leave-space {} to leave that one here and take the \
+                     others along, or give --without-spaces to move without any of its spaces",
                     self.new.base,
-                    unended(&why)
+                    unended(&why),
+                    typed(space.as_str())
                 )
             };
             // As it was before it was sent: what is changed here meanwhile is not
@@ -751,7 +752,7 @@ impl Leaving<'_> {
         if lacks.all != 0 {
             println!(
                 "what {did} has here in {lacks} is nowhere else as it is here, as far as this store \
-                 knows: it did not go to {to}"
+                 knows: this run did not send it to {to}"
             );
         }
         Ok(())

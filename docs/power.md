@@ -169,7 +169,9 @@ beside it is read as a mix of the two times, and nothing need notice. Then:
 3. For each account that has moved away since the copy was made,
    `solarpds deactivate`, and then the `move-out` that it left by once more.
    It is active here again as it was then, and what others here write in the
-   spaces it keeps goes no further than this server. An account that has come
+   spaces it keeps goes no further than this server. If a space of its own was
+   changed there since, the command says that it is not let go of here, and with
+   which `--let-go` it is: what is there stays as it is. An account that has come
    here since is not in the copy, though its identity names this server.
 4. `solarpds spaces renew --trust-clock`. Without it, those who follow the
    accounts here in spaces take nothing new from this server.

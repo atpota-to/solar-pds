@@ -57,6 +57,17 @@ fn the_move_that_somebody_left_by_goes_through_as_it_is_said_to() {
         "it was run again as it is, and ends as it did:\n{}",
         again.said
     );
+    // What it says instead does it, and changes nothing where the account is.
+    says(&first.said, &format!("`--let-go {own}`"));
+    let is = || {
+        let there = scene.other.store();
+        (members(&there, &own), notes(&there, &scene.did, &own))
+    };
+    let before = is();
+    scene.leave(&["--let-go", &own]).done();
+    assert_eq!(is(), before);
+    assert_eq!(members(&scene.here(), &own), None);
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["one"]);
 }
 
 /// Whoever stays here writes in the space while it is still here.

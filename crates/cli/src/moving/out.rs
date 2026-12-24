@@ -630,12 +630,20 @@ impl Finish<'_> {
             )
         })?;
         if kept.all != 0 {
+            let mut flags = Vec::new();
+            for space in &kept.named {
+                flags.push(format!("--let-go {}", typed(space)));
+            }
             return Err(format!(
-                "{did} has moved, but these of its spaces have not been let go of here: {kept}. {to} \
-                 does not have all that is here of them, and what others on this server write in \
-                 them does not reach it until they are. Any others have been let go of. If {did} \
-                 deleted one there, run this same command again with `--let-go <space>`; if not, \
-                 run it again as it is once {to} has them"
+                "{did} has moved, but these of its spaces have not been let go of here: {kept}. Why \
+                 is said of each above; any others have been let go of. Where {to} has something \
+                 else of one because it was changed there after {did} left, as when this store was \
+                 put back to a copy from before, or where {did} deleted it there, run this same \
+                 command again with `--let-go <space>`, which lets go of it here all the same: what \
+                 {did} wrote in it stays in this store, and what is at {to} stays as it is. That is \
+                 `{}` for those named here. Only where {to} is to have one and does not have it, run \
+                 this same command again as it is once it has",
+                flags.join(" ")
             ));
         }
         leaving.say_what_stays(self.path)
