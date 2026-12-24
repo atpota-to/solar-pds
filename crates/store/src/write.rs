@@ -8,7 +8,7 @@
 //! same store is told there is something new.
 
 use crate::blob::{INSERT_REFERENCE, note_references};
-use crate::{Account, Error, Store, account_row, rev_value};
+use crate::{Account, Error, Store, account_row, rev_column, rev_value};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_drisl::{Cid, Value};
 use solarpds_mst::BlockStore;
@@ -444,6 +444,20 @@ impl Store {
             return Ok(atproto_key(&doc));
         }
         self.signing_key_public(account)
+    }
+
+    /// The revision at which an account's repo came to hold what it holds. That
+    /// of its commit is a later one if it was only signed anew since, when the
+    /// account was activated here.
+    pub fn repo_written_at(&self, account: &Account) -> Result<Tid, Error> {
+        let rev: Option<i64> = self
+            .conn
+            .prepare_cached("SELECT rev FROM node WHERE account = ?1 AND cid = ?2")?
+            .query_row((account.id, account.data.as_bytes().as_slice()), |row| {
+                row.get(0)
+            })
+            .optional()?;
+        rev.map_or(Ok(account.rev), rev_column)
     }
 
     /// The public half of the key the store signs the account's commits

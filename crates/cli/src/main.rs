@@ -364,6 +364,7 @@ fn import(args: &[String]) -> Result<(), String> {
     let options = ImportOptions {
         expect_did: did,
         key: key.as_ref(),
+        keys_before: &[],
         latest_rev_micros,
         deactivated: false,
     };

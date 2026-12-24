@@ -178,7 +178,9 @@ instance with `read -rs pw; printf '%s\n' "$pw" | solarpds move-in ...
 `move-in` runs twice. The first run signs in to the old server with the
 account's password; a full password, since an app password may not change an
 identity. It copies the repo straight from the connection into the store,
-checked whole and against the key the DID names; then each blob the records
+checked whole and against the key the DID names, or one of the last sixteen
+it named before, since a server that takes a repo in need not sign it before
+something is written; then each blob the records
 name, asked for by its CID and taken in as it comes; then what the account has
 in spaces, with the blobs those records name; then the preferences, the birth
 date included. The account is here, deactivated, with a new signing key. Last,

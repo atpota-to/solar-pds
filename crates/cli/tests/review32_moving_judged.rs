@@ -16,6 +16,7 @@ mod review31_moving;
 use mover::*;
 use review31_moving::Scene;
 use serde_json::{Value as Json, json};
+use solarpds_repo::{Curve, SigningKey, plc};
 use solarpds_syntax::Tid;
 
 /// Nothing is left over from before that anybody would have to be asked about:
@@ -75,4 +76,34 @@ fn a_repo_whose_revision_there_is_not_that_of_its_commit_can_come_here() {
         "nobody has written there since, and the last run says so each time:\n{}",
         ran.said
     );
+}
+
+/// A commit stays signed with the key that the identity named when it was made,
+/// where the server does not sign it anew: it is taken in as long as the identity
+/// has named that key at all.
+#[test]
+fn a_repo_that_is_signed_with_a_key_the_identity_named_before_can_come_here() {
+    let scene = Scene::coming("signed-before");
+    let there = scene.other.store();
+    let key = SigningKey::from_bytes(Curve::K256, &[0x51; 32]).unwrap();
+    // It has a new key there, and has written nothing since.
+    there.set_signing_key(&scene.did, &key).unwrap();
+    let log = scene.directory.log(&scene.did);
+    let state = scene
+        .directory
+        .state(&scene.did)
+        .with_method("atproto", &key.public());
+    let prev = plc::cid(log.last().unwrap()).unwrap();
+    let op = plc::sign(
+        &state.operation(Some(&prev)),
+        &there.plc_rotation_key().unwrap(),
+    );
+    scene.directory.take(&scene.did, op.unwrap());
+    scene.copy().done();
+    scene.finish().done();
+    let here = scene.here();
+    let who = here.account(&scene.did).unwrap().unwrap();
+    let was = there.account(&scene.did).unwrap().unwrap();
+    assert_eq!(who.data, was.data);
+    assert!(who.rev > was.rev, "it is signed here by now");
 }

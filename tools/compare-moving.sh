@@ -243,12 +243,12 @@ assert friend["did"] in members(mover, own), members(mover, own)
 assert kept_here(own) == (0, 0, 0), kept_here(own)
 
 # What is deleted there is deleted here when it comes: its own space, and what it
-# wrote in a friend's, both of which are here from when it left.
+# wrote in a friend's, both of which are here from when it left. Nothing public
+# was written there, so the commit is still the one that this server signed.
 xrpc("POST", "com.atproto.space.deleteSpace", {"space": own}, token)
 for key in ("one", "two"):
     xrpc("POST", "com.atproto.space.deleteRecord", {
         "space": theirs, "repo": did, "collection": "com.example.note", "rkey": key}, token)
-post("written on the reference before the last move")
 said = solarpds("move-in", store, *moving)
 code = sqlite3.connect(f"{work}/reference/account.sqlite").execute(
     "SELECT token FROM email_token WHERE purpose = 'plc_operation' AND did = ?", (did,)).fetchone()[0]

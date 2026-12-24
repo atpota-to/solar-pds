@@ -221,7 +221,8 @@ fn move_in(dir: &TempDir, old: &str, plc_url: &str, token: Option<&str>) -> Outp
 /// The scene: a DID whose PDS is a stand-in holding the account with two
 /// posts more than it had when it left here; with `left_behind`, the store
 /// holds it as `move-out` leaves it. Returns the old server's URL, the
-/// directory's, the DID and the commit the PDS holds.
+/// directory's, the DID and the root of the tree of the commit the PDS holds: the
+/// commit itself is signed anew here when the move is made.
 fn scene(dir: &TempDir, left_behind: bool) -> (String, String, String, Cid) {
     let state = State::new(
         vec![rotation().public().to_did_key()],
@@ -245,7 +246,7 @@ fn scene(dir: &TempDir, left_behind: bool) -> (String, String, String, Cid) {
     }
     let later = Tid::from_parts(left.commit.rev.timestamp_micros() + 60_000_000, 0).unwrap();
     let now = Repo::from_records(&did, records, later);
-    let now_commit = now.commit_cid;
+    let now_data = now.commit.data;
     if left_behind {
         let mut store = Store::open(&dir.file("s.db")).unwrap();
         store
@@ -266,7 +267,7 @@ fn scene(dir: &TempDir, left_behind: bool) -> (String, String, String, Cid) {
             .unwrap();
     }
     let old = old_server(now, log);
-    (old, plc_url, did, now_commit)
+    (old, plc_url, did, now_data)
 }
 
 #[test]
@@ -289,7 +290,7 @@ fn an_account_moved_out_cannot_be_moved_back_in() {
         text(&second),
         text(&third)
     );
-    assert_eq!(here.commit, latest, "the copy here is the stale one");
+    assert_eq!(here.data, latest, "the copy here is the stale one");
 }
 
 #[test]
@@ -302,5 +303,5 @@ fn the_same_account_never_here_before_moves_in() {
     let second = move_in(&dir, &old, &plc_url, Some("123456"));
     assert!(second.status.success(), "{}", text(&second));
     let store = Store::open_existing(&dir.file("s.db")).unwrap();
-    assert_eq!(store.account(&did).unwrap().unwrap().commit, latest);
+    assert_eq!(store.account(&did).unwrap().unwrap().data, latest);
 }

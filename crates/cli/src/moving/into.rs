@@ -15,6 +15,10 @@ use solarpds_store::{Account, BlobAdded, BlobError, ImportOptions, Store};
 use solarpds_syntax::Tid;
 use std::cell::OnceCell;
 
+/// How many of the keys that an account had before its repo is held against, the
+/// newest first.
+const KEYS_BEFORE: usize = 16;
+
 /// What `move-in` was given.
 struct MoveIn<'a> {
     /// The path of the store the account comes to.
@@ -147,7 +151,7 @@ impl MoveIn<'_> {
     /// repo older than the old server's, as one moved away from here and
     /// written to since leaves, is copied again.
     fn copy(&self) -> Result<(), String> {
-        let (old, did, state, _) = self.begin()?;
+        let (old, did, state, log) = self.begin()?;
         let mut store = open(self.store, true)?;
         let here = store.account(&did).map_err(|e| e.to_string())?;
         if let Some(account) = &here
@@ -169,16 +173,18 @@ impl MoveIn<'_> {
             ));
         }
         let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &did)])?;
-        let latest_rev = text_of(&latest, "rev")
-            .and_then(|rev| Tid::parse(rev).ok())
-            .ok_or("the old server names no revision")?;
+        let latest_rev = revision(&latest).ok_or("the old server names no revision")?;
+        let written = match &here {
+            Some(account) => Some(store.repo_written_at(account).map_err(|e| e.to_string())?),
+            None => None,
+        };
         match &here {
-            Some(account) if account.rev == latest_rev => {
+            Some(account) if is_at(account, written, &latest) => {
                 println!("{did}'s repo was copied here already, as the old server has it");
             }
             // A repo here newer than the old server's has been written to
             // since it left there, and copying would lose that.
-            Some(account) if account.rev > latest_rev => {
+            Some(account) if written > Some(latest_rev) => {
                 return Err(format!(
                     "{did}'s repo here, at revision {}, is newer than {}'s, at {latest_rev}: \
                      moving in from there would lose what was written here",
@@ -193,11 +199,12 @@ impl MoveIn<'_> {
                         format!("{did}'s DID document names no key its repo is signed with")
                     })?;
                 // The repo, taken in as it comes, checked whole and signed
-                // with the key the DID names.
+                // with the key the DID names, or named before.
                 let mut repo = old.open("com.atproto.sync.getRepo", &[("did", &did)])?;
                 let options = ImportOptions {
                     expect_did: Some(&did),
                     key: Some(&key),
+                    keys_before: &keys_before(&log),
                     latest_rev_micros: Some(now_micros()? + CLOCK_LEEWAY_MICROS),
                     deactivated: true,
                 };
@@ -527,7 +534,8 @@ impl MoveIn<'_> {
         }
         // Nothing written there since the copy, or it would be lost.
         let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &did)])?;
-        if text_of(&latest, "rev") != Some(account.rev.to_string().as_str()) {
+        let written = store.repo_written_at(&account).map_err(|e| e.to_string())?;
+        if !is_at(&account, Some(written), &latest) {
             return Err(format!(
                 "{did} has been written to at {} since it was copied here; \
                  the copy here would lose that: run move-in again without --token \
@@ -630,9 +638,12 @@ impl MoveIn<'_> {
     ) -> Result<(), String> {
         let did = &account.did;
         let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", did)]);
-        if latest.as_ref().ok().and_then(|l| text_of(l, "rev"))
-            != Some(account.rev.to_string().as_str())
-        {
+        let written = store.repo_written_at(account).map_err(|e| e.to_string())?;
+        let has_all = latest.is_ok_and(|latest| {
+            is_at(account, Some(written), &latest)
+                || revision(&latest).is_some_and(|there| there < written)
+        });
+        if !has_all {
             println!(
                 "{} may have taken writes to {did} since it was copied here, and they are \
                  not here",
@@ -749,6 +760,38 @@ impl MoveIn<'_> {
             self.from
         )
     }
+}
+
+/// The revision that a server says an account's repo is at.
+fn revision(latest: &Value) -> Option<Tid> {
+    text_of(latest, "rev").and_then(|rev| Tid::parse(rev).ok())
+}
+
+/// Whether an account's repo here is as a server says that it is there, where it
+/// was `written` here last at this revision: the commit here may have been signed
+/// anew since. A server that took the repo in may have given it a revision of its
+/// own, with the same commit.
+fn is_at(account: &Account, written: Option<Tid>, latest: &Value) -> bool {
+    let there = revision(latest);
+    there == Some(account.rev)
+        || (there.is_some() && there == written)
+        || text_of(latest, "cid") == Some(account.commit.to_string().as_str())
+}
+
+/// The keys that a DID's operations have named for the account's repo, the newest
+/// first.
+fn keys_before(log: &[Value]) -> Vec<PublicKey> {
+    let mut keys: Vec<PublicKey> = Vec::new();
+    let states = log.iter().rev().filter_map(|op| plc::state_of(op).ok());
+    for state in states {
+        if let Some(Ok(key)) = state.signing_key().map(PublicKey::from_did_key)
+            && !keys.contains(&key)
+            && keys.len() < KEYS_BEFORE
+        {
+            keys.push(key);
+        }
+    }
+    keys
 }
 
 /// The public half of the account's key for spaces, made and kept first if the
