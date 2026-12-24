@@ -4,10 +4,10 @@
 
 use super::hosts::MINUTE_MS;
 use super::round::tests::{HOUR_MS, REPO_UPDATE, note, owed, says, settle, two, writers};
-use crate::oauth::Told;
+use crate::oauth::{Told, hold};
 use crate::oauth_support::now;
 use crate::space::caller::tests::{Here, start};
-use crate::space_support::{Ill, Person, World};
+use crate::space_support::{Ill, Person, World, until};
 use serde_json::{Value as Json, json};
 use std::collections::BTreeMap;
 
@@ -37,7 +37,7 @@ impl Days {
         let until = here.memory.now_ms() + ms;
         let mut wakes = 0;
         loop {
-            let next = here.notifier().state().desk.next_ms();
+            let next = next_look(here);
             let at = here.memory.now_ms();
             let Some(next) = next.filter(|next| *next <= until) else {
                 self.skip(here, until.saturating_sub(at));
@@ -48,6 +48,24 @@ impl Days {
             wakes += 1;
         }
     }
+}
+
+/// When the server looks next, or `None` if it does not. In the middle of a look it
+/// has no such time yet, and it begins one by itself when what it waits for is due
+/// just after the last. So this is asked with the store in hand, as no look is under
+/// way then, and with nobody at anything.
+fn next_look(here: &Here) -> Option<u64> {
+    let notifier = here.notifier();
+    let next = std::cell::Cell::new(None);
+    until("it is never done", || {
+        let _store = hold(&notifier.0.app);
+        let state = notifier.state();
+        next.set(state.desk.next_ms());
+        state.desk.going() == 0
+            && !state.desk.has_work()
+            && (next.get().is_some() || !state.running)
+    });
+    next.get()
 }
 
 /// What sixty repos that are owed to one server come to in six hours, once the
@@ -189,6 +207,9 @@ fn a_host_that_is_gone_for_good_is_left_alone_in_the_end_however_much_it_is_owed
     assert!(tried >= 60 * 8, "it was tried {tried} times");
     // About two weeks, as the docs say.
     assert!((12..=17).contains(&gone_by), "it took {gone_by} days");
+    // The last to be given up on leaves a time to look at behind it. Nothing is found
+    // then, and that is the end of it.
+    days.go_by(&two.away, DAY_MS);
     assert_eq!(two.away.notifier().state().desk.next_ms(), None);
 }
 
