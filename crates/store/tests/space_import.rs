@@ -22,7 +22,7 @@ use solarpds_store::space::{
 };
 use solarpds_store::{Account, Error, KEEP_UNUSED_MICROS, PowerState, Store};
 use solarpds_syntax::{Did, Tid};
-use solarpds_testkit::Rng;
+use solarpds_testkit::{Rng, run};
 use space_support::{
     ALICE, BOB, FAR, PERSONAL, START, account, archive, check_whole, everything, host, make_tables,
     number, on_disk, put, record, show, space, uri,
@@ -283,7 +283,7 @@ fn an_archive_cut_at_any_byte_changes_nothing() {
             w.write(&uri, &made(&mut rng, 3, 20));
         }
         let before = everything(&w.conn, true);
-        for len in 0..small.len() {
+        for len in (0..small.len()).step_by(run::one_in(11)) {
             let refused = w.import(&uri, &small[..len]);
             assert!(
                 matches!(

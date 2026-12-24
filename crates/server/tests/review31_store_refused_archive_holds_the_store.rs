@@ -17,6 +17,7 @@
 
 mod space_support;
 
+use solarpds_testkit::run::is_emulated;
 use space_support::mover::{ALL, REPO, archive, bring, earlier, hello, named, notes};
 use space_support::oauth::Client;
 use space_support::{Over, Person, Server, World, start};
@@ -54,7 +55,9 @@ fn others_are_answered_while_an_archive_that_is_refused_is_read() {
     let ann = Person::new("ann", "pds.test");
     let server = start(&world, "pds.test", &[&ann]);
     let main = "at:space/did:plc:ffffffffffffffffffffffff/com.example.room/main";
-    let whole = archive(&ann.did, main, earlier(), &notes(20_000, 1));
+    // Under emulation the whole of it takes longer than an answer is waited for.
+    let many = if is_emulated() { 4_000 } else { 20_000 };
+    let whole = archive(&ann.did, main, earlier(), &notes(many, 1));
 
     // As it should be: one that is taken in keeps nobody waiting for long.
     let mover = Client::public(1);
