@@ -700,7 +700,7 @@ impl MoveIn<'_> {
             return Err(why.words);
         };
         writes_open(&store, self.store)?;
-        let not_yet = |why: String| self.not_yet(&did, &why);
+        let not_yet = |why: String| self.not_yet(&store, &did, why);
         keep_identity(&store, &did, &now).map_err(not_yet)?;
         // It is there, and may only have been given the wrong password. With the right
         // one it can be asked what was written there since.
@@ -904,7 +904,7 @@ impl MoveIn<'_> {
         did: &str,
         now: &State,
     ) -> Result<(), String> {
-        let not_yet = |why: String| self.not_yet(did, &why);
+        let not_yet = |why: String| self.not_yet(store, did, why);
         keep_identity(store, did, now).map_err(not_yet)?;
         store
             .activate(did, now_micros()?)
@@ -915,12 +915,14 @@ impl MoveIn<'_> {
     }
 
     /// Says of what kept the account from becoming active here that its identity leads
-    /// here already, and that it is active nowhere until this is run again.
-    fn not_yet(&self, did: &str, why: &str) -> String {
+    /// here already, and that it is active nowhere until this is run again. If writes
+    /// were closed meanwhile, that is said with the command that opens them in this store.
+    fn not_yet(&self, store: &Store, did: &str, why: String) -> String {
+        let why = writes_open(store, self.store).err().unwrap_or(why);
         format!(
             "{}. The PLC directory names {} for {did} already, and it is not active here yet: once \
              that is put right, run this same command again",
-            unended(why),
+            unended(&why),
             self.address()
         )
     }
