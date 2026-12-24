@@ -49,7 +49,8 @@ riscv32_with_http_flash_bytes = 183000
 # 64-bit ARM Linux, with SQLite, musl, TLS and the server inside. The plan's
 # ceiling for the finished server is 6 MB. This one sits just above what was
 # measured, so that each thing added has to raise it on purpose. The 32-bit
-# ARM build is larger, 3,535,776 bytes at f91b9e4: its unwinding tables stay
+# ARM build is larger, 3,535,776 bytes at f91b9e4 and 3,630,880 since: its
+# unwinding tables stay
 # (tools/build-static.sh). Handles, blobs and the JSON reader added 53,888
 # bytes. Writes, the firehose, WebSocket and the commands that write added
 # 119,040, which is what this ceiling was set low to make visible. The fixes
@@ -92,8 +93,12 @@ riscv32_with_http_flash_bytes = 183000
 # says at each place where it can stop what is the case and how to go on. The
 # store's is 9,380, the server's 3,664, and 10,880 is the standard library's,
 # nearly all of that threads that several servers are told in at once. 24,960
-# is text. Measured: 3,191,880.
-aarch64_static_bytes = 3225000
+# is text. Measured: 3,191,880. Asking before public posts and preferences at
+# another server are replaced, `bring-posts`, which fetches them, and who was
+# taken off a space's list going along with it added 67,200, with no crate
+# added: a move now holds the whole repo there against the one here, record by
+# record, and says what it found. Measured: 3,259,080.
+aarch64_static_bytes = 3290000
 
 [walk]
 # A full strict check of a 20,001-record repo. The peak must stay a matter of

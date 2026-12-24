@@ -657,6 +657,9 @@ For whoever changes it. Each file's own first lines say more.
   What was found, what held, what is known and left as it is and what nobody
   tried is in
   [`research/reviews/2026-12-24-5e56bf4`](../research/reviews/2026-12-24-5e56bf4).
+  What a move does with public posts and with who was taken off a list was
+  changed after that, and read three times more:
+  [`research/reviews/2026-12-24-8dd0fa0`](../research/reviews/2026-12-24-8dd0fa0).
   The reviewers were AI agents and so were the authors.
 
 The comparison on 24 December 2026, in answers, with the change that has whoever
@@ -696,9 +699,9 @@ is `f91b9e4`. Each was measured four times, one after the other in turn.
 Spaces made the program 734,464 bytes larger, and what the reviews had changed
 another 115,840. It is smaller all the same because parts of SQLite it does not
 use, the tables for unwinding and some speed outside the loops over a repo were
-taken out at the same time. The
-memory that is not the server's own is
-[the program's file](server.md#what-it-costs).
+taken out at the same time. What was changed in moving after `f91b9e4`, most of
+it for public posts, has added 67,200 since. The memory that is not the server's
+own is [the program's file](server.md#what-it-costs).
 
 A server that uses them, with one space and 20 listeners on other servers
 ([`tools/measure-spaces.sh`](../tools/measure-spaces.sh)):

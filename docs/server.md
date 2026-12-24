@@ -496,7 +496,7 @@ cost one that does is in [spaces.md](spaces.md).
 | times any thread ran in 20 s idle, 16 connections and a firehose subscriber open | 0 | none |
 | most ever resident, after 50 whole-repo exports | 5.9 MiB (6,028 KiB) | 64 MiB peak |
 | growth in memory from the 5th round of exports to the 25th | 4 KiB | |
-| the static binary for 64-bit ARM | 3,191,880 bytes | 6 MB |
+| the static binary for 64-bit ARM, with what was changed in moving since | 3,259,080 bytes | 6 MB |
 
 The rest of what is resident is pages of the program's own file, which the
 kernel can drop and read again. How many of them it has mapped depends on how
