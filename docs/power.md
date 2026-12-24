@@ -166,12 +166,17 @@ beside it is read as a mix of the two times, and nothing need notice. Then:
 1. `wake`, once the machine has the right time.
 2. `solarpds spaces check`, which says whether everything in spaces came
    through whole.
-3. `solarpds spaces renew --trust-clock`. Without it, those who follow the
+3. For each account that has moved away since the copy was made,
+   `solarpds deactivate`, and then the `move-out` that it left by once more.
+   It is active here again as it was then, and what others here write in the
+   spaces it keeps goes no further than this server. An account that has come
+   here since is not in the copy, though its identity names this server.
+4. `solarpds spaces renew --trust-clock`. Without it, those who follow the
    accounts here in spaces take nothing new from this server.
-4. A new [account password](oauth.md#using-it) for each account that has one,
+5. A new [account password](oauth.md#using-it) for each account that has one,
    since the copy still has apps in it that were signed out of later. An app
    password that was revoked later is back too, and has to be revoked again.
-5. A look at the spaces the accounts here keep, each of which is as it was on
+6. A look at the spaces the accounts here keep, each of which is as it was on
    the day of the copy. Somebody who was taken off the list since is on it
    again, a space that was deleted since is there again, a rule that was made
    stricter since is the older one, and a record deleted since is back, there
@@ -181,9 +186,9 @@ beside it is read as a mix of the two times, and nothing need notice. Then:
    started until it is done, the older list and the older rule say who is let
    in.
 
-On a store nobody has used spaces on, the second looks at 0 repos, the third
-says that there is nothing to renew, and there is nothing for the fifth to look
-at. Why the third is needed is in
+On a store nobody has used spaces on, the second looks at 0 repos, the fourth
+says that there is nothing to renew, and there is nothing for the sixth to look
+at. Why the fourth is needed is in
 [spaces](spaces.md#after-a-copy-was-put-back). There is no such step for the
 public repo: see [the sequence floor](store.md#what-is-not-done-and-what-is-not-known).
 

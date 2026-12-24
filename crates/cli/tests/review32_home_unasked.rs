@@ -88,3 +88,24 @@ fn a_space_that_a_list_left_out_is_not_deleted_there_too_by_going_back() {
         back.said
     );
 }
+
+/// A list that leaves the space out, from a server that is too ill to say
+/// whether it has it.
+#[test]
+fn a_space_of_which_an_ill_server_says_nothing_is_kept_here_and_named() {
+    let (scene, own) = left_out("ill", false);
+    scene.other.twist(|req| match req.nsid.as_str() {
+        LIST => Some(Reply::json(&json!({"spaces": []}))),
+        "com.atproto.space.exportSpaceMeta" => {
+            Some(Reply::error(500, "InternalServerError", "not today"))
+        }
+        _ => None,
+    });
+    scene.other.asked(CODE);
+    scene
+        .copy()
+        .stopped(&[&format!("{own} was not copied: "), "not today"]);
+    assert_eq!(scene.other.asked(CODE), 0);
+    scene.finish().stopped(&[&own, "not today"]);
+    assert_eq!(members(&scene.here(), &own).map(|all| all.len()), Some(2));
+}

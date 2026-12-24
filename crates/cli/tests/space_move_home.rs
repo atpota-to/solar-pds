@@ -13,9 +13,11 @@
 mod common;
 mod mover;
 mod review31_moving;
+mod review32_home;
 
 use mover::*;
 use review31_moving::Scene;
+use review32_home::wipe;
 use serde_json::json;
 use solarpds_store::Store;
 
@@ -277,6 +279,21 @@ fn a_space_that_is_named_wrongly_is_refused_before_anything_is_done() {
     assert_eq!(is_here(&scene), before);
 }
 
+/// Has the second run stop once the directory has taken the operation, without
+/// having heard that it did.
+fn made_and_not_known(scene: &Scene) {
+    let (taken, did) = (scene.directory.clone(), scene.did.clone());
+    let moves = scene.directory.log(&scene.did).len();
+    scene.directory.twist(move |req| {
+        if req.method == "POST" {
+            taken.take(&did, solarpds_drisl::from_json(&req.body).unwrap());
+        }
+        (taken.log(&did).len() > moves).then(ill)
+    });
+    assert!(!scene.finish().ok);
+    scene.directory.straight();
+}
+
 #[test]
 fn what_stayed_here_is_not_replaced_once_the_move_is_made() {
     // The directory took the operation and did not say so. Meanwhile an app
@@ -290,16 +307,7 @@ fn what_stayed_here_is_not_replaced_once_the_move_is_made() {
     scene.leave(&["--without-spaces"]).done();
     let before = is_here(&scene);
     scene.copy().done();
-    let (taken, did) = (scene.directory.clone(), scene.did.clone());
-    let moves = scene.directory.log(&scene.did).len();
-    scene.directory.twist(move |req| {
-        if req.method == "POST" {
-            taken.take(&did, solarpds_drisl::from_json(&req.body).unwrap());
-        }
-        (taken.log(&did).len() > moves).then(ill)
-    });
-    assert!(!scene.finish().ok);
-    scene.directory.straight();
+    made_and_not_known(&scene);
     let there = scene.other.store();
     found(&there, &scene.did, &own, &[], false);
     write(&there, &scene.did, &own, "new", "one line", &[]);
@@ -308,6 +316,32 @@ fn what_stayed_here_is_not_replaced_once_the_move_is_made() {
     says(&said, "already: finishing the move");
     says(&said, &format!("{own} was not copied"));
     assert_eq!(is_here(&scene), before);
+    is_home(&scene);
+}
+
+/// Who is in a space is brought by the run that finishes the move, also where the
+/// account has written nothing. What is written here is not deleted by it any more.
+#[test]
+fn a_space_in_which_nothing_is_written_yet_comes_once_the_move_is_made() {
+    let scene = Scene::coming("made-empty");
+    let (own, fresh) = (scene.own(), room(&scene.did, "fresh"));
+    let there = scene.other.store();
+    found(&there, &scene.did, &own, &[], false);
+    write(&there, &scene.did, &own, "letters", "years of them", &[]);
+    scene.copy().done();
+    made_and_not_known(&scene);
+    found(&there, &scene.did, &fresh, &[FAR], false);
+    enrol(&there, &own, &[FAR]);
+    wipe(&there, &scene.did, &own);
+    let said = scene.finish().done();
+    says(&said, "already: finishing the move");
+    let let_in = Some(vec![FAR.to_owned()]);
+    assert_eq!(members(&scene.here(), &fresh), let_in, "{said}");
+    assert_eq!(members(&scene.here(), &own), let_in, "{said}");
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["letters"]);
+    let of = &scene.other.url;
+    let stays = format!("{of} has nothing of {}'s in {own} any more", scene.did);
+    says(&said, &stays);
     is_home(&scene);
 }
 
@@ -523,4 +557,83 @@ fn what_somebody_here_keeps_is_not_deleted_for_who_comes_home() {
         is_theirs(&scene, &theirs);
         is_home(&scene);
     }
+}
+
+/// Of a space of the same name, with the same people in it and nothing written,
+/// only who has written since is taken. That is not that the account's own letters
+/// have been there, and gone.
+#[test]
+fn a_space_that_was_made_alike_there_does_not_empty_what_is_here() {
+    let scene = Scene::going("alike");
+    let own = scene.own();
+    found(&scene.here(), &scene.did, &own, &[FAR], false);
+    write(
+        &scene.here(),
+        &scene.did,
+        &own,
+        "letters",
+        "years of them",
+        &[],
+    );
+    scene.leave(&["--without-spaces"]).done();
+    found(&scene.other.store(), &scene.did, &own, &[FAR], false);
+    for run in 0..3 {
+        let said = if run < 2 {
+            scene.copy()
+        } else {
+            scene.finish()
+        };
+        let said = said.done();
+        let here = scene.here();
+        assert_eq!(
+            notes(&here, &scene.did, &own),
+            ["letters"],
+            "run {run}: {said}"
+        );
+        assert_eq!(members(&here, &own), Some(vec![FAR.to_owned()]));
+    }
+    is_home(&scene);
+}
+
+/// Once the directory names this server the old one does not say any more what the
+/// account has: nothing is deleted here for it, and nothing is left unsaid. What it
+/// leaves out of its list, and has, is asked for by name.
+#[test]
+fn what_the_old_server_has_no_more_once_the_move_is_made_is_named() {
+    let scene = Scene::coming("made-gone");
+    let (own, far, late) = (scene.own(), scene.far(), room(FAR, "late"));
+    let there = scene.other.store();
+    found(&there, &scene.did, &own, &[FAR], false);
+    for uri in [&own, &far, &late] {
+        write(&there, &scene.did, uri, "letters", "years of them", &[]);
+    }
+    scene.copy().done();
+    made_and_not_known(&scene);
+    let hosted = there.hosted_space(space(&own)).unwrap().unwrap();
+    there.space_delete(&hosted, now()).unwrap();
+    wipe(&there, &scene.did, &far);
+    write(&there, &scene.did, &late, "new", "one line", &[]);
+    let (pds, left_out, none) = (scene.other.clone(), late.clone(), far.clone());
+    scene.other.twist(move |req| {
+        // It keeps no repo that has nothing in it.
+        if req.nsid.ends_with(".getLatestCommit") && req.asked("space") == none {
+            return Some(Reply::error(400, "RepoNotFound", "Could not find repo"));
+        }
+        (req.nsid == LIST).then(|| {
+            let mut page: serde_json::Value =
+                serde_json::from_slice(&pds.answer(req).body).unwrap();
+            let all = page["spaces"].as_array_mut().unwrap();
+            all.retain(|one| one["space"] != left_out.as_str() && one["space"] != none.as_str());
+            Reply::json(&page)
+        })
+    });
+    let said = scene.finish().done();
+    for uri in [&own, &far] {
+        let gone = format!("has nothing of {}'s in {uri} any more", scene.did);
+        says(&said, &gone);
+        assert_eq!(notes(&scene.here(), &scene.did, uri), ["letters"]);
+    }
+    says(&said, "delete it here with an app if it is to go");
+    assert_eq!(notes(&scene.here(), &scene.did, &late), ["letters", "new"]);
+    is_home(&scene);
 }

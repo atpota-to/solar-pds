@@ -29,6 +29,10 @@ pub struct ImportOptions<'a> {
     /// The key the commit must be signed with, if the caller has it. It
     /// should come from the account's DID document.
     pub key: Option<&'a PublicKey>,
+    /// Other keys that it may be signed with as well: those that the account had
+    /// before. A server that takes a repo in need not sign it, so until the
+    /// account writes something its commit is as the server before signed it.
+    pub keys_before: &'a [PublicKey],
     /// The latest revision time to accept, in microseconds since the Unix
     /// epoch: the caller's clock plus whatever leeway it allows. A repo whose
     /// revision is later than this is refused.
@@ -330,6 +334,10 @@ fn import(
     }
     if let Some(key) = options.key
         && commit.verify(key).is_err()
+        && !options
+            .keys_before
+            .iter()
+            .any(|key| commit.verify(key).is_ok())
     {
         return Err(ImportError::BadSignature);
     }

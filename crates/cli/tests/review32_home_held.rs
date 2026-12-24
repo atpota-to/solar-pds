@@ -104,33 +104,50 @@ fn what_is_printed_can_be_pasted_with_an_awkward_path() {
     }
 }
 
-/// The advice for a move that was never finished.
+/// A move out that was never finished can be finished first, and need not be: it
+/// is known what went along, so whoever comes home from it is asked nothing.
 #[test]
 fn an_unfinished_move_out_can_be_run_again_first_as_is_said() {
-    let scene = Scene::going("unfinished");
-    let own = scene.own();
-    let here = scene.here();
-    found(&here, &scene.did, &own, &[FAR], false);
-    write(&here, &scene.did, &own, "first", "x", &[]);
-    drop(here);
-    // It does so, and its answer is lost.
-    let other = scene.other.clone();
-    scene.other.twist(move |req| {
-        (req.nsid == "com.atproto.server.activateAccount").then(|| {
-            other.answer(req);
-            Reply::error(500, "InternalServerError", "no")
-        })
-    });
-    assert!(!scene.leave(&[]).ok);
-    scene.other.straight();
-    write(&scene.other.store(), &scene.did, &own, "new", "x", &[]);
-    let asked = scene.copy();
-    println!("{}", asked.said);
-    assert!(!asked.ok && asked.said.contains("run that move-out again first"));
-    scene.leave(&[]).done();
-    scene.copy().done();
-    scene.finish().done();
-    assert_eq!(notes(&scene.here(), &scene.did, &own), ["first", "new"]);
+    for again_first in [true, false] {
+        let scene = Scene::going(&format!("unfinished-{again_first}"));
+        let own = scene.own();
+        let here = scene.here();
+        found(&here, &scene.did, &own, &[FAR, &scene.stays], false);
+        write(&here, &scene.did, &own, "first", "x", &[]);
+        write(&here, &scene.stays, &own, "guest", "x", &[]);
+        drop(here);
+        // It does so, and its answer is lost.
+        let other = scene.other.clone();
+        scene.other.twist(move |req| {
+            (req.nsid == "com.atproto.server.activateAccount").then(|| {
+                other.answer(req);
+                Reply::error(500, "InternalServerError", "no")
+            })
+        });
+        assert!(!scene.leave(&[]).ok);
+        scene.other.straight();
+        write(&scene.other.store(), &scene.did, &own, "new", "x", &[]);
+        if again_first {
+            scene.leave(&[]).done();
+        }
+        assert_eq!(members(&scene.here(), &own).is_none(), again_first);
+        let said = scene.copy().done();
+        assert!(!said.contains("--replace-space"), "{said}");
+        scene.finish().done();
+        assert_eq!(notes(&scene.here(), &scene.did, &own), ["first", "new"]);
+        assert_eq!(members(&scene.here(), &own).unwrap().len(), 2);
+        // Who had written in it here is still known to have.
+        let hosted = scene.here().hosted_space(space(&own)).unwrap().unwrap();
+        let mut writers = Vec::new();
+        scene
+            .here()
+            .space_writers(&hosted, None, &mut |writer| {
+                writers.push(writer.did.to_owned());
+                true
+            })
+            .unwrap();
+        assert!(writers.contains(&scene.stays), "{writers:?}");
+    }
 }
 
 /// What is asked of one space.

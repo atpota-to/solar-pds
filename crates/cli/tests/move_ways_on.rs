@@ -1,0 +1,515 @@
+//! Moves that something comes in the way of, and the way on from there: a session
+//! that ends, a server or a directory that is ill, an account that is active in
+//! two places or in none, and what is printed for each of them, run as it stands.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+#[path = "../../store/tests/common/mod.rs"]
+mod common;
+mod mover;
+mod review31_moving;
+mod review32_leave;
+
+use mover::*;
+use review31_moving::Scene;
+use review32_leave::*;
+
+const SESSION: &str = "com.atproto.server.createSession";
+
+/// Has every session at the other server end after four of the requests with this
+/// name.
+fn short_sessions(scene: &Scene, nsid: &'static str, over: fn() -> Reply) {
+    let mut left = 0;
+    scene.other.twist(move |req| {
+        match req.nsid.as_str() {
+            SESSION | "com.atproto.server.createAccount" => left = 4,
+            name if name == nsid && left == 0 => return Some(over()),
+            name if name == nsid => left -= 1,
+            _ => {}
+        }
+        None
+    });
+}
+
+/// Ten pictures in a space of the account's own.
+fn pictures(scene: &Scene, store: &solarpds_store::Store) {
+    let own = scene.own();
+    found(store, &scene.did, &own, &[FAR], false);
+    for n in 0..10u8 {
+        let key = format!("n{n}");
+        write(store, &scene.did, &own, &key, "a picture", &[&[n; 100]]);
+    }
+}
+
+fn expired() -> Reply {
+    Reply::error(400, "ExpiredToken", "Token has expired")
+}
+
+fn refused() -> Reply {
+    Reply::error(401, "InvalidToken", "Token could not be verified")
+}
+
+#[test]
+fn a_session_that_ends_on_the_way_is_begun_again() {
+    let scene = Scene::going("session-out");
+    pictures(&scene, &scene.here());
+    short_sessions(&scene, "com.atproto.repo.uploadBlob", expired);
+    let said = scene.leave(&[]).done();
+    says(&said, "with 10 blobs");
+    // It was made there, and is signed in to for the first time after four, and once
+    // more after eight.
+    assert_eq!(scene.other.asked("com.atproto.server.createAccount"), 1);
+    assert_eq!(scene.other.asked("com.atproto.repo.uploadBlob"), 12);
+    assert!(!said.contains("the-password"));
+
+    let scene = Scene::coming("session-in");
+    pictures(&scene, &scene.other.store());
+    short_sessions(&scene, "com.atproto.space.getBlob", refused);
+    let said = scene.copy().done();
+    says(
+        &said,
+        "10 blobs copied this time, 0 the records in them refer to not here",
+    );
+    scene.finish().done();
+}
+
+/// No run goes on asking for one session after the other.
+#[test]
+fn a_server_that_takes_no_session_is_asked_for_one_once_more() {
+    for over in [expired, refused] {
+        let scene = Scene::going("no-session");
+        let did = scene.did.clone();
+        scene.other.twist(move |req| (req.who == did).then(over));
+        let said = scene.leave(&[]).stopped(&["Token"]);
+        // The first is asked for before the account is made there.
+        assert_eq!(scene.other.asked(SESSION), 2, "{said}");
+        assert!(whereabouts(&scene).here);
+    }
+}
+
+/// A first run left the account deactivated here, and the next does not get as far
+/// as to say what is to become of it.
+#[test]
+fn whoever_was_left_deactivated_is_told_so_by_whatever_stops_the_next_run() {
+    let scene = Scene::going("left-so");
+    let killed = Meddler::new(6, How::KillAfter);
+    meddled(&scene, &scene.out_args(), &killed, &|| ());
+    assert!(!whereabouts(&scene).here && !whereabouts(&scene).named_there);
+    let so = format!("{} is deactivated here, from before this run", scene.did);
+    let activate = format!("solarpds activate here.db {}", scene.did);
+
+    // The server is on its way to sleep.
+    pasted(&scene.dir, "solarpds wind-down here.db").done();
+    let said = scene
+        .leave(&[])
+        .stopped(&["writes are closed", &so, &activate]);
+    assert_eq!(said.matches("deactivated here").count(), 1, "{said}");
+    pasted(&scene.dir, "solarpds wake here.db").done();
+    // The directory is ill.
+    let ill = || Reply::error(500, "InternalServerError", "Internal Server Error");
+    scene.directory.twist(move |_| Some(ill()));
+    scene.leave(&[]).stopped(&[&so, &activate]);
+    straight(&scene);
+    // The new server is ill, and then it is the run's last sentence that says so.
+    scene.other.twist(move |_| Some(ill()));
+    let said = scene
+        .leave(&[])
+        .stopped(&["still deactivated here", &activate]);
+    assert_eq!(said.matches("deactivated here").count(), 1, "{said}");
+    straight(&scene);
+    // What was printed makes it active again, and then nothing of it is said.
+    pasted(&scene.dir, &printed(&said, "solarpds activate")).done();
+    scene.directory.twist(move |_| Some(ill()));
+    let said = scene.leave(&[]).stopped(&["Internal Server Error"]);
+    assert!(!said.contains("deactivated"), "{said}");
+    straight(&scene);
+    scene.leave(&[]).done();
+}
+
+/// The directory took the operation and showed it only later, and meanwhile the
+/// account was made active here, as was offered.
+#[test]
+fn an_account_that_is_active_here_after_it_moved_is_put_right_by_what_is_printed() {
+    let scene = Scene::going("put-right");
+    let own = scene.own();
+    found(&scene.here(), &scene.did, &own, &[FAR], false);
+    write(&scene.here(), &scene.did, &own, "one", "x", &[]);
+    stale(&scene);
+    assert!(!scene.leave(&[]).ok);
+    let second = scene.leave(&[]).stopped(&["to stay"]);
+    pasted(&scene.dir, &printed(&second, "solarpds activate")).done();
+    straight(&scene);
+    let named = format!("names {} for it by now", scene.other.url);
+    let said = scene
+        .leave(&[])
+        .stopped(&[&named, "this same command again"]);
+    pasted(&scene.dir, &printed(&said, "solarpds deactivate")).done();
+    scene.leave(&[]).done();
+    let so = whereabouts(&scene);
+    assert!(!so.here && so.there && so.named_there, "{so:?}");
+    assert_eq!(members(&scene.here(), &own), None);
+    assert_eq!(notes(&scene.other.store(), &scene.did, &own), ["one"]);
+}
+
+/// Whoever cannot sign the move for another reason is not told to deactivate it.
+#[test]
+fn an_account_that_lives_here_and_whose_identity_is_in_other_hands_is_not_said_to_have_moved() {
+    let scene = Scene::going("other-hands");
+    let state = scene.directory.state(&scene.did);
+    let mut other = state.clone();
+    other.rotation_keys = vec![
+        solarpds_repo::SigningKey::from_bytes(solarpds_repo::Curve::P256, &[7; 32])
+            .unwrap()
+            .public()
+            .to_did_key(),
+    ];
+    let prev = scene
+        .directory
+        .log(&scene.did)
+        .last()
+        .and_then(solarpds_repo::plc::cid);
+    let key = scene.here().plc_rotation_key().unwrap();
+    let op = solarpds_repo::plc::sign(&other.operation(prev.as_ref()), &key).unwrap();
+    scene.directory.take(&scene.did, op);
+    let said = scene.leave(&[]).stopped(&["it cannot sign the move"]);
+    assert!(!said.contains("deactivate"), "{said}");
+}
+
+/// Another run made the account active again while this one was sending it, and an
+/// app wrote something. Nothing is asked between the look and the operation.
+#[test]
+fn what_is_changed_here_while_it_is_sent_stops_the_move_before_the_directory_is_told() {
+    let scene = Scene::going("meanwhile");
+    let own = scene.own();
+    found(&scene.here(), &scene.did, &own, &[FAR], false);
+    write(&scene.here(), &scene.did, &own, "one", "x", &[]);
+    let args = scene.out_args();
+    let all = Meddler::new(usize::MAX, How::Not);
+    let plain = {
+        let scene = Scene::going("meanwhile-plain");
+        found(&scene.here(), &scene.did, &scene.own(), &[FAR], false);
+        write(&scene.here(), &scene.did, &scene.own(), "one", "x", &[]);
+        meddled(&scene, &scene.out_args(), &all, &|| ()).done();
+        let asked = all.asked.lock().unwrap();
+        asked
+            .iter()
+            .position(|name| name == "POST directory")
+            .unwrap()
+    };
+    let line = |what: &str| format!("solarpds {what} here.db {}", scene.did);
+    let sent = "or written to, while it was sent to";
+    let stops = |words: &str, meanwhile: &dyn Fn()| {
+        // The last answer before the directory is told.
+        let last = Meddler::new(plain - 1, How::Overtaken);
+        let ran = meddled(&scene, &args, &last, meanwhile);
+        ran.stopped(&[words]);
+        let so = whereabouts(&scene);
+        assert!(!so.named_there && so.here, "{} {so:?}", last.name());
+    };
+    // It is active, and nothing else has changed.
+    stops(sent, &|| {
+        pasted(&scene.dir, &line("activate")).done();
+    });
+    // It is deactivated again by then, with a post more, or with a note in a space.
+    std::fs::write(
+        scene.dir.file("post.json"),
+        r#"{"$type":"app.bsky.feed.post","text":"a","createdAt":"2026-12-01T01:00:00.000Z"}"#,
+    )
+    .unwrap();
+    stops(sent, &|| {
+        let post = line("write") + " create app.bsky.feed.post post.json";
+        let all = [line("activate"), post, line("deactivate")];
+        pasted(&scene.dir, &all.join(" && ")).done();
+    });
+    stops("it has been changed here meanwhile", &|| {
+        while_active(&scene.here(), &scene.did, || {
+            write(&scene.here(), &scene.did, &own, "two", "x", &[]);
+        });
+    });
+    // That repo got there, and nothing was kept of it here.
+    scene.leave(&["--replace-space", &own]).done();
+    assert_eq!(
+        notes(&scene.other.store(), &scene.did, &own),
+        ["one", "two"]
+    );
+    let at = |store: solarpds_store::Store| store.account(&scene.did).unwrap().unwrap().rev;
+    assert!(at(scene.here()) <= at(scene.other.store()));
+}
+
+const INVALID: fn() -> Reply = || Reply::error(401, "AuthenticationRequired", "Invalid password");
+
+/// The first run of a move in, and what the second leaves if the directory takes
+/// its operation and gives no answer.
+fn taken_unanswered(scene: &Scene) {
+    scene.copy().done();
+    let (directory, did) = (scene.directory.clone(), scene.did.clone());
+    scene.directory.twist(move |req| {
+        let reply = directory_does(&directory, req);
+        Some(match directory.log(&did).len() {
+            1 => reply,
+            _ => Reply::error(504, "UpstreamTimeout", "Gateway Timeout"),
+        })
+    });
+    assert!(!scene.finish().ok);
+    straight(scene);
+}
+
+#[test]
+fn a_move_in_that_the_directory_has_taken_is_finished_without_the_old_server() {
+    let scene = Scene::coming("alone");
+    let own = scene.own();
+    found(&scene.other.store(), &scene.did, &own, &[FAR], false);
+    write(&scene.other.store(), &scene.did, &own, "one", "x", &[]);
+    taken_unanswered(&scene);
+    let so = whereabouts(&scene);
+    assert!(!so.here && !so.named_there, "{so:?}");
+    // Whoever is told that the password is wrong gives the right one.
+    scene.other.twist(|_| Some(INVALID()));
+    let activate = format!("solarpds activate here.db {}", scene.did);
+    let said = scene.finish().stopped(&["Invalid password", &activate]);
+    assert!(!whereabouts(&scene).here, "{said}");
+    scene
+        .other
+        .twist(|_| Some(Reply::error(502, "BadGateway", "Bad Gateway")));
+    // The directory is ill as well: nothing is known, and nothing is done.
+    let directory = scene.directory.clone();
+    scene
+        .directory
+        .twist(|_| Some(Reply::error(500, "InternalServerError", "no")));
+    scene.finish().stopped(&["Bad Gateway"]);
+    assert!(!whereabouts(&scene).here);
+    scene
+        .directory
+        .twist(move |req| Some(directory_does(&directory, req)));
+    let said = scene.finish().stopped(&[
+        "has moved here",
+        "what was written to",
+        "one thing is left",
+        "Run this same command again",
+    ]);
+    says(&said, &format!("what is here of {own} is"));
+    assert!(whereabouts(&scene).here);
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["one"]);
+    // It is there again.
+    scene.other.straight();
+    assert!(whereabouts(&scene).there);
+    scene.finish().done();
+    assert!(!whereabouts(&scene).there);
+}
+
+/// By hand, as is said for one that the old server does not know any more.
+#[test]
+fn a_move_in_is_finished_by_hand_when_the_old_server_has_no_such_account() {
+    let scene = Scene::coming("by-hand");
+    taken_unanswered(&scene);
+    scene.other.twist(|_| Some(INVALID()));
+    let said = scene.finish().stopped(&["Invalid password"]);
+    pasted(&scene.dir, &printed(&said, "solarpds activate")).done();
+    assert!(whereabouts(&scene).here);
+}
+
+/// As long as the directory names the old server the account is where it was, and
+/// the old server's silence changes nothing.
+#[test]
+fn a_move_in_that_is_not_made_is_not_finished_without_the_old_server() {
+    let scene = Scene::coming("not-alone");
+    scene.copy().done();
+    scene
+        .other
+        .twist(|_| Some(Reply::error(502, "BadGateway", "Bad Gateway")));
+    let said = scene.finish().stopped(&["Bad Gateway"]);
+    assert!(!said.contains("has moved here"), "{said}");
+    assert!(!whereabouts(&scene).here);
+    assert_eq!(scene.directory.log(&scene.did).len(), 1);
+}
+
+/// Somebody else who lives here, and has deactivated their account, is not taken
+/// for the one who comes.
+#[test]
+fn whoever_lives_here_and_is_not_active_is_not_made_so_by_a_move_of_another() {
+    let scene = Scene::coming("not-them");
+    let line = format!("solarpds deactivate here.db {}", scene.stays);
+    pasted(&scene.dir, &line).done();
+    scene
+        .other
+        .twist(|_| Some(Reply::error(502, "BadGateway", "Bad Gateway")));
+    let said = scene.finish().stopped(&["Bad Gateway"]);
+    assert_eq!(active(&scene.here(), &scene.stays), Some(false), "{said}");
+}
+
+/// Whoever signs in by an address is found by what the directory says, which is not
+/// known here yet of the one who is on the way.
+#[test]
+fn whoever_comes_is_found_without_a_name_that_the_directory_knows() {
+    let scene = Scene::coming("by-address");
+    taken_unanswered(&scene);
+    let line = format!("solarpds deactivate here.db {}", scene.stays);
+    pasted(&scene.dir, &line).done();
+    scene
+        .other
+        .twist(|_| Some(Reply::error(502, "BadGateway", "Bad Gateway")));
+    let mut args = scene.in_args();
+    let name = args.iter().position(|arg| *arg == "mover.test").unwrap();
+    args[name] = "mover@example.com";
+    let said = scene.run(args, &["--token", "12345-ABCDE"]);
+    said.stopped(&["has moved here"]);
+    assert!(whereabouts(&scene).here);
+    assert_eq!(active(&scene.here(), &scene.stays), Some(false));
+}
+
+/// The steps of docs/power.md, "after a copy is put back", for an account that has
+/// moved away since the copy was made.
+#[test]
+fn an_account_that_a_copy_brings_back_is_let_go_of_again_by_the_same_move_out() {
+    let scene = Scene::going("copy-back");
+    let (own, far) = (scene.own(), scene.far());
+    let here = scene.here();
+    found(&here, &scene.did, &own, &[&scene.stays], false);
+    write(&here, &scene.did, &own, "one", "x", &[b"a picture"]);
+    write(&here, &scene.did, &far, "one", "x", &[]);
+    drop(here);
+    let run = |line: &str| pasted(&scene.dir, line).done();
+    run("solarpds wind-down here.db && mkdir copy && cp -r here.db here.db.blobs copy/");
+    run("solarpds wake here.db");
+    scene.leave(&[]).done();
+    run("rm -rf here.db here.db-* here.db.blobs && cp -r copy/. .");
+    run("solarpds wake here.db");
+    run("solarpds spaces check here.db");
+    assert!(whereabouts(&scene).here && whereabouts(&scene).there);
+    run(&format!("solarpds deactivate here.db {}", scene.did));
+    let said = scene.leave(&[]).done();
+    let so = whereabouts(&scene);
+    assert!(!so.here && so.there, "{so:?}");
+    assert_eq!(members(&scene.here(), &own), None);
+    // It was seen to be the same there. In somebody else's nothing was looked at.
+    let nowhere = format!("what {} has here in {far} is nowhere else", scene.did);
+    says(&said, &nowhere);
+    // Whoever has forgotten that step is told of it by the next.
+    says(
+        &run("solarpds spaces renew here.db --trust-clock"),
+        "solarpds deactivate here.db",
+    );
+    scene.leave(&[]).done();
+    // What was changed there since comes home unasked.
+    write(&scene.other.store(), &scene.did, &own, "two", "x", &[]);
+    scene.copy().done();
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["one", "two"]);
+}
+
+#[test]
+fn whoever_moves_in_where_they_live_is_given_the_command_that_makes_them_active() {
+    let scene = Scene::coming("lives-here");
+    scene.copy().done();
+    scene.finish().done();
+    pasted(
+        &scene.dir,
+        &format!("solarpds deactivate here.db {}", scene.did),
+    )
+    .done();
+    let said = scene.copy().stopped(&["names this server"]);
+    pasted(&scene.dir, &printed(&said, "solarpds activate")).done();
+    assert!(whereabouts(&scene).here);
+}
+
+/// A first run brought all of it, and the second is told to leave it there. What was
+/// deleted there in between is then live here again, and is named.
+#[test]
+fn what_an_earlier_run_brought_is_named_when_the_rest_is_left_there() {
+    let scene = Scene::coming("brought");
+    let (own, far) = (scene.own(), scene.far());
+    let there = scene.other.store();
+    // Nothing is written in the one of its own.
+    found(&there, &scene.did, &own, &[FAR], false);
+    write(&there, &scene.did, &far, "one", "x", &[]);
+    drop(there);
+    let named = |said: &str| {
+        let line = said
+            .lines()
+            .find(|line| line.starts_with("what is here of"));
+        let line = line.unwrap_or_default();
+        assert!(line.contains(&own) && line.contains(&far), "{said}");
+    };
+    let plain = scene.run(scene.in_args(), &["--without-spaces"]).done();
+    assert!(!plain.contains("what is here of"), "{plain}");
+    scene.copy().done();
+    let again = scene.run(scene.in_args(), &["--without-spaces"]).done();
+    named(&again);
+    let flags = ["--without-spaces", "--token", "12345-ABCDE"];
+    named(&scene.run(scene.in_args(), &flags).done());
+}
+
+/// Of the spaces there one is brought, one is asked to be left, one stays deleted
+/// here, and one does not come whole.
+#[test]
+fn how_many_spaces_are_here_is_counted_by_what_is_here() {
+    let scene = Scene::going("count");
+    let [came, left, gone, broken] =
+        ["came", "left", "gone", "broken"].map(|name| room(&scene.did, name));
+    found(&scene.here(), &scene.did, &gone, &[FAR], false);
+    scene.leave(&[]).done();
+    // It is deleted here by a tool that has nothing to do with the move.
+    scene.copy().done();
+    let here = scene.here();
+    while_active(&here, &scene.did, || {
+        let hosted = here.hosted_space(space(&gone)).unwrap().unwrap();
+        here.space_delete(&hosted, now()).unwrap();
+    });
+    let there = scene.other.store();
+    for uri in [&came, &left, &broken] {
+        found(&there, &scene.did, uri, &[FAR], false);
+        write(&there, &scene.did, uri, "one", "x", &[]);
+    }
+    let (pds, ill) = (scene.other.clone(), broken.clone());
+    scene.other.twist(move |req| {
+        (req.nsid == "com.atproto.space.getRepo" && req.asked("space") == ill)
+            .then(|| pds.answer(req).cut(60))
+    });
+    let ran = scene.run(scene.in_args(), &["--leave-space", &left]);
+    let said = ran.stopped(&["1 of ", "could not be copied"]);
+    says(&said, "has 4 spaces at ");
+    says(
+        &said,
+        ", and 1 of them are here, and 1 are left there, as --leave-space asks: ",
+    );
+}
+
+/// What an account that has moved away left here is shown as that, and nobody is
+/// said to be waiting to hear of it. What it deleted, or has nothing in, is not.
+#[test]
+fn what_an_account_left_here_is_listed_as_that() {
+    let scene = Scene::going("listed");
+    let [own, gone, bare] = ["own", "gone", "bare"].map(|name| room(&scene.did, name));
+    let far = scene.far();
+    let here = scene.here();
+    for uri in [&own, &gone, &bare] {
+        found(&here, &scene.did, uri, &[FAR], false);
+    }
+    for uri in [&own, &gone, &far] {
+        write(&here, &scene.did, uri, "one", "x", &[]);
+    }
+    let hosted = here.hosted_space(space(&gone)).unwrap().unwrap();
+    here.space_delete(&hosted, now()).unwrap();
+    drop(here);
+    let list = || pasted(&scene.dir, "solarpds spaces list here.db").done();
+    let before = list();
+    says(&before, "has still to hear");
+    assert!(
+        before.contains(&bare) && !before.contains(&gone),
+        "{before}"
+    );
+    scene.leave(&[]).done();
+    let after = list();
+    let of = |uri: &str| {
+        let mut lines = after.lines().skip_while(|line| line.trim() != uri).skip(1);
+        lines.next().unwrap_or_default().trim().to_owned()
+    };
+    assert!(of(&own).starts_with("not a space here any more"), "{after}");
+    assert!(of(&far).starts_with("1 record, "), "{after}");
+    assert!(!after.contains(&bare) && !after.contains(&gone), "{after}");
+    assert!(!after.contains("still to hear"), "{after}");
+}

@@ -438,15 +438,32 @@ fn a_refused_import_leaves_nothing_behind() {
     let other_key = SigningKey::from_bytes(Curve::P256, &[9; 32])
         .unwrap()
         .public();
+    let third_key = SigningKey::from_bytes(Curve::K256, &[8; 32])
+        .unwrap()
+        .public();
+    for before in [vec![], vec![third_key.clone()]] {
+        let options = ImportOptions {
+            key: Some(&other_key),
+            keys_before: &before,
+            ..Default::default()
+        };
+        assert!(matches!(
+            store.import_repo(&mut &whole[..], &options),
+            Err(ImportError::BadSignature)
+        ));
+        assert_untouched(&store, &dir);
+    }
+    // One that the account had before is as good.
     let options = ImportOptions {
         key: Some(&other_key),
+        keys_before: &[third_key, repo.key.public()],
         ..Default::default()
     };
-    assert!(matches!(
-        store.import_repo(&mut &whole[..], &options),
-        Err(ImportError::BadSignature)
-    ));
-    assert_untouched(&store, &dir);
+    let second = TempDir::new("signed-before");
+    Store::open(&second.file("a.db"))
+        .unwrap()
+        .import_repo(&mut &whole[..], &options)
+        .unwrap();
 
     // The revision is later than the caller's clock allows.
     let options = ImportOptions {
@@ -465,7 +482,7 @@ fn a_refused_import_leaves_nothing_behind() {
         expect_did: Some(DID),
         key: Some(&key),
         latest_rev_micros: Some(repo.commit.rev.timestamp_micros()),
-        deactivated: false,
+        ..Default::default()
     };
     store.import_repo(&mut &whole[..], &options).unwrap();
     assert_eq!(store.account_dids().unwrap(), vec![DID.to_owned()]);

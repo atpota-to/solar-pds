@@ -13,7 +13,8 @@
 
 use super::repo::next_tid;
 use super::{
-    Bound, Changed, Hosted, SpaceCommitted, SpaceError, SpaceStep, Standing, listeners, schema,
+    Bound, Changed, Hosted, SpaceCommitted, SpaceError, SpaceStep, Standing, listeners, same,
+    schema,
 };
 use crate::session::micros;
 use crate::{Account, Error, Store, WriteError, account_row, rev_column};
@@ -294,8 +295,9 @@ impl Store {
     }
 
     /// Makes the account a space of its own under a policy, or makes one again
-    /// that it had deleted. Its own revision, and its authority's repo's, go on
-    /// from where they were.
+    /// that it had deleted or taken along to another server. Its own revision, and
+    /// its authority's repo's, go on from where they were, and there is nothing in
+    /// that repo: see [`Store::begin_anew`].
     ///
     /// Under a policy that is published, the authority's repo has a record of
     /// it at once, and the authority is the space's first writer.
@@ -309,21 +311,50 @@ impl Store {
         if space.authority().as_str() != account.did {
             return Err(SpaceError::NotTheAuthority);
         }
-        self.change(account, |tx| {
+        let changed = self.change(account, |tx| {
             schema::ensure(tx)?;
-            if self
-                .hosted_space(space)?
-                .is_some_and(|hosted| hosted.policy().is_some())
-            {
+            if self.is_live(space)? {
                 return Err(SpaceError::SpaceExists);
             }
             self.others_can_read(account, policy)?;
+            let mut emptied = self.begin_anew(tx, account, space, now_micros)?;
             take_on(tx, account, space, policy)?;
+            let published = self.publish_policy(tx, account, space, policy, now_micros)?;
+            if let (Some(done), None) = (&mut emptied, &published) {
+                self.note_writer(tx, space, &account.did, done, now_micros)?;
+            }
             Ok(Changed {
-                repo: self.publish_policy(tx, account, space, policy, now_micros)?,
+                repo: latest(emptied, published),
                 removed: Vec::new(),
             })
-        })
+        })?;
+        self.clear_spare_rows(now_micros);
+        Ok(changed)
+    }
+
+    /// Whether a space is here with a policy, its authority being an account here.
+    pub(super) fn is_live(&self, space: SpaceRef<'_>) -> Result<bool, Error> {
+        Ok(self
+            .hosted_space(space)?
+            .is_some_and(|hosted| hosted.policy().is_some()))
+    }
+
+    /// Lets go of what is left of a space of the account's own that is not here,
+    /// before one is made in its place: what the account had written in it, for
+    /// whoever is let in to the new one was not to read that, and what was known of
+    /// it at another server.
+    ///
+    /// The repo of a space that was deleted is empty already. One that has gone to
+    /// another server with its authority is still here.
+    pub(super) fn begin_anew(
+        &self,
+        tx: &Transaction<'_>,
+        account: &Account,
+        space: SpaceRef<'_>,
+        now_micros: u64,
+    ) -> Result<Option<SpaceCommitted>, SpaceError> {
+        same::forget(tx, account.id, space)?;
+        self.clear_in(tx, account, space, &|_| true, now_micros)
     }
 
     /// Changes a space's policy. One of another type than it had has nothing

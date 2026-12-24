@@ -56,6 +56,12 @@ writers of a space that a move brought may be more than were copied, and
 no signed commit and no event in any of them: [spaces.md](spaces.md) has how a
 repo in a space differs from a public one.
 
+One more table, `same_at`, is made by the first [move](identity.md#moving-in-and-out)
+of an account that has something in spaces. It has a row for each account and
+space: the server that what is here of it was last the same at, and what stood
+here and there then, as digests. It is in no version, and a program that does
+not know it leaves it alone.
+
 Reading or listing records uses the `record` table alone and never touches
 the tree. An export is the commit and two table scans. Both tables of
 blocks are also indexed by revision, so that an export of what changed since

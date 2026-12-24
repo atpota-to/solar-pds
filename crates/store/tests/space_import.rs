@@ -164,15 +164,7 @@ fn a_repo_taken_in_has_the_archives_records_and_digest_and_a_later_revision() {
         let had = Some((done.rev, u32::MAX));
         assert!(w.store.space_ops(&of, had, &mut |_| panic!()).unwrap());
         assert_eq!(w.store.space_owed(9).unwrap().len(), 1);
-        assert_eq!(
-            w.store.space_source(&of).unwrap(),
-            Some((head.rev, head.data))
-        );
     }
-    // Once it is written to it is no longer what came.
-    w.write(&uri, &made(&mut rng, 1, 5));
-    let of = w.store.space_head(&w.alice, space(&uri)).unwrap().unwrap();
-    assert_eq!(w.store.space_source(&of).unwrap(), None);
 }
 
 /// A move: out of one store, its account shut off there, and into another.
@@ -230,8 +222,13 @@ fn a_repo_moved_from_one_store_to_another_is_the_same_there() {
         .space_head(&to.alice, space(&uri))
         .unwrap()
         .unwrap();
-    let source = to.store.space_source(&of).unwrap();
-    assert_eq!(source, Some((head.rev, head.data)));
+    let same = to
+        .store
+        .space_same(&to.alice, space(&uri))
+        .unwrap()
+        .unwrap();
+    assert_eq!(same.there, Some((head.rev, head.data)));
+    assert_eq!(same.here, to.store.space_written_data(&of).unwrap());
 }
 
 /// The revision goes on from whichever is the latest of the three: a move from
@@ -883,11 +880,14 @@ fn what_a_space_publishes_is_written_anew_from_its_settings_here() {
         let head = w.import(uri, &archive(ALICE, uri, START, &theirs)).unwrap();
         assert_eq!(w.records(uri), records);
         // What came is known by its own digest, not by that of what was kept.
-        let of = w.store.space_head(&w.alice, space(uri)).unwrap().unwrap();
-        let source = w.store.space_source(&of).unwrap().unwrap();
         let came = archive_head(&mut &archive(ALICE, uri, START, &theirs)[..]).unwrap();
-        assert_eq!(source, (came.rev, came.data));
         assert_ne!(head.data, came.data);
+        w.store.deactivate(ALICE, START).unwrap();
+        w.import(uri, &archive(ALICE, uri, START, &theirs)).unwrap();
+        let same = w.store.space_same(&w.alice, space(uri)).unwrap().unwrap();
+        assert_eq!(same.there, Some((came.rev, came.data)));
+        assert_eq!(same.here, head.data);
+        w.store.activate(ALICE, START).unwrap();
     }
 }
 

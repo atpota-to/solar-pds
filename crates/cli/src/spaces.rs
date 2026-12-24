@@ -94,7 +94,9 @@ fn list(args: &[String]) -> Result<(), String> {
     show_owed_to_services(&store, only.map(String::as_str))
 }
 
-/// Shows one account, and each space it has a repo in or is the authority of.
+/// Shows one account, and each space it has a repo in or is the authority of. A
+/// space of its own that it took along to another server is there now, and what it
+/// wrote in it is still here.
 fn show_account(store: &Store, account: &Account) -> Result<(), String> {
     let failed = |e: Error| e.to_string();
     let handle = account.handle.as_deref().unwrap_or("(no handle)");
@@ -103,41 +105,35 @@ fn show_account(store: &Store, account: &Account) -> Result<(), String> {
     } else {
         "not on"
     };
-    let asleep = match store.account_status(account).map_err(failed)? {
-        Some(_) => ", the account is not active",
-        None => "",
+    let active = store.account_status(account).map_err(failed)?.is_none();
+    let asleep = if active {
+        ""
+    } else {
+        ", the account is not active"
     };
     println!("{}  {handle}  spaces {on}{asleep}", account.did);
-    let mut last: Option<String> = None;
-    loop {
-        let mut page = Vec::new();
-        store
-            .spaces_of(account, None, None, last.as_deref(), &mut |space| {
-                page.push(space.to_owned());
-                page.len() < PAGE
-            })
-            .map_err(failed)?;
-        for space in &page {
-            show_space(store, account, space)?;
-        }
-        last = page.pop();
-        if last.is_none() {
-            return Ok(());
-        }
+    let mut all = Vec::new();
+    store
+        .spaces_here(account, &mut |space| all.push(space.to_owned()))
+        .map_err(failed)?;
+    for space in &all {
+        show_space(store, account, space, active)?;
     }
+    Ok(())
 }
 
 /// Shows one space: the account's repo in it, and what the space is if the
-/// account is its authority.
-fn show_space(store: &Store, account: &Account, uri: &str) -> Result<(), String> {
+/// account is its authority. Of one that the account has deleted, or has nothing in,
+/// nothing is shown. Whether the account is `active` says whether anybody is told
+/// what it wrote.
+fn show_space(store: &Store, account: &Account, uri: &str, active: bool) -> Result<(), String> {
     let failed = |e: Error| e.to_string();
     let space = space_named(uri)?;
-    println!("  {uri}");
     let hosted = store.hosted_space(space).map_err(failed)?;
-    if let Some(hosted) = &hosted
-        && hosted.account.did == account.did
-    {
-        println!("    {}", what_it_is(store, hosted)?);
+    let own = space.authority().as_str() == account.did;
+    let kept = hosted.as_ref().filter(|_| own);
+    if kept.is_some_and(|kept| kept.policy().is_none()) {
+        return Ok(());
     }
     // As of one moment, so that the size is that of the revision.
     let repo = store
@@ -149,6 +145,18 @@ fn show_space(store: &Store, account: &Account, uri: &str) -> Result<(), String>
             Ok::<_, Error>(Some((head, size, word)))
         })
         .map_err(failed)?;
+    let written = repo.as_ref().is_some_and(|(_, size, _)| size.records != 0);
+    if kept.is_none() && (repo.is_none() || (own && !written)) {
+        return Ok(());
+    }
+    println!("  {uri}");
+    match kept {
+        Some(kept) => println!("    {}", what_it_is(store, kept)?),
+        None if own => println!(
+            "    not a space here any more: what was written in it before the account left"
+        ),
+        None => {}
+    }
     let Some((head, size, word)) = repo else {
         println!("    nothing written");
         return Ok(());
@@ -168,7 +176,7 @@ fn show_space(store: &Store, account: &Account, uri: &str) -> Result<(), String>
             .is_none(),
         None => false,
     };
-    if let Some(word) = how_far(word, here) {
+    if let Some(word) = how_far(word, here).filter(|_| active) {
         println!("    {word}");
     }
     Ok(())
@@ -640,5 +648,19 @@ fn renew(args: &[String]) -> Result<(), String> {
         count(renewed.repos, "repo in a space", "repos in spaces"),
         count(renewed.spaces, "space hosted here", "spaces hosted here")
     );
+    println!(
+        "an account that has moved away since the copy was made is active here again, as it was \
+         then, and is not to be: run `solarpds deactivate {} <did>`, and then the move-out that it \
+         left by once more",
+        crate::moving::typed(path)
+    );
+    if renewed.kept != 0 {
+        println!(
+            "{} of accounts that are not active here stay at the revision they have. If one of \
+             those is made active here with `solarpds activate {} <did>`, run this once more",
+            count(renewed.kept, "repo in a space", "repos in spaces"),
+            crate::moving::typed(path)
+        );
+    }
     Ok(())
 }

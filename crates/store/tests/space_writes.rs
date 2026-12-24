@@ -828,8 +828,9 @@ fn two_spaces_keep_to_themselves_and_share_a_blob() {
     check_whole(&w.conn);
 }
 
-/// Where an import left the repo is kept so that the same archive can be sent
-/// again, which must not undo what was written since.
+/// What an older program wrote beside a repo of what it had sent along holds until
+/// somebody writes in the repo or clears it: a write that is no longer the same
+/// there must not be taken for one that is.
 #[test]
 fn a_write_or_a_clearing_ends_what_an_import_left() {
     let dir = TempDir::new("space-source");
@@ -845,22 +846,15 @@ fn a_write_or_a_clearing_ends_what_an_import_left() {
         .space_write(&alice, space(&far), &write, START)
         .unwrap()
         .unwrap();
-    let left = || -> (Option<i64>, Option<Vec<u8>>) {
-        conn.query_row(
-            "SELECT r.source_rev, r.source_data
-             FROM space_repo r JOIN space s ON s.id = r.space WHERE s.uri = ?1",
-            [&far],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .unwrap()
-    };
+    let left = || store.space_same(&alice, space(&far)).unwrap();
     for clear in [false, true] {
+        assert_eq!(left(), None);
         conn.execute(
-            "UPDATE space_repo SET source_rev = 5, source_data = zeroblob(32)",
+            "UPDATE space_repo SET source_rev = rev, source_data = data",
             [],
         )
         .unwrap();
-        assert!(left().0.is_some());
+        assert!(left().unwrap().went);
         if clear {
             store.space_clear(&alice, space(&far), &|_| true, START)
         } else {
@@ -869,6 +863,6 @@ fn a_write_or_a_clearing_ends_what_an_import_left() {
         }
         .unwrap()
         .unwrap();
-        assert_eq!(left(), (None, None));
+        assert_eq!(left(), None);
     }
 }

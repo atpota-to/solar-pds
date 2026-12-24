@@ -5,6 +5,11 @@
 //! it. A revision never goes back, so those who saw a later one than the copy
 //! has take nothing from this server until its revisions have passed what they
 //! saw, which nobody here knows. The clock has passed it.
+//!
+//! The repos of accounts that are not active here keep theirs. Nobody is served
+//! them, and one that is of an account which has moved away shows by its revision
+//! that it is older than what the account took along: with a new one it would pass
+//! for the newer when the account comes back.
 
 use super::repo::{digest_column, next_rev};
 use super::{SpaceCommitted, SpaceError, schema};
@@ -21,6 +26,8 @@ const AT_ONCE: usize = 16;
 pub struct Renewed {
     /// Repos in spaces.
     pub repos: u64,
+    /// Repos that keep the one they have, as their accounts are not active here.
+    pub kept: u64,
     /// Spaces whose authority is here.
     pub spaces: u64,
 }
@@ -32,15 +39,14 @@ struct Row {
     rev: i64,
     data: [u8; 32],
     did: String,
-    active: bool,
     space: i64,
     uri: String,
 }
 
 impl Store {
-    /// Gives every repo in a space, and every space whose authority is here,
-    /// the next revision by the clock, which has to be right. What is in them
-    /// stays as it is.
+    /// Gives every repo in a space of an account that is active here, and every
+    /// space whose authority is here, the next revision by the clock, which has to
+    /// be right. What is in them stays as it is.
     ///
     /// The logs of operations are emptied, since what they would tell somebody
     /// who saw more than the copy has is wrong: everybody reads each repo as a
@@ -83,6 +89,12 @@ impl Store {
             }
             Ok(true)
         })? {}
+        renewed.kept = self.conn.query_row(
+            "SELECT count(*) FROM space_repo r JOIN account a ON a.id = r.account
+             WHERE a.status IS NOT NULL",
+            [],
+            |row| Ok(row.get::<_, i64>(0)?.unsigned_abs()),
+        )?;
         self.announce();
         Ok(renewed)
     }
@@ -117,8 +129,6 @@ impl Store {
              WHERE id = ?1",
         )?
         .execute((repo.id, number))?;
-        let space =
-            SpaceRef::new(&repo.uri).map_err(|_| Error::Corrupt("a stored space's reference"))?;
         // A writer that was taken out has not written, and stays out until it
         // does.
         let taken_out = tx
@@ -131,7 +141,9 @@ impl Store {
         if taken_out {
             tx.prepare_cached("UPDATE space_repo SET told = rev WHERE id = ?1")?
                 .execute([repo.id])?;
-        } else if repo.active || space.authority().as_str() == repo.did {
+        } else {
+            let space = SpaceRef::new(&repo.uri)
+                .map_err(|_| Error::Corrupt("a stored space's reference"))?;
             let mut done = SpaceCommitted {
                 repo: repo.id,
                 rev,
@@ -147,12 +159,12 @@ impl Store {
     }
 }
 
-/// The repo after this one, by its number.
+/// The repo after this one, by its number, of an account that is active here.
 fn repo_after(tx: &Transaction<'_>, last: i64) -> Result<Option<Row>, Error> {
     let mut stmt = tx.prepare_cached(
-        "SELECT r.id, r.rows, r.rev, r.data, a.did, a.status IS NULL, s.id, s.uri
+        "SELECT r.id, r.rows, r.rev, r.data, a.did, s.id, s.uri
          FROM space_repo r JOIN account a ON a.id = r.account JOIN space s ON s.id = r.space
-         WHERE r.id > ?1 ORDER BY r.id LIMIT 1",
+         WHERE r.id > ?1 AND a.status IS NULL ORDER BY r.id LIMIT 1",
     )?;
     let mut found = stmt.query([last])?;
     let Some(row) = found.next()? else {
@@ -164,8 +176,7 @@ fn repo_after(tx: &Transaction<'_>, last: i64) -> Result<Option<Row>, Error> {
         rev: row.get(2)?,
         data: digest_column(row.get_ref(3)?.as_blob().map_err(rusqlite::Error::from)?)?,
         did: row.get(4)?,
-        active: row.get(5)?,
-        space: row.get(6)?,
-        uri: row.get(7)?,
+        space: row.get(5)?,
+        uri: row.get(6)?,
     }))
 }

@@ -10,6 +10,7 @@ use crate::oauth_support::{claims, now};
 use crate::space_support::{Asked, Ill, by_members, send, until};
 use serde_json::{Value as Json, json};
 use solarpds_space::Member;
+use solarpds_store::space::CameFrom;
 use std::sync::{Arc, Mutex};
 
 /// Starts Ann's server again, and waits until it has asked everybody.
@@ -467,7 +468,17 @@ fn who_was_taken_out_where_a_space_was_is_not_let_in_by_being_asked() {
         let ann = store.account(&two.ann.did).unwrap().unwrap();
         let since = store.space_copy_since(space, at).unwrap();
         store
-            .space_meta_import_since(&ann, space, &mut &copy[..], Some(since), at)
+            .space_meta_import_from(
+                &ann,
+                space,
+                &mut &copy[..],
+                CameFrom {
+                    server: "https://old.example.com",
+                    repo_follows: false,
+                    since: Some(since),
+                },
+                at,
+            )
             .unwrap();
         // His server's clock may be behind by a few minutes, and not by more.
         let wrote = if is_after {

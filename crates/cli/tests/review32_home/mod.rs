@@ -48,10 +48,11 @@ pub fn moved_by_another_tool(scene: &Scene, from: &Pds, to: &Pds) {
         new.import_repo(&mut &car[..], &options).unwrap();
         let key = SigningKey::from_bytes(Curve::K256, &[0x42; 32]).unwrap();
         new.set_signing_key(did, &key).unwrap();
-        let who = new.account(did).unwrap().unwrap();
-        new.set_kem_key(&who, &[0x43; 32]).unwrap();
     }
     let who = new.account(did).unwrap().unwrap();
+    if new.kem_key(&who).unwrap().is_none() {
+        new.set_kem_key(&who, &[0x43; 32]).unwrap();
+    }
     let signing = new.signing_key_public(&who).unwrap().unwrap();
     let kem = SigningKey::from_bytes(Curve::P256, &new.kem_key(&who).unwrap().unwrap())
         .unwrap()

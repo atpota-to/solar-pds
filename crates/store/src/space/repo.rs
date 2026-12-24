@@ -2,7 +2,7 @@
 
 use super::{Bound, SpaceCommitted, SpaceError, SpaceHead, SpaceWrite, links, oplog, rows, schema};
 use crate::{Account, Error, Record, Store, WriteError, cid_column, rev_column, rev_value};
-use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_drisl::Cid;
 use solarpds_space::{Policy, SetHash, reserved};
 use solarpds_syntax::{Nsid, RepoPath, SpaceRef, Tid};
@@ -89,8 +89,8 @@ pub(super) fn space_number(tx: &Transaction<'_>, space: SpaceRef<'_>) -> Result<
 }
 
 /// The set hash of the rows under a number.
-fn state(tx: &Transaction<'_>, rows: i64) -> Result<SetHash, Error> {
-    let found: Option<Option<SetHash>> = tx
+pub(super) fn state(conn: &Connection, rows: i64) -> Result<SetHash, Error> {
+    let found: Option<Option<SetHash>> = conn
         .prepare_cached("SELECT state FROM space_state WHERE repo = ?1")?
         .query_row([rows], |row| {
             Ok(SetHash::from_bytes(row.get_ref(0)?.as_blob()?))
@@ -579,8 +579,7 @@ impl Store {
     }
 
     /// Gives a repo a new head. What its host was last told stays as it is, and
-    /// a host that had been given up on is tried once more. An archive the repo
-    /// came from is now behind it.
+    /// a host that had been given up on is tried once more.
     fn move_head(
         &self,
         tx: &Transaction<'_>,
@@ -590,7 +589,7 @@ impl Store {
     ) -> Result<(), Error> {
         tx.prepare_cached(
             "UPDATE space_repo SET rows = ?2, rev = ?3, data = ?4, ops = ?5, floor = ?6,
-                tries = min(tries, ?7), source_rev = NULL, source_data = NULL
+                tries = min(tries, ?7)
              WHERE id = ?1",
         )?
         .execute((

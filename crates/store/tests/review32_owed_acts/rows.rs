@@ -15,7 +15,7 @@ pub mod only {
     }
 
     pub fn gone(store: &Store, who: &Account, space: SpaceRef<'_>, now: u64) -> String {
-        format!("{:?}", store.space_repo_gone(who, space, now))
+        format!("{:?}", store.space_repo_gone(who, space, "", now))
     }
 }
 

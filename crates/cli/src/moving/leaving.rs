@@ -3,21 +3,34 @@
 //! blobs those name.
 //!
 //! All of it is sent while the account is deactivated here and its identity
-//! still names this server, and nothing here is changed by it. Only once the
-//! account is active there does this server let go of its spaces, and keep of
-//! its repos in them that they went along: when it comes home, what the other
-//! server has of them then is what became of them.
+//! still names this server, and nothing here is changed by it. Where the account
+//! has been before, that server may have something in the same spaces. What is to
+//! be done with each is decided before anything is changed at either, by [`way`]:
+//! what has been changed there since it was the same here is left, and where that
+//! cannot be told, the account's owner is asked.
+//!
+//! Only once the account is active there does this server let go of its spaces.
+//! What it keeps of its repos in them it knows to be the same there: when the
+//! account comes home, what the other server has of them then is what became of
+//! them.
 
-use super::listed::{Head, each_space, head_there};
+use super::listed::{Head, each_space, head_there, settings_there, side_there};
 use super::remote::{Failed, Remote, object};
-use super::{Few, space_of, unended};
+use super::same::{Going, Side, Way, half_sent, same_now, way};
+use super::{Few, address, recommended, space_of, typed, unended};
+use crate::now_micros;
 use solarpds_drisl::{Cid, Value};
-use solarpds_store::space::{SpaceHead, archive_whole};
+use solarpds_repo::plc::State;
+use solarpds_space::{Commit, star};
+use solarpds_store::space::{
+    SameAt, Settings, SpaceError, SpaceHead, archive_whole, nothing_written,
+};
 use solarpds_store::{Account, Store};
-use solarpds_syntax::{SpaceRef, Tid};
+use solarpds_syntax::{Did, SpaceRef, Tid};
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
-use std::io::{Seek, SeekFrom};
+use std::io::{Seek, SeekFrom, Write};
 
 /// What an archive is sent as.
 const ARCHIVE: &str = "application/vnd.dasl.star";
@@ -34,7 +47,34 @@ pub(super) struct Leaving<'a> {
     pub(super) account: &'a Account,
     /// The server it moves to, with its session there.
     pub(super) new: &'a Remote,
+    /// What the account's identity says there, or is to say, once that has been
+    /// asked: see [`Leaving::its`].
+    pub(super) its: OnceCell<State>,
+    /// The spaces in which what is here is to take the place of what is there,
+    /// whatever that is.
+    pub(super) replace: &'a [String],
+    /// The spaces that are to stay as they are, at both.
+    pub(super) leave: &'a [String],
 }
+
+/// What is to be done with those of an account's spaces that are not simply sent.
+#[derive(Debug, Default)]
+pub(super) struct Looked {
+    /// What was here when they were looked at, of every space.
+    stood: Vec<(String, Side)>,
+    /// Those of which nothing is sent.
+    stay: BTreeSet<String>,
+    /// Those in which the account has something there, and no repo here.
+    empty: BTreeSet<String>,
+    /// Those that the account has deleted here, and that are to be deleted there.
+    pub(super) delete: BTreeSet<String>,
+    /// Those of the account's own that are there.
+    live: BTreeSet<String>,
+}
+
+/// How many spaces are told of at length when it is not clear what is to be done
+/// with them. The others are only counted.
+const TOLD: usize = 3;
 
 /// What was sent.
 #[derive(Debug, Default)]
@@ -129,13 +169,350 @@ impl Leaving<'_> {
         )
     }
 
-    /// Sends all of it, and sees after each repo that the new server has what it
-    /// was sent. The first that fails ends it.
-    pub(super) fn send(&self) -> Result<SentSpaces, String> {
+    /// What the new server would have the account's identity say, or what that says
+    /// once it names that server.
+    pub(super) fn its(&self) -> Result<&State, Failed> {
+        if let Some(its) = self.its.get() {
+            return Ok(its);
+        }
+        let its = recommended(self.new)?;
+        Ok(self.its.get_or_init(|| its))
+    }
+
+    /// The new server's address as the identity is to name it, by which it is
+    /// known when what is here was the same there.
+    fn server(&self) -> Result<String, Failed> {
+        Ok(self.its()?.pds().map(address).unwrap_or_default())
+    }
+
+    /// Looks at what the new server has of the account's spaces, from a time that
+    /// the account was there before, and decides what is to be done with each.
+    /// Nothing has been changed by then. It is an error if the owner is to say
+    /// what is to be done with one, and all that can be said of those has been
+    /// said. `was_there` is whether the account was there before this run: of one
+    /// that it made there is nothing but what the list names.
+    pub(super) fn look(&self, was_there: bool) -> Result<Looked, String> {
+        let (did, to) = (self.account.did.as_str(), self.new.base.as_str());
+        let mut looked = Looked {
+            stood: self.stands()?,
+            ..Looked::default()
+        };
+        let mut here = self.here()?;
+        // Put in one by one: collecting has them sorted, which takes 3 KiB of code.
+        let mut unknown = BTreeSet::new();
+        for space in self.replace.iter().chain(self.leave) {
+            if !here.contains(space) {
+                unknown.insert(space.clone());
+            }
+        }
+        let some = !here.is_empty() || !unknown.is_empty();
+        if !some && !was_there {
+            return Ok(looked);
+        }
+        let mut asked = (Few::default(), Vec::new());
+        let mut only_there = Few::default();
+        let heard = each_space(self.new, did, self.leave, &mut |listed| {
+            unknown.remove(&listed.space);
+            let space = listed.space()?;
+            let head = &listed.head;
+            let is_here = here.remove(&listed.space)
+                && self.decide(space, Some(head.clone()), &mut looked, &mut asked)?;
+            let written = |(_, data)| data != nothing_written();
+            if !is_here
+                && (self.is_own(space) || head.clone().is_ok_and(|h| h.is_some_and(written)))
+            {
+                only_there.add(&listed.space);
+            }
+            Ok(())
+        });
+        // Whoever has nothing here has nothing to be asked about, and goes also to a
+        // server that does not answer this.
+        if some {
+            heard?;
+        }
+        if only_there.all != 0 {
+            println!(
+                "{did} has something from before at {to} in {only_there} that is not here: it stays \
+                 there as it is, and is {did}'s again once the move is done"
+            );
+        }
+        if let Some(space) = unknown.first() {
+            return Err(format!(
+                "nothing is known of {space}, which was named to this command: {to} has no such \
+                 space of {did}'s, and there is none here"
+            ));
+        }
+        for name in &here {
+            // A list may leave out what is there, so each is asked for by its name.
+            if self.leave.contains(name) {
+                looked.stay.insert(name.clone());
+            } else if was_there {
+                self.decide(space_of(name)?, None, &mut looked, &mut asked)?;
+            }
+        }
+        let (asked, told) = asked;
+        if asked.all == 0 {
+            return Ok(looked);
+        }
+        println!(
+            "{} of {did}'s spaces have something at {to} that did not come from here, and something \
+             else here, and nobody can tell which is to stay:",
+            asked.all
+        );
+        for told in told {
+            println!("{told}");
+        }
+        Err(format!(
+            "what is to be done with {asked} is to be said first. Nothing was changed at either \
+             server{as_it_was}. --without-spaces moves without any of them",
+            as_it_was = if self.is_active() {
+                format!(", and {did} is as it was")
+            } else {
+                String::new()
+            },
+        ))
+    }
+
+    /// Whether what is here is still what was looked at. The account may have
+    /// written something, or an app of its own have made a space, until the
+    /// account was deactivated.
+    pub(super) fn is_still(&self, looked: &Looked) -> Result<bool, String> {
+        Ok(self.stands()? == looked.stood)
+    }
+
+    /// What there is here of every space, but for who else has written in it.
+    fn stands(&self) -> Result<Vec<(String, Side)>, String> {
+        let mut all = Vec::new();
+        for space in self.here()? {
+            let (side, _) = Side::here(self.store, self.account, space_of(&space)?)?;
+            all.push((space, side));
+        }
+        Ok(all)
+    }
+
+    /// The names of the spaces of which there is anything here: see
+    /// [`Store::spaces_here`].
+    fn here(&self) -> Result<BTreeSet<String>, String> {
+        let mut all = BTreeSet::new();
+        self.store
+            .spaces_here(self.account, &mut |space| {
+                all.insert(space.to_owned());
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(all)
+    }
+
+    /// Whether a space is the account's own.
+    fn is_own(&self, space: SpaceRef<'_>) -> bool {
+        space.authority().as_str() == self.account.did
+    }
+
+    /// Decides on one space, of which `head` is what the list says of the account's
+    /// repo, if it names the space. Those that the owner is to be asked about are
+    /// counted in `asked`, with what is to be said of the first of them. Says whether
+    /// there is anything of it here that could go there.
+    fn decide(
+        &self,
+        space: SpaceRef<'_>,
+        head: Option<Result<Option<Head>, String>>,
+        looked: &mut Looked,
+        (asked, told): &mut (Few, Vec<String>),
+    ) -> Result<bool, String> {
+        let to = &self.new.base;
+        let (here, known) = Side::here(self.store, self.account, space)?;
+        // What is left here of a space that is not is not sent.
+        if here.settings == Settings::Not && (self.is_own(space) || here.repo.is_none()) {
+            return Ok(false);
+        }
+        let name = space.as_str().to_owned();
+        if self.leave.contains(&name) {
+            println!(
+                "{space} is left at {to}, as --leave-space asks; what is here of it stays as it is"
+            );
+            looked.stay.insert(name);
+            return Ok(true);
+        }
+        let deleted = here.settings == Settings::Deleted;
+        let found = self.way(space, &here, known.as_ref(), head)?;
+        if found.as_ref().is_ok_and(|(there, _)| there.is_live()) {
+            looked.live.insert(name.clone());
+        }
+        let way = match &found {
+            _ if self.replace.contains(&name) => Way::Ours,
+            Ok((_, way)) => *way,
+            Err(_) => Way::Ask,
+        };
+        match way {
+            Way::Same | Way::Ours if deleted => {
+                if found.map_or(true, |(there, _)| there.is_live()) {
+                    looked.delete.insert(name);
+                }
+            }
+            Way::Same | Way::Ours => {
+                if here.repo.is_none() && found.map_or(true, |(there, _)| there.is_written()) {
+                    looked.empty.insert(name);
+                }
+            }
+            Way::Theirs => {
+                println!(
+                    "{space} is left as it is at {to}, which has another of it: nothing is here of \
+                     it that has not been there"
+                );
+                looked.stay.insert(name);
+            }
+            Way::Ask => {
+                asked.add(&name);
+                if told.len() < TOLD {
+                    let there = found.map(|(there, _)| there);
+                    told.push(self.which(space, &here, there)?);
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// What the new server has of a space, of which `head` is what the list says of
+    /// the account's repo, and what is to be done with it, where `here` and `known`
+    /// are what [`Side::here`] says of it. Or why that server does not say what it
+    /// has, which is a fault of this space alone.
+    fn way(
+        &self,
+        space: SpaceRef<'_>,
+        here: &Side,
+        known: Option<&SameAt>,
+        head: Option<Result<Option<Head>, String>>,
+    ) -> Result<Result<(Side, Way), String>, String> {
+        let head = match head.transpose() {
+            Ok(head) => head,
+            Err(why) => return Ok(Err(why)),
+        };
+        let mut there = match side_there(self.new, space, &self.account.did, self.store, head) {
+            Err(e) if e.status.is_some() => return Ok(Err(e.words)),
+            there => there?.0,
+        };
+        let way = |there: &Side, server| way(Going::Out, here, there, known, server);
+        let server = self.server()?;
+        let found = way(&there, &server);
+        // Each server writes some of the authority's own repo itself, so another
+        // digest need not be that the account has written something else.
+        let as_known = |all| {
+            known
+                .and_then(|known| known.there)
+                .is_some_and(|(_, then)| then == all)
+        };
+        if let (true, Way::Ask | Way::Theirs, Some(repo)) =
+            (self.is_own(space), found, &mut there.repo)
+            && !as_known(repo.all)
+        {
+            match self.written_there(space) {
+                Err(e) if e.status.is_some() => return Ok(Err(e.words)),
+                written => repo.written = Some(written?),
+            }
+            let found = way(&there, &server);
+            return Ok(Ok((there, found)));
+        }
+        Ok(Ok((there, found)))
+    }
+
+    /// The digest of what the account has written itself in a space of its own at
+    /// the new server.
+    fn written_there(&self, space: SpaceRef<'_>) -> Result<[u8; 32], Failed> {
+        let query = [("space", space.as_str()), ("repo", &self.account.did)];
+        let mut theirs = self.new.open("com.atproto.space.getRepo", &query)?;
+        archive_whole(&mut theirs.body).map_err(|e| Failed {
+            status: Some(200),
+            error: None,
+            words: theirs
+                .body
+                .failure()
+                .map_or_else(|| e.to_string(), |failure| failure.to_string()),
+        })
+    }
+
+    /// Says what there is of a space at both servers, or why it is not known what
+    /// is there, and how to have which.
+    fn which(
+        &self,
+        space: SpaceRef<'_>,
+        here: &Side,
+        there: Result<Side, String>,
+    ) -> Result<String, String> {
+        let (did, to) = (&self.account.did, &self.new.base);
+        let fault = |e: solarpds_store::Error| e.to_string();
+        let named = typed(space.as_str());
+        let ours = if here.settings == Settings::Deleted {
+            format!("{did} has deleted it here")
+        } else {
+            let mut ours = match self.head(space)? {
+                Some(head) => format!(
+                    "here there are {} records in it, at revision {}",
+                    self.store
+                        .space_size(&head, u64::MAX)
+                        .map_err(fault)?
+                        .records,
+                    head.rev
+                ),
+                None => format!("here {did} has no repo in it"),
+            };
+            if let Some(hosted) = self.store.hosted_space(space).map_err(fault)?
+                && here.is_live()
+            {
+                let mut members = 0u32;
+                self.store
+                    .space_members(&hosted, None, &mut |_, _| {
+                        members += 1;
+                        true
+                    })
+                    .map_err(fault)?;
+                ours.push_str(&format!(", and {members} members"));
+            }
+            ours
+        };
+        let theirs = match there {
+            Err(why) => format!("what {to} has is not known: {}", unended(&why)),
+            Ok(there) => {
+                let mut theirs = match there.repo {
+                    Some(repo) if there.is_left_over() => format!(
+                        "{to} has what was written in it before it went on from there, at revision \
+                         {}",
+                        repo.rev
+                    ),
+                    Some(repo) => format!("{to} has a repo in it at revision {}", repo.rev),
+                    None => format!("{to} has no repo in it"),
+                };
+                if there.is_live() {
+                    theirs.push_str(if there.settings == here.settings {
+                        ", and the same policy and members"
+                    } else {
+                        ", and another policy or other members"
+                    });
+                }
+                theirs
+            }
+        };
+        let replace = if here.settings == Settings::Deleted {
+            "have it deleted there too"
+        } else {
+            "have what is here take the place of what is there"
+        };
+        Ok(format!(
+            "{space}: {ours}; {theirs}. Give --replace-space {named} to {replace}, or --leave-space \
+             {named} to leave both as they are: what is here of it then stays in this store, where \
+             nobody is served it"
+        ))
+    }
+
+    /// Sends all of it but what is to stay as it is there, and sees after each repo
+    /// that the new server has what it was sent. From then on it is known to be the
+    /// same there. The first that fails ends it.
+    pub(super) fn send(&self, looked: &Looked) -> Result<SentSpaces, String> {
         let did = self.account.did.as_str();
         let mut sent = SentSpaces::default();
         let mut blobs = BTreeSet::new();
         self.each(&mut |space| {
+            if looked.stay.contains(space.as_str()) {
+                return Ok(());
+            }
             let failed = |why: String| {
                 format!(
                     "what {did} has in {space} could not be brought to {}: {}. Run move-out \
@@ -145,18 +522,52 @@ impl Leaving<'_> {
                     unended(&why)
                 )
             };
+            // As it was before it was sent: what is changed here meanwhile is not
+            // there.
+            let (here, _) = Side::here(self.store, self.account, space)?;
+            let server = self.server().map_err(|e| failed(e.words))?;
+            let keep = |same: &SameAt| {
+                self.store
+                    .space_same_keep(self.account, space, same)
+                    .map_err(|e| match e {
+                        SpaceError::Overtaken => "it has been changed here meanwhile".into(),
+                        e => e.to_string(),
+                    })
+                    .map_err(failed)
+            };
             // The space first: the new server writes some of the authority's
             // own repo in it from the policy and the members.
-            if space.authority().as_str() == did {
+            if self.is_own(space) {
+                // Until the repo has gone too it looks as if it had been emptied
+                // there.
+                if !looked.live.contains(space.as_str()) {
+                    keep(&half_sent(&here, &server))?;
+                }
                 let rev = self.send_meta(space).map_err(failed)?;
                 sent.own.insert(space.as_str().to_owned(), rev);
             }
-            self.send_repo(space).map_err(failed)?;
+            let empty = looked.empty.contains(space.as_str());
+            let there = self.send_repo(space, empty).map_err(failed)?;
             sent.blobs += self.send_blobs(space, &mut blobs).map_err(failed)?;
+            let there = Side::there(here.settings, there);
+            keep(&same_now(&here, &there, &server, true))?;
             sent.spaces += 1;
             Ok(())
         })?;
         Ok(sent)
+    }
+
+    /// Whether what is here of every space is what was sent, but for those that stay.
+    pub(super) fn all_sent(&self, looked: &Looked) -> Result<bool, String> {
+        let mut all = true;
+        self.each(&mut |space| {
+            if !looked.stay.contains(space.as_str()) {
+                let (here, known) = Side::here(self.store, self.account, space)?;
+                all &= self.went(&here, known.as_ref())?;
+            }
+            Ok(())
+        })?;
+        Ok(all)
     }
 
     /// Sends the policy, the members and the writers once more of the account's
@@ -173,37 +584,31 @@ impl Leaving<'_> {
         Ok(())
     }
 
-    /// Which of the spaces that the account has deleted here the new server has,
-    /// from a time the account was there before. To be asked before the identity
-    /// names that server: from then on the account can make another there of the
-    /// same name.
-    pub(super) fn deleted_here(&self) -> Result<BTreeSet<String>, String> {
-        let (deleted, mut there) = (self.deleted()?, BTreeSet::new());
-        if !deleted.is_empty() {
-            let did = self.account.did.as_str();
-            each_space(self.new, did, &[], &mut |listed| {
-                if deleted.contains(&listed.space) {
-                    there.insert(listed.space.clone());
-                }
-                Ok(())
-            })?;
+    /// The spaces of its own that the account has deleted here.
+    pub(super) fn deleted(&self) -> Result<BTreeSet<String>, String> {
+        let mut deleted = BTreeSet::new();
+        for name in self.here()? {
+            let settings = self.store.space_settings(self.account, space_of(&name)?);
+            if settings.map_err(|e| e.to_string())? == Settings::Deleted {
+                deleted.insert(name);
+            }
         }
-        Ok(there)
+        Ok(deleted)
     }
 
     /// Lets go of the account's spaces here, now that it is active at the new
     /// server and its identity names that one: what others here write in them is
-    /// told to it from now on. Not of one that the new server does not say it has,
-    /// with all that the account wrote in it here: what is let go of here is gone.
-    /// `let_go` names those that are to go whatever it says.
+    /// told to it from now on. What is let go of here is gone, so that is done
+    /// only with one that the new server has, and of which what is here is known
+    /// to have been the same there. `let_go` names those that are to go whatever
+    /// is known.
     ///
-    /// `deleted` are those that the account had deleted here, and which the new
-    /// server had all the same before the account was active there: they are
-    /// deleted there too. Without it, nobody knows by now whether one of them has
-    /// been made again there, so they are only named.
+    /// `deleted` are those that the account had deleted here, and that were to be
+    /// deleted there too when this run looked at them, before the account was
+    /// active there. Without it, nobody knows by now whether one of them has been
+    /// made again there, so they are only named.
     ///
-    /// Gives those that are still here. Once none is, it is kept of the account's
-    /// repos that they went along.
+    /// Gives those that are still here, but for those that were to stay.
     pub(super) fn let_go(
         &self,
         deleted: Option<&BTreeSet<String>>,
@@ -217,38 +622,42 @@ impl Leaving<'_> {
         // Its own that are here, until it is known of each whether it can go.
         let mut here = BTreeSet::new();
         self.each(&mut |space| {
-            if space.authority().as_str() == did {
+            if self.is_own(space) {
                 here.insert(space.as_str().to_owned());
             }
             Ok(())
         })?;
         let mut keep = BTreeSet::new();
-        let mut kept = |space: String, why: &str| {
-            if !let_go.contains(&space) {
+        let mut kept = |space: String, why: Option<String>| {
+            if let_go.contains(&space) {
+                return;
+            }
+            if !self.leave.contains(&space) {
+                let Some(why) = why else { return };
                 println!("{space} is not let go of here: {why}");
                 few.add(&space);
-                keep.insert(space);
             }
+            keep.insert(space);
         };
         let deleted_here = self.deleted()?;
-        let (mut still, mut went) = (Vec::new(), Vec::new());
-        each_space(self.new, did, &[], &mut |listed| {
-            let space = listed.space()?;
+        let mut still = Vec::new();
+        each_space(self.new, did, self.leave, &mut |listed| {
             if here.remove(&listed.space) {
-                if let Some(lacks) = self.has(space, &listed.head)? {
-                    kept(listed.space.clone(), &lacks);
-                }
+                let lacks = if self.leave.contains(&listed.space) {
+                    None
+                } else {
+                    self.lacks(listed.space()?, Some(listed.head.clone()))?
+                };
+                kept(listed.space.clone(), lacks);
             } else if deleted_here.contains(&listed.space) {
                 still.push(listed.space.clone());
-            } else if !listed.is_of(did)
-                && self.head(space)?.is_some()
-                && self.has(space, &listed.head)?.is_none()
-            {
-                went.push(listed.space.clone());
             }
             Ok(())
         })?;
         for space in still {
+            if self.leave.contains(&space) {
+                continue;
+            }
             if !deleted.is_some_and(|deleted| deleted.contains(&space)) {
                 println!(
                     "{space} was deleted here, and {to} has one of that name, from before or made \
@@ -266,43 +675,68 @@ impl Leaving<'_> {
             }
         }
         for space in here {
-            kept(space, &format!("{to} does not have it"));
+            let named = space_of(&space)?;
+            // A list may leave out what is there.
+            let lacks = if self.leave.contains(&space) || let_go.contains(&space) {
+                None
+            } else {
+                match settings_there(self.new, named, self.store).map(|(settings, _)| settings) {
+                    Ok(Settings::Deleted) => Some(format!("{to} does not have it")),
+                    Ok(_) => self.lacks(named, None)?,
+                    Err(e) if e.status.is_some() => Some(e.words),
+                    Err(e) => return Err(e.into()),
+                }
+            };
+            kept(space, lacks);
         }
         self.store
             .spaces_left_but(self.account, &keep)
             .map_err(|e| e.to_string())?;
-        if keep.is_empty() {
-            self.store
-                .spaces_went(self.account, &went)
-                .map_err(|e| e.to_string())?;
-        }
         Ok(few)
     }
 
-    /// What the new server lacks of a space that it lists, where the account's
-    /// repo in it is as `there`; `None` if it has all that the account wrote here.
-    /// It may have been written to there since, but not have gone back.
-    fn has(
+    /// Why what is here of a space that is at the new server is not to go; `None` if
+    /// it was the same there as it is here. It may have been changed there since.
+    /// `head` is what the list says of the account's repo in it, if it names it.
+    fn lacks(
         &self,
         space: SpaceRef<'_>,
-        there: &Result<Option<Head>, String>,
+        head: Option<Result<Option<Head>, String>>,
     ) -> Result<Option<String>, String> {
-        let Some(head) = self.head(space)? else {
-            return Ok(None);
-        };
-        if !self.store.space_written(&head).map_err(|e| e.to_string())? {
+        let (did, to) = (&self.account.did, &self.new.base);
+        let (here, known) = Side::here(self.store, self.account, space)?;
+        if self.went(&here, known.as_ref())? {
             return Ok(None);
         }
-        let (did, to) = (&self.account.did, &self.new.base);
-        Ok(match there {
-            Ok(Some((rev, _))) if *rev >= head.rev => None,
-            Ok(Some((rev, _))) => Some(format!(
-                "{to} has {did}'s repo in it at revision {rev}, which is before {}, where it is here",
-                head.rev
+        Ok(match self.way(space, &here, known.as_ref(), head)? {
+            Ok((there, Way::Same)) => {
+                // Nothing said so before now, as when this store was put back to a copy.
+                let same = same_now(&here, &there, &self.server()?, true);
+                self.store
+                    .space_same_keep(self.account, space, &same)
+                    .map_err(|e| e.to_string())?;
+                None
+            }
+            Ok((_, Way::Theirs)) => None,
+            Ok((there, _)) if there.repo.is_none() && here.is_written() => {
+                Some(format!("{to} does not have {did}'s repo in it"))
+            }
+            Ok(_) => Some(format!(
+                "{to} has something else of it, and it is not known that what is here was ever there"
             )),
-            Ok(None) => Some(format!("{to} does not have {did}'s repo in it")),
-            Err(why) => Some(why.clone()),
+            Err(why) => Some(why),
         })
+    }
+
+    /// Whether what is here of a space is as it was when it was the same at the new
+    /// server.
+    fn went(&self, here: &Side, known: Option<&SameAt>) -> Result<bool, String> {
+        // One of which only the settings were sent has not been there.
+        let whole = |known: &&SameAt| known.there.is_some() && here.is_as(known);
+        let Some(known) = known.filter(whole) else {
+            return Ok(false);
+        };
+        Ok(!known.server.is_empty() && known.server == self.server()?)
     }
 
     /// Where the account's repo in a space stands here, if there is one.
@@ -312,45 +746,21 @@ impl Leaving<'_> {
             .map_err(|e| e.to_string())
     }
 
-    /// The spaces of its own that the account has deleted here.
-    fn deleted(&self) -> Result<BTreeSet<String>, String> {
-        let mut deleted = BTreeSet::new();
-        self.store
-            .spaces_deleted(self.account, &mut |space| {
-                deleted.insert(space.to_owned());
-            })
-            .map_err(|e| e.to_string())?;
-        Ok(deleted)
-    }
-
     /// Says once all is done what is left here of what the account had in spaces:
     /// a copy of it stays in the store at this path.
     pub(super) fn say_what_stays(&self, path: &str) -> Result<(), String> {
         let (did, to) = (self.account.did.as_str(), self.new.base.as_str());
-        let mut all = BTreeSet::new();
-        self.store
-            .spaces_with_source(self.account, &mut |space| {
-                all.insert(space.to_owned());
-            })
-            .map_err(|e| e.to_string())?;
-        self.each(&mut |space| {
-            all.insert(space.as_str().to_owned());
-            Ok(())
-        })?;
         let (mut went, mut lacks) = (0, Few::default());
-        for space in all {
-            let named = space_of(&space)?;
-            let Some(head) = self.head(named)? else {
-                continue;
-            };
-            if !self.store.space_written(&head).map_err(|e| e.to_string())? {
+        for name in self.here()? {
+            let space = space_of(&name)?;
+            let (here, known) = Side::here(self.store, self.account, space)?;
+            if !here.is_written() {
                 continue;
             }
-            let source = self.store.space_source(&head).map_err(|e| e.to_string())?;
-            if source.is_some() {
+            if self.went(&here, known.as_ref())? {
                 went += 1;
             } else {
-                lacks.add(&space);
+                lacks.add(&name);
             }
         }
         if went + lacks.all != 0 {
@@ -369,8 +779,8 @@ impl Leaving<'_> {
         }
         if lacks.all != 0 {
             println!(
-                "what {did} has here in {lacks} is nowhere else as it is here: {to} has nothing of \
-                 it, or something older"
+                "what {did} has here in {lacks} is nowhere else as it is here, as far as this store \
+                 knows: it did not go to {to}"
             );
         }
         Ok(())
@@ -413,33 +823,53 @@ impl Leaving<'_> {
     }
 
     /// Sends the account's repo in a space, if it has one, and sees that the new
-    /// server has the same.
-    fn send_repo(&self, space: SpaceRef<'_>) -> Result<(), String> {
+    /// server has the same; gives where it stands there. Where the account has none
+    /// here, one with nothing in it is sent if there is to be nothing there.
+    fn send_repo(&self, space: SpaceRef<'_>, empty: bool) -> Result<Option<Head>, String> {
         let did = self.account.did.as_str();
         let mut file = self.store.scratch().map_err(|e| e.to_string())?;
-        let Some(ours) = self
+        let ours = self
             .store
             .space_export_repo(self.account, space, &mut file)
-            .map_err(|e| e.to_string())?
-        else {
-            return Ok(());
+            .map_err(|e| e.to_string())?;
+        let ours = match ours {
+            Some(ours) => (ours.rev, ours.data),
+            None if empty => {
+                let rev = Tid::from_parts(now_micros()?, 0).ok_or("the clock is not right")?;
+                let nothing = Commit {
+                    repo: Did::new(did).map_err(|e| e.to_string())?,
+                    space,
+                    rev,
+                    data: nothing_written(),
+                };
+                let mut archive = Vec::new();
+                star::head(&nothing.star_meta(), &mut archive);
+                star::end(&mut archive);
+                file.write_all(&archive).map_err(|e| e.to_string())?;
+                (rev, nothing.data)
+            }
+            None => return Ok(None),
         };
         self.send_file("com.atproto.space.importRepo", &mut file)?;
 
         let Some((rev, data)) = head_there(self.new, space.as_str(), did)? else {
+            // Some servers say so of a repo with nothing in it.
+            if ours.1 == nothing_written() {
+                return Ok(None);
+            }
             return Err("it says that it took the repo, and then that it has none".into());
         };
         // Whoever follows the repo has seen this server's revisions, and takes a
         // lower one for something it knows already.
-        if rev < ours.rev {
+        if rev < ours.0 {
             return Err(format!(
                 "it has the repo at revision {rev}, which is before {}, where it is here: its clock \
                  may be slow",
-                ours.rev
+                ours.0
             ));
         }
-        if data == ours.data || self.same_but_for_settings(space, &mut file)? {
-            return Ok(());
+        if data == ours.1 || self.same_but_for_settings(space, &mut file)? {
+            return Ok(Some((rev, data)));
         }
         Err("what it has of the repo is not what it was sent".into())
     }
@@ -448,18 +878,12 @@ impl Leaving<'_> {
     /// from the archive it was sent only in the records that each server writes
     /// from the policy and the members itself.
     fn same_but_for_settings(&self, space: SpaceRef<'_>, ours: &mut File) -> Result<bool, String> {
-        let did = self.account.did.as_str();
-        if space.authority().as_str() != did {
+        if !self.is_own(space) {
             return Ok(false);
         }
         ours.rewind().map_err(|e| e.to_string())?;
         let ours = archive_whole(ours).map_err(|e| e.to_string())?;
-        let mut theirs = self.new.open(
-            "com.atproto.space.getRepo",
-            &[("space", space.as_str()), ("repo", did)],
-        )?;
-        let theirs = archive_whole(&mut theirs.body).map_err(|e| e.to_string())?;
-        Ok(ours == theirs)
+        Ok(ours == self.written_there(space)?)
     }
 
     /// Sends the blobs the account's records in a space name, but for those in

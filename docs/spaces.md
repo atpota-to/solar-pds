@@ -286,7 +286,7 @@ third.
 | command | what it does |
 | --- | --- |
 | `solarpds spaces on <store> <did> [--plc <url>]` | [turns them on](#turning-it-on) |
-| `solarpds spaces list <store> [<did>]` | each account and the spaces it has written in or keeps: how many records and bytes, what kind of space, how many members and writers, and who has still to hear |
+| `solarpds spaces list <store> [<did>]` | each account and the spaces it has written in or keeps: how many records and bytes, what kind of space, how many members and writers, and who has still to hear. Of an account that has moved away, what it left here |
 | `solarpds spaces export <store> <did> <space> <out.star>` | writes what one account has in one space to a file that only you can read. Pictures are not in it, and it says where they are. Nor are the rule and the members of a space the account keeps |
 | `solarpds spaces import <store> <did> <space> <in.star> [--replace]` | takes such a file in. If there are records there already it refuses, unless `--replace` is given. A space of the account's own has to be made first, with its app |
 | `solarpds spaces check <store>` | works out again what every repo in a space should come to. 0: all is whole. 1: something is damaged, or the check could not be finished. 2: nothing is damaged, and pictures or other files are missing |
@@ -303,9 +303,10 @@ itself that a copy was put back.
 
 `solarpds spaces renew <store> --trust-clock` gives everything in spaces a new
 revision by the machine's clock, and everybody then reads all of it from here
-once more. If the clock is ahead, nobody takes anything from here until that
-time has come, so without the flag the command shows the time it would go by
-and changes nothing.
+once more. Only what accounts that are not active here have written stays at the
+revision it has, which tells that it is older than what they took along. If the
+clock is ahead, nobody takes anything from here until that time has come, so
+without the flag the command shows the time it would go by and changes nothing.
 
 It does not put right who is in the spaces kept here, which is as it was on the
 day of the copy. That is another of the steps, and
@@ -330,12 +331,15 @@ If a space cannot be brought, the move stops before anything is final and
 names it. It stops as well if an account that has spaces is to go to a server
 that knows of none. `--without-spaces` moves without them and leaves them
 where they are, where nobody can read them once the account has moved.
-`move-in` can leave a single one there with `--leave-space`, such as one with
-a record nested more than 32 deep, which is more than is taken here, and
-changes nothing of a space that stayed here once, unless `--replace-space`
-says so. After `move-out` a copy of what the account wrote stays in the store.
-The commands, and what a move can lose, are in
-[identity](identity.md#moving-in-and-out).
+`--leave-space` leaves a single one as it is at both, such as one with a record
+nested more than 32 deep, which is more than is taken here. If the server that
+the account goes to has something of a space from before, and it is not known
+which of the two is to stay, the move stops as well: `--replace-space` then has
+what goes along take the place of the other. After `move-out` a copy of what the
+account wrote stays in the store. A space of its own that it makes there again
+later begins empty all the same: that copy is deleted then, so that nobody new is
+let in to what was written for others. The commands, and what a move can lose,
+are in [identity](identity.md#moving-in-and-out).
 
 ## what it answers
 
@@ -531,7 +535,8 @@ For whoever changes it. Each file's own first lines say more.
   declares is `space_type.rs`.
 - The commands are [`crates/cli/src/spaces.rs`](../crates/cli/src/spaces.rs),
   with `spaces/on.rs`; moving is `moving/arriving.rs` and
-  `moving/leaving.rs`.
+  `moving/leaving.rs`, and what becomes of a space that both servers have
+  something of is decided in `moving/same.rs`.
 
 ## how it is checked
 
@@ -557,8 +562,8 @@ For whoever changes it. Each file's own first lines say more.
 - [`tools/compare-oauth.sh`](../tools/compare-oauth.sh) has an app in Chromium
   ask for spaces, be approved on the page, make one, write in it and read it
   back. [`tools/compare-moving.sh`](../tools/compare-moving.sh) takes an
-  account with two spaces from the reference PDS to here, back, and here
-  again.
+  account with two spaces from the reference PDS to here, back, here again,
+  and once more each way.
 
 The comparison on 23 December 2026, in answers:
 

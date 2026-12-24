@@ -30,8 +30,17 @@ fn what_is_said_to_be_as_it_was_is() {
     let second = [&["--without-spaces"], &TOKEN[..]].concat();
     let moved = scene.run(scene.in_args(), &second).done();
     println!("{copied}\n{moved}");
-    assert!(moved.contains(&format!("what is here of {own} is as it was")));
-    assert_eq!(members(&scene.here(), &own), Some(vec![FAR.to_owned()]));
+    // The space went along, and only what was written in it stayed.
+    let export = format!("solarpds spaces export here.db {}", scene.did);
+    for said in [&copied, &moved] {
+        assert!(!said.contains("is as it was"), "{said}");
+        let of = said.split("the space itself is not here").nth(1).unwrap();
+        assert!(of.contains(&own) && of.contains("deleted"), "{said}");
+        assert!(of.contains(&export), "{said}");
+    }
+    let here = scene.here();
+    assert_eq!(members(&here, &own), None);
+    assert_eq!(notes(&here, &scene.did, &own), ["first"]);
 }
 
 #[test]

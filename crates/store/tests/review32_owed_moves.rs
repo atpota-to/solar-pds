@@ -18,7 +18,7 @@ mod space_support;
 use common::TempDir;
 use rusqlite::Connection;
 use solarpds_space::Policy;
-use solarpds_store::space::{Outcome, Owed, SpaceError};
+use solarpds_store::space::{CameFrom, Outcome, Owed, SpaceError};
 use solarpds_store::{Account, PowerState, Store};
 use solarpds_syntax::{Did, Tid};
 use solarpds_testkit::Rng;
@@ -303,11 +303,15 @@ impl World {
         let to = if in_here { &self.here } else { &self.there };
         let store = Store::open_existing(&to.db).unwrap();
         store
-            .space_meta_import_since(
+            .space_meta_import_from(
                 &to.alice,
                 space(&self.space),
                 &mut &copy[..],
-                Some(since),
+                CameFrom {
+                    server: "https://old.example.com",
+                    repo_follows: false,
+                    since: Some(since),
+                },
                 self.now + to.ahead,
             )
             .unwrap();
@@ -464,11 +468,15 @@ impl Way {
         self.0.now += SECOND;
         let here = &self.0.here;
         here.store
-            .space_meta_import_since(
+            .space_meta_import_from(
                 &here.alice,
                 space(&self.0.space),
                 &mut &copy[..],
-                self.0.since,
+                CameFrom {
+                    server: "https://old.example.com",
+                    repo_follows: false,
+                    since: self.0.since,
+                },
                 self.0.now,
             )
             .unwrap();
