@@ -476,9 +476,11 @@ impl Pds {
             "com.atproto.server.createSession" => {
                 let name = req.json()["identifier"].as_str().unwrap().to_owned();
                 return match by(&name) {
+                    // Whether it is active there, as the reference and this server say.
                     Some(account) => Reply::json(&json!({
                         "did": account.did, "handle": "mover.test",
                         "accessJwt": account.did, "refreshJwt": "refresh",
+                        "active": active(&store, &account.did) == Some(true),
                     })),
                     None => Reply::error(
                         401,
