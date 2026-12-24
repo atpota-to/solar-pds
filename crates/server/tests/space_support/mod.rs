@@ -44,7 +44,15 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// The time in microseconds, as a server has it that is written to. With whole seconds two
+/// people who write one after the other may have the same revision, and then the later word
+/// is not known for the later.
+fn now_micros() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    u64::try_from(since.as_micros()).unwrap()
+}
 
 /// How long anything is waited for before it counts as never coming.
 pub const LONG: Duration = Duration::from_secs(20);
@@ -682,7 +690,7 @@ impl Server {
         let account = self.account(person);
         let made = self
             .store()
-            .space_write(&account, space, &[write], now() * 1_000_000)
+            .space_write(&account, space, &[write], now_micros())
             .unwrap();
         made.unwrap().rev.to_string()
     }
