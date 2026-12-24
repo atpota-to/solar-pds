@@ -179,3 +179,64 @@ fn an_account_that_lives_here_and_whose_identity_is_in_other_hands_is_not_said_t
     let said = scene.leave(&[]).stopped(&["it cannot sign the move"]);
     assert!(!said.contains("deactivate"), "{said}");
 }
+
+/// Another run made the account active again while this one was sending it, and an
+/// app wrote something. Nothing is asked between the look and the operation.
+#[test]
+fn what_is_changed_here_while_it_is_sent_stops_the_move_before_the_directory_is_told() {
+    let scene = Scene::going("meanwhile");
+    let own = scene.own();
+    found(&scene.here(), &scene.did, &own, &[FAR], false);
+    write(&scene.here(), &scene.did, &own, "one", "x", &[]);
+    let args = scene.out_args();
+    let all = Meddler::new(usize::MAX, How::Not);
+    let plain = {
+        let scene = Scene::going("meanwhile-plain");
+        found(&scene.here(), &scene.did, &scene.own(), &[FAR], false);
+        write(&scene.here(), &scene.did, &scene.own(), "one", "x", &[]);
+        meddled(&scene, &scene.out_args(), &all, &|| ()).done();
+        let asked = all.asked.lock().unwrap();
+        asked
+            .iter()
+            .position(|name| name == "POST directory")
+            .unwrap()
+    };
+    let line = |what: &str| format!("solarpds {what} here.db {}", scene.did);
+    let sent = "or written to, while it was sent to";
+    let stops = |words: &str, meanwhile: &dyn Fn()| {
+        // The last answer before the directory is told.
+        let last = Meddler::new(plain - 1, How::Overtaken);
+        let ran = meddled(&scene, &args, &last, meanwhile);
+        ran.stopped(&[words]);
+        let so = whereabouts(&scene);
+        assert!(!so.named_there && so.here, "{} {so:?}", last.name());
+    };
+    // It is active, and nothing else has changed.
+    stops(sent, &|| {
+        pasted(&scene.dir, &line("activate")).done();
+    });
+    // It is deactivated again by then, with a post more, or with a note in a space.
+    std::fs::write(
+        scene.dir.file("post.json"),
+        r#"{"$type":"app.bsky.feed.post","text":"a","createdAt":"2026-12-01T01:00:00.000Z"}"#,
+    )
+    .unwrap();
+    stops(sent, &|| {
+        let post = line("write") + " create app.bsky.feed.post post.json";
+        let all = [line("activate"), post, line("deactivate")];
+        pasted(&scene.dir, &all.join(" && ")).done();
+    });
+    stops("it has been changed here meanwhile", &|| {
+        while_active(&scene.here(), &scene.did, || {
+            write(&scene.here(), &scene.did, &own, "two", "x", &[]);
+        });
+    });
+    // That repo got there, and nothing was kept of it here.
+    scene.leave(&["--replace-space", &own]).done();
+    assert_eq!(
+        notes(&scene.other.store(), &scene.did, &own),
+        ["one", "two"]
+    );
+    let at = |store: solarpds_store::Store| store.account(&scene.did).unwrap().unwrap().rev;
+    assert!(at(scene.here()) <= at(scene.other.store()));
+}

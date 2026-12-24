@@ -351,8 +351,12 @@ so. Both runs of `move-in` name each such space, with the command that keeps in 
 file what is here of it.
 
 Only one move of an account may be under way at a time. Two runs at once are
-kept from making it active at both servers, but one that was held up goes on
-sending what it had begun to send, to an account that may be in use by then.
+kept from making it active at both servers. `move-out` stops before the
+directory is told if the account has been active here or written to while it was
+sent, as when another run failed meanwhile. Between that look and the
+directory's answer something may still be written that stays behind. And a run
+that was held up goes on sending what it had begun to send, to an account that
+may be in use by then.
 
 A handle another account here holds is refused before anything is sent to
 the directory, by `create-account`, `move-in` and `move-out` alike: once an

@@ -248,9 +248,12 @@ fn what_is_written_here_between_two_runs_does_not_stay_behind_without_a_word() {
         let first = meddler.pid.load(Ordering::SeqCst);
         let (dir, did) = (scene.dir.0.clone(), scene.did.clone());
         let write = format!("write here.db {did} create app.bsky.feed.post post.json");
-        // The last that is asked of the new server before the directory is told.
+        // The last that is asked of the new server before the directory is told: what
+        // it has of the space it was sent. It is asked before, too, what it has.
+        let mut sent = false;
         scene.other.twist(move |req| {
-            if req.nsid == "com.atproto.space.getLatestCommit" {
+            sent |= req.nsid == "com.atproto.space.importRepo";
+            if sent && req.nsid == "com.atproto.space.getLatestCommit" {
                 signal(first, "-CONT");
                 let here = Store::open_existing(&dir.join("here.db")).unwrap();
                 while active(&here, &did) != Some(true) {

@@ -557,6 +557,19 @@ impl Leaving<'_> {
         Ok(sent)
     }
 
+    /// Whether what is here of every space is what was sent, but for those that stay.
+    pub(super) fn all_sent(&self, looked: &Looked) -> Result<bool, String> {
+        let mut all = true;
+        self.each(&mut |space| {
+            if !looked.stay.contains(space.as_str()) {
+                let (here, known) = Side::here(self.store, self.account, space)?;
+                all &= self.went(&here, known.as_ref())?;
+            }
+            Ok(())
+        })?;
+        Ok(all)
+    }
+
     /// Sends the policy, the members and the writers once more of the account's
     /// own spaces that others have written in since they were sent: this server
     /// is told of what they write until the identity names the other.

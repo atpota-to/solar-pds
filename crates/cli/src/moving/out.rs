@@ -352,6 +352,11 @@ impl Going<'_> {
             None if self.without_spaces || leaving.deleted()?.is_empty() => Looked::default(),
             _ => leaving.look(there)?,
         };
+        let commit = || {
+            let account = store.account(did).map_err(|e| e.to_string())?;
+            Ok::<_, String>(account.map(|account| account.commit))
+        };
+        let sent = commit()?;
         let ours = rotation.public().to_did_key();
         let wanted = send_to_new(store, account, self.state, &leaving, &ours)?;
         self.named.get_or_init(|| place(&wanted, &new));
@@ -371,6 +376,18 @@ impl Going<'_> {
             .ok_or("the DID's chain has no last operation")?;
         let op = plc::sign(&wanted.operation(Some(&prev)), rotation)
             .ok_or("the operation could not be signed")?;
+        // Another run that failed may have made the account active here meanwhile. What
+        // was written since would be left behind.
+        if is_active(store, account)?
+            || commit()? != sent
+            || !(self.without_spaces || leaving.all_sent(&looked)?)
+        {
+            return Err(format!(
+                "{did} was made active here, or written to, while it was sent to {to}: run this same \
+                 command again"
+            )
+            .into());
+        }
         let now = send_operation(self.directory, did, log, op, &wanted)?;
         Ok((now, new, looked.delete))
     }
@@ -483,6 +500,12 @@ impl Going<'_> {
                 unended(&why)
             ),
         };
+        if matches!(is_active(self.store, self.account), Ok(true)) {
+            println!(
+                "{did} is active here: another run made it so while this one was under way{unsure}"
+            );
+            return;
+        }
         if !self.was_active {
             println!(
                 "{did} is still deactivated here, from before this run, and takes no writes: run \
