@@ -507,7 +507,11 @@ fn whose_repo_is_in_a_space_is_told_to_nobody_who_was_not_let_in() {
         // Whoever made it is looked up before, so that this costs the same.
         world.asked();
         let reply = here.server.ask("GET", &target, &headers, "");
-        (whole(&reply, who), world.asked().len())
+        // What the server tells the space's host of its own accord comes when it
+        // comes, and is no part of this.
+        let mut asked = world.asked();
+        asked.retain(|one| !one.at.ends_with(".notifyRepoUpdate"));
+        (whole(&reply, who), asked.len())
     };
     let mut forged = Syncer::new(1);
     forged.forge(&away.with_key(Curve::K256, 9), &space, json!({}));

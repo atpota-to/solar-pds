@@ -174,7 +174,12 @@ pub(in crate::space) fn start(world: &Arc<World>, host: &str, people: &[&Person]
     let see = |app: &App| *hold(&seen) = Some(app.oauth().clone());
     let server = start_seen(world, host, people, Limits::default(), &[], &see);
     let memory = hold(&seen).take().unwrap();
-    Here { server, memory }
+    let here = Here { server, memory };
+    // It asks after everybody in the spaces it finds at its first look, and reads
+    // who they are for that. What a test puts there comes after it, or now and
+    // then something would be asked for that no test has asked.
+    crate::space::notifier::settle(&here);
+    here
 }
 
 impl Here {
