@@ -601,6 +601,15 @@ impl Finish<'_> {
             "{did} has moved to {place}: the PLC directory names it, it is active there and \
              deactivated here"
         );
+        let leaving = Leaving {
+            store: self.store,
+            account: self.account,
+            new: self.new,
+            its: OnceCell::from(now.clone()),
+            replace: self.replace,
+            leave: self.leave,
+        };
+        leaving.say_what_was_begun()?;
         if self.without_spaces {
             if count(self.store, self.account)? != 0 {
                 self.tell_from_now_on().map_err(|e| {
@@ -612,23 +621,15 @@ impl Finish<'_> {
                 })?;
                 println!(
                     "what {did} has in spaces is still here, as --without-spaces asks, and this \
-                     run did not send it to {to}: what that has in them from before is served \
-                     there as it was. Nobody is served what is here while {did} is not active \
-                     here, and no command removes it: it goes only with {path}, {path}.blobs and \
-                     every copy made of them",
+                     run did not send it to {to}: what that has of them from before is served \
+                     there. Nobody is served what is here while {did} is not active here, and no \
+                     command removes it: it goes only with {path}, {path}.blobs and every copy \
+                     made of them",
                     path = self.path
                 );
             }
             return Ok(());
         }
-        let leaving = Leaving {
-            store: self.store,
-            account: self.account,
-            new: self.new,
-            its: OnceCell::from(now.clone()),
-            replace: self.replace,
-            leave: self.leave,
-        };
         let kept = leaving.let_go(deleted, self.let_go).map_err(|e| {
             format!(
                 "{did} has moved, but its spaces have not been let go of here: {}. What others on \

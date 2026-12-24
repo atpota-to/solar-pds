@@ -1,8 +1,10 @@
 //! Somebody goes back to a server that has a space of theirs from before. Since then
 //! they have deleted something in it here, and let somebody in after that. The other
-//! server takes the policy and the members, and does not take the repo. The run says
-//! what to do then: `--leave-space` for that one, or `--without-spaces`. Whoever was
-//! let in here is not to read there what was deleted here before they came.
+//! server takes the policy and the members, and does not take the repo: they are two
+//! requests, and whichever goes first lies with what the other was. The run says what to
+//! do then: run it again, `--leave-space` for that one, or `--without-spaces`. With one
+//! of the last two, whoever was let in here can read there what was deleted here before
+//! they came. The owner is told so when they are to choose, and once more afterwards.
 
 #![allow(
     clippy::unwrap_used,
@@ -39,11 +41,14 @@ fn unwrite(store: &Store, did: &str, uri: &str, key: &str) {
         .unwrap();
 }
 
+/// What the run says that stops, and the one after it that leaves the space as it is.
+const STOPPED: &str = "whoever was let in here since can read that once";
+const LEFT: &str =
+    "Whoever was let in here since can read that. Look with an app at who is in there";
+
 /// Goes there and comes home, changes the space here, and goes there again, where
-/// the repo is refused. Then the move is made with one of the two that the run names:
-/// this flag for the space, or without any.
-#[track_caller]
-fn refused_and_left(name: &str, left: Option<&str>) {
+/// the repo is refused.
+fn refused(name: &str) -> Scene {
     let scene = Scene::going(name);
     let own = scene.own();
     let here = scene.here();
@@ -61,35 +66,63 @@ fn refused_and_left(name: &str, left: Option<&str>) {
         (req.nsid == "com.atproto.space.importRepo")
             .then(|| Reply::error(504, "UpstreamTimeout", "Gateway Timeout"))
     });
-    let words = match left {
-        Some(flag) => vec![flag, &own],
-        None => vec!["--without-spaces"],
-    };
-    let first = scene.leave(&[]).stopped(&[
-        "could not be brought to",
-        &format!("give {}", words.join(" ")),
-    ]);
+    let said = scene.leave(&[]).stopped(&["could not be brought to"]);
+    says(&said, STOPPED);
+    for left in [
+        &format!("give --leave-space {own}"),
+        "give --without-spaces",
+    ] {
+        says(&said, left);
+    }
     scene.other.straight();
-    let said = scene.leave(&words).done();
+    scene
+}
 
-    let there = scene.other.store();
+/// Whether whoever was let in here can read there what had been deleted here.
+fn is_open_there(scene: &Scene) -> bool {
+    let (there, own) = (scene.other.store(), scene.own());
     assert_eq!(active(&there, &scene.did), Some(true));
-    let (who, what) = (members(&there, &own), notes(&there, &scene.did, &own));
-    let let_in = who.is_some_and(|who| who.contains(&LATER.to_owned()));
-    assert!(
-        !(let_in && what.contains(&"secret".to_owned())),
-        "{LATER} is let in to {own} at {}, which has {what:?} in it, and was let in here only \
-         once \"secret\" was deleted here:\n{first}\n── and then:\n{said}",
-        scene.other.url
-    );
+    let what = notes(&there, &scene.did, &own);
+    let let_in = members(&there, &own).is_some_and(|who| who.contains(&LATER.to_owned()));
+    let_in && what.contains(&"secret".to_owned())
 }
 
 #[test]
-fn a_space_that_is_left_after_all_does_not_let_in_there_who_was_let_in_here() {
-    refused_and_left("let-in-left", Some("--leave-space"));
+fn who_can_read_there_what_was_deleted_here_is_said_where_a_space_is_left_after_all() {
+    let scene = refused("let-in-left");
+    let said = scene.leave(&["--leave-space", &scene.own()]).done();
+    says(&said, LEFT);
+    assert!(is_open_there(&scene), "it is said, and not so:\n{said}");
 }
 
 #[test]
-fn a_move_without_spaces_after_all_does_not_let_in_there_who_was_let_in_here() {
-    refused_and_left("let-in-without", None);
+fn who_can_read_there_what_was_deleted_here_is_said_after_a_move_without_spaces_after_all() {
+    let scene = refused("let-in-without");
+    let said = scene.leave(&["--without-spaces"]).done();
+    says(&said, LEFT);
+    assert!(is_open_there(&scene), "it is said, and not so:\n{said}");
+}
+
+/// The first of the three ways on that are named, and there is nothing to be told of.
+#[test]
+fn nobody_can_read_there_what_was_deleted_here_once_the_move_is_run_again() {
+    let scene = refused("let-in-again");
+    let said = scene.leave(&[]).done();
+    assert!(!said.contains(LEFT), "{said}");
+    assert!(!is_open_there(&scene), "{said}");
+}
+
+/// Nor is there where a space is left from the first.
+#[test]
+fn nothing_is_said_of_a_space_that_nothing_was_sent_of() {
+    let scene = Scene::going("let-in-never");
+    let own = scene.own();
+    found(&scene.here(), &scene.did, &own, &[FAR], false);
+    write(&scene.here(), &scene.did, &own, "letters", "letters", &[]);
+    scene.leave(&[]).done();
+    scene.copy().done();
+    scene.finish().done();
+    enrol(&scene.here(), &own, &[LATER]);
+    let said = scene.leave(&["--leave-space", &own]).done();
+    assert!(!said.contains("an earlier run"), "{said}");
 }
