@@ -516,3 +516,7 @@ mod review33_desk_days;
 #[cfg(test)]
 #[path = "notifier/review33_judge_unpoked.rs"]
 mod review33_judge_unpoked;
+
+#[cfg(test)]
+#[path = "notifier/review34_word_looks.rs"]
+mod review34_word_looks;
