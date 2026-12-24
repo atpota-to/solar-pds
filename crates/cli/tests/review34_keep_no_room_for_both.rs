@@ -104,9 +104,9 @@ fn nobody_new_reads_the_old(scene: &Scene, first: &str) {
 /// Runs `move-in` where a file may be no larger than some MiB, which the repo in a
 /// file is not, and what is written to the store for it is. With as much room on a
 /// disk that is really full it ends in the same way.
-fn with_room_for_it_once(scene: &Scene) -> Ran {
-    let program = solarpds(&scene.dir, &scene.in_args());
-    let limit = "trap '' XFSZ; ulimit -f 11000; exec \"$0\" \"$@\"";
+fn with_room_for_it_once(scene: &Scene, words: &[&str]) -> Ran {
+    let program = solarpds(&scene.dir, &[&scene.in_args(), words].concat());
+    let limit = "trap '' XFSZ; ulimit -f 10200; exec \"$0\" \"$@\"";
     let ran = Command::new("sh")
         .current_dir(&scene.dir.0)
         .args(["-c", limit])
@@ -123,7 +123,7 @@ fn with_room_for_it_once(scene: &Scene) -> Ran {
 #[test]
 fn a_disk_with_room_for_the_repo_once_does_not_let_in_who_was_let_in_there() {
     let scene = about_to_come("room-once");
-    let ran = with_room_for_it_once(&scene);
+    let ran = with_room_for_it_once(&scene, &[]);
     nobody_new_reads_the_old(&scene, &ran.said);
 }
 
@@ -132,7 +132,7 @@ fn a_disk_with_room_for_the_repo_once_does_not_let_in_who_was_let_in_there() {
 fn it_goes_on_once_there_is_room() {
     let scene = about_to_come("room-again");
     let own = scene.own();
-    with_room_for_it_once(&scene);
+    with_room_for_it_once(&scene, &[]);
     scene.copy().done();
     scene.finish().done();
     let here = scene.here();
@@ -141,6 +141,45 @@ fn it_goes_on_once_there_is_room() {
     let what = notes(&here, &scene.did, &own);
     assert_eq!(what, notes(&scene.other.store(), &scene.did, &own));
     assert!(!what.contains(&"secret".to_owned()));
+}
+
+/// Each server has a space of that name that the other knows nothing of. What is
+/// there was to take the place of what is here, there was no room for it, and the
+/// owner leaves both as they are after all. What is here was never there, so to go
+/// back and come home again with no flag is not to have it replaced.
+#[test]
+fn what_was_left_as_it_is_after_that_is_not_replaced_later_unasked() {
+    let scene = Scene::going("room-other");
+    let own = scene.own();
+    found(&scene.here(), &scene.did, &own, &[FAR], false);
+    write(&scene.here(), &scene.did, &own, "years", "only here", &[]);
+    // The store is as large as a file may be before anything comes.
+    write_many(&scene.here(), &scene.did, &scene.far());
+    let leaving = ["--leave-space", own.as_str()];
+    scene.leave(&leaving).done();
+    let there = scene.other.store();
+    found(&there, &scene.did, &own, &[LATER], false);
+    write_many(&there, &scene.did, &own);
+    let first = with_room_for_it_once(&scene, &["--replace-space", &own]);
+    scene.run(scene.in_args(), &leaving).done();
+    let last = [&leaving[..], &["--token", "12345-ABCDE"]].concat();
+    scene.run(scene.in_args(), &last).done();
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["years"]);
+
+    let mut said = String::new();
+    for run in [Scene::leave, |scene: &Scene, _: &[&str]| scene.copy()] {
+        let ran = run(&scene, &[]);
+        said += &ran.said;
+        if !ran.ok {
+            says(&ran.said, "--replace-space");
+            return;
+        }
+    }
+    assert!(
+        notes(&scene.here(), &scene.did, &own).contains(&"years".to_owned()),
+        "what was written here only is gone, and nothing was asked:\n{}\n── and then:\n{said}",
+        first.said
+    );
 }
 
 /// Somebody stops it while the repo goes into the store, which takes about a second
