@@ -257,9 +257,10 @@ the new server's; checks and sends it; and activates the account there. Only
 then does this store let go of the account's own spaces, each once the new
 server lists it, if what is here of it has been there as it is. One of which
 that is not so is named and stays here, and the command ends with 1; `--let-go
-<space>` lets go of it all the same. Until a space is let go of, what others on
-this server write in it does not reach the new one. A space that the account had
-deleted here is deleted at the new server too if that has it from before, and
+<space>` lets go of it all the same. What others on this server had written in
+these spaces is told to the new one from then on, and so is what they write
+later, whether or not a space is let go of. A space that the account had deleted
+here is deleted at the new server too if that has it from before, and
 has not changed it since. A run that only finishes a move cannot tell by then
 whether it was made again there, so it names the space and leaves it.
 

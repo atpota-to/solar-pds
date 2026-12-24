@@ -603,6 +603,13 @@ impl Finish<'_> {
         );
         if self.without_spaces {
             if count(self.store, self.account)? != 0 {
+                self.tell_from_now_on().map_err(|e| {
+                    format!(
+                        "{did} has moved, but what others on this server had written in its spaces \
+                         by then is not told to {to} yet: {}. Until it is, {again}",
+                        unended(&e)
+                    )
+                })?;
                 println!(
                     "what {did} has in spaces is still here, as --without-spaces asks, and this \
                      run did not send it to {to}: what that has in them from before is served \
@@ -625,7 +632,8 @@ impl Finish<'_> {
         let kept = leaving.let_go(deleted, self.let_go).map_err(|e| {
             format!(
                 "{did} has moved, but its spaces have not been let go of here: {}. What others on \
-                 this server write in them does not reach {to} until they are: {again}",
+                 this server had written in them by then is not told to {to} until that is done: \
+                 {again}",
                 unended(&e)
             )
         })?;
@@ -647,6 +655,21 @@ impl Finish<'_> {
             ));
         }
         leaving.say_what_stays(self.path)
+    }
+
+    /// Has what others here wrote in the account's spaces told to the server that it
+    /// is at, where all of them stay here as they are. That server may have them from
+    /// before, with these people in them.
+    fn tell_from_now_on(&self) -> Result<(), String> {
+        let mut all = BTreeSet::new();
+        self.store
+            .spaces_here(self.account, &mut |space| {
+                all.insert(space.to_owned());
+            })
+            .map_err(|e| e.to_string())?;
+        self.store
+            .spaces_left_but(self.account, &all)
+            .map_err(|e| e.to_string())
     }
 }
 

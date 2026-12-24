@@ -330,7 +330,9 @@ let in somebody who was taken out since.
 If a space cannot be brought, the move stops before anything is final and
 names it. It stops as well if an account that has spaces is to go to a server
 that knows of none. `--without-spaces` moves without them and leaves them
-where they are, where nobody can read them once the account has moved.
+where they are, where nobody can read them once the account has moved. What
+others here wrote in those the account keeps is told to the server it is at from
+then on all the same, as that may have them from before.
 `--leave-space` leaves a single one as it is at both, such as one with a record
 nested more than 32 deep, which is more than is taken here. If the server that
 the account goes to has something of a space from before, and it is not known

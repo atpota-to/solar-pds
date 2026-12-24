@@ -1178,7 +1178,21 @@ fn letting_go_of_some_spaces_changes_nothing_of_the_others() {
         w.write(&w.bob, uri, START + 1);
     }
     w.store.deactivate(ALICE, START + 2).unwrap();
-    let before = space_support::everything(&w.conn, true);
+    // But for what bob is to have told: it goes to where they are from now on, whether
+    // or not they are let go of here.
+    let but_what_is_owed = || {
+        let tx = w.conn.unchecked_transaction().unwrap();
+        tx.execute(
+            "UPDATE space_repo SET told = NULL, owed_since = NULL, tries = 0
+             WHERE account = ?1 AND space IN (SELECT id FROM space WHERE host = ?2)",
+            (w.bob.id, w.alice.id),
+        )
+        .unwrap();
+        // This is not kept.
+        space_support::everything(&tx, true)
+    };
+    let before = but_what_is_owed();
+    assert_ne!(space_support::everything(&w.conn, true), before);
     let all = BTreeSet::from([own.clone(), kept.clone()]);
     w.store.spaces_left_but(&w.alice, &all).unwrap();
     assert_eq!(space_support::everything(&w.conn, true), before);

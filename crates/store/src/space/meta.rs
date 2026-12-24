@@ -442,7 +442,9 @@ impl Store {
         self.spaces_left_but(account, &BTreeSet::new())
     }
 
-    /// The same, but for the spaces in `keep`, of which all stays as it is.
+    /// The same, but for the spaces in `keep`, of which all stays as it is but for
+    /// what others here wrote in them: their host is at another server from now on
+    /// whether or not they are let go of here.
     pub fn spaces_left_but(
         &self,
         account: &Account,
@@ -469,9 +471,6 @@ impl Store {
                 break;
             };
             last = id;
-            if keep.contains(&uri) {
-                continue;
-            }
             if live {
                 tx.prepare_cached(
                     "UPDATE space_repo AS r SET told = NULL, owed_since = NULL, tries = 0
@@ -482,6 +481,10 @@ impl Store {
                            AND w.removed IS NOT NULL AND w.repo_rev >= r.rev)",
                 )?
                 .execute((id, account.id))?;
+            }
+            if keep.contains(&uri) {
+                tx.commit()?;
+                continue;
             }
             self.forget_listeners(&tx, id)?;
             for table in [
