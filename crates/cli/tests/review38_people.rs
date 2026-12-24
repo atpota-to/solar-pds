@@ -789,9 +789,7 @@ fn everything(way: Way, others: usize) {
                         line,
                         right,
                         is,
-                        // And that it goes by the address that it is given.
-                        told: token == SECOND
-                            && (silent && *from == scene.other.url || *from == world.earlier.url),
+                        told: token == SECOND && silent && *from == scene.other.url,
                     };
                     her.goes(step, 5, &rest);
                 }

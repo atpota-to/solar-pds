@@ -62,12 +62,39 @@ impl Store {
     /// with the account's key here. What others here wrote in its spaces is
     /// judged here from then on. Nothing happens to one already active.
     pub fn activate(&self, did: &str, now_micros: u64) -> Result<(), Error> {
+        self.activate_with(did, None, now_micros)
+    }
+
+    /// Keeps the handle and the DID document that an account has from now on, and
+    /// activates it, both or neither: a document that names this server is kept of
+    /// nobody whose move was cut off just before the end.
+    pub fn activate_as(
+        &self,
+        did: &str,
+        handle: Option<&str>,
+        did_doc: &[u8],
+        now_micros: u64,
+    ) -> Result<(), Error> {
+        self.activate_with(did, Some((handle, did_doc)), now_micros)
+    }
+
+    /// Activates an account, with this for its handle and its document if they are given.
+    fn activate_with(
+        &self,
+        did: &str,
+        identity: Option<(Option<&str>, &[u8])>,
+        now_micros: u64,
+    ) -> Result<(), Error> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         crate::power::open_for_writes(&tx)?;
+        if let Some((handle, did_doc)) = identity {
+            crate::identity_in(&tx, did, handle, did_doc, now_micros)?;
+        }
         let Some((id, status)) = status_of(&tx, did)? else {
             return Err(Error::NoSuchAccount);
         };
         if status.is_none() {
+            tx.commit()?;
             return Ok(());
         }
         crate::write::sign_head(&tx, id, now_micros)?;

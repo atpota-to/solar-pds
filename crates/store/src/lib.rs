@@ -347,7 +347,6 @@ impl Store {
         now_micros: u64,
         gated: bool,
     ) -> Result<(), Error> {
-        let handle = handle.map(str::to_ascii_lowercase);
         let tx = rusqlite::Transaction::new_unchecked(
             &self.conn,
             rusqlite::TransactionBehavior::Immediate,
@@ -355,37 +354,7 @@ impl Store {
         if gated {
             power::open_for_writes(&tx)?;
         }
-        if let Some(handle) = &handle {
-            let holder: Option<String> = tx
-                .query_row(
-                    "SELECT did FROM account WHERE handle = ?1",
-                    [handle],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            if holder.is_some_and(|holder| holder != did) {
-                return Err(Error::HandleTaken(handle.clone()));
-            }
-        }
-        let changed = tx.execute(
-            "UPDATE account SET handle = ?2, did_doc = ?3 WHERE did = ?1",
-            (did, &handle, did_doc),
-        )?;
-        if changed == 0 {
-            return Err(Error::NoSuchAccount);
-        }
-        let id: i64 = tx.query_row("SELECT id FROM account WHERE did = ?1", [did], |row| {
-            row.get(0)
-        })?;
-        write::append_event(
-            &tx,
-            id,
-            now_micros,
-            &solarpds_repo::Event::Identity {
-                did,
-                handle: handle.as_deref(),
-            },
-        )?;
+        identity_in(&tx, did, handle, did_doc, now_micros)?;
         tx.commit()?;
         self.announce();
         Ok(())
@@ -526,6 +495,49 @@ impl Store {
             count("SELECT count(*) FROM record")?,
         ))
     }
+}
+
+/// Sets an account's handle and DID document in the caller's transaction.
+fn identity_in(
+    tx: &rusqlite::Transaction,
+    did: &str,
+    handle: Option<&str>,
+    did_doc: &[u8],
+    now_micros: u64,
+) -> Result<(), Error> {
+    let handle = handle.map(str::to_ascii_lowercase);
+    if let Some(handle) = &handle {
+        let holder: Option<String> = tx
+            .query_row(
+                "SELECT did FROM account WHERE handle = ?1",
+                [handle],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if holder.is_some_and(|holder| holder != did) {
+            return Err(Error::HandleTaken(handle.clone()));
+        }
+    }
+    let changed = tx.execute(
+        "UPDATE account SET handle = ?2, did_doc = ?3 WHERE did = ?1",
+        (did, &handle, did_doc),
+    )?;
+    if changed == 0 {
+        return Err(Error::NoSuchAccount);
+    }
+    let id: i64 = tx.query_row("SELECT id FROM account WHERE did = ?1", [did], |row| {
+        row.get(0)
+    })?;
+    write::append_event(
+        tx,
+        id,
+        now_micros,
+        &solarpds_repo::Event::Identity {
+            did,
+            handle: handle.as_deref(),
+        },
+    )?;
+    Ok(())
 }
 
 /// The query behind [`Store::list_records`].

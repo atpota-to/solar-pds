@@ -59,9 +59,12 @@ fn what_is_known_to_be_later_here_stays_with_replace_space_too() {
     pasted(&scene.dir, &line).done();
     let first = scene
         .run(scene.in_args(), &chosen)
-        .stopped(&["This finishes the move"]);
+        .stopped(&["This finishes the move", "--replace-space is left out"]);
+    // The command does not take the flag along any more, and heeds it no more than before
+    // where somebody gives it all the same.
     let line = printed(&first, "solarpds move-in");
-    assert_eq!(line.matches("--replace-space").count(), 3, "{line}");
+    assert_eq!(line.matches("--replace-space").count(), 0, "{line}");
+    let line = format!("{line} {}", chosen.join(" "));
     let last = pasted(&scene.dir, &line).done();
     assert_eq!(active(&here, &scene.did), Some(true));
     assert_eq!(before, so(), "{last}");

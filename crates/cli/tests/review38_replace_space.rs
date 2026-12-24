@@ -49,10 +49,6 @@ fn what_she_chose_to_have_comes_or_she_is_told_before_it_is_left_behind() {
     let first = scene
         .run(scene.in_args(), &chosen)
         .stopped(&["finishes the move"]);
-    if first.contains(&own) {
-        // It says something of that space, and that is enough here.
-        return;
-    }
     let last = pasted(&scene.dir, &printed(&first, "solarpds move-in")).said;
     let here = scene.here();
     assert_eq!(active(&here, &scene.did), Some(true), "{last}");

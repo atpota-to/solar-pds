@@ -538,16 +538,64 @@ fn nor_does_the_command_that_finishes_a_move_change_what_was_done_here_since() {
     pasted(&scene.dir, &printed(&said, "solarpds move-in")).done();
     assert!(whereabouts(&scene).here && !whereabouts(&scene).there);
     assert_eq!(notes(&scene.here(), &scene.did, &own), ["three", "two"]);
-    // Nor with a flag from the day that the account came: what is here is known to be later.
+    // Nor with a flag from the day that the account came, which is not taken along.
     pasted(&scene.dir, &line).done();
     let flag = ["--replace-space", own.as_str()];
     let said = scene
         .run(scene.in_args(), &flag)
-        .stopped(&["This finishes the move"]);
+        .stopped(&["This finishes the move", "--replace-space is left out"]);
     let line = printed(&said, "solarpds move-in");
-    assert!(line.ends_with(&flag.join(" ")), "{line}");
-    pasted(&scene.dir, &line).done();
+    assert!(!line.contains(flag[0]), "{line}");
+    pasted(&scene.dir, &format!("{line} {}", flag.join(" "))).done();
     assert_eq!(notes(&scene.here(), &scene.did, &own), ["three", "two"]);
+}
+
+/// A password that is mistyped in the command that finishes a move costs nothing of what
+/// `--replace-space` was given for: the document that is kept here for `activate` would have
+/// it left out from then on. What is said for want of an account there leads through as well.
+#[test]
+fn a_mistyped_password_does_not_cost_what_is_to_be_replaced() {
+    let scene = Scene::going("replace-mistyped");
+    let own = scene.own();
+    found(&scene.here(), &scene.did, &own, &[&scene.stays], false);
+    write(&scene.here(), &scene.did, &own, "one", "before", &[]);
+    scene.leave(&["--without-spaces"]).done();
+    let run = |line: &str| pasted(&scene.dir, line).done();
+    run("solarpds wind-down here.db && mkdir copy && cp here.db copy/ && solarpds wake here.db");
+    let there = scene.other.store();
+    found(&there, &scene.did, &own, &[&scene.stays], false);
+    write(&there, &scene.did, &own, "two", "while away", &[]);
+    let chosen = ["--replace-space", own.as_str()];
+    let line = printed(
+        &scene.run(scene.in_args(), &chosen).done(),
+        "solarpds move-in",
+    );
+    pasted(&scene.dir, &line).done();
+    for gone in [false, true] {
+        run("rm -f here.db here.db-* && cp copy/here.db . && solarpds wake here.db");
+        let first = scene
+            .run(scene.in_args(), &chosen)
+            .stopped(&["finishes the move"]);
+        let line = printed(&first, "solarpds move-in");
+        assert!(line.contains(&chosen.join(" ")), "{line}");
+        let words = "Invalid identifier or password";
+        scene
+            .other
+            .twist(move |_| Some(Reply::error(401, "AuthenticationRequired", words)));
+        let said = pasted(&scene.dir, &line).stopped(&["without --replace-space"]);
+        assert!(!said.contains("solarpds activate"), "{said}");
+        if gone {
+            let line = line.replace(&format!(" {}", chosen.join(" ")), "");
+            let said = pasted(&scene.dir, &line).stopped(&[words]);
+            pasted(&scene.dir, &printed(&said, "solarpds activate")).done();
+            assert_eq!(notes(&scene.here(), &scene.did, &own), ["one"]);
+        } else {
+            straight(&scene);
+            pasted(&scene.dir, &line).done();
+            assert_eq!(notes(&scene.here(), &scene.did, &own), ["two"]);
+        }
+        assert_eq!(active(&scene.here(), &scene.did), Some(true));
+    }
 }
 
 /// Many servers are behind one address, and the directory has another for each of them.

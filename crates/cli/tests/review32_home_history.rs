@@ -1361,6 +1361,7 @@ impl World {
         stays: &dyn Fn(&str) -> bool,
         all_said: &mut String,
     ) -> bool {
+        let mut second = second.to_owned();
         for round in 0.. {
             if round == 30 {
                 self.wrong(&format!(
@@ -1421,6 +1422,22 @@ impl World {
             }
             if !named && ran.said.contains("without --token") {
                 return false;
+            }
+            // The directory has another address for this server than the one that is given
+            // here, and a name is asked about once then. The command that is printed has the
+            // DID, with which nothing more is asked.
+            let one = "If the two are one server, this finishes the move";
+            if named
+                && !second.contains("--handle did:")
+                && let Some((_, line)) = ran.said.split_once(one)
+            {
+                second = line
+                    .lines()
+                    .find_map(|line| line.strip_prefix("  solarpds move-in "))
+                    .unwrap_or_else(|| self.wrong(&format!("no command: {}", ran.said)))
+                    .replace("<password>", "the-password")
+                    .replace("<code>", "12345");
+                continue;
             }
             self.wrong(&format!("the second run stopped: {}", ran.said));
         }

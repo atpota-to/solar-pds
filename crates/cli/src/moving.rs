@@ -35,9 +35,9 @@ pub use into::move_in;
 pub use out::move_out;
 
 use crate::now_micros;
-use remote::{Failed, Remote};
+use remote::{Failed, Remote, text_of};
 use solarpds_drisl::Value;
-use solarpds_repo::plc::{self, State};
+use solarpds_repo::plc::{self, PDS_SERVICE, State};
 use solarpds_server::plc_directory::{self, SubmitError};
 use solarpds_store::{Account, Store};
 use solarpds_syntax::SpaceRef;
@@ -116,8 +116,15 @@ fn has_its_key(store: &Store, account: &Account, state: &State) -> Result<bool, 
 fn is_news(store: &Store, account: &Account, state: &State) -> Result<bool, String> {
     let kept = store.did_doc(account).map_err(|e| e.to_string())?;
     let kept = kept.and_then(|kept| Value::decode(&kept).ok());
-    let kept = kept.as_ref().and_then(|kept| kept.get("service"));
-    Ok(kept != plc::document(&account.did, state).get("service"))
+    // Its other services are no matter.
+    let Some(Value::Array(services)) = kept.as_ref().and_then(|kept| kept.get("service")) else {
+        return Ok(true);
+    };
+    let pds = services.iter().find(|service| {
+        text_of(service, "id").is_some_and(|id| id.rsplit('#').next() == Some(PDS_SERVICE))
+    });
+    let kept = pds.and_then(|pds| text_of(pds, "serviceEndpoint"));
+    Ok(!kept.is_some_and(|kept| names(state, kept)))
 }
 
 /// A word as it is typed into a shell: as it is, unless there is something in it
@@ -330,11 +337,16 @@ pub(crate) fn handle_free(store: &Store, handle: Option<&str>, did: &str) -> Res
 
 /// Keeps a DID's document and handle in the store, as `state` makes them.
 fn keep_identity(store: &Store, did: &str, state: &State) -> Result<(), String> {
+    store
+        .set_identity(did, state.handle(), &document(did, state)?, now_micros()?)
+        .map_err(|e| e.to_string())
+}
+
+/// A DID's document as the store keeps it.
+fn document(did: &str, state: &State) -> Result<Vec<u8>, String> {
     let mut doc = Vec::new();
     if !plc::document(did, state).encode(&mut doc) {
         return Err("the DID document could not be written".into());
     }
-    store
-        .set_identity(did, state.handle(), &doc, now_micros()?)
-        .map_err(|e| e.to_string())
+    Ok(doc)
 }
