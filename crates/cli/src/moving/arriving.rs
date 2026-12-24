@@ -550,7 +550,7 @@ impl Arriving<'_> {
                 if !moved {
                     self.gone(space, &seen)?;
                 } else if seen.here.is_live() || seen.here.is_written() {
-                    self.say_it_stays(space);
+                    self.say_it_stays(space, false);
                 }
                 Ok(false)
             }
@@ -561,8 +561,10 @@ impl Arriving<'_> {
     /// Has a space here as the old server has it; says whether anything of it was
     /// copied. `moved` is as in [`Arriving::copy`].
     fn have(&mut self, space: SpaceRef<'_>, mut seen: Seen, moved: bool) -> Result<bool, Trouble> {
-        let stays = moved && seen.is_cleared() && seen.here.is_written();
-        let follows = !stays && !seen.is_same_repo();
+        if moved && seen.is_cleared() && seen.here.is_written() {
+            return self.stays(space, seen);
+        }
+        let follows = !seen.is_same_repo();
         let clears = follows && seen.is_cleared() && seen.here.is_written();
         let comes = follows && !clears && seen.there.repo.is_some();
         // Who is let in there now reads whatever is here once the settings are. So
@@ -576,10 +578,6 @@ impl Arriving<'_> {
         // The space before the repo, which needs it here: some of what is in the
         // authority's own is written from the policy and the members.
         let mut new = self.bring_settings(space, &mut seen, follows)?;
-        if stays {
-            self.say_it_stays(space);
-            return Ok(new);
-        }
         if clears {
             self.clear(space)?;
         } else if comes {
@@ -590,25 +588,48 @@ impl Arriving<'_> {
         Ok(new)
     }
 
+    /// Leaves what the account wrote in a space, once the move is made, though the old
+    /// server has nothing of it any more. If the policy or the members were changed
+    /// there too, those stay as they are here as well: who has been let in since would
+    /// read what was deleted there first. As [`Arriving::have`].
+    fn stays(&self, space: SpaceRef<'_>, mut seen: Seen) -> Result<bool, Trouble> {
+        let new = seen.there.is_live() && !seen.here.is_live();
+        let same = self.settings_too(space, &mut seen)?;
+        self.say_it_stays(space, !same);
+        Ok(new)
+    }
+
     /// Says that what is here of a space stays though the old server has nothing of
     /// it any more. Once the move is made it is not that server that says what the
-    /// account has.
-    fn say_it_stays(&self, space: SpaceRef<'_>) {
+    /// account has. `changed` is whether it has another policy or other members there.
+    fn say_it_stays(&self, space: SpaceRef<'_>, changed: bool) {
+        let from = &self.old.base;
+        let look = if changed {
+            format!(
+                ". Its policy and members are here as they were copied: those at {from} have been \
+                 changed since, and are not here, so look with an app at who is in the space before \
+                 writing in it"
+            )
+        } else {
+            String::new()
+        };
         println!(
-            "{} has nothing of {}'s in {space} any more, and what is here of it is live here again: \
-             delete it here with an app if it is to go",
-            self.old.base, self.account.did
+            "{from} has nothing of {}'s in {space} any more, and what is here of it is live here \
+             again: delete it here with an app if it is to go{look}",
+            self.account.did
         );
     }
 
     /// Has the settings of a space of which the repo here is to stay as the old
     /// server has them, if there is nothing here that they would take the place
-    /// of. Those are the same, but who has written in it since is not.
-    fn settings_too(&self, space: SpaceRef<'_>, seen: &mut Seen) -> Result<(), Trouble> {
-        if seen.here.settings == Settings::Not || seen.here.settings == seen.there.settings {
+    /// of; says whether they are. Those are the same, but who has written in it since
+    /// is not.
+    fn settings_too(&self, space: SpaceRef<'_>, seen: &mut Seen) -> Result<bool, Trouble> {
+        let same = seen.here.settings == Settings::Not || seen.here.settings == seen.there.settings;
+        if same {
             self.bring_settings(space, seen, false)?;
         }
-        Ok(())
+        Ok(same)
     }
 
     /// Brings the policy, the members and the writers of a space, if it is one of

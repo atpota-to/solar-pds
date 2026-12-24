@@ -329,7 +329,8 @@ fn what_stayed_here_is_not_replaced_once_the_move_is_made() {
 }
 
 /// Who is in a space is brought by the run that finishes the move, also where the
-/// account has written nothing. What is written here is not deleted by it any more.
+/// account has written nothing. What is written here is not deleted by it any more,
+/// and who has been let in there since that was deleted is not let in to it.
 #[test]
 fn a_space_in_which_nothing_is_written_yet_comes_once_the_move_is_made() {
     let scene = Scene::coming("made-empty");
@@ -346,11 +347,13 @@ fn a_space_in_which_nothing_is_written_yet_comes_once_the_move_is_made() {
     says(&said, "already: finishing the move");
     let let_in = Some(vec![FAR.to_owned()]);
     assert_eq!(members(&scene.here(), &fresh), let_in, "{said}");
-    assert_eq!(members(&scene.here(), &own), let_in, "{said}");
+    assert_eq!(members(&scene.here(), &own), Some(vec![]), "{said}");
     assert_eq!(notes(&scene.here(), &scene.did, &own), ["letters"]);
     let of = &scene.other.url;
     let stays = format!("{of} has nothing of {}'s in {own} any more", scene.did);
     says(&said, &stays);
+    says(&said, &format!("those at {of} have been changed since"));
+    says(&said, "look with an app at who is in the space");
     is_home(&scene);
 }
 

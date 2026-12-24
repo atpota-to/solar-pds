@@ -362,6 +362,10 @@ one that was. If the account leaves it, and is fetched again later with
 Once the directory names this server it is not the old one that says what the
 account has. A run of `move-in` that only finishes the move brings what was
 written there since the copy, deletes nothing here, and names what is gone there.
+So does the last look of the run that makes it. Where all that the account wrote in
+a space of its own is gone there, that is still here, and so are the policy and the
+members it was copied with: whoever was let in there since would read it. If those
+were changed there the run says so, for the owner to look at who is in the space.
 
 A space that somebody else here keeps stays as it is, but for what this account
 wrote in it.
