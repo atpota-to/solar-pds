@@ -159,6 +159,10 @@ pub struct State {
     pub directory: Mood,
     /// How it goes with the app that manages spaces.
     pub app: Mood,
+    /// How it goes with the strangers who asked to be told of what happens in
+    /// a space, for whom anything at a name that begins with `ear` stands. They
+    /// can always be asked whether they did.
+    pub ears: Mood,
     /// What the app says of whom in a space: whether they may read and write.
     pub says: BTreeMap<(String, String), (bool, bool)>,
     /// Those who keep copies.
@@ -275,6 +279,7 @@ impl Net {
                 front: 0,
                 directory: Mood::Well,
                 app: Mood::Well,
+                ears: Mood::Well,
                 says: BTreeMap::new(),
                 readers: readers.collect(),
                 documents: BTreeMap::new(),
@@ -445,6 +450,20 @@ impl Net {
                 return instead;
             }
             return Some(self.told(n, &rest[name.len()..], &asked.body));
+        }
+        // A server that takes its time over everything and then says nothing.
+        if name.starts_with("tar") {
+            std::thread::sleep(Duration::from_millis(250));
+            return None;
+        }
+        if name.starts_with("ear") {
+            if asked.url.ends_with("confirmRegistration") {
+                let body: Value = serde_json::from_slice(&asked.body).ok()?;
+                let answer = json!({"challenge": body["challenge"]});
+                return Some(said(200, answer.to_string()));
+            }
+            let mood = self.state().ears;
+            return Net::mood(mood).map_or_else(|instead| instead, |()| Some(said(200, "{}")));
         }
         let there = self.state().documents.get(&asked.url).cloned();
         Some(there.map_or(said(404, "nothing"), |body| said(200, body)))
