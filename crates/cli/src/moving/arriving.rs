@@ -58,21 +58,28 @@ pub(super) struct Copied {
     /// How many spaces the old server has for the account; `None` if it is from
     /// before there were any.
     pub(super) spaces: Option<usize>,
+    /// How many of them are here now.
+    pub(super) here: usize,
+    /// How many of them were named as ones to be left there.
+    pub(super) left: usize,
     /// Those of them that could not be copied.
     pub(super) failed: Few,
 }
 
 impl Copied {
     /// Says what came of one space, and counts it if it failed. What stops
-    /// everything is an error.
+    /// everything is an error. Gives whether anything was copied.
     fn count(
         &mut self,
         did: &str,
         space: &str,
         brought: Result<bool, Trouble>,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         match brought {
-            Ok(true) => println!("copied what {did} has in {space}"),
+            Ok(true) => {
+                println!("copied what {did} has in {space}");
+                return Ok(true);
+            }
             Ok(false) => {}
             Err(Trouble::All(why)) => return Err(format!("{space}: {why}")),
             Err(Trouble::This(why)) => {
@@ -80,7 +87,7 @@ impl Copied {
                 self.failed.add(space);
             }
         }
-        Ok(())
+        Ok(false)
     }
 }
 
@@ -147,7 +154,14 @@ impl Arriving<'_> {
         let mut unlisted = self.here_or_named()?;
         let heard = each_space(old, did, left, &mut |listed| {
             unlisted.remove(&listed.space);
-            copied.count(did, &listed.space, self.bring(listed, moved))
+            let failed = copied.failed.all;
+            copied.count(did, &listed.space, self.bring(listed, moved))?;
+            if left.contains(&listed.space) {
+                copied.left += 1;
+            } else if copied.failed.all == failed && self.is_here(listed.space()?)? {
+                copied.here += 1;
+            }
+            Ok(())
         })?;
         for space in self.replace.iter().chain(left).filter(|_| !moved) {
             if unlisted.contains(space) && !self.was_here(space)? {
@@ -158,13 +172,17 @@ impl Arriving<'_> {
                 ));
             }
         }
-        let Heard::All(spaces) = heard else {
+        let Heard::All(mut spaces) = heard else {
             return Ok(copied);
         };
-        copied.spaces = Some(spaces);
         for space in &unlisted {
-            copied.count(did, space, self.unlisted(space, moved))?;
+            // One that its list leaves out, and that was named or known here.
+            if copied.count(did, space, self.unlisted(space, moved))? {
+                spaces += 1;
+                copied.here += 1;
+            }
         }
+        copied.spaces = Some(spaces);
         Ok(copied)
     }
 
@@ -702,6 +720,16 @@ impl Arriving<'_> {
         let (here, known) = Side::here(self.store, self.account, space)?;
         let hosted = self.store.hosted_space(space).map_err(|e| e.to_string())?;
         Ok(hosted.is_some() || here.repo.is_some() || known.is_some())
+    }
+
+    /// Whether a space is here as far as it is the account's: the space, if it is its
+    /// own, and its repo in any other.
+    fn is_here(&self, space: SpaceRef<'_>) -> Result<bool, String> {
+        if !self.is_own(space) {
+            return Ok(self.head(space)?.is_some());
+        }
+        let hosted = self.store.hosted_space(space).map_err(|e| e.to_string())?;
+        Ok(hosted.is_some_and(|hosted| hosted.policy().is_some()))
     }
 
     /// Whether a space is the account's own. One that somebody else who lives

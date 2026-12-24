@@ -420,16 +420,21 @@ impl MoveIn<'_> {
                 println!("{} is from before spaces, and has none", self.from);
                 self.say_as_it_was(store, account)?;
             }
-            Some(0) => {}
             Some(spaces) => {
+                // Also of what is here and not there.
                 let blobs = arriving.copy_blobs()?;
                 let (missing, _) = arriving.missing()?;
-                println!(
-                    "{did} has {spaces} spaces at {}, and {} of them are here: {blobs} blobs \
-                     copied this time, {missing} the records in them refer to not here",
-                    self.from,
-                    spaces.saturating_sub(copied.failed.all)
-                );
+                if spaces + blobs + missing != 0 {
+                    let left = match copied.left {
+                        0 => String::new(),
+                        left => format!(", and {left} are left there, as --leave-space asks"),
+                    };
+                    println!(
+                        "{did} has {spaces} spaces at {}, and {} of them are here{left}: {blobs} \
+                         blobs copied this time, {missing} the records in them refer to not here",
+                        self.from, copied.here
+                    );
+                }
                 if missing != 0 {
                     println!(
                         "run move-in again, without --token, to try for those too; the move will \

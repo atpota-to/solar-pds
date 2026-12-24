@@ -442,3 +442,38 @@ fn what_an_earlier_run_brought_is_named_when_the_rest_is_left_there() {
     let flags = ["--without-spaces", "--token", "12345-ABCDE"];
     named(&scene.run(scene.in_args(), &flags).done());
 }
+
+/// Of the spaces there one is brought, one is asked to be left, one stays deleted
+/// here, and one does not come whole.
+#[test]
+fn how_many_spaces_are_here_is_counted_by_what_is_here() {
+    let scene = Scene::going("count");
+    let [came, left, gone, broken] =
+        ["came", "left", "gone", "broken"].map(|name| room(&scene.did, name));
+    found(&scene.here(), &scene.did, &gone, &[FAR], false);
+    scene.leave(&[]).done();
+    // It is deleted here by a tool that has nothing to do with the move.
+    scene.copy().done();
+    let here = scene.here();
+    while_active(&here, &scene.did, || {
+        let hosted = here.hosted_space(space(&gone)).unwrap().unwrap();
+        here.space_delete(&hosted, now()).unwrap();
+    });
+    let there = scene.other.store();
+    for uri in [&came, &left, &broken] {
+        found(&there, &scene.did, uri, &[FAR], false);
+        write(&there, &scene.did, uri, "one", "x", &[]);
+    }
+    let (pds, ill) = (scene.other.clone(), broken.clone());
+    scene.other.twist(move |req| {
+        (req.nsid == "com.atproto.space.getRepo" && req.asked("space") == ill)
+            .then(|| pds.answer(req).cut(60))
+    });
+    let ran = scene.run(scene.in_args(), &["--leave-space", &left]);
+    let said = ran.stopped(&["1 of ", "could not be copied"]);
+    says(&said, "has 4 spaces at ");
+    says(
+        &said,
+        ", and 1 of them are here, and 1 are left there, as --leave-space asks: ",
+    );
+}
