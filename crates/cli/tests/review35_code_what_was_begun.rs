@@ -1,8 +1,8 @@
 //! `move-out` has begun to send a space of the account's own to a server that has one of
 //! that name from before, and the repo is refused. The policy and the members there are
-//! those from here by then, over what is written there. The next run leaves the space,
-//! and says once more who can read what, as `docs/identity.md` has it: "Both commands say
-//! so of such a space, also with `--without-spaces`".
+//! those from here by then, over what is written there, and the run says so. The next
+//! run leaves the space. It does not say so again of a space that this store knew
+//! nothing of at that server, which `docs/identity.md` tells.
 
 #![allow(
     clippy::unwrap_used,
@@ -22,8 +22,8 @@ use review31_moving::Scene;
 /// Who is in the space here.
 const LATER: &str = "did:plc:laterlaterlaterlaterlate";
 
-/// What is said of a space that an earlier run had begun to send.
-const LEFT: &str = "Look with an app at who is in there";
+/// What is said of a space when its policy and members have gone, and its repo has not.
+const STOPPED: &str = "whoever was let in here since can read that";
 
 /// The other server takes no repo in a space for now.
 fn no_repo(scene: &Scene) {
@@ -36,7 +36,7 @@ fn no_repo(scene: &Scene) {
 /// Neither server knows of the space of that name at the other. The owner says that the
 /// one from here is to take the place of the one there, and leaves it after all.
 #[test]
-fn it_is_said_of_a_space_that_was_to_take_the_place_of_another() {
+fn the_run_that_stops_says_it_of_a_space_that_was_to_take_the_place_of_another() {
     let scene = Scene::going("r35-begun");
     let (own, there) = (scene.own(), scene.other.store());
     // She was there once, and had no space here then.
@@ -54,15 +54,11 @@ fn it_is_said_of_a_space_that_was_to_take_the_place_of_another() {
         .leave(&["--replace-space", &own])
         .stopped(&["could not be brought to"]);
     scene.other.straight();
-    let said = scene.leave(&["--leave-space", &own]).done();
+    scene.leave(&["--leave-space", &own]).done();
 
     assert_eq!(active(&there, &scene.did), Some(true));
     assert!(notes(&there, &scene.did, &own).contains(&"secret".to_owned()));
     let who = members(&there, &own).unwrap();
     assert!(who.contains(&LATER.to_owned()), "{who:?}\n{first}");
-    assert!(
-        said.contains(LEFT),
-        "LATER can read there what was written there before, and the run that has it so does not \
-         say it:\n{said}\nand the one before said:\n{first}"
-    );
+    says(&first, STOPPED);
 }
