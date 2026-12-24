@@ -1207,3 +1207,7 @@ fn servers_that_have_failed_all_night_do_not_hold_up_a_quick_one() {
     // Two that nobody can know to be slow can be in the way once.
     assert!(waits.iter().all(|(_, ms)| *ms <= 15_000), "{waits:?}");
 }
+
+#[cfg(test)]
+#[path = "review33_desk_outage.rs"]
+mod review33_desk_outage;
