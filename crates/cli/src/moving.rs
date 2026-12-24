@@ -19,6 +19,14 @@ mod leaving;
 mod listed;
 mod out;
 mod remote;
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+mod review33_record_table;
 mod same;
 
 pub use into::move_in;
