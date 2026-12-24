@@ -221,7 +221,9 @@ Then:
    more, with what it has in spaces at the other server. If it has no account there
    any more, the command says what to do instead. If that server is gone, it finishes
    the move without what was written there. It does the same if that server is only
-   asleep, and nothing brings the rest afterwards: wait until it answers.
+   asleep, or if the address is not the right one, and nothing brings the rest
+   afterwards: see that the address is that of the server that the account was at
+   last, and wait until it answers.
 
    What either of these two posted in public while it was away is not brought by
    anything. It is still at the other server, until the account moves there once

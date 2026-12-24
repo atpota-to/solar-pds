@@ -146,13 +146,17 @@ fn whoever_was_away_when_the_copy_was_made_is_told_how_to_be_active_again() {
 }
 
 /// The same where the move home was made with a recovery key, which she does not think of
-/// by now: the command has it.
+/// by now: her identity still has it afterwards. This was written when the command had to
+/// have that key in it to finish anything. It is not to have it any more, since whoever
+/// runs it may not be her.
 #[test]
 fn and_so_is_whoever_came_home_with_a_recovery_key() {
     let key = "did:key:zQ3shhCGUqDKjStzuDxPkTxN6ujddP4RkEKJJouJGRRkaLGbg";
     let scene = away_and_home_with("r34-owner-away-key", &["--recovery-key", key]);
     let said = finished_as_printed(&scene);
-    assert!(said.contains(key), "{said}");
+    let keys = scene.directory.state(&scene.did).rotation_keys;
+    assert_eq!(keys.first().map(String::as_str), Some(key), "{said}");
+    assert!(!said.contains(key), "{said}");
 }
 
 /// Runs the first half of `move-in`, and then the command that it prints.

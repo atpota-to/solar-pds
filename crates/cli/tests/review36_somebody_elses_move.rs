@@ -185,12 +185,10 @@ fn nor_does_the_newcomers_own_second_run_while_that_server_is_asleep() {
     );
 }
 
-/// Anybody can have the directory say that they go by the newcomer's name. The command
-/// that is printed then is for the account that says so, and has the keys of that one:
-/// with the newcomer's password and code nothing comes of it.
-#[test]
-fn nor_does_one_who_says_that_they_go_by_the_newcomers_name() {
-    let two = Two::new("r36-name");
+/// The one of the scene has the directory say that they go by the newcomer's name, which
+/// anybody can. The newcomer's first run is refused, and what is printed is run.
+fn by_the_newcomers_name(name: &str, copied: bool) {
+    let two = Two::new(name);
     let scene = &two.scene;
     let (key, log) = (her_key(), scene.directory.log(&scene.did));
     let mut state = scene.directory.state(&scene.did);
@@ -199,14 +197,37 @@ fn nor_does_one_who_says_that_they_go_by_the_newcomers_name() {
     let op = plc::sign(&state.operation(Some(&prev)), &key).unwrap();
     scene.directory.take(&scene.did, op);
 
-    two.newcomer_copies().done();
+    if copied {
+        two.newcomer_copies().done();
+    }
     two.third.twist(|_| {
         let words = "Invalid identifier or password";
         Some(Reply::error(401, "AuthenticationRequired", words))
     });
-    let said = two.newcomer_copies().stopped(&[&scene.did]);
+    let said = two.newcomer_copies().stopped(&["Invalid identifier"]);
+    // Only one who is not on the way here can be taken for the other.
+    assert_eq!(said.contains(&scene.did), !copied, "{said}");
     two.third.straight();
-    pasted(&scene.dir, &printed(&said, "solarpds move-in"));
+    if !copied {
+        let line = printed(&said, "solarpds move-in");
+        assert!(line.contains(&format!("--handle {}", scene.did)), "{line}");
+        assert!(!line.contains("did:key:"), "{line}");
+        pasted(&scene.dir, &line).stopped(&["Invalid identifier"]);
+    }
     let keys = scene.directory.state(&two.newcomer).rotation_keys;
     assert!(!keys.contains(&key.public().to_did_key()), "{said}");
+    assert_eq!(active(&scene.here(), &scene.did), Some(false));
+}
+
+/// The newcomer is on the way here: nothing is said of the other.
+#[test]
+fn nor_does_one_who_says_that_they_go_by_the_newcomers_name() {
+    by_the_newcomers_name("r36-name", true);
+}
+
+/// Of the newcomer nothing is here yet. The command that is printed has the DID of the one
+/// whom the directory has that name for, and none of the keys.
+#[test]
+fn nor_before_anything_of_the_newcomer_is_here() {
+    by_the_newcomers_name("r36-name-first", false);
 }

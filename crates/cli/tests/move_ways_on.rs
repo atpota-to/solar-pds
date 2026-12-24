@@ -18,6 +18,9 @@ mod review32_leave;
 use mover::*;
 use review31_moving::Scene;
 use review32_leave::*;
+use solarpds_repo::{Curve, SigningKey};
+use solarpds_store::space::SpaceWrite;
+use solarpds_syntax::RepoPath;
 
 const SESSION: &str = "com.atproto.server.createSession";
 
@@ -163,7 +166,7 @@ fn an_account_that_lives_here_and_whose_identity_is_in_other_hands_is_not_said_t
     let state = scene.directory.state(&scene.did);
     let mut other = state.clone();
     other.rotation_keys = vec![
-        solarpds_repo::SigningKey::from_bytes(solarpds_repo::Curve::P256, &[7; 32])
+        SigningKey::from_bytes(Curve::P256, &[7; 32])
             .unwrap()
             .public()
             .to_did_key(),
@@ -366,6 +369,77 @@ fn whoever_gives_a_name_that_the_directory_does_not_know_is_told_which_to_give()
     assert_eq!(active(&scene.here(), &scene.stays), Some(false));
 }
 
+/// Several may be meant: each is named, with the name that the directory has for it if it is
+/// one, and nothing of what somebody had put there that is not.
+#[test]
+fn whoever_may_be_meant_is_named_with_what_the_directory_calls_them() {
+    let scene = Scene::coming("one-of");
+    let old = scene.other.store();
+    taken_unanswered(&scene);
+    let third = Pds::start(&scene.dir, "third", &scene.directory);
+    let directory = &scene.directory;
+    let more = make_account(
+        &scene.dir,
+        "third.db",
+        "third.test",
+        "third.test",
+        directory,
+    );
+    let mut args = scene.in_args();
+    (args[3], args[5]) = (&third.url, "third.test");
+    scene.run(args.clone(), &[]).done();
+    scene.run(args.clone(), &["--token", "12345-ABCDE"]).done();
+    pasted(&scene.dir, &format!("solarpds deactivate here.db {more}")).done();
+    // Both have moves that are not finished, by what is kept here.
+    let here = scene.here();
+    let doc = old
+        .did_doc(&old.account(&scene.did).unwrap().unwrap())
+        .unwrap();
+    here.set_identity(&more, Some("third.test"), &doc.unwrap(), 1)
+        .unwrap();
+    let mut state = directory.state(&more);
+    state.also_known_as = vec!["at://\u{1b}[2Jthird.test $(reboot)".to_owned()];
+    let prev = solarpds_repo::plc::cid(directory.log(&more).last().unwrap()).unwrap();
+    let key = here.plc_rotation_key().unwrap();
+    let op = solarpds_repo::plc::sign(&state.operation(Some(&prev)), &key).unwrap();
+    directory.take(&more, op);
+
+    third.twist(|_| Some(Reply::error(502, "BadGateway", "Bad Gateway")));
+    args[5] = "somebody@example.com";
+    let named = format!("{} (mover.test)", scene.did);
+    for last in [&[][..], &["--token", "x"]] {
+        let said = scene.run(args.clone(), last).stopped(&[
+            "These are here and active nowhere",
+            &named,
+            &more,
+        ]);
+        assert!(
+            !said.contains("reboot") && !said.contains('\u{1b}'),
+            "{said}"
+        );
+        assert!(!said.contains("solarpds "), "{said}");
+    }
+    assert!(!whereabouts(&scene).here);
+    assert_eq!(active(&scene.here(), &more), Some(false));
+}
+
+/// The directory has the operation already, and the second run is given a key more: the
+/// identity does not get it, and that is said.
+#[test]
+fn a_key_that_comes_too_late_is_said_not_to_be_the_identitys() {
+    let scene = Scene::coming("late-key");
+    taken_unanswered(&scene);
+    let key = SigningKey::from_bytes(Curve::P256, &[7; 32]).unwrap();
+    let key = key.public().to_did_key();
+    let last = ["--recovery-key", key.as_str(), "--token", "x"];
+    let said = scene.run(scene.in_args(), &last).done();
+    says(&said, "does not have these rotation keys");
+    says(&said, &key);
+    assert!(!said.contains("keeps none of these"), "{said}");
+    let keys = scene.directory.state(&scene.did).rotation_keys;
+    assert!(whereabouts(&scene).here && !keys.contains(&key), "{keys:?}");
+}
+
 /// The steps of docs/power.md, "after a copy is put back", for an account that has
 /// moved away since the copy was made.
 #[test]
@@ -418,6 +492,37 @@ fn whoever_moves_in_where_they_live_is_given_the_command_that_makes_them_active(
     let said = scene.copy().stopped(&["names this server"]);
     pasted(&scene.dir, &printed(&said, "solarpds activate")).done();
     assert!(whereabouts(&scene).here);
+}
+
+/// The other command that is printed then does no harm either: what has been written and
+/// deleted here since the account came stays as it is, whatever the old server still has.
+#[test]
+fn nor_does_the_command_that_finishes_a_move_change_what_was_done_here_since() {
+    let scene = Scene::coming("lives-here-since");
+    let own = scene.own();
+    let there = scene.other.store();
+    found(&there, &scene.did, &own, &[FAR], false);
+    write(&there, &scene.did, &own, "one", "there", &[]);
+    write(&there, &scene.did, &own, "two", "there", &[]);
+    scene.copy().done();
+    scene.finish().done();
+    let here = scene.here();
+    let one = format!("{NOTE}/one");
+    let gone = SpaceWrite::Delete {
+        path: RepoPath::new(&one).unwrap(),
+        or_nothing: false,
+    };
+    let who = here.account(&scene.did).unwrap().unwrap();
+    here.space_write(&who, space(&own), &[gone], now())
+        .unwrap()
+        .unwrap();
+    write(&here, &scene.did, &own, "three", "here", &[]);
+    let line = format!("solarpds deactivate here.db {}", scene.did);
+    pasted(&scene.dir, &line).done();
+    let said = scene.copy().stopped(&["This finishes the move"]);
+    pasted(&scene.dir, &printed(&said, "solarpds move-in")).done();
+    assert!(whereabouts(&scene).here && !whereabouts(&scene).there);
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["three", "two"]);
 }
 
 /// A first run brought all of it, and the second is told to leave it there. What was

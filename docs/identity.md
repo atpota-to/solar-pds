@@ -203,7 +203,8 @@ repo here newer than the old server's is refused rather than copied over, and so
 is a move while the directory names this server: then either a move here was not
 finished, which running the second half again does, with any word for the code
 by then, or the account here is the one that counts and is to be activated. The
-run gives the command for whichever it is. Bytes the old server gives back for a
+run gives the command that finishes the move, which does no harm in the second
+case, and `activate` as well if that may be all there is to do. Bytes the old server gives back for a
 blob that are not that blob, and a blob it will not give, are said and passed
 over, and the rest still come.
 
@@ -224,11 +225,21 @@ new document; activates the account here; and deactivates it there.
 If only that last cannot be done, the run says that the move is made and what is
 left, and running it again does no more than that. If the directory gives no
 answer, the run says to run the same command again: once the directory names
-this server with this store's keys, that finishes the move whatever else has
-happened, and says what the old server took since the copy and which blobs are
-missing. That needs no answer from the old server: if it has none, the move is
-finished without it, and the same command deactivates the account there once it
-is back.
+this server with this store's key for the repo, that finishes the move whatever
+else has happened, and says what the old server took since the copy and which
+blobs are missing. That needs no answer from the old server: if it has none, the
+move is finished without it, and the same command deactivates the account there
+once it is back. Whatever was written in spaces there since the copy is left
+behind then, so if that server is only asleep it is better to wait.
+
+If the old server does not let the account in, nobody has said whose move it is.
+Then `--handle` has to name an account that is here and whose identity names this
+server: by its DID, or by the name that the directory has for it, if no other
+account here goes by that. Anybody can have any name put into the directory. If
+none is named like that, as with an e-mail address, the run says which accounts
+it may be and does nothing for them. The commands that `move-in` prints in such a
+case have the DID in them and none of the identity's keys, and a run that was
+given a DID goes no further with a session for another.
 
 What an app writes at the old server after it was last looked at, and before
 the account is deactivated there, is not brought along. For the public repo that
