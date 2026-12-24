@@ -648,6 +648,13 @@ fn renew(args: &[String]) -> Result<(), String> {
         count(renewed.repos, "repo in a space", "repos in spaces"),
         count(renewed.spaces, "space hosted here", "spaces hosted here")
     );
+    if renewed.repos != 0 {
+        println!(
+            "nothing in them was changed. If a move asks one day which of two is to stay, what is \
+             here from the copy has the day of this renewal, and what was written at the other \
+             server since the copy was made is later than that all the same"
+        );
+    }
     println!(
         "an account that has moved away since the copy was made is active here again, as it was \
          then, and is not to be: run `solarpds deactivate {} <did>`, and then the move-out that it \

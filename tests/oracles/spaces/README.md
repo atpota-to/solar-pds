@@ -82,9 +82,8 @@ held to as well: if the two say the same after all, or Solar PDS says
 something else again, that is a fault, and so is an entry no step fits. Put a
 difference there only when it is meant, with a reason a reader can judge.
 
-The list was begun on 23 December 2026, before Solar PDS had spaces, from what
-was decided about them. Every entry has been seen to be true since, on the same
-day, with Solar PDS in the one place, in the other and in both.
+Every entry was seen to be true on 23 December 2026, with Solar PDS in the one
+place, in the other and in both.
 
 Two things are left out of an answer rather than listed. The order in which a
 scope says what it says means nothing, and of an answer's headers only what
@@ -123,9 +122,9 @@ but has a stand-in ask the internet for it.
 In "a night asleep" the machine under a server is off. Solar PDS is told by
 `solarpds wind-down` that it will be, is killed, starts again on its store and
 is told by `solarpds wake` that the power is back, as whatever watches the
-battery does it. The reference is closed and started again on its folder, in the same
-process. Meanwhile its name answers 530, which is what a tunnel answers for a
-machine that is off.
+battery does it. The reference is closed and started again on its folder, in the
+same process. Meanwhile its name answers 530, which is what a tunnel answers for
+a machine that is off.
 
 Credentials last ten minutes and sessions two hours, so time is moved on:
 `Date` in Node, and `clock.c` before the C library for Solar PDS. That moves

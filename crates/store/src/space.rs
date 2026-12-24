@@ -58,6 +58,7 @@ pub use read::SpaceSize;
 pub use renew::Renewed;
 pub use repo::{MAX_SPACE_RECORD, MAX_SPACE_WRITES, MAX_UNHEARD};
 pub use revoked::MAX_REVOKED;
+pub(crate) use same::none_to_follow;
 pub use same::{ON_ITS_WAY, SameAt, Settings, archive_settings, nothing_written};
 pub use told::Word;
 pub use writers::{FarWriter, MAX_UNLISTED_WRITERS, MAX_WRITERS};
@@ -85,6 +86,17 @@ pub struct SpaceHead {
     pub rev: Tid,
     /// The digest of its records: the SHA-256 of their set hash.
     pub data: [u8; 32],
+}
+
+impl SpaceHead {
+    /// Whether nothing has been written in the repo since it was taken in as a whole, was
+    /// emptied, or was given a new revision with nothing changed: see
+    /// [`Store::space_renew`]. What is in it is from before the time of its revision then.
+    ///
+    /// [`Store::space_renew`]: crate::Store::space_renew
+    pub fn is_untouched(&self) -> bool {
+        self.floor == Some(self.rev)
+    }
 }
 
 /// One change to a record in a space.

@@ -23,12 +23,13 @@ use solarpds_drisl::{Cid, Value};
 use solarpds_fetch::Opened;
 use solarpds_repo::plc::State;
 use solarpds_store::space::{
-    ArchiveError, CameFrom, SameAt, Settings, SpaceError, SpaceHead, nothing_written,
+    ArchiveError, CameFrom, ON_ITS_WAY, SameAt, Settings, SpaceError, SpaceHead, nothing_written,
 };
 use solarpds_store::{Account, Store};
 use solarpds_syntax::{SpaceRef, Tid};
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
+use std::fmt;
 use std::fs::File;
 use std::io::Seek;
 
@@ -231,7 +232,7 @@ impl Arriving<'_> {
             unlisted.remove(&listed.space);
             let space = listed.space()?;
             if self.is_to_stay(space) {
-                println!("{}", self.is_left(space, true));
+                self.say_it_is_left(space, true)?;
                 return Ok(());
             }
             let without = |why| without(&listed.space, why);
@@ -255,7 +256,7 @@ impl Arriving<'_> {
         for space in &unlisted {
             let named = space_of(space)?;
             if left.contains(space) {
-                println!("{}", self.is_left(named, false));
+                self.say_it_is_left(named, false)?;
                 continue;
             }
             let without = |why| without(space, why);
@@ -405,7 +406,7 @@ impl Arriving<'_> {
     fn bring(&mut self, listed: &Listed, moved: bool) -> Result<bool, Trouble> {
         let space = listed.space()?;
         if self.is_to_stay(space) {
-            println!("{}", self.is_left(space, true));
+            self.say_it_is_left(space, true)?;
             return Ok(false);
         }
         let head = listed.head.clone().map_err(Trouble::This)?;
@@ -422,7 +423,7 @@ impl Arriving<'_> {
     fn unlisted(&mut self, space: &str, moved: bool) -> Result<bool, Trouble> {
         let named = space_of(space)?;
         if self.is_to_stay(named) {
-            println!("{}", self.is_left(named, false));
+            self.say_it_is_left(named, false)?;
             return Ok(false);
         }
         let Some(mut seen) = self.left_out(named)? else {
@@ -603,11 +604,36 @@ impl Arriving<'_> {
         if clears {
             self.clear(space)?;
         } else if comes {
-            self.bring_repo(space, whole)?;
+            let own = self.is_own(space);
+            self.bring_repo(space, whole)
+                .map_err(|why| if own { self.only_half(why, moved) } else { why })?;
             new = true;
         }
         self.settle(space, &seen.there)?;
         Ok(new)
+    }
+
+    /// The fault of a repo that has not gone in after its space's policy and members
+    /// had, as where there is no more room: what is here of it is from before still, and
+    /// whoever is let in there now reads that. `moved` is as in [`Arriving::copy`].
+    fn only_half(&self, why: Trouble, moved: bool) -> Trouble {
+        let on = if moved {
+            "look with an app at who is in it before writing in it"
+        } else {
+            "once that is put right, run this same command again, which goes on from there"
+        };
+        let half = |why: String| {
+            format!(
+                "{}. Its policy and members are here from {} by now, and what is written in it \
+                 there is not: {on}",
+                unended(&why),
+                self.old.base
+            )
+        };
+        match why {
+            Trouble::All(why) => Trouble::All(half(why)),
+            Trouble::This(why) => Trouble::This(half(why)),
+        }
     }
 
     /// Leaves what the account wrote in a space, once the move is made, though the old
@@ -898,15 +924,20 @@ impl Arriving<'_> {
     }
 
     /// Says that a space is left as it is, whether or not the old server has it.
-    fn is_left(&self, space: SpaceRef<'_>, there: bool) -> String {
+    fn say_it_is_left(&self, space: SpaceRef<'_>, there: bool) -> Result<(), String> {
+        let from = &self.old.base;
         if there {
-            format!(
-                "{space} is left at {}, as --leave-space asks; what is here of it stays as it is",
-                self.old.base
-            )
+            println!(
+                "{space} is left at {from}, as --leave-space asks; what is here of it stays as it is"
+            );
         } else {
-            format!("{space} is left here as it is, as --leave-space asks")
+            println!("{space} is left here as it is, as --leave-space asks");
         }
+        let (here, known) = Side::here(self.store, self.account, space)?;
+        if is_half(&here, known.as_ref()) {
+            println!("{}", of_half(&space, from, &self.account.did));
+        }
+        Ok(())
     }
 
     /// Says what both servers have of a space, and how to have which.
@@ -1004,6 +1035,23 @@ impl Seen {
     }
 }
 
+/// Whether a run that stopped has brought the policy and the members of a space of the
+/// account's own, and what is written in it here is from before that.
+fn is_half(here: &Side, known: Option<&SameAt>) -> bool {
+    let to_come = |known: &SameAt| !known.went && known.there.is_none() && known.here != ON_ITS_WAY;
+    here.is_live() && here.is_written() && known.is_some_and(to_come)
+}
+
+/// Says that of these, which are left as they are now.
+fn of_half(spaces: &dyn fmt::Display, from: &str, did: &str) -> String {
+    format!(
+        "an earlier run had brought the policy and the members of {spaces} from {from}, and not \
+         what is written there: whoever was let in there since can read what is here from before \
+         once {did} is active here. Have it come along after all, or look with an app then at who \
+         is in there"
+    )
+}
+
 /// Says of an account that comes without its spaces, or from a server that has
 /// none, which of them are here all the same and are its again, whether from when it
 /// left or because an earlier run of the move brought them; `None` if none are.
@@ -1013,16 +1061,25 @@ pub(super) fn as_it_was(
     from: &str,
 ) -> Result<Option<String>, String> {
     let did = &account.did;
-    let few = Few::of(&all_here(store, account, &|space, here| {
+    let few = Few::of(&all_here(store, account, &|space, here, _| {
         here.is_live() || (here.is_written() && space.authority().as_str() != did)
     })?);
-    Ok((few.all != 0).then(|| {
-        format!(
-            "what is here of {few} is {did}'s again once the move is done. It is as it was when {did} \
-             left, or when an earlier run brought it: what was changed or deleted at {from} since is \
-             not known here"
-        )
-    }))
+    if few.all == 0 {
+        return Ok(None);
+    }
+    let mut said = format!(
+        "what is here of {few} is {did}'s again once the move is done. It is as it was when {did} \
+         left, or when an earlier run brought it: what was changed or deleted at {from} since is \
+         not known here"
+    );
+    let half = Few::of(&all_here(store, account, &|_, here, known| {
+        is_half(here, known)
+    })?);
+    if half.all != 0 {
+        said.push('\n');
+        said.push_str(&of_half(&half, from, did));
+    }
+    Ok(Some(said))
 }
 
 /// Says of which spaces of the account's own nothing is here but what it wrote in
@@ -1034,7 +1091,7 @@ pub(super) fn without_their_space(
     path: &str,
 ) -> Result<Option<String>, String> {
     let did = &account.did;
-    let all = all_here(store, account, &|space, here| {
+    let all = all_here(store, account, &|space, here, _| {
         !here.is_live() && here.is_written() && space.authority().as_str() == did
     })?;
     Ok((!all.is_empty()).then(|| {
@@ -1048,12 +1105,12 @@ pub(super) fn without_their_space(
     }))
 }
 
-/// The account's spaces here of which `is` says yes to the space and to what is here
-/// of it.
+/// The account's spaces here of which `is` says yes to the space, to what is here of it
+/// and to what is known of it.
 fn all_here(
     store: &Store,
     account: &Account,
-    is: &dyn Fn(SpaceRef<'_>, &Side) -> bool,
+    is: &dyn Fn(SpaceRef<'_>, &Side, Option<&SameAt>) -> bool,
 ) -> Result<Vec<String>, String> {
     let mut all = Vec::new();
     store
@@ -1062,8 +1119,8 @@ fn all_here(
     let mut found = Vec::new();
     for name in all {
         let space = space_of(&name)?;
-        let (here, _) = Side::here(store, account, space)?;
-        if is(space, &here) {
+        let (here, known) = Side::here(store, account, space)?;
+        if is(space, &here, known.as_ref()) {
             found.push(name);
         }
     }

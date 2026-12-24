@@ -133,6 +133,16 @@ fn everything_gets_a_later_revision_and_nothing_else_about_it_changes() {
     let came_from = source(&w);
     assert!(came_from.is_some());
 
+    // Only what came whole has nothing written in it since.
+    let untouched = |uri: &str| {
+        let head = w.store.space_head(&w.alice, space(uri)).unwrap();
+        head.unwrap().is_untouched()
+    };
+    assert_eq!(
+        [&own, &shared, &moved].map(|uri| untouched(uri)),
+        [false, false, true]
+    );
+
     // The copy is a day old.
     let done = w.store.space_renew(START + DAY).unwrap();
     // One more for the space that the tables were made for.
@@ -172,8 +182,10 @@ fn everything_gets_a_later_revision_and_nothing_else_about_it_changes() {
     w.store.space_renew(START + DAY).unwrap();
     assert!(on_disk(&w.conn, ALICE, &own).unwrap().rev > first);
     // And it goes on from there.
+    assert!(untouched(&own));
     show(&w.store, &w.alice, &own, at, &[]);
     assert_eq!(on_disk(&w.conn, ALICE, &own).unwrap().ops.len(), 1);
+    assert!(!untouched(&own));
 }
 
 /// A writer that the authority took out does not come back by this, and one

@@ -87,6 +87,7 @@ impl Store {
         }
         tx.execute("UPDATE account SET status = NULL WHERE id = ?1", [id])?;
         crate::space::judge_from_now(&tx, id)?;
+        crate::space::none_to_follow(&tx, id)?;
         append_event(
             &tx,
             id,

@@ -24,7 +24,7 @@ use solarpds_drisl::{Cid, Value};
 use solarpds_repo::plc::State;
 use solarpds_space::{Commit, star};
 use solarpds_store::space::{
-    SameAt, Settings, SpaceError, SpaceHead, archive_whole, nothing_written,
+    ON_ITS_WAY, SameAt, Settings, SpaceError, SpaceHead, archive_whole, nothing_written,
 };
 use solarpds_store::{Account, Store};
 use solarpds_syntax::{Did, SpaceRef, Tid};
@@ -517,7 +517,20 @@ impl Leaving<'_> {
                 sent.own.insert(space.as_str().to_owned(), rev);
             }
             let empty = looked.empty.contains(space.as_str());
-            let there = self.send_repo(space, empty).map_err(failed)?;
+            let there = self.send_repo(space, empty).map_err(|why| {
+                // The policy and the members are there, and lie over what is written there.
+                failed(if self.is_own(space) && looked.live.contains(space.as_str()) {
+                    format!(
+                        "{}. The policy and the members that {} has of it are those from here by \
+                         now, and what is written in it there may still be from before: whoever was \
+                         let in here since can read that once {did} is active there",
+                        unended(&why),
+                        self.new.base
+                    )
+                } else {
+                    why
+                })
+            })?;
             // Before the blobs, which may take long or fail: the next run sends those
             // again whatever is known.
             let there = Side::there(here.settings, there);
@@ -552,6 +565,35 @@ impl Leaving<'_> {
             if hosted.is_some_and(|hosted| hosted.rev != *then) {
                 self.send_meta(space)?;
             }
+        }
+        Ok(())
+    }
+
+    /// Says of which of its own spaces the policy and the members may be there from here
+    /// and what is written in them from before, since a run that stopped had begun to
+    /// send them and this move has left them. The two go in one after the other.
+    pub(super) fn say_what_was_begun(&self) -> Result<(), String> {
+        let mut begun = Few::default();
+        for name in self.here()? {
+            let space = space_of(&name)?;
+            let known = self.store.space_same(self.account, space);
+            if let Some(known) = known.map_err(|e| e.to_string())?
+                && self.is_own(space)
+                && known.here == ON_ITS_WAY
+                && known.there.is_some()
+                && known.server == self.server()?
+            {
+                begun.add(&name);
+            }
+        }
+        if begun.all != 0 {
+            println!(
+                "an earlier run had begun to send {begun} to {to}, and this move leaves there what \
+                 is there: that may be the policy and the members from here, and what was written \
+                 there before. Whoever was let in here since can read that. Look with an app at who \
+                 is in there",
+                to = self.new.base
+            );
         }
         Ok(())
     }
