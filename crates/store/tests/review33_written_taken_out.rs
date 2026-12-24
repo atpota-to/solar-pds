@@ -16,7 +16,7 @@ mod space_world;
 
 use solarpds_space::meta;
 use solarpds_store::Account;
-use solarpds_store::space::{Outcome, Owed};
+use solarpds_store::space::{CameFrom, Outcome, Owed};
 use space_support::{ALICE, BOB, START, account, space, uri};
 use space_world::{ANYONE, DAVE, DAY, HOUR, World, did, policy, rev, world};
 use std::io::Cursor;
@@ -87,11 +87,15 @@ fn who_was_taken_out_here_is_not_back_when_the_space_comes_home() {
     );
     let there = copy(&w, &own, START + 2 * DAY);
     w.store
-        .space_meta_import_since(
+        .space_meta_import_from(
             &w.alice,
             space(&own),
             &mut Cursor::new(there),
-            Some(since),
+            CameFrom {
+                server: "https://old.example.com",
+                repo_follows: false,
+                since: Some(since),
+            },
             now + 1,
         )
         .unwrap();

@@ -24,6 +24,7 @@ mod common;
 use common::{Repo, TempDir, key};
 use solarpds_drisl::Cid;
 use solarpds_store::{ImportOptions, Store};
+use solarpds_testkit::run;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
 use std::os::unix::process::CommandExt;
@@ -59,7 +60,8 @@ fn a_command() {
 fn as_root(at: &Path, through: &[&str]) -> bool {
     let this = std::env::current_exe().unwrap();
     let mut line: Vec<_> = through.iter().map(|&word| word.to_owned()).collect();
-    line.push(this.to_str().unwrap().to_owned());
+    let this = run::words(this).into_iter();
+    line.extend(this.map(|word| word.into_string().unwrap()));
     let ran = Command::new(&line[0])
         .args(&line[1..])
         .args(["--exact", "a_command", "--test-threads=1"])

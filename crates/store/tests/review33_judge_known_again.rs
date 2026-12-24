@@ -15,7 +15,7 @@ mod space_support;
 mod space_world;
 
 use solarpds_space::meta;
-use solarpds_store::space::{Outcome, Owed};
+use solarpds_store::space::{CameFrom, Outcome, Owed};
 use space_support::{ALICE, BOB, START, account, space, uri};
 use space_world::{ANYONE, DAVE, DAY, HOUR, did, policy, world};
 use std::io::Cursor;
@@ -42,11 +42,15 @@ fn known_after(looks: u64) -> Vec<String> {
     for look in 0..looks {
         let since = w.store.space_copy_since(space(&own), now + look).unwrap();
         w.store
-            .space_meta_import_since(
+            .space_meta_import_from(
                 &w.alice,
                 space(&own),
                 &mut Cursor::new(there.clone()),
-                Some(since),
+                CameFrom {
+                    server: "https://old.example.com",
+                    repo_follows: false,
+                    since: Some(since),
+                },
                 now + look,
             )
             .unwrap();

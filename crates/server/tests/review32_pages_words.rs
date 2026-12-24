@@ -57,7 +57,7 @@ impl Dice {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
-        usize::try_from(self.0 >> 20).unwrap() % sides
+        usize::try_from((self.0 >> 20) % sides as u64).unwrap()
     }
 
     fn one<T: Copy>(&mut self, of: &[T]) -> T {

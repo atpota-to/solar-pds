@@ -9,6 +9,7 @@ use super::*;
 use crate::space::{Owed, SpaceWrite};
 use solarpds_repo::{Curve, SigningKey, plc};
 use solarpds_syntax::RepoPath;
+use solarpds_testkit::run;
 use std::process::Command;
 
 /// Set in the process that is limited.
@@ -41,9 +42,9 @@ fn whatever_is_written_after_an_answer_that_found_no_room_is_waited_for() {
         }
         let name = std::thread::current().name().unwrap().to_owned();
         let done = Command::new("sh")
-            .args(["-c", "trap '' XFSZ; exec \"$0\" --exact \"$1\" --nocapture"])
-            .arg(std::env::current_exe().unwrap())
-            .arg(name)
+            .args(["-c", "trap '' XFSZ; exec \"$0\" \"$@\" --nocapture"])
+            .args(run::words(std::env::current_exe().unwrap()))
+            .args(["--exact", &name])
             .env(LIMITED, "1")
             .output()
             .unwrap();
