@@ -701,7 +701,8 @@ impl Store {
         if still(&self.conn)?.is_none() {
             return Ok(());
         }
-        if outcome != Outcome::Again {
+        let has_failed = matches!(outcome, Outcome::Again | Outcome::TooSoon);
+        if !has_failed {
             let mut heard = self.listening.heard.borrow_mut();
             if heard.len() >= MAX_REMEMBERED {
                 heard.clear();
@@ -727,7 +728,7 @@ impl Store {
                 )?
                 .execute((id, TOLD, micros(now_micros)?))?;
             }
-            Outcome::Again if !(long && tries >= GIVE_UP_TRIES) => {
+            _ if has_failed && !(long && tries >= GIVE_UP_TRIES && outcome == Outcome::Again) => {
                 tx.prepare_cached("UPDATE space_listener SET tries = ?2 WHERE id = ?1")?
                     .execute((id, tries))?;
             }

@@ -43,8 +43,7 @@ mod writers;
 pub(crate) use keys::keep_kem_key;
 pub(crate) use listeners::Listening;
 pub(crate) use revoked::Revoked;
-pub(crate) use schema::MODULE;
-pub(crate) use told::Told;
+pub(crate) use schema::{MODULE, complete};
 
 pub use check::{Checked, Fault, FaultAt};
 pub use host::{MAX_SPACES, TELL_DELETED_MICROS};
@@ -533,6 +532,10 @@ pub enum Outcome {
     /// It may be taken later. After enough of these, over long enough, it is
     /// given up.
     Again,
+    /// The same, so soon after the server started or woke that its own way out
+    /// may not be there yet. That counts as a try, and nobody is given up on for
+    /// it: what is owed for a week may have been tried on the first day alone.
+    TooSoon,
     /// It has been tried for long enough.
     GivenUp,
 }

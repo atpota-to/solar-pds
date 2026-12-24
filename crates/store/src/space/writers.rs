@@ -57,8 +57,8 @@ pub struct FarWriter {
     pub space: String,
     /// Whose repo it is.
     pub did: String,
-    /// The repo's revision, as far as is known here, or `None` for one that
-    /// nothing has been heard of.
+    /// The repo's revision, as far as is known here: a later one is news. `None`
+    /// if nothing is.
     pub repo_rev: Option<Tid>,
 }
 
@@ -427,11 +427,14 @@ impl Store {
     /// Up to `most` of those who are on the list of a space here as people who
     /// may write, that are not active accounts here and have never been heard of
     /// as a writer of it. Someone who first wrote while this server slept is one
-    /// of them, and all that is known of them is that they are on the list.
+    /// of them, and all that is known of them is that they are on the list. In a
+    /// space that a move brought it is known too when it was copied: whoever wrote
+    /// before that and is not in the copy had been refused or taken out, and is not
+    /// to come back by being asked.
     ///
-    /// `luck` is any number, and another each time: it says where in the lists
-    /// to begin, so that with more of them than are given each has a chance. No
-    /// more than 2,000 are looked at.
+    /// `luck` is any number, and another each time: it says with whom to begin, so
+    /// that with more of them than are given each has a chance. No more than 2,000
+    /// are looked at.
     ///
     /// Nothing while the power state lets nothing be written.
     pub fn space_members_unheard(&self, luck: u64, most: usize) -> Result<Vec<FarWriter>, Error> {
@@ -443,23 +446,9 @@ impl Store {
             Err(Error::WritesClosed) => return Ok(unheard),
             other => other?,
         }
-        let last = "SELECT max(space) FROM space_member";
-        let last: Option<i64> = self
-            .conn
-            .prepare_cached(last)?
-            .query_row([], |row| row.get(0))?;
-        let Some(last) = last.and_then(|last| u64::try_from(last).ok()) else {
+        let Some((at, did)) = self.somebody_on_a_list(luck)? else {
             return Ok(unheard);
         };
-        // By one part of it the space, and by the other the first letters of
-        // the DID, of which nearly all are of the one kind.
-        let at = i64::try_from((luck >> 10) % last.max(1) + 1).unwrap_or(0);
-        let letter = |n: u64| {
-            let letters = b"abcdefghijklmnopqrstuvwxyz234567";
-            let at = usize::try_from(n % 32).unwrap_or(0);
-            letters.get(at).copied().map_or('a', char::from)
-        };
-        let did = format!("did:plc:{}{}", letter(luck), letter(luck >> 5));
         // To the end, and then from the beginning on as far as that.
         for from in [(at, did.as_str()), (0, "")] {
             let mut stmt = self.conn.prepare_cached(UNHEARD)?;
@@ -472,15 +461,48 @@ impl Store {
                     at: row.get(0)?,
                     space: row.get(1)?,
                     did: row.get(2)?,
-                    repo_rev: None,
+                    repo_rev: row.get::<_, Option<i64>>(3)?.map(before_copy).transpose()?,
                 };
-                if from.0 == 0 && (one.at, one.did.as_str()) > (at, did.as_str()) {
+                if from.0 == 0 && (one.at, one.did.as_str()) >= (at, did.as_str()) {
                     break;
                 }
                 unheard.push(one);
             }
         }
         Ok(unheard)
+    }
+
+    /// Somebody who is on the list of a space here, as the store's number for the
+    /// space and their DID: by one half of `luck` one of the lists there are, and
+    /// by the other anybody on it. So how long the other lists are takes nobody's
+    /// chance, and neither do spaces that have none.
+    fn somebody_on_a_list(&self, luck: u64) -> Result<Option<(i64, String)>, Error> {
+        let one_of = |many: usize, luck: u64| {
+            let many = u64::try_from(many).unwrap_or(u64::MAX).max(1);
+            usize::try_from(luck % many).unwrap_or(0)
+        };
+        let mut lists: Vec<i64> = Vec::new();
+        let mut next = self
+            .conn
+            .prepare_cached("SELECT min(space) FROM space_member WHERE space > ?1")?;
+        while let Some(list) = next.query_row([lists.last().unwrap_or(&0)], |row| row.get(0))? {
+            lists.push(list);
+        }
+        let Some(list) = lists.get(one_of(lists.len(), luck >> 32)) else {
+            return Ok(None);
+        };
+        let long: i64 = self
+            .conn
+            .prepare_cached("SELECT count(*) FROM space_member WHERE space = ?1")?
+            .query_row([list], |row| row.get(0))?;
+        let place = one_of(usize::try_from(long).unwrap_or(1), luck & 0xffff_ffff);
+        let did = self
+            .conn
+            .prepare_cached(
+                "SELECT did FROM space_member WHERE space = ?1 ORDER BY did LIMIT 1 OFFSET ?2",
+            )?
+            .query_row((list, i64::try_from(place).unwrap_or(0)), |row| row.get(0))?;
+        Ok(Some((*list, did)))
     }
 }
 
@@ -493,12 +515,23 @@ const FAR_WRITERS: &str = "SELECT w.space, s.uri, w.did, w.repo_rev
        AND NOT EXISTS (SELECT 1 FROM account a WHERE a.did = w.did AND a.status IS NULL)
      ORDER BY w.space, w.did LIMIT ?4";
 
+/// What the repo of somebody elsewhere has to be past to be news in a space that
+/// a move brought, if its set of writers says nothing of them. `since` is from
+/// when on the copy of it may lack somebody, by this server's clock, and theirs
+/// may be behind.
+fn before_copy(since: i64) -> Result<Tid, Error> {
+    let since = rev_column(since)?.timestamp_micros();
+    Tid::from_parts(since.saturating_sub(AHEAD_MICROS), 0)
+        .ok_or(Error::Corrupt("a time out of range"))
+}
+
 /// See [`Store::space_members_unheard`]. Those who may only read count among
 /// the ones that are looked at, or a long list of them would be read whole.
 /// Whoever has been taken out of the writers has been heard of, and is not to
 /// come back by being asked.
-const UNHEARD: &str = "SELECT m.space, s.uri, m.did
-     FROM (SELECT space, did, write FROM space_member WHERE (space, did) > (?1, ?2)
+const UNHEARD: &str = "SELECT m.space, s.uri, m.did,
+       (SELECT c.since FROM space_since c WHERE c.space = m.space)
+     FROM (SELECT space, did, write FROM space_member WHERE (space, did) >= (?1, ?2)
            ORDER BY space, did LIMIT ?3) m CROSS JOIN space s CROSS JOIN account h
      WHERE m.write = 1 AND s.id = m.space AND s.policy IS NOT NULL
        AND h.id = s.host AND h.status IS NULL

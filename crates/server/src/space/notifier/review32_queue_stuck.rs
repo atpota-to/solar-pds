@@ -1,8 +1,6 @@
-//! Word that is on the disk and that nobody goes for. The desk takes sixteen
-//! things for one server at a time, and looks for more when the last of them
-//! is done, unless something else for that server is waiting just then. If it
-//! is, nobody looks again: the thread ends, and what is owed lies there until
-//! somebody happens to write something.
+//! That no word is left on the disk with nobody to go for it. The desk takes
+//! sixteen things for one server at a time, and looks for more when the last of
+//! them is done, also if something else for that server is waiting just then.
 
 use super::round::tests::{HOME, HOUR_MS, Two, note, owed, refuses, rests, settle, two};
 use crate::oauth_support::now;

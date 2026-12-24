@@ -474,6 +474,11 @@ impl Arriving<'_> {
     /// Copies the policy, the members and the writers of a space that is the
     /// account's own.
     fn bring_meta(&self, space: SpaceRef<'_>) -> Result<(), Trouble> {
+        // Before it is asked for: what the old server hears after that is not in it.
+        let since = self
+            .store
+            .space_copy_since(space, now_micros()?)
+            .map_err(|e| e.to_string())?;
         let mut answer = self.old.open(
             "com.atproto.space.exportSpaceMeta",
             &[("space", space.as_str())],
@@ -496,7 +501,7 @@ impl Arriving<'_> {
         }
         file.rewind().map_err(|e| e.to_string())?;
         self.store
-            .space_meta_import(self.account, space, &mut file, now_micros()?)
+            .space_meta_import_since(self.account, space, &mut file, Some(since), now_micros()?)
             .map_err(|e| trouble(&e))?;
         Ok(())
     }

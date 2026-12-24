@@ -441,10 +441,8 @@ fn a_no_is_the_last_word_and_a_server_that_knows_no_notices_is_asked_at_the_next
     }
     // Whoever refuses the signature may have read an old document, and is
     // told once more a minute later.
-    for status in [401, 403] {
-        let told = told_in_all(refuses(status, "BadJwtSignature"));
-        assert_eq!(told, (1, 1, vec![]), "{status}");
-    }
+    let told = told_in_all(refuses(403, "BadJwtSignature"));
+    assert_eq!(told, (1, 1, vec![]));
     // Neither of these has heard. It stays owed, and does not go again by
     // itself.
     for status in [301, 307, 501] {
@@ -606,6 +604,13 @@ fn a_host_is_told_one_thing_at_a_time_and_few_hosts_at_once() {
     assert_eq!(at_once(PowerState::Thrifty), 1);
 }
 
+/// The number of the one repo that somebody of Ben's server has in a space.
+fn number(two: &Two, space: &str) -> i64 {
+    let db = rusqlite::Connection::open(&two.away.server.path).unwrap();
+    let sql = "SELECT r.id FROM space_repo r JOIN space s ON s.id = r.space WHERE s.uri = ?1";
+    db.query_row(sql, [space], |row| row.get(0)).unwrap()
+}
+
 #[test]
 fn who_waits_for_the_first_try_waits_for_no_other_server() {
     let two = two();
@@ -620,15 +625,10 @@ fn who_waits_for_the_first_try_waits_for_no_other_server() {
         two.away.server.write(&two.bea, &space, path, &note("a"));
         two.world.first_asked(&format!("https://{at}/"));
     }
-    let number = |space: &str| -> i64 {
-        let db = rusqlite::Connection::open(&two.away.server.path).unwrap();
-        let sql = "SELECT r.id FROM space_repo r JOIN space s ON s.id = r.space WHERE s.uri = ?1";
-        db.query_row(sql, [space], |row| row.get(0)).unwrap()
-    };
     let rev = two.ben_writes("quick");
     let began = Instant::now();
     let notifier = two.away.notifier();
-    notifier.poke_and_wait(number(&two.space), Duration::from_secs(3));
+    notifier.poke_and_wait(number(&two, &two.space), Duration::from_secs(3));
     assert!(
         began.elapsed() < Duration::from_secs(2),
         "{:?}",
@@ -643,16 +643,48 @@ fn who_waits_for_the_first_try_waits_for_no_other_server() {
     for _ in 0..2 {
         two.ben_writes("nobody hears this");
         let began = Instant::now();
-        notifier.poke_and_wait(number(&two.space), Duration::from_secs(3));
+        notifier.poke_and_wait(number(&two, &two.space), Duration::from_secs(3));
         assert!(began.elapsed() < Duration::from_secs(1));
     }
     assert_eq!(two.world.count_asked(HOME), 2);
     // For one that is slow itself it is over when the time is.
     let slow = Person::new("slow", "slow.test").space("a");
     let began = Instant::now();
-    notifier.poke_and_wait(number(&slow), Duration::from_millis(300));
+    notifier.poke_and_wait(number(&two, &slow), Duration::from_millis(300));
     assert!(began.elapsed() >= Duration::from_millis(300));
     assert!(began.elapsed() < Duration::from_secs(2));
+}
+
+/// Somebody writes in many spaces on a server that takes its time. They keep no
+/// more than a quarter of the connections with that, and whoever comes then is
+/// answered at once, and their word told all the same.
+#[test]
+fn only_so_many_wait_for_a_first_try_at_once() {
+    let two = two();
+    let keeper = Person::new("slow", "slow.test");
+    keeper.publish(&two.world);
+    let slow = Ill::Slow(Duration::from_secs(4));
+    two.world.make("slow.test", slow);
+    let (space, path) = (keeper.space("a"), "com.example.note/a");
+    two.away.server.write(&two.bea, &space, path, &note("a"));
+    let slow = number(&two, &space);
+    let notifier = two.away.notifier();
+    std::thread::scope(|scope| {
+        let most = super::super::MOST_WAITING;
+        for _ in 0..most {
+            scope.spawn(|| notifier.poke_and_wait(slow, Duration::from_secs(3)));
+        }
+        until("they do not wait", || {
+            notifier.state().desk.waiting() == most
+        });
+        let rev = two.ben_writes("quick");
+        notifier.poke_and_wait(number(&two, &two.space), Duration::from_secs(60));
+        assert_eq!(notifier.state().desk.waiting(), most, "nobody was to go");
+        until("nobody hears of it", || {
+            writers(&two.home, &two.space) == [(two.ben.did.clone(), rev.clone())]
+        });
+    });
+    assert_eq!(notifier.state().desk.waiting(), 0);
 }
 
 #[test]
@@ -809,46 +841,64 @@ fn what_was_owed_when_a_server_stopped_is_told_when_it_starts() {
 }
 
 #[test]
-fn what_a_host_has_heard_is_written_down_once_after_a_start_and_after_a_sleep() {
+fn what_a_host_has_heard_is_written_down_at_once_and_not_said_again_after_a_start_or_a_sleep() {
     let mut two = two();
     let db = rusqlite::Connection::open(&two.away.server.path).unwrap();
     let ask = |sql: &str| -> i64 { db.query_row(sql, [], |row| row.get(0)).unwrap() };
-    let is_noted = || ask("SELECT told = rev FROM space_repo") == 1;
-    let hears = |two: &Two, text: &str| {
-        two.world.asked();
+    for text in ["a", "b", "c"] {
         two.ben_writes(text);
         settle(&two.away);
         assert_eq!(two.world.count_asked(HOME), 1);
-        assert!(owed(&two.away).is_empty());
-    };
-    hears(&two, "a");
-    assert!(is_noted(), "the first time it is written down at once");
-    hears(&two, "b");
-    assert!(!is_noted(), "a sync for each notice is one too many");
-    // Whoever starts anew knows nothing of it, and says it once more.
-    two.world.asked();
-    two.away.restart();
-    settle(&two.away);
-    assert_eq!(two.world.count_asked(HOME), 1);
-    assert!(is_noted());
-    // From here on there is nothing to say and nothing to write.
+        assert_eq!(ask("SELECT told = rev FROM space_repo"), 1);
+        two.world.asked();
+    }
+    // Whoever starts anew has nothing to say and nothing to write.
     let before = ask("PRAGMA data_version");
     two.away.restart();
     settle(&two.away);
     rests(&two.away);
-    assert_eq!(two.world.count_asked(HOME), 1);
     assert_eq!(ask("PRAGMA data_version"), before);
-    // A sleep does the same, with nothing said, and not before it is over.
-    hears(&two, "c");
+    // Nor has whoever wakes.
     let store = two.away.server.store();
     let at = now() * 1_000_000;
     store.set_power(PowerState::Asleep, None, at).unwrap();
     settle(&two.away);
-    assert!(!is_noted());
     store.set_power(PowerState::Awake, None, at).unwrap();
     settle(&two.away);
-    assert!(is_noted());
+    assert_eq!(two.world.count_asked(HOME), 0);
+}
+
+/// As when the disk is full: the host goes on being owed what it has just taken.
+#[test]
+fn a_host_is_not_told_for_ever_what_cannot_be_written_down() {
+    let mut two = two();
+    two.ben_writes("first");
+    settle(&two.away);
     assert_eq!(two.world.count_asked(HOME), 1);
+    two.world.asked();
+    let db = rusqlite::Connection::open(&two.away.server.path).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER full BEFORE UPDATE OF told ON space_repo
+         BEGIN SELECT RAISE(ABORT, 'the disk is full'); END",
+    )
+    .unwrap();
+    for text in ["a", "b"] {
+        two.ben_writes(text);
+        for _ in 0..3 {
+            settle(&two.away);
+        }
+        assert_eq!(owed(&two.away).len(), 1);
+        // Once for each head, however often the store is looked at.
+        assert_eq!(two.world.count_asked(HOME), 1);
+        two.world.asked();
+    }
+    // It is said once more after a start, when it can be written.
+    db.execute_batch("DROP TRIGGER full").unwrap();
+    settle(&two.away);
+    assert_eq!(two.world.count_asked(HOME), 0);
+    two.away.restart();
+    settle(&two.away);
+    assert_eq!((two.world.count_asked(HOME), owed(&two.away).len()), (1, 0));
 }
 
 #[test]

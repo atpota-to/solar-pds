@@ -202,13 +202,15 @@ not come in.
 
 What a space's host has still to be told is on the disk with the write
 itself, so that stopping the server loses none of it. A thread tells it and
-ends when there is nothing left to tell. That a host has heard is written
-down later, so the first start after a write may tell it once more, and the
-starts after that do not.
+ends when there is nothing left to tell. That a host has heard is written down
+at once, for the commands as well as the server to go by. It is not waited for
+until it is on the disk, which it is with the next write: only a power cut
+before that has the host told once more.
 
 The host of the space is told first. When an account that has nothing in a
 space hosted elsewhere writes there, the app waits for that, for three seconds
 at the most, because it may ask the host right after whether the account is in.
+With sixteen waiting like that the next is answered at once.
 Other writes are answered at once. The host then tells the listeners: at
 once if the space was quiet, and otherwise together, one round in two
 seconds.
@@ -225,9 +227,13 @@ is kept for it, for three days at the least.
 A host that does not answer is tried again within a minute, and then after
 waits that grow to an hour, or when it says, up to six hours. What somebody
 writes meanwhile is tried within seconds of a first failure and within a minute
-of a later one, unless the host asked for longer.
+of a later one, unless the host asked for longer. A host that answers 401 is
+told again too, since either clock may be minutes wrong; any other refusal is
+its last word on that write.
 After seven days of that, and eight tries at the least, a host is left alone
-until the account writes in that space again. Reading and writing here go on
+until the account writes in that space again. That is not so in the first hour
+after this server starts or wakes: a box that was off for a week has not tried
+for a week, and may be there before its router is. Reading and writing here go on
 meanwhile. `solarpds spaces list` shows who has still to hear of what.
 
 ### while this one sleeps
@@ -246,7 +252,9 @@ each writer elsewhere that wrote in its spaces in the last thirty days what
 they have now, one after another. After a second nap within an hour it waits
 until that hour is over. A box is often there before the network is, so those
 who could not be reached, up to 128 of them, are asked again after a minute, and
-then after waits that grow to an hour, for a day.
+then after waits that grow to an hour, for a day. A server that did not answer
+once is given two seconds before it is asked for the next of its writers, and
+only if it fails again are the rest of them taken not to be reached.
 
 Somebody on a space's list who has not written yet may have written for the
 first time meanwhile. Of those with a repo elsewhere up to 64 are asked as well,
@@ -254,6 +262,10 @@ others each time. Their servers, and the directory their DIDs are looked up in,
 learn by it that this server wants to know of them, and their servers also in
 which space. What anybody else on the list wrote first during a sleep is heard
 of with the next thing they write.
+
+The same is asked when an account becomes active here, as at the end of a move
+or after `solarpds activate`: a server that told of a write meanwhile was turned
+away. That is so once an hour at the most.
 
 What the [power states](power.md#the-states) mean for spaces:
 
@@ -305,6 +317,14 @@ day of the copy. That is another of the steps, and
 with its pictures, and for those it keeps, the rule, the members and the
 writers. The account gets a new key for spaces at the new server, and people
 who stayed go on writing in its spaces without doing anything.
+
+The list of writers is a copy, taken for the last time right before the account
+is activated here, and the old server is the host until then. What somebody with an account here writes in between is judged
+here then, if the copy does not have it. Whoever the old server had refused or
+taken out by the time of the copy stays out until they write again. The time of
+the copy goes by this server's clock, before the copy is asked for, or, if the
+old server still had word to come from here, by the oldest of that: then it can
+let in somebody who was taken out since.
 
 If a space cannot be brought, the move stops before anything is final and
 names it. It stops as well if an account that has spaces is to go to a server
@@ -392,6 +412,7 @@ says otherwise. The times in which things are told are
 | the same to the PLC directory, for anybody | 4; 4; 300 | `FOR_PLC`, the same |
 | questions to the apps that manage spaces at once; to one app; there for strangers; there for one person or network, while four more wait; for one person or network in five minutes | 6; 5; 2; 1; 300 | `FOR_APPS`, the same |
 | other servers told at once | 3 | `SENDERS`, the same |
+| writes that wait until the space's host has been told | 16 | `MOST_WAITING`, [`server/src/space/notifier.rs`](../crates/server/src/space/notifier.rs) |
 
 No stranger alone takes all the room that strangers have. Ten of them, at two
 networks, can: then nobody new is heard of in that one space for the rest of
@@ -543,7 +564,7 @@ The comparison on 23 December 2026, in answers:
 
 | who hosts, who visits | the same | refused the same, in other words | different on purpose | wrong |
 | --- | --- | --- | --- | --- |
-| Solar and the reference, either way round | 1,852 | 161 | 55 | 0 |
+| Solar and the reference, either way round | 1,850 | 161 | 57 | 0 |
 | Solar and Solar | 1,592 | 322 | 104 | 0 |
 | the reference and the reference | 2,068 | 0 | 0 | 0 |
 
@@ -595,7 +616,7 @@ in 319 to 348 ms, and the server had 6,404 KiB at the most.
 
 | on the disk | bytes |
 | --- | --- |
-| the tables, once, with the first space | 81,920 |
+| the tables, once, with the first space | 86,016 |
 | a repo in a space, with one small record | 4,628 |
 | each further record of 80 bytes | 245 |
 | a space kept here | 205 |

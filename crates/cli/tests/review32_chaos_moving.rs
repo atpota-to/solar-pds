@@ -1,9 +1,9 @@
 //! What somebody elsewhere writes in a space while its owner is moving to this
 //! server, in the seconds between the last look at the old server and the end
-//! of the move. The old server takes word of it, so it is never said again,
-//! and the new one never hears of it: it copied who writes in the space before
-//! that. Those who read the space do not get what was written, until the same
-//! person writes there again.
+//! of the move. The old server takes word of it, so it is never said again.
+//! Had the new one copied who writes in the space before that, those who read
+//! the space would not get what was written until the same person wrote there
+//! again.
 //!
 //! The real `move-in` and three real servers. The test only waits for the
 //! right moment.
@@ -149,7 +149,7 @@ fn who_wrote_before_the_last_look_comes_along() {
     assert_eq!(known, Some(wrote));
 }
 
-/// While the old server signs the operation, it does not.
+/// While the old server signs the operation, it does too.
 #[test]
 fn who_wrote_after_the_last_look_is_heard_of_too() {
     if outside("who_wrote_after_the_last_look_is_heard_of_too") {

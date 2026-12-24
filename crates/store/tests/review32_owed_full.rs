@@ -1,4 +1,8 @@
-//! scratch
+//! The disk is full at any write that a move or the word of it makes: the store
+//! stays whole, what is owed is what every row says, and once there is room again
+//! everything can be done. A limit to how large a file may be stands in for the
+//! disk, in a process of its own.
+
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -134,7 +138,6 @@ fn a_disk_that_is_full_at_any_write_leaves_everything_whole_and_told_later() {
             }
             let left = program.store.space_owed(usize::MAX).unwrap();
             assert!(left.is_empty(), "{tail:#?}\n{left:?}");
-            program.store.space_write_told().unwrap();
             assert_eq!(every_row(&conn), Default::default(), "{tail:#?}");
         }
     }

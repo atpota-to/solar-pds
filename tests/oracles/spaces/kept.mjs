@@ -214,4 +214,11 @@ export const KEPT = [
     answer: refusal(401, 'BadJwtSignature'),
     why: 'the credential is signed with a key that is hers no more, and her old server knows that as soon as she has left. The reference knows it once it reads her document again, some time within the hour. A reader asks for a new credential after a 401 and gets it from her new server',
   },
+  {
+    chapter: 'moving',
+    where: 'guest',
+    step: /^the old server, asked for (her repo|the repo of one who stayed)$/,
+    answer: refusal(401, 'BadJwtSignature'),
+    why: 'as soon as she is active at her new server, that asks the members who stayed what they wrote meanwhile, with a credential signed with her new key. By that the reference finds out that the old one is no longer good. A reader asks for a new credential after a 401 and gets it from her new server',
+  },
 ]

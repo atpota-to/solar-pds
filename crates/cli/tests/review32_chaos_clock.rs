@@ -1,10 +1,9 @@
-//! A clock that is two minutes wrong for as long as five minutes, and what is
-//! lost of what somebody wrote meanwhile. Word of a write is signed with a
+//! A clock that is two minutes wrong for as long as five minutes, and what
+//! becomes of what somebody wrote meanwhile. Word of a write is signed with a
 //! token that is good for a minute. While the clock of either of the two
-//! servers is further off than that, the host of the space answers 401, and
-//! the second 401 in a row, a minute later, is taken for its last word.
-//! Nothing brings it up again after the clocks are right, and nothing says
-//! that it was given up.
+//! servers is further off than that, the host of the space answers 401. That
+//! says nothing of the write, so it is to be told again once the clocks are
+//! right.
 //!
 //! Three small histories in the real program, with a control for each kind of
 //! trouble that is waited out as it should be.

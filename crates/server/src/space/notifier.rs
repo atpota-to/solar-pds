@@ -36,6 +36,7 @@ use super::Office;
 use crate::oauth::{Memory, hold};
 use crate::respond::{App, log};
 use desk::Desk;
+use hosts::HOUR_MS;
 use solarpds_store::space::{Changed, SpaceStep};
 use solarpds_store::{Power, PowerState, Store};
 use solarpds_syntax::Tid;
@@ -51,6 +52,11 @@ const STACK: usize = 256 * 1024;
 const LINES: u32 = 10;
 /// Five minutes, in milliseconds.
 const LINES_MS: u64 = 5 * 60 * 1000;
+
+/// How many may wait for the first try of something at once, each of whom keeps a
+/// connection with it: a quarter of those there are. Anybody can name spaces on
+/// servers that take their time.
+const MOST_WAITING: usize = 16;
 
 /// One look at what there is to tell, and the telling of what is due. It
 /// says when something is due that is not yet, or `None` if there is nothing
@@ -114,10 +120,8 @@ struct State {
     /// Whether the store has been looked at since the server started or last
     /// woke.
     settled: bool,
-    /// Whether what the hosts of spaces have heard is to be written down once
-    /// there is nothing left to tell for now, as after that first look: see
-    /// [`Store::space_write_told`].
-    noting: bool,
+    /// When that was, by the memory's clock, if there was a space in it.
+    awake_ms: Option<u64>,
     /// The lines that went to the log lately.
     lines: Lines,
 }
@@ -161,6 +165,13 @@ impl Lines {
 }
 
 impl State {
+    /// Whether the server started or woke less than an hour ago. After a power
+    /// cut the box is there before the router is.
+    fn is_new(&self, now_ms: u64) -> bool {
+        self.awake_ms
+            .is_some_and(|awake| now_ms.saturating_sub(awake) < HOUR_MS)
+    }
+
     /// Notes the power state, which the store has just given, and that the
     /// server has woken if it has. Returns whether the store lets anything be
     /// told.
@@ -247,6 +258,16 @@ impl Notifier {
         }
     }
 
+    /// Hears that an account has become active here. What was written elsewhere in
+    /// its spaces while it was not may have been said to a server that could not
+    /// take it, as this one, and is not said again. So the writers elsewhere are to
+    /// be asked, as after a start, which begins when this is next said to be
+    /// [heard](Notifier::heard) of.
+    pub(crate) fn has_come(&self) {
+        let now_micros = self.0.memory.spaces.now_micros();
+        self.state().desk.has_come(now_micros);
+    }
+
     /// Whether there is something to do.
     fn is_news(&self, store: &Store) -> Result<bool, solarpds_store::Error> {
         if !store.has_spaces()? {
@@ -260,7 +281,7 @@ impl Notifier {
             if !state.see(&power) {
                 return Ok(state.running);
             }
-            if !state.settled {
+            if !state.settled || state.desk.is_to_ask() {
                 return Ok(true);
             }
         }
@@ -306,12 +327,17 @@ impl Notifier {
     /// is the number a commit has for it. It is over as soon as that one try
     /// is, however it went, whoever else is still being told something, and at
     /// once if there is nothing to try now: the server it is for may have been
-    /// down a moment ago. After `most` it is over in any case.
+    /// down a moment ago. After `most` it is over in any case. If a good many
+    /// wait already it only pokes.
     ///
     /// Not to be called with the store in hand, which would be waiting for
     /// something that waits for it.
     pub(crate) fn poke_and_wait(&self, repo: i64, most: Duration) {
         let mut state = self.state();
+        if state.desk.waiting() >= MOST_WAITING {
+            self.count(&mut state);
+            return;
+        }
         // They are known to wait before anything can be done about it.
         let poke = state.pokes + 1;
         let wait = state.desk.wait_for(repo, poke);
@@ -352,6 +378,12 @@ impl Notifier {
     /// The part of it that is shared.
     fn state(&self) -> MutexGuard<'_, State> {
         hold(&self.0.state)
+    }
+
+    /// Whether the writers elsewhere are to be asked as soon as it looks.
+    #[cfg(test)]
+    pub(crate) fn is_to_ask(&self) -> bool {
+        self.state().desk.is_to_ask()
     }
 
     /// Has everything that comes to it from now on wait for ever, as if the

@@ -9,6 +9,10 @@
 //! Their own servers may have given up long before that, and would say nothing
 //! until they write again.
 //!
+//! A server that has failed once is waited for a moment before the next writer
+//! there is asked, or one connection that was cut would have everybody there
+//! missed, and most of them forgotten if they are many.
+//!
 //! There is one time for all of them, and none once nobody is missed. The desk
 //! has one of them asked at a time. This is only the list.
 //!
@@ -96,6 +100,8 @@ pub(super) struct Asking {
     times: u32,
     /// When it is gone through them again, if that is not going on.
     again_ms: Option<u64>,
+    /// Whether that is only to go on where it was left.
+    is_brief: bool,
     /// When those who are missed are given up on.
     until_ms: u64,
 }
@@ -113,6 +119,7 @@ impl Asking {
             row: 0,
             times: 0,
             again_ms: None,
+            is_brief: false,
             until_ms: now_ms.saturating_add(GIVEN_UP_MS),
         }
     }
@@ -140,7 +147,20 @@ impl Asking {
         self.page = page.into();
     }
 
-    /// When it is gone through those who were missed again.
+    /// Takes one back who is to be the next.
+    pub(super) fn put_back(&mut self, writer: FarWriter) {
+        self.page.push_front(writer);
+    }
+
+    /// Goes on with this one, but not before then.
+    pub(super) fn wait(&mut self, writer: FarWriter, until_ms: u64) {
+        self.put_back(writer);
+        self.again_ms = Some(until_ms);
+        self.is_brief = true;
+    }
+
+    /// When it is gone through those who were missed again, or on through the
+    /// rest.
     pub(super) fn again_ms(&self) -> Option<u64> {
         self.again_ms
     }
@@ -150,8 +170,10 @@ impl Asking {
         let is_time = self.again_ms.is_some_and(|again| again <= now_ms);
         if is_time {
             self.again_ms = None;
-            self.left = self.missed.len();
-            self.row = 0;
+            if !std::mem::take(&mut self.is_brief) {
+                self.left = self.missed.len();
+                self.row = 0;
+            }
         }
         is_time
     }

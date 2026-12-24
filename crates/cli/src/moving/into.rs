@@ -574,6 +574,13 @@ impl MoveIn<'_> {
             }
             stop.why
         })?;
+        // The old server has taken word of what others wrote until now, and they
+        // will not say it again. Nothing of this stops the move any more.
+        if !self.without_spaces
+            && let Err(why) = self.look_back(&old, &mut store, &account, &now)
+        {
+            println!("what {did} has in spaces was not looked at once more: {why}");
+        }
         self.finish_after(&old, &store, &did, &now)
     }
 

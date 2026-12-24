@@ -380,7 +380,7 @@ impl Store {
         let (staged, now) = (import.rows, import.clock.now_micros());
         // What the repo had before, or what was staged for nothing.
         match (&done, staged) {
-            (Ok(done), _) => self.settled(Some(done)),
+            (Ok(_), _) => self.announce(),
             // If this fails the rows are cleared once they have been left alone
             // for long enough.
             (Err(_), Some(rows)) => _ = self.leave_rows(account, rows),

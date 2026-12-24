@@ -205,20 +205,19 @@ fn how_far_word_of_a_repo_has_come_is_told_as_it_is_written_down() {
         panic!("{:?}", word(&w.alice));
     };
     assert!(tries >= 3, "{tries}");
-    // The next write has it tried again, and the first answer is written down.
+    // The next write has it tried again.
     let second = w.write(&w.alice, &far, START + 9 * DAY).rev;
     assert_ne!(word(&w.alice), Word::GivenUp { tries });
     w.store
         .space_outcome(&owed(ALICE), Outcome::Told, START + 9 * DAY)
         .unwrap();
     assert_eq!(word(&w.alice), Word::Settled);
-    // Later ones are written down with the next write.
     let third = w.write(&w.alice, &far, START + 10 * DAY).rev;
     assert_eq!(word(&w.alice), Word::Under { last: second });
     w.store
         .space_outcome(&owed(ALICE), Outcome::Told, START + 10 * DAY)
         .unwrap();
-    assert_eq!(word(&w.alice), Word::Under { last: second });
+    assert_eq!(word(&w.alice), Word::Settled);
     w.write(&w.alice, &far, START + 11 * DAY);
     assert_eq!(word(&w.alice), Word::Under { last: third });
     assert!(first < second && second < third);

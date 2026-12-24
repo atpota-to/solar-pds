@@ -9,6 +9,7 @@ use super::*;
 use crate::oauth_support::{claims, now};
 use crate::space_support::{Asked, Ill, by_members, send, until};
 use serde_json::{Value as Json, json};
+use solarpds_space::Member;
 use std::sync::{Arc, Mutex};
 
 /// Starts Ann's server again, and waits until it has asked everybody.
@@ -405,6 +406,88 @@ fn an_answer_that_an_app_has_to_be_asked_about_is_asked_for_again_if_it_cannot_b
     rests(&home);
     assert_eq!(world.count_asked(CHECK), 0);
     assert_eq!(ann.host, "home.test");
+}
+
+/// Ann's account goes away and comes back.
+fn is_away_for_a_while(two: &Two) {
+    let store = two.home.server.store();
+    store.deactivate(&two.ann.did, now() * 1_000_000).unwrap();
+    store.activate(&two.ann.did, now() * 1_000_000).unwrap();
+    // The server hears of it by itself. This is so that it surely has by now.
+    two.home.notifier().has_come();
+    two.home.notifier().heard(&store);
+    settle(&two.home);
+}
+
+/// Somebody elsewhere wrote while Ann's account was away, and was told that it is
+/// not there. When it is active again they are asked, within the hour in which the
+/// server had started and asked everybody. That is so once an hour.
+#[test]
+fn those_elsewhere_are_asked_when_an_account_becomes_active() {
+    let mut two = two();
+    let known = two.hears_of(&two.ben.did, 1);
+    again(&mut two);
+    assert_eq!(two.world.count_asked(LATEST), 1);
+    let newer = Tid::from_parts(known.timestamp_micros() + 5, 0).unwrap();
+    is_at(&two, newer);
+    is_away_for_a_while(&two);
+    assert_eq!(two.world.count_asked(LATEST), 2);
+    let at = |rev: Tid| [(two.ben.did.clone(), rev.to_string())];
+    assert_eq!(writers(&two.home, &two.space), at(newer));
+    for _ in 0..5 {
+        is_away_for_a_while(&two);
+    }
+    assert_eq!(two.world.count_asked(LATEST), 2);
+    // Nor are the others forgotten.
+    two.home.set_clock(now() + 3601);
+    after(&two.home, 3601 * 1000);
+    rests(&two.home);
+    assert_eq!(two.world.count_asked(LATEST), 3);
+}
+
+/// A space has come here in a move, with Ben on its list and not among its
+/// writers. If he wrote before it was copied he had been taken out where it was.
+#[test]
+fn who_was_taken_out_where_a_space_was_is_not_let_in_by_being_asked() {
+    for (is_after, is_in) in [(false, false), (true, true)] {
+        let two = two();
+        let at = now() * 1_000_000;
+        let space = SpaceRef::new(&two.space).unwrap();
+        let hosted = hosted(&two.home, &two.space);
+        let store = two.home.server.store();
+        let may = Member {
+            read: true,
+            write: true,
+        };
+        let ben = Did::new(&two.ben.did).unwrap();
+        store.space_members_put(&hosted, &[(ben, may)], at).unwrap();
+        let mut copy = Vec::new();
+        store.space_meta_export(&hosted, &mut copy).unwrap();
+        store.deactivate(&two.ann.did, at).unwrap();
+        let ann = store.account(&two.ann.did).unwrap().unwrap();
+        let since = store.space_copy_since(space, at).unwrap();
+        store
+            .space_meta_import_since(&ann, space, &mut &copy[..], Some(since), at)
+            .unwrap();
+        // His server's clock may be behind by a few minutes, and not by more.
+        let wrote = if is_after {
+            at - 240_000_000
+        } else {
+            at - 360_000_000
+        };
+        is_at(&two, Tid::from_parts(wrote, 0).unwrap());
+        assert_eq!(two.world.count_asked(LATEST), 0);
+        store.activate(&two.ann.did, at).unwrap();
+        until("he is not asked", || two.world.count_asked(LATEST) == 1);
+        settle(&two.home);
+        rests(&two.home);
+        let names = writers(&two.home, &two.space);
+        assert_eq!(
+            names.iter().any(|(who, _)| *who == two.ben.did),
+            is_in,
+            "{names:?}"
+        );
+    }
 }
 
 #[test]

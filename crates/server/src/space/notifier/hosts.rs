@@ -88,6 +88,21 @@ impl Hosts {
         (until_ms > now_ms).then_some(until_ms)
     }
 
+    /// The same with a question to it, and whether that is over in seconds. One
+    /// failure is mostly a connection that was cut, and no reason to pass over
+    /// everybody else who is there. That is so unless it asked for longer, or
+    /// failed once more since.
+    pub(super) fn until_asked(&self, place: &str, now_ms: u64) -> Option<(u64, bool)> {
+        let host = self.failed.get(place)?;
+        let is_brief = host.fails == 1 && host.soon_ms <= now_ms.saturating_add(SOON_MS);
+        let until_ms = if is_brief {
+            host.soon_ms
+        } else {
+            host.until_ms
+        };
+        (until_ms > now_ms).then_some((until_ms, is_brief))
+    }
+
     /// The same with what has only just happened and is owed to nobody.
     pub(super) fn until_newer(&self, place: &str, now_ms: u64) -> Option<u64> {
         let soon_ms = self.failed.get(place)?.soon_ms;

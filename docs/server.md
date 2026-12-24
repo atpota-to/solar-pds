@@ -307,7 +307,9 @@ its idle window.
 Commits are made by the command line, a separate process, so the server
 has to hear of them. After each commit the store sends one byte to a Unix
 socket beside it, `<store>.poke`, which the server listens on with a thread
-that sleeps until a datagram comes. The server does not take the byte's
+that sleeps until a datagram comes. One byte in particular says that an account
+has become active, and [has writers elsewhere asked](spaces.md#while-this-one-sleeps)
+what they wrote meanwhile. For the rest the server does not take the byte's
 word for anything: it asks SQLite whether another connection has committed
 since it last asked (`PRAGMA data_version`), and only then wakes the
 subscribers. A client's frame sets off the same question, which covers a

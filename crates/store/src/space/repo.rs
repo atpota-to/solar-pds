@@ -37,7 +37,6 @@ struct Row {
     data: [u8; 32],
     ops: i64,
     floor: Option<i64>,
-    told: Option<i64>,
 }
 
 /// A record's place, as a commit goes along.
@@ -187,7 +186,7 @@ impl Store {
         }
         rows::clear_some(&tx, now_micros, CLEAR_PER_WRITE)?;
         tx.commit()?;
-        self.settled(done.as_ref());
+        self.announce();
         Ok(done)
     }
 
@@ -222,18 +221,9 @@ impl Store {
         };
         self.note_writer(&tx, space, &account.did, &mut done, now_micros)?;
         tx.commit()?;
-        self.settled(Some(&done));
+        self.announce();
         self.clear_spare_rows(now_micros);
         Ok(Some(done))
-    }
-
-    /// What follows a commit to a repo in a space, once it is on disk.
-    pub(super) fn settled(&self, done: Option<&SpaceCommitted>) {
-        if let Some(done) = done {
-            // The row now says what was remembered.
-            self.told.forget(done.repo);
-        }
-        self.announce();
     }
 
     /// The policy of a space the account is the authority of; `None` if it is
@@ -523,7 +513,7 @@ impl Store {
         space: SpaceRef<'_>,
     ) -> Result<Option<Row>, Error> {
         let mut stmt = tx.prepare_cached(
-            "SELECT r.id, r.rows, r.rev, r.data, r.ops, r.floor, r.told
+            "SELECT r.id, r.rows, r.rev, r.data, r.ops, r.floor
              FROM space s JOIN space_repo r ON r.space = s.id AND r.account = ?1
              WHERE s.uri = ?2",
         )?;
@@ -538,7 +528,6 @@ impl Store {
             data: digest_column(row.get_ref(3)?.as_blob().map_err(rusqlite::Error::from)?)?,
             ops: row.get(4)?,
             floor: row.get(5)?,
-            told: row.get(6)?,
         }))
     }
 
@@ -570,7 +559,6 @@ impl Store {
             data,
             ops: 0,
             floor: None,
-            told: None,
         })
     }
 
@@ -590,7 +578,7 @@ impl Store {
         Ok(())
     }
 
-    /// Gives a repo a new head. What its host was last told goes with it, and
+    /// Gives a repo a new head. What its host was last told stays as it is, and
     /// a host that had been given up on is tried once more. An archive the repo
     /// came from is now behind it.
     fn move_head(
@@ -602,7 +590,7 @@ impl Store {
     ) -> Result<(), Error> {
         tx.prepare_cached(
             "UPDATE space_repo SET rows = ?2, rev = ?3, data = ?4, ops = ?5, floor = ?6,
-                told = ?7, tries = min(tries, ?8), source_rev = NULL, source_data = NULL
+                tries = min(tries, ?7), source_rev = NULL, source_data = NULL
              WHERE id = ?1",
         )?
         .execute((
@@ -612,7 +600,6 @@ impl Store {
             head.data.as_slice(),
             head.ops,
             head.floor,
-            self.told.of(had.id, had.told),
             super::told::GIVE_UP_TRIES - 1,
         ))?;
         Ok(())

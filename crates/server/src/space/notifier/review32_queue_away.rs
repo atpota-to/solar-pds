@@ -41,3 +41,33 @@ fn a_week_without_power_is_not_a_week_of_trying() {
         );
     }
 }
+
+/// The control: a host that is away for that long while Ben's server is there and
+/// tries is given up on, also if his server was started anew in the last hour of
+/// it. What he writes after that is tried once more.
+#[test]
+fn a_host_that_is_gone_for_a_week_of_trying_is_given_up_on() {
+    let mut two = two();
+    two.world.make("home.test", Ill::Down);
+    two.ben_writes("is anybody there?");
+    settle(&two.away);
+    for _ in 0..12 {
+        after(&two.away, 2 * HOUR_MS);
+    }
+    two.away.restart();
+    two.away.set_clock(now() + 8 * 24 * 3600);
+    settle(&two.away);
+    for _ in 0..5 {
+        assert_eq!(owed(&two.away).len(), 1, "it has only just started");
+        after(&two.away, 11 * MINUTE_MS);
+    }
+    after(&two.away, 6 * MINUTE_MS);
+    for _ in 0..2 {
+        after(&two.away, HOUR_MS);
+    }
+    assert!(owed(&two.away).is_empty());
+    two.ben_writes("nobody?");
+    settle(&two.away);
+    after(&two.away, HOUR_MS);
+    assert!(owed(&two.away).is_empty());
+}

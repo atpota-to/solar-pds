@@ -65,13 +65,16 @@ pub struct Record {
     pub bytes: Vec<u8>,
 }
 
+/// What a server that listens at [`Store::poke_path`] is sent when an account has
+/// become active. Any other byte says only that something was written.
+pub const ACTIVE: u8 = 2;
+
 /// An open store.
 #[derive(Debug)]
 pub struct Store {
     conn: Connection,
     path: PathBuf,
     cache_kib: u32,
-    told: space::Told,
     listening: space::Listening,
     revoked: space::Revoked,
 }
@@ -172,7 +175,6 @@ impl Store {
             conn,
             path,
             cache_kib: schema::CACHE_KIB,
-            told: space::Told::default(),
             listening: space::Listening::default(),
             revoked: space::Revoked::default(),
         };
@@ -213,11 +215,17 @@ impl Store {
     /// stopped with Ctrl-Z, lets a few bytes queue and then no more; a full
     /// queue already holds a reason for it to look, so this one is dropped.
     pub(crate) fn announce(&self) {
+        self.say(1);
+    }
+
+    /// The same with another byte, for word that the server cannot see in the
+    /// store. It is lost if the queue is full.
+    pub(crate) fn say(&self, what: u8) {
         #[cfg(unix)]
         if let Ok(socket) = std::os::unix::net::UnixDatagram::unbound()
             && socket.set_nonblocking(true).is_ok()
         {
-            let _ = socket.send_to(&[1], self.poke_path());
+            let _ = socket.send_to(&[what], self.poke_path());
         }
     }
 

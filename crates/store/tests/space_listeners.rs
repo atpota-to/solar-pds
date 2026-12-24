@@ -663,6 +663,9 @@ fn a_service_that_cannot_be_told_is_given_up_on_by_the_clock_and_the_count() {
         outcome(&w, Outcome::Again, start + 90 * HOUR + n);
         assert!(row(&w, service.0).is_some(), "{n}");
     }
+    // One right after a start may be for want of the server's own way out.
+    outcome(&w, Outcome::TooSoon, start + 90 * HOUR + 7);
+    assert_eq!(row(&w, service.0), Some((start, 1, Some(start), 8)));
     outcome(&w, Outcome::Again, start + 90 * HOUR + 8);
     assert_eq!(row(&w, service.0), None);
     // Refused, or given up on by whoever tries, goes at once.
