@@ -1,7 +1,9 @@
-//! A move away to a server that has never had the account stops twice at the same
-//! place: the policy and the members of a space are there, and the repo is not
-//! taken. Somebody was let in here in between. The third run of the same command has
-//! nothing to ask about: all that is there of the space came from here.
+//! A move away to a server that has never had the account stops at the same place once
+//! or twice: the policy and the members of a space are there, and the repo is not
+//! taken. Somebody was let in here in between. The run after one stop asks nothing.
+//! After two it cannot tell what is there from what might have been changed there, and
+//! asks. It says that nothing of theirs is in the space there, and `--replace-space`
+//! goes through.
 
 #![allow(
     clippy::unwrap_used,
@@ -33,23 +35,33 @@ fn stopped(scene: &Scene) -> String {
     said
 }
 
-/// `times` is how often it stops. After the first time somebody is let in here.
-fn stops(name: &str, times: usize) {
+/// Stops as often as `times`, and after the first time somebody is let in here. Then
+/// the move goes through with `more`, which has to be asked for if it is anything.
+fn stops(name: &str, times: usize, more: &[&str]) {
     let scene = Scene::going(name);
     let own = scene.own();
     found(&scene.here(), &scene.did, &own, &[FAR], false);
     write(&scene.here(), &scene.did, &own, "letters", "years", &[]);
-    let mut said = stopped(&scene);
+    stopped(&scene);
     enrol(&scene.here(), &own, &[NEW]);
     for _ in 1..times {
-        said = stopped(&scene);
+        stopped(&scene);
     }
-    let ran = scene.leave(&[]);
-    assert!(
-        ran.ok,
-        "it asks about a space that {} has only from the runs before:\n{said}\n── and then:\n{}",
-        scene.other.url, ran.said
-    );
+    let words: Vec<&str> = more
+        .iter()
+        .copied()
+        .chain((!more.is_empty()).then_some(&*own))
+        .collect();
+    if !words.is_empty() {
+        let asked = scene.leave(&[]).stopped(&["it is not known"]);
+        says(
+            &asked,
+            &format!("has it with nothing of {}'s in it", scene.did),
+        );
+        let line = format!("{} {own}", more.join(" "));
+        assert!(asked.contains(&line), "{asked}");
+    }
+    scene.leave(&words).done();
     let there = scene.other.store();
     assert_eq!(notes(&there, &scene.did, &own), ["letters"]);
     assert!(members(&there, &own).unwrap().contains(&NEW.to_owned()));
@@ -57,10 +69,10 @@ fn stops(name: &str, times: usize) {
 
 #[test]
 fn a_move_out_that_stopped_once_asks_nothing() {
-    stops("stopped-once", 1);
+    stops("stopped-once", 1, &[]);
 }
 
 #[test]
-fn a_move_out_that_stopped_twice_asks_nothing() {
-    stops("stopped-twice", 2);
+fn a_move_out_that_stopped_twice_says_that_nothing_is_there_to_be_replaced() {
+    stops("stopped-twice", 2, &["--replace-space"]);
 }
