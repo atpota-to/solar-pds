@@ -82,11 +82,24 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
         .account(did)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("no account {did} in that store"))?;
-    writes_open(&store)?;
-    let (state, log) = current(directory, did)?;
+    let was_active = is_active(&store, &account)?;
+    // Whoever is told only what is wrong now does not know that an earlier run left
+    // the account so that nobody can use it.
+    let idle = |why: String| {
+        if !was_active {
+            println!(
+                "{did} is deactivated here, from before this run, and may be active nowhere until \
+                 this command has gone through. Only if the PLC directory still names this server \
+                 for it is it to be made active here instead, with `solarpds activate {} {did}`",
+                typed(store_path)
+            );
+        }
+        why
+    };
+    writes_open(&store).map_err(idle)?;
+    let (state, log) = current(directory, did).map_err(idle)?;
     let rotation = store.plc_rotation_key().map_err(|e| e.to_string())?;
     let ours = rotation.public().to_did_key();
-    let was_active = is_active(&store, &account)?;
     let left = |now: State, new: Remote, deleted: Option<&BTreeSet<String>>| {
         let left = Finish {
             store: &store,
@@ -103,7 +116,7 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
     if !state.rotation_keys.contains(&ours) {
         // Once an account has moved away, that is how it is.
         if let (false, Some(named)) = (was_active, state.pds()) {
-            let new = sign_in_where_named(&state, named, to, did, password)?;
+            let new = sign_in_where_named(&state, named, to, did, password).map_err(idle)?;
             println!(
                 "the PLC directory names {} for {did} already: finishing the move",
                 place(&state, &new)

@@ -91,3 +91,42 @@ fn a_server_that_takes_no_session_is_asked_for_one_once_more() {
         assert!(whereabouts(&scene).here);
     }
 }
+
+/// A first run left the account deactivated here, and the next does not get as far
+/// as to say what is to become of it.
+#[test]
+fn whoever_was_left_deactivated_is_told_so_by_whatever_stops_the_next_run() {
+    let scene = Scene::going("left-so");
+    let killed = Meddler::new(6, How::KillAfter);
+    meddled(&scene, &scene.out_args(), &killed, &|| ());
+    assert!(!whereabouts(&scene).here && !whereabouts(&scene).named_there);
+    let so = format!("{} is deactivated here, from before this run", scene.did);
+    let activate = format!("solarpds activate here.db {}", scene.did);
+
+    // The server is on its way to sleep.
+    pasted(&scene.dir, "solarpds wind-down here.db").done();
+    let said = scene
+        .leave(&[])
+        .stopped(&["writes are closed", &so, &activate]);
+    assert_eq!(said.matches("deactivated here").count(), 1, "{said}");
+    pasted(&scene.dir, "solarpds wake here.db").done();
+    // The directory is ill.
+    let ill = || Reply::error(500, "InternalServerError", "Internal Server Error");
+    scene.directory.twist(move |_| Some(ill()));
+    scene.leave(&[]).stopped(&[&so, &activate]);
+    straight(&scene);
+    // The new server is ill, and then it is the run's last sentence that says so.
+    scene.other.twist(move |_| Some(ill()));
+    let said = scene
+        .leave(&[])
+        .stopped(&["still deactivated here", &activate]);
+    assert_eq!(said.matches("deactivated here").count(), 1, "{said}");
+    straight(&scene);
+    // What was printed makes it active again, and then nothing of it is said.
+    pasted(&scene.dir, &printed(&said, "solarpds activate")).done();
+    scene.directory.twist(move |_| Some(ill()));
+    let said = scene.leave(&[]).stopped(&["Internal Server Error"]);
+    assert!(!said.contains("deactivated"), "{said}");
+    straight(&scene);
+    scene.leave(&[]).done();
+}
