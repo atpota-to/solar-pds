@@ -154,16 +154,49 @@ closed, and it can be run again. The study's checklist serves reads only
 after the store is checked; here reads are served from when the server
 starts, as the checks do not touch what is read.
 
+## making a copy
+
+A copy of the store is its file and, once somebody here has a picture or another
+file, the folder `<store>.blobs`. Both are copied while the store is asleep. The
+server can go on running: it answers whoever reads, and tells whoever writes to
+come back later.
+
+```sh
+solarpds wind-down store.db
+cp store.db /mnt/copies/
+cp -rL store.db.blobs /mnt/copies/
+solarpds wake store.db
+```
+
+Copy once `wind-down` has said that the power can go, and run it again if it has
+not. `wake` is needed whether the copying went well or not: nobody can write here
+until it has passed. With `-L` what is behind a link is copied too, if the folder
+is one.
+
+Nothing in a copy is encrypted. It has what everybody here wrote in spaces, the
+keys that sign for the accounts here, and the key that can change their
+identities, so keep it where nobody else can read it.
+
+Make a new one after every `create-account` and every `move-in`: the account is
+in none from before, and neither is the key that signs for it.
+
 ## after a copy is put back
 
-A copy of the store is its file and the folder `<store>.blobs`, taken after
-`wind-down`. It is asleep, as it was when it was taken, and older than what
-others have read from the box since. Make one after every `move-in`: an account
-that came here is in none from before. To put one back, put its file and its
-folder where they were with the server stopped, and see that nothing of the old
-store is left beside them: its `-wal` and `-shm` files are the ones to look for.
-An older file with a newer `-wal` beside it is read as a mix of the two times,
-and nothing need notice. Then:
+A copy is asleep, as the store was when it was taken, and older than what others
+have read from the box since. Put back the latest there is.
+
+An account that has come here since is not in it, though its identity names this
+server, and is active nowhere. The server it came from still has it as it left,
+deactivated, and makes it active only once the identity names that server again.
+That takes an operation signed by one of the identity's rotation keys, and there
+is no command for it here.
+
+Stop the server, and put the file and the folder where they were. See that
+nothing of the old store is left beside them: its `-wal` and `-shm` files are the
+ones to look for. An older file with a newer `-wal` beside it is read as a mix
+of the two times, and nothing need notice. Both have to belong to whoever the
+server runs as, and the file has to be closed to everybody else (`chmod 600`).
+Then:
 
 1. `wake`, once the machine has the right time.
 2. `solarpds spaces check`, which says whether everything in spaces came
@@ -171,15 +204,9 @@ and nothing need notice. Then:
 3. For each account that has moved away since the copy was made, `solarpds
    deactivate`, and then the `move-out` that it left by once more. It is active
    here again as it was then, and what others here write in the spaces it keeps
-   goes no further than this server. If a space of its own was changed there
-   since, the command says that it is not let go of here, and with which
-   `--let-go` it is: what is there stays as it is. An account that has come here
-   since is not in the copy, though its identity names this server, and is
-   active nowhere. A copy that was made after it came is to be put back instead,
-   if there is one. The server it came from still has it as it left,
-   deactivated, and makes it active only once the identity names that server
-   again. That takes an operation signed by one of the identity's rotation keys,
-   and there is no command for it here.
+   goes no further than this server. If a space of its own was changed at the
+   new server since, the command says that it is not let go of here, and with
+   which `--let-go` it is. What is at the new server stays as it is.
 4. `solarpds spaces renew --trust-clock`. Without it, those who follow the
    accounts here in spaces take nothing new from this server.
 5. A new [account password](oauth.md#using-it) for each account that has one,

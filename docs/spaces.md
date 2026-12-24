@@ -558,8 +558,8 @@ For whoever changes it. Each file's own first lines say more.
   with `schema.rs` to begin at. They are made by the first write, so a store
   that never has a space has none of them. `repo.rs` writes records;
   `host.rs`, `members.rs`, `writers.rs` and `listeners.rs` are the host's;
-  `told.rs` has what is owed to others; `import.rs`, `archive.rs` and
-  `meta.rs` are for moving.
+  `told.rs` has what is owed to others; `import.rs`, `archive.rs`, `meta.rs` and
+  `same.rs` are for moving.
 - The methods are in
   [`crates/server/src/space`](../crates/server/src/space). `caller.rs` checks
   what a stranger brought, `permit.rs` what an app was allowed, `writes.rs`,

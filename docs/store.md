@@ -74,22 +74,23 @@ A blob's bytes are a file, `<store>.blobs/<did>/<cid>`, beside the store, so a
 backup is still a copy of files: the store file and the folder
 `<store>.blobs`, both, taken after [`solarpds
 wind-down`](power.md#the-commands) has moved the write-ahead log into the
-file. Copied while the server runs, the file alone lacks what is still in the
-log. What to do once such a copy is put back is in
-[power](power.md#after-a-copy-is-put-back). The file is on disk before the
-store says the blob is there: a power cut can leave a stray file, never a row
-without one. A blob comes in one of two ways. One that a record already refers
-to, as after an import, takes its MIME type from the record. One for a record
-about to be written, as the image of a new post, comes first with the MIME
-type the caller gives, and is not served until a record refers to it; that
-record must give it the same type and size. A blob no record refers to is
-removed, file and all, the next time the store is opened an hour or more after
-it came. So is one whose last record has gone. A record in a space keeps a
-blob as a public one does, through `blob_hold`, and such a blob is not served
-to everybody. What that record says of the blob is not gone by, since nobody
-but the app that wrote it may have seen it: its size refuses no upload, and
-its type counts only where the upload names none. One that is here already
-stays the type it is.
+file. Copied before that, the file alone lacks what is still in the log.
+[Power](power.md#making-a-copy) has how a copy is made, and [what to
+do](power.md#after-a-copy-is-put-back) once one is put back.
+
+The file of a blob is on disk before the store says the blob is there: a power
+cut can leave a stray file, never a row without one. A blob comes in one of two
+ways. One that a record already refers to, as after an import, takes its MIME
+type from the record. One for a record about to be written, as the image of a
+new post, comes first with the MIME type the caller gives, and is not served
+until a record refers to it; that record must give it the same type and size. A
+blob no record refers to is removed, file and all, the next time the store is
+opened an hour or more after it came. So is one whose last record has gone. A
+record in a space keeps a blob as a public one does, through `blob_hold`, and
+such a blob is not served to everybody. What that record says of the blob is not
+gone by, since nobody but the app that wrote it may have seen it: its size
+refuses no upload, and its type counts only where the upload names none. One
+that is here already stays the type it is.
 
 The store file is made readable and writable by its owner alone, and SQLite
 gives its `-wal` and `-shm` files the same mode. A signing key is refused in
