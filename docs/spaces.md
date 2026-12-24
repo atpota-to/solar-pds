@@ -632,7 +632,8 @@ For whoever changes it. Each file's own first lines say more.
   [`research/reviews/2026-12-24-5e56bf4`](../research/reviews/2026-12-24-5e56bf4).
   The reviewers were AI agents and so were the authors.
 
-The comparison on 23 December 2026, in answers:
+The comparison on 24 December 2026, at `f91b9e4`, in answers. The last row is of
+the day before, and has nothing of this program in it:
 
 | who hosts, who visits | the same | refused the same, in other words | different on purpose | wrong |
 | --- | --- | --- | --- | --- |
