@@ -60,3 +60,30 @@ fn an_account_that_is_active_there_is_not_said_to_be_deactivated() {
         ran.said
     );
 }
+
+/// What it says is to be done about that can be done, and is enough: the last
+/// command of the move here is run again, and then this one.
+#[test]
+fn an_account_that_is_active_there_goes_there_once_what_is_said_is_done() {
+    let scene = Scene::going("r33-words-both-on");
+    scene.leave(&[]).done();
+    scene.copy().done();
+    let last = "com.atproto.server.deactivateAccount";
+    scene
+        .other
+        .twist(move |req| (req.nsid == last).then(|| Reply::error(503, "Busy", "Later")));
+    assert!(!scene.finish().ok);
+    scene.other.straight();
+
+    scene.leave(&[]).stopped(&[
+        "is active at",
+        "nothing was changed",
+        "the last command of the move-in from there",
+        "run this same command again",
+    ]);
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
+    says(&scene.finish().done(), "it is deactivated at");
+    says(&scene.leave(&[]).done(), "already, deactivated");
+    assert_eq!(active(&scene.here(), &scene.did), Some(false));
+    assert_eq!(active(&scene.other.store(), &scene.did), Some(true));
+}

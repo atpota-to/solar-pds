@@ -400,7 +400,9 @@ impl Going<'_> {
 
     /// Signs in at the new server as the account, or makes it there if it cannot
     /// be signed in to; says whether it was there. Moving back to where it was,
-    /// it is there already, deactivated.
+    /// it is there already, deactivated. Refused if that server says that it is
+    /// active, as after a move here whose last step failed: its apps may have gone on
+    /// writing there, and the repo from here would take the place of that.
     fn sign_in_or_make(
         &self,
         new: &mut Remote,
@@ -409,9 +411,27 @@ impl Going<'_> {
         made: &Value,
     ) -> Result<bool, String> {
         let (did, to) = (self.account.did.as_str(), self.to);
-        let Err(signing_in) = new.sign_in(did, password) else {
-            println!("{did} has an account at {to} already, deactivated: it is brought up to date");
-            return Ok(true);
+        let signing_in = match new.sign_in(did, password) {
+            Err(why) => why,
+            Ok(session) => {
+                let there = session.get("active");
+                if there == Some(&Value::Bool(true)) {
+                    return Err(format!(
+                        "{did} is active at {to} too, though the PLC directory names this server \
+                         for it. What was written there since it left is not here, and this move \
+                         would put what is here in its place, so nothing was changed. Keep what is \
+                         only there, and have the account deactivated there: the last command of the \
+                         move-in from there does that when it is run again, and so does an app. Then \
+                         run this same command again"
+                    ));
+                }
+                let idle = match there {
+                    Some(Value::Bool(false)) => ", deactivated",
+                    _ => "",
+                };
+                println!("{did} has an account at {to} already{idle}: it is brought up to date");
+                return Ok(true);
+            }
         };
         // A token for the new server, signed with the account's own key, that
         // shows the new account is the DID's.

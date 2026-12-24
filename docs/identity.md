@@ -233,7 +233,11 @@ again.
 `move-out` needs no code, since the store's own rotation key signs the move.
 It makes the account on the new server with a token signed by the account's
 key, which shows the account is the DID's, or signs in there if the account is
-there already, as when moving back. If the account is in a space it stops
+there already, as when moving back. It does not go to a server where the account
+is still active, as after a move home whose last step failed: an app may have gone
+on writing there, and the repo from here would take the place of that. The run says
+so and changes nothing. Once the account is deactivated there the move goes on, and
+what was written there after it left is replaced. If the account is in a space it stops
 before anything here changes if that server is from before spaces, or if the
 password is one made for an app, which may not bring them in. A server from
 before spaces usually says so before the account is made there; if not, the
