@@ -1190,11 +1190,12 @@ rather than keeping it going for ever; and control characters in what
 another server or the directory says are written as escapes before they
 reach the terminal ([`crates/cli/tests/moving_hostile.rs`](../crates/cli/tests/moving_hostile.rs)).
 A password can now be read from standard input with `--password -`.
-Left for now: a move interrupted after its operation went to the directory
-cannot be finished by running it again; and `--from` and `--to` take
-`http://`, which sends the password in the clear. The windows the reference has too, a write at the old
-server in the seconds a move finishes and the old server's commit served
-until the next write here, are as they are there.
+Two were left at that time: a move interrupted after its operation went to the
+directory, which running it again [finishes](identity.md#moving-in-and-out)
+since; and `--from` and `--to` take `http://`, which sends the password in the
+clear. So were two windows that the reference has too: a write at the old server
+in the seconds a move finishes, and the old server's commit served until the
+next write here, which is [signed anew](identity.md#account-status) since.
 
 ## what a review of 5799f60 found
 
@@ -1259,13 +1260,14 @@ held. Four findings, all dealt with; each has its test, named `review13_*`.
 4. **Control characters in a DID an old server named reached the
    terminal** (low). The DID is checked whole as a `did:plc` first.
 
-Its smaller notes are left as they are: an operation the directory took
-but whose answer was lost still leaves a move that cannot be run again,
-though the command now says what to do; the check that the directory names
-this server compares addresses exactly, which the revision check backs up;
-`move-in` signs in once, so a copy that takes more than two hours from
-another Solar server is run again; and the memory budgets count SQLite's
-32 KiB shared-memory mapping among the program's pages.
+Its smaller notes were left as they were: an operation the directory took
+but whose answer was lost still left a move that could not be run again,
+though the command said what to do; the check that the directory names
+this server compared addresses exactly, which the revision check backs up;
+`move-in` signed in once, so a copy that takes more than two hours had to be
+run again; and the memory budgets count SQLite's 32 KiB shared-memory mapping
+among the program's pages. The first three have been seen to since: see
+[identity](identity.md#moving-in-and-out).
 
 ## what a review of 95c974d found
 
@@ -1290,13 +1292,14 @@ with; each has its test, named `review14_*`.
    real directory, which is not run here.
 
 Of its smaller notes, one is taken: `move-in`'s second half says what to
-look at when the directory may have taken its operation. Left: a move whose
-operation the directory took but whose answer was lost is still not
-finished by running it again; the messages name the `--to` address, which
-the new server's recommended credentials may write differently; a 409 is
-taken as a refusal without reading the directory; and two differences from
-the reference outside these commits, `resolveHandle` refusing a bad token
-for a handle not hosted here and `repo.getRecord` of a deactivated repo.
+look at when the directory may have taken its operation. Left at that time: a
+move whose operation the directory took but whose answer was lost, which
+running it again [finishes](identity.md#moving-in-and-out) since; the messages
+name the `--to` address, which the new server's recommended credentials may
+write differently; a 409 taken as a refusal without reading the directory; and
+two differences from the reference outside these commits, `resolveHandle`
+refusing a bad token for a handle not hosted here and `repo.getRecord` of a
+deactivated repo.
 
 ## what a review of 3577c09 found
 
@@ -1347,9 +1350,10 @@ test, named `review16_*`.
    counts as a blob. It is now said and passed over, and the rest still
    come.
 
-Its notes left as they are: a `deactivateAccount` at the old server that
-fails after the account is active here is not sent again, and finishing a
-move needs the old server to answer.
+Its notes were left as they were: a `deactivateAccount` at the old server that
+failed after the account was active here was not sent again, and finishing a
+move needed the old server to answer. Neither is so any more: running the same
+command again [does both](identity.md#moving-in-and-out).
 
 ## what a review of 7a68956 found
 
