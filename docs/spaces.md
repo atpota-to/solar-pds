@@ -452,52 +452,49 @@ says otherwise. The times in which things are told are
 | other servers told at once | 3 | `SENDERS`, the same |
 | writes that wait until the space's host has been told | 16 | `MOST_WAITING`, [`server/src/space/notifier.rs`](../crates/server/src/space/notifier.rs) |
 
-No stranger alone takes all the room that strangers have. Ten of them, at two
-networks, can: then nobody new is heard of in that one space for the rest of
-the hour. Whoever is on its list, or writes there already, is heard all the
-same. What is sent about one space, be it here or not, takes no room from
-another.
+Some of these bounds are for strangers. A stranger is whoever is not known in
+the space that is asked about. Known is who has an account here, is on the
+space's list or was let write in it by its app, once they have shown that they
+are who they say; where an app lets anybody write, that is whoever has. What
+happens when there is too much of something:
 
-Strangers with slow servers can hold every turn that strangers have. For
-whoever is known in a space there are others, and each of them has a share that
-nobody else uses up. Known is who has an account here, is on the space's list
-or was let write by its app, once their token was found to be theirs: where an
-app lets anybody write, that is whoever has. To find that out for a `did:web`
-that was not looked up lately is a stranger's question still, so they may have
-to come again.
+- **Notices.** No stranger alone takes all the room that strangers have. Ten of
+  them, at two networks, can: then nobody new is heard of in that one space for
+  the rest of the hour. Whoever is on its list, or writes there already, is
+  heard all the same. What is sent about one space, be it here or not, takes no
+  room from another.
+- **Questions to other servers**, such as who somebody is or which app is
+  asking. Strangers with slow servers can take up all those that strangers have.
+  The others are kept for whoever is known in the space, and each of them has a
+  share that nobody else uses up. Finding out who somebody with a `did:web` is,
+  if that was not looked up lately, is a stranger's question still, so somebody
+  who is known may have to come again.
 
-One app of theirs uses up nothing of what the next may ask, nor of what their
-own server may, when those ask from different networks. At one moment they have
-one turn between them. So while an app's own address hangs, the next is told to
-come again, for about two minutes in five at the most if that app asks from one
-network.
-
-An app that hangs has no more than its part of the turns, so people are asked
-about at the next one all the same, while those who are asked about there wait
-for one another. Two such apps can have all turns, but only if several people
-who are known there keep on asking. Whoever asks about many
-spaces of one app at the same moment has five of them seen to, one after
-another, and is told to come back for the rest. An app that asks to be told of
-many spaces does best to ask for one after another.
-
-While all 64 listeners of a space are live, no stranger's is added. One of
-somebody known in the space takes the place of a stranger's: of whoever has
-the most, the one that ends first. An app has one listener for all of its
-people, and that counts as whoever's it was made for. So one that was made for
-a stranger may have to make way though members use the app too. When the app
-next asks for one of them, ten minutes later at the most while they use it, it
-has a listener again, and that is a member's. A listener that has lapsed passes
-to the next person the app asks for, if whoever it was made for has four
-others.
-
-When 1,000 credentials are remembered that were taken back for spaces nobody
-here has a repo in, and another authority takes one back, the oldest is forgotten
-of whichever has the most.
-
-A token that asks to be let in is used up when somebody is let in by it, and
-not when they are refused. When more are used than are remembered, the oldest
-of strangers' are forgotten first, and one of those could be used again until
-it ends.
+  Each person has one such question under way at a time. So while the address of
+  one of their apps hangs, their next app is told to come again, for about two
+  minutes in five at the most if the one that hangs asks from one network.
+- **Questions to the apps that manage spaces.** An app that hangs takes up no
+  more than its part of them, so people are asked about at the next app all the
+  same, and only those who are asked about at the one that hangs wait for one
+  another. Two such apps can take up all of them, but only while several people
+  who are known there keep on asking. Whoever asks about many spaces of one app
+  at the same moment has five of them seen to, one after another, and is told to
+  come back for the rest: it is best to ask for one after another.
+- **Listeners.** While all 64 of a space are live, no stranger's is added. One
+  of somebody known in the space takes the place of a stranger's: of whichever
+  stranger has the most, the one that ends first. An app has one listener for all
+  of its people, and that counts as whoever's it was made for. If that was a
+  stranger it may have to make way though members use the app too. The app has a
+  listener again when it next asks for a member, ten minutes later at the most
+  while a member uses it. One that has lapsed passes to the next person the app
+  asks for, if whoever it was made for has four others.
+- **Credentials taken back** for spaces nobody here has a repo in. When 1,000 are
+  remembered and another authority takes one back, the oldest is forgotten of
+  whichever authority has the most.
+- **Tokens that ask to be let in.** One is used up when somebody is let in by it,
+  and not when they are refused. When more are used than are remembered, the
+  oldest of strangers' are forgotten first, and one of those could be used again
+  until it ends.
 
 How much an account's own apps write is not bounded, and the disk is the
 end of it, as for public posts.
