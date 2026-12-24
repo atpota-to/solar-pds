@@ -108,10 +108,19 @@ pub enum Error {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // For a wait that ran out the system has words that tell nobody that.
+        let late = |e: &io::Error| {
+            matches!(
+                e.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+            )
+        };
         match self {
             Error::Url => f.write_str("not a URL that can be asked"),
             Error::NotPublic(why) => write!(f, "not a public address: {why}"),
+            Error::Connect(e) if late(e) => f.write_str("connecting: no answer in time"),
             Error::Connect(e) => write!(f, "connecting: {e}"),
+            Error::Io(e) if late(e) => f.write_str("no answer in time"),
             Error::Io(e) => write!(f, "{e}"),
             Error::Answer(why) => write!(f, "the answer could not be read: {why}"),
             Error::TooLarge => f.write_str("the answer was too large"),
@@ -775,6 +784,25 @@ fn read_answer(raw: &[u8], head_only: bool, max: usize) -> Result<Answer, Error>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server that takes a connection and says nothing is told of in words, and
+    /// the kind of the error is still what it was.
+    #[test]
+    fn a_wait_that_ran_out_is_said_in_words() {
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let limits = Limits {
+            io: Duration::from_millis(50),
+            ..Limits::default()
+        };
+        let url = format!("http://{}/", silent.local_addr().unwrap());
+        let e = request("GET", &url, &[], &[], &limits).unwrap_err();
+        assert_eq!(e.to_string(), "no answer in time");
+        assert!(matches!(&e, Error::Io(e) if e.kind() == io::ErrorKind::WouldBlock));
+        let e = Error::Connect(io::ErrorKind::TimedOut.into());
+        assert_eq!(e.to_string(), "connecting: no answer in time");
+        let e = Error::Io(io::Error::other("no TLS there"));
+        assert_eq!(e.to_string(), "no TLS there");
+    }
 
     #[test]
     fn urls() {
