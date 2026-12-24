@@ -28,11 +28,18 @@
 // - Who listens is told of several updates together, two seconds after the first.
 //   One that cannot hear by then misses what the reference told at once, and sees
 //   from the next update that it did (history 14).
+// - It tells a service that its registration has lapsed when the keeper's
+//   account is active again as well, and not only at the next write (histories 8
+//   and 12).
 // - A keeper who takes herself off her own list stays among the writers
 //   (history 18), and a space made again has an empty repo of hers and not none
 //   (history 15).
 // - A personal space that is deleted is `SpaceNotFound` for everybody else
 //   (histories 10, 12, 18 and 23).
+//
+// Histories 5 to 24 of 60 steps and 25 to 35 of 80 part in these ways alone. A
+// gap is counted from the first notice that comes, so that one before it which
+// did not come is not seen here (history 33).
 //
 // Test use only.
 import fs from 'node:fs'
