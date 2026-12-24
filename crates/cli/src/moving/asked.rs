@@ -3,7 +3,7 @@
 //! changed. Which of them has what the other has not is not known here, or nobody
 //! would be asked.
 
-use super::same::{Repo, Side};
+use super::same::{Repo, Side, never_came};
 use solarpds_store::space::Settings;
 use solarpds_store::{Account, Error, Store};
 use solarpds_syntax::SpaceRef;
@@ -28,10 +28,16 @@ pub(super) fn what_is_here(
     let mut said = match (here.repo, head) {
         (Some(repo), Some(head)) => {
             let size = store.space_size(&head, u64::MAX).map_err(fault)?;
-            // The day of a renewal is not to pass for one on which something was written.
+            let known = store.space_same(account, space).map_err(fault)?;
+            // The day of a renewal is not to pass for one on which something was written, and
+            // nor is that of a move that stopped: a space that publishes who is in it has
+            // that written in the repo here when the policy and the members come.
             let then = if head.is_untouched() {
                 "copied here then, emptied, or given a new revision by `solarpds spaces renew`: \
                  what is in it is from before that"
+            } else if known.is_some_and(|known| never_came(&known)) {
+                "changed here then, or only given the policy and the members from elsewhere by a \
+                 move that stopped part way: what is written in it may be from before that"
             } else {
                 "last changed or copied here"
             };

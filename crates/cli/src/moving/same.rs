@@ -310,6 +310,12 @@ pub(super) fn same_now(here: &Side, there: &Side, server: &str, went: bool) -> S
     }
 }
 
+/// Whether the repo in a space was still to come from elsewhere when the account was
+/// made active here without it: see [`ON_ITS_WAY`].
+pub(super) fn never_came(known: &SameAt) -> bool {
+    !known.went && known.there.is_none() && known.here == ON_ITS_WAY
+}
+
 /// What is known of a space of the account's own from before its settings are sent
 /// to a server that has no such space, until the repo is there as well.
 pub(super) fn half_sent(here: &Side, server: &str) -> SameAt {

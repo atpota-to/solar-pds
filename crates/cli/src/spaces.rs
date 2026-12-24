@@ -656,9 +656,10 @@ fn renew(args: &[String]) -> Result<(), String> {
         );
     }
     println!(
-        "an account that has moved away since the copy was made is active here again, as it was \
-         then, and is not to be: run `solarpds deactivate {} <did>`, and then the move-out that it \
-         left by once more",
+        "an account that has moved away since the copy was made and has not come home is active \
+         here again, as it was then, and is not to be: run `solarpds deactivate {} <did>`, and then \
+         the move-out that it left by once more. Do neither for one that has come home since: that \
+         would put its public posts from the copy in the place of those it wrote there",
         crate::moving::typed(path)
     );
     if renewed.kept != 0 {
