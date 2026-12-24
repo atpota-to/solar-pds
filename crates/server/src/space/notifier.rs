@@ -507,3 +507,7 @@ mod review32_queue_away;
 #[cfg(test)]
 #[path = "notifier/review32_queue_idle.rs"]
 mod review32_queue_idle;
+
+#[cfg(test)]
+#[path = "notifier/review33_desk_days.rs"]
+mod review33_desk_days;
