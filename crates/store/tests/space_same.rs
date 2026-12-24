@@ -76,6 +76,7 @@ fn bring(from: &World, to: &World, uri: &str, server: &str) {
                 server,
                 repo_follows: true,
                 since: None,
+                listed: None,
             },
             START,
         )
@@ -136,6 +137,7 @@ fn what_came_from_a_server_is_the_same_there_until_it_is_another_here() {
                 server: OLD,
                 repo_follows: true,
                 since: None,
+                listed: None,
             },
             START,
         )
@@ -206,6 +208,7 @@ fn a_repo_that_is_here_as_it_was_there_has_not_to_come_again() {
                     server: OLD,
                     repo_follows,
                     since: None,
+                    listed: None,
                 },
                 START,
             )
@@ -282,6 +285,7 @@ fn what_was_to_give_way_to_a_repo_that_never_came_does_not_once_the_account_is_a
         server: OLD,
         repo_follows: true,
         since: None,
+        listed: None,
     };
     let archive = &mut &meta(&old, &half)[..];
     w.store
@@ -351,6 +355,7 @@ fn an_archive_that_is_no_good_changes_nothing_that_is_known() {
                 server: NEW,
                 repo_follows: true,
                 since: None,
+                listed: None,
             },
             START,
         )
@@ -639,17 +644,21 @@ fn settings_that_nobody_says_more_of_make_a_space_that_is_empty() {
     let import = |archive: &[u8], server: Option<&str>, now| {
         let (who, mut archive) = (&w.alice, archive);
         match server {
-            Some(server) => w.store.space_meta_import_from(
-                who,
-                space(&own),
-                &mut archive,
-                CameFrom {
-                    server,
-                    repo_follows: true,
-                    since: None,
-                },
-                now,
-            ),
+            Some(server) => w
+                .store
+                .space_meta_import_from(
+                    who,
+                    space(&own),
+                    &mut archive,
+                    CameFrom {
+                        server,
+                        repo_follows: true,
+                        since: None,
+                        listed: None,
+                    },
+                    now,
+                )
+                .map(|(changed, _)| changed),
             None => w
                 .store
                 .space_meta_import(who, space(&own), &mut archive, now),

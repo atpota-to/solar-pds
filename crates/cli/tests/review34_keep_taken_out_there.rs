@@ -1,10 +1,12 @@
 //! Somebody leaves a space here when they move out with `--leave-space`, and the
 //! server they go to has it from an earlier stay. What a neighbour here had written
 //! in it is told to that server from then on. They take the neighbour out there, and
-//! come home with `move-in`. The neighbour has written nothing since. If the server
-//! here ran between the two runs, it has told the other one once more, was told that
-//! the neighbour is out, and they stay out. If it was stopped, it knows nothing of
-//! that, and has them on the list again until they are taken out here.
+//! come home with `move-in`. The neighbour has written nothing since, and stays out.
+//! That server says that they are out: in its archive of the space, or to whoever
+//! follows it. If it says so nowhere, and the server here ran between the two runs, it
+//! has told the other one once more, and was told that the neighbour is out. Only if it
+//! was stopped as well, it knows nothing of that, and has them on the list again until
+//! they are taken out here.
 
 #![allow(
     clippy::unwrap_used,
@@ -65,9 +67,11 @@ fn told(here: &Store, other: &Store) {
 }
 
 /// `running` is whether the server here runs between the two runs of `move-in`.
-/// `left` is how the space stays here when they go.
-fn taken_out_there(name: &str, left: &[&str], running: bool) {
+/// `left` is how the space stays here when they go, and `says` how the server they go to
+/// says who was taken out.
+fn taken_out_there(name: &str, left: &[&str], running: bool, says: Says) {
     let scene = Scene::going(name);
+    scene.other.says(says);
     let own = scene.own();
     open_to_all(&scene.here(), &scene.did, &own);
     write(&scene.here(), &scene.did, &own, "mine", "welcome", &[]);
@@ -105,12 +109,10 @@ fn taken_out_there(name: &str, left: &[&str], running: bool) {
     told(&scene.here(), &there);
     assert_eq!(writer_at(&there, &own, &scene.stays), None, "there");
     let here = scene.here();
-    assert_eq!(
-        writer_at(&here, &own, &scene.stays).is_none(),
-        running,
-        "{said}"
-    );
-    if running {
+    let back = says == Says::Nowhere && !running;
+    let is_in = writer_at(&here, &own, &scene.stays).is_some();
+    assert_eq!(is_in, back, "{said}");
+    if !back {
         return;
     }
     // Taken out once more, they stay out.
@@ -123,17 +125,40 @@ fn taken_out_there(name: &str, left: &[&str], running: bool) {
     assert_eq!(writer_at(&here, &own, &scene.stays), None, "once more");
 }
 
+const LEFT: &[&str] = &["--leave-space"];
+const ALL_LEFT: &[&str] = &["--without-spaces"];
+
 #[test]
 fn who_was_taken_out_at_the_other_server_is_not_back_at_home() {
-    taken_out_there("there-running", &["--leave-space"], true);
+    taken_out_there("there-running", LEFT, true, Says::InTheArchive);
 }
 
 #[test]
-fn who_was_taken_out_there_is_back_until_taken_out_here_if_the_server_was_stopped() {
-    taken_out_there("there-stopped", &["--leave-space"], false);
+fn who_was_taken_out_there_is_not_back_if_the_server_was_stopped() {
+    taken_out_there("there-stopped", LEFT, false, Says::InTheArchive);
+}
+
+#[test]
+fn who_was_taken_out_there_is_not_back_after_a_move_without_spaces() {
+    taken_out_there("there-without", ALL_LEFT, false, Says::InTheArchive);
+}
+
+#[test]
+fn who_was_taken_out_at_the_reference_is_not_back_if_the_server_was_stopped() {
+    taken_out_there("ref-stopped", LEFT, false, Says::ToFollowers);
+}
+
+#[test]
+fn who_was_taken_out_where_it_is_said_nowhere_is_not_back_if_the_server_ran() {
+    taken_out_there("mum-running", LEFT, true, Says::Nowhere);
+}
+
+#[test]
+fn who_was_taken_out_there_is_back_until_taken_out_here_if_nobody_could_know() {
+    taken_out_there("mum-stopped", LEFT, false, Says::Nowhere);
 }
 
 #[test]
 fn it_is_the_same_after_a_move_without_spaces() {
-    taken_out_there("there-without", &["--without-spaces"], false);
+    taken_out_there("mum-without", ALL_LEFT, false, Says::Nowhere);
 }

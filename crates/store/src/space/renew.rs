@@ -37,6 +37,7 @@ struct Row {
     id: i64,
     rows: i64,
     rev: i64,
+    told: Option<i64>,
     data: [u8; 32],
     did: String,
     space: i64,
@@ -129,21 +130,37 @@ impl Store {
              WHERE id = ?1",
         )?
         .execute((repo.id, number))?;
-        // A writer that was taken out has not written, and stays out until it
-        // does.
-        let taken_out = tx
+        let space =
+            SpaceRef::new(&repo.uri).map_err(|_| Error::Corrupt("a stored space's reference"))?;
+        let known: Option<(i64, bool)> = tx
             .prepare_cached(
-                "SELECT 1 FROM space_writer WHERE space = ?1 AND did = ?2 AND removed IS NOT NULL",
+                "SELECT repo_rev, removed IS NULL FROM space_writer WHERE space = ?1 AND did = ?2",
             )?
-            .query_row((repo.space, &repo.did), |_| Ok(()))
-            .optional()?
-            .is_some();
-        if taken_out {
+            .query_row((repo.space, &repo.did), |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()?;
+        let is_in = known.is_some_and(|(_, is_in)| is_in);
+        // A writer that was taken out and has not written since stays out until it
+        // does: at the space's next host too, which goes by the revision that is
+        // known of them here.
+        let quiet = known.is_some_and(|(at, is_in)| !is_in && at >= repo.rev);
+        if quiet {
+            tx.prepare_cached(
+                "UPDATE space_writer SET repo_rev = ?3, data = ?4 WHERE space = ?1 AND did = ?2",
+            )?
+            .execute((repo.space, &repo.did, number, repo.data.as_slice()))?;
+        }
+        // One that is not in the set, though nobody is owed word of it, was refused, or was
+        // taken out where the space was before: the space's host is this server then, and
+        // knows it.
+        let refused = !is_in
+            && repo.told.is_some_and(|told| told >= repo.rev)
+            && self.judged_here(tx, space)?;
+        if quiet || refused {
             tx.prepare_cached("UPDATE space_repo SET told = rev WHERE id = ?1")?
                 .execute([repo.id])?;
         } else {
-            let space = SpaceRef::new(&repo.uri)
-                .map_err(|_| Error::Corrupt("a stored space's reference"))?;
             let mut done = SpaceCommitted {
                 repo: repo.id,
                 rev,
@@ -162,7 +179,7 @@ impl Store {
 /// The repo after this one, by its number, of an account that is active here.
 fn repo_after(tx: &Transaction<'_>, last: i64) -> Result<Option<Row>, Error> {
     let mut stmt = tx.prepare_cached(
-        "SELECT r.id, r.rows, r.rev, r.data, a.did, s.id, s.uri
+        "SELECT r.id, r.rows, r.rev, r.data, a.did, s.id, s.uri, r.told
          FROM space_repo r JOIN account a ON a.id = r.account JOIN space s ON s.id = r.space
          WHERE r.id > ?1 AND a.status IS NULL ORDER BY r.id LIMIT 1",
     )?;
@@ -178,5 +195,6 @@ fn repo_after(tx: &Transaction<'_>, last: i64) -> Result<Option<Row>, Error> {
         did: row.get(4)?,
         space: row.get(5)?,
         uri: row.get(6)?,
+        told: row.get(7)?,
     }))
 }

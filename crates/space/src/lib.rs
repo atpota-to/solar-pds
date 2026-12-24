@@ -66,7 +66,7 @@ pub use policy::{
     Access, Apps, Decision, MAX_APPS_LEN, MEMBER_COLLECTION, Member, POLICY_COLLECTION,
     POLICY_RKEY, Policy, PolicyError, member_rkey, reserved, rkey_member,
 };
-pub use signature::{CredentialUse, SignatureError, Verify};
+pub use signature::{CredentialUse, SignatureError, Verify, credential_headers};
 pub use tokens::{
     CLOCK_SKEW_SECS, CREDENTIAL_SECS, DELEGATION_SECS, Kind, MAX_CREDENTIAL_SECS,
     MAX_DELEGATION_SECS, MAX_TOKEN_LEN, Token, TokenError, credential_claims, delegation_claims,

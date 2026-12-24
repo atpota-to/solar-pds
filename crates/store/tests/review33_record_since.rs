@@ -18,7 +18,9 @@ use solarpds_space::Policy;
 use solarpds_store::space::{CameFrom, Outcome, Owed};
 use solarpds_store::{Account, Store};
 use solarpds_syntax::{Did, Tid};
-use space_support::{ALICE, BOB, FAR, START, account, make_tables, put, record, space, uri};
+use space_support::{
+    ALICE, BOB, FAR, START, account, make_tables, put, record, space, uri, without_taken_out,
+};
 use std::path::Path;
 
 const SECOND: u64 = 1_000_000;
@@ -107,9 +109,10 @@ fn writers(db: &Path, uri: &str) -> Vec<String> {
 /// Bob has his account here and writes in Alice's space, which is at the old
 /// server. She takes him out of its writers there, and moves here a while later.
 /// Gives who writes in it once she is active here, and once she has taken him out
-/// here as well and is active here anew.
-fn after_the_move(by: By, hers: Hers) -> [Vec<String>; 2] {
-    let dir = TempDir::new(&format!("since-{by:?}-{hers:?}"));
+/// here as well and is active here anew. `says` is whether the old server is one of
+/// these, whose copy says who was taken out, or like the reference.
+fn after_the_move(by: By, hers: Hers, says: bool) -> [Vec<String>; 2] {
+    let dir = TempDir::new(&format!("since-{by:?}-{hers:?}-{says}"));
     let (here, old) = (dir.file("here.db"), dir.file("old.db"));
     let (at_here, at_old) = (Store::open(&here).unwrap(), Store::open(&old).unwrap());
     let (alice, bob) = (account(&at_here, ALICE, true), account(&at_here, BOB, true));
@@ -150,19 +153,25 @@ fn after_the_move(by: By, hers: Hers) -> [Vec<String>; 2] {
     let since = at_here.space_copy_since(space(&own), now).unwrap();
     let mut copy = Vec::new();
     at_old.space_meta_export(&hosted, &mut copy).unwrap();
+    if !says {
+        copy = without_taken_out(&copy);
+    }
     now += SECOND;
     let came = match by {
-        By::Asked => at_here.space_meta_import_from(
-            &alice,
-            space(&own),
-            &mut &copy[..],
-            CameFrom {
-                server: "https://old.test",
-                repo_follows: false,
-                since: Some(since),
-            },
-            now,
-        ),
+        By::Asked => at_here
+            .space_meta_import_from(
+                &alice,
+                space(&own),
+                &mut &copy[..],
+                CameFrom {
+                    server: "https://old.test",
+                    repo_follows: false,
+                    since: Some(since),
+                    listed: None,
+                },
+                now,
+            )
+            .map(|(came, _)| came),
         By::Given => at_here.space_meta_import(&alice, space(&own), &mut &copy[..], now),
     };
     came.unwrap();
@@ -189,25 +198,36 @@ fn after_the_move(by: By, hers: Hers) -> [Vec<String>; 2] {
 #[test]
 fn who_was_taken_out_before_the_copy_was_asked_for_stays_out() {
     for hers in [Hers::Never, Hers::First, Hers::Last] {
-        let [found, _] = after_the_move(By::Asked, hers);
+        for says in [true, false] {
+            let [found, _] = after_the_move(By::Asked, hers, says);
+            assert_eq!(found, Vec::<String>::new(), "{hers:?} {says}");
+        }
+    }
+}
+
+/// What is given to the server the account goes to does not say when the copy was
+/// made. One of these servers says in it who was taken out, and they stay out.
+#[test]
+fn who_was_taken_out_before_a_copy_was_given_that_says_so_stays_out() {
+    for hers in [Hers::Never, Hers::First, Hers::Last] {
+        let [found, _] = after_the_move(By::Given, hers, true);
         assert_eq!(found, Vec::<String>::new(), "{hers:?}");
     }
 }
 
-/// What `move-out` gives to the server the account goes to does not say when the copy
-/// was made, and not who was taken out. The newest write that it knows of stands for
-/// that. Somebody who wrote later than that may have done so after the copy, so they
-/// are let in again by the rule and have to be taken out once more, as is said there
-/// too.
+/// The reference's server does not say it. The newest write that the copy knows of
+/// stands for when it was made. Somebody who wrote later than that may have done so
+/// after the copy, so they are let in again by the rule and have to be taken out once
+/// more, as is said there too.
 #[test]
-fn who_wrote_last_and_was_taken_out_before_a_copy_was_given_is_to_be_taken_out_once_more() {
+fn who_wrote_last_and_was_taken_out_is_to_be_taken_out_once_more_if_the_copy_says_nothing() {
     let (him, nobody) = (vec![BOB.to_owned()], Vec::new());
     for (hers, first) in [
         (Hers::Never, &him),
         (Hers::First, &him),
         (Hers::Last, &nobody),
     ] {
-        let [found, then] = after_the_move(By::Given, hers);
+        let [found, then] = after_the_move(By::Given, hers, false);
         assert_eq!(&found, first, "{hers:?}");
         assert_eq!(then, nobody, "{hers:?}");
     }

@@ -208,7 +208,11 @@ fn nobody_becomes_a_writer_by_being_renewed() {
     let was = [w.writer(&shared, BOB), w.writer(&closed, BOB)];
     w.store.space_renew(START + DAY).unwrap();
     let now = w.writer(&shared, BOB).unwrap();
-    assert!(now.2 && now.0 == was[0].as_ref().unwrap().0);
+    assert!(now.2 && now.0 > was[0].as_ref().unwrap().0);
+    // The space's next host goes by what is known here: this repo, as it is.
+    let bob = w.store.account(BOB).unwrap().unwrap();
+    let head = w.store.space_head(&bob, space(&shared)).unwrap().unwrap();
+    assert_eq!((now.0, now.1), (number(head.rev), head.data.to_vec()));
     assert_eq!(w.writer(&closed, BOB), was[1]);
 
     let w = world("renew-off");

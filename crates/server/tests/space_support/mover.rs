@@ -76,7 +76,8 @@ pub fn kept(space: &str, policy: &Value, members: &[&str], writers: &[(&str, Tid
     let policy = solarpds_drisl::from_json(policy.to_string().as_bytes()).unwrap();
     let policy = Policy::read(&policy).unwrap();
     let mut out = Vec::new();
-    meta::head(SpaceRef::new(space).unwrap(), &policy, &mut out);
+    let nobody = meta::AllTakenOut::new();
+    meta::head_with(SpaceRef::new(space).unwrap(), &policy, &nobody, &mut out);
     let both = Member {
         read: true,
         write: true,

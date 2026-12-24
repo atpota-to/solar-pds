@@ -50,6 +50,7 @@ fn known_after(looks: u64) -> Vec<String> {
                     server: "https://old.example.com",
                     repo_follows: false,
                     since: Some(since),
+                    listed: None,
                 },
                 now + look,
             )

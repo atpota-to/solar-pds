@@ -23,12 +23,16 @@
 //! keys make either, and nothing rests on there being one. That is also why the
 //! check is the caller's to bring: it is done for each new request, and the
 //! server has a quicker one than `solarpds_repo`'s.
+//!
+//! [`credential_headers`] makes such headers, for when this server is the one that asks.
 
 use crate::fields::{Bare, Dictionary, Member};
 use crate::kem::uncompressed;
 use alloc::format;
+use alloc::string::String;
 use core::fmt;
-use solarpds_repo::PublicKey;
+use solarpds_repo::token::base64url;
+use solarpds_repo::{PublicKey, SigningKey};
 use solarpds_syntax::Did;
 
 /// The tag that tells this signature from others on the same request.
@@ -117,6 +121,33 @@ impl fmt::Display for SignatureError {
 }
 
 impl core::error::Error for SignatureError {}
+
+/// The three headers that a credential is used with beside its `Authorization`, made
+/// with `key`, which the credential names. `audience` is a DID: see
+/// [`CredentialUse::audience`]. The names are in small letters.
+pub fn credential_headers(
+    key: &SigningKey,
+    authorization: &str,
+    audience: &str,
+) -> [(&'static str, String); 3] {
+    let covered = format!("{COVERED};tag=\"{TAG}\"");
+    let base = format!(
+        "\"authorization\": {authorization}\n\"atproto-space-audience\": {audience}\n\
+         \"@signature-params\": {covered}"
+    );
+    // Standard base64 with its padding, as a header has bytes.
+    let mut signature = base64url(&key.sign(base.as_bytes()))
+        .replace('-', "+")
+        .replace('_', "/");
+    while !signature.len().is_multiple_of(4) {
+        signature.push('=');
+    }
+    [
+        ("atproto-space-audience", audience.into()),
+        ("signature-input", format!("sig={covered}")),
+        ("signature", format!("sig=:{signature}:")),
+    ]
+}
 
 impl CredentialUse<'_> {
     /// Checks that whoever sent these headers holds `key`, the one that the

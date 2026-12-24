@@ -111,7 +111,7 @@ pub fn archive_settings(archive: &mut dyn Read) -> Result<[u8; 32], SpaceError> 
         match entry {
             Entry::Policy(policy) => digest.add("policy", &policy.json())?,
             Entry::Member { did, member } => digest.add(&did, &member.record())?,
-            Entry::Space(_) | Entry::Writer(_) | Entry::End => {}
+            Entry::Space(_) | Entry::TakenOut { .. } | Entry::Writer(_) | Entry::End => {}
         }
         Ok(())
     })?;
@@ -296,6 +296,31 @@ impl Store {
                  WHERE account = ?1 AND space = (SELECT id FROM space WHERE uri = ?2)",
             )?
             .execute((account.id, space.as_str(), ON_ITS_WAY.as_slice()))?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Has it known that the settings of a space of the account's own have been given to
+    /// somebody as they are here now, who may take them to any server. If they are not
+    /// those that a server was last the same with, then what it has is not known any more:
+    /// it may be these, or what has been made of them there.
+    pub fn space_settings_given(
+        &self,
+        account: &Account,
+        space: SpaceRef<'_>,
+    ) -> Result<(), Error> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        crate::power::open_for_writes(&tx)?;
+        if present(&tx)?
+            && let Settings::Live(now) = self.space_settings(account, space)?
+        {
+            tx.prepare_cached(
+                "UPDATE same_at SET settings = NULL
+                 WHERE account = ?1 AND space = (SELECT id FROM space WHERE uri = ?2)
+                   AND settings <> ?3",
+            )?
+            .execute((account.id, space.as_str(), now.as_slice()))?;
         }
         tx.commit()?;
         Ok(())

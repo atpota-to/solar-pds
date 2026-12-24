@@ -18,7 +18,7 @@ use super::asked::{what_is_here, what_is_there};
 use super::listed::{Head, each_space, head_there, settings_there, side_there};
 use super::remote::{Failed, Remote, object};
 use super::same::{Going, Side, Way, half_sent, same_now, way};
-use super::{Few, address, recommended, space_of, typed, unended};
+use super::{Few, address, recommended, space_of, taken_out, typed, unended};
 use crate::now_micros;
 use solarpds_drisl::{Cid, Value};
 use solarpds_repo::plc::State;
@@ -182,7 +182,7 @@ impl Leaving<'_> {
 
     /// The new server's address as the identity is to name it, by which it is
     /// known when what is here was the same there.
-    fn server(&self) -> Result<String, Failed> {
+    pub(super) fn server(&self) -> Result<String, Failed> {
         Ok(self.its()?.pds().map(address).unwrap_or_default())
     }
 
@@ -246,6 +246,9 @@ impl Leaving<'_> {
         for name in &here {
             // A list may leave out what is there, so each is asked for by its name.
             if self.leave.contains(name) {
+                if was_there && self.may_have(space_of(name)?) {
+                    self.name_taken_out(space_of(name)?)?;
+                }
                 looked.stay.insert(name.clone());
             } else if was_there {
                 self.decide(space_of(name)?, None, &mut looked, &mut asked)?;
@@ -330,6 +333,7 @@ impl Leaving<'_> {
             println!(
                 "{space} is left at {to}, as --leave-space asks; what is here of it stays as it is"
             );
+            self.name_taken_out(space)?;
             looked.stay.insert(name);
             return Ok(true);
         }
@@ -356,9 +360,11 @@ impl Leaving<'_> {
             }
             Way::Theirs => {
                 println!(
-                    "{space} is left as it is at {to}, which has another of it: nothing is here of \
-                     it that has not been there"
+                    "{space} is left as it is at {to}, which has another of it: nothing that {} has \
+                     written in it here, or set for it, has not been there",
+                    self.account.did
                 );
+                self.name_taken_out(space)?;
                 looked.stay.insert(name);
             }
             Way::Ask => {
@@ -370,6 +376,30 @@ impl Leaving<'_> {
             }
         }
         Ok(true)
+    }
+
+    /// Whether the new server has a space that is here, or does not say so.
+    fn may_have(&self, space: SpaceRef<'_>) -> bool {
+        side_there(self.new, space, &self.account.did, self.store, None)
+            .map_or(true, |(there, _)| there.is_live())
+    }
+
+    /// Names whom the account took off a space's list here, where what the new server has of
+    /// the space stays as it is. It names all of them: each is to be taken off there, and
+    /// nothing else says who they are.
+    fn name_taken_out(&self, space: SpaceRef<'_>) -> Result<(), String> {
+        let out = taken_out(self.store, space)?;
+        if self.is_own(space) && !out.is_empty() {
+            println!(
+                "whoever was taken off the list of those who write in {space} here may still be on \
+                 the one at {}, and is to be taken off there as well then:",
+                self.new.base
+            );
+            for did in out {
+                println!("  {did}");
+            }
+        }
+        Ok(())
     }
 
     /// What the new server has of a space, of which `head` is what the list says of

@@ -9,12 +9,12 @@
 
 use super::host::{live, policy_column};
 use super::members::member;
-use super::{
-    Bound, Hosted, SpaceCommitted, SpaceError, SpaceStep, Writer, repo::digest_column, schema,
-};
+use super::repo::digest_column;
+use super::{Bound, Hosted, SpaceCommitted, SpaceError, SpaceStep, Writer, schema};
 use crate::session::micros;
 use crate::{Error, Store, rev_column, rev_value};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
+use solarpds_space::meta::{AllTakenOut, TakenOut};
 use solarpds_space::{Access, Decision, Policy};
 use solarpds_syntax::{Did, SpaceRef, Tid};
 
@@ -29,6 +29,10 @@ pub const MAX_UNLISTED_WRITERS: i64 = 9_000;
 /// How long a writer that was taken out is kept for those who catch up, in
 /// microseconds: three days. It goes after that when its room is needed.
 const KEEP_REMOVED_MICROS: u64 = 72 * 60 * 60 * 1_000_000;
+
+/// What stands for the digest of a repo whose writer was taken out at another server,
+/// as far as this one was told. It is that of nothing.
+pub(super) const NOT_KNOWN: [u8; 32] = [0; 32];
 
 /// How far ahead of the clock another server's revision may be, in
 /// microseconds: five minutes. One from the far future would stand for ever,
@@ -80,6 +84,82 @@ pub(super) fn keep_writer(
     Ok(())
 }
 
+/// Puts down that somebody was taken out where the space was before, or that it was
+/// later than is known here. It says nothing of whoever is in the set.
+///
+/// What they had written is as far as `repo_rev`. Of its digest nothing is said, and
+/// nothing goes by it: see [`NOT_KNOWN`].
+pub(super) fn keep_taken_out(
+    tx: &Transaction<'_>,
+    space: i64,
+    did: &str,
+    repo_rev: i64,
+    (space_rev, when): (i64, u64),
+) -> Result<(), Error> {
+    tx.prepare_cached(
+        "INSERT INTO space_writer (space, did, repo_rev, data, space_rev, removed)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT (space, did) DO UPDATE SET
+           data = iif(repo_rev < excluded.repo_rev, excluded.data, data),
+           repo_rev = max(repo_rev, excluded.repo_rev),
+           space_rev = max(space_rev, excluded.space_rev), removed = max(removed, excluded.removed)
+         WHERE removed IS NOT NULL",
+    )?
+    .execute((
+        space,
+        did,
+        repo_rev,
+        NOT_KNOWN.as_slice(),
+        space_rev,
+        micros(when)?,
+    ))?;
+    Ok(())
+}
+
+/// Whether somebody is known to have been taken out of a space's set of writers after
+/// they came to stand in it like this, and had written no more by then.
+pub(super) fn was_taken_out_since(
+    tx: &Transaction<'_>,
+    space: i64,
+    did: &str,
+    (repo_rev, space_rev): (i64, i64),
+) -> Result<bool, Error> {
+    Ok(tx
+        .prepare_cached(
+            "SELECT 1 FROM space_writer WHERE space = ?1 AND did = ?2 AND removed IS NOT NULL
+               AND repo_rev >= ?3 AND space_rev > ?4",
+        )?
+        .exists((space, did, repo_rev, space_rev))?)
+}
+
+/// Has it that somebody was taken out with this revision of the space, and not before.
+pub(super) fn taken_out_with(
+    tx: &Transaction<'_>,
+    space: i64,
+    did: &str,
+    space_rev: i64,
+) -> Result<(), Error> {
+    tx.prepare_cached(
+        "UPDATE space_writer SET space_rev = ?3
+         WHERE space = ?1 AND did = ?2 AND removed IS NOT NULL",
+    )?
+    .execute((space, did, space_rev))?;
+    Ok(())
+}
+
+/// Lets go those who were taken out first, if a space has more writers and people
+/// taken out than it keeps, as it can once an archive of it has come.
+pub(super) fn forget_first_taken_out(tx: &Transaction<'_>, space: i64) -> Result<(), Error> {
+    tx.prepare_cached(
+        "DELETE FROM space_writer WHERE space = ?1 AND did IN (
+           SELECT did FROM space_writer WHERE space = ?1 AND removed IS NOT NULL
+           ORDER BY removed LIMIT max(0,
+             (SELECT count(*) FROM space_writer WHERE space = ?1) - ?2))",
+    )?
+    .execute((space, MAX_WRITERS))?;
+    Ok(())
+}
+
 /// Sees that there is room for one more writer, by letting go those taken out
 /// long ago if there is not.
 fn make_room(
@@ -123,13 +203,31 @@ fn has_room(tx: &Transaction<'_>, space: i64, did: &str) -> Result<bool, Error> 
     Ok(unlisted < MAX_UNLISTED_WRITERS)
 }
 
-/// The revision a writer's repo had when it was last heard of, whether the
-/// writer has been taken out since or not.
-fn repo_rev(conn: &Connection, space: i64, did: &str) -> Result<Option<i64>, Error> {
-    Ok(conn
-        .prepare_cached("SELECT repo_rev FROM space_writer WHERE space = ?1 AND did = ?2")?
-        .query_row((space, did), |row| row.get(0))
-        .optional()?)
+/// How far what a writer wrote is known, or is settled: what their repo was at when it
+/// was last heard of, and for one who was taken out all that is from before that, though
+/// word of it may come only now. A server that was asleep brings it days later, and
+/// nobody comes back by that.
+///
+/// If their server's clock is behind, they may be out for as long although they have
+/// written again, and that is the lesser evil. Of a time that is still to come, by which
+/// they were taken out while the clock here was ahead, nothing is made.
+fn settled(
+    conn: &Connection,
+    space: i64,
+    did: &str,
+    now_micros: u64,
+) -> Result<Option<Tid>, Error> {
+    let row: Option<(i64, Option<i64>)> = conn
+        .prepare_cached("SELECT repo_rev, removed FROM space_writer WHERE space = ?1 AND did = ?2")?
+        .query_row((space, did), |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?;
+    let Some((repo_rev, removed)) = row else {
+        return Ok(None);
+    };
+    let heard = rev_column(repo_rev)?;
+    let past = |at: &i64| u64::try_from(*at).is_ok_and(|at| at <= now_micros);
+    let removed = removed.filter(past).map(moment).transpose()?;
+    Ok(removed.max(Some(heard)))
 }
 
 /// Whether a writer has been taken out since the space was at a revision. If
@@ -190,7 +288,7 @@ impl Store {
         now_micros: u64,
     ) -> Result<SpaceStep, SpaceError> {
         let rev = rev_value(rev).ok_or(Error::Corrupt("a revision out of range"))?;
-        if !kept && repo_rev(tx, space, did)?.is_none() {
+        if !kept && settled(tx, space, did, now_micros)?.is_none() {
             make_room(tx, space, did, now_micros)?;
         }
         let step = self.next_step(tx, space, None, now_micros)?;
@@ -289,8 +387,9 @@ impl Store {
     /// a policy that asks no app it is not looked at.
     ///
     /// `space` is the space as it was read once the word had come, and before
-    /// an app was asked. A writer that has been taken out since stays out: what
-    /// it had written by then does not bring it back.
+    /// an app was asked. A writer that has been taken out stays out until it has
+    /// written again: what it had written by then does not bring it back, whenever
+    /// word of it comes.
     pub fn space_wrote(
         &self,
         space: &Hosted,
@@ -319,7 +418,7 @@ impl Store {
         }
         let head = (rev, data);
         let step = if out_since(&tx, space.id, did.as_str(), head, space.rev)?
-            || repo_rev(&tx, space.id, did.as_str())? >= rev_value(rev)
+            || settled(&tx, space.id, did.as_str(), now_micros)? >= Some(rev)
         {
             None
         } else {
@@ -425,12 +524,12 @@ impl Store {
     }
 
     /// Up to `most` of those who are on the list of a space here as people who
-    /// may write, that are not active accounts here and have never been heard of
-    /// as a writer of it. Someone who first wrote while this server slept is one
-    /// of them, and all that is known of them is that they are on the list. In a
-    /// space that a move brought it is known too when it was copied: whoever wrote
-    /// before that and is not in the copy had been refused or taken out, and is not
-    /// to come back by being asked.
+    /// may write, that are not active accounts here and are not among its writers.
+    /// Someone who first wrote while this server slept is one of them, and all that is
+    /// known of them is that they are on the list. Of someone who was taken out of the
+    /// writers it is known when, and how far their repo had come. In a space that a move brought
+    /// it is known too when it was copied: whoever wrote before that and is not in the
+    /// copy had been refused or taken out, and is not to come back by being asked.
     ///
     /// `luck` is any number, and another each time: it says with whom to begin, so
     /// that with more of them than are given each has a chance. No more than 2,000
@@ -457,11 +556,14 @@ impl Store {
             let looked_at = i64::try_from(LOOKED_AT).unwrap_or(i64::MAX);
             let mut found = stmt.query((from.0, from.1, looked_at, left))?;
             while let Some(row) = found.next()? {
+                let before = row.get::<_, Option<i64>>(3)?.map(before_copy).transpose()?;
+                let known = row.get::<_, Option<i64>>(4)?.map(rev_column).transpose()?;
+                let out = row.get::<_, Option<i64>>(5)?.map(moment).transpose()?;
                 let one = FarWriter {
                     at: row.get(0)?,
                     space: row.get(1)?,
                     did: row.get(2)?,
-                    repo_rev: row.get::<_, Option<i64>>(3)?.map(before_copy).transpose()?,
+                    repo_rev: before.max(known).max(out),
                 };
                 if from.0 == 0 && (one.at, one.did.as_str()) >= (at, did.as_str()) {
                     break;
@@ -525,21 +627,73 @@ fn before_copy(since: i64) -> Result<Tid, Error> {
         .ok_or(Error::Corrupt("a time out of range"))
 }
 
+/// The last revision of a moment.
+fn moment(micros: i64) -> Result<Tid, Error> {
+    let micros = u64::try_from(micros).ok();
+    let last = micros.and_then(|at| Tid::from_parts(at, 1023));
+    last.ok_or(Error::Corrupt("a time out of range"))
+}
+
 /// See [`Store::space_members_unheard`]. Those who may only read count among
 /// the ones that are looked at, or a long list of them would be read whole.
-/// Whoever has been taken out of the writers has been heard of, and is not to
-/// come back by being asked.
+/// Whoever has been taken out of the writers is asked as well, since what they
+/// wrote after that may have been said to nobody who is there to hear it now. Only what
+/// is later is news, and not what they had written by then and nobody here had heard of:
+/// nobody comes back by being asked. If the clock of their server is behind, they may be
+/// out until they write again, and that is the lesser evil.
 const UNHEARD: &str = "SELECT m.space, s.uri, m.did,
-       (SELECT c.since FROM space_since c WHERE c.space = m.space)
+       (SELECT c.since FROM space_since c WHERE c.space = m.space),
+       (SELECT w.repo_rev FROM space_writer w WHERE w.space = m.space AND w.did = m.did),
+       (SELECT w.removed FROM space_writer w WHERE w.space = m.space AND w.did = m.did)
      FROM (SELECT space, did, write FROM space_member WHERE (space, did) >= (?1, ?2)
            ORDER BY space, did LIMIT ?3) m CROSS JOIN space s CROSS JOIN account h
      WHERE m.write = 1 AND s.id = m.space AND s.policy IS NOT NULL
        AND h.id = s.host AND h.status IS NULL
-       AND NOT EXISTS (SELECT 1 FROM space_writer w WHERE w.space = m.space AND w.did = m.did)
+       AND NOT EXISTS (SELECT 1 FROM space_writer w
+                       WHERE w.space = m.space AND w.did = m.did AND w.removed IS NULL)
        AND NOT EXISTS (SELECT 1 FROM account a WHERE a.did = m.did AND a.status IS NULL)
      LIMIT ?4";
 
 impl Store {
+    /// Those taken out of a space's set of writers, for an archive of it, the last
+    /// of them first, as far as there is room in one.
+    pub(super) fn all_taken_out(&self, space: i64) -> Result<AllTakenOut, Error> {
+        let mut all = AllTakenOut::new();
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT did, repo_rev, space_rev, removed FROM space_writer
+             WHERE space = ?1 AND removed IS NOT NULL ORDER BY removed DESC, did",
+        )?;
+        let mut found = stmt.query([space])?;
+        while let Some(row) = found.next()? {
+            let did = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+            let one = TakenOut {
+                did: Did::new(did).map_err(|_| Error::Corrupt("a writer's DID is not one"))?,
+                repo_rev: rev_column(row.get(1)?)?,
+                space_rev: rev_column(row.get(2)?)?,
+                when: u64::try_from(row.get::<_, i64>(3)?)
+                    .map_err(|_| Error::Corrupt("a time before 1970"))?,
+            };
+            if !all.add(&one) {
+                break;
+            }
+        }
+        Ok(all)
+    }
+
+    /// Who was taken out of a space's set of writers and has not come back, as far as
+    /// that is known here, the last of them first.
+    pub fn space_taken_out(&self, space: &Hosted, each: &mut dyn FnMut(&str)) -> Result<(), Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT did FROM space_writer WHERE space = ?1 AND removed IS NOT NULL
+             ORDER BY removed DESC, did",
+        )?;
+        let mut found = stmt.query([space.id])?;
+        while let Some(row) = found.next()? {
+            each(row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?);
+        }
+        Ok(())
+    }
+
     /// Whether someone is in a space's set of writers, and was not taken out
     /// of it.
     pub fn space_is_writer(&self, space: &Hosted, did: Did<'_>) -> Result<bool, Error> {

@@ -2,6 +2,8 @@
 //! came of them, and what an answer in JSON holds.
 
 use solarpds_drisl::{Key, Map, Value, from_json, to_json};
+use solarpds_repo::SigningKey;
+use solarpds_space::credential_headers;
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::{Read, Seek};
@@ -81,6 +83,11 @@ impl Failed {
     /// know the account, or not with that password.
     pub(super) fn is_refusal(&self) -> bool {
         matches!(self.status, Some(400..=499)) && self.error.is_some() && !self.no_such_method()
+    }
+
+    /// Whether the server may say something else in a moment: it is busy, or ill.
+    pub(super) fn may_pass(&self) -> bool {
+        matches!(self.status, Some(408 | 429 | 500..=599)) && !self.no_such_method()
     }
 
     /// Whether the answer says that the server has no method of this name, as
@@ -267,10 +274,19 @@ impl Remote {
         body: Option<(&str, &[u8])>,
         auth: Option<&str>,
     ) -> Result<Value, Failed> {
-        let mut headers: Vec<(&str, &str)> = Vec::new();
-        if let Some(auth) = auth {
-            headers.push(("authorization", auth));
-        }
+        let auth: Vec<(&str, &str)> = auth.iter().map(|a| ("authorization", *a)).collect();
+        self.ask_with(method, nsid, query, body, auth)
+    }
+
+    /// The same, with all the headers that say who asks.
+    fn ask_with<'h>(
+        &self,
+        method: &str,
+        nsid: &str,
+        query: &[(&str, &str)],
+        body: Option<(&'h str, &[u8])>,
+        mut headers: Vec<(&'h str, &'h str)>,
+    ) -> Result<Value, Failed> {
         if let Some((kind, _)) = body {
             headers.push(("content-type", kind));
         }
@@ -308,6 +324,22 @@ impl Remote {
     /// Asks a query.
     pub(super) fn get(&self, nsid: &str, query: &[(&str, &str)]) -> Result<Value, Failed> {
         self.with_session(&mut |auth| self.ask("GET", nsid, query, None, auth))
+    }
+
+    /// The same with a credential for a space, and not with the session. `key` is the
+    /// one that it is made out to.
+    pub(super) fn get_in_space(
+        &self,
+        nsid: &str,
+        query: &[(&str, &str)],
+        (credential, key): (&str, &SigningKey),
+        audience: &str,
+    ) -> Result<Value, Failed> {
+        let auth = format!("Atproto-Space-Credential {credential}");
+        let shown = credential_headers(key, &auth, audience);
+        let mut headers = vec![("authorization", auth.as_str())];
+        headers.extend(shown.iter().map(|(name, value)| (*name, value.as_str())));
+        self.ask_with("GET", nsid, query, None, headers)
     }
 
     /// A procedure that takes no input, sent with no body.

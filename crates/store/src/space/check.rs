@@ -293,7 +293,8 @@ impl Store {
     /// That the set has an earlier revision is no fault but for the authority
     /// itself, whose own word always counts: anybody else may have been refused
     /// since, by the policy or by the app it leaves it to. Nor is it one that
-    /// the set has none.
+    /// the set has none. Whoever was taken out is passed over: that may have been at
+    /// another server, which says no more than that it was, and nothing is served by it.
     fn check_writer(
         &self,
         repo: i64,
@@ -301,10 +302,11 @@ impl Store {
         each: &mut dyn FnMut(Fault),
     ) -> Result<(), Error> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT w.repo_rev, w.data, w.removed IS NULL AND s.host = a.id, a.status IS NULL
+            "SELECT w.repo_rev, w.data, s.host = a.id, a.status IS NULL
              FROM space_repo r JOIN space s ON s.id = r.space JOIN account a ON a.id = r.account
              JOIN space_writer w ON w.space = s.id AND w.did = a.did
-             WHERE r.id = ?1 AND s.host IS NOT NULL AND s.policy IS NOT NULL",
+             WHERE r.id = ?1 AND w.removed IS NULL
+               AND s.host IS NOT NULL AND s.policy IS NOT NULL",
         )?;
         let mut found = stmt.query([repo])?;
         let Some(row) = found.next()? else {

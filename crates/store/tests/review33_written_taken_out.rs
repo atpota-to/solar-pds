@@ -95,6 +95,7 @@ fn who_was_taken_out_here_is_not_back_when_the_space_comes_home() {
                 server: "https://old.example.com",
                 repo_follows: false,
                 since: Some(since),
+                listed: None,
             },
             now + 1,
         )

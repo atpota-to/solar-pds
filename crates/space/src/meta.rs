@@ -23,12 +23,18 @@
 //! pass over it would be to change, without a word, who has access to the
 //! space. The records in the space are not here: they are in repos, which move
 //! by themselves. Nor are those who asked to be told of news.
+//!
+//! The format has no place for who was taken out of the writers. Without it the
+//! space's next host would let them in again by what they had written before, so
+//! it is said here in a field of the archive's metadata, [`TAKEN_OUT`], which
+//! nobody else knows. Whoever does not know it passes it over: the reference's
+//! PDS does, and so did this one before it had it.
 
 use crate::star::{self, Item, LIMITS, Reader as Pairs, StarError, fields};
 use crate::{MEMBER_COLLECTION, Member, Policy, PolicyError, member_rkey, rkey_member};
 use alloc::format;
 use alloc::string::String;
-use alloc::vec::Vec;
+use alloc::vec::{IntoIter, Vec};
 use core::fmt;
 use solarpds_drisl::{Encoder, Value};
 use solarpds_syntax::{Did, SpaceRef, Tid};
@@ -43,6 +49,15 @@ pub const SPACE_ARCHIVE_VERSION: i64 = 1;
 /// be dozens of times as large as it was if it is made to be, and nothing that
 /// is written here comes near.
 pub const MAX_KEPT: usize = 65_536;
+
+/// The field of the metadata that has those who were taken out of the writers: a
+/// list of maps with `did`, `repoRev` and `spaceRev`, and with `when` if that is not
+/// the time of `spaceRev`. The name is one that no later version of the format will
+/// come to use.
+pub const TAKEN_OUT: &str = "to.atpota.takenOut";
+/// How long all of the metadata may be that is written here, in bytes. The format
+/// has 65,536 for its limit.
+const MAX_META: usize = 49_152;
 
 /// The key of the policy.
 const POLICY: &str = "policy";
@@ -62,19 +77,98 @@ pub struct Writer<'a> {
     pub space_rev: Tid,
 }
 
-/// Appends the start of an archive and the policy. Every [`member`] follows,
-/// then every [`writer`], then [`end`].
+/// One who was taken out of a space's writers and has not been let in since.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TakenOut<'a> {
+    /// Who.
+    pub did: Did<'a>,
+    /// The revision that their repo had been heard to be at. Only word of a later
+    /// one is of something that they wrote after that.
+    pub repo_rev: Tid,
+    /// The space's revision with which those who follow the space hear that they were
+    /// taken out. It can be from long after that, when it was said anew.
+    pub space_rev: Tid,
+    /// When they were taken out, in microseconds since 1970.
+    pub when: u64,
+}
+
+/// Those taken out of a space's writers, as they go into an archive of it: as many
+/// as there is room for.
+#[derive(Debug, Default)]
+pub struct AllTakenOut {
+    /// Each of them, written out.
+    bytes: Vec<u8>,
+    /// How many they are.
+    count: usize,
+}
+
+impl AllTakenOut {
+    /// None so far.
+    pub fn new() -> AllTakenOut {
+        AllTakenOut::default()
+    }
+
+    /// Takes in one more, and says whether there was room. Whoever was taken out
+    /// last goes first: it is those of long ago that are done without.
+    pub fn add(&mut self, one: &TakenOut<'_>) -> bool {
+        let mut bytes = Vec::with_capacity(112);
+        let mut fields = Encoder::new(&mut bytes);
+        // The revision has a time in it, and mostly it is this one.
+        let when = Some(one.when).filter(|when| *when != one.space_rev.timestamp_micros());
+        let when = when.and_then(|when| i64::try_from(when).ok());
+        fields
+            .map(3 + usize::from(when.is_some()))
+            .text("did")
+            .text(one.did.as_str());
+        if let Some(when) = when {
+            fields.text("when").int(when);
+        }
+        fields
+            .text("repoRev")
+            .text(&format!("{}", one.repo_rev))
+            .text("spaceRev")
+            .text(&format!("{}", one.space_rev));
+        // What is in the metadata besides has far less than this to itself.
+        let room = MAX_META - MAX_META / 8;
+        let fits = self.bytes.len() + bytes.len() <= room;
+        if fits {
+            self.bytes.append(&mut bytes);
+            self.count += 1;
+        }
+        fits
+    }
+}
+
+/// Appends the start of an archive and the policy, and says nothing of who was taken
+/// out of the writers, as the reference does not. Every [`member`] follows, then every
+/// [`writer`], then [`end`].
 pub fn head(space: SpaceRef<'_>, policy: &Policy, out: &mut Vec<u8>) {
-    let mut meta = Vec::with_capacity(320);
+    start(space, policy, None, out);
+}
+
+/// The same, with who was taken out of the writers. That nobody was is said too, or it
+/// could not be told from an archive that says nothing of it.
+pub fn head_with(space: SpaceRef<'_>, policy: &Policy, taken_out: &AllTakenOut, out: &mut Vec<u8>) {
+    start(space, policy, Some(taken_out), out);
+}
+
+/// Appends the start of an archive and the policy.
+fn start(space: SpaceRef<'_>, policy: &Policy, taken_out: Option<&AllTakenOut>, out: &mut Vec<u8>) {
+    let mut meta = Vec::with_capacity(320 + taken_out.map_or(0, |all| all.bytes.len()));
     // DRISL has the shorter keys first, and those of one length by letter.
-    Encoder::new(&mut meta)
-        .map(3)
+    let mut fields = Encoder::new(&mut meta);
+    fields
+        .map(3 + usize::from(taken_out.is_some()))
         .text("ver")
         .int(SPACE_ARCHIVE_VERSION)
         .text("$type")
         .text(SPACE_ARCHIVE_TYPE)
         .text("space")
         .text(space.as_str());
+    if let Some(all) = taken_out {
+        fields.text(TAKEN_OUT).array(all.count);
+        meta.extend_from_slice(&all.bytes);
+    }
     star::head(&meta, out);
     pair(POLICY, &policy.json(), out);
 }
@@ -162,6 +256,17 @@ pub enum Entry<'r> {
     Space(SpaceRef<'r>),
     /// Its policy, which comes next, once.
     Policy(Policy),
+    /// One who was taken out of its writers. Those come next.
+    TakenOut {
+        /// Who. This is a DID.
+        did: String,
+        /// See [`TakenOut::repo_rev`].
+        repo_rev: Tid,
+        /// See [`TakenOut::space_rev`].
+        space_rev: Tid,
+        /// See [`TakenOut::when`].
+        when: u64,
+    },
     /// A member, each once.
     Member {
         /// Who. This is a DID.
@@ -203,6 +308,11 @@ pub struct Reader {
     last: Vec<u8>,
     /// Whether the policy has a list of members.
     members: bool,
+    /// Those the metadata says were taken out of the writers, who are given after
+    /// the policy.
+    taken_out: IntoIter<(String, Tid, Tid, u64)>,
+    /// Whether it says who they are, if only that there are none.
+    names_taken_out: bool,
     /// What was wrong, if something was.
     failed: Option<MetaError>,
 }
@@ -221,6 +331,8 @@ impl Reader {
             section: Section::Head,
             last: Vec::new(),
             members: false,
+            taken_out: Vec::new().into_iter(),
+            names_taken_out: false,
             failed: None,
         }
     }
@@ -242,8 +354,23 @@ impl Reader {
         if let Some(e) = &self.failed {
             return Err(e.clone());
         }
+        if self.section >= Section::Policy
+            && let Some((did, repo_rev, space_rev, when)) = self.taken_out.next()
+        {
+            return Ok(Some(Entry::TakenOut {
+                did,
+                repo_rev,
+                space_rev,
+                when,
+            }));
+        }
         // Each part apart, since what is given borrows the pairs alone.
         let item = self.pairs.next().map_err(MetaError::Star);
+        if let Ok(Some(Item::Meta(meta))) = &item {
+            let named = taken_out(meta);
+            self.names_taken_out = named.is_some();
+            self.taken_out = named.unwrap_or_default().into_iter();
+        }
         let place = (&mut self.section, &mut self.last, &mut self.members);
         let entry = match item {
             Ok(None) => return Ok(None),
@@ -253,6 +380,12 @@ impl Reader {
         entry.map(Some).inspect_err(|e| {
             self.failed = Some(e.clone());
         })
+    }
+
+    /// Whether the archive says who was taken out of the writers, if only that nobody
+    /// was. It is known once [`Entry::Space`] has been given.
+    pub fn names_taken_out(&self) -> bool {
+        self.names_taken_out
     }
 
     /// Says that the archive has no more bytes. It is an error unless
@@ -325,6 +458,42 @@ fn kept(value: &[u8]) -> Result<Option<Value>, MetaError> {
         return Err(MetaError::Star(StarError::TooLarge));
     }
     Ok(Value::decode(value).ok())
+}
+
+/// Those the metadata says were taken out of the writers. Whatever does not read as
+/// it is written here is passed over: the space is as good without it as one from a
+/// server that says nothing of them, which is `None`.
+fn taken_out(meta: &[u8]) -> Option<Vec<(String, Tid, Tid, u64)>> {
+    let mut named = None;
+    // If the metadata is none at all, that is found where the space is read from it.
+    let _ = fields(meta, |key, mut value| {
+        let Some(count) = value.array_len().ok().filter(|_| key == TAKEN_OUT) else {
+            return;
+        };
+        let all = named.get_or_insert_with(Vec::new);
+        for _ in 0..count {
+            let Ok(one) = value.skip() else {
+                return;
+            };
+            all.extend(one_taken_out(one));
+        }
+    });
+    named
+}
+
+/// One of them. Fields that are not known are let through and forgotten.
+fn one_taken_out(value: &[u8]) -> Option<(String, Tid, Tid, u64)> {
+    let (mut did, mut repo_rev, mut space_rev, mut when) = (None, None, None, None);
+    let tid = |text: Result<&str, _>| text.ok().and_then(|text| Tid::parse(text).ok());
+    fields(value, |key, mut value| match key {
+        "did" => did = value.text().ok().and_then(|text| Did::new(text).ok()),
+        "repoRev" => repo_rev = tid(value.text()),
+        "spaceRev" => space_rev = tid(value.text()),
+        "when" => when = value.int().ok().and_then(|at| u64::try_from(at).ok()),
+        _ => {}
+    })?;
+    let when = when.or(space_rev.map(|rev| rev.timestamp_micros()));
+    Some((did?.as_str().into(), repo_rev?, space_rev?, when?))
 }
 
 /// The space that metadata is of. Fields that are not known are let through and

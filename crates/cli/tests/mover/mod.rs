@@ -4,7 +4,9 @@
 //! Each PDS keeps its accounts in a store of its own, so that what one is sent
 //! is checked as a server checks it, and what comes back is what was kept. Over
 //! HTTP it answers as the reference does, one request a connection, and any of
-//! its answers can be given another by a test.
+//! its answers can be given another by a test. In one thing it is one of these
+//! servers and not the reference until a test says otherwise: the archive of a
+//! space says who was taken out of its writers. See [`Says`].
 
 #![allow(
     dead_code,
@@ -17,12 +19,13 @@
 use crate::common::TempDir;
 use serde_json::{Value as Json, json};
 use solarpds_drisl::{Cid, Value};
+use solarpds_repo::PublicKey;
 use solarpds_repo::plc;
 use solarpds_repo::{Curve, SigningKey};
-use solarpds_space::{Member, Policy};
+use solarpds_space::{Access, CredentialUse, Decision, Member, Policy};
 use solarpds_store::space::{SpaceWrite, archive_head};
 use solarpds_store::{Account, BlobAdded, ImportOptions, Store};
-use solarpds_syntax::{Did, RepoPath, SpaceRef};
+use solarpds_syntax::{Did, RepoPath, SpaceRef, Tid};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -120,11 +123,14 @@ pub fn says(said: &str, words: &str) {
 // ── A server on this machine ──
 
 /// A request as a server here sees it.
+#[derive(Clone)]
 pub struct Req {
     pub method: String,
     /// The method's name, or for the directory the path.
     pub nsid: String,
     pub query: BTreeMap<String, String>,
+    /// The headers, by their names in small letters.
+    pub headers: BTreeMap<String, String>,
     /// Whom the token is for: a session's token here is the account's DID.
     pub who: String,
     pub body: Vec<u8>,
@@ -133,6 +139,11 @@ pub struct Req {
 impl Req {
     pub fn asked(&self, name: &str) -> &str {
         self.query.get(name).map_or("", String::as_str)
+    }
+
+    /// A header, or nothing if it has none of that name.
+    fn header(&self, name: &str) -> &str {
+        self.headers.get(name).map_or("", String::as_str)
     }
 
     fn json(&self) -> Json {
@@ -227,15 +238,14 @@ fn read_request(stream: &mut TcpStream) -> Option<Req> {
         got.extend_from_slice(&piece[..n]);
     };
     let head = String::from_utf8(got[..end].to_vec()).unwrap();
-    let header = |name: &str| {
-        head.lines().find_map(|line| {
-            let (found, value) = line.split_once(':')?;
-            found
-                .eq_ignore_ascii_case(name)
-                .then(|| value.trim().to_owned())
-        })
-    };
-    let length: usize = header("content-length").map_or(0, |v| v.parse().unwrap());
+    let headers: BTreeMap<String, String> = head
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once(':'))
+        .map(|(name, value)| (name.to_ascii_lowercase(), value.trim().to_owned()))
+        .collect();
+    let length = headers.get("content-length");
+    let length: usize = length.map_or(0, |v| v.parse().unwrap());
     let mut body = got[end + 4..].to_vec();
     while body.len() < length {
         let n = stream.read(&mut piece).ok().filter(|n| *n != 0)?;
@@ -254,9 +264,11 @@ fn read_request(stream: &mut TcpStream) -> Option<Req> {
         method,
         nsid: path.trim_start_matches("/xrpc/").to_owned(),
         query,
-        who: header("authorization")
+        who: headers
+            .get("authorization")
             .and_then(|v| v.strip_prefix("Bearer ").map(str::to_owned))
             .unwrap_or_default(),
+        headers,
         body,
     })
 }
@@ -383,6 +395,21 @@ fn text(value: &Value) -> Vec<u8> {
 
 // ── Another PDS ──
 
+/// How a server says who was taken out of a space's writers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Says {
+    /// In an archive of the space, as one of these servers does, and to whoever
+    /// follows the space.
+    #[default]
+    InTheArchive,
+    /// To whoever follows the space, as the reference does. It passes over what an
+    /// archive says of it, and forgets what it knew of it itself when one comes.
+    ToFollowers,
+    /// Not at all: as the reference, but that it does not answer who follows the
+    /// space when they ask for its writers.
+    Nowhere,
+}
+
 /// A PDS on this machine.
 #[derive(Clone)]
 pub struct Pds {
@@ -395,6 +422,10 @@ pub struct Pds {
     /// Held while a request is answered, so that a test's look at the store
     /// comes before one or after it.
     turn: Arc<Mutex<()>>,
+    says: Arc<Mutex<Says>>,
+    /// What those who follow a space were given to read it with: for each the key
+    /// that it names and the space.
+    credentials: Arc<Mutex<Vec<(String, String)>>>,
 }
 
 impl Pds {
@@ -407,6 +438,8 @@ impl Pds {
             asked: Arc::default(),
             twist: Arc::default(),
             turn: Arc::default(),
+            says: Arc::default(),
+            credentials: Arc::default(),
         };
         drop(Store::open(&here.db).unwrap());
         let at = here.clone();
@@ -442,6 +475,15 @@ impl Pds {
             let of_spaces = req.nsid.starts_with("com.atproto.space.");
             of_spaces.then(|| unknown.clone())
         });
+    }
+
+    /// Has it say so who was taken out of a space's writers from now on.
+    pub fn says(&self, how: Says) {
+        *self.says.lock().unwrap() = how;
+    }
+
+    fn how_it_says(&self) -> Says {
+        *self.says.lock().unwrap()
     }
 
     /// How often it has been asked for a method since the last time.
@@ -493,6 +535,9 @@ impl Pds {
             // brought is newer.
             "com.atproto.server.createAccount" => {
                 let did = req.json()["did"].as_str().unwrap().to_owned();
+                if store.account(&did).unwrap().is_some() {
+                    return Reply::error(400, "InvalidRequest", "Account already exists");
+                }
                 let key = SigningKey::from_bytes(Curve::K256, &[0x32; 32]).unwrap();
                 let state = self.directory.state(&did);
                 let mut doc = Vec::new();
@@ -516,6 +561,9 @@ impl Pds {
                     Err(e) => refused(&e),
                 };
             }
+            "com.atproto.space.authorizeSpaceSync" | "com.atproto.space.listWriters" => {
+                return self.answer_follower(req, &store);
+            }
             _ => {}
         }
         let Some(account) = by(if req.who.is_empty() {
@@ -538,8 +586,13 @@ impl Pds {
                 &json!({"cid": account.commit.to_string(), "rev": account.rev.to_string()}),
             ),
             "com.atproto.sync.getRepo" => {
+                let since = match req.asked("since") {
+                    "" => None,
+                    since => Some(Tid::parse(since).unwrap()),
+                };
                 let mut car = Vec::new();
-                store.export_repo(did, &mut car).unwrap();
+                let mut export = store.export_start(account, since);
+                while store.export_next(&mut export, &mut car, 1 << 20).unwrap() {}
                 Reply::of(200, "application/vnd.ipld.car", car)
             }
             "com.atproto.sync.getBlob" => {
@@ -549,9 +602,20 @@ impl Pds {
                     None => Reply::error(400, "BlobNotFound", "Blob not found"),
                 }
             }
-            "app.bsky.actor.getPreferences" => Reply::json(&json!({"preferences": []})),
-            "app.bsky.actor.putPreferences"
-            | "com.atproto.identity.requestPlcOperationSignature" => Reply::nothing(),
+            "app.bsky.actor.getPreferences" => {
+                let kept = store.preferences(account).unwrap();
+                let list = kept.map_or(Value::Array(Vec::new()), |b| Value::decode(&b).unwrap());
+                let list: Json = serde_json::from_slice(&text(&list)).unwrap();
+                Reply::json(&json!({"preferences": list}))
+            }
+            "app.bsky.actor.putPreferences" => {
+                let body = solarpds_drisl::from_json(&req.body).unwrap();
+                let mut kept = Vec::new();
+                assert!(body.get("preferences").unwrap().encode(&mut kept));
+                store.set_preferences(account, &kept).unwrap();
+                Reply::nothing()
+            }
+            "com.atproto.identity.requestPlcOperationSignature" => Reply::nothing(),
             "com.atproto.identity.signPlcOperation" => {
                 let wanted = solarpds_drisl::from_json(&req.body).unwrap();
                 let log = self.directory.log(did);
@@ -620,6 +684,131 @@ impl Pds {
         }
     }
 
+    /// The answers to somebody who follows a space, whoever they are: they are let in
+    /// by a token of the account that they follow it for, and read with what they are
+    /// given then.
+    fn answer_follower(&self, req: &Req, store: &Store) -> Reply {
+        let none = || Reply::error(400, "SpaceNotFound", "Space not found");
+        let refused = |name: &str, why: &str| Reply::error(401, name, why);
+        let asks = req.nsid == "com.atproto.space.authorizeSpaceSync";
+        if !asks && self.how_it_says() == Says::Nowhere {
+            return Reply::error(501, "MethodNotImplemented", "Method Not Implemented");
+        }
+        let body = if asks { req.json() } else { Json::Null };
+        let named = match body["space"].as_str() {
+            Some(named) => named.to_owned(),
+            None => req.asked("space").to_owned(),
+        };
+        let authority = space(&named).authority();
+        if !asks {
+            let headers = CredentialUse {
+                authorization: req.header("authorization"),
+                audience: req.header("atproto-space-audience"),
+                signature_input: req.header("signature-input"),
+                signature: req.header("signature"),
+            };
+            let given = self.credentials.lock().unwrap();
+            let shown = headers
+                .authorization
+                .strip_prefix("Atproto-Space-Credential credential-")
+                .and_then(|n| given.get(n.parse::<usize>().ok()?));
+            let Some((key, of)) = shown else {
+                return refused("AuthenticationRequired", "no such credential");
+            };
+            if let Err(why) = headers.check(&PublicKey::from_did_key(key).unwrap(), signed) {
+                return refused("BadSpaceSignature", &why.to_string());
+            }
+            if *of != named || headers.audience != authority.as_str() {
+                return refused("InvalidToken", "it is for another space or account");
+            }
+        }
+        match active(store, authority.as_str()) {
+            None => return none(),
+            Some(false) => {
+                let why = format!("Repo has been deactivated: {}", authority.as_str());
+                return Reply::error(400, "RepoDeactivated", &why);
+            }
+            Some(true) => {}
+        }
+        let Some(hosted) = store.hosted_space(space(&named)).unwrap() else {
+            return none();
+        };
+        // A session's token here is a DID, and so is this one.
+        let who = body["delegationToken"].as_str();
+        let who = who.map(|did| Did::new(did).unwrap());
+        let Some(policy) = hosted.policy() else {
+            return if store.space_tells_deleted(&hosted, who, now()).unwrap() {
+                Reply::error(400, "SpaceDeleted", "Space has been deleted")
+            } else {
+                none()
+            };
+        };
+        if asks {
+            // Nobody but the account itself is ever here to be told.
+            if policy.may(authority, who, None, Access::Read) != Decision::Yes {
+                return none();
+            }
+            let key = body["credentialKey"].as_str().unwrap().to_owned();
+            assert!(matches!(
+                PublicKey::from_did_key(&key),
+                Ok(PublicKey::P256(_))
+            ));
+            let mut given = self.credentials.lock().unwrap();
+            given.push((key, named));
+            let mut answer = json!({"credential": format!("credential-{}", given.len() - 1)});
+            if let Some(rev) = hosted.rev {
+                answer["spaceRev"] = json!(rev.to_string());
+            }
+            return Reply::json(&answer);
+        }
+        // A page of whoever is or was in the set, by when each was last heard of. Each
+        // that has something in it names the next.
+        let limit = match req.asked("limit") {
+            "" => 100,
+            limit => limit.parse::<usize>().unwrap().clamp(1, 1000),
+        };
+        let after = Some(req.asked("cursor")).filter(|c| !c.is_empty());
+        let after = after.map(|cursor| Tid::parse(cursor).unwrap());
+        let mut repos = Vec::new();
+        store
+            .space_writers(&hosted, after, &mut |writer| {
+                repos.push(if writer.removed {
+                    json!({
+                        "$type": "com.atproto.space.defs#repoRemoved",
+                        "repo": writer.did, "spaceRev": writer.space_rev.to_string(),
+                    })
+                } else {
+                    json!({
+                        "$type": "com.atproto.space.defs#repoWrite",
+                        "repo": writer.did, "spaceRev": writer.space_rev.to_string(),
+                        "repoRev": writer.repo_rev.to_string(),
+                        "data": {"$bytes": base64(&writer.data)},
+                    })
+                });
+                repos.len() < limit
+            })
+            .unwrap();
+        let mut page = json!({"repos": repos});
+        if let Some(last) = repos.last() {
+            page["cursor"] = last["spaceRev"].clone();
+        }
+        Reply::json(&page)
+    }
+
+    /// Lets go of whoever was taken out of a space's writers here.
+    fn forget_taken_out(&self, uri: &str) {
+        let db = rusqlite::Connection::open(&self.db).unwrap();
+        db.busy_timeout(std::time::Duration::from_secs(10)).unwrap();
+        // A store that has never had a space has no table for them.
+        let tables = "SELECT count(*) FROM sqlite_master WHERE name = 'space_writer'";
+        let there: i64 = db.query_row(tables, [], |row| row.get(0)).unwrap();
+        if there == 1 {
+            let forget = "DELETE FROM space_writer WHERE removed IS NOT NULL
+                          AND space = (SELECT id FROM space WHERE uri = ?1)";
+            db.execute(forget, [uri]).unwrap();
+        }
+    }
+
     /// The answers of a server that has spaces.
     fn answer_spaces(&self, req: &Req, store: &mut Store, account: &Account) -> Reply {
         let refused =
@@ -681,25 +870,14 @@ impl Pds {
                 }
             }
             "com.atproto.space.getDelegationToken" => Reply::json(&json!({"token": account.did})),
-            // Nobody but the account itself is ever here to be told.
-            "com.atproto.space.authorizeSpaceSync" => {
-                let body: Json = serde_json::from_slice(&req.body).unwrap();
-                let who = body["delegationToken"]
-                    .as_str()
-                    .map(|did| Did::new(did).unwrap());
-                let hosted = store.hosted_space(space(body["space"].as_str().unwrap()));
-                match hosted.unwrap() {
-                    Some(gone) if store.space_tells_deleted(&gone, who, now()).unwrap() => {
-                        Reply::error(400, "SpaceDeleted", "Space has been deleted")
-                    }
-                    _ => none(),
-                }
-            }
             "com.atproto.space.exportSpaceMeta" => {
                 let mut star = Vec::new();
                 match store.hosted_space(space(&named)).unwrap() {
                     Some(hosted) if hosted.policy().is_some() => {
                         store.space_meta_export(&hosted, &mut star).unwrap();
+                        if self.how_it_says() != Says::InTheArchive {
+                            star = without_taken_out(&star);
+                        }
                         Reply::star(star)
                     }
                     _ => none(),
@@ -713,7 +891,12 @@ impl Pds {
                     uri = Some(of.as_str().to_owned());
                 }
                 let uri = uri.unwrap();
-                match store.space_meta_import(account, space(&uri), &mut &req.body[..], now()) {
+                let mut archive = req.body.clone();
+                if self.how_it_says() != Says::InTheArchive {
+                    archive = without_taken_out(&archive);
+                    self.forget_taken_out(&uri);
+                }
+                match store.space_meta_import(account, space(&uri), &mut &archive[..], now()) {
                     Ok(_) => Reply::nothing(),
                     Err(e) => refused(&e),
                 }
@@ -743,6 +926,40 @@ impl Pds {
             _ => Reply::error(501, "MethodNotImplemented", "Method Not Implemented"),
         }
     }
+}
+
+/// An archive of a space's own half as the reference gives it, and as this server did
+/// once: without the field that says who was taken out of the writers.
+pub fn without_taken_out(archive: &[u8]) -> Vec<u8> {
+    use solarpds_space::star::{Item, LIMITS, Reader, end, head, pair};
+    let mut reader = Reader::in_any_order(LIMITS);
+    reader.feed(archive);
+    let mut out = Vec::new();
+    while let Some(item) = reader.next().unwrap() {
+        match item {
+            Item::Meta(meta) => {
+                let meta = Value::decode(meta).unwrap();
+                let mut kept = solarpds_drisl::Map::new();
+                for field in ["ver", "$type", "space"] {
+                    kept.insert(field.into(), meta.get(field).unwrap().clone());
+                }
+                let mut bytes = Vec::new();
+                assert!(Value::Map(kept).encode(&mut bytes));
+                head(&bytes, &mut out);
+            }
+            Item::Pair { key, value } => pair(key, value, &mut out),
+            Item::End => end(&mut out),
+        }
+    }
+    out
+}
+
+/// Checks a signature on P-256 as whoever is brought a credential does.
+fn signed(key: &[u8; 65], message: &[u8], signature: &[u8; 64]) -> bool {
+    use p256::ecdsa::signature::Verifier;
+    let key = p256::ecdsa::VerifyingKey::from_sec1_bytes(key).unwrap();
+    let signature = p256::ecdsa::Signature::from_slice(signature);
+    signature.is_ok_and(|signature| key.verify(message, &signature).is_ok())
 }
 
 fn base64(bytes: &[u8]) -> String {

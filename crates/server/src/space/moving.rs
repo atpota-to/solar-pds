@@ -209,6 +209,9 @@ pub(super) fn export_space_meta(
 
     let store = office.app().store().another()?;
     let hosted = store.hosted_space(space)?.ok_or_else(no_space)?;
+    // For a move that this program makes later. What is asked for is given whether or
+    // not that can be kept, as it cannot while nothing may be written.
+    let _ = store.space_settings_given(&hosted.account, space);
     let mut out = Held {
         store: &store,
         bytes: Vec::new(),

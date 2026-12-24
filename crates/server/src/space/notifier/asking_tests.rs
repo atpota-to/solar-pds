@@ -476,6 +476,7 @@ fn who_was_taken_out_where_a_space_was_is_not_let_in_by_being_asked() {
                     server: "https://old.example.com",
                     repo_follows: false,
                     since: Some(since),
+                    listed: None,
                 },
                 at,
             )
@@ -501,14 +502,60 @@ fn who_was_taken_out_where_a_space_was_is_not_let_in_by_being_asked() {
     }
 }
 
+/// Ben is on the list as one who may write. He wrote a second time while this
+/// server heard nothing of it, and was taken out after that. He is asked when the server
+/// starts again, and is not to be back by what he had written before he was taken out.
 #[test]
-fn bytes_in_a_header_have_the_alphabet_and_the_padding_of_the_standard() {
-    for (bytes, want) in [
-        (&b""[..], ""),
-        (b"\xfb", "+w=="),
-        (b"\xfb\xff", "+/8="),
-        (b"\xfb\xff\xfe", "+//+"),
-    ] {
-        assert_eq!(base64(bytes), want);
-    }
+fn who_was_taken_out_is_not_back_by_being_asked_for_what_he_wrote_before() {
+    let mut two = two();
+    let known = two.hears_of(&two.ben.did, 1);
+    let ben_did = two.ben.did.clone();
+    let ben = Did::new(&ben_did).unwrap();
+    let may = Member {
+        read: true,
+        write: true,
+    };
+    let at = now() * 1_000_000 + 10_000_000;
+    let store = two.home.server.store();
+    let place = hosted(&two.home, &two.space);
+    store.space_members_put(&place, &[(ben, may)], at).unwrap();
+    // This was a second before he was taken out, and is not heard of here.
+    is_at(&two, Tid::from_parts(at - 1_000_000, 0).unwrap());
+    let place = hosted(&two.home, &two.space);
+    let step = store.space_writer_remove(&place, ben, at).unwrap().unwrap();
+    assert!(known.timestamp_micros() < at - 1_000_000);
+    assert!(step.rev.timestamp_micros() >= at);
+    assert_eq!(writers(&two.home, &two.space), []);
+    drop(store);
+    again(&mut two);
+    rests(&two.home);
+    assert_eq!(two.world.count_asked(LATEST), 1);
+    assert_eq!(writers(&two.home, &two.space), []);
+}
+
+/// The same with what he wrote ten minutes before he was taken out, which is more than a
+/// clock may be behind.
+#[test]
+fn who_was_taken_out_is_not_back_by_what_he_wrote_ten_minutes_before() {
+    let mut two = two();
+    two.hears_of(&two.ben.did, 1);
+    let ben_did = two.ben.did.clone();
+    let ben = Did::new(&ben_did).unwrap();
+    let may = Member {
+        read: true,
+        write: true,
+    };
+    let at = now() * 1_000_000 + 20 * 60 * 1_000_000;
+    two.home.set_clock(now() + 20 * 60);
+    let store = two.home.server.store();
+    let place = hosted(&two.home, &two.space);
+    store.space_members_put(&place, &[(ben, may)], at).unwrap();
+    is_at(&two, Tid::from_parts(at - 10 * 60 * 1_000_000, 0).unwrap());
+    let place = hosted(&two.home, &two.space);
+    store.space_writer_remove(&place, ben, at).unwrap().unwrap();
+    drop(store);
+    again(&mut two);
+    rests(&two.home);
+    assert_eq!(two.world.count_asked(LATEST), 1);
+    assert_eq!(writers(&two.home, &two.space), []);
 }

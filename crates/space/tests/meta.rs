@@ -7,7 +7,7 @@ mod common;
 
 use common::{Rng, damage, hex, unhex, value, vectors};
 use solarpds_drisl::Value;
-use solarpds_space::meta::{self, Entry, MetaError, Reader, Writer};
+use solarpds_space::meta::{self, AllTakenOut, Entry, MetaError, Reader, TakenOut, Writer};
 use solarpds_space::star::{self, Item, LIMITS, StarError};
 use solarpds_space::{Member, Policy, PolicyError};
 use solarpds_syntax::{Did, SpaceRef, Tid};
@@ -24,6 +24,7 @@ struct State {
     policy: Policy,
     members: Vec<(String, Member)>,
     writers: Vec<Wrote>,
+    taken_out: Vec<(String, Tid, Tid, u64)>,
 }
 
 /// Reads an archive that comes in pieces of this size.
@@ -31,6 +32,7 @@ fn read(bytes: &[u8], size: usize) -> Result<State, MetaError> {
     let mut reader = Reader::new();
     let (mut space, mut policy, mut ended) = (None, None, false);
     let (mut members, mut writers) = (Vec::new(), Vec::new());
+    let mut taken_out = Vec::new();
     for piece in bytes.chunks(size) {
         reader.feed(piece);
         while let Some(entry) = reader.next()? {
@@ -50,6 +52,15 @@ fn read(bytes: &[u8], size: usize) -> Result<State, MetaError> {
                     let did = this.did.to_string();
                     writers.push((did, this.repo_rev, this.data, this.space_rev));
                 }
+                Entry::TakenOut {
+                    did,
+                    repo_rev,
+                    space_rev,
+                    when,
+                } => {
+                    assert!(policy.is_some() && members.is_empty() && writers.is_empty());
+                    taken_out.push((did, repo_rev, space_rev, when));
+                }
                 Entry::End => ended = true,
             }
         }
@@ -61,6 +72,7 @@ fn read(bytes: &[u8], size: usize) -> Result<State, MetaError> {
         policy: policy.unwrap(),
         members,
         writers,
+        taken_out,
     })
 }
 
@@ -68,7 +80,22 @@ fn read(bytes: &[u8], size: usize) -> Result<State, MetaError> {
 fn written(state: &State) -> Vec<u8> {
     let mut out = Vec::new();
     let space = SpaceRef::new(&state.space).unwrap();
-    meta::head(space, &state.policy, &mut out);
+    let mut taken_out = AllTakenOut::new();
+    for (did, repo_rev, space_rev, when) in &state.taken_out {
+        let one = TakenOut {
+            did: Did::new(did).unwrap(),
+            repo_rev: *repo_rev,
+            space_rev: *space_rev,
+            when: *when,
+        };
+        assert!(taken_out.add(&one));
+    }
+    if state.taken_out.is_empty() {
+        // The reference has no word for nobody.
+        meta::head(space, &state.policy, &mut out);
+    } else {
+        meta::head_with(space, &state.policy, &taken_out, &mut out);
+    }
     for (did, member) in &state.members {
         meta::member(Did::new(did).unwrap(), *member, &mut out);
     }
@@ -186,6 +213,7 @@ fn state(json: &serde_json::Value) -> State {
             .iter()
             .map(writer)
             .collect(),
+        taken_out: Vec::new(),
     }
 }
 
@@ -433,4 +461,143 @@ fn a_damaged_archive_is_refused_or_is_another_good_one() {
         }
     }
     assert!(good > 100 && refused > 1_000, "{good} {refused}");
+}
+
+/// Who was taken out goes along in a field that is ours alone, so an archive
+/// without anybody like that is just what it was. With it, it is read as it was
+/// written, however it is fed.
+#[test]
+fn those_who_were_taken_out_go_along() {
+    let tid = |micros: u64| Tid::from_parts(micros, 7).unwrap();
+    let mut state = full();
+    let without = written(&state);
+    state.taken_out = vec![
+        (
+            "did:web:example.com%3A8443".into(),
+            tid(9_000_000),
+            tid(9_000_001),
+            9_000_001,
+        ),
+        (
+            "did:plc:ewvi7nxzyoun6zhxrhs64oiz".into(),
+            tid(5),
+            tid(8_000_000),
+            7_000_000,
+        ),
+    ];
+    let with = written(&state);
+    assert_ne!(with, without);
+    for size in [1, 7, with.len()] {
+        assert_eq!(read(&with, size), Ok(state.clone()), "{size}");
+    }
+    // The other sections are untouched, and what is new is one field.
+    let field = with.windows(meta::TAKEN_OUT.len());
+    let at = field
+        .into_iter()
+        .position(|w| w == meta::TAKEN_OUT.as_bytes());
+    assert!(at.is_some_and(|at| at < 300), "{at:?}");
+    let policy = |bytes: &[u8]| bytes.windows(6).position(|w| w == b"policy").unwrap();
+    assert_eq!(with[policy(&with)..], without[policy(&without)..]);
+}
+
+/// There is a limit to what the metadata may hold, at the reference too, so not
+/// everybody may fit. An archive is always one that can be read.
+#[test]
+fn no_more_go_along_than_there_is_room_for() {
+    let rev = Tid::from_parts(1_700_000_000_000_000, 0).unwrap();
+    let longest = format!("did:web:{}", "a".repeat(solarpds_syntax::MAX_DID_LEN - 8));
+    let (then, before) = (rev.timestamp_micros(), 1_600_000_000_000_000);
+    for (did, when, least) in [
+        ("did:plc:ewvi7nxzyoun6zhxrhs64oiz", then, 500),
+        ("did:plc:ewvi7nxzyoun6zhxrhs64oiz", before, 430),
+        (&longest, before, 20),
+    ] {
+        let one = TakenOut {
+            did: Did::new(did).unwrap(),
+            repo_rev: rev,
+            space_rev: rev,
+            when,
+        };
+        let mut all = AllTakenOut::new();
+        let mut count = 0;
+        while all.add(&one) {
+            count += 1;
+        }
+        assert!(!all.add(&one), "one that did not fit is followed by none");
+        let mut out = Vec::new();
+        let space = SpaceRef::new(SPACE).unwrap();
+        meta::head_with(space, &Policy::Personal, &all, &mut out);
+        meta::end(&mut out);
+        assert!(out.len() < 50_000, "{}", out.len());
+        assert_eq!(read(&out, 1000).unwrap().taken_out.len(), count);
+        assert!(count >= least, "{count}");
+    }
+}
+
+/// What cannot be read of who was taken out is passed over, and whoever can be read is
+/// not: the space itself is good without it.
+#[test]
+fn whoever_was_taken_out_is_said_as_far_as_it_reads() {
+    let good = r#"{"did": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+        "repoRev": "3kbcq3p7ad422", "spaceRev": "3kbcq3p7ad424", "later": 1}"#;
+    for (list, count) in [
+        ("[]".to_owned(), 0),
+        (format!("[{good}, {good}]"), 2),
+        ("null".into(), 0),
+        ("{}".into(), 0),
+        ("[1]".into(), 0),
+        (format!("[{good}, {{}}, 1, {good}]"), 2),
+        (format!("[{}]", good.replace("did:plc:", "plc:")), 0),
+        (format!("[{}]", good.replace("3kbcq3p7ad424", "3")), 0),
+        (format!("[{}]", good.replace("repoRev", "repo")), 0),
+        // The time is that of the revision then.
+        (
+            format!("[{}]", good.replace(r#""later": 1"#, r#""when": -1"#)),
+            1,
+        ),
+    ] {
+        let json = format!(
+            r#"{{"$type": "atproto-space-meta", "ver": 1, "space": "{SPACE}", "{}": {list}}}"#,
+            meta::TAKEN_OUT
+        );
+        let mut bytes = Vec::new();
+        value(&serde_json::from_str(&json).unwrap()).encode(&mut bytes);
+        let mut out = Vec::new();
+        star::head(&bytes, &mut out);
+        star::pair(
+            b"policy",
+            &{
+                let mut policy = Vec::new();
+                Policy::Personal.json().encode(&mut policy);
+                policy
+            },
+            &mut out,
+        );
+        star::end(&mut out);
+        let ours = read(&out, 100).unwrap();
+        assert_eq!(ours.taken_out.len(), count, "{list}");
+        for (_, _, space_rev, when) in &ours.taken_out {
+            assert_eq!(*when, space_rev.timestamp_micros(), "{list}");
+        }
+        assert_eq!(ours.policy, Policy::Personal, "{list}");
+    }
+}
+
+/// That nobody was taken out is something else than that it is not said.
+#[test]
+fn an_archive_that_names_nobody_says_that_nobody_was_taken_out() {
+    let space = SpaceRef::new(SPACE).unwrap();
+    let says = |bytes: &[u8]| {
+        let mut reader = Reader::new();
+        reader.feed(bytes);
+        while reader.next().unwrap().is_some() {}
+        let says = reader.names_taken_out();
+        reader.finish().unwrap();
+        says
+    };
+    let mut named = Vec::new();
+    meta::head_with(space, &Policy::Personal, &AllTakenOut::new(), &mut named);
+    meta::end(&mut named);
+    assert!(says(&named));
+    assert!(!says(&with(&Policy::Personal, &[])));
 }

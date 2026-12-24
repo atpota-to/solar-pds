@@ -602,15 +602,14 @@ fn those_who_wrote_lately_elsewhere_are_the_ones_to_ask_after_a_sleep() {
     assert_eq!(ask(&w, None, 9), []);
 }
 
-/// Of those on a list who may write, whoever has never been heard of is the one
+/// Of those on a list who may write, whoever is not among the writers is the one
 /// to ask. Each has a chance, whoever else there is.
 #[test]
-fn whoever_is_on_a_list_and_was_never_heard_of_may_have_written_during_a_sleep() {
+fn whoever_is_on_a_list_and_is_no_writer_may_have_written_during_a_sleep() {
     let w = world("writers-unheard");
     let (one, two) = (uri(ALICE, "one"), uri(ALICE, "two"));
     let unheard = |luck: u64, most: usize| -> Vec<(String, String)> {
         let found = w.store.space_members_unheard(luck, most).unwrap();
-        assert!(found.iter().all(|one| one.repo_rev.is_none()));
         found.into_iter().map(|one| (one.space, one.did)).collect()
     };
     assert_eq!(unheard(7, 9), [], "there is no list");
@@ -627,17 +626,27 @@ fn whoever_is_on_a_list_and_was_never_heard_of_may_have_written_during_a_sleep()
         assert_eq!(found, [carol(&one), carol(&two)], "{luck}");
         assert_eq!(unheard(luck, 1).len(), 1);
     }
-    // Nor one who has written, whenever that was, or was taken out for it.
+    let found = w.store.space_members_unheard(7, 9).unwrap();
+    assert!(found.iter().all(|one| one.repo_rev.is_none()));
+    // Nor one who has written, whenever that was.
     w.wrote(&one, CAROL, START).unwrap();
     assert_eq!(unheard(7, 9), [carol(&two)]);
     w.wrote(&two, CAROL, START).unwrap();
-    w.store
-        .space_writer_remove(&w.hosted(&two), did(CAROL), START)
-        .unwrap();
     assert_eq!(unheard(7, 9), []);
+    // One who was taken out may have written since. What they had written before that is
+    // no news.
+    w.store
+        .space_writer_remove(&w.hosted(&two), did(CAROL), START + 5)
+        .unwrap();
+    let found = w.store.space_members_unheard(7, 9).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!((&found[0].space, found[0].did.as_str()), (&two, CAROL));
+    let out = found[0].repo_rev.unwrap();
+    assert_eq!(out.timestamp_micros(), START + 5);
+    assert!(out > rev(START + 5));
     // An account that has moved away is elsewhere.
     w.store.deactivate(BOB, START).unwrap();
-    assert_eq!(unheard(7, 9).len(), 2);
+    assert_eq!(unheard(7, 9).len(), 3);
     // Nobody for a space that is deleted, nor for one whose authority could not
     // ask, nor while the news could not be kept.
     w.store.space_delete(&w.hosted(&two), START).unwrap();

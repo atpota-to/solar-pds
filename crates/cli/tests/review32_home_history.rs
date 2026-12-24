@@ -155,6 +155,7 @@ fn faulty(fault: &Fault, hides: bool, at: At, pds: &Pds, req: &Req) -> Option<Re
             method: req.method.clone(),
             nsid: req.nsid.clone(),
             query,
+            headers: BTreeMap::new(),
             who: req.who.clone(),
             body: Vec::new(),
         };

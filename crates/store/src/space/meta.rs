@@ -8,7 +8,10 @@ use super::host::{latest, live, stored_space, take_on};
 use super::members::{MAX_MEMBERS, put_member};
 use super::repo::{digest_column, space_id};
 use super::same::{SameAt, Settings, keep, nothing_written};
-use super::writers::{AHEAD_MICROS, MAX_WRITERS, keep_writer};
+use super::writers::{
+    AHEAD_MICROS, MAX_WRITERS, forget_first_taken_out, keep_taken_out, keep_writer, taken_out_with,
+    was_taken_out_since,
+};
 use super::{Bound, Changed, Hosted, SpaceCommitted, SpaceError, SpaceHead, schema};
 use crate::{Account, Error, Store, rev_column, rev_value};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
@@ -35,6 +38,13 @@ struct Importing<'t> {
     writers: i64,
     /// The highest of the space's revisions that a writer had.
     newest: Option<i64>,
+    /// The highest that anybody had who was taken out.
+    out: Option<i64>,
+    /// Whom the archive itself says were taken out.
+    named: BTreeSet<String>,
+    /// Whom it has among its writers, and who are out all the same: they were taken out
+    /// here after what it says of them.
+    out_here: BTreeSet<String>,
     /// What the set of writers here said of the account's own repo.
     own: Option<WriterRow>,
 }
@@ -71,11 +81,10 @@ impl Importing<'_> {
                 }
                 self.tx
                     .execute("DELETE FROM space_member WHERE space = ?1", [id])?;
-                // That somebody with an account here was taken out stays known, or
-                // what they wrote before would bring them back: `judge_from_now`.
+                // That somebody was taken out stays known, or what they wrote
+                // before would bring them back: see `space_wrote`.
                 self.tx.execute(
-                    "DELETE FROM space_writer AS w WHERE w.space = ?1 AND (w.removed IS NULL
-                       OR NOT EXISTS (SELECT 1 FROM account a WHERE a.did = w.did))",
+                    "DELETE FROM space_writer WHERE space = ?1 AND removed IS NULL",
                     [id],
                 )?;
                 self.id = Some(id);
@@ -87,6 +96,15 @@ impl Importing<'_> {
                 }
                 put_member(self.tx, at(self.id)?, &did, member)?;
             }
+            Entry::TakenOut {
+                did,
+                repo_rev,
+                space_rev,
+                when,
+            } => {
+                self.take_out(at(self.id)?, &did, repo_rev, (space_rev, when))?;
+                self.named.insert(did);
+            }
             Entry::Writer(writer) => {
                 self.writers += 1;
                 if self.writers > MAX_WRITERS {
@@ -95,16 +113,76 @@ impl Importing<'_> {
                 let repo_rev = self.known(writer.repo_rev)?;
                 let space_rev = self.known(writer.space_rev)?;
                 self.newest = self.newest.max(Some(space_rev));
-                keep_writer(
-                    self.tx,
-                    at(self.id)?,
-                    writer.did.as_str(),
-                    (repo_rev, &writer.data),
-                    space_rev,
-                )?;
+                let (id, did) = (at(self.id)?, writer.did.as_str());
+                // An archive can be older than what is known here.
+                if did != self.account.did
+                    && was_taken_out_since(self.tx, id, did, (repo_rev, space_rev))?
+                {
+                    self.out_here.insert(did.to_owned());
+                } else {
+                    keep_writer(self.tx, id, did, (repo_rev, &writer.data), space_rev)?;
+                }
             }
         }
         Ok(())
+    }
+
+    /// Puts down that somebody was taken out at the space's last host. One that says so
+    /// with a time to come had its clock ahead, and when it was cannot be told by that:
+    /// they are out all the same, as from what they wrote last.
+    fn take_out(
+        &mut self,
+        id: i64,
+        did: &str,
+        repo_rev: Tid,
+        (space_rev, when): (Tid, u64),
+    ) -> Result<(), SpaceError> {
+        let latest = self.now_micros.saturating_add(AHEAD_MICROS);
+        let latest = Tid::from_parts(latest, 0).ok_or(SpaceError::FutureRev)?;
+        let is_past = when <= self.now_micros;
+        let wrote = repo_rev.timestamp_micros().min(self.now_micros);
+        let when = if is_past { when } else { wrote };
+        let repo_rev = self.known(repo_rev.min(latest))?;
+        let space_rev = self.known(space_rev.min(latest))?;
+        self.out = self.out.max(Some(space_rev));
+        keep_taken_out(self.tx, id, did, repo_rev, (space_rev, when))?;
+        Ok(())
+    }
+
+    /// Takes in what the space's last host said to those who follow it, once the archive
+    /// is in. Whoever is among the archive's writers is in, or is out by what is known
+    /// here. Of the others the archive may have said itself that they were taken out, and
+    /// that is the better word.
+    ///
+    /// Gives whoever was still in then: they were taken out between the two, so after it
+    /// was `asked` for the first, and those who follow the space have not heard so.
+    fn hear<'l>(
+        &mut self,
+        (asked, listed): (u64, &'l [OnList]),
+    ) -> Result<Vec<&'l str>, SpaceError> {
+        let id = self.id.ok_or(SpaceError::Meta(MetaError::NoPolicy))?;
+        let mut between = Vec::new();
+        for one in listed {
+            let is_settled = self.named.contains(&one.did) || self.out_here.contains(&one.did);
+            if one.did == self.account.did || is_settled {
+                continue;
+            }
+            // How far the repo of somebody who was taken out had come is not said, and
+            // it is not later than when they were, by a clock that is right.
+            let now = Tid::from_parts(self.now_micros, 0).ok_or(SpaceError::FutureRev)?;
+            let repo_rev = one.repo_rev.unwrap_or(one.space_rev.min(now));
+            let was_in = one.repo_rev.is_some();
+            let when = if was_in {
+                asked
+            } else {
+                one.space_rev.timestamp_micros()
+            };
+            self.take_out(id, &one.did, repo_rev, (one.space_rev, when))?;
+            if was_in {
+                between.push(one.did.as_str());
+            }
+        }
+        Ok(between)
     }
 
     /// A revision as it is kept, if it is not from the future: nothing would
@@ -135,17 +213,36 @@ pub struct CameFrom<'a> {
     /// from then on is judged here if the archive does not know of it, and what
     /// they wrote before is not, since they had been refused or taken out.
     pub since: Option<Tid>,
+    /// Whom that server had on its list of those who write in the space, which says of
+    /// each whether they were taken out of it, as it was just before the archive was
+    /// asked for, and when that was by the clock here, in microseconds. Of a server whose
+    /// archives say nothing of that this is the only way to know it. `None` if the server
+    /// would not say.
+    pub listed: Option<(u64, &'a [OnList])>,
+}
+
+/// One who is on a server's list of those who write in a space, or was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OnList {
+    /// Who. This is a DID.
+    pub did: String,
+    /// How far their repo had come by then. `None` if they had been taken out.
+    pub repo_rev: Option<Tid>,
+    /// The space's revision with which they came to stand on the list as they do.
+    pub space_rev: Tid,
 }
 
 impl Store {
     /// Writes a space's policy, members and writers as an archive. Those taken
-    /// out of the set of writers are not in it, and nor are the services that
-    /// asked to be told: they ask the space's new host.
+    /// out of the set of writers go into it as far as there is room, the last of
+    /// them first: see [`meta::TAKEN_OUT`]. The services that asked to be told do
+    /// not: they ask the space's new host.
     pub fn space_meta_export(&self, space: &Hosted, out: &mut dyn Write) -> Result<(), SpaceError> {
         self.snapshot(|_| {
             let policy = live(&self.conn, space)?;
             let mut bytes = Vec::with_capacity(PIECE);
-            meta::head(stored_space(&space.uri)?, &policy, &mut bytes);
+            let taken_out = self.all_taken_out(space.id)?;
+            meta::head_with(stored_space(&space.uri)?, &policy, &taken_out, &mut bytes);
 
             // By the key each has in the archive: see `solarpds_space::meta`.
             let mut stmt = self.conn.prepare_cached(
@@ -193,8 +290,9 @@ impl Store {
     /// what the archive says of its policy and its members, or are told of again
     /// to the server it comes from while the account is not active here. That is
     /// so if what they wrote was judged here, and not by the server that an
-    /// archive before this one came from. Whoever of them was taken out here and
-    /// is not in the archive stays out until they write again.
+    /// archive before this one came from. Whoever was taken out, here or by what
+    /// the archive says, stays out until they write again. If they are among its
+    /// writers they are in, unless they were taken out here after what it says of them.
     ///
     /// The space's revision is then later than any in the archive, than the one
     /// it had here, and than the clock. Services that asked to be told stay as
@@ -226,7 +324,8 @@ impl Store {
         archive: &mut dyn Read,
         now_micros: u64,
     ) -> Result<Changed, SpaceError> {
-        self.meta_import(account, space, archive, None, now_micros)
+        let (changed, _) = self.meta_import(account, space, archive, None, now_micros)?;
+        Ok(changed)
     }
 
     /// From which revision on word of a repo may not be in an archive of a space
@@ -243,7 +342,8 @@ impl Store {
     }
 
     /// The same as [`Store::space_meta_import`], for an archive that a move has
-    /// asked another server for.
+    /// asked another server for. Says as well whether the archive names those who were
+    /// taken out of the writers, if only as nobody.
     pub fn space_meta_import_from(
         &self,
         account: &Account,
@@ -251,7 +351,7 @@ impl Store {
         archive: &mut dyn Read,
         from: CameFrom<'_>,
         now_micros: u64,
-    ) -> Result<Changed, SpaceError> {
+    ) -> Result<(Changed, bool), SpaceError> {
         self.meta_import(account, space, archive, Some(from), now_micros)
     }
 
@@ -264,7 +364,7 @@ impl Store {
         archive: &mut dyn Read,
         from: Option<CameFrom<'_>>,
         now_micros: u64,
-    ) -> Result<Changed, SpaceError> {
+    ) -> Result<(Changed, bool), SpaceError> {
         if space.authority().as_str() != account.did {
             return Err(SpaceError::NotTheAuthority);
         }
@@ -281,10 +381,12 @@ impl Store {
             server,
             repo_follows,
             since,
+            listed,
         } = from.unwrap_or(CameFrom {
             server: "",
             repo_follows: true,
             since: None,
+            listed: None,
         });
         let mut importing = Importing {
             tx: &tx,
@@ -295,23 +397,46 @@ impl Store {
             members: 0,
             writers: 0,
             newest: None,
+            out: None,
+            named: BTreeSet::new(),
+            out_here: BTreeSet::new(),
             own: None,
         };
-        each_entry(archive, &mut |entry| importing.take(entry))?;
+        let names_taken_out = each_entry(archive, &mut |entry| importing.take(entry))?;
+        let between = importing.hear(listed.unwrap_or_default())?;
         let Importing {
-            id, newest, own, ..
+            id,
+            newest,
+            out,
+            out_here,
+            own,
+            ..
         } = importing;
         let id = id.ok_or(SpaceError::Meta(MetaError::NoPolicy))?;
+        forget_first_taken_out(&tx, id)?;
         let had: Option<i64> =
             tx.query_row("SELECT rev FROM space WHERE id = ?1", [id], |row| {
                 row.get(0)
             })?;
-        if had.max(newest).is_some() {
-            self.next_step(&tx, id, newest, now_micros)?;
+        let past = newest.max(out);
+        if had.max(past).is_some() {
+            // Each has a step of their own: those who follow the space ask for the list a
+            // page at a time, and go on after the last step they were told of. By the last
+            // host's list whoever was taken out only here is in.
+            let mut between = between
+                .into_iter()
+                .chain(out_here.iter().map(String::as_str));
+            loop {
+                let step = self.next_step(&tx, id, past, now_micros)?;
+                let Some(did) = between.next() else { break };
+                let step = rev_value(step.rev).ok_or(SpaceError::FutureRev)?;
+                taken_out_with(&tx, id, did, step)?;
+            }
         }
         let moving = self.account_status(account)?.is_some();
         if moving {
-            // Word can have come since the archive was asked for, too.
+            // Word can have come since the archive was asked for, too. When somebody was
+            // taken out says nothing of whose word had come by then.
             let since = since.and_then(rev_value).or(newest).unwrap_or(0);
             tx.prepare_cached(
                 "INSERT INTO space_since (space, since, coming) VALUES (?1, ?2, 1)
@@ -358,10 +483,11 @@ impl Store {
         tx.commit()?;
         self.announce();
         self.clear_spare_rows(now_micros);
-        Ok(Changed {
+        let changed = Changed {
             repo: latest(emptied, repo),
             removed: Vec::new(),
-        })
+        };
+        Ok((changed, names_taken_out))
     }
 
     /// Deletes a space of an account that is on its way here, which has deleted it
@@ -438,21 +564,24 @@ impl Store {
     ///
     /// The account's own repo in each stays.
     ///
-    /// Not told of is a repo whose writer was taken out of the space after what
-    /// it wrote last: at the new host too it would come back by that. One whose
-    /// writer was taken out where the space was before is told of all the same,
-    /// since nobody has said so here.
+    /// Not told of is a repo whose last word was heard, here or where the space was
+    /// before, and whose writer is not in the set all the same: they were taken out, or
+    /// refused. At the new host they would come back by that, although they have written
+    /// nothing since.
     ///
     /// The spaces' own revisions stay, so that they do not go back if the
-    /// account comes home. If this is cut short, it goes on when it is called
-    /// again.
+    /// account comes home. And so does who was taken out: a server that takes in no
+    /// word of it cannot say so then. If this is cut short, it goes on when it is
+    /// called again.
     pub fn spaces_left(&self, account: &Account) -> Result<(), SpaceError> {
         self.spaces_left_but(account, &BTreeSet::new())
     }
 
     /// The same, but for the spaces in `keep`, of which all stays as it is but for
     /// what others here wrote in them: their host is at another server from now on
-    /// whether or not they are let go of here.
+    /// whether or not they are let go of here. That has them from before, by a rule and
+    /// with a list of its own. So whoever was only refused here is told of there, and
+    /// not told of is whoever is known to have been taken out.
     pub fn spaces_left_but(
         &self,
         account: &Account,
@@ -479,30 +608,31 @@ impl Store {
                 break;
             };
             last = id;
+            let stays = keep.contains(&uri);
             if live {
                 tx.prepare_cached(
                     "UPDATE space_repo AS r SET told = NULL, owed_since = NULL, tries = 0
-                     WHERE r.space = ?1 AND r.account IN (SELECT id FROM account WHERE id != ?2)
-                       AND NOT EXISTS (
+                     WHERE r.space = ?1 AND r.account != ?2 AND iif(r.told >= r.rev AND NOT ?3,
+                       EXISTS (
+                         SELECT 1 FROM space_writer w JOIN account a ON a.did = w.did
+                         WHERE w.space = r.space AND a.id = r.account AND w.removed IS NULL),
+                       NOT EXISTS (
                          SELECT 1 FROM space_writer w JOIN account a ON a.did = w.did
                          WHERE w.space = r.space AND a.id = r.account
-                           AND w.removed IS NOT NULL AND w.repo_rev >= r.rev)",
+                           AND w.removed IS NOT NULL AND w.repo_rev >= r.rev))",
                 )?
-                .execute((id, account.id))?;
+                .execute((id, account.id, stays))?;
             }
-            if keep.contains(&uri) {
+            if stays {
                 tx.commit()?;
                 continue;
             }
             self.forget_listeners(&tx, id)?;
-            for table in [
-                "space_member",
-                "space_writer",
-                "space_listener",
-                "space_since",
-            ] {
+            for table in ["space_member", "space_listener", "space_since"] {
                 tx.execute(&format!("DELETE FROM {table} WHERE space = ?1"), [id])?;
             }
+            tx.prepare_cached("DELETE FROM space_writer WHERE space = ?1 AND removed IS NULL")?
+                .execute([id])?;
             tx.prepare_cached(
                 "UPDATE space SET host = NULL, policy = NULL, deleted = NULL, was_personal = 0
                  WHERE id = ?1",
@@ -516,11 +646,11 @@ impl Store {
 }
 
 /// Reads an archive of a space's own half to its end, and gives each part of it
-/// until one is refused.
+/// until one is refused. Says whether it names those who were taken out of the writers.
 pub(super) fn each_entry(
     archive: &mut dyn Read,
     each: &mut dyn FnMut(Entry<'_>) -> Result<(), SpaceError>,
-) -> Result<(), SpaceError> {
+) -> Result<bool, SpaceError> {
     let mut reader = Reader::new();
     let mut piece = vec![0; PIECE];
     loop {
@@ -537,7 +667,9 @@ pub(super) fn each_entry(
             each(entry)?;
         }
     }
-    reader.finish().map_err(SpaceError::Meta)
+    let names_taken_out = reader.names_taken_out();
+    reader.finish().map_err(SpaceError::Meta)?;
+    Ok(names_taken_out)
 }
 
 /// What a space's set of writers says of an account, if it is in it.

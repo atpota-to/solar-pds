@@ -112,10 +112,18 @@ fn a_space_arrives_as_it_left() {
     let hosted = new.hosted(&own);
     assert_eq!(hosted.policy(), Some(&policy(LISTED)));
     assert_eq!(new.members(&own), old.members(&own));
-    // One that had been taken out is not taken along.
+    // Of one that had been taken out it is taken along that they were.
     let mut writers = old.writers(&own);
-    writers.remove(CAROL).unwrap();
     let mut arrived = new.writers(&own);
+    let (out, came) = (
+        writers.remove(CAROL).unwrap(),
+        arrived.remove(CAROL).unwrap(),
+    );
+    assert!(out.removed.is_some() && came.removed.is_some());
+    assert_eq!(
+        (out.repo_rev, out.space_rev),
+        (came.repo_rev, came.space_rev)
+    );
     let authority = arrived.remove(ALICE).unwrap();
     writers.remove(ALICE).unwrap();
     assert_eq!(arrived, writers);
@@ -496,9 +504,9 @@ fn nothing_is_exported_of_a_space_that_is_not_there_any_more() {
 }
 
 /// Whoever writes here in a space whose authority leaves: its new host has
-/// heard nothing of them.
+/// heard nothing of them. Of somebody who was refused here it does not hear.
 #[test]
-fn when_an_authority_leaves_its_spaces_new_host_is_told_of_everybody_here() {
+fn when_an_authority_leaves_its_spaces_new_host_is_told_of_whoever_writes_here() {
     let w = world("meta-leaves");
     let (own, app, diary, gone) = (
         uri(ALICE, "own"),
@@ -542,8 +550,8 @@ fn when_an_authority_leaves_its_spaces_new_host_is_told_of_everybody_here() {
     for table in ["space_member", "space_writer", "space_listener"] {
         assert_eq!(w.count(table), 0, "{table}");
     }
-    // Bob's repos in them are owed to wherever they are, whatever was decided
-    // here; but not in the one that was deleted.
+    // Bob's repos in them are owed to wherever they are; but not in the diary, where he
+    // was refused, nor in the one that was deleted.
     let mut owed: Vec<String> = Vec::new();
     for one in w.owed() {
         let Owed::Repo {
@@ -555,7 +563,7 @@ fn when_an_authority_leaves_its_spaces_new_host_is_told_of_everybody_here() {
         assert_eq!((&*did, tries), (BOB, 0));
         owed.push(space);
     }
-    assert_eq!(owed, [own.clone(), app, diary]);
+    assert_eq!(owed, [own.clone(), app]);
     assert_eq!(w.paths(BOB, &own), ["com.example.note/a"]);
     // What he writes from here on is for the new host too.
     assert!(!w.write(&w.bob, &own, START + 1).told);
@@ -752,6 +760,7 @@ fn who_was_in_one_copy_and_not_in_the_next_is_not_let_back_in() {
                     server: "https://old.example.com",
                     repo_follows: false,
                     since: Some(since),
+                    listed: None,
                 },
                 START + n + 1,
             )
@@ -769,10 +778,24 @@ fn who_was_in_one_copy_and_not_in_the_next_is_not_let_back_in() {
     assert!(matches!(only(&w), Some(Owed::Repo { .. })));
 }
 
-/// Of those who were taken out here only whoever could be let back in by what is in
-/// this store has to be remembered: who has an account here.
+/// Who an archive says was taken out, with the revision that their repo was at.
+fn taken_out(archive: &[u8]) -> Vec<(String, solarpds_syntax::Tid)> {
+    let mut reader = meta::Reader::new();
+    reader.feed(archive);
+    let mut found = Vec::new();
+    while let Some(entry) = reader.next().unwrap() {
+        if let meta::Entry::TakenOut { did, repo_rev, .. } = entry {
+            found.push((did, repo_rev));
+        }
+    }
+    reader.finish().unwrap();
+    found
+}
+
+/// Whoever was taken out here stays out whatever archive comes, unless they are a
+/// writer in it. Wherever the space goes next is told of them.
 #[test]
-fn who_was_taken_out_here_is_remembered_past_an_archive_and_put_in_none() {
+fn who_was_taken_out_here_is_remembered_past_an_archive_and_goes_along() {
     let w = world("meta-out-here");
     let own = uri(ALICE, "own");
     w.create(&own, ANYONE, START);
@@ -789,11 +812,13 @@ fn who_was_taken_out_here_is_remembered_past_an_archive_and_put_in_none() {
     for n in 0..2 {
         import(&w, &own, &there, START + DAY + n).unwrap();
         assert_eq!(
-            names(&[BOB, DAVE]),
+            names(&[BOB, CAROL, DAVE]),
             w.writers(&own).into_keys().collect::<Vec<_>>()
         );
         assert_eq!(w.live(&own), [DAVE]);
-        assert_eq!(export(&w, &own), there);
+        let out = taken_out(&export(&w, &own));
+        let who: Vec<_> = out.iter().map(|(did, _)| did.as_str()).collect();
+        assert_eq!(who, [BOB, CAROL]);
     }
     // Whoever the archive says is in it is.
     let bob = w.store.space_head(&w.bob, space(&own)).unwrap().unwrap();
@@ -809,7 +834,95 @@ fn who_was_taken_out_here_is_remembered_past_an_archive_and_put_in_none() {
     meta::end(&mut there);
     import(&w, &own, &there, START + 2 * DAY).unwrap();
     assert_eq!(w.live(&own), [BOB]);
-    assert_eq!(export(&w, &own), there);
+    let out = [(CAROL.to_owned(), rev(START + 2))];
+    assert_eq!(taken_out(&export(&w, &own)), out);
+}
+
+/// What an archive says of who was taken out holds here: what they wrote by then does
+/// not let them in, and what they write after it does. One that says less than is
+/// known here takes nothing away from that.
+#[test]
+fn whoever_an_archive_says_was_taken_out_is_let_in_by_nothing_from_before() {
+    let w = world("meta-out-there");
+    let own = uri(ALICE, "own");
+    w.store.deactivate(ALICE, START).unwrap();
+    let out_at = |at: &[(&str, u64)]| {
+        let mut all = meta::AllTakenOut::new();
+        for (who, repo_rev) in at {
+            assert!(all.add(&meta::TakenOut {
+                did: did(who),
+                repo_rev: rev(*repo_rev),
+                space_rev: rev(START + 50),
+                when: START + 50,
+            }));
+        }
+        let mut out = Vec::new();
+        meta::head_with(space(&own), &policy(ANYONE), &all, &mut out);
+        meta::end(&mut out);
+        out
+    };
+    import(
+        &w,
+        &own,
+        &out_at(&[(CAROL, START + 10), (DAVE, START + 10)]),
+        START + 60,
+    )
+    .unwrap();
+    // The later of the two counts, for each of them.
+    import(
+        &w,
+        &own,
+        &out_at(&[(CAROL, START + 5), (DAVE, START + 20)]),
+        START + 61,
+    )
+    .unwrap();
+    import(&w, &own, &out_at(&[]), START + 62).unwrap();
+    w.store.activate(ALICE, START + 63).unwrap();
+    assert_eq!(w.live(&own), names(&[]));
+    for (who, wrote, is_in) in [
+        (CAROL, START + 10, false),
+        (DAVE, START + 11, false),
+        (DAVE, START + 20, false),
+        (CAROL, START + 11, true),
+        (DAVE, START + 21, true),
+    ] {
+        assert_eq!(w.wrote(&own, who, wrote).is_some(), is_in, "{who} {wrote}");
+        assert_eq!(
+            w.live(&own).contains(&who.to_owned()),
+            is_in,
+            "{who} {wrote}"
+        );
+    }
+    // The space's own revision is later than those with which they were taken out.
+    assert!(w.hosted(&own).rev.unwrap() > rev(START + 50));
+}
+
+/// A server whose clock was ahead when somebody was taken out says so with a time to
+/// come. They are out all the same, and not for as long as that.
+#[test]
+fn nobody_is_taken_out_in_the_future() {
+    let ahead = 5 * 60 * 1_000_000;
+    for (n, repo_rev, space_rev, until) in
+        [(1, DAY, 0, ahead), (2, 0, DAY, 0), (3, DAY, DAY, ahead)]
+    {
+        let w = world(&format!("meta-out-future-{n}"));
+        let own = uri(ALICE, "own");
+        let mut all = meta::AllTakenOut::new();
+        assert!(all.add(&meta::TakenOut {
+            did: did(CAROL),
+            repo_rev: rev(START + repo_rev),
+            space_rev: rev(START + space_rev),
+            when: START + space_rev,
+        }));
+        let mut out = Vec::new();
+        meta::head_with(space(&own), &policy(ANYONE), &all, &mut out);
+        meta::end(&mut out);
+        import(&w, &own, &out, START).unwrap();
+        assert_eq!(w.live(&own), names(&[]), "{n}");
+        assert!(w.wrote(&own, CAROL, START + until).is_none(), "{n}");
+        assert!(w.wrote(&own, CAROL, START + until + 1).is_some(), "{n}");
+        assert_eq!(w.live(&own), names(&[CAROL]), "{n}");
+    }
 }
 
 /// An account can be hosted elsewhere for a while without anything of it being
@@ -888,6 +1001,100 @@ fn a_writer_who_was_taken_out_is_not_told_of_when_the_authority_leaves() {
     // By what they write next they are.
     w.write(&w.bob, &own, START + 2);
     assert_eq!(w.owed().len(), 1);
+}
+
+/// Somebody was taken out here, and the space goes on to a server that takes in no word
+/// of it. When it comes home from there nobody says who was taken out, and all that this
+/// server had still to tell that one of others is judged here, as from the first of it.
+/// It has kept who was taken out all the while.
+#[test]
+fn who_was_taken_out_here_is_not_back_when_the_space_comes_home_and_nobody_says_so() {
+    for stayed in [false, true] {
+        let w = world(&format!("meta-home-{stayed}"));
+        let own = uri(ALICE, "own");
+        let carol = space_support::account(&w.store, CAROL, true);
+        w.create(&own, ANYONE, START);
+        // Bob is still to be told of there when it comes home, and wrote before carol.
+        w.write(&w.bob, &own, START + 1);
+        let last = w.write(&carol, &own, START + 2);
+        w.store
+            .space_writer_remove(&w.hosted(&own), did(CAROL), START + 3)
+            .unwrap()
+            .unwrap();
+        let mut now = START + DAY;
+        for round in 0..2 {
+            w.store.deactivate(ALICE, now).unwrap();
+            // The second time it goes, what is here of it may be left as it is.
+            let keep = BTreeSet::from([own.clone()].map(|own| match round == 1 && stayed {
+                true => own,
+                false => String::new(),
+            }));
+            w.store.spaces_left_but(&w.alice, &keep).unwrap();
+            let bob = w.store.space_head(&w.bob, space(&own)).unwrap().unwrap();
+            assert!(matches!(only(&w), Some(Owed::Repo { rev, .. }) if rev == bob.rev));
+            for n in [1, 3] {
+                let since = w.store.space_copy_since(space(&own), now + n).unwrap();
+                let mut there = Vec::new();
+                meta::head(space(&own), &policy(ANYONE), &mut there);
+                meta::end(&mut there);
+                let came = CameFrom {
+                    server: "https://old.example.com",
+                    repo_follows: false,
+                    since: Some(since),
+                    listed: None,
+                };
+                let (alice, mut there) = (&w.alice, Cursor::new(there));
+                w.store
+                    .space_meta_import_from(alice, space(&own), &mut there, came, now + n + 1)
+                    .unwrap();
+            }
+            w.store.activate(ALICE, now + 5).unwrap();
+            for owed in w.owed() {
+                let Owed::Judge {
+                    did: who,
+                    rev,
+                    data,
+                    ..
+                } = &owed
+                else {
+                    panic!("{owed:?}");
+                };
+                w.store
+                    .space_wrote(&w.hosted(&own), None, did(who), *rev, data, now + 6)
+                    .unwrap();
+                w.store
+                    .space_outcome(&owed, Outcome::Told, now + 6)
+                    .unwrap();
+            }
+            assert_eq!(w.live(&own), [BOB], "{stayed} {round}");
+            now += DAY;
+        }
+        // By what she writes next she is.
+        let next = w.write(&carol, &own, now);
+        assert!(next.rev > last.rev);
+        assert_eq!(w.live(&own), [BOB, CAROL]);
+    }
+}
+
+/// Of a space that is made in the place of one that had gone nothing is known from then.
+#[test]
+fn who_was_taken_out_of_a_space_that_is_gone_is_not_of_a_new_one_of_that_name() {
+    let w = world("meta-home-anew");
+    let own = uri(ALICE, "own");
+    w.create(&own, ANYONE, START);
+    w.wrote(&own, CAROL, START + 1).unwrap();
+    w.store
+        .space_writer_remove(&w.hosted(&own), did(CAROL), START + 2)
+        .unwrap()
+        .unwrap();
+    w.store.deactivate(ALICE, START + 3).unwrap();
+    w.store.spaces_left(&w.alice).unwrap();
+    assert_eq!(w.count("space_writer"), 1);
+    check_whole(&w.conn);
+    w.store.activate(ALICE, START + 4).unwrap();
+    w.create(&own, ANYONE, START + 5);
+    assert_eq!(w.count("space_writer"), 0);
+    check_whole(&w.conn);
 }
 
 /// What is settled here while nothing can be written is judged once more after
@@ -989,10 +1196,12 @@ fn bring(w: &World, uri: &str, archive: &[u8], now: u64) -> Changed {
                 server: OLD,
                 repo_follows: true,
                 since: None,
+                listed: None,
             },
             now,
         )
         .unwrap()
+        .0
 }
 
 /// The policy and the list are published in the authority's repo as the space
@@ -1036,7 +1245,7 @@ fn a_space_that_arrives_does_not_make_its_authoritys_repo_a_newer_one() {
     assert_eq!(source(&new, &own), from);
     old.put_members(&own, &[(CAROL, WRITES)], START + 2);
     let again = export(&old, &own);
-    let again = new
+    let (again, _) = new
         .store
         .space_meta_import_from(
             &new.alice,
@@ -1046,6 +1255,7 @@ fn a_space_that_arrives_does_not_make_its_authoritys_repo_a_newer_one() {
                 server: OLD,
                 repo_follows: false,
                 since: None,
+                listed: None,
             },
             START + 3,
         )
@@ -1222,13 +1432,14 @@ fn letting_go_of_some_spaces_changes_nothing_of_the_others() {
     }
     w.store.deactivate(ALICE, START + 2).unwrap();
     // But for what bob is to have told: it goes to where they are from now on, whether
-    // or not they are let go of here.
+    // or not they are let go of here. In the first the rule here does not let him write,
+    // and where that is it may be another.
     let but_what_is_owed = || {
         let tx = w.conn.unchecked_transaction().unwrap();
         tx.execute(
             "UPDATE space_repo SET told = NULL, owed_since = NULL, tries = 0
-             WHERE account = ?1 AND space IN (SELECT id FROM space WHERE host = ?2)",
-            (w.bob.id, w.alice.id),
+             WHERE account = ?1 AND space IN (SELECT id FROM space WHERE uri IN (?2, ?3))",
+            (w.bob.id, &own, &kept),
         )
         .unwrap();
         // This is not kept.

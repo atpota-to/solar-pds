@@ -311,6 +311,7 @@ impl World {
                     server: "https://old.example.com",
                     repo_follows: false,
                     since: Some(since),
+                    listed: None,
                 },
                 self.now + to.ahead,
             )
@@ -476,6 +477,7 @@ impl Way {
                     server: "https://old.example.com",
                     repo_follows: false,
                     since: self.0.since,
+                    listed: None,
                 },
                 self.0.now,
             )

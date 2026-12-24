@@ -318,7 +318,10 @@ impl Store {
             }
             self.others_can_read(account, policy)?;
             let mut emptied = self.begin_anew(tx, account, space, now_micros)?;
-            take_on(tx, account, space, policy)?;
+            let id = take_on(tx, account, space, policy)?;
+            // One of this name may have gone to another server from here, and who had been
+            // taken out of that one is known still.
+            tx.execute("DELETE FROM space_writer WHERE space = ?1", [id])?;
             let published = self.publish_policy(tx, account, space, policy, now_micros)?;
             if let (Some(done), None) = (&mut emptied, &published) {
                 self.note_writer(tx, space, &account.did, done, now_micros)?;

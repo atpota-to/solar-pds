@@ -100,6 +100,12 @@ export const KEPT = [
     }),
     why: 'the archive does not have the authority among the writers, and her repo is here with a record in it. By the proposal an authority is always among them, and a reader who goes by the list would drop what she wrote. Solar PDS leaves her in it, and the reference has her out until she writes again',
   },
+  {
+    chapter: 'who may ask',
+    step: 'space.exportSpaceMeta by an app that may',
+    answer: (expected) => ({ ...expected, bytes: '358 of them' }),
+    why: 'the archive also names who was taken off the list of writers, here nobody, so that they stay off it wherever the space goes. The field is this program\'s own, and whoever does not know it passes over it',
+  },
 
   // ── Names that are not served ──
   {

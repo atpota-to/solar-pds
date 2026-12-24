@@ -23,12 +23,12 @@ fn is_away(here: &Here, who: &Person) {
 }
 
 /// Wherever in the lists it is begun, only those are found who may write in a
-/// space that is here, and have not been heard of: not who may only read, not
-/// who was taken off the list or out of the writers, not who wrote, not
-/// somebody whose account is active here, and nobody of a space that was
-/// deleted or whose authority is not active. Each who should be is found.
+/// space that is here, and have not been heard of, or not since they were taken
+/// out of the writers: not who may only read, not who was taken off the list, not
+/// who wrote, not somebody whose account is active here, and nobody of a space that
+/// was deleted or whose authority is not active. Each who should be is found.
 #[test]
-fn only_those_are_asked_who_may_write_and_were_never_heard_of() {
+fn only_those_are_asked_who_may_write_and_are_not_heard_of() {
     let world = World::new();
     let [ann, eve, mia] = ["ann", "eve", "mia"].map(|name| Person::new(name, "home.test"));
     let here = start(&world, "home.test", &[&ann, &eve, &mia]);
@@ -81,7 +81,10 @@ fn only_those_are_asked_who_may_write_and_were_never_heard_of() {
     is_away(&here, &eve);
     let wanted: BTreeSet<(String, String)> = [&spaces[0], &spaces[3]]
         .into_iter()
-        .flat_map(|space| both.iter().map(|who| (space.clone(), who.did.clone())))
+        .flat_map(|space| {
+            let all = both.iter().chain([&out]);
+            all.map(|who| (space.clone(), who.did.clone()))
+        })
         .collect();
     for luck in (0..200_u64).map(|n| n.wrapping_mul(0x9e37_79b9_7f4a_7c15)) {
         let found = store.space_members_unheard(luck, 64).unwrap();

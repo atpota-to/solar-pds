@@ -23,9 +23,8 @@ use crate::space::managed::in_query;
 use crate::space::notify::{Refused, Word, accept};
 use crate::space::{Office, may_pass};
 use solarpds_drisl::{Value, from_json};
-use solarpds_repo::token::base64url;
 use solarpds_repo::{Curve, SigningKey};
-use solarpds_space::{Kind, credential_claims};
+use solarpds_space::{Kind, credential_claims, credential_headers};
 use solarpds_store::space::FarWriter;
 use solarpds_syntax::{Did, SpaceRef, Tid};
 use std::time::Instant;
@@ -156,33 +155,18 @@ fn asked(
 /// `audience`, and that ask for a MAC, without which a server need not
 /// answer.
 fn shown(key: &SigningKey, authorization: &str, audience: &str) -> [(&'static str, String); 4] {
-    const TAG: &str = "atproto-space-credential";
     const COMMIT: &str = "atproto-space-commit";
-    let covered = format!("(\"authorization\" \"atproto-space-audience\");tag=\"{TAG}\"");
-    let base = format!(
-        "\"authorization\": {authorization}\n\"atproto-space-audience\": {audience}\n\
-         \"@signature-params\": {covered}"
-    );
-    let signature = base64(&key.sign(base.as_bytes()));
+    let [shown_to, input, signature] = credential_headers(key, authorization, audience);
     let public = key.public().to_did_key();
     [
-        ("atproto-space-audience", audience.to_owned()),
-        ("signature-input", format!("sig={covered}")),
-        ("signature", format!("sig=:{signature}:")),
+        shown_to,
+        input,
+        signature,
         (
             "accept-signature",
             format!("mac=(\"{COMMIT}\";sf);keyid=\"{public}\";tag=\"{COMMIT}\""),
         ),
     ]
-}
-
-/// Bytes in standard base64 with its padding, as a header has them.
-fn base64(bytes: &[u8]) -> String {
-    let mut text = base64url(bytes).replace('-', "+").replace('_', "/");
-    while !text.len().is_multiple_of(4) {
-        text.push('=');
-    }
-    text
 }
 
 /// The revision and the digest of the commit in an answer, if it is about this

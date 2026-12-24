@@ -1,14 +1,15 @@
-//! Somebody who was taken out of a space's writers at one server is one again at
-//! the next, without having written since, in two ways that `docs/spaces.md` names
-//! under "moving house". Here the keeper of the space goes from one server to
-//! another and back, by the real `move-in` and `move-out`, and nobody writes who was
-//! taken out. Once they live at the server that the keeper leaves, which was never
-//! told that they were taken out elsewhere, and once at the one that the keeper
-//! comes home to, which judges again whom it had in the space before.
+//! Somebody who was taken out of a space's writers at one server is not one again at
+//! the next, without having written since. Here the keeper of the space goes from one
+//! server to another and back, by the real `move-in` and `move-out`, and nobody writes
+//! who was taken out. Once they live at the server that the keeper leaves, where they
+//! were not taken out, and once at the one that the keeper comes home to, which judges
+//! again whom it had in the space before. The space brings along who was taken out of
+//! it, or the server that has it says so to `move-in`.
 //!
-//! What that comes to is held here: they are in only where they could be by writing
-//! again, taken out once more they stay out, and where the rule does not let them
-//! write any more they are out all the time.
+//! At the home that the keeper comes back to they are back all the same if the copy does
+//! not say so, as `docs/spaces.md` says under "moving house". What that comes to is held here too: they are in only where they
+//! could be by writing again, taken out once more they stay out, and where the rule does
+//! not let them write any more they are out all the time.
 
 #![allow(
     clippy::unwrap_used,
@@ -118,30 +119,33 @@ fn told(one: &Store, other: &Store) {
     assert_eq!(other.space_owed(10).unwrap(), []);
 }
 
-/// Where somebody stands at the end who was taken out and has not written since:
-/// back if they `may` write, and then out for good once they are taken out there.
-fn back_if(may: bool, host: &Store, other: &Store, uri: &str, who: &str) {
+/// Where somebody stands at the end who was taken out and has not written since: out,
+/// or if they are `back`, in by what they wrote last, and then out for good once they
+/// are taken out there.
+#[track_caller]
+fn ends(back: bool, host: &Store, other: &Store, uri: &str, who: &str) {
     let last = |store: &Store| {
         let whose = store.account(who).unwrap()?;
         let head = store.space_head(&whose, space(uri)).unwrap().unwrap();
         Some(head.rev)
     };
     let wrote = last(host).or_else(|| last(other));
-    assert_eq!(writer_at(host, uri, who), wrote.filter(|_| may));
-    if may {
+    assert_eq!(writer_at(host, uri, who), wrote.filter(|_| back));
+    if back {
         take_out(host, uri, who);
         told(host, other);
         assert_eq!(writer_at(host, uri, who), None, "taken out once more");
     }
 }
 
-/// The keeper is at the other server. Two who live here write in the space there,
-/// and the first is taken out. The keeper moves in here, where only the second is a
-/// writer, and moves out again to where they came from, by `move-out` with nothing
-/// left behind. That server is told of whoever wrote here, since this one was never
-/// told that somebody was taken out there.
-fn been_at_their_server(name: &str, may: bool) {
+/// The keeper is at the other server, which `says` so who was taken out. Two who live
+/// here write in the space there, and the first is taken out. The keeper moves in here,
+/// where only the second is a writer, and moves out again to where they came from, by
+/// `move-out` with nothing left behind. That server is told of whoever wrote here, but
+/// for those of whom this one knows that they were taken out.
+fn been_at_their_server(name: &str, may: bool, says: Says) {
     let scene = Scene::coming(name);
+    scene.other.says(says);
     let own = scene.own();
     let rude = make_account(
         &scene.dir,
@@ -177,17 +181,29 @@ fn been_at_their_server(name: &str, may: bool) {
     told(&scene.here(), &there);
     assert_eq!(active(&there, &scene.did), Some(true));
     assert!(writer_at(&there, &own, &scene.stays).is_some());
-    back_if(may, &there, &scene.here(), &own, &rude);
+    // That this one had heard of them all there is, and does not have them in the space, is
+    // enough for it.
+    ends(false, &there, &scene.here(), &own, &rude);
 }
 
 #[test]
-fn who_was_taken_out_elsewhere_is_back_when_the_keeper_leaves_their_server_by_move_out() {
-    been_at_their_server("w-their-server", true);
+fn who_was_taken_out_elsewhere_is_not_back_when_the_keeper_leaves_their_server_by_move_out() {
+    been_at_their_server("w-their-server", true, Says::InTheArchive);
+}
+
+#[test]
+fn it_is_the_same_if_the_other_server_is_the_reference() {
+    been_at_their_server("w-their-server-ref", true, Says::ToFollowers);
+}
+
+#[test]
+fn it_is_the_same_if_the_other_server_says_so_nowhere() {
+    been_at_their_server("w-their-server-mum", true, Says::Nowhere);
 }
 
 #[test]
 fn who_was_taken_out_and_may_not_write_is_not_back_when_the_keeper_leaves_their_server() {
-    been_at_their_server("w-their-server-not", false);
+    been_at_their_server("w-their-server-not", false, Says::Nowhere);
 }
 
 /// The keeper is at the other server, and so is somebody who writes in the space.
@@ -195,8 +211,10 @@ fn who_was_taken_out_and_may_not_write_is_not_back_when_the_keeper_leaves_their_
 /// keeper goes home by `move-out`. The other server has the space still, as it was
 /// when the keeper left, and is not told when the copy was asked for: it judges
 /// everybody again who was in the space then. `running` is whether it does what it
-/// owes right after it has taken the copy, while this one is the host.
-fn comes_home(name: &str, may: bool, running: bool) {
+/// owes right after it has taken the copy, while this one is the host. `says` is
+/// whether the copy says who was taken out, as one does that this server gives, or not,
+/// as one of the reference or of an earlier version of this one.
+fn comes_home(name: &str, may: bool, running: bool, says: bool) {
     let scene = Scene::coming(name);
     let own = scene.own();
     let rude = make_account(
@@ -233,34 +251,52 @@ fn comes_home(name: &str, may: bool, running: bool) {
         scene.dir.file("here.db"),
     );
     scene.other.twist(move |req| {
-        if !running || req.nsid != "com.atproto.space.importSpaceMeta" {
+        if req.nsid != "com.atproto.space.importSpaceMeta" {
             return None;
         }
-        let answer = other.answer(req);
-        told(&Store::open_existing(&db).unwrap(), &other.store());
+        let mut req = req.clone();
+        if !says {
+            let less = without_taken_out(&req.body);
+            assert_ne!(less, req.body, "it did not say it");
+            req.body = less;
+        }
+        let answer = other.answer(&req);
+        if running {
+            told(&Store::open_existing(&db).unwrap(), &other.store());
+        }
         count.fetch_add(1, Ordering::SeqCst);
         Some(answer)
     });
     scene.leave(&[]).done();
-    assert_eq!(copies.load(Ordering::SeqCst) > 0, running);
+    assert!(copies.load(Ordering::SeqCst) > 0);
     let there = scene.other.store();
     told(&scene.here(), &there);
     assert_eq!(active(&there, &scene.did), Some(true));
     assert!(writer_at(&there, &own, &scene.stays).is_some());
-    back_if(may, &there, &scene.here(), &own, &rude);
+    ends(may && !says, &there, &scene.here(), &own, &rude);
 }
 
 #[test]
-fn who_was_taken_out_at_the_server_between_is_back_when_the_keeper_comes_home_by_move_out() {
-    comes_home("w-between", true, false);
+fn who_was_taken_out_at_the_server_between_is_not_back_when_the_keeper_comes_home_by_move_out() {
+    comes_home("w-between", true, false, true);
 }
 
 #[test]
 fn it_is_the_same_if_the_server_between_was_told_of_them_again() {
-    comes_home("w-between-told", true, true);
+    comes_home("w-between-told", true, true, true);
+}
+
+#[test]
+fn who_was_taken_out_at_the_server_between_is_back_if_the_copy_does_not_say_so() {
+    comes_home("w-between-mum", true, false, false);
+}
+
+#[test]
+fn it_is_the_same_of_that_copy_if_the_server_between_was_told_of_them_again() {
+    comes_home("w-between-mum-told", true, true, false);
 }
 
 #[test]
 fn who_was_taken_out_and_may_not_write_is_not_back_when_the_keeper_comes_home() {
-    comes_home("w-between-not", false, false);
+    comes_home("w-between-not", false, false, false);
 }

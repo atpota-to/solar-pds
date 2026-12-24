@@ -10,7 +10,7 @@
 )]
 
 use rusqlite::Connection;
-use solarpds_drisl::Cid;
+use solarpds_drisl::{Cid, Value};
 use solarpds_repo::{Curve, SigningKey, blob_refs, plc};
 use solarpds_space::star;
 use solarpds_space::{Commit, SetHash};
@@ -395,4 +395,30 @@ pub fn number(rev: Tid) -> i64 {
 
 pub fn is_live(standing: &Standing) -> bool {
     matches!(standing, Standing::Live(_))
+}
+
+/// An archive of a space's own half as the reference gives it: without the field that
+/// says who was taken out of the writers.
+pub fn without_taken_out(archive: &[u8]) -> Vec<u8> {
+    use solarpds_space::star::{Item, LIMITS, Reader, end, head, pair};
+    let mut reader = Reader::in_any_order(LIMITS);
+    reader.feed(archive);
+    let mut out = Vec::new();
+    while let Some(item) = reader.next().unwrap() {
+        match item {
+            Item::Meta(meta) => {
+                let meta = Value::decode(meta).unwrap();
+                let mut kept = solarpds_drisl::Map::new();
+                for field in ["ver", "$type", "space"] {
+                    kept.insert(field.into(), meta.get(field).unwrap().clone());
+                }
+                let mut bytes = Vec::new();
+                assert!(Value::Map(kept).encode(&mut bytes));
+                head(&bytes, &mut out);
+            }
+            Item::Pair { key, value } => pair(key, value, &mut out),
+            Item::End => end(&mut out),
+        }
+    }
+    out
 }

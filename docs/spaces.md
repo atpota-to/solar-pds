@@ -276,7 +276,9 @@ first time meanwhile. Of those with a repo elsewhere up to 64 are asked as well,
 others each time. Their servers, and the directory their DIDs are looked up in,
 learn by it that this server wants to know of them, and their servers also in
 which space. What anybody else on the list wrote first during a sleep is heard
-of with the next thing they write.
+of with the next thing they write. Whoever was taken off the list of those who
+write, and may still write, is asked with them. Only what they wrote after that
+counts.
 
 The same is asked when an account becomes active here, as at the end of a move
 or after `solarpds activate`: a server that told of a write meanwhile was turned
@@ -337,32 +339,57 @@ who stayed go on writing in its spaces without doing anything.
 The list of who has written in a space that the account keeps is copied last,
 right before the account is activated here, and until then the old server is the
 host. Whoever that server had refused or taken off the list by the time of the
-copy stays off it until they write again. What people with an account here wrote
-after the copy was made is judged here, by the rule and the members that came
-with it.
+copy stays off it until they write again. Whoever it takes off in the moment
+between the copy and the end of the move is on the list here, and has to be taken
+off once more. What people with an account here wrote after the copy was made is
+judged here, by the rule and the members that came with it.
 
-That somebody was taken off the list is known only at the server where it was
-done. So now and then a move puts somebody back on it who had been taken off, and
-has written nothing since. It can happen to people with an account here whom the
-rule still lets write, in four cases:
+Somebody who was taken off the list stays off it wherever the space goes, until
+they write again. The copy that this server gives out of a space names those who
+were taken off, and when, and there is room in it for 400 to 500, the latest first.
+It is a field of this program's own, which the reference does not know and passes
+over. The reference's copy has only those who are on the list. So `move-in` also
+asks the old server for the list as it gives it to whoever follows the space, and
+there it says who was taken off. And whoever was taken off here this server
+remembers when the space has gone, for when it comes home. Word of a write that
+comes late, from before somebody was taken off, does not bring them back either.
 
-- This server still had to tell the old one of something they or others here had
-  written. All that was written here from then on is judged here.
-- It was an app that brought the copy, or `move-out` at the other server, and not
-  `move-in`. Neither says when the copy was made, so everything here that is newer
-  than the newest write in it is judged here.
-- The space had stayed here when its account left, the other server had it too,
-  and somebody was taken off its list there. If an app or `move-out` brings the
-  space home, whoever was on the list here when the account left is judged again.
-  `move-in` does so only if the server here is stopped for the whole of the move:
-  else it tells the other one of them once more, and hears that they are off.
-- The account leaves here by `move-out`. The new server is told of everybody here
-  who wrote in its spaces, but for those who were taken off the list here. If
-  somebody was taken off at a server where the account was before, it hears of
-  them too.
+The old server's list cannot always be had. It refuses where the policy names the
+apps that may read, and a server can be ill: `move-in` asks up to three times and
+then goes on without it. If the copy does not say either who was taken off,
+`move-in` says so, and why. Then a move can still put somebody back on the list
+who was taken off there and has written nothing since, and they have to be taken
+off once more. It takes somebody whom the rule still lets write, and one of these:
 
-They have to be taken off once more. If a space stayed here when its account
-left, whoever was taken off its list here is still off it when it comes home.
+- They have an account here, and this server still had to tell the old one of
+  something they or others here had written, or the space had stayed here since
+  the keeper was here last, as with `--leave-space`. All that was written here
+  from then on is judged here.
+- They are on the list of members and live at another server. This one asks theirs
+  whether they have written, as it does with each member it has not heard of.
+- It was an app that brought the copy, from the reference. An app does not ask for
+  the list, and does not say when the copy was made. So everything here that is
+  newer than the newest write in it is judged here.
+
+Some cases have nothing to do with that. Whoever moves house themselves, or has
+their server put back to a copy, may get a new revision for what they wrote, and
+that passes for something new. If more than 400 were taken off, the earliest of
+them may not be named. And the reference takes in no word of who was taken off
+before the space came to it. They are not on its list all the same, but if another
+server tells it late of something they wrote before, it takes that. And the server
+that the space goes to from there does not hear of them either. If it is not the one
+that took them off, it can let them in again when it asks the servers of the members
+what they have written.
+
+Whether somebody has written again is told by the time that their own server puts on
+it. If its clock is behind the one of the server that took them off, or that one is
+ahead, what they write soon after passes for something older. They are off the list
+then until they write once more after the two clocks have passed that moment.
+
+If what the other server has of the space is to stay there, as with
+`--leave-space`, nothing is changed of its list. `move-out` then names all who were
+taken off here. Whoever was only refused by the rule here is told of there, where
+the rule may be another.
 
 If a space cannot be brought, the move stops before anything is final and
 names it. It also stops:
@@ -632,13 +659,15 @@ For whoever changes it. Each file's own first lines say more.
   [`research/reviews/2026-12-24-5e56bf4`](../research/reviews/2026-12-24-5e56bf4).
   The reviewers were AI agents and so were the authors.
 
-The comparison on 24 December 2026, at `f91b9e4`, in answers. The last row is of
-the day before, and has nothing of this program in it:
+The comparison on 24 December 2026, in answers, with the change that has whoever
+was taken off a list named in the copy of a space. That made one more answer
+different on purpose. The last row is of the day before, and has nothing of this
+program in it:
 
 | who hosts, who visits | the same | refused the same, in other words | different on purpose | wrong |
 | --- | --- | --- | --- | --- |
-| Solar and the reference, either way round | 1,850 | 161 | 57 | 0 |
-| Solar and Solar | 1,592 | 322 | 104 | 0 |
+| Solar and the reference, either way round | 1,849 | 161 | 58 | 0 |
+| Solar and Solar | 1,590 | 322 | 106 | 0 |
 | the reference and the reference | 2,068 | 0 | 0 | 0 |
 
 What nobody has tried: a real host over the internet, the real PLC directory,

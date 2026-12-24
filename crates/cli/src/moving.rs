@@ -102,6 +102,22 @@ fn is_named(state: &State, server: &Remote) -> Result<bool, Failed> {
     Ok(its.pds().is_some_and(|pds| names(state, pds)) && same_key(&its, state))
 }
 
+/// The address by which a server is known here when what is here was the same there: the
+/// one that the account's identity names it by, though it may be asked at another. Nothing
+/// if the identity names another server: that one is where the account is, and whatever is
+/// at this one may be from long before.
+fn known_as(state: &State, server: &Remote) -> Result<String, Failed> {
+    let is = names(state, &server.base)
+        || match recommended(server) {
+            Ok(its) => same_key(&its, state),
+            // It cannot say, or not in words that are known here.
+            Err(e) if e.no_such_method() || e.status == Some(200) => false,
+            Err(e) => return Err(e),
+        };
+    let named = state.pds().filter(|_| is);
+    Ok(named.map(address).unwrap_or_default())
+}
+
 /// Whether this store has the key that a DID's state names for the account's repo.
 fn has_its_key(store: &Store, account: &Account, state: &State) -> Result<bool, String> {
     let key = store
@@ -204,6 +220,16 @@ impl fmt::Display for Few {
             more => write!(f, " and {more} more"),
         }
     }
+}
+
+/// Who was taken off the list here of those who write in a space that is kept here.
+fn taken_out(store: &Store, space: SpaceRef<'_>) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    if let Some(hosted) = store.hosted_space(space).map_err(|e| e.to_string())? {
+        let told = store.space_taken_out(&hosted, &mut |did| out.push(did.to_owned()));
+        told.map_err(|e| e.to_string())?;
+    }
+    Ok(out)
 }
 
 /// Sends an operation that follows `log` to the directory, after checking

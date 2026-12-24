@@ -26,7 +26,7 @@ use solarpds_store::space::{CameFrom, Fault, Hosted, Outcome, Owed, SpaceError};
 use solarpds_store::{Account, Store};
 use solarpds_syntax::{Did, Tid};
 use solarpds_testkit::Rng;
-use space_support::{ALICE, START, account, put, record, space, uri};
+use space_support::{ALICE, START, account, put, record, space, uri, without_taken_out};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -65,6 +65,8 @@ struct Ways {
     all_move: bool,
     /// Something happens between the last copy and the end of a move.
     gap: bool,
+    /// Neither server says in a copy who was taken out, as the reference does not.
+    silent: bool,
 }
 
 /// A person as they are.
@@ -83,10 +85,20 @@ struct Who {
     unheard: bool,
     /// Whether they could write at any time since then.
     could: bool,
-    /// Which servers know that they were taken out and have not written since.
-    known_out: [bool; 2],
+    /// Whether they were taken out and have not written since. That goes along
+    /// with the space, and whoever it is so of is back by no move.
+    taken_out: bool,
     /// The revision of who lives at the third server.
     rev: Option<Tid>,
+}
+
+impl Who {
+    /// Whether a move may let them in by what they wrote before it: they are not in,
+    /// and nobody took them out. So they were refused, by a rule that may be another
+    /// by now.
+    fn may_be_back(&self) -> bool {
+        !self.is_in && !self.taken_out
+    }
 }
 
 /// One who keeps a copy, and asks the space's host for what is new.
@@ -108,10 +120,10 @@ struct World {
     ways: Ways,
     log: Vec<String>,
     reader: Reader,
-    /// Who may be back though they were taken out, by what the docs say: whoever
-    /// wrote after the time of the copy, or of the last write that it knows of if
-    /// it does not say when it was asked for. Whoever is asked has five minutes on
-    /// top, since their clock may be behind.
+    /// Who may be let in by a move though they were refused before it, by what the
+    /// docs say: whoever wrote after the time of the copy, or of the last write that it
+    /// knows of if it does not say when it was asked for. Whoever is asked has five
+    /// minutes on top, since their clock may be behind.
     loose: BTreeSet<usize>,
     /// Who wrote between the last copy and the end of the move, and was no writer:
     /// the server that was the host then took that word along to nowhere.
@@ -271,6 +283,7 @@ impl World {
         // where they were.
         let may = self.may(n);
         self.people[n].wrote = now;
+        self.people[n].taken_out = false;
         let still = self.people[n].unheard && self.people[n].could;
         self.people[n].unheard = !may;
         self.people[n].could = may || still;
@@ -279,7 +292,6 @@ impl World {
             self.minutes()
         ));
         if may {
-            self.people[n].known_out = [false; 2];
             self.people[n].is_in = true;
             self.loose.remove(&n);
         }
@@ -344,7 +356,7 @@ impl World {
 
     fn out(&mut self, n: usize) {
         if std::mem::take(&mut self.people[n].is_in) {
-            self.people[n].known_out[self.host] = true;
+            self.people[n].taken_out = true;
         }
         self.loose.remove(&n);
     }
@@ -380,8 +392,8 @@ impl World {
         if self.people[n].wrote > 0 {
             self.people[n].wrote = self.now;
             self.people[n].unheard = !self.may(n);
+            self.people[n].taken_out = false;
             if self.may(n) {
-                self.people[n].known_out = [false; 2];
                 self.people[n].is_in = true;
             }
         }
@@ -409,7 +421,11 @@ impl World {
         self.stores[from]
             .space_meta_export(&self.hosted(from), &mut copy)
             .unwrap();
-        copy
+        if self.ways.silent {
+            without_taken_out(&copy)
+        } else {
+            copy
+        }
     }
 
     /// The keeper goes to the other server.
@@ -440,7 +456,7 @@ impl World {
                     .unwrap();
             }
             for (n, who) in self.people.iter().enumerate() {
-                if !who.is_in && who.wrote + 5 * MINUTE >= newest {
+                if who.may_be_back() && who.wrote + 5 * MINUTE >= newest {
                     self.loose.insert(n);
                 }
             }
@@ -453,7 +469,7 @@ impl World {
                 let here = was.iter().filter(|n| self.people[**n].at == to);
                 let first = here.map(wrote).min().unwrap_or(u64::MAX / 2);
                 for (n, who) in self.people.iter().enumerate() {
-                    if !who.is_in && who.wrote + 5 * MINUTE >= first {
+                    if who.may_be_back() && who.wrote + 5 * MINUTE >= first {
                         self.loose.insert(n);
                     }
                 }
@@ -475,6 +491,7 @@ impl World {
                     server: "https://old.example.com",
                     repo_follows: false,
                     since: Some(since),
+                    listed: None,
                 };
                 self.stores[to]
                     .space_meta_import_from(&alice, space(&own), archive, came, now + 1)
@@ -483,9 +500,6 @@ impl World {
                 self.stores[to]
                     .space_meta_import(&alice, space(&own), archive, now + 1)
                     .unwrap();
-            }
-            for who in &mut self.people {
-                who.known_out[to] &= who.at == to;
             }
             self.now = self.now.max(now) + 2;
             self.settle();
@@ -499,13 +513,12 @@ impl World {
         self.stores[to].activate(ALICE, self.now + 1).unwrap();
         self.stores[from].deactivate(ALICE, self.now + 2).unwrap();
         if by == By::MoveOut {
-            // What `review34_word_out_again.rs` of the program shows first is left out
-            // here: this server has nothing that says that they were taken out.
-            for (n, who) in self.people.iter_mut().enumerate() {
-                if who.at == from && !who.is_in && !who.known_out[from] {
+            // The new server is told of everybody here who wrote in it, and judges
+            // for itself those who were refused.
+            for (n, who) in self.people.iter().enumerate() {
+                if who.at == from && who.may_be_back() {
                     self.loose.insert(n);
                 }
-                who.known_out[from] = false;
             }
             self.stores[from].spaces_left(&self.alice(from)).unwrap();
         }
@@ -599,7 +612,7 @@ fn play(ways: Ways, steps: u64) -> BTreeMap<&'static str, Vec<String>> {
                 .collect();
             let let_in: Vec<_> = is
                 .difference(&ought)
-                .filter(|n| !world.loose.contains(n))
+                .filter(|n| !ways.silent && !world.loose.contains(n))
                 .filter(|n| !(world.people[**n].unheard && world.people[**n].could))
                 .collect();
             for (what, who) in [("kept out", kept_out), ("let in", let_in)] {
@@ -617,7 +630,7 @@ fn play(ways: Ways, steps: u64) -> BTreeMap<&'static str, Vec<String>> {
                 let is_in = is.contains(&n);
                 if is_in && !who.is_in {
                     who.unheard = false;
-                    who.known_out = [false; 2];
+                    who.taken_out = false;
                 }
                 who.unheard |= who.is_in && !is_in;
                 who.is_in = is_in;
@@ -660,6 +673,7 @@ fn by_move_in_who_is_a_writer_is_as_if_there_had_been_one_host() {
         by: &[By::MoveIn],
         all_move: false,
         gap: false,
+        silent: false,
     };
     assert_eq!(play(ways, 120).len(), 0);
 }
@@ -670,6 +684,7 @@ fn by_move_in_with_a_write_in_between_who_is_a_writer_is_as_if_there_had_been_on
         by: &[By::MoveIn],
         all_move: false,
         gap: true,
+        silent: false,
     };
     assert_eq!(play(ways, 120).len(), 0);
 }
@@ -680,6 +695,7 @@ fn by_any_way_nobody_is_kept_out_who_was_let_in_again() {
         by: &[By::MoveIn, By::MoveOut, By::App],
         all_move: false,
         gap: true,
+        silent: false,
     };
     assert_eq!(play(ways, 120).len(), 0);
 }
@@ -690,6 +706,20 @@ fn if_everybody_moves_nobody_is_kept_out_who_was_let_in_again() {
         by: &[By::MoveIn, By::MoveOut, By::App],
         all_move: true,
         gap: true,
+        silent: false,
+    };
+    assert_eq!(play(ways, 120).len(), 0);
+}
+
+/// Where nobody says who was taken out they may be back, as the docs name it. But for
+/// that nobody is kept out here either.
+#[test]
+fn if_no_copy_says_who_was_taken_out_nobody_is_kept_out_who_was_let_in_again() {
+    let ways = Ways {
+        by: &[By::MoveIn, By::MoveOut, By::App],
+        all_move: true,
+        gap: true,
+        silent: true,
     };
     assert_eq!(play(ways, 120).len(), 0);
 }

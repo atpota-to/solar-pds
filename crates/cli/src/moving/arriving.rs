@@ -13,25 +13,28 @@
 //! where that is nothing. Where it cannot be told, the account's owner is asked.
 
 use super::asked::{what_is_here, what_is_there};
-use super::into::{kem_key, take_blob};
+use super::into::take_blob;
 use super::listed::{Head, Heard, Listed, each_space, side_there};
 use super::remote::{Failed, Remote, object, text_of};
 use super::same::{Going, Side, Way, same_now, way};
-use super::{Few, address, names, recommended, same_key, space_of, typed, unended};
-use crate::now_micros;
+use super::{Few, known_as, space_of, typed, unended};
+use crate::{draw_key, now_micros};
 use solarpds_drisl::{Cid, Value};
 use solarpds_fetch::Opened;
 use solarpds_repo::plc::State;
+use solarpds_repo::{Curve, SigningKey};
 use solarpds_store::space::{
-    ArchiveError, CameFrom, ON_ITS_WAY, SameAt, Settings, SpaceError, SpaceHead, nothing_written,
+    ArchiveError, CameFrom, ON_ITS_WAY, OnList, SameAt, Settings, SpaceError, SpaceHead,
+    nothing_written,
 };
 use solarpds_store::{Account, Store};
-use solarpds_syntax::{SpaceRef, Tid};
+use solarpds_syntax::{Did, SpaceRef, Tid};
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::fs::File;
 use std::io::Seek;
+use std::time::Duration;
 
 /// What an account has in spaces, being copied here.
 pub(super) struct Arriving<'a> {
@@ -159,6 +162,49 @@ struct Seen {
     /// What the old server may have heard since it gave those is no older than this,
     /// if it is the account's own.
     since: Option<Tid>,
+    /// Whom that server had on its list of those who write in it just before, if it is
+    /// the account's own, and when it was asked: see [`Arriving::listed`]. Or why it did
+    /// not say.
+    listed: Result<(u64, Vec<OnList>), String>,
+}
+
+/// Why the list of those who write in a space did not come.
+enum AskedInVain {
+    /// It could not be asked for from here.
+    Never(String),
+    /// What the old server said, or did not.
+    Failed(Failed),
+}
+
+impl From<String> for AskedInVain {
+    fn from(why: String) -> AskedInVain {
+        AskedInVain::Never(why)
+    }
+}
+
+impl From<Failed> for AskedInVain {
+    fn from(failed: Failed) -> AskedInVain {
+        AskedInVain::Failed(failed)
+    }
+}
+
+/// How many pages are asked for of the list of those who write in a space. A server
+/// keeps some ten thousand of them, a thousand to a page.
+const MOST_PAGES: usize = 20;
+
+/// A key that a credential for a space is made out to, for as long as it takes to ask.
+fn passing_key() -> Result<SigningKey, String> {
+    draw_key(|secret| SigningKey::from_bytes(Curve::P256, secret).ok())
+}
+
+/// One who is on such a list, or was.
+fn on_list(one: &Value) -> Option<OnList> {
+    let rev = |name| text_of(one, name).and_then(|rev| Tid::parse(rev).ok());
+    Some(OnList {
+        did: Did::new(text_of(one, "repo")?).ok()?.as_str().to_owned(),
+        repo_rev: rev("repoRev"),
+        space_rev: rev("spaceRev")?,
+    })
 }
 
 impl Arriving<'_> {
@@ -238,7 +284,7 @@ impl Arriving<'_> {
             let without = |why| without(&listed.space, why);
             let head = listed.head.clone().map_err(without)?;
             let seen = self
-                .look(space, Some(head))
+                .look(space, Some(head), false)
                 .map_err(|e| without(e.into()))?;
             self.is_still(space, seen, &without)
         })?;
@@ -260,7 +306,7 @@ impl Arriving<'_> {
                 continue;
             }
             let without = |why| without(space, why);
-            let Some(seen) = self.left_out(named).map_err(|e| without(e.into()))? else {
+            let Some(seen) = self.left_out(named, false).map_err(|e| without(e.into()))? else {
                 continue;
             };
             // One that was brought by its name is as it was brought.
@@ -410,7 +456,7 @@ impl Arriving<'_> {
             return Ok(false);
         }
         let head = listed.head.clone().map_err(Trouble::This)?;
-        let mut seen = self.look(space, Some(head))?;
+        let mut seen = self.look(space, Some(head), moved)?;
         // Once the move is made nothing here is replaced: it may be nowhere else by then.
         if !moved && self.is_to_go(space) {
             seen.replace();
@@ -427,7 +473,7 @@ impl Arriving<'_> {
             self.say_it_is_left(named, false)?;
             return Ok(false);
         }
-        let Some(mut seen) = self.left_out(named)? else {
+        let Some(mut seen) = self.left_out(named, moved)? else {
             return Ok(false);
         };
         // Once the move is made there is no other run that could be told to have it.
@@ -443,14 +489,15 @@ impl Arriving<'_> {
 
     /// Looks at a space that the old server does not list. It is asked for it by
     /// name: a list may leave something out, which is not that the account has
-    /// deleted it. `None` if there is nothing of it here that could go.
-    fn left_out(&self, space: SpaceRef<'_>) -> Result<Option<Seen>, Trouble> {
+    /// deleted it. `None` if there is nothing of it here that could go. `moved` is as in
+    /// [`Arriving::copy`].
+    fn left_out(&self, space: SpaceRef<'_>, moved: bool) -> Result<Option<Seen>, Trouble> {
         let (here, known) = Side::here(self.store, self.account, space)?;
         let was = known.is_some_and(|known| known.here != nothing_written());
         if !here.is_live() && !here.is_written() && !was && !self.is_to_go(space) {
             return Ok(None);
         }
-        self.look(space, None).map(Some)
+        self.look(space, None, moved).map(Some)
     }
 
     /// The fault of a list that leaves out a space of which the old server says,
@@ -471,14 +518,27 @@ impl Arriving<'_> {
     }
 
     /// Looks at a space, and decides on it. `head` is what the old server's list
-    /// says of the account's repo in it, if it names it.
-    fn look(&self, space: SpaceRef<'_>, head: Option<Option<Head>>) -> Result<Seen, Trouble> {
+    /// says of the account's repo in it, if it names it. `moved` is as in
+    /// [`Arriving::copy`].
+    fn look(
+        &self,
+        space: SpaceRef<'_>,
+        head: Option<Option<Head>>,
+        moved: bool,
+    ) -> Result<Seen, Trouble> {
         // Before that server is asked: what it hears after that is not in what it gives.
         let since = if self.is_own(space) {
             let since = self.store.space_copy_since(space, now_micros()?);
             Some(since.map_err(|e| e.to_string())?)
         } else {
             None
+        };
+        // And this before its archive, so that whoever writes in between is in that.
+        let listed = if self.is_own(space) && !moved {
+            self.listed(space)?
+        } else {
+            // Once the move is made that server takes no word of the account for it.
+            Ok((0, Vec::new()))
         };
         let (there, settings) = side_there(self.old, space, &self.account.did, self.store, head)?;
         let (here, known) = Side::here(self.store, self.account, space)?;
@@ -496,6 +556,97 @@ impl Arriving<'_> {
             named: false,
             settings,
             since,
+            listed,
+        })
+    }
+
+    /// Whom the old server has on its list of those who write in one of the account's own
+    /// spaces, with those who were taken out of it. Its archive need not say who was, and
+    /// the reference's does not. Then whoever was and has an account here would be let in
+    /// again by what they had written before.
+    ///
+    /// It is told to those who follow the space, so it is asked as they do. If it will not
+    /// say, as it will not where the policy lets in only some apps, the space comes
+    /// without it, and why is given instead. So it does if that server is busy or ill, or
+    /// gives no answer that can be read, once it has been asked a few times: nothing else
+    /// of a move is asked like this, and what stands before that server may let through
+    /// all but this. If it cannot be reached at all, the next question shows that.
+    ///
+    /// With it goes when it was asked for: whoever is on it and not in the archive was
+    /// taken out after that.
+    fn listed(&self, space: SpaceRef<'_>) -> Result<Result<(u64, Vec<OnList>), String>, Trouble> {
+        let mut waits = [1, 2].into_iter();
+        loop {
+            let asked = now_micros()?;
+            let why = match self.ask_who_writes(space) {
+                Ok(all) => return Ok(Ok((asked, all))),
+                Err(AskedInVain::Never(why)) => return Err(why.into()),
+                Err(AskedInVain::Failed(why)) => why,
+            };
+            let again = why.may_pass() || why.status.is_none();
+            let wait = waits.next().filter(|_| again);
+            let Some(wait) = wait else {
+                return Ok(Err(why.words));
+            };
+            std::thread::sleep(Duration::from_secs(wait));
+        }
+    }
+
+    /// Asks once for that list.
+    fn ask_who_writes(&self, space: SpaceRef<'_>) -> Result<Vec<OnList>, AskedInVain> {
+        // Made for this, and not kept.
+        let key = passing_key()?;
+        let let_in = self.follow(space, &key.public().to_did_key())?;
+        // Without one the list is refused, with its own words.
+        let credential = text_of(&let_in, "credential").unwrap_or_default();
+        let mut all = Vec::new();
+        let mut after = String::new();
+        // As many as are kept of a space, a thousand to a page. That page may be shorter,
+        // and the last has nobody on it.
+        for _ in 0..MOST_PAGES {
+            let mut query = vec![("space", space.as_str()), ("limit", "1000")];
+            if !after.is_empty() {
+                query.push(("cursor", &after));
+            }
+            let page = self.old.get_in_space(
+                "com.atproto.space.listWriters",
+                &query,
+                (credential, &key),
+                space.authority().as_str(),
+            )?;
+            let Some(Value::Array(some)) = page.get("repos") else {
+                break;
+            };
+            all.extend(some.iter().filter_map(on_list));
+            match text_of(&page, "cursor") {
+                Some(next) if !some.is_empty() && next > after.as_str() => {
+                    next.clone_into(&mut after)
+                }
+                _ => break,
+            }
+        }
+        Ok(all)
+    }
+
+    /// Asks the old server for what somebody needs who follows one of the account's own
+    /// spaces, with this key. If that is refused for want of the token that had to be asked
+    /// for before, and that server was only busy then, that is why.
+    fn follow(&self, space: SpaceRef<'_>, key: &str) -> Result<Value, Failed> {
+        let text = |text: &str| Value::Text(text.to_owned());
+        let mut ask = vec![
+            ("space", text(space.as_str())),
+            ("credentialKey", text(key)),
+        ];
+        let query = [("space", space.as_str())];
+        let told = self.old.get("com.atproto.space.getDelegationToken", &query);
+        // Not every space needs one.
+        if let Some(token) = told.as_ref().ok().and_then(|told| text_of(told, "token")) {
+            ask.push(("delegationToken", text(token)));
+        }
+        let nsid = "com.atproto.space.authorizeSpaceSync";
+        self.old.post(nsid, &object(ask)).map_err(|why| match told {
+            Err(first) if first.may_pass() && !why.is("SpaceDeleted") => first,
+            _ => why,
         })
     }
 
@@ -508,22 +659,7 @@ impl Arriving<'_> {
         if !self.is_own(space) {
             return Ok(true);
         }
-        let text = |text: &str| Value::Text(text.to_owned());
-        let key = kem_key(self.store, self.account)?.to_did_key();
-        let mut ask = vec![
-            ("space", text(space.as_str())),
-            ("credentialKey", text(&key)),
-        ];
-        let query = [("space", space.as_str())];
-        let told = self.old.get("com.atproto.space.getDelegationToken", &query);
-        // Not every space needs one.
-        if let Some(token) = told.ok().as_ref().and_then(|told| text_of(told, "token")) {
-            ask.push(("delegationToken", text(token)));
-        }
-        match self
-            .old
-            .post("com.atproto.space.authorizeSpaceSync", &object(ask))
-        {
+        match self.follow(space, &passing_key()?.public().to_did_key()) {
             Err(e) if e.status.is_none() => Err(e.into()),
             Err(e) => Ok(e.is("SpaceDeleted")),
             Ok(_) => Ok(false),
@@ -697,10 +833,20 @@ impl Arriving<'_> {
             server: self.server()?,
             repo_follows: follows,
             since: seen.since,
+            listed: seen.listed.as_ref().ok().map(|(at, all)| (*at, &all[..])),
         };
-        self.store
+        let (_, named) = self
+            .store
             .space_meta_import_from(self.account, space, settings, from, now_micros()?)
             .map_err(|e| trouble(&e))?;
+        if let (Err(why), false) = (&seen.listed, named) {
+            println!(
+                "{} did not say whether anybody was taken off the list of those who write in \
+                 {space} ({why}): if somebody was who may still write there, see that they are \
+                 not on it here",
+                self.old.base
+            );
+        }
         Ok(!seen.here.is_live())
     }
 
@@ -901,17 +1047,8 @@ impl Arriving<'_> {
         if let Some(server) = self.server.get() {
             return Ok(server);
         }
-        let is = names(self.state, &self.old.base)
-            || match recommended(self.old) {
-                Ok(its) => same_key(&its, self.state),
-                // It cannot say, or not in words that are known here.
-                Err(e) if e.no_such_method() || e.status == Some(200) => false,
-                Err(e) => return Err(e),
-            };
-        let named = self.state.pds().filter(|_| is);
-        Ok(self
-            .server
-            .get_or_init(|| named.map(address).unwrap_or_default()))
+        let named = known_as(self.state, self.old)?;
+        Ok(self.server.get_or_init(|| named))
     }
 
     /// Whether a space was named as one that is to stay as it is.
