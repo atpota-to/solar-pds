@@ -60,6 +60,17 @@ fn a_space_that_is_here_is_not_said_to_be_missing() {
             .then(|| Reply::error(500, "InternalServerError", "Internal Server Error"))
     });
     let said = scene.finish().done();
+    says(
+        &said,
+        &format!(
+            "the PLC directory names https://here.test for {} now",
+            scene.did
+        ),
+    );
+    says(
+        &said,
+        &format!("they are here as they were, and what was changed there since is not: {own}"),
+    );
     let here = scene.here();
     assert_eq!(members(&here, &own).unwrap(), [FAR], "{said}");
     assert_eq!(notes(&here, &scene.did, &own), ["one"], "{said}");
@@ -122,4 +133,31 @@ fn a_move_that_was_stopped_in_the_last_look_is_finished_by_the_same_command() {
     assert_eq!(active(&here, &scene.did), Some(true), "{said}");
     assert_eq!(notes(&here, &scene.did, &scene.own()), ["one"], "{said}");
     assert_eq!(notes(&here, &scene.did, &scene.far()), ["two"], "{said}");
+}
+
+/// Nothing but the store itself may keep the account from being active here once its
+/// identity leads here, and what the store has of a space is not that.
+#[test]
+fn a_last_look_that_fails_does_not_keep_the_account_from_becoming_active() {
+    let scene = copied("ill");
+    let (directory, did) = (scene.directory.clone(), scene.did.clone());
+    let moves = directory.log(&did).len();
+    scene.directory.twist(move |req| {
+        if req.method == "POST" {
+            directory.take(&did, solarpds_drisl::from_json(&req.body).unwrap());
+        }
+        (directory.log(&did).len() > moves)
+            .then(|| Reply::error(500, "InternalServerError", "Internal Server Error"))
+    });
+    scene.finish().stopped(&["run this same command again"]);
+    scene.directory.straight();
+    let db = rusqlite::Connection::open(scene.dir.file("here.db")).unwrap();
+    assert_ne!(
+        db.execute("UPDATE same_at SET here = x'00'", []).unwrap(),
+        0
+    );
+    let said = scene.finish().done();
+    says(&said, "already: finishing the move");
+    says(&said, "was not all looked at once more");
+    assert_eq!(active(&scene.here(), &scene.did), Some(true), "{said}");
 }

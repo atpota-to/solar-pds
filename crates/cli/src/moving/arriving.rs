@@ -66,6 +66,10 @@ pub(super) struct Copied {
     pub(super) left: usize,
     /// Those of them that could not be copied.
     pub(super) failed: Few,
+    /// Those of these that are here all the same, from before.
+    pub(super) stale: Few,
+    /// And those that are not.
+    pub(super) absent: Few,
 }
 
 impl Copied {
@@ -90,6 +94,16 @@ impl Copied {
             }
         }
         Ok(false)
+    }
+
+    /// Notes of a space that could not be copied whether it is here all the same.
+    fn missed(&mut self, space: &str, here: bool) {
+        let which = if here {
+            &mut self.stale
+        } else {
+            &mut self.absent
+        };
+        which.add(space);
     }
 }
 
@@ -161,9 +175,12 @@ impl Arriving<'_> {
             unlisted.remove(&listed.space);
             let failed = copied.failed.all;
             copied.count(did, &listed.space, self.bring(listed, moved))?;
-            if left.contains(&listed.space) {
+            let here = self.is_here(listed.space()?)?;
+            if copied.failed.all != failed {
+                copied.missed(&listed.space, here);
+            } else if left.contains(&listed.space) {
                 copied.left += 1;
-            } else if copied.failed.all == failed && self.is_here(listed.space()?)? {
+            } else if here {
                 copied.here += 1;
             }
             Ok(())
@@ -182,9 +199,12 @@ impl Arriving<'_> {
         };
         for space in &unlisted {
             // One that its list leaves out, and that was named or known here.
+            let failed = copied.failed.all;
             if copied.count(did, space, self.unlisted(space, moved))? {
                 spaces += 1;
                 copied.here += 1;
+            } else if copied.failed.all != failed {
+                copied.missed(space, self.is_here(space_of(space)?)?);
             }
         }
         copied.spaces = Some(spaces);
