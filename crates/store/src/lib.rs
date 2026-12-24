@@ -198,6 +198,13 @@ impl Store {
         &self.path
     }
 
+    /// Gives a file that was made just now beside the store to whoever has the store,
+    /// as where root runs a command on one that the server has as somebody else. It has
+    /// to be one that this process made, and not one that it found.
+    pub fn give(&self, made: &std::fs::File) {
+        blob::give(made, &self.path);
+    }
+
     /// The Unix socket a running server listens on for word that another
     /// process has written to the store: `<store>.poke`.
     pub fn poke_path(&self) -> PathBuf {

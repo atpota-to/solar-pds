@@ -176,18 +176,34 @@ fn checkpoint(store: &Store) -> Result<(), solarpds_store::Error> {
 }
 
 /// The file a running `wind-down` holds locked, beside the store and apart
-/// from its files, whose locks are SQLite's.
+/// from its files, whose locks are SQLite's. Root may run a command on a store that
+/// the server has as somebody else, who has to be able to open it as well.
 fn wind_down_lock(store: &Store) -> Result<std::fs::File, String> {
+    use std::io::ErrorKind::AlreadyExists;
     use std::os::unix::fs::OpenOptionsExt;
     let mut name = store.path().as_os_str().to_owned();
     name.push(".wind-down");
-    std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
+    let name = std::path::PathBuf::from(name);
+    // One that is new is no link to anything, and only such a one is given away.
+    let new = std::fs::OpenOptions::new()
+        .create_new(true)
         .write(true)
         .mode(0o600)
-        .open(std::path::PathBuf::from(name))
-        .map_err(|e| format!("the wind-down lock beside the store: {e}"))
+        .open(&name);
+    let lock = match new {
+        Ok(lock) => {
+            store.give(&lock);
+            Ok(lock)
+        }
+        Err(e) if e.kind() == AlreadyExists => std::fs::OpenOptions::new().write(true).open(&name),
+        Err(e) => Err(e),
+    };
+    lock.map_err(|e| {
+        format!(
+            "the wind-down lock beside the store, {}: {e}",
+            name.display()
+        )
+    })
 }
 
 /// Why a wind-down stops short: another command changed the state.

@@ -275,7 +275,7 @@ fn not_led_away(dir: &Path, store: &Path) -> std::io::Result<()> {
 /// Gives a file or a folder that was made just now to whoever has the store's
 /// file, `store`, as SQLite does with the files it makes beside it. Where that
 /// cannot be, it stays with whoever made it.
-fn give(made: &File, store: &Path) {
+pub(crate) fn give(made: &File, store: &Path) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{MetadataExt, fchown};
