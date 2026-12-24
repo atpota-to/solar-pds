@@ -168,10 +168,10 @@ cp -rL store.db.blobs /mnt/copies/
 solarpds wake store.db
 ```
 
-Copy once `wind-down` has said that the power can go, and run it again if it has
-not. `wake` is needed whether the copying went well or not: nobody can write here
-until it has passed. With `-L` what is behind a link is copied too, if the folder
-is one.
+Copy once `wind-down` has said that the store is checkpointed, and run it again
+if it has not. `wake` is needed whether the copying went well or not: nobody can
+write here until it has passed. With `-L` what is behind a link is copied too, if
+the folder is one.
 
 Nothing in a copy is encrypted. It has what everybody here wrote in spaces, the
 keys that sign for the accounts here, and the key that can change their
@@ -186,10 +186,10 @@ A copy is asleep, as the store was when it was taken, and older than what others
 have read from the box since. Put back the latest there is.
 
 An account that has come here since, and was never here before, is not in it,
-though its identity names this server, and is active nowhere. The server it came from still has it as it left,
-deactivated, and makes it active only once the identity names that server again.
-That takes an operation signed by one of the identity's rotation keys, and there
-is no command for it here.
+though its identity names this server, and is active nowhere. The server it came
+from still has it as it left, deactivated, and makes it active only once the
+identity names that server again. That takes an operation signed by one of the
+identity's rotation keys, and there is no command for it here.
 
 Stop the server, and put the file and the folder where they were. See that
 nothing of the old store is left beside them: its `-wal` and `-shm` files are the

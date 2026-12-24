@@ -190,22 +190,22 @@ of the account's own is in a file beside the store, whole and checked, before
 the policy and the members are taken in: a space whose repo cannot be had is
 left here as it was. That takes room for the repo twice for a while. If there is
 room for it only once, the run stops between the two and says so, and the same
-command goes on once there is more. The account is here, deactivated, with a new signing key.
-Last, the old server is asked to email the account a code, and the run says how
-many blobs the records refer to are still not here, which of the DID's rotation
-keys the move will not keep, and the command that finishes it, with all that
-this one was told but for the password. If a space could not be copied, the run
-names it and asks for no code. Run again without `--token`, it carries on where
-it left off: blobs already here are not fetched again, and a repo older than the
-old server's, as an account that moved away from here and was written to since
-leaves behind, is copied again in place of the old one. A repo here newer than
-the old server's is refused rather than copied over, and so is a move while the
-directory names this server: then either a move here was not finished, which
-running the second half again does, with any word for the code by then, or the
-account here is the one that counts and is to be activated. The run gives the
-command for whichever it is. Bytes the old server gives back for a blob that are not
-that blob, and a blob it will not give, are said and passed over, and the rest
-still come.
+command goes on once there is more. The account is here, deactivated, with a new
+signing key. Last, the old server is asked to email the account a code, and the
+run says how many blobs the records refer to are still not here, which of the
+DID's rotation keys the move will not keep, and the command that finishes it,
+with all that this one was told but for the password. If a space could not be
+copied, the run names it and asks for no code. Run again without `--token`, it
+carries on where it left off: blobs already here are not fetched again, and a
+repo older than the old server's, as an account that moved away from here and
+was written to since leaves behind, is copied again in place of the old one. A
+repo here newer than the old server's is refused rather than copied over, and so
+is a move while the directory names this server: then either a move here was not
+finished, which running the second half again does, with any word for the code
+by then, or the account here is the one that counts and is to be activated. The
+run gives the command for whichever it is. Bytes the old server gives back for a
+blob that are not that blob, and a blob it will not give, are said and passed
+over, and the rest still come.
 
 The second run, with `--token` and the code, refuses if anything has been
 written to the old server since the copy, which would be lost, or if a blob
