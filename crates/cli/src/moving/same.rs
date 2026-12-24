@@ -95,6 +95,12 @@ impl Side {
         };
         let settings = store.space_settings(account, space).map_err(fault)?;
         let known = store.space_same(account, space).map_err(fault)?;
+        // A space of the account's own that was deleted here and is forgotten, or was
+        // let go of, leaves a repo with nothing in it. That is nothing the account
+        // has here, and nothing that could be newer than what is there.
+        let own = space.authority().as_str() == account.did;
+        let left = own && settings == Settings::Not;
+        let repo = repo.filter(|repo| !left || !repo.is_empty());
         Ok((Side { settings, repo }, known))
     }
 

@@ -222,8 +222,6 @@ struct World {
 
 /// Whether what is known to be wrong is to be thought of as mended:
 ///
-/// - a space of the account's own that is not here, and in which nothing is
-///   written, is one of which nothing is here;
 /// - the row of half a copy that takes the place of what the other server has not
 ///   seen does not say that it has;
 /// - what was known is forgotten before anything is sent that takes the place of
@@ -330,7 +328,8 @@ impl World {
     }
 
     /// What this server has, as [`Side::here`] gives it: of a space that is known to
-    /// be deleted no repo is told.
+    /// be deleted no repo is told, nor of one of the account's own that is not here one
+    /// with nothing in it.
     fn here(&self) -> Side {
         let copy = &self.at[HERE];
         let settings = match copy.own {
@@ -338,7 +337,7 @@ impl World {
             Own::Deleted => Settings::Deleted,
             Own::Live(members) => Settings::Live(digest(members | 1 << 31)),
         };
-        let hidden = is_mended() && self.is_own && copy.own == Own::Not && copy.records() == 0;
+        let hidden = self.is_own && copy.own == Own::Not && copy.records() == 0;
         let repo = copy.repo.filter(|_| copy.own != Own::Deleted && !hidden);
         Side {
             settings,
