@@ -962,7 +962,8 @@ fn a_space_deleted_here_is_deleted_there_too() {
     );
     scene.moved();
     assert_eq!(members(&scene.new.store(), &own), None);
-    assert!(!said.contains(&theirs), "{said}");
+    let stays = format!("in {theirs} that is not here: it stays there as it is");
+    says(&said, &stays);
     assert!(members(&scene.new.store(), &theirs).is_some());
 }
 

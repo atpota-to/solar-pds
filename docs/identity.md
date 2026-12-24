@@ -293,6 +293,9 @@ they change anything of the space:
   same policy and members as the other, and no repo of the account's in it, gives
   way to that without a question.
 
+What the new server has from before of a space that is not here stays there as it
+is. `move-out` names it, since it is the account's again from then on.
+
 Whether something was changed is told by the digest of what the account wrote,
 and by one of the policy and the members. Which revision is the later tells
 nothing: two servers that do not know of each other each count on. But what is at

@@ -265,3 +265,53 @@ fn a_repo_with_nothing_in_it_goes_to_a_server_that_has_none_then() {
     });
     scene.leave(&[]).done();
 }
+
+/// What the new server has from before is the account's again once the move is
+/// made, whether or not anything of it is here.
+#[test]
+fn what_only_the_new_server_has_is_named_before_it_is_there_again() {
+    let (scene, last) = at_the_third("only-there");
+    let (own, far, did) = (scene.own(), scene.far(), &scene.did);
+    let before = has(&scene, &scene.other);
+    let said = goes_to(&scene, &scene.other, &[]).done();
+    let words = format!("{did} has something from before at {} in ", scene.other.url);
+    let line = said.lines().find(|line| line.starts_with(&words)).unwrap();
+    says(line, "that is not here: it stays there as it is, and is ");
+    says(line, &own);
+    says(line, &far);
+    assert_eq!(has(&scene, &scene.other), before);
+
+    // What went on from there is not, and what is the same at both is not said.
+    moved_by_another_tool(&scene, &scene.other, &last);
+    let first = Pds::start(&scene.dir, "here", &scene.directory);
+    write(&last.store(), did, &far, "third", "at the third", &[]);
+    let said = goes_to(&scene, &first, &["--replace-space", &far]).done();
+    assert!(!said.contains("from before at"), "{said}");
+    assert_eq!(members(&first.store(), &own), None);
+    assert_eq!(notes(&first.store(), did, &far), ["third"]);
+}
+
+/// Whoever has nothing in spaces is not kept from moving by a server that is ill.
+#[test]
+fn who_has_no_spaces_moves_to_a_server_that_does_not_say_what_it_has() {
+    let scene = Scene::going("no-spaces");
+    let other = third(&scene, "third");
+    moved_by_another_tool(&scene, &home(&scene), &other);
+    let mut back = scene.other.clone();
+    back.db = scene.dir.file("third.db");
+    moved_by_another_tool(&scene, &back, &home(&scene));
+    other.twist(|req| {
+        (req.nsid == LIST).then(|| Reply::error(500, "InternalServerError", "Not now"))
+    });
+    let mut args = scene.out_args();
+    args[4] = &other.url;
+    scene.run(args, &[]).done();
+}
+
+/// This server as another one, for a tool that is not this program.
+fn home(scene: &Scene) -> Pds {
+    let mut here = scene.other.clone();
+    here.url = "https://here.test".into();
+    here.db = scene.dir.file("here.db");
+    here
+}

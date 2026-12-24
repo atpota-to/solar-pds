@@ -205,18 +205,37 @@ impl Leaving<'_> {
                 unknown.insert(space.clone());
             }
         }
-        if here.is_empty() && unknown.is_empty() {
+        let some = !here.is_empty() || !unknown.is_empty();
+        if !some && !was_there {
             return Ok(looked);
         }
         let mut asked = (Few::default(), Vec::new());
-        each_space(self.new, did, self.leave, &mut |listed| {
+        let mut only_there = Few::default();
+        let heard = each_space(self.new, did, self.leave, &mut |listed| {
             unknown.remove(&listed.space);
-            if here.remove(&listed.space) {
-                let head = Some(listed.head.clone());
-                self.decide(listed.space()?, head, &mut looked, &mut asked)?;
+            let space = listed.space()?;
+            let head = &listed.head;
+            let is_here = here.remove(&listed.space)
+                && self.decide(space, Some(head.clone()), &mut looked, &mut asked)?;
+            let written = |(_, data)| data != nothing_written();
+            if !is_here
+                && (self.is_own(space) || head.clone().is_ok_and(|h| h.is_some_and(written)))
+            {
+                only_there.add(&listed.space);
             }
             Ok(())
-        })?;
+        });
+        // Whoever has nothing here has nothing to be asked about, and goes also to a
+        // server that does not answer this.
+        if some {
+            heard?;
+        }
+        if only_there.all != 0 {
+            println!(
+                "{did} has something from before at {to} in {only_there} that is not here: it stays \
+                 there as it is, and is {did}'s again once the move is done"
+            );
+        }
         if let Some(space) = unknown.first() {
             return Err(format!(
                 "nothing is known of {space}, which was named to this command: {to} has no such \
@@ -290,19 +309,20 @@ impl Leaving<'_> {
 
     /// Decides on one space, of which `head` is what the list says of the account's
     /// repo, if it names the space. Those that the owner is to be asked about are
-    /// counted in `asked`, with what is to be said of the first of them.
+    /// counted in `asked`, with what is to be said of the first of them. Says whether
+    /// there is anything of it here that could go there.
     fn decide(
         &self,
         space: SpaceRef<'_>,
         head: Option<Result<Option<Head>, String>>,
         looked: &mut Looked,
         (asked, told): &mut (Few, Vec<String>),
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let to = &self.new.base;
         let (here, known) = Side::here(self.store, self.account, space)?;
         // What is left here of a space that is not is not sent.
         if here.settings == Settings::Not && (self.is_own(space) || here.repo.is_none()) {
-            return Ok(());
+            return Ok(false);
         }
         let name = space.as_str().to_owned();
         if self.leave.contains(&name) {
@@ -310,7 +330,7 @@ impl Leaving<'_> {
                 "{space} is left at {to}, as --leave-space asks; what is here of it stays as it is"
             );
             looked.stay.insert(name);
-            return Ok(());
+            return Ok(true);
         }
         let deleted = here.settings == Settings::Deleted;
         let found = self.way(space, &here, known.as_ref(), head)?;
@@ -348,7 +368,7 @@ impl Leaving<'_> {
                 }
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     /// What the new server has of a space, of which `head` is what the list says of
