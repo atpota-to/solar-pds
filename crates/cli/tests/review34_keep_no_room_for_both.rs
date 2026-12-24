@@ -1,0 +1,206 @@
+//! A space of somebody's own comes home. Its repo is in a file beside the store
+//! before its policy and members are taken in, and goes into the store after them.
+//! That takes as long as the repo is large, and as much room once more. If it stops
+//! there, because the disk is full or somebody stops it, and the space is then left
+//! at the other server, `--leave-space` says that what is here of it stays as it is.
+//! Whoever was let in there, once what was not for them had been deleted there, is
+//! not to read it here.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+#[path = "../../store/tests/common/mod.rs"]
+mod common;
+mod mover;
+mod review31_moving;
+
+use mover::*;
+use review31_moving::Scene;
+use solarpds_store::Store;
+use solarpds_store::space::SpaceWrite;
+use solarpds_syntax::RepoPath;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// Who is let in at the other server, once what was not for them is deleted.
+const LATER: &str = "did:plc:laterlaterlaterlaterlate";
+
+/// How many long notes there are.
+const MANY: usize = 1_000;
+
+/// Writes one that is not for everybody and many long ones, some at a time.
+fn write_many(store: &Store, did: &str, uri: &str) {
+    let who = store.account(did).unwrap().unwrap();
+    write(store, did, uri, "secret", "not for everybody", &[]);
+    let long = "long ".repeat(1_000);
+    let all: Vec<(String, Vec<u8>)> = (0..MANY)
+        .map(|n| (format!("{NOTE}/n{n}"), note(&format!("{n} {long}"), &[])))
+        .collect();
+    for some in all.chunks(100) {
+        let some: Vec<SpaceWrite<'_>> = some
+            .iter()
+            .map(|(path, record)| SpaceWrite::Put {
+                path: RepoPath::new(path).unwrap(),
+                record,
+            })
+            .collect();
+        store.space_write(&who, space(uri), &some, now()).unwrap();
+    }
+}
+
+/// Deletes the one that is not for everybody.
+fn unwrite(store: &Store, did: &str, uri: &str) {
+    let who = store.account(did).unwrap().unwrap();
+    let path = format!("{NOTE}/secret");
+    let delete = SpaceWrite::Delete {
+        path: RepoPath::new(&path).unwrap(),
+        or_nothing: false,
+    };
+    store
+        .space_write(&who, space(uri), &[delete], now())
+        .unwrap()
+        .unwrap();
+}
+
+/// Somebody who went to the other server with a space of her own, has deleted a note
+/// in it there since, and has let somebody in after that.
+fn about_to_come(name: &str) -> Scene {
+    let scene = Scene::going(name);
+    let own = scene.own();
+    found(&scene.here(), &scene.did, &own, &[FAR], false);
+    write_many(&scene.here(), &scene.did, &own);
+    scene.leave(&[]).done();
+    let there = scene.other.store();
+    unwrite(&there, &scene.did, &own);
+    enrol(&there, &own, &[LATER]);
+    scene
+}
+
+/// Leaves the space where it is and finishes the move, and holds that whoever was
+/// let in at the other server has nothing here that they were never to read.
+#[track_caller]
+fn nobody_new_reads_the_old(scene: &Scene, first: &str) {
+    let own = scene.own();
+    let words = ["--leave-space", own.as_str()];
+    let mut said = scene.run(scene.in_args(), &words).done();
+    says(&said, "what is here of it stays as it is");
+    let last = [&words[..], &["--token", "12345-ABCDE"]].concat();
+    said += &scene.run(scene.in_args(), &last).done();
+    let here = scene.here();
+    assert_eq!(active(&here, &scene.did), Some(true));
+    let what = notes(&here, &scene.did, &own);
+    let let_in = members(&here, &own).is_some_and(|who| who.contains(&LATER.to_owned()));
+    assert!(
+        !(let_in && what.contains(&"secret".to_owned())),
+        "{LATER} is let in to {own} here, which has \"secret\" in it, and was let in at the \
+         other server only once that was deleted there:\n{first}\n── and then:\n{said}"
+    );
+}
+
+/// Runs `move-in` where a file may be no larger than some MiB, which the repo in a
+/// file is not, and what is written to the store for it is. With as much room on a
+/// disk that is really full it ends in the same way.
+fn with_room_for_it_once(scene: &Scene, words: &[&str]) -> Ran {
+    let program = solarpds(&scene.dir, &[&scene.in_args(), words].concat());
+    let limit = "trap '' XFSZ; ulimit -f 10200; exec \"$0\" \"$@\"";
+    let ran = Command::new("sh")
+        .current_dir(&scene.dir.0)
+        .args(["-c", limit])
+        .arg(program.get_program())
+        .args(program.get_args())
+        .output()
+        .unwrap();
+    let ran = Ran::of(&ran);
+    assert!(!ran.ok, "there was room for both:\n{}", ran.said);
+    says(&ran.said, &format!("{}: database: ", scene.own()));
+    ran
+}
+
+#[test]
+fn a_disk_with_room_for_the_repo_once_does_not_let_in_who_was_let_in_there() {
+    let scene = about_to_come("room-once");
+    let ran = with_room_for_it_once(&scene, &[]);
+    nobody_new_reads_the_old(&scene, &ran.said);
+}
+
+/// The same command goes on once there is room, and asks nothing.
+#[test]
+fn it_goes_on_once_there_is_room() {
+    let scene = about_to_come("room-again");
+    let own = scene.own();
+    with_room_for_it_once(&scene, &[]);
+    scene.copy().done();
+    scene.finish().done();
+    let here = scene.here();
+    let who = vec![FAR.to_owned(), LATER.to_owned()];
+    assert_eq!(members(&here, &own), Some(who));
+    let what = notes(&here, &scene.did, &own);
+    assert_eq!(what, notes(&scene.other.store(), &scene.did, &own));
+    assert!(!what.contains(&"secret".to_owned()));
+}
+
+/// Each server has a space of that name that the other knows nothing of. What is
+/// there was to take the place of what is here, there was no room for it, and the
+/// owner leaves both as they are after all. What is here was never there, so to go
+/// back and come home again with no flag is not to have it replaced.
+#[test]
+fn what_was_left_as_it_is_after_that_is_not_replaced_later_unasked() {
+    let scene = Scene::going("room-other");
+    let own = scene.own();
+    found(&scene.here(), &scene.did, &own, &[FAR], false);
+    write(&scene.here(), &scene.did, &own, "years", "only here", &[]);
+    // The store is as large as a file may be before anything comes.
+    write_many(&scene.here(), &scene.did, &scene.far());
+    let leaving = ["--leave-space", own.as_str()];
+    scene.leave(&leaving).done();
+    let there = scene.other.store();
+    found(&there, &scene.did, &own, &[LATER], false);
+    write_many(&there, &scene.did, &own);
+    let first = with_room_for_it_once(&scene, &["--replace-space", &own]);
+    scene.run(scene.in_args(), &leaving).done();
+    let last = [&leaving[..], &["--token", "12345-ABCDE"]].concat();
+    scene.run(scene.in_args(), &last).done();
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["years"]);
+
+    let mut said = String::new();
+    for run in [Scene::leave, |scene: &Scene, _: &[&str]| scene.copy()] {
+        let ran = run(&scene, &[]);
+        said += &ran.said;
+        if !ran.ok {
+            says(&ran.said, "--replace-space");
+            return;
+        }
+    }
+    assert!(
+        notes(&scene.here(), &scene.did, &own).contains(&"years".to_owned()),
+        "what was written here only is gone, and nothing was asked:\n{}\n── and then:\n{said}",
+        first.said
+    );
+}
+
+/// Somebody stops it while the repo goes into the store, which takes about a second
+/// for these thousand notes.
+#[test]
+fn a_run_stopped_while_the_repo_goes_in_does_not_let_in_who_was_let_in_there() {
+    let scene = about_to_come("room-stopped");
+    let own = scene.own();
+    let mut child = solarpds(&scene.dir, &scene.in_args())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let here = scene.here();
+    let since = Instant::now();
+    while members(&here, &own).is_none_or(|who| !who.contains(&LATER.to_owned())) {
+        assert!(child.try_wait().unwrap().is_none(), "it is over");
+        assert!(since.elapsed() < Duration::from_secs(60));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    nobody_new_reads_the_old(&scene, "(stopped)");
+}
