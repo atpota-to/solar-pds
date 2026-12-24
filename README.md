@@ -180,7 +180,7 @@ The toolchain is pinned in `rust-toolchain.toml`, and `rustup` installs it on
 first use.
 
 ```sh
-cargo test --workspace
+tools/run-tests.py --workspace   # as cargo test does, several at once
 python3 tools/check-vectors.py
 python3 tools/budget.py
 tools/compare-reference.sh    # needs Node; compares with the reference implementation

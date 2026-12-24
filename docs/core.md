@@ -297,7 +297,8 @@ fails the build.
 ## running it
 
 ```sh
-cargo test --workspace            # everything, about 15 seconds
+cargo test -p solarpds-mst        # one crate; the whole workspace takes minutes
+tools/run-tests.py --workspace    # all of it, several programs at once
 python3 tools/check-vectors.py    # every official test file accounted for
 python3 tools/budget.py           # measure against budgets.toml
 tools/compare-reference.sh        # side by side with the reference; needs Node

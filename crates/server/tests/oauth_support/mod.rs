@@ -605,11 +605,17 @@ impl Reply {
     }
 }
 
-/// A connection to the server.
+/// A connection to the server. An answer is waited for longer under emulation, where
+/// one that takes a second elsewhere has taken more than twenty beside other programs.
 pub fn connect(server: &Server) -> TcpStream {
     let stream = TcpStream::connect(server.address).unwrap();
+    let wait = if solarpds_testkit::run::is_emulated() {
+        120
+    } else {
+        20
+    };
     stream
-        .set_read_timeout(Some(Duration::from_secs(20)))
+        .set_read_timeout(Some(Duration::from_secs(wait)))
         .unwrap();
     stream
 }
