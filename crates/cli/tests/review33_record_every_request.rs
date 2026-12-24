@@ -104,10 +104,14 @@ fn take_back(scene: &Scene, store: &Store) {
     }
 }
 
+/// What is looked at after a run that was meddled with: the scene, the spaces, what
+/// was here of them before it, and what was done to it.
+type Then<'a> = dyn Fn(&Scene, &[String], &BTreeMap<String, Kept>, &str) + 'a;
+
 /// Goes through the requests of the second move out, as many as there are, and gives
 /// each scene to `then` once the run was meddled with, with what was here before that
 /// and what was done to it.
-fn at_each(name: &str, then: &dyn Fn(&Scene, &[String], &BTreeMap<String, Kept>, &str)) {
+fn at_each(name: &str, then: &Then<'_>) {
     for at in 0.. {
         for how in some_of(at) {
             let (scene, uris) = home_again(&format!("again-{name}-{at}-{how:?}"));

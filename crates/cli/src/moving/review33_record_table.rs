@@ -627,10 +627,8 @@ impl World {
         if here.settings == Settings::Deleted {
             return (false, there.is_live());
         }
-        if self.is_own {
-            if !there.is_live() {
-                self.row = Some(half_sent(&here, server));
-            }
+        if self.is_own && !there.is_live() {
+            self.row = Some(half_sent(&here, server));
         }
         if let Some(row) = &mut self.row
             && row.server == server
