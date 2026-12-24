@@ -184,3 +184,29 @@ fn nor_does_the_newcomers_own_second_run_while_that_server_is_asleep() {
         two.newcomer
     );
 }
+
+/// Anybody can have the directory say that they go by the newcomer's name. The command
+/// that is printed then is for the account that says so, and has the keys of that one:
+/// with the newcomer's password and code nothing comes of it.
+#[test]
+fn nor_does_one_who_says_that_they_go_by_the_newcomers_name() {
+    let two = Two::new("r36-name");
+    let scene = &two.scene;
+    let (key, log) = (her_key(), scene.directory.log(&scene.did));
+    let mut state = scene.directory.state(&scene.did);
+    state.also_known_as = vec!["at://newcomer.test".to_owned()];
+    let prev = plc::cid(log.last().unwrap()).unwrap();
+    let op = plc::sign(&state.operation(Some(&prev)), &key).unwrap();
+    scene.directory.take(&scene.did, op);
+
+    two.newcomer_copies().done();
+    two.third.twist(|_| {
+        let words = "Invalid identifier or password";
+        Some(Reply::error(401, "AuthenticationRequired", words))
+    });
+    let said = two.newcomer_copies().stopped(&[&scene.did]);
+    two.third.straight();
+    pasted(&scene.dir, &printed(&said, "solarpds move-in"));
+    let keys = scene.directory.state(&two.newcomer).rotation_keys;
+    assert!(!keys.contains(&key.public().to_did_key()), "{said}");
+}

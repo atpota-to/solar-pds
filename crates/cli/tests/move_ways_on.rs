@@ -342,10 +342,10 @@ fn whoever_lives_here_and_is_not_active_is_not_made_so_by_a_move_of_another() {
     assert_eq!(active(&scene.here(), &scene.stays), Some(false), "{said}");
 }
 
-/// Whoever signs in by an address is found by what the directory says, which is not
-/// known here yet of the one who is on the way.
+/// Whoever signs in by an address may be the one whose move is to be finished, or may be
+/// somebody else. So that one is named, with what to say if it is, and nothing is done.
 #[test]
-fn whoever_comes_is_found_without_a_name_that_the_directory_knows() {
+fn whoever_gives_a_name_that_the_directory_does_not_know_is_told_which_to_give() {
     let scene = Scene::coming("by-address");
     taken_unanswered(&scene);
     let line = format!("solarpds deactivate here.db {}", scene.stays);
@@ -356,8 +356,12 @@ fn whoever_comes_is_found_without_a_name_that_the_directory_knows() {
     let mut args = scene.in_args();
     let name = args.iter().position(|arg| *arg == "mover.test").unwrap();
     args[name] = "mover@example.com";
-    let said = scene.run(args, &["--token", "12345-ABCDE"]);
-    said.stopped(&["has moved here"]);
+    let last = ["--token", "12345-ABCDE"];
+    let give = format!("--handle {}", scene.did);
+    scene.run(args.clone(), &last).stopped(&[&give]);
+    assert!(!whereabouts(&scene).here);
+    args[name] = &scene.did;
+    scene.run(args, &last).stopped(&["has moved here"]);
     assert!(whereabouts(&scene).here);
     assert_eq!(active(&scene.here(), &scene.stays), Some(false));
 }

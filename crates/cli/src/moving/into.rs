@@ -24,6 +24,25 @@ const KEYS_BEFORE: usize = 16;
 /// about, when the old server cannot say whose move is to be finished.
 const MOST_LOOKED_AT: usize = 100;
 
+/// Whose move there is to finish here, as far as can be told without the old server.
+enum Named {
+    /// That of the account that goes by the name that was given, with what its DID is.
+    This(String, State),
+    /// That of one that goes by another name. It may be the same, as where an e-mail
+    /// address was given, or somebody else's, so nothing is done for it.
+    Another(String),
+    /// Nobody's, or that of several.
+    Nobody,
+}
+
+/// What is said of an account that may be meant, and may be somebody else's.
+fn is_another(did: &str) -> String {
+    format!(
+        "{did} is here and active nowhere, though the PLC directory names this server for it. If \
+         that is the account that moves, run this same command again with --handle {did}"
+    )
+}
+
 /// What `move-in` was given.
 struct MoveIn<'a> {
     /// The path of the store the account comes to.
@@ -177,8 +196,21 @@ impl MoveIn<'_> {
     }
 
     /// What there is to do for an account that is here and not active though its identity
-    /// names this server: the one that counts, however it came to be deactivated.
-    fn way_on(&self, store: &Store, account: &Account, state: &State) -> Result<String, String> {
+    /// names this server: the one that counts, however it came to be deactivated. `why`
+    /// is why the old server did not let it in, if it did not: it may only be asleep, and
+    /// nothing but this brings what the account has in spaces there.
+    ///
+    /// Then who is asking is not known, only that the directory has the name that was
+    /// given for this account, and an account can have any name put there. The command has
+    /// its rotation keys, and so its DID and not that name: nobody else is to give those
+    /// to an identity of their own by it.
+    fn way_on(
+        &self,
+        store: &Store,
+        account: &Account,
+        state: &State,
+        why: Option<&Failed>,
+    ) -> Result<String, String> {
         let (did, from) = (&account.did, self.from);
         if !Self::is_unfinished(store, account, state)? {
             return Ok(format!(
@@ -192,11 +224,34 @@ impl MoveIn<'_> {
         let ours = self.rotation_keys(store)?;
         let mut recovery = state.rotation_keys.clone();
         recovery.retain(|key| ours.last() != Some(key));
+        let (finishes, handle) = match why {
+            None => (
+                "This finishes the move, with any word for the code".to_owned(),
+                self.handle,
+            ),
+            Some(why) if why.is_refusal() => (
+                format!(
+                    "If the name or the password was not right, run this same command again with the \
+                     right one. If {did} has no account at {from} any more, this says what to do, \
+                     with any word for the code"
+                ),
+                did.as_str(),
+            ),
+            Some(_) => (
+                format!(
+                    "If {from} is only asleep, or is not the address of the server that {did} comes \
+                     from, run this same command again when that answers. If it is gone for good, \
+                     this finishes the move without what was written there since the copy that is \
+                     here, which nothing brings afterwards, with any word for the code"
+                ),
+                did.as_str(),
+            ),
+        };
         Ok(format!(
             "the PLC directory names this server for {did}, not {from}, and {did} is not active here \
              yet, as where a move here was not finished, or where this store was put back to a copy \
-             made while {did} was away. This finishes the move, with any word for the code:\n  {}",
-            self.second_run(&recovery)
+             made while {did} was away. {finishes}:\n  {}",
+            self.second_run(handle, &recovery)
         ))
     }
 
@@ -204,16 +259,20 @@ impl MoveIn<'_> {
     /// there is to do if it is to be active here all the same: that server may be gone by
     /// then, or have the account no more.
     fn not_let_in(&self, why: Failed) -> String {
-        let named = || {
+        let more = || {
             let store = open(self.store, false)?;
-            let Some((did, state)) = self.named_here(&store)? else {
-                return Ok(None);
-            };
-            let account = self.account(&store, &did)?;
-            self.way_on(&store, &account, &state).map(Some)
+            Ok::<_, String>(match self.named_here(&store)? {
+                Named::Nobody => None,
+                Named::Another(did) => Some(is_another(&did)),
+                Named::This(did, state) => {
+                    let account = self.account(&store, &did)?;
+                    let way_on = self.way_on(&store, &account, &state, Some(&why))?;
+                    Some(format!("But {way_on}"))
+                }
+            })
         };
-        match named() {
-            Ok::<_, String>(Some(way_on)) => format!("{}. But {way_on}", unended(&why.words)),
+        match more() {
+            Ok(Some(more)) => format!("{}. {more}", unended(&why.words)),
             _ => why.words,
         }
     }
@@ -244,7 +303,7 @@ impl MoveIn<'_> {
             let Some(account) = &here else {
                 return Err(self.is_lost(&did));
             };
-            return Err(self.way_on(&store, account, &state)?);
+            return Err(self.way_on(&store, account, &state, None)?);
         }
         let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &did)])?;
         let latest_rev = revision(&latest).ok_or("the old server names no revision")?;
@@ -350,7 +409,7 @@ impl MoveIn<'_> {
         println!(
             "{} has been asked to email a code to the account's address. Finish with:\n  {}",
             self.from,
-            self.second_run(&self.recovery)
+            self.second_run(self.handle, &self.recovery)
         );
         Ok(())
     }
@@ -358,15 +417,16 @@ impl MoveIn<'_> {
     /// The command that finishes the move, with all that this run was told and
     /// the second has to be told as well: it is run as it is printed, once the
     /// password and the code are in it. A space that `--replace-space` named is a
-    /// copy like any other by then. `recovery` are the owner's own rotation keys.
-    fn second_run(&self, recovery: &[String]) -> String {
+    /// copy like any other by then. `handle` is the name to sign in by, and `recovery` are
+    /// the owner's own rotation keys.
+    fn second_run(&self, handle: &str, recovery: &[String]) -> String {
         let mut words = vec![
             "solarpds move-in".to_owned(),
             typed(self.store),
             "--from".to_owned(),
             typed(self.from),
             "--handle".to_owned(),
-            typed(self.handle),
+            typed(handle),
             "--password <password> --hostname".to_owned(),
             typed(self.hostname),
         ];
@@ -701,16 +761,19 @@ impl MoveIn<'_> {
     /// done.
     fn finish_alone(&self, why: Failed) -> Result<(), String> {
         let store = open(self.store, false)?;
-        let Some((did, now)) = self.named_here(&store)? else {
-            return Err(why.words);
+        let (did, now) = match self.named_here(&store)? {
+            Named::This(did, now) => (did, now),
+            Named::Another(did) => {
+                return Err(format!("{}. {}", unended(&why.words), is_another(&did)));
+            }
+            Named::Nobody => return Err(why.words),
         };
         writes_open(&store, self.store)?;
         let not_yet = |why: String| self.not_yet(&store, &did, why);
         keep_identity(&store, &did, &now).map_err(not_yet)?;
         // It is there, and may only have been given the wrong password. With the right
         // one it can be asked what was written there since.
-        let refused =
-            matches!(why.status, Some(400..=499)) && why.error.is_some() && !why.no_such_method();
+        let refused = why.is_refusal();
         let (from, why) = (self.from, unended(&why.words));
         let named = format!(
             "{why}. The PLC directory names {} and this store's keys for {did} already",
@@ -740,11 +803,11 @@ impl MoveIn<'_> {
         ))
     }
 
-    /// The account that is not active here though the directory names this server
-    /// and this store's keys for it, with what its DID is: the one that goes by the
-    /// name that was given, or the only one of which the document that is kept here does
-    /// not say so yet. Any other lives here, and was deactivated since it came.
-    fn named_here(&self, store: &Store) -> Result<Option<(String, State)>, String> {
+    /// Which account is not active here though the directory names this server and this
+    /// store's keys for it: the one that goes by the name that was given. If there is none,
+    /// it is said which one it may be: the only one of which the document that is kept here
+    /// does not say so yet. Any other lives here, and was deactivated since it came.
+    fn named_here(&self, store: &Store) -> Result<Named, String> {
         let fault = |e: solarpds_store::Error| e.to_string();
         let (mut found, mut looked, mut failed) = (Vec::new(), 0, 0);
         for did in store.account_dids().map_err(fault)? {
@@ -772,14 +835,17 @@ impl MoveIn<'_> {
             };
             if names(&now, &self.address()) && has_its_key(store, &account, &now)? {
                 if did == self.handle || now.handle() == Some(self.handle) {
-                    return Ok(Some((did, now)));
+                    return Ok(Named::This(did, now));
                 }
                 if is_news(store, &account, &now)? {
-                    found.push((did, now));
+                    found.push(did);
                 }
             }
         }
-        Ok(found.pop().filter(|_| found.is_empty()))
+        Ok(match (found.pop(), found.is_empty()) {
+            (Some(did), true) => Named::Another(did),
+            _ => Named::Nobody,
+        })
     }
 
     /// An account that is here.

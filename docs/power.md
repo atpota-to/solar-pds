@@ -219,8 +219,9 @@ Then:
    in it as it was when it left, deactivated, and is active nowhere. The first run
    of the `move-in` that it came by prints the command that finishes its move once
    more, with what it has in spaces at the other server. If it has no account there
-   any more, or that server is gone, the command finishes the move without it, or
-   says what does.
+   any more, the command says what to do instead. If that server is gone, it finishes
+   the move without what was written there. It does the same if that server is only
+   asleep, and nothing brings the rest afterwards: wait until it answers.
 
    What either of these two posted in public while it was away is not brought by
    anything. It is still at the other server, until the account moves there once

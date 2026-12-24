@@ -77,6 +77,12 @@ impl Failed {
         self.status == Some(401) || (self.status == Some(400) && self.is("ExpiredToken"))
     }
 
+    /// Whether that server is there and says no. Of a sign-in that is so if it does not
+    /// know the account, or not with that password.
+    pub(super) fn is_refusal(&self) -> bool {
+        matches!(self.status, Some(400..=499)) && self.error.is_some() && !self.no_such_method()
+    }
+
     /// Whether the answer says that the server has no method of this name, as
     /// one from before it was thought of has not. A server that is ill, or slow,
     /// or refuses this request alone does not say so.
