@@ -3,10 +3,11 @@
 //! what there is to copy, and moving out for what the new server took.
 
 use super::remote::{Failed, Remote, text_of};
+use super::same::Side;
 use super::space_of;
 use solarpds_drisl::Value;
 use solarpds_store::Store;
-use solarpds_store::space::{Settings, SpaceError, archive_settings};
+use solarpds_store::space::{Settings, SpaceError, archive_settings, nothing_written};
 use solarpds_syntax::{SpaceRef, Tid};
 use std::collections::HashSet;
 use std::fs::File;
@@ -169,6 +170,34 @@ pub(super) fn head_there(server: &Remote, space: &str, did: &str) -> Result<Opti
             ),
         }),
     }
+}
+
+/// What a server has of a space, with the archive that its settings came in if the
+/// space is the account's `own`. `head` is where the account's repo in it stands
+/// there, if the list has said that.
+///
+/// Of one of its own that is not there the repo is asked for all the same: a list,
+/// if it names such a space, may be of before. What was written in it is gone with
+/// a space that is deleted, and stays where an account has only moved on.
+pub(super) fn side_there(
+    server: &Remote,
+    space: SpaceRef<'_>,
+    did: &str,
+    store: &Store,
+    head: Option<Option<Head>>,
+) -> Result<(Side, Option<File>), Failed> {
+    let (settings, file) = if space.authority().as_str() == did {
+        settings_there(server, space, store)?
+    } else {
+        (Settings::Not, None)
+    };
+    let gone = settings == Settings::Deleted;
+    let head = match head.filter(|_| !gone) {
+        Some(head) => head,
+        None => head_there(server, space.as_str(), did)?
+            .filter(|(_, data)| !gone || *data != nothing_written()),
+    };
+    Ok((Side::there(settings, head), file))
 }
 
 /// What a server has of a space besides the repos in it, where the account is the

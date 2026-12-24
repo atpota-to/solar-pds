@@ -1,0 +1,152 @@
+//! An account that goes on from one server to a third, or to one whose list of
+//! its spaces leaves something out: what is there of a space is asked for by the
+//! space's name before anything takes its place, and what is left of one where it
+//! has only gone on from is not taken for one that was deleted.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+#[path = "../../store/tests/common/mod.rs"]
+mod common;
+mod mover;
+mod review31_moving;
+mod review32_home;
+
+use mover::*;
+use review31_moving::Scene;
+use review32_home::*;
+use serde_json::{Value as Json, json};
+
+/// Has the list of a server leave these spaces out.
+fn leaves_out(pds: &Pds, out: &[&String]) {
+    let (out, at): (Vec<String>, Pds) =
+        (out.iter().map(|one| (*one).clone()).collect(), pds.clone());
+    pds.twist(move |req| {
+        (req.nsid == LIST).then(|| {
+            let mut page: Json = serde_json::from_slice(&at.answer(req).body).unwrap();
+            if let Some(all) = page["spaces"].as_array_mut() {
+                all.retain(|one| !out.iter().any(|out| one["space"] == json!(out)));
+            }
+            Reply::json(&page)
+        })
+    });
+}
+
+/// What a server has of the account's own space, and of what it wrote in it and in
+/// somebody else's.
+fn has(scene: &Scene, pds: &Pds) -> (Option<Vec<String>>, Vec<String>, Vec<String>) {
+    let store = pds.store();
+    (
+        members(&store, &scene.own()),
+        notes(&store, &scene.did, &scene.own()),
+        notes(&store, &scene.did, &scene.far()),
+    )
+}
+
+/// An account that is at the third server, which it was taken to by a tool that
+/// knows nothing of spaces, and has something in both spaces at both others.
+fn at_the_third(name: &str) -> (Scene, Pds) {
+    let scene = Scene::going(name);
+    let (own, far) = (scene.own(), scene.far());
+    found(&scene.here(), &scene.did, &own, &[FAR], false);
+    for uri in [&own, &far] {
+        write(&scene.here(), &scene.did, uri, "first", "at the first", &[]);
+    }
+    scene.leave(&[]).done();
+    for uri in [&own, &far] {
+        write(
+            &scene.other.store(),
+            &scene.did,
+            uri,
+            "second",
+            "at the second",
+            &[],
+        );
+    }
+    let last = third(&scene, "third");
+    moved_by_another_tool(&scene, &scene.other, &last);
+    (scene, last)
+}
+
+/// Goes from the third server to another, by the program there.
+fn goes_to(scene: &Scene, to: &Pds, more: &[&str]) -> Ran {
+    let args = scene.out_args().into_iter().map(|word| match word {
+        "here.db" => "third.db",
+        word if word == scene.other.url => &to.url,
+        word => word,
+    });
+    let args: Vec<&str> = args.chain(more.iter().copied()).collect();
+    Ran::of(&solarpds(&scene.dir, &args).output().unwrap())
+}
+
+#[test]
+fn what_a_list_leaves_out_is_asked_about_before_it_is_replaced() {
+    let (scene, last) = at_the_third("left-out");
+    let (own, far) = (scene.own(), scene.far());
+    found(&last.store(), &scene.did, &own, &[], false);
+    for uri in [&own, &far] {
+        write(&last.store(), &scene.did, uri, "third", "at the third", &[]);
+    }
+    let before = has(&scene, &scene.other);
+    assert_eq!(before.2, ["first", "second"]);
+    for out in [&[&own, &far][..], &[&own], &[&far], &[]] {
+        leaves_out(&scene.other, out);
+        goes_to(&scene, &scene.other, &[]).stopped(&[
+            "2 of ",
+            &format!("--replace-space {own} to have "),
+            &format!("--replace-space {far} to have "),
+            "Nothing was changed at either server",
+        ]);
+        assert_eq!(has(&scene, &scene.other), before);
+    }
+    leaves_out(&scene.other, &[&own, &far]);
+    let more = ["--replace-space", &own, "--replace-space", &far];
+    // It has all of it by then, whatever its list says.
+    let said = goes_to(&scene, &scene.other, &more).done();
+    assert!(!said.contains("is not let go of"), "{said}");
+    let is = (
+        Some(vec![]),
+        vec!["third".to_owned()],
+        vec!["third".to_owned()],
+    );
+    assert_eq!(has(&scene, &scene.other), is);
+    assert_eq!(members(&last.store(), &own), None);
+}
+
+#[test]
+fn what_is_left_where_a_space_went_on_from_is_not_replaced_unasked() {
+    // The first server has let go of the space, with what had been written until
+    // then. The account made another of that name since, at the third.
+    let (scene, last) = at_the_third("went-on");
+    let own = scene.own();
+    let here = scene.here();
+    assert_eq!(members(&here, &own), None);
+    assert_eq!(notes(&here, &scene.did, &own), ["first"]);
+    found(&last.store(), &scene.did, &own, &[], false);
+    write(
+        &last.store(),
+        &scene.did,
+        &own,
+        "third",
+        "at the third",
+        &[],
+    );
+    drop(here);
+    let first = Pds::start(&scene.dir, "here", &scene.directory);
+
+    goes_to(&scene, &first, &[]).stopped(&[
+        "1 of ",
+        &format!("{own}: here there are 1 records in it"),
+        "has what was written in it before it went on from there, at revision ",
+        &format!("--replace-space {own} to have "),
+    ]);
+    assert_eq!(notes(&first.store(), &scene.did, &own), ["first"]);
+    goes_to(&scene, &first, &["--replace-space", &own]).done();
+    let there = first.store();
+    assert_eq!(notes(&there, &scene.did, &own), ["third"]);
+    assert_eq!(members(&there, &own), Some(vec![]));
+}

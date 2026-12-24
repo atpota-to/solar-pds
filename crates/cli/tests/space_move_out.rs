@@ -33,6 +33,7 @@ const OTHER_PICTURE: &[u8] = b"\x89PNG what was seen far away";
 const IMPORT: &str = "com.atproto.space.importRepo";
 const IMPORT_META: &str = "com.atproto.space.importSpaceMeta";
 const LIST: &str = "com.atproto.space.listSpaces";
+const EXPORT_META: &str = "com.atproto.space.exportSpaceMeta";
 
 /// Two accounts here, one of which is on its way to another PDS.
 struct Scene {
@@ -466,9 +467,13 @@ fn names(archive: &[u8], space: &str) -> bool {
 /// everything here as it was, and says what was said.
 fn given_up(scene: &Scene, nsid: &'static str, reply: Reply, saying: &[&str]) -> String {
     let before = scene.spaces_here();
-    scene
-        .new
-        .twist(move |req| (req.nsid == nsid).then(|| reply.clone()));
+    // Where a repo stands is only answered so once one has been taken in: before
+    // that it is asked for whatever may be there.
+    let mut taken = nsid != "com.atproto.space.getLatestCommit";
+    scene.new.twist(move |req| {
+        taken |= req.nsid == IMPORT;
+        (taken && req.nsid == nsid).then(|| reply.clone())
+    });
     let said = scene.leave().stopped(saying);
     says(&said, "is active here again");
     scene.as_it_was(&before);
@@ -897,9 +902,13 @@ fn a_new_server_that_lost_a_space_does_not_have_it_let_go_of_here() {
         if req.nsid == "com.atproto.server.activateAccount" {
             flag.store(true, Ordering::SeqCst);
         }
-        // From then on it says nothing of the space.
-        (req.nsid == LIST && flag.load(Ordering::SeqCst))
-            .then(|| Reply::json(&json!({"spaces": [{"space": far}]})))
+        // From then on it says nothing of the space, nor if it is asked for it.
+        match req.nsid.as_str() {
+            _ if !flag.load(Ordering::SeqCst) => None,
+            LIST => Some(Reply::json(&json!({"spaces": [{"space": far}]}))),
+            EXPORT_META => Some(Reply::error(400, "SpaceNotFound", "Space not found")),
+            _ => None,
+        }
     });
     scene.leave().stopped(&[
         "does not have",
@@ -1037,6 +1046,9 @@ fn nothing_is_taken_for_gone_along_while_a_space_is_kept_back() {
             Some(new.answer(req))
         }
         LIST if moved.load(Ordering::SeqCst) => Some(Reply::json(&list)),
+        EXPORT_META if moved.load(Ordering::SeqCst) => {
+            Some(Reply::error(400, "SpaceNotFound", "Space not found"))
+        }
         _ => None,
     });
     scene

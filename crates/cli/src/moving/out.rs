@@ -287,7 +287,7 @@ impl Going<'_> {
         // And what it has from a time the account was there before.
         let named = !(self.replace.is_empty() && self.leave.is_empty());
         let looked = if !self.without_spaces && (there || named) {
-            Some(leaving.look()?)
+            Some(leaving.look(there)?)
         } else {
             None
         };
@@ -313,7 +313,7 @@ impl Going<'_> {
         let looked = match looked {
             Some(looked) if leaving.is_still(&looked)? => looked,
             None if self.without_spaces || leaving.deleted()?.is_empty() => Looked::default(),
-            _ => leaving.look()?,
+            _ => leaving.look(there)?,
         };
         let ours = rotation.public().to_did_key();
         let wanted = send_to_new(store, account, self.state, &leaving, &ours)?;

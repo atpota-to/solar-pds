@@ -53,7 +53,8 @@ impl Repo {
 pub(super) struct Side {
     /// The settings, if the space is the account's own; [`Settings::Not`] of any
     /// other. Of its own the other server says that it is there or that it is
-    /// gone, and never which of the two reasons there are for that.
+    /// gone, and never which of the two reasons there are for that: see
+    /// [`Side::is_left_over`].
     pub(super) settings: Settings,
     /// The account's repo in it, if there is one.
     pub(super) repo: Option<Repo>,
@@ -101,6 +102,13 @@ impl Side {
     /// Whether the account has written anything in it that is there.
     pub(super) fn is_written(&self) -> bool {
         self.repo.is_some_and(|repo| !repo.is_empty())
+    }
+
+    /// Whether this, which is there, is what is left of a space of the account's own
+    /// that has gone on from there to another server with it. One that was deleted
+    /// has nothing in it.
+    pub(super) fn is_left_over(&self) -> bool {
+        self.settings == Settings::Deleted && self.repo.is_some()
     }
 
     /// Whether there is nothing of it at all.
@@ -220,6 +228,16 @@ pub(super) fn way(
     let there_is = been_here == (true, true) && !comes_back;
 
     match (here_is, there_is) {
+        // What is left there of one that went on from there is not to be brought,
+        // and tells nothing of what became of it. To send one there is to have it
+        // take the place of that.
+        _ if there.is_left_over() => {
+            if going == Going::In || !here.is_live() || been_here.1 {
+                Way::Ours
+            } else {
+                Way::Ask
+            }
+        }
         (true, true) => Way::Same,
         // It comes back with what was written in it here since it was let go of.
         _ if going == Going::In && comes_back && been_here == (true, true) && !seen_there.1 => {
@@ -476,6 +494,30 @@ mod tests {
         assert_eq!(way(In, &here, &there, Some(&far), ""), Ask);
         let unnamed = known("", true, ".aA");
         assert_eq!(way(In, &here, &there, Some(&unnamed), ""), Ask);
+    }
+
+    /// One of the account's own that went on to another server from there: what was
+    /// written in it is there still, and the space is not. It was not deleted.
+    #[test]
+    fn what_is_left_there_of_a_space_that_went_on_is_not_brought_and_not_replaced_unasked() {
+        for server in [THIS, THIRD] {
+            let own = known(server, true, "saA");
+            for (here, there, out) in [
+                ("sa", "xA", Ours),
+                ("tb", "xA", Ours),
+                ("sb", "xb", Ours),
+                ("sa", "xb", Ask),
+                ("tb", "xc", Ask),
+                // Nothing is sent of what is not here.
+                (".a", "xA", Ours),
+                (".a", "xb", Ours),
+                ("x.", "xb", Ours),
+            ] {
+                is(here, there, Some(&own), [Ours, out]);
+            }
+        }
+        is("sa", "xa", None, [Ours, Ours]);
+        is("sa", "xb", None, [Ours, Ask]);
     }
 
     #[test]

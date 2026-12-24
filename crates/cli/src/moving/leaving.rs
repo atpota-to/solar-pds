@@ -14,7 +14,7 @@
 //! account comes home, what the other server has of them then is what became of
 //! them.
 
-use super::listed::{Head, each_space, head_there, settings_there};
+use super::listed::{Head, each_space, head_there, settings_there, side_there};
 use super::remote::{Failed, Remote, object};
 use super::same::{Going, Side, Way, half_sent, same_now, way};
 use super::{Few, address, recommended, space_of, typed, unended};
@@ -189,8 +189,9 @@ impl Leaving<'_> {
     /// the account was there before, and decides what is to be done with each.
     /// Nothing has been changed by then. It is an error if the owner is to say
     /// what is to be done with one, and all that can be said of those has been
-    /// said.
-    pub(super) fn look(&self) -> Result<Looked, String> {
+    /// said. `was_there` is whether the account was there before this run: of one
+    /// that it made there is nothing but what the list names.
+    pub(super) fn look(&self, was_there: bool) -> Result<Looked, String> {
         let (did, to) = (self.account.did.as_str(), self.new.base.as_str());
         let mut looked = Looked {
             stood: self.stands()?,
@@ -211,12 +212,8 @@ impl Leaving<'_> {
         each_space(self.new, did, self.leave, &mut |listed| {
             unknown.remove(&listed.space);
             if here.remove(&listed.space) {
-                self.decide(
-                    listed.space()?,
-                    listed.head.clone(),
-                    &mut looked,
-                    &mut asked,
-                )?;
+                let head = Some(listed.head.clone());
+                self.decide(listed.space()?, head, &mut looked, &mut asked)?;
             }
             Ok(())
         })?;
@@ -227,27 +224,11 @@ impl Leaving<'_> {
             ));
         }
         for name in &here {
-            let space = space_of(name)?;
-            let known = self
-                .store
-                .space_same(self.account, space)
-                .map_err(|e| e.to_string())?;
-            // A list may leave out what is there, so what is known to have been
-            // is asked for by its name.
-            let was = known.is_some_and(|known| {
-                matches!(known.settings, Settings::Live(_))
-                    || known
-                        .there
-                        .is_some_and(|(_, data)| data != nothing_written())
-            });
+            // A list may leave out what is there, so each is asked for by its name.
             if self.leave.contains(name) {
                 looked.stay.insert(name.clone());
-            } else if was {
-                let head = match head_there(self.new, name, did) {
-                    Err(e) if e.status.is_some() => Err(e.words),
-                    head => Ok(head?),
-                };
-                self.decide(space, head, &mut looked, &mut asked)?;
+            } else if was_there {
+                self.decide(space_of(name)?, None, &mut looked, &mut asked)?;
             }
         }
         let (asked, told) = asked;
@@ -307,13 +288,13 @@ impl Leaving<'_> {
         space.authority().as_str() == self.account.did
     }
 
-    /// Decides on one space, in which the account's repo is there at `head`, or
-    /// why that is not known. Those that the owner is to be asked about are
+    /// Decides on one space, of which `head` is what the list says of the account's
+    /// repo, if it names the space. Those that the owner is to be asked about are
     /// counted in `asked`, with what is to be said of the first of them.
     fn decide(
         &self,
         space: SpaceRef<'_>,
-        head: Result<Option<Head>, String>,
+        head: Option<Result<Option<Head>, String>>,
         looked: &mut Looked,
         (asked, told): &mut (Few, Vec<String>),
     ) -> Result<(), String> {
@@ -370,30 +351,25 @@ impl Leaving<'_> {
         Ok(())
     }
 
-    /// What the new server has of a space, in which the account's repo is there
-    /// at `head`, and what is to be done with it, where `here` and `known` are what
-    /// [`Side::here`] says of it. Or why that server does not say what it has, which
-    /// is a fault of this space alone.
+    /// What the new server has of a space, of which `head` is what the list says of
+    /// the account's repo, and what is to be done with it, where `here` and `known`
+    /// are what [`Side::here`] says of it. Or why that server does not say what it
+    /// has, which is a fault of this space alone.
     fn way(
         &self,
         space: SpaceRef<'_>,
         here: &Side,
         known: Option<&SameAt>,
-        head: Result<Option<Head>, String>,
+        head: Option<Result<Option<Head>, String>>,
     ) -> Result<Result<(Side, Way), String>, String> {
-        let head = match head {
+        let head = match head.transpose() {
             Ok(head) => head,
             Err(why) => return Ok(Err(why)),
         };
-        let settings = if self.is_own(space) {
-            match settings_there(self.new, space, self.store) {
-                Err(e) if e.status.is_some() => return Ok(Err(e.words)),
-                there => there?.0,
-            }
-        } else {
-            Settings::Not
+        let mut there = match side_there(self.new, space, &self.account.did, self.store, head) {
+            Err(e) if e.status.is_some() => return Ok(Err(e.words)),
+            there => there?.0,
         };
-        let mut there = Side::there(settings, head.filter(|_| settings != Settings::Deleted));
         let way = |there: &Side, server| way(Going::Out, here, there, known, server);
         let server = self.server()?;
         let found = way(&there, &server);
@@ -476,6 +452,11 @@ impl Leaving<'_> {
             Err(why) => format!("what {to} has is not known: {}", unended(&why)),
             Ok(there) => {
                 let mut theirs = match there.repo {
+                    Some(repo) if there.is_left_over() => format!(
+                        "{to} has what was written in it before it went on from there, at revision \
+                         {}",
+                        repo.rev
+                    ),
                     Some(repo) => format!("{to} has a repo in it at revision {}", repo.rev),
                     None => format!("{to} has no repo in it"),
                 };
@@ -632,7 +613,7 @@ impl Leaving<'_> {
                 let lacks = if self.leave.contains(&listed.space) {
                     None
                 } else {
-                    self.lacks(listed.space()?, listed.head.clone())?
+                    self.lacks(listed.space()?, Some(listed.head.clone()))?
                 };
                 kept(listed.space.clone(), lacks);
             } else if deleted_here.contains(&listed.space) {
@@ -661,7 +642,19 @@ impl Leaving<'_> {
             }
         }
         for space in here {
-            kept(space, Some(format!("{to} does not have it")));
+            let named = space_of(&space)?;
+            // A list may leave out what is there.
+            let lacks = if self.leave.contains(&space) || let_go.contains(&space) {
+                None
+            } else {
+                match settings_there(self.new, named, self.store).map(|(settings, _)| settings) {
+                    Ok(Settings::Deleted) => Some(format!("{to} does not have it")),
+                    Ok(_) => self.lacks(named, None)?,
+                    Err(e) if e.status.is_some() => Some(e.words),
+                    Err(e) => return Err(e.into()),
+                }
+            };
+            kept(space, lacks);
         }
         self.store
             .spaces_left_but(self.account, &keep)
@@ -669,13 +662,13 @@ impl Leaving<'_> {
         Ok(few)
     }
 
-    /// Why what is here of a space that the new server lists is not to go, where
-    /// the account's repo in it is there at `head`; `None` if it was the same there
-    /// as it is here. It may have been changed there since.
+    /// Why what is here of a space that is at the new server is not to go; `None` if
+    /// it was the same there as it is here. It may have been changed there since.
+    /// `head` is what the list says of the account's repo in it, if it names it.
     fn lacks(
         &self,
         space: SpaceRef<'_>,
-        head: Result<Option<Head>, String>,
+        head: Option<Result<Option<Head>, String>>,
     ) -> Result<Option<String>, String> {
         let (did, to) = (&self.account.did, &self.new.base);
         let (here, known) = Side::here(self.store, self.account, space)?;
