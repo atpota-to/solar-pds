@@ -1,0 +1,93 @@
+//! Moves that something comes in the way of, and the way on from there: a session
+//! that ends, a server or a directory that is ill, an account that is active in
+//! two places or in none, and what is printed for each of them, run as it stands.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+#[path = "../../store/tests/common/mod.rs"]
+mod common;
+mod mover;
+mod review31_moving;
+mod review32_leave;
+
+use mover::*;
+use review31_moving::Scene;
+use review32_leave::*;
+
+const SESSION: &str = "com.atproto.server.createSession";
+
+/// Has every session at the other server end after four of the requests with this
+/// name.
+fn short_sessions(scene: &Scene, nsid: &'static str, over: fn() -> Reply) {
+    let mut left = 0;
+    scene.other.twist(move |req| {
+        match req.nsid.as_str() {
+            SESSION | "com.atproto.server.createAccount" => left = 4,
+            name if name == nsid && left == 0 => return Some(over()),
+            name if name == nsid => left -= 1,
+            _ => {}
+        }
+        None
+    });
+}
+
+/// Ten pictures in a space of the account's own.
+fn pictures(scene: &Scene, store: &solarpds_store::Store) {
+    let own = scene.own();
+    found(store, &scene.did, &own, &[FAR], false);
+    for n in 0..10u8 {
+        let key = format!("n{n}");
+        write(store, &scene.did, &own, &key, "a picture", &[&[n; 100]]);
+    }
+}
+
+fn expired() -> Reply {
+    Reply::error(400, "ExpiredToken", "Token has expired")
+}
+
+fn refused() -> Reply {
+    Reply::error(401, "InvalidToken", "Token could not be verified")
+}
+
+#[test]
+fn a_session_that_ends_on_the_way_is_begun_again() {
+    let scene = Scene::going("session-out");
+    pictures(&scene, &scene.here());
+    short_sessions(&scene, "com.atproto.repo.uploadBlob", expired);
+    let said = scene.leave(&[]).done();
+    says(&said, "with 10 blobs");
+    // It was made there, and is signed in to for the first time after four, and once
+    // more after eight.
+    assert_eq!(scene.other.asked("com.atproto.server.createAccount"), 1);
+    assert_eq!(scene.other.asked("com.atproto.repo.uploadBlob"), 12);
+    assert!(!said.contains("the-password"));
+
+    let scene = Scene::coming("session-in");
+    pictures(&scene, &scene.other.store());
+    short_sessions(&scene, "com.atproto.space.getBlob", refused);
+    let said = scene.copy().done();
+    says(
+        &said,
+        "10 blobs copied this time, 0 the records in them refer to not here",
+    );
+    scene.finish().done();
+}
+
+/// No run goes on asking for one session after the other.
+#[test]
+fn a_server_that_takes_no_session_is_asked_for_one_once_more() {
+    for over in [expired, refused] {
+        let scene = Scene::going("no-session");
+        let did = scene.did.clone();
+        scene.other.twist(move |req| (req.who == did).then(over));
+        let said = scene.leave(&[]).stopped(&["Token"]);
+        // The first is asked for before the account is made there.
+        assert_eq!(scene.other.asked(SESSION), 2, "{said}");
+        assert!(whereabouts(&scene).here);
+    }
+}

@@ -1,7 +1,7 @@
 //! The `move-out` command: an account goes from here to another PDS, in one run.
 
 use super::leaving::{Leaving, Looked, count};
-use super::remote::{Remote, json, object, text_of};
+use super::remote::{Remote, object, text_of};
 use super::{
     Sent, Stop, current, either_goes_or_stays, handle_free, is_named, keep_identity, names,
     password_from_stdin, same_address, send_operation, space_given, typed, unended, writes_open,
@@ -380,22 +380,16 @@ impl Going<'_> {
             .map_err(|e| e.to_string())?
             .ok_or("the store holds no signing key for the account")?;
         let made = new
-            .call(
-                "POST",
-                "com.atproto.server.createAccount",
-                &[],
-                Some(("application/json", &json(made)?)),
-                Some(&token),
-            )
+            .post_with("com.atproto.server.createAccount", made, &token)
             .map_err(|why| {
                 format!(
                     "{}; and signing in there as {did} failed too: {signing_in}",
                     why.words
                 )
             })?;
-        new.access = text_of(&made, "accessJwt").map(str::to_owned);
-        if new.access.is_none() {
-            new.sign_in(did, password)?;
+        match text_of(&made, "accessJwt") {
+            Some(access) => new.keep_session(did, password, access.to_owned()),
+            None => _ = new.sign_in(did, password)?,
         }
         Ok(false)
     }

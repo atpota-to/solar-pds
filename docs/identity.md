@@ -174,6 +174,8 @@ A password given as `-` is read from the first line of standard input,
 which keeps it out of the shell's history and the list of processes, for
 instance with `read -rs pw; printf '%s\n' "$pw" | solarpds move-in ...
 --password -`.
+The program holds it in memory until it ends, since many pictures can take
+longer than a session at the other server lasts, which is then begun again.
 
 `move-in` runs twice. The first run signs in to the old server with the
 account's password; a full password, since an app password may not change an

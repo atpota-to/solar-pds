@@ -2,8 +2,9 @@
 //! came of them, and what an answer in JSON holds.
 
 use solarpds_drisl::{Key, Map, Value, from_json, to_json};
+use std::cell::RefCell;
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Seek};
 use std::time::Duration;
 
 /// The largest repo taken in or sent out, and the largest blob.
@@ -24,8 +25,23 @@ const TAKING_IN: Duration = Duration::from_secs(300);
 pub(super) struct Remote {
     /// Its address, with no slash at the end.
     pub(super) base: String,
-    /// The access token of the session there, once there is one.
-    pub(super) access: Option<String>,
+    /// The session there, once there is one.
+    session: RefCell<Option<Session>>,
+}
+
+/// A session at another server, with what it takes to begin it again: many
+/// pictures can take longer than one lasts. It is held in memory alone, and
+/// nothing of it is ever shown.
+struct Session {
+    /// Who signed in.
+    identifier: String,
+    /// With which password.
+    password: String,
+    /// The access token.
+    access: String,
+    /// Whether it was begun again, and nothing has been had with it since. Then it
+    /// is no use to begin it once more.
+    again: bool,
 }
 
 /// Why another server did not do what it was asked.
@@ -53,6 +69,12 @@ impl Failed {
     /// Whether the answer's error has this name.
     pub(super) fn is(&self, name: &str) -> bool {
         self.error.as_deref() == Some(name)
+    }
+
+    /// Whether the answer says that the session it was asked with is no good any
+    /// more, or may do.
+    fn is_expired(&self) -> bool {
+        self.status == Some(401) || (self.status == Some(400) && self.is("ExpiredToken"))
     }
 
     /// Whether the answer says that the server has no method of this name, as
@@ -131,7 +153,7 @@ impl Remote {
     pub(super) fn new(base: &str) -> Remote {
         Remote {
             base: base.trim_end_matches('/').to_owned(),
-            access: None,
+            session: RefCell::new(None),
         }
     }
 
@@ -147,11 +169,60 @@ impl Remote {
         url
     }
 
-    /// The header for this token, or else for the session's.
-    fn auth(&self, token: Option<&str>) -> Option<String> {
-        token
-            .or(self.access.as_deref())
-            .map(|t| format!("Bearer {t}"))
+    /// Asks with the header of the session, if there is one, and once more if that
+    /// has expired and can be begun again.
+    fn with_session<T>(
+        &self,
+        ask: &mut dyn FnMut(Option<&str>) -> Result<T, Failed>,
+    ) -> Result<T, Failed> {
+        let auth = || {
+            let session = self.session.borrow();
+            session.as_ref().map(|one| format!("Bearer {}", one.access))
+        };
+        let first = auth();
+        let mut answer = ask(first.as_deref());
+        if let (Some(_), Err(why)) = (&first, &answer)
+            && why.is_expired()
+            && self.begin_again()
+        {
+            answer = ask(auth().as_deref());
+        }
+        if let (Ok(_), Some(session)) = (&answer, self.session.borrow_mut().as_mut()) {
+            session.again = false;
+        }
+        answer
+    }
+
+    /// Begins the session again as it was begun; says whether there is a new one.
+    fn begin_again(&self) -> bool {
+        let with = match &mut *self.session.borrow_mut() {
+            Some(session) if !session.again => {
+                session.again = true;
+                (session.identifier.clone(), session.password.clone())
+            }
+            _ => return false,
+        };
+        let Ok((_, access)) = self.session_for(&with.0, &with.1) else {
+            return false;
+        };
+        if let Some(session) = self.session.borrow_mut().as_mut() {
+            session.access = access;
+        }
+        true
+    }
+
+    /// Asks for a session; gives the answer, and the access token that is in it.
+    fn session_for(&self, identifier: &str, password: &str) -> Result<(Value, String), String> {
+        let nsid = "com.atproto.server.createSession";
+        let with = json(&object(vec![
+            ("identifier", Value::Text(identifier.to_owned())),
+            ("password", Value::Text(password.to_owned())),
+        ]))?;
+        let session = self.ask("POST", nsid, &[], Some(("application/json", &with)), None)?;
+        let access = text_of(&session, "accessJwt")
+            .ok_or("the session has no access token")?
+            .to_owned();
+        Ok((session, access))
     }
 
     /// What the server said when it refused, made safe to show.
@@ -176,18 +247,17 @@ impl Remote {
     }
 
     /// Makes one request with a small body, or none, and gives the answer's
-    /// JSON: null if it has none.
-    pub(super) fn call(
+    /// JSON: null if it has none. With `auth` for its authorization, if with any.
+    fn ask(
         &self,
         method: &str,
         nsid: &str,
         query: &[(&str, &str)],
         body: Option<(&str, &[u8])>,
-        token: Option<&str>,
+        auth: Option<&str>,
     ) -> Result<Value, Failed> {
-        let auth = self.auth(token);
         let mut headers: Vec<(&str, &str)> = Vec::new();
-        if let Some(auth) = &auth {
+        if let Some(auth) = auth {
             headers.push(("authorization", auth));
         }
         if let Some((kind, _)) = body {
@@ -226,18 +296,26 @@ impl Remote {
 
     /// Asks a query.
     pub(super) fn get(&self, nsid: &str, query: &[(&str, &str)]) -> Result<Value, Failed> {
-        self.call("GET", nsid, query, None, None)
+        self.with_session(&mut |auth| self.ask("GET", nsid, query, None, auth))
     }
 
     /// A procedure that takes no input, sent with no body.
     pub(super) fn post_empty(&self, nsid: &str) -> Result<Value, Failed> {
-        self.call("POST", nsid, &[], None, None)
+        self.with_session(&mut |auth| self.ask("POST", nsid, &[], None, auth))
     }
 
     /// A procedure with its input in JSON.
     pub(super) fn post(&self, nsid: &str, body: &Value) -> Result<Value, Failed> {
         let bytes = json(body).map_err(Failed::unanswered)?;
-        self.call("POST", nsid, &[], Some(("application/json", &bytes)), None)
+        let body = Some(("application/json", &bytes[..]));
+        self.with_session(&mut |auth| self.ask("POST", nsid, &[], body, auth))
+    }
+
+    /// The same with a token that is for this alone, and not with the session.
+    pub(super) fn post_with(&self, nsid: &str, body: &Value, token: &str) -> Result<Value, Failed> {
+        let bytes = json(body).map_err(Failed::unanswered)?;
+        let body = Some(("application/json", &bytes[..]));
+        self.ask("POST", nsid, &[], body, Some(&format!("Bearer {token}")))
     }
 
     /// Opens a GET whose answer is large, to be read as it comes.
@@ -246,9 +324,17 @@ impl Remote {
         nsid: &str,
         query: &[(&str, &str)],
     ) -> Result<solarpds_fetch::Opened, Failed> {
-        let auth = self.auth(None);
-        let headers: Vec<(&str, &str)> =
-            auth.iter().map(|a| ("authorization", a.as_str())).collect();
+        self.with_session(&mut |auth| self.open_with(nsid, query, auth))
+    }
+
+    /// The same, with this for its authorization.
+    fn open_with(
+        &self,
+        nsid: &str,
+        query: &[(&str, &str)],
+        auth: Option<&str>,
+    ) -> Result<solarpds_fetch::Opened, Failed> {
+        let headers: Vec<(&str, &str)> = auth.iter().map(|a| ("authorization", *a)).collect();
         let limits = solarpds_fetch::Limits {
             max_answer: MAX_TRANSFER,
             ..solarpds_fetch::Limits::default()
@@ -264,7 +350,7 @@ impl Remote {
         Ok(opened)
     }
 
-    /// Sends a large body from a file, as it is read.
+    /// Sends a large body from a file, from its beginning, as it is read.
     pub(super) fn send_file(
         &self,
         nsid: &str,
@@ -272,9 +358,24 @@ impl Remote {
         file: &mut File,
         length: u64,
     ) -> Result<Value, Failed> {
-        let auth = self.auth(None);
+        self.with_session(&mut |auth| {
+            file.rewind()
+                .map_err(|e| Failed::unanswered(format!("reading what {nsid} sends: {e}")))?;
+            self.send_with(nsid, kind, file, length, auth)
+        })
+    }
+
+    /// The same from where the file is at, with this for its authorization.
+    fn send_with(
+        &self,
+        nsid: &str,
+        kind: &str,
+        file: &mut File,
+        length: u64,
+        auth: Option<&str>,
+    ) -> Result<Value, Failed> {
         let mut headers: Vec<(&str, &str)> = vec![("content-type", kind)];
-        if let Some(auth) = &auth {
+        if let Some(auth) = auth {
             headers.push(("authorization", auth));
         }
         let limits = solarpds_fetch::Limits {
@@ -302,21 +403,22 @@ impl Remote {
         self.read(nsid, &bytes)
     }
 
-    /// Signs in with a password, and keeps the access token.
+    /// Signs in with a password, and keeps the session.
     pub(super) fn sign_in(&mut self, identifier: &str, password: &str) -> Result<Value, String> {
-        let session = self.post(
-            "com.atproto.server.createSession",
-            &object(vec![
-                ("identifier", Value::Text(identifier.to_owned())),
-                ("password", Value::Text(password.to_owned())),
-            ]),
-        )?;
-        self.access = Some(
-            text_of(&session, "accessJwt")
-                .ok_or("the session has no access token")?
-                .to_owned(),
-        );
+        let (session, access) = self.session_for(identifier, password)?;
+        self.keep_session(identifier, password, access);
         Ok(session)
+    }
+
+    /// Keeps a session that this is the access token of, and that a password begins
+    /// again.
+    pub(super) fn keep_session(&mut self, identifier: &str, password: &str, access: String) {
+        *self.session.get_mut() = Some(Session {
+            identifier: identifier.to_owned(),
+            password: password.to_owned(),
+            access,
+            again: false,
+        });
     }
 }
 
