@@ -477,3 +477,39 @@ fn how_many_spaces_are_here_is_counted_by_what_is_here() {
         ", and 1 of them are here, and 1 are left there, as --leave-space asks: ",
     );
 }
+
+/// What an account that has moved away left here is shown as that, and nobody is
+/// said to be waiting to hear of it. What it deleted, or has nothing in, is not.
+#[test]
+fn what_an_account_left_here_is_listed_as_that() {
+    let scene = Scene::going("listed");
+    let [own, gone, bare] = ["own", "gone", "bare"].map(|name| room(&scene.did, name));
+    let far = scene.far();
+    let here = scene.here();
+    for uri in [&own, &gone, &bare] {
+        found(&here, &scene.did, uri, &[FAR], false);
+    }
+    for uri in [&own, &gone, &far] {
+        write(&here, &scene.did, uri, "one", "x", &[]);
+    }
+    let hosted = here.hosted_space(space(&gone)).unwrap().unwrap();
+    here.space_delete(&hosted, now()).unwrap();
+    drop(here);
+    let list = || pasted(&scene.dir, "solarpds spaces list here.db").done();
+    let before = list();
+    says(&before, "has still to hear");
+    assert!(
+        before.contains(&bare) && !before.contains(&gone),
+        "{before}"
+    );
+    scene.leave(&[]).done();
+    let after = list();
+    let of = |uri: &str| {
+        let mut lines = after.lines().skip_while(|line| line.trim() != uri).skip(1);
+        lines.next().unwrap_or_default().trim().to_owned()
+    };
+    assert!(of(&own).starts_with("not a space here any more"), "{after}");
+    assert!(of(&far).starts_with("1 record, "), "{after}");
+    assert!(!after.contains(&bare) && !after.contains(&gone), "{after}");
+    assert!(!after.contains("still to hear"), "{after}");
+}

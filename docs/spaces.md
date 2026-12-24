@@ -272,7 +272,7 @@ third.
 | command | what it does |
 | --- | --- |
 | `solarpds spaces on <store> <did> [--plc <url>]` | [turns them on](#turning-it-on) |
-| `solarpds spaces list <store> [<did>]` | each account and the spaces it has written in or keeps: how many records and bytes, what kind of space, how many members and writers, and who has still to hear |
+| `solarpds spaces list <store> [<did>]` | each account and the spaces it has written in or keeps: how many records and bytes, what kind of space, how many members and writers, and who has still to hear. Of an account that has moved away, what it left here |
 | `solarpds spaces export <store> <did> <space> <out.star>` | writes what one account has in one space to a file that only you can read. Pictures are not in it, and it says where they are. Nor are the rule and the members of a space the account keeps |
 | `solarpds spaces import <store> <did> <space> <in.star> [--replace]` | takes such a file in. If there are records there already it refuses, unless `--replace` is given. A space of the account's own has to be made first, with its app |
 | `solarpds spaces check <store>` | works out again what every repo in a space should come to. 0: all is whole. 1: something is damaged, or the check could not be finished. 2: nothing is damaged, and pictures or other files are missing |
