@@ -267,6 +267,37 @@ fn from_before_a_space_is_sent_again_what_was_here_is_not_known_to_be_there() {
 }
 
 #[test]
+fn what_was_to_give_way_to_a_repo_that_never_came_does_not_once_the_account_is_active() {
+    let (old, w) = (world("same-half-old"), world("same-half"));
+    let (whole, half) = (uri(ALICE, "whole"), uri(ALICE, "half"));
+    for uri in [&whole, &half] {
+        old.create(uri, MEMBERS, START);
+        old.write(&old.alice, uri, START + 1);
+        w.create(uri, MEMBERS, START);
+        w.write(&w.alice, uri, START + 1);
+    }
+    w.store.deactivate(ALICE, START + 2).unwrap();
+    bring(&old, &w, &whole, OLD);
+    let from = CameFrom {
+        server: OLD,
+        repo_follows: true,
+        since: None,
+    };
+    let archive = &mut &meta(&old, &half)[..];
+    w.store
+        .space_meta_import_from(&w.alice, space(&half), archive, from, START + 3)
+        .unwrap();
+    let (other, to_come) = (same(&w, &whole), same(&w, &half).unwrap());
+    assert_eq!(to_come.here, written(&w, &w.alice, &half));
+    assert_eq!(to_come.there, None);
+
+    w.store.activate(ALICE, START + 4).unwrap();
+    let here = ON_ITS_WAY;
+    assert_eq!(same(&w, &half), Some(SameAt { here, ..to_come }));
+    assert_eq!(same(&w, &whole), other);
+}
+
+#[test]
 fn an_archive_from_nobody_knows_where_says_so_and_one_for_an_active_account_nothing() {
     let (old, w) = (world("same-nobody-old"), world("same-nobody"));
     let own = uri(ALICE, "own");

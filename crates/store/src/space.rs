@@ -58,6 +58,7 @@ pub use read::SpaceSize;
 pub use renew::Renewed;
 pub use repo::{MAX_SPACE_RECORD, MAX_SPACE_WRITES, MAX_UNHEARD};
 pub use revoked::MAX_REVOKED;
+pub(crate) use same::none_to_follow;
 pub use same::{ON_ITS_WAY, SameAt, Settings, archive_settings, nothing_written};
 pub use told::Word;
 pub use writers::{FarWriter, MAX_UNLISTED_WRITERS, MAX_WRITERS};

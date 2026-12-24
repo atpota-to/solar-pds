@@ -145,11 +145,9 @@ fn it_goes_on_once_there_is_room() {
 
 /// Each server has a space of that name that the other knows nothing of. What is
 /// there was to take the place of what is here, there was no room for it, and the
-/// owner leaves both as they are after all. What is here was never there, so to go
-/// back and come home again with no flag is not to have it replaced.
-#[test]
-fn what_was_left_as_it_is_after_that_is_not_replaced_later_unasked() {
-    let scene = Scene::going("room-other");
+/// owner leaves both as they are after all. What is here was never there.
+fn left_after_no_room(name: &str) -> Scene {
+    let scene = Scene::going(name);
     let own = scene.own();
     found(&scene.here(), &scene.did, &own, &[FAR], false);
     write(&scene.here(), &scene.did, &own, "years", "only here", &[]);
@@ -160,12 +158,19 @@ fn what_was_left_as_it_is_after_that_is_not_replaced_later_unasked() {
     let there = scene.other.store();
     found(&there, &scene.did, &own, &[LATER], false);
     write_many(&there, &scene.did, &own);
-    let first = with_room_for_it_once(&scene, &["--replace-space", &own]);
+    with_room_for_it_once(&scene, &["--replace-space", &own]);
     scene.run(scene.in_args(), &leaving).done();
     let last = [&leaving[..], &["--token", "12345-ABCDE"]].concat();
     scene.run(scene.in_args(), &last).done();
     assert_eq!(notes(&scene.here(), &scene.did, &own), ["years"]);
+    scene
+}
 
+/// So to go back and come home again with no flag is not to have it replaced.
+#[test]
+fn what_was_left_as_it_is_after_that_is_not_replaced_later_unasked() {
+    let scene = left_after_no_room("room-other");
+    let own = scene.own();
     let mut said = String::new();
     for run in [Scene::leave, |scene: &Scene, _: &[&str]| scene.copy()] {
         let ran = run(&scene, &[]);
@@ -177,9 +182,26 @@ fn what_was_left_as_it_is_after_that_is_not_replaced_later_unasked() {
     }
     assert!(
         notes(&scene.here(), &scene.did, &own).contains(&"years".to_owned()),
-        "what was written here only is gone, and nothing was asked:\n{}\n── and then:\n{said}",
-        first.said
+        "what was written here only is gone, and nothing was asked:\n{said}"
     );
+}
+
+/// The same, and the way out asks which of the two is to stay. She leaves both as they
+/// are once more, and is told that what is here stays in this store. To come home with
+/// no flag is not to have it replaced either.
+#[test]
+fn what_was_left_as_it_is_twice_is_not_replaced_later_unasked() {
+    let scene = left_after_no_room("room-other-twice");
+    let own = scene.own();
+    scene.leave(&["--leave-space", own.as_str()]).done();
+    let ran = scene.copy();
+    assert!(
+        notes(&scene.here(), &scene.did, &own).contains(&"years".to_owned()),
+        "what was written here only is gone, and nothing was asked:\n{}",
+        ran.said
+    );
+    assert!(!ran.ok);
+    says(&ran.said, "--replace-space");
 }
 
 /// Somebody stops it while the repo goes into the store, which takes about a second

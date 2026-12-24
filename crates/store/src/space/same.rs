@@ -74,8 +74,10 @@ pub struct SameAt {
 }
 
 /// What [`SameAt::here`] says from before something is sent to a server that has
-/// had something of the space, until that is known to be there. It is the digest of
-/// nothing that can be here, so what was here before is not taken for known there.
+/// had something of the space, until that is known to be there. And so it does once an
+/// account is active here with a repo that was still to come from there: what is here
+/// was to give way to that, and is what there is by then. It is the digest of nothing
+/// that can be here, so what was here before is not taken for known there.
 pub const ON_ITS_WAY: [u8; 32] = [0; 32];
 
 /// The digest of a repo in which nothing is, or which is not there at all: to
@@ -163,6 +165,21 @@ pub(super) fn forget(tx: &Transaction<'_>, account: i64, space: SpaceRef<'_>) ->
              WHERE account = ?1 AND space = (SELECT id FROM space WHERE uri = ?2)",
         )?
         .execute((account, space.as_str()))?;
+    }
+    Ok(())
+}
+
+/// Has nothing here give way any more to a repo that was still to come when a move
+/// into here stopped, in the transaction that makes the account active: see
+/// [`ON_ITS_WAY`]. Whoever left the space as it is after all, or wrote in it, is asked
+/// when both servers have something of it again.
+pub(crate) fn none_to_follow(tx: &Transaction<'_>, account: i64) -> Result<(), Error> {
+    if present(tx)? {
+        tx.prepare_cached(
+            "UPDATE same_at SET here = ?2
+             WHERE account = ?1 AND went = 0 AND there_rev IS NULL",
+        )?
+        .execute((account, ON_ITS_WAY.as_slice()))?;
     }
     Ok(())
 }
