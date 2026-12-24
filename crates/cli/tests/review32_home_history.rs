@@ -1,8 +1,11 @@
-//! Random histories of one account over three servers and one directory: it
-//! writes and deletes, leaves and comes home with this program, with and without
-//! its spaces, is taken to a third server by a tool that knows nothing of them,
-//! gives a move up, and has any run of the program killed at any request. Each
-//! run is held against a simple model of who has seen what:
+//! Random histories of one account over three servers and one directory. Each of
+//! the three is one of this program's own, so that a move may be made by either
+//! end of it, and is another server to the two others. The account writes and
+//! deletes, makes spaces and deletes them, moves with and without its spaces, is
+//! taken along by a tool that knows nothing of them, gives a move up and goes on
+//! where it was, and has any run of the program killed at any request. A store is
+//! put back from a copy. Each run is held against a simple model of who has seen
+//! what:
 //!
 //! - every thing the account does to a space is an event, and each server's copy
 //!   of the space has seen some of them;
@@ -11,11 +14,15 @@
 //! - it is then exactly what the other server has, and never half of it;
 //! - if a move is done and what is there now is not what the old server had, or
 //!   has not seen all that it had, the space was named in what was printed;
-//! - what somebody else keeps here is never touched.
+//! - some of what is printed can be held against what is so;
+//! - what somebody else keeps here is never touched, nor what a server has that
+//!   the move has nothing to do with.
 //!
-//! `REVIEW32_SEED` and `REVIEW32_HISTORIES` say where to begin and how many.
-//! What is not said, though nothing is lost by it, is counted and passed over: see
-//! `PASSED_OVER`. With `REVIEW32_STRICT` set that is a fault as well.
+//! `REVIEW32_SEED` and `REVIEW32_HISTORIES` say where to begin and how many. With
+//! `REVIEW32_TELL` set each history is told, and with `REVIEW32_ASKS` how often a
+//! question was asked that whoever knows it all would not have had to. What
+//! `REVIEW32_PRELOAD` names is loaded into the program and is to kill it at that
+//! one of its writes that `KILL_AT_WRITE` says.
 
 #![allow(
     clippy::unwrap_used,
@@ -38,6 +45,7 @@ use solarpds_store::Store;
 use solarpds_store::space::SpaceWrite;
 use solarpds_syntax::{Did, RepoPath};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -69,7 +77,7 @@ impl Dice {
     }
 }
 
-/// The servers.
+/// The servers. Somebody else has an account at the first, and stays there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum At {
     Here,
@@ -77,10 +85,38 @@ enum At {
     Third,
 }
 
+const SERVERS: [At; 3] = [At::Here, At::Other, At::Third];
+
+impl At {
+    /// The name it is reached by.
+    fn host(self) -> &'static str {
+        match self {
+            At::Here => "here.test",
+            At::Other => "other.test",
+            At::Third => "third.test",
+        }
+    }
+
+    /// Its address, as an identity names it.
+    fn address(self) -> String {
+        format!("https://{}", self.host())
+    }
+
+    /// Its store's file.
+    fn db(self) -> &'static str {
+        match self {
+            At::Here => "here.db",
+            At::Other => "other.db",
+            At::Third => "third.db",
+        }
+    }
+}
+
 /// What a server has of a space.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Default)]
 struct Has {
-    /// Who is in it, if it is the account's own and is there.
+    /// Who is in it, if it is the account's own and is there, and whether that is
+    /// shown.
     live: Option<Vec<String>>,
     /// The names of the account's own records in it, each of which is written
     /// once and never changed.
@@ -102,10 +138,13 @@ enum Fault {
     /// It breaks off after so many bytes of an answer to this method for this
     /// space.
     Cut(&'static str, String, usize),
+    /// It answers this method with an error, for whatever space.
+    AllIll(&'static str),
 }
 
-/// What a server with a fault says, if it is not what it would.
-fn faulty(fault: &Fault, pds: &Pds, req: &Req) -> Option<Reply> {
+/// What a server with a fault says, if it is not what it would. One that `hides`
+/// what is empty has no repo where nothing is written.
+fn faulty(fault: &Fault, hides: bool, at: At, pds: &Pds, req: &Req) -> Option<Reply> {
     let listed = |limit: Option<usize>| {
         let mut query = req.query.clone();
         if let Some(limit) = limit {
@@ -136,7 +175,30 @@ fn faulty(fault: &Fault, pds: &Pds, req: &Req) -> Option<Reply> {
             ));
         }
     }
+    if req.nsid == "com.atproto.identity.getRecommendedDidCredentials" {
+        let mut said: serde_json::Value = serde_json::from_slice(&pds.answer(req).body).unwrap();
+        said["services"]["atproto_pds"]["endpoint"] = at.address().into();
+        return Some(Reply::json(&said));
+    }
+    let of_repo = ["getLatestCommit", "getRepo"].map(|name| format!("com.atproto.space.{name}"));
+    if hides && of_repo.contains(&req.nsid) {
+        let store = pds.store();
+        let who = store.account(&req.who).unwrap()?;
+        let head = store.space_head(&who, space(req.asked("space"))).unwrap();
+        if head.is_some_and(|head| head.data == solarpds_store::space::nothing_written()) {
+            return Some(Reply::error(400, "RepoNotFound", "Could not find repo"));
+        }
+    }
     match fault {
+        Fault::None if hides && req.nsid == LIST => {
+            let mut page = listed(None);
+            for one in page["spaces"].as_array_mut()? {
+                let one = one.as_object_mut()?;
+                one.remove("data");
+                one.remove("repoRev");
+            }
+            Some(Reply::json(&page))
+        }
         Fault::LeavesOut(uri) if req.nsid == LIST => {
             let mut page = listed(None);
             let all = page["spaces"].as_array_mut()?;
@@ -162,13 +224,34 @@ fn faulty(fault: &Fault, pds: &Pds, req: &Req) -> Option<Reply> {
             "Internal Server Error",
         )),
         Fault::Cut(method, uri, after) if of_it(method, uri) => Some(pds.answer(req).cut(*after)),
+        Fault::AllIll(method) if req.nsid.ends_with(&format!(".{method}")) => Some(Reply::error(
+            500,
+            "InternalServerError",
+            "Internal Server Error",
+        )),
         _ => None,
     }
 }
 
+/// Which events each server's copy of a space has seen.
+type Seen = BTreeMap<(At, String), BTreeSet<u32>>;
+/// What each server's copy has been, and what it came from was before that.
+type Past = BTreeMap<(At, String), BTreeSet<Has>>;
+
+/// A copy of a server's store, with what is known of it.
+struct Copied {
+    dir: PathBuf,
+    seen: Seen,
+    past: Past,
+    deleted: BTreeSet<(At, String)>,
+    guest: BTreeMap<String, Vec<String>>,
+    /// How often the account had moved by then.
+    moves: u32,
+}
+
 struct World {
     scene: Scene,
-    third: Pds,
+    servers: [Pds; 3],
     dice: Dice,
     at: At,
     /// The account's own spaces.
@@ -179,26 +262,62 @@ struct World {
     theirs: String,
     /// What the one who stays here has written in the account's own spaces.
     guest: BTreeMap<String, Vec<String>>,
-    /// Which events each server's copy of a space has seen.
-    seen: BTreeMap<(At, String), BTreeSet<u32>>,
-    /// What each server's copy has been, and what it came from was before that.
-    past: BTreeMap<(At, String), BTreeSet<Has>>,
+    seen: Seen,
+    /// What of that nothing but the server's own store tells: what was brought was
+    /// what it had, so it stands as it did, and another server that asks cannot know
+    /// what became of it in between.
+    faint: Seen,
+    past: Past,
+    /// The spaces of its own that a server knows to be deleted, and did not only
+    /// let go of.
+    deleted: BTreeSet<(At, String)>,
     events: u32,
     /// Those of them that made a space. They all make the same one, and as long as
     /// nobody was let in to it and nothing written, one is as good as another.
     makes: BTreeSet<u32>,
     /// What has been done, for whoever reads a failure.
     told: Vec<String>,
-    /// The spaces of which what is here was given up by name since the last move.
-    asked: BTreeSet<String>,
-    /// The servers that a move here has been begun from since the account was
-    /// last active here.
-    begun: BTreeSet<At>,
-    /// What the other servers answer wrongly in the next run.
+    /// The spaces of which what a server has was given up by name since the
+    /// account was last active there.
+    asked: BTreeSet<(At, String)>,
+    /// How often the account has moved.
+    moves: u32,
+    /// The copies that were made of stores.
+    copies: BTreeMap<At, Copied>,
+    /// The servers whose store was put back from one.
+    old: BTreeSet<At>,
+    /// The server that says of a repo with nothing in it that there is none.
+    hides: Option<At>,
+    /// The spaces in which the account had no repo at a server when the last run
+    /// began, or one of which that server says so.
+    bare: BTreeSet<(At, String)>,
+    /// Whether that run was one of `move-out`, which asks another server what it
+    /// has. What that deleted of the account's own it says no more of than what it
+    /// never had, and what is here goes there all the same.
+    out: bool,
+    /// What the other server answers wrongly in the next run.
     fault: Fault,
-    /// The faults that other tests hold.
-    known: BTreeMap<&'static str, usize>,
-    strict: bool,
+    /// How many questions were asked, and how many of those need not have been.
+    asks: [usize; 2],
+}
+
+/// A policy by which who is in the space is shown in it, or is not.
+fn policy(shown: bool) -> Policy {
+    let policy = serde_json::json!({
+        "$type": "com.atproto.memberspace.policy",
+        "publishPolicy": shown, "publishMembers": shown,
+    });
+    Policy::read(&solarpds_drisl::from_json(policy.to_string().as_bytes()).unwrap()).unwrap()
+}
+
+/// The event that let somebody in.
+fn let_in_by(did: &str) -> Option<u32> {
+    let letters = did.strip_prefix("did:plc:member2")?.split('z').next()?;
+    let digits: String = letters
+        .chars()
+        .map(|c| char::from(c as u8 - b'a' + b'0'))
+        .collect();
+    digits.parse().ok()
 }
 
 /// The event that wrote a record.
@@ -206,17 +325,29 @@ fn event_of(path: &str) -> u32 {
     path.rsplit_once("/n").unwrap().1.parse().unwrap()
 }
 
-/// What is passed over unless `REVIEW32_STRICT` is set. An account that leaves is
-/// not told that the other server has something from before of a space of which
-/// nothing is here: nothing of that is touched.
-const PASSED_OVER: [&str; 1] = ["still-there"];
-
 const PICTURES: [&[u8]; 3] = [b"picture one", b"picture two", b"picture three"];
+
+/// Copies a folder, or a file.
+fn copy(from: &Path, to: &Path) {
+    if !from.is_dir() {
+        std::fs::copy(from, to).unwrap();
+        return;
+    }
+    std::fs::create_dir_all(to).unwrap();
+    for file in std::fs::read_dir(from).unwrap() {
+        let file = file.unwrap();
+        copy(&file.path(), &to.join(file.file_name()));
+    }
+}
 
 impl World {
     fn new(seed: u64) -> World {
         let scene = Scene::going(&format!("h{seed}"));
-        let third = third(&scene, "third");
+        let servers = [
+            Pds::start(&scene.dir, "here", &scene.directory),
+            scene.other.clone(),
+            third(&scene, "third"),
+        ];
         let own = vec![room(&scene.did, "a-shown"), room(&scene.did, "b-quiet")];
         let theirs = room(&scene.stays, "theirs");
         let mut all = own.clone();
@@ -225,42 +356,46 @@ impl World {
         found(&here, &scene.stays, &theirs, &[&scene.did], false);
         write(&here, &scene.stays, &theirs, "letters", "years", &[]);
         drop(here);
+        let mut dice = Dice(seed);
+        let hides = dice.chance(40).then(|| *dice.one(&SERVERS));
         World {
             scene,
-            third,
-            dice: Dice(seed),
+            servers,
+            dice,
             at: At::Here,
             own,
             all,
             theirs,
             guest: BTreeMap::new(),
             seen: BTreeMap::new(),
+            faint: BTreeMap::new(),
             past: BTreeMap::new(),
+            deleted: BTreeSet::new(),
             events: 0,
             makes: BTreeSet::new(),
-            told: Vec::new(),
+            told: vec![format!("({hides:?} hides what is empty)")],
             asked: BTreeSet::new(),
-            begun: BTreeSet::new(),
+            moves: 0,
+            copies: BTreeMap::new(),
+            old: BTreeSet::new(),
+            hides,
+            bare: BTreeSet::new(),
+            out: false,
             fault: Fault::None,
-            known: BTreeMap::new(),
-            strict: std::env::var("REVIEW32_STRICT").is_ok(),
-        }
-    }
-
-    fn store(&self, at: At) -> Store {
-        match at {
-            At::Here => self.scene.here(),
-            At::Other => self.scene.other.store(),
-            At::Third => self.third.store(),
+            asks: [0; 2],
         }
     }
 
     fn pds(&self, at: At) -> &Pds {
-        match at {
-            At::Here => panic!("this one is no other server"),
-            At::Other => &self.scene.other,
-            At::Third => &self.third,
-        }
+        &self.servers[at as usize]
+    }
+
+    fn store(&self, at: At) -> Store {
+        self.pds(at).store()
+    }
+
+    fn is_active(&self, at: At) -> Option<bool> {
+        active(&self.store(at), &self.scene.did)
     }
 
     fn has(&self, at: At) -> BTreeMap<String, Has> {
@@ -272,7 +407,14 @@ impl World {
                     .own
                     .contains(uri)
                     .then(|| members(&store, uri))
-                    .flatten();
+                    .flatten()
+                    .map(|mut all| {
+                        let hosted = store.hosted_space(space(uri)).unwrap().unwrap();
+                        if hosted.policy().unwrap().record().is_some() {
+                            all.push("shown".into());
+                        }
+                        all
+                    });
                 let notes = records(&store, &self.scene.did, uri).unwrap_or_default();
                 let notes = notes
                     .into_keys()
@@ -296,6 +438,7 @@ impl World {
         let event = self.events;
         self.told
             .push(format!("[{event}] at {:?}: {what} {uri}", self.at));
+        self.faint.remove(&(self.at, uri.to_owned()));
         self.seen
             .entry((self.at, uri.to_owned()))
             .or_default()
@@ -322,24 +465,22 @@ impl World {
             .all(|event| self.makes.contains(event))
     }
 
+    /// Keeps what the program said, if a history is to be told with it.
+    fn said(&mut self, said: &str) {
+        if std::env::var("REVIEW32_SAID").is_ok() {
+            let lines = said.lines().map(|line| format!("      | {line}"));
+            self.told.extend(lines);
+        }
+    }
+
     #[track_caller]
     fn wrong(&self, why: &str) -> ! {
         panic!("{why}\n\nThe history:\n{}", self.told.join("\n"));
     }
 
-    /// A fault of one of these kinds. Those in [`PASSED_OVER`] are counted, and
-    /// any other is one.
-    #[track_caller]
-    fn known(&mut self, id: &'static str, why: &str) {
-        if self.strict || !PASSED_OVER.contains(&id) {
-            self.wrong(&format!("{id}: {why}"));
-        }
-        self.told.push(format!("({id}: {why})"));
-        *self.known.entry(id).or_default() += 1;
-    }
-
     /// The account does something in a space where it is.
     fn live(&mut self) {
+        // Whoever stays here is told of nothing by a store that was put back.
         if self.dice.chance(15) {
             // Somebody else here writes in one of the account's own.
             let uri = self.dice.one(&self.own).clone();
@@ -368,25 +509,20 @@ impl World {
         if own && has.live.is_none() {
             // Made, or made again.
             let who = store.account(&did).unwrap().unwrap();
-            let shown = uri.ends_with("a-shown");
-            let policy = serde_json::json!({
-                "$type": "com.atproto.memberspace.policy",
-                "publishPolicy": shown, "publishMembers": shown,
-            });
-            let policy = solarpds_drisl::from_json(policy.to_string().as_bytes()).unwrap();
             store
-                .space_create(&who, space(&uri), &Policy::read(&policy).unwrap(), now())
+                .space_create(&who, space(&uri), &policy(uri.ends_with("a-shown")), now())
                 .unwrap();
             if !self.has(self.at)[&uri].notes.is_empty() {
                 self.wrong(&format!(
                     "made-again: {uri} is made and has records from before it left"
                 ));
             }
+            self.deleted.remove(&(self.at, uri.clone()));
             self.event(&uri, "makes".into());
             self.makes.insert(self.events);
             return;
         }
-        match self.dice.below(if own { 12 } else { 7 }) {
+        match self.dice.below(if own { 15 } else { 7 }) {
             0..=4 => {
                 let key = format!("n{}", self.events + 1);
                 let picture = *self.dice.one(&PICTURES);
@@ -433,16 +569,37 @@ impl World {
                     .chars()
                     .map(|c| char::from(b'a' + (c as u8 - b'0')))
                     .collect();
-                let who = format!("did:plc:{:a<24}", format!("member{letters}z"));
+                let who = format!("did:plc:{:a<24}", format!("member2{letters}z"));
                 let hosted = hosted.unwrap();
                 store
                     .space_members_put(&hosted, &[(Did::new(&who).unwrap(), member)], now())
                     .unwrap();
                 self.event(&uri, format!("lets {who} in to"));
             }
-            _ => {
+            10 | 11 => {
                 store.space_delete(&hosted.unwrap(), now()).unwrap();
+                self.deleted.insert((self.at, uri.clone()));
                 self.event(&uri, "DELETES".into());
+            }
+            12 | 13 => {
+                let mut all = has.live.unwrap();
+                all.retain(|did| did != "shown");
+                if all.is_empty() {
+                    return;
+                }
+                let gone = self.dice.one(&all).clone();
+                let gone = Did::new(&gone).unwrap();
+                store
+                    .space_members_remove(&hosted.unwrap(), &[gone], now())
+                    .unwrap();
+                self.event(&uri, format!("puts {gone} out of"));
+            }
+            _ => {
+                let shown = !has.live.unwrap().contains(&"shown".to_owned());
+                store
+                    .space_update(&hosted.unwrap(), &policy(shown), now())
+                    .unwrap();
+                self.event(&uri, format!("shows who is in ({shown})"));
             }
         }
     }
@@ -451,31 +608,53 @@ impl World {
     /// it was killed.
     fn run(&mut self, mut command: Command, kill: Option<(usize, u64)>) -> (Ran, bool) {
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        self.bare.clear();
+        for at in SERVERS {
+            let store = self.store(at);
+            for uri in &self.all {
+                let repo = records(&store, &self.scene.did, uri);
+                let own = self.own.contains(uri) && members(&store, uri).is_none();
+                let hidden = self.hides == Some(at) || (self.out && own);
+                if repo.is_none_or(|all| all.is_empty() && hidden) {
+                    self.bare.insert((at, uri.clone()));
+                }
+            }
+        }
+        let mut kill = kill;
+        if let (Some(_), Ok(preload)) = (kill, std::env::var("REVIEW32_PRELOAD"))
+            && self.dice.chance(60)
+        {
+            let most = 1 << self.dice.below(12);
+            let at = 1 + self.dice.below(most);
+            command.env("LD_PRELOAD", preload);
+            command.env("KILL_AT_WRITE", at.to_string());
+            kill = None;
+        }
         let child: Arc<Mutex<Option<Child>>> = Arc::default();
         let asked = Arc::new(AtomicUsize::new(0));
         let fault = std::mem::replace(&mut self.fault, Fault::None);
-        {
-            let (at, after) = kill.unwrap_or((usize::MAX, 0));
-            let twist = |pds: Option<&Pds>| {
-                let (child, asked) = (child.clone(), asked.clone());
-                let (pds, fault) = (pds.cloned(), fault.clone());
-                move |req: &Req| {
-                    if asked.fetch_add(1, Ordering::SeqCst) == at {
-                        let child = child.clone();
-                        std::thread::spawn(move || {
-                            std::thread::sleep(Duration::from_micros(after));
-                            if let Some(child) = child.lock().unwrap().as_mut() {
-                                _ = child.kill();
-                            }
-                        });
-                    }
-                    pds.as_ref().and_then(|pds| faulty(&fault, pds, req))
+        let (at, after) = kill.unwrap_or((usize::MAX, 0));
+        let twist = |of: Option<At>| {
+            let (child, asked, fault) = (child.clone(), asked.clone(), fault.clone());
+            let of = of.map(|of| (of, self.hides == Some(of), self.pds(of).clone()));
+            move |req: &Req| {
+                if asked.fetch_add(1, Ordering::SeqCst) == at {
+                    let child = child.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_micros(after));
+                        if let Some(child) = child.lock().unwrap().as_mut() {
+                            _ = child.kill();
+                        }
+                    });
                 }
-            };
-            self.scene.other.twist(twist(Some(&self.scene.other)));
-            self.third.twist(twist(Some(&self.third)));
-            self.scene.directory.twist(twist(None));
+                let (of, hides, pds) = of.as_ref()?;
+                faulty(&fault, *hides, *of, pds, req)
+            }
+        };
+        for of in SERVERS {
+            self.pds(of).twist(twist(Some(of)));
         }
+        self.scene.directory.twist(twist(None));
         *child.lock().unwrap() = Some(command.spawn().unwrap());
         while child
             .lock()
@@ -495,8 +674,9 @@ impl World {
             .unwrap()
             .wait_with_output()
             .unwrap();
-        self.scene.other.straight();
-        self.third.straight();
+        for of in SERVERS {
+            self.pds(of).straight();
+        }
         self.scene.directory.straight();
         // A request may still be answered.
         std::thread::sleep(Duration::from_millis(2));
@@ -506,14 +686,18 @@ impl World {
         (ran, killed)
     }
 
-    /// What goes wrong at the old server in the next run.
-    fn what(&mut self) -> Fault {
+    /// What goes wrong at the other server in the next run.
+    fn what(&mut self, leaving: bool) -> Fault {
         if !self.dice.chance(35) {
             return Fault::None;
         }
         let uri = self.dice.one(&self.all).clone();
         let methods = ["getLatestCommit", "getRepo", "exportSpaceMeta", "getBlob"];
         let method = *self.dice.one(&methods);
+        let takes = ["importSpaceMeta", "importRepo", "uploadBlob", "deleteSpace"];
+        if leaving && self.dice.chance(25) {
+            return Fault::AllIll(self.dice.one(&takes));
+        }
         match self.dice.below(6) {
             0 | 1 => Fault::LeavesOut(uri),
             2 => Fault::EndsEarly(self.dice.below(3)),
@@ -564,23 +748,26 @@ impl World {
     ) {
         self.neighbour();
         let after = self.has(to);
-        if to == At::Here {
-            self.begun.insert(from);
-        }
         for uri in self.all.clone() {
             let (was, is, theirs) = (&before[&uri], &after[&uri], &source[&uri]);
-            let (saw, other) = (self.saw(to, &uri), self.saw(from, &uri));
+            let (mut saw, other) = (self.saw(to, &uri), self.saw(from, &uri));
+            if let (true, Some(faint)) = (self.out, self.faint.get(&(to, uri.clone()))) {
+                saw.retain(|event| !faint.contains(event));
+            }
+            let asked = self.asked.contains(&(to, uri.clone()));
             if was != is {
                 if stays(&uri) {
                     self.wrong(&format!("{uri} was to stay as it is at {to:?}: {said}"));
                 }
                 // One of its own that a list leaves out, which is there.
                 let gone = was.live.is_some() && is.live.is_none();
-                if gone && theirs.live.is_some() && to == At::Here {
-                    self.known("unasked", &format!("{uri} is deleted here: {said}"));
-                    continue;
+                if gone && theirs.live.is_some() {
+                    self.wrong(&format!("{uri} is deleted at {to:?}, unasked: {said}"));
                 }
-                if is.notes != was.notes && is.notes != theirs.notes {
+                // A space of its own that is made anew starts with nothing in it, and
+                // the repo follows.
+                let anew = is.notes.is_empty() && was.live.is_none() && is.live.is_some();
+                if is.notes != was.notes && is.notes != theirs.notes && !anew {
                     self.wrong(&format!(
                         "{uri} at {to:?} is neither as it was nor as at {from:?}: {:?}\n{said}",
                         is.notes
@@ -603,21 +790,34 @@ impl World {
                         is.live.is_some() && all.iter().all(|did| now.contains(did))
                     });
                 let mut new = is.notes.difference(&was.notes);
-                let back = new.any(|path| saw.contains(&event_of(path)));
+                let who = |has: &Has| has.live.clone().unwrap_or_default();
+                let let_in = who(is).into_iter().filter(|did| !who(was).contains(did));
+                let back = new.any(|path| saw.contains(&event_of(path)))
+                    || let_in
+                        .filter_map(|did| let_in_by(&did))
+                        .any(|by| saw.contains(&by));
+                // Where there is no repo there is nothing to tell it by that the space was
+                // deleted and made again.
+                let bare = self.bare.contains(&(to, uri.clone()));
                 let kept = *was == Has::default()
-                    || (!back && (nothing || still || self.had(from, &uri, was)));
-                if !kept && !self.is_in(&saw, &other) && !self.asked.contains(&uri) {
-                    let why = format!(
+                    || (!back && (nothing || still))
+                    || ((!back || bare) && self.had(from, &uri, was));
+                // A server that was put back, and has nothing of it in somebody else's
+                // space, says the same as one where all of it was deleted.
+                let lost = self.old.contains(&from)
+                    && !self.own.contains(&uri)
+                    && self.bare.contains(&(from, uri.clone()));
+                if !kept && !self.is_in(&saw, &other) && !asked && !lost {
+                    self.wrong(&format!(
                         "{uri} at {to:?} had seen {saw:?} and was replaced by what had seen only \
                          {other:?} at {from:?}, unasked:\nwas {was:?}\nis {is:?}\n{said}"
-                    );
-                    if to == At::Here && self.begun.iter().any(|at| *at != from) {
-                        self.known("given-up", &why);
-                    } else if to != At::Here {
-                        self.known("back-again", &why);
-                    } else {
-                        self.wrong(&why);
-                    }
+                    ));
+                }
+                if self.own.contains(&uri) {
+                    match is.live {
+                        Some(_) => self.deleted.remove(&(to, uri.clone())),
+                        None => self.deleted.insert((to, uri.clone())),
+                    };
                 }
             }
             // What was deleted at this server, and is there again.
@@ -626,14 +826,12 @@ impl World {
                 .difference(&was.notes)
                 .filter(|path| saw.contains(&event_of(path)))
                 .collect();
-            if !back.is_empty() && !self.asked.contains(&uri) && to == At::Here {
-                let why =
-                    format!("{back:?} was deleted at {to:?} in {uri} and is there again: {said}");
-                if was.notes.is_empty() {
-                    self.known("live-again", &why);
-                } else {
-                    self.wrong(&why);
-                }
+            // Where there is nothing at all there is nothing to tell that by.
+            let bare = self.bare.contains(&(to, uri.clone()));
+            if !back.is_empty() && !asked && !bare && !self.is_in(&saw, &other) {
+                self.wrong(&format!(
+                    "{back:?} was deleted at {to:?} in {uri} and is there again: {said}"
+                ));
             }
             // The first half of one of its own, whose repo did not come.
             let half = is.live.is_some()
@@ -646,8 +844,22 @@ impl World {
                     let path = format!("{NOTE}/n{event}");
                     theirs.notes.contains(&path) && !is.notes.contains(&path)
                 };
+                let faint = self.faint.entry((to, uri.clone())).or_default();
+                // One that was let go of and comes back as it was stands as it did, too.
+                let stood = was.live.is_none() || was.live == is.live;
+                if was.notes == is.notes && stood {
+                    let saw = self.seen.get(&(to, uri.clone()));
+                    let new = other
+                        .iter()
+                        .filter(|event| !saw.is_some_and(|saw| saw.contains(event)));
+                    faint.extend(new.copied());
+                } else {
+                    faint.clear();
+                }
                 let saw = self.seen.entry((to, uri.clone())).or_default();
-                if was != is {
+                // Whoever says that the one is to take the place of the other knows both,
+                // and what nothing can be told of is not known to be gone.
+                if was != is && !asked && !bare {
                     saw.clear();
                 }
                 saw.extend(other.into_iter().filter(|event| !yet(event)));
@@ -664,6 +876,64 @@ impl World {
         }
     }
 
+    /// Holds what the program said of spaces, when it ran at `ran` and asked
+    /// `other`, against what is so. Of that server it speaks as of what it had
+    /// `then`, and of this one as of what it had `before`.
+    fn so(
+        &self,
+        (ran, other): (At, At),
+        (before, then): (&BTreeMap<String, Has>, &BTreeMap<String, Has>),
+        said: &str,
+    ) {
+        let (is, there) = (self.has(ran), self.has(other));
+        for uri in &self.all {
+            let lines = said.lines().filter(|line| line.contains(uri.as_str()));
+            let own = self.own.contains(uri);
+            for line in lines {
+                let so = if line.contains("has been deleted at") {
+                    self.deleted.contains(&(other, uri.clone())) && then[uri].live.is_none()
+                } else if line.contains(" has nothing of ") && line.contains(" any more") {
+                    then[uri].notes.is_empty()
+                } else if line.starts_with("copied what") {
+                    is[uri] == then[uri]
+                } else if line.contains("nothing is here of it that has not been there") {
+                    self.is_in(&self.saw(ran, uri), &self.saw(other, uri))
+                        || self.had(other, uri, &before[uri])
+                } else if line.contains("is deleted there too") {
+                    there[uri].live.is_none()
+                } else if line.contains("is here, and not at") {
+                    then[uri].live.is_none() && (own || then[uri].notes.is_empty())
+                } else {
+                    continue;
+                };
+                if !so {
+                    self.wrong(&format!(
+                        "at {ran:?} it said of what is at {other:?}, which is not so:\n  {line}\n\
+                         here {:?}\nthere {:?}",
+                        is[uri], then[uri]
+                    ));
+                }
+            }
+        }
+    }
+
+    /// Counts a question about a space, of which what is at `to` may be replaced
+    /// by what is at `from`, and whether it was one: whoever has seen all that the
+    /// other has is the later.
+    fn asks(&mut self, (from, to): (At, At), uri: &str) {
+        let (one, other) = (self.saw(from, uri), self.saw(to, uri));
+        let clear = self.is_in(&one, &other) || self.is_in(&other, &one);
+        self.asks[usize::from(clear)] += 1;
+        self.told.push(format!(
+            "    asks of {uri}{}",
+            if clear {
+                format!(", and need not have: {one:?} at {from:?}, {other:?} at {to:?}")
+            } else {
+                String::new()
+            }
+        ));
+    }
+
     /// A move that is done: what is not as it was where it came from has been
     /// named.
     fn done(&mut self, (from, to): (At, At), was: &BTreeMap<String, Has>, said: &str) {
@@ -671,48 +941,32 @@ impl World {
         let all_left = said.contains("--without-spaces asks");
         for uri in self.all.clone() {
             let same = is[&uri] == was[&uri];
-            let all = self.saw(from, &uri).is_subset(&self.saw(to, &uri));
-            if from == At::Here && !same && !all_left {
-                // It says nothing of what the other server has from before.
-                if was[&uri] == Has::default() {
-                    self.known("still-there", &uri);
-                    continue;
-                }
-                let nothing = was[&uri].live == is[&uri].live && was[&uri].notes.is_empty();
-                if nothing && !said.contains(&uri) {
-                    self.known("mixed", &format!("{uri}: {:?}", is[&uri]));
-                    continue;
-                }
-            }
-            let let_go = self.own.contains(&uri) && is[&uri].live.is_none();
-            if let_go && !same && was[&uri] == Has::default() && !said.contains(&uri) {
-                // One that was let go of here, and left out of a move since.
-                self.known("rest", &format!("{uri}: {:?}", is[&uri]));
+            // Of one of its own that is at neither nothing is read by anybody.
+            let neither = self.own.contains(&uri) && is[&uri].live.is_none();
+            let neither = neither && was[&uri].live.is_none();
+            // A line names three of them, and how many more there are.
+            let more = said.lines().any(|line| {
+                line.contains("has something from before at") && line.contains(" more that is")
+            });
+            if same || all_left || neither || said.contains(&uri) || more {
                 continue;
             }
-            let from_there = self.saw(from, &uri);
-            if !self.own.contains(&uri) && was[&uri].notes.is_empty() && !said.contains(&uri) {
-                // Nothing is lost by what is here staying, but what was deleted
-                // there may be among it.
-                let mut left = is[&uri].notes.iter();
-                if !all_left && left.any(|path| from_there.contains(&event_of(path))) {
-                    self.known("deleted-there", &format!("{uri}: {:?}", is[&uri]));
-                }
+            let all = self.is_in(&self.saw(from, &uri), &self.saw(to, &uri));
+            // An account that is not where its own space is has not to be told so
+            // each time that it moves.
+            if all && was[&uri] != Has::default() {
                 continue;
             }
-            if !same && !all && !all_left && !said.contains(&uri) {
-                self.wrong(&format!(
-                    "{uri} is not at {to:?} as it was at {from:?}, which had seen {:?} and not \
-                     only {:?}, and nothing says so:\nwas {:?}\nis {:?}\n{said}",
-                    self.saw(from, &uri),
-                    self.saw(to, &uri),
-                    was[&uri],
-                    is[&uri]
-                ));
-            }
+            self.wrong(&format!(
+                "{uri} is not at {to:?} as it was at {from:?}, which had seen {:?} and not \
+                 only {:?}, and nothing says so:\nwas {:?}\nis {:?}\n{said}",
+                self.saw(from, &uri),
+                self.saw(to, &uri),
+                was[&uri],
+                is[&uri]
+            ));
         }
-        let at =
-            [At::Here, At::Other, At::Third].map(|at| active(&self.store(at), &self.scene.did));
+        let at = SERVERS.map(|at| self.is_active(at));
         if at.iter().filter(|at| **at == Some(true)).count() != 1 {
             self.wrong(&format!("it is active at {at:?}"));
         }
@@ -726,7 +980,7 @@ impl World {
             })
             .unwrap();
         for (cid, space) in missing {
-            if !all_left && !said.contains(&format!("{space} is left at")) {
+            if !all_left && !said.contains(&format!("{space} is left at")) && !said.contains(&cid) {
                 let had = is.get(&space) == was.get(&space);
                 if had {
                     self.wrong(&format!("{cid} of {space} is not at {to:?}:\n{said}"));
@@ -734,32 +988,70 @@ impl World {
             }
         }
         self.at = to;
-        self.asked.clear();
-        self.begun.clear();
+        self.moves += 1;
+        self.asked.retain(|(at, _)| *at != to);
     }
 
     /// Whether the directory names this server.
-    fn is_named_here(&self) -> bool {
-        self.scene.directory.endpoint(&self.scene.did) == "https://here.test"
+    fn is_named(&self, at: At) -> bool {
+        self.scene.directory.endpoint(&self.scene.did) == at.address()
     }
 
-    /// Goes from here to the other server.
-    fn leave(&mut self) {
-        let without = self.dice.chance(20);
+    /// Runs a command of the program on a server's store that has nothing to do
+    /// with a move.
+    fn does(&mut self, args: &[&str]) {
+        let ran = Ran::of(&solarpds(&self.scene.dir, args).output().unwrap());
+        self.told.push(format!("  {args:?}"));
+        if !ran.ok {
+            self.wrong(&format!("{args:?}: {}", ran.said));
+        }
+    }
+
+    /// Goes from where it is to another server, by the program there. A move
+    /// that was stopped may be given up.
+    fn leave(&mut self, to: At) {
+        let from = self.at;
+        let without = self.dice.chance(15);
         let (mut leave, mut replace) = (BTreeSet::<String>::new(), BTreeSet::<String>::new());
         let mut let_go = BTreeSet::<String>::new();
-        self.told
-            .push(format!("LEAVES for Other, without spaces: {without}"));
+        self.told.push(format!(
+            "LEAVES {from:?} for {to:?}, without spaces: {without}"
+        ));
+        self.out = true;
         let mut all_said = String::new();
-        let first = self.has(At::Here);
+        if without {
+            all_said += "--without-spaces asks";
+        }
+        let mut left_out = false;
+        let mut first = self.has(from);
+        let (did, url) = (self.scene.did.clone(), self.pds(to).url.clone());
+        let plc = self.scene.directory.url.clone();
         for round in 0.. {
-            if round == 30 {
+            if round == 40 {
                 self.wrong(&format!("move-out does not come to an end:\n{all_said}"));
             }
-            let kill = if round < 6 { self.when() } else { None };
-            let (before, here) = (self.has(At::Other), self.has(At::Here));
-            let named = self.is_named_here();
-            let mut command = solarpds(&self.scene.dir, &self.scene.out_args());
+            if round > 0 && self.is_named(from) && self.dice.chance(25) {
+                // It goes on where it is for a while, or for good.
+                if self.is_active(from) != Some(true) {
+                    self.does(&["activate", from.db(), &did]);
+                }
+                if self.dice.chance(30) {
+                    self.told.push(format!("GIVES UP going to {to:?}"));
+                    return;
+                }
+                self.live();
+                first = self.has(from);
+            }
+            let kill = if round < 8 { self.when() } else { None };
+            if round < 8 {
+                self.fault = self.what(true);
+            }
+            let fault = self.fault.clone();
+            let (before, here) = (self.has(to), self.has(from));
+            let named = self.is_named(from);
+            let mut args = vec!["move-out", from.db(), &did, "--to", &url];
+            args.extend(["--password", "the-password", "--plc", &plc]);
+            let mut command = solarpds(&self.scene.dir, &args);
             if without {
                 command.arg("--without-spaces");
             }
@@ -772,11 +1064,13 @@ impl World {
             for uri in &let_go {
                 command.args(["--let-go", uri]);
             }
-            self.asked.extend(replace.iter().cloned());
+            self.asked
+                .extend(replace.iter().map(|uri| (to, uri.clone())));
             let (ran, killed) = self.run(command, kill);
             all_said += &ran.said;
+            self.said(&ran.said);
             self.told.push(format!(
-                "  move-out leave {leave:?} replace {replace:?} let go {let_go:?} {} {}",
+                "  move-out leave {leave:?} replace {replace:?} let go {let_go:?} {fault:?} {} {}",
                 if killed {
                     format!("killed at {kill:?}")
                 } else {
@@ -786,32 +1080,44 @@ impl World {
             ));
             let left = leave.clone();
             self.hold(
-                (At::Here, At::Other),
+                (from, to),
                 (&here, &before),
                 &move |uri| without || left.contains(uri),
                 &ran.said,
             );
             // What is here stays, but that its own spaces are let go of once the
             // other server has seen all that was done here.
-            let now = self.has(At::Here);
-            for uri in &self.all {
-                if now[uri].notes != here[uri].notes {
+            let now = self.has(from);
+            for uri in self.all.clone() {
+                if now[&uri].notes != here[&uri].notes {
                     self.wrong(&format!("{uri} has other records here after move-out"));
                 }
-                if now[uri].live != here[uri].live {
-                    let there = self.has(At::Other)[uri].live.is_some()
-                        && (self.had(At::Other, uri, &here[uri])
-                            || self.is_in(&self.saw(At::Here, uri), &self.saw(At::Other, uri)));
+                if now[&uri].live != here[&uri].live {
+                    let there = self.has(to)[&uri].live.is_some()
+                        && (self.had(to, &uri, &here[&uri])
+                            || self.is_in(&self.saw(from, &uri), &self.saw(to, &uri)));
                     if without
-                        || leave.contains(uri)
-                        || now[uri].live.is_some()
-                        || (!there && !let_go.contains(uri))
+                        || leave.contains(&uri)
+                        || now[&uri].live.is_some()
+                        || (!there && !let_go.contains(&uri))
                     {
                         self.wrong(&format!("{uri} was let go of here:\n{}", ran.said));
                     }
                 }
             }
+            self.so((from, to), (&here, &before), &ran.said);
+            left_out |= matches!(fault, Fault::LeavesOut(_) | Fault::EndsEarly(_));
             if ran.ok {
+                // What a list left out, and of which nothing is here, nobody could
+                // know of.
+                if left_out {
+                    let (is, had) = (self.has(to), &first);
+                    let unknown =
+                        |uri: &&String| had[*uri] == Has::default() && is[*uri] != had[*uri];
+                    for uri in self.all.iter().filter(unknown) {
+                        all_said += uri;
+                    }
+                }
                 break;
             }
             if killed {
@@ -821,70 +1127,75 @@ impl World {
             for uri in self.all.clone() {
                 if ran.said.contains(&format!("--replace-space {uri} to have")) {
                     // Nothing was changed at either server by a run that asks.
-                    if self.has(At::Other) != before || now != here {
+                    if self.has(to) != before || now != here {
                         self.wrong(&format!("something was changed first:\n{}", ran.said));
                     }
-                    self.told.push(format!("    asks of {uri}"));
+                    if fault == Fault::None {
+                        self.asks((from, to), &uri);
+                    }
                     if self.dice.chance(50) {
                         leave.insert(uri);
                     } else {
                         replace.insert(uri);
                     }
                     any = true;
-                } else if ran.said.contains(&format!("{uri} is not let go of here")) {
+                } else if ran.said.contains(&format!("{uri} is not let go of here"))
+                    && fault == Fault::None
+                {
                     self.told.push(format!("    does not let go of {uri}"));
                     any |= let_go.insert(uri);
                 }
             }
-            if !any {
+            if !any && fault == Fault::None {
                 self.wrong(&format!("move-out stopped: {}", ran.said));
             }
         }
-        self.done((At::Here, At::Other), &first, &all_said);
+        self.done((from, to), &first, &all_said);
     }
 
-    /// Comes here. Says whether it did, or gave it up.
-    fn come(&mut self) {
+    /// Comes to a server, by the program there, or gives it up.
+    fn come(&mut self, to: At) {
         let from = self.at;
         let without = self.dice.chance(12);
         let (mut leave, mut replace) = (BTreeSet::<String>::new(), BTreeSet::<String>::new());
         self.told.push(format!(
-            "COMES here from {from:?}, without spaces: {without}"
+            "COMES to {to:?} from {from:?}, without spaces: {without}"
         ));
+        self.out = false;
         let mut all_said = String::new();
         for round in 0.. {
             if round == 40 {
                 self.wrong(&format!("move-in does not come to an end:\n{all_said}"));
             }
             if round > 0 && self.dice.chance(12) {
-                self.told.push("GIVES UP coming here".into());
+                self.told.push(format!("GIVES UP coming to {to:?}"));
                 return;
             }
             // The first run.
             let kill = if round < 8 { self.when() } else { None };
-            let mut words: Vec<String> = in_from(&self.scene, self.pds(from))
-                .into_iter()
-                .map(str::to_owned)
-                .collect();
+            let mut words = vec!["move-in", to.db(), "--from", &self.pds(from).url];
+            words.extend(["--handle", "mover.test", "--password", "the-password"]);
+            words.extend(["--hostname", to.host(), "--plc", &self.scene.directory.url]);
             if without {
-                words.push("--without-spaces".into());
+                words.push("--without-spaces");
             }
             for uri in &leave {
-                words.extend(["--leave-space".into(), uri.clone()]);
+                words.extend(["--leave-space", uri]);
             }
             for uri in replace.iter().filter(|_| !without) {
-                words.extend(["--replace-space".into(), uri.clone()]);
+                words.extend(["--replace-space", uri]);
             }
-            self.asked.extend(replace.iter().cloned());
+            let command = solarpds(&self.scene.dir, &words);
+            self.asked
+                .extend(replace.iter().map(|uri| (to, uri.clone())));
             if round < 8 {
-                self.fault = self.what();
+                self.fault = self.what(false);
             }
             let fault = self.fault.clone();
-            let before = self.has(At::Here);
-            let words: Vec<&str> = words.iter().map(String::as_str).collect();
-            let command = solarpds(&self.scene.dir, &words);
+            let (before, there) = (self.has(to), self.has(from));
             let (ran, killed) = self.run(command, kill);
             all_said += &ran.said;
+            self.said(&ran.said);
             self.told.push(format!(
                 "  move-in leave {leave:?} replace {replace:?} {fault:?} {}",
                 if killed {
@@ -895,12 +1206,11 @@ impl World {
             ));
             let left = leave.clone();
             let stays = move |uri: &str| without || left.contains(uri);
-            self.hold(
-                (from, At::Here),
-                (&self.has(from), &before),
-                &stays,
-                &ran.said,
-            );
+            if self.has(from) != there {
+                self.wrong(&format!("something was changed at {from:?}:\n{}", ran.said));
+            }
+            self.hold((from, to), (&there, &before), &stays, &ran.said);
+            self.so((to, from), (&before, &there), &ran.said);
             if killed {
                 continue;
             }
@@ -912,7 +1222,9 @@ impl World {
                         continue;
                     }
                     any = true;
-                    self.told.push(format!("    asks of {uri}"));
+                    if fault == Fault::None {
+                        self.asks((from, to), &uri);
+                    }
                     self.export(&ran.said, &uri);
                     if self.dice.chance(50) {
                         leave.insert(uri);
@@ -936,8 +1248,8 @@ impl World {
                 .unwrap_or_else(|| self.wrong(&format!("no second command: {}", ran.said)))
                 .replace("<password>", "the-password")
                 .replace("<code>", "12345");
-            if self.finish(from, &second, &stays, &mut all_said) {
-                self.done((from, At::Here), &self.has(from), &all_said);
+            if self.finish((from, to), &second, &stays, &mut all_said) {
+                self.done((from, to), &self.has(from), &all_said);
                 return;
             }
         }
@@ -947,7 +1259,7 @@ impl World {
     /// again.
     fn finish(
         &mut self,
-        from: At,
+        (from, to): (At, At),
         second: &str,
         stays: &dyn Fn(&str) -> bool,
         all_said: &mut String,
@@ -960,18 +1272,19 @@ impl World {
             }
             let kill = if round < 5 { self.when() } else { None };
             if round < 5 {
-                self.fault = self.what();
+                self.fault = self.what(false);
             }
             let fault = self.fault.clone();
-            let before = self.has(At::Here);
+            let (before, there) = (self.has(to), self.has(from));
             let mut command = Command::new("sh");
             command.current_dir(&self.scene.dir.0).args([
                 "-c",
                 &format!("exec {} move-in {second}", env!("CARGO_BIN_EXE_solarpds")),
             ]);
-            let named = self.is_named_here();
+            let named = self.is_named(to);
             let (ran, killed) = self.run(command, kill);
             *all_said += &ran.said;
+            self.said(&ran.said);
             self.told.push(format!(
                 "  second run {fault:?} {} {}",
                 if killed {
@@ -981,12 +1294,11 @@ impl World {
                 },
                 if named { "(finishing)" } else { "" },
             ));
-            self.hold(
-                (from, At::Here),
-                (&self.has(from), &before),
-                stays,
-                &ran.said,
-            );
+            if self.has(from) != there {
+                self.wrong(&format!("something was changed at {from:?}:\n{}", ran.said));
+            }
+            self.hold((from, to), (&there, &before), stays, &ran.said);
+            self.so((to, from), (&before, &there), &ran.said);
             if ran.ok {
                 // What a list left out in this run nobody could know of.
                 if matches!(fault, Fault::LeavesOut(_) | Fault::EndsEarly(_)) {
@@ -997,8 +1309,8 @@ impl World {
             if killed {
                 // It may go on being used where it was. Once it is active here too,
                 // what is done there is not brought: `docs/identity.md` says so.
-                let is = |at| active(&self.store(at), &self.scene.did) == Some(true);
-                let there = is(from) && !is(At::Here);
+                let is = |at| self.is_active(at) == Some(true);
+                let there = is(from) && !is(to);
                 if there && self.dice.chance(40) {
                     self.live();
                 }
@@ -1040,38 +1352,121 @@ impl World {
         }
     }
 
-    /// Another tool takes it from one of the other two to the other.
-    fn other_tool(&mut self) {
-        let (from, to) = match self.at {
-            At::Other => (At::Other, At::Third),
-            _ => (At::Third, At::Other),
-        };
+    /// Another tool takes it from one server to another.
+    fn other_tool(&mut self, to: At) {
+        let from = self.at;
         self.told
             .push(format!("ANOTHER TOOL takes it from {from:?} to {to:?}"));
-        moved_by_another_tool(&self.scene, self.pds(from), self.pds(to));
+        let mut named = self.pds(to).clone();
+        named.url = to.address();
+        moved_by_another_tool(&self.scene, self.pds(from), &named);
         self.at = to;
+        self.moves += 1;
+        self.asked.retain(|(at, _)| *at != to);
+    }
+
+    /// What there is of a server's store, in this folder.
+    fn files(at: At, dir: &Path) -> [PathBuf; 4] {
+        ["", ".blobs", "-wal", "-shm"].map(|end| dir.join(format!("{}{end}", at.db())))
+    }
+
+    /// A copy is made of a server's store.
+    fn keep_copy(&mut self) {
+        let at = *self.dice.one(&SERVERS);
+        self.told.push(format!("A COPY is made of {at:?}"));
+        let dir = self.scene.dir.file(&format!("copy-{}", at.host()));
+        _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        let of = World::files(at, &self.scene.dir.0);
+        for (from, to) in of.iter().zip(World::files(at, &dir)) {
+            if from.exists() {
+                copy(from, &to);
+            }
+        }
+        let mut seen = self.seen.clone();
+        seen.retain(|(of, _), _| *of == at);
+        let mut past = self.past.clone();
+        past.retain(|(of, _), _| *of == at);
+        let mut deleted = self.deleted.clone();
+        deleted.retain(|(of, _)| *of == at);
+        let copied = Copied {
+            dir,
+            seen,
+            past,
+            deleted,
+            guest: self.guest.clone(),
+            moves: self.moves,
+        };
+        self.copies.insert(at, copied);
+    }
+
+    /// A server's store is put back from the copy of it, and what the docs say is
+    /// to be done then is done. Where the account is, that is only done with a
+    /// copy from since it came: from before it is a server that it is not at.
+    fn put_back(&mut self) {
+        let at = *self.dice.one(&SERVERS);
+        let Some(copied) = self.copies.get(&at) else {
+            return;
+        };
+        if at == self.at && copied.moves != self.moves {
+            return;
+        }
+        self.told.push(format!("{at:?} IS PUT BACK from the copy"));
+        self.old.insert(at);
+        let to = World::files(at, &self.scene.dir.0);
+        for (from, to) in World::files(at, &copied.dir).iter().zip(&to) {
+            _ = std::fs::remove_dir_all(to);
+            _ = std::fs::remove_file(to);
+            if from.exists() {
+                copy(from, to);
+            }
+        }
+        self.seen.retain(|(of, _), _| *of != at);
+        self.faint.retain(|(of, _), _| *of != at);
+        self.seen.extend(copied.seen.clone());
+        self.past.retain(|(of, _), _| *of != at);
+        self.past.extend(copied.past.clone());
+        self.deleted.retain(|(of, _)| *of != at);
+        self.deleted.extend(copied.deleted.clone());
+        if at == At::Here {
+            self.guest = copied.guest.clone();
+        }
+        let did = self.scene.did.clone();
+        if at != self.at && self.is_active(at) == Some(true) {
+            self.does(&["deactivate", at.db(), &did]);
+        }
+        self.does(&["spaces", "renew", at.db(), "--trust-clock"]);
     }
 
     fn go(&mut self) {
         for _ in 0..3 {
             self.live();
         }
-        for _ in 0..7 {
-            match self.at {
-                At::Here => self.leave(),
-                _ if self.dice.chance(25) => self.other_tool(),
-                _ => self.come(),
+        for _ in 0..8 {
+            let others: Vec<At> = SERVERS.into_iter().filter(|at| *at != self.at).collect();
+            let to = *self.dice.one(&others);
+            match self.dice.below(10) {
+                0 | 1 => self.other_tool(to),
+                2..=5 => self.leave(to),
+                _ => self.come(to),
             }
             for _ in 0..self.dice.below(5) {
                 self.live();
             }
+            if self.dice.chance(25) {
+                self.keep_copy();
+            }
+            if self.dice.chance(15) {
+                self.put_back();
+            }
         }
-        let args = ["spaces", "check", "here.db"];
-        let ran = Ran::of(&solarpds(&self.scene.dir, &args).output().unwrap());
-        // A move that was given up may have left some pictures out.
-        let given_up = !self.begun.is_empty() && ran.said.contains("nothing is damaged");
-        if !ran.ok && !given_up {
-            self.wrong(&format!("the store is not whole: {}", ran.said));
+        for at in SERVERS {
+            let args = ["spaces", "check", at.db()];
+            let ran = Ran::of(&solarpds(&self.scene.dir, &args).output().unwrap());
+            // A move that was given up may have left some pictures out.
+            if !ran.ok && !ran.said.contains("nothing is damaged") {
+                self.wrong(&format!("the store at {at:?} is not whole: {}", ran.said));
+            }
         }
     }
 }
@@ -1085,7 +1480,7 @@ fn nothing_is_lost_or_comes_back_unasked_in_any_history() {
             .unwrap_or(or)
     };
     let (seed, histories) = (number("REVIEW32_SEED", 1), number("REVIEW32_HISTORIES", 6));
-    let mut known: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut asks = [0; 2];
     let mut failed = Vec::new();
     for seed in seed..seed + histories {
         let done = std::panic::catch_unwind(|| {
@@ -1094,17 +1489,24 @@ fn nothing_is_lost_or_comes_back_unasked_in_any_history() {
             if std::env::var("REVIEW32_TELL").is_ok() {
                 println!("{seed}:\n{}", world.told.join("\n"));
             }
-            world.known
+            if std::env::var("REVIEW32_ASKS").is_ok() && world.asks[1] != 0 {
+                println!("{seed}:\n{}", world.told.join("\n"));
+            }
+            world.asks
         });
         match done {
             Ok(some) => {
-                for (id, times) in some {
-                    *known.entry(id).or_default() += times;
+                for (all, some) in asks.iter_mut().zip(some) {
+                    *all += some;
                 }
             }
             Err(_) => failed.push(seed),
         }
     }
-    println!("{histories} histories; seen on the way: {known:?}; failed: {failed:?}");
+    println!(
+        "{histories} histories; {} questions, and {} that whoever knows all would not have had \
+         to ask; failed: {failed:?}",
+        asks[0], asks[1]
+    );
     assert!(failed.is_empty(), "failed with the seeds {failed:?}");
 }
