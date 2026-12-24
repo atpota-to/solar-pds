@@ -798,7 +798,7 @@ fn keys_before(log: &[Value]) -> Vec<PublicKey> {
 /// account has none here. It is on disk before any operation names it: an
 /// identity that names a key nobody has would have every answer about the
 /// account's repos in spaces refused.
-fn kem_key(store: &Store, account: &Account) -> Result<PublicKey, String> {
+pub(super) fn kem_key(store: &Store, account: &Account) -> Result<PublicKey, String> {
     if let Some(secret) = store.kem_key(account).map_err(|e| e.to_string())? {
         return SigningKey::from_bytes(Curve::P256, &secret)
             .map(|key| key.public())

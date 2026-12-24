@@ -205,8 +205,53 @@ fn what_went_on_to_another_server_from_there_is_not_deleted_here() {
         says(&said, &went_on);
         assert!(!said.contains(&format!("{own}: ")), "{said}");
         assert_eq!(notes(&scene.here(), &scene.did, &own), ["first"]);
-        assert_eq!(notes(&scene.here(), &scene.did, &second), [""; 0]);
+        // It let go of all that when the account left, and does not say any more that
+        // the other one was deleted.
+        says(&said, &format!("{second} is here, and not at "));
+        assert_eq!(notes(&scene.here(), &scene.did, &second), ["first"]);
     }
+}
+
+/// What a server that was put back to a copy from before a space came there does
+/// not have was not deleted there.
+#[test]
+fn what_a_server_lost_with_its_store_is_not_deleted_here() {
+    let scene = Scene::coming("lost");
+    let (own, second) = (scene.own(), room(&scene.did, "second"));
+    let (there, did) = (scene.other.store(), &scene.did);
+    for uri in [&own, &second] {
+        found(&there, did, uri, &[FAR], false);
+        write(&there, did, uri, "first", "years", &[]);
+    }
+    scene.copy().done();
+    scene.finish().done();
+    // By the name that it had before.
+    let mut again = scene.other.clone();
+    again.url = "https://other.test".into();
+    moved_by_another_tool(&scene, &home(&scene), &again);
+    let hosted = there.hosted_space(space(&second)).unwrap().unwrap();
+    there.space_delete(&hosted, now()).unwrap();
+    // All that there was of the one, as in a copy from before it was there.
+    let db = rusqlite::Connection::open(&scene.other.db).unwrap();
+    db.pragma_update(None, "foreign_keys", false).unwrap();
+    for (table, column) in [("space_repo", "space"), ("space", "id")] {
+        db.execute(
+            &format!("DELETE FROM {table} WHERE {column} = (SELECT id FROM space WHERE uri = ?1)"),
+            [&own],
+        )
+        .unwrap();
+    }
+    drop((db, there));
+
+    let said = scene.copy().done();
+    says(&said, &format!("{own} is here, and not at "));
+    says(&said, &format!("{second} has been deleted at "));
+    scene.finish().done();
+    let here = scene.here();
+    assert_eq!(members(&here, &own), Some(vec![FAR.to_owned()]));
+    assert_eq!(notes(&here, did, &own), ["first"]);
+    assert_eq!(members(&here, &second), None);
+    assert_eq!(notes(&here, did, &second), [""; 0]);
 }
 
 /// Two servers of one's own, each of which fetches the account with `move-in`: the

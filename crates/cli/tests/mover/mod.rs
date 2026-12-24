@@ -593,7 +593,8 @@ impl Pds {
                 }
             }
             "com.atproto.identity.getRecommendedDidCredentials" => {
-                let kem = store.kem_key(account).unwrap().unwrap();
+                // A move that was stopped may have left the account without one.
+                let kem = store.kem_key_or(account, &[0x43; 32]).unwrap();
                 let kem = SigningKey::from_bytes(Curve::P256, &kem).unwrap().public();
                 Reply::json(&json!({
                     "rotationKeys": [store.plc_rotation_key().unwrap().public().to_did_key()],
@@ -670,6 +671,21 @@ impl Pds {
                 match store.space_blob(&head, &cid).unwrap() {
                     Some(blob) => Reply::of(200, "image/png", std::fs::read(blob.path).unwrap()),
                     None => Reply::error(400, "BlobNotFound", "Blob not found"),
+                }
+            }
+            "com.atproto.space.getDelegationToken" => Reply::json(&json!({"token": account.did})),
+            // Nobody but the account itself is ever here to be told.
+            "com.atproto.space.authorizeSpaceSync" => {
+                let body: Json = serde_json::from_slice(&req.body).unwrap();
+                let who = body["delegationToken"]
+                    .as_str()
+                    .map(|did| Did::new(did).unwrap());
+                let hosted = store.hosted_space(space(body["space"].as_str().unwrap()));
+                match hosted.unwrap() {
+                    Some(gone) if store.space_tells_deleted(&gone, who, now()).unwrap() => {
+                        Reply::error(400, "SpaceDeleted", "Space has been deleted")
+                    }
+                    _ => none(),
                 }
             }
             "com.atproto.space.exportSpaceMeta" => {

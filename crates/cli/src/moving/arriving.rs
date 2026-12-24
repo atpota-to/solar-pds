@@ -12,13 +12,13 @@
 //! since it was the same there gives way to what the old server has now, also
 //! where that is nothing. Where it cannot be told, the account's owner is asked.
 
-use super::into::take_blob;
+use super::into::{kem_key, take_blob};
 use super::listed::{Head, Heard, Listed, each_space, side_there};
-use super::remote::{Failed, Remote};
+use super::remote::{Failed, Remote, object, text_of};
 use super::same::{Going, Side, Way, same_now, way};
 use super::{Few, address, names, recommended, same_key, space_of, typed, unended};
 use crate::now_micros;
-use solarpds_drisl::Cid;
+use solarpds_drisl::{Cid, Value};
 use solarpds_repo::plc::State;
 use solarpds_store::space::{
     ArchiveError, SameAt, Settings, SpaceError, SpaceHead, nothing_written,
@@ -428,7 +428,12 @@ impl Arriving<'_> {
     fn look(&self, space: SpaceRef<'_>, head: Option<Option<Head>>) -> Result<Seen, Trouble> {
         let (there, settings) = side_there(self.old, space, &self.account.did, self.store, head)?;
         let (here, known) = Side::here(self.store, self.account, space)?;
-        let way = way(Going::In, &here, &there, known.as_ref(), self.server()?);
+        let mut way = way(Going::In, &here, &there, known.as_ref(), self.server()?);
+        // What is here may be all there is left of it.
+        let last = there.is_nothing() && (here.is_live() || here.is_written());
+        if last && way == Way::Theirs && !self.is_deleted(space)? {
+            way = Way::Ours;
+        }
         Ok(Seen {
             here,
             there,
@@ -437,6 +442,37 @@ impl Arriving<'_> {
             named: false,
             settings,
         })
+    }
+
+    /// Whether what the old server has nothing of was deleted there. A server that
+    /// was put back to a copy from before a space was made has nothing of it either.
+    /// Of one of the account's own it tells the two apart to those who follow the
+    /// space, so it is asked as they do. In any other it need not keep a repo that
+    /// has nothing in it any more, and nobody can tell.
+    fn is_deleted(&self, space: SpaceRef<'_>) -> Result<bool, Trouble> {
+        if !self.is_own(space) {
+            return Ok(true);
+        }
+        let text = |text: &str| Value::Text(text.to_owned());
+        let key = kem_key(self.store, self.account)?.to_did_key();
+        let mut ask = vec![
+            ("space", text(space.as_str())),
+            ("credentialKey", text(&key)),
+        ];
+        let query = [("space", space.as_str())];
+        let told = self.old.get("com.atproto.space.getDelegationToken", &query);
+        // Not every space needs one.
+        if let Some(token) = told.ok().as_ref().and_then(|told| text_of(told, "token")) {
+            ask.push(("delegationToken", text(token)));
+        }
+        match self
+            .old
+            .post("com.atproto.space.authorizeSpaceSync", &object(ask))
+        {
+            Err(e) if e.status.is_none() => Err(e.into()),
+            Err(e) => Ok(e.is("SpaceDeleted")),
+            Ok(_) => Ok(false),
+        }
     }
 
     /// Does with a space what is to be done with it; says whether anything was
