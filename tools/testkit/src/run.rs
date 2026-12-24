@@ -14,6 +14,22 @@ pub fn is_emulated() -> bool {
     !runner().is_empty()
 }
 
+/// Whether what takes long is to be done in part here: under emulation, which is
+/// many times slower, unless `SOLARPDS_TEST_WHOLE` is set.
+///
+/// For tests that try the same code at every byte, at every request or with many
+/// seeds. What they look for is mostly not up to the processor, and they are done
+/// whole where the tests run on the processor that there is.
+pub fn is_in_part() -> bool {
+    is_emulated() && std::env::var_os("SOLARPDS_TEST_WHOLE").is_none()
+}
+
+/// How far apart such a test goes, or by how much it divides its seeds: `n` where
+/// it is done in part, and 1 elsewhere.
+pub fn one_in(n: usize) -> usize {
+    if is_in_part() { n } else { 1 }
+}
+
 /// What runs them, word by word; nothing where they run as they are.
 fn runner() -> Vec<String> {
     let words = std::env::var("SOLARPDS_TEST_RUNNER").unwrap_or_default();

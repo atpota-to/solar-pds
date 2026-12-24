@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds the whole workspace for ARM and runs every test under emulation.
+# Builds the whole workspace for ARM and runs the tests under emulation,
+# several programs at once.
 #
 #   tools/test-arm.sh [aarch64|armv7 ...]
 #
@@ -10,6 +11,13 @@
 # Emulation says whether the code is right on these processors. It says
 # nothing about how fast it is or what it draws.
 #
+# The tests that reviewers left, which are named review*, are not run: they take
+# more than half of the time, and what they hold is what the rules are and not how
+# a processor counts. SOLARPDS_TEST_WHOLE=1 runs them as well, and has another test
+# that tries every byte do all of them. The few that move a program's clock from
+# inside it do nothing here and pass, since an emulator's clock is not the
+# program's.
+#
 # Needs qemu-user and the gcc cross-compilers:
 #   apt-get install qemu-user gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf
 # and the Rust targets:
@@ -17,6 +25,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 [ $# -gt 0 ] || set -- aarch64 armv7
+[ -n "${SOLARPDS_TEST_WHOLE:-}" ] && part= || part=--without-reviews
 
 for arch in "$@"; do
   case "$arch" in
@@ -31,5 +40,5 @@ for arch in "$@"; do
       "CARGO_TARGET_${upper}_RUNNER=$run" \
       "CC_${lower}=$gcc" \
       "SOLARPDS_TEST_RUNNER=$run" \
-      cargo test --workspace --locked --target "$target"
+      tools/run-tests.py $part --workspace --locked --target "$target"
 done
