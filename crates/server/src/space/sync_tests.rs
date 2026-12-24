@@ -436,7 +436,9 @@ fn a_token_that_is_not_all_it_has_to_be_lets_nobody_in_anywhere() {
         ("nothing", String::new()),
         ("of three parts", "a.b.c".into()),
         ("signed by another", forged(json!({}))),
-        ("cut short", whole[..whole.len() - 4].into()),
+        // By one letter: by more, what is left can still be read as a
+        // signature, and one that is wrong could be by a key that is new.
+        ("cut short", whole[..whole.len() - 1].into()),
         ("for another space", sent(&cast.ben, &other, json!({}))),
         (
             "for another server",

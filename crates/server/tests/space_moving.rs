@@ -426,25 +426,37 @@ fn slow_senders_keep_no_one_waiting_and_a_third_archive_is_told_to_come_back() {
         archive(&people[of].did, &space, earlier(), &notes(20, 100))
     };
     // Two each of two people, half sent.
+    let half = |of: usize, n: usize| {
+        let body = whole(of, n);
+        let mut stream = begin(&sessions[of], REPO, Some(body.len() as u64));
+        stream.write_all(&body[..body.len() / 2]).unwrap();
+        (of, stream, body)
+    };
     let mut slow = Vec::new();
     for of in [0, 1] {
         hello(&sessions[of]);
-        for n in [0, 1] {
-            let body = whole(of, n);
-            let mut stream = begin(&sessions[of], REPO, Some(body.len() as u64));
-            stream.write_all(&body[..body.len() / 2]).unwrap();
-            slow.push((of, stream, body));
-        }
+        let mut both = [half(of, 0), half(of, 1)];
         // They are at it once a third of the same person's is refused.
-        until("two of one person's are not all there may be", || {
+        let began = Instant::now();
+        loop {
             let refused = bring(&sessions[of], REPO, &whole(of, 2));
-            if refused.status == 200 {
-                return false;
+            if refused.status != 200 {
+                assert_eq!(named(&refused), (503, "ServiceUnavailable".into()));
+                assert!(refused.header("retry-after").is_some());
+                break;
             }
-            assert_eq!(named(&refused), (503, "ServiceUnavailable".into()));
-            assert!(refused.header("retry-after").is_some());
-            true
-        });
+            // The third can have come before one of the two and had its place.
+            // That one is answered then, and is begun again.
+            for (n, one) in both.iter_mut().enumerate() {
+                one.1.set_nonblocking(true).unwrap();
+                if one.1.peek(&mut [0]).is_ok() {
+                    *one = half(of, n);
+                }
+                one.1.set_nonblocking(false).unwrap();
+            }
+            assert!(began.elapsed() < Duration::from_secs(20), "all are taken");
+        }
+        slow.extend(both);
     }
     let refused = bring(&sessions[2], REPO, &whole(2, 0));
     assert_eq!(named(&refused), (503, "ServiceUnavailable".into()));
