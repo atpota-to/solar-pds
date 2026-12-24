@@ -334,35 +334,46 @@ with its pictures, and for those it keeps, the rule, the members and the
 writers. The account gets a new key for spaces at the new server, and people
 who stayed go on writing in its spaces without doing anything.
 
-The list of writers is a copy, taken for the last time right before the account
-is activated here, and the old server is the host until then. What somebody with
-an account here writes in between is judged here then, if the copy does not have
-it. Whoever the old server had refused or taken out by the time of the copy
-stays out until they write again. The time of the copy goes by this server's
-clock, before the copy is asked for, or, if the old server still had word to
-come from here, by the oldest of that: then it can let in somebody who was taken
-out since. The `move-out` of another server, or an app, gives the copy and does
-not say when it was made, so the newest write that it knows of stands for that.
-Somebody with an account here who wrote after it, was taken out, and may still
-write by the rule is among the writers again then, and has to be taken out once
-more. If a space stayed here when its account left, whoever was taken out here
-before that is still out when it comes home.
+The list of who has written in a space that the account keeps is copied last,
+right before the account is activated here, and until then the old server is the
+host. Whoever that server had refused or taken off the list by the time of the
+copy stays off it until they write again. What people with an account here wrote
+after the copy was made is judged here, by the rule and the members that came
+with it.
+
+Now and then that puts somebody back on the list who had been taken off it. It
+can happen to people with an account here whom the rule still lets write, in two
+cases:
+
+- This server still had to tell the old one of something they or others here had
+  written. All that was written here from then on is judged here.
+- It was an app that brought the copy, and not `move-in`. An app does not say
+  when a copy was made, so everything here that is newer than the newest write
+  in it is judged here.
+
+They have to be taken off once more. If a space stayed here when its account
+left, whoever was taken off its list here is still off it when it comes home.
 
 If a space cannot be brought, the move stops before anything is final and
-names it. It stops as well if an account that has spaces is to go to a server
-that knows of none. `--without-spaces` moves without them and leaves them
-where they are, where nobody can read them once the account has moved. What
-others here wrote in those the account keeps is told to the server it is at from
-then on all the same, as that may have them from before.
-`--leave-space` leaves a single one as it is at both, such as one with a record
-nested more than 32 deep, which is more than is taken here. If the server that
-the account goes to has something of a space from before, and it is not known
-which of the two is to stay, the move stops as well: `--replace-space` then has
-what goes along take the place of the other. After `move-out` a copy of what the
-account wrote stays in the store. A space of its own that it makes there again
-later begins empty all the same: that copy is deleted then, so that nobody new is
-let in to what was written for others. The commands, and what a move can lose,
-are in [identity](identity.md#moving-in-and-out).
+names it. It also stops:
+
+- if an account that has spaces is to go to a server that knows of none.
+  `--without-spaces` moves without them and leaves them where they are, where
+  nobody can read them once the account has moved. The server that the account
+  goes to may have some of them from before, so it is still told of what others
+  here write in those the account keeps;
+- if the server that the account goes to has something of a space from before,
+  and it is not known which of the two is to stay. `--replace-space` then has
+  what goes along take the place of the other.
+
+`--leave-space` leaves a single space as it is at both, such as one with a
+record nested more than 32 deep, which is more than is taken here.
+
+After `move-out` a copy of what the account wrote stays in the store. If the
+account comes back and makes a space of its own again that it had taken along,
+that begins empty: the copy is deleted then, so that nobody new is let in to what
+was written for others. The commands, and what a move can lose, are in
+[identity](identity.md#moving-in-and-out).
 
 ## what it answers
 
