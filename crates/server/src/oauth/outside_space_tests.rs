@@ -395,8 +395,9 @@ fn one_slow_app_leaves_everybody_a_turn_and_a_place_to_wait_in_at_the_next_app()
     }
 }
 
-/// How many are asked about is counted for each person who is known, and for
-/// each network of the others, and nobody uses up what another may have.
+/// How many are asked about is counted for each person who is known, at each
+/// network they are asked for from, and for each network of the others. Nobody
+/// uses up what another may have, nor one app of a person what the next may.
 #[test]
 fn how_often_apps_are_asked_is_counted_for_each_who_is_known_and_each_network() {
     let memory = World::default().memory();
@@ -410,10 +411,34 @@ fn how_often_apps_are_asked_is_counted_for_each_who_is_known_and_each_network() 
         assert!((0..300).all(|_| take(one).is_none()));
         assert_eq!(take(one), Some(NoTurn::TooOften));
     }
-    // From wherever they ask.
-    assert_eq!(take(known(1)), Some(NoTurn::TooOften));
+    // From elsewhere it is another app of theirs, or their own server.
+    assert_eq!(take(known(1)), None);
     assert_eq!(take(of_network_9(known(2))), None);
     assert_eq!(take(asker(8)), None);
+}
+
+/// Two apps of one person have one turn at a time between them, and one place to
+/// wait in. The one that has its turns used up by a server that hangs leaves the
+/// other all of its own share.
+#[test]
+fn one_app_of_a_person_has_its_own_share_and_not_a_turn_of_its_own() {
+    let memory = World::default().memory();
+    let rest = &memory.space_turns.rest;
+    let first = known(1);
+    let second = Asker {
+        from: network(2),
+        ..first
+    };
+    for _ in 0..10 {
+        let mut turn = rest.take(first, 0).ok().unwrap();
+        assert!(!hold(&rest.state).has_room(second));
+        turn.began -= Duration::from_secs(10);
+    }
+    assert_eq!(rest.take(first, 0).err(), Some(NoTurn::TooOften));
+    for n in 0..30 {
+        assert!(rest.take(second, 0).is_ok(), "{n}");
+    }
+    assert_eq!(rest.take(second, 0).err(), Some(NoTurn::TooOften));
 }
 
 /// While an app is asked no turn of another kind is held, and none of its own

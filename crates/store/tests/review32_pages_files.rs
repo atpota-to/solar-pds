@@ -20,7 +20,7 @@ use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output};
 
 const DID: &str = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 /// Far enough ahead that opening the store clears nothing.
@@ -47,14 +47,19 @@ fn a_command() {
 
 /// Runs that as root, with files made as `umask` says.
 fn as_root(at: &Path, umask: &str) {
-    let ran = Command::new("sh")
+    let ran = run_as_root(at, umask);
+    assert!(ran.status.success(), "{ran:?}");
+}
+
+/// The same, and what came of it.
+fn run_as_root(at: &Path, umask: &str) -> Output {
+    Command::new("sh")
         .args(["-c", &format!("umask {umask}; exec \"$0\" \"$@\"")])
         .args(run::words(std::env::current_exe().unwrap()))
         .args(["--exact", "a_command"])
         .env(AT, at)
         .output()
-        .unwrap();
-    assert!(ran.status.success(), "{ran:?}");
+        .unwrap()
 }
 
 /// Whether whoever the server runs as can read a file.
@@ -117,15 +122,31 @@ fn a_link_in_the_place_of_a_folder_changes_nothing_elsewhere() {
     let Some(at) = servers_store(&dir) else {
         return;
     };
+    if !Path::new("/proc/self").exists() {
+        eprintln!("nothing was tried: it is /proc that says who a command runs as");
+        return;
+    }
     let (roots, blobs) = (dir.file("roots"), dir.file("s.db.blobs"));
     fs::create_dir(&roots).unwrap();
     fs::set_permissions(&roots, fs::Permissions::from_mode(0o755)).unwrap();
     fs::create_dir(&blobs).unwrap();
     symlink(&roots, blobs.join(DID)).unwrap();
-    as_root(&at, "022");
-    as_root(&at, "022");
+    // Root makes nothing there: it would be for the server to say where.
+    for _ in 0..2 {
+        let ran = run_as_root(&at, "022");
+        assert!(!ran.status.success());
+        let said = String::from_utf8_lossy(&ran.stdout).into_owned();
+        let why = format!("{DID} is a link to a folder that is not the store owner's");
+        assert!(said.contains(&why), "{said}");
+        assert_eq!(fs::read_dir(&roots).unwrap().count(), 0);
+    }
     let meta = fs::metadata(&roots).unwrap();
     assert_eq!((meta.uid(), meta.permissions().mode() & 0o777), (0, 0o755));
+    // In one that is the server's it does, wherever that is.
+    chown(&roots, Some(SERVER), Some(SERVER)).unwrap();
+    as_root(&at, "022");
+    let file = roots.join(Cid::of_raw(PICTURE).to_string());
+    assert!(server_reads(&file));
 
     // A link to nothing: no folder is made where it leads.
     fs::remove_file(blobs.join(DID)).unwrap();
@@ -139,4 +160,23 @@ fn a_link_in_the_place_of_a_folder_changes_nothing_elsewhere() {
             .is_err()
     );
     assert!(!dir.file("nothing").exists());
+}
+
+/// The server itself goes through any link: it can do no more there than
+/// whoever it runs as. Here that is root, whose store it is, and the folder is
+/// somebody else's.
+#[test]
+fn the_server_itself_puts_its_pictures_wherever_a_link_leads() {
+    let dir = TempDir::new("review32-pages-own-link");
+    let Some(at) = servers_store(&dir) else {
+        return;
+    };
+    chown(&at, Some(0), Some(0)).unwrap();
+    let (elsewhere, blobs) = (dir.file("elsewhere"), dir.file("s.db.blobs"));
+    fs::create_dir(&elsewhere).unwrap();
+    chown(&elsewhere, Some(SERVER), Some(SERVER)).unwrap();
+    fs::create_dir(&blobs).unwrap();
+    symlink(&elsewhere, blobs.join(DID)).unwrap();
+    as_root(&at, "022");
+    assert!(elsewhere.join(Cid::of_raw(PICTURE).to_string()).exists());
 }

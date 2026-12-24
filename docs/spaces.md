@@ -412,9 +412,9 @@ says otherwise. The times in which things are told are
 | the same from all who write there and are on no list; over that, from each | 6,000; 60 | `WRITERS_HOUR`, `STRANGER_HOUR`, the same |
 | credentials of a space taken back at once; in one notice | 1,000; 100 | `MAX_REVOKED`, [`store/src/space/revoked.rs`](../crates/store/src/space/revoked.rs); `MOST_AT_ONCE`, [`server/src/space/notify.rs`](../crates/server/src/space/notify.rs) |
 | the same for spaces that nobody here has a repo in; from one authority | 1,000; 200 | `MOST_AHEAD`, `MOST_AHEAD_OF_ONE`, [`server/src/space/memory.rs`](../crates/server/src/space/memory.rs) |
-| questions to other servers at once for people who ask; of those, for strangers; in five minutes, for one person who is known in the space, or for all strangers of one network | 6; 4; 30 | `FOR_SPACES`, [`server/src/oauth/outside.rs`](../crates/server/src/oauth/outside.rs) |
+| questions to other servers at once for people who ask; of those, for strangers; in five minutes, for one person who is known in the space, at one network, or for all strangers of one network | 6; 4; 30 | `FOR_SPACES`, [`server/src/oauth/outside.rs`](../crates/server/src/oauth/outside.rs) |
 | the same to the PLC directory, for anybody | 4; 4; 300 | `FOR_PLC`, the same |
-| questions to the apps that manage spaces at once; to one app; there for strangers; there for one person or network, while four more wait; for one person or network in five minutes | 6; 5; 2; 1; 300 | `FOR_APPS`, the same |
+| questions to the apps that manage spaces at once; to one app; there for strangers; there for one person or network, while four more wait; in five minutes, for one person at one network, or for all strangers of one network | 6; 5; 2; 1; 300 | `FOR_APPS`, the same |
 | other servers told at once | 3 | `SENDERS`, the same |
 | writes that wait until the space's host has been told | 16 | `MOST_WAITING`, [`server/src/space/notifier.rs`](../crates/server/src/space/notifier.rs) |
 
@@ -432,18 +432,29 @@ app lets anybody write, that is whoever has. To find that out for a `did:web`
 that was not looked up lately is a stranger's question still, so they may have
 to come again.
 
+One app of theirs uses up nothing of what the next may ask, nor of what their
+own server may, when those ask from different networks. At one moment they have
+one turn between them. So while an app's own address hangs, the next is told to
+come again, for about two minutes in five at the most if that app asks from one
+network.
+
 An app that hangs has no more than its part of the turns, so people are asked
 about at the next one all the same, while those who are asked about there wait
 for one another. Two such apps can have all turns, but only if several people
 who are known there keep on asking. Whoever asks about many
 spaces of one app at the same moment has five of them seen to, one after
-another, and is told to come back for the rest.
+another, and is told to come back for the rest. An app that asks to be told of
+many spaces does best to ask for one after another.
 
 While all 64 listeners of a space are live, no stranger's is added. One of
 somebody known in the space takes the place of a stranger's: of whoever has
-the most, the one that ends first. An app renews its listener for whichever of
-its people it asks with, so one that was made for a stranger is taken over by
-the first who is known that it is renewed for, up to four for each.
+the most, the one that ends first. An app has one listener for all of its
+people, and that counts as whoever's it was made for. So one that was made for
+a stranger may have to make way though members use the app too. When the app
+next asks for one of them, ten minutes later at the most while they use it, it
+has a listener again, and that is a member's. A listener that has lapsed passes
+to the next person the app asks for, if whoever it was made for has four
+others.
 
 When 1,000 credentials are remembered that were taken back for spaces nobody
 here has a repo in, and another authority takes one back, the oldest is forgotten

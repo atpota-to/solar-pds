@@ -102,8 +102,19 @@ link to a larger disk. A disk that keeps no modes, such as one formatted as
 FAT, closes nothing.
 
 A command that is run as root on the store of a server that runs as somebody
-else, as `move-in` may be, gives the folders and the pictures it brings to
-whoever the store belongs to, or the server could not read them.
+else, as `move-in` may be, gives the folders and the pictures that it makes to
+whoever the store belongs to, or the server could not read them. What was root's
+before stays root's, and so does a folder if the command was cut off just as it
+made it. `chown -R` of `<store>.blobs`, or of the folder that it is a link to,
+to whoever the server runs as puts that right.
+
+An account's folder can be a link too, and the server goes through it to
+wherever it may go itself. A command that is run as root puts nothing through
+one into a folder that is not the store owner's: else whoever has the store
+could have root make a file where they may make none. It looks once, and only
+where there is a `/proc`, so a link that is put there in the moment after is
+followed. It is better to run commands as whoever the server runs as, since root
+goes by what that one has put beside the store.
 
 A blob is taken in through a scratch file, `.incoming-<process>-<n>-<random>`,
 made only where nothing is, and locked while it is written. Opening the store removes scratch files left

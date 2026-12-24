@@ -241,16 +241,16 @@ fn one_account_has_so_many_that_have_not_lapsed() {
             )
             .unwrap();
         assert!(full(w.listen(&own, (&name(0), who), START + HOUR, now)));
-        // It is the one who registered first who counts, also when another
-        // renews it who is no better known.
-        let other = "did:web:other.test";
-        assert!(full(w.listen(&own, (&name(0), other), START + HOUR, now)));
-        w.listen(&own, (&name(1), other), START + HOUR, now)
-            .unwrap();
+        // Whoever registered first is who it counts as, whoever renews it.
+        w.listen(&own, (&name(1), BOB), START + HOUR, now).unwrap();
         assert_eq!(answers(&w, &name(1)), who);
-        // Bob has an account here. What he renews is his, lapsed or not.
-        w.listen(&own, (&name(0), BOB), START + HOUR, now).unwrap();
-        assert_eq!(answers(&w, &name(0)), BOB);
+        // But for one that has lapsed and has no place among theirs: another
+        // for whom it is renewed is not refused for that, and it is theirs.
+        let other = "did:web:other.test";
+        w.listen(&own, (&name(0), other), START + HOUR, now)
+            .unwrap();
+        assert_eq!(answers(&w, &name(0)), other);
+        assert!(w.told(&own, now).contains(&name(0)));
     }
 }
 
@@ -260,51 +260,72 @@ fn answers(w: &World, endpoint: &str) -> String {
     w.conn.query_row(who, [endpoint], |row| row.get(0)).unwrap()
 }
 
-/// Whoever is known takes over what they renew from somebody who is not, up to
-/// as many as anybody may have. What is over that is renewed as before, for
-/// whoever made it, and what is somebody's who is known stays theirs.
+/// A registration that is live, or that has lapsed and has its place among those
+/// of whoever it counts as, stays theirs whoever renews it, and nothing is
+/// written for that.
 #[test]
-fn whoever_is_known_takes_over_what_they_renew() {
-    let (w, own) = room("listeners-taken-over");
-    let name = |n: usize| format!("https://{n}.app.test/");
-    let ask =
-        |w: &World, n: usize, who: &str, until, now| w.listen(&own, (&name(n), who), until, now);
-    let (first, last) = (START + MINUTE, MAX_LISTENERS_EACH);
-    for n in 0..last {
-        ask(&w, n, CAROL, first + n as u64, START).unwrap();
-    }
-    ask(&w, last, "192.0.2.1", first, START).unwrap();
-    // While writes are closed it is renewed, and stays whose it was.
-    w.power(PowerState::WindingDown);
-    ask(&w, 0, BOB, START + HOUR, START).unwrap();
-    w.power(PowerState::Awake);
-    assert_eq!(answers(&w, &name(0)), CAROL);
-    // An earlier end than was remembered does not shorten it.
-    for n in 0..last {
-        ask(&w, n, BOB, first, START + 1).unwrap();
-        assert_eq!(answers(&w, &name(n)), BOB);
-    }
-    assert_eq!(row(&w, &name(0)).unwrap().0, START + HOUR);
-    assert_eq!(row(&w, &name(3)).unwrap().0, first + 3);
-    // Bob has four. The fifth is renewed, and nothing is written for it.
+fn whoever_renews_a_registration_it_counts_as_whoever_made_it() {
+    let (w, own) = room("listeners-stays");
+    let app = "https://app.test/";
+    w.listen(&own, (app, CAROL), START + MINUTE, START).unwrap();
     let version = || -> i64 {
         let read = "PRAGMA data_version";
         w.conn.query_row(read, [], |row| row.get(0)).unwrap()
     };
     let before = version();
-    for n in 0..20 {
-        ask(&w, last, BOB, START + HOUR + n, START + 2).unwrap();
+    // Alice, whose space it is, and Bob, who has an account here, are known in
+    // it, and Carol is not. The first time it is live, and then it has lapsed.
+    for (n, now) in [START, START + 2 * MINUTE].into_iter().enumerate() {
+        let until = START + (n as u64 + 1) * MINUTE + MINUTE;
+        for who in [ALICE, BOB, "did:web:other.test", "192.0.2.1"] {
+            w.listen(&own, (app, who), until, now).unwrap();
+            assert_eq!(answers(&w, app), CAROL, "{who}");
+        }
     }
     assert_eq!(version(), before);
-    assert_eq!(answers(&w, &name(last)), "192.0.2.1");
-    // Alice, whose space it is, takes nothing from Bob, and nor does Carol.
-    for who in [ALICE, CAROL] {
-        ask(&w, 0, who, START + HOUR, START + 3).unwrap();
-        assert_eq!(answers(&w, &name(0)), BOB, "{who}");
+}
+
+/// One that has lapsed, of somebody who has four others, passes to the first who
+/// renews it and has not as many. Nobody comes to more than four by that, and
+/// those who did not say who they are to no more places than they may have.
+#[test]
+fn a_lapsed_registration_passes_on_only_to_who_has_room_for_it() {
+    let (w, own) = room("listeners-passes-on");
+    let (app, now) = ("https://app.test/", START + 2 * MINUTE);
+    w.listen(&own, (app, CAROL), START + MINUTE, START).unwrap();
+    let fill = |who: &str| {
+        for n in 0..MAX_LISTENERS_EACH {
+            let at = format!("https://{n}.{}.test/", who.len());
+            w.listen(&own, (&at, who), START + HOUR, now).unwrap();
+        }
+    };
+    let ask = |who: &str| w.listen(&own, (app, who), START + HOUR, now);
+    fill(CAROL);
+    fill("did:web:busy.test");
+    for who in [CAROL, "did:web:busy.test"] {
+        assert!(full(ask(who)), "{who}");
     }
-    // The next of them to renew the fifth has it.
-    ask(&w, last, ALICE, START + HOUR, START + 3).unwrap();
-    assert_eq!(answers(&w, &name(last)), ALICE);
+    // While nothing is written it can pass to nobody.
+    w.power(PowerState::WindingDown);
+    assert!(full(ask(BOB)));
+    w.power(PowerState::Awake);
+    // Those without a name have all of theirs, until one is gone.
+    for n in 0..MAX_LISTENERS_UNNAMED {
+        let at = format!("https://u{n}.test/");
+        w.listen(&own, (&at, &format!("203.0.113.{n}")), START + HOUR, now)
+            .unwrap();
+    }
+    assert!(full(ask("198.51.100.1")));
+    assert_eq!(answers(&w, app), CAROL);
+    let hosted = w.hosted(&own);
+    w.store
+        .space_unlisten(&hosted, "https://u0.test/", "secret")
+        .unwrap();
+    ask("198.51.100.1").unwrap();
+    assert_eq!(answers(&w, app), "198.51.100.1");
+    // It is live, and so it stays theirs.
+    ask(BOB).unwrap();
+    assert_eq!(answers(&w, app), "198.51.100.1");
 }
 
 /// Gives all the places there are to strangers, who have four each.

@@ -202,6 +202,8 @@ pub struct Server {
     child: Option<Child>,
     /// Whether it was put to sleep before it was stopped.
     pub asleep: bool,
+    /// How often it was started.
+    pub starts: usize,
 }
 
 impl Server {
@@ -413,6 +415,7 @@ impl World {
                 log: dir.file(&format!("s{n}.log")),
                 child: None,
                 asleep: false,
+                starts: 0,
             })
             .collect();
         let mut world = World {
@@ -541,6 +544,7 @@ impl World {
     pub fn start(&mut self, n: usize) {
         let server = &mut self.servers[n];
         assert!(server.child.is_none(), "it runs");
+        server.starts += 1;
         let stand_in = self.net.stand_in(n);
         let said_before = std::fs::read(&server.log).map_or(0, |log| log.len());
         let log = File::options()
