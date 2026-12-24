@@ -158,8 +158,9 @@ starts, as the checks do not touch what is read.
 
 A copy of the store is its file and the folder `<store>.blobs`, taken after
 `wind-down`. It is asleep, as it was when it was taken, and older than what
-others have read from the box since. Put both where they were with the server
-stopped, and see that nothing of the old store is left beside them: its `-wal`
+others have read from the box since. Make one after every `move-in`: an account
+that came here is in none from before. To put one back, put its file and its
+folder where they were with the server stopped, and see that nothing of the old store is left beside them: its `-wal`
 and `-shm` files are the ones to look for. An older file with a newer `-wal`
 beside it is read as a mix of the two times, and nothing need notice. Then:
 
@@ -172,7 +173,12 @@ beside it is read as a mix of the two times, and nothing need notice. Then:
    spaces it keeps goes no further than this server. If a space of its own was
    changed there since, the command says that it is not let go of here, and with
    which `--let-go` it is: what is there stays as it is. An account that has come
-   here since is not in the copy, though its identity names this server.
+   here since is not in the copy, though its identity names this server, and is
+   active nowhere. A copy that was made after it came is to be put back instead, if
+   there is one. The server it came from still has it as it left, deactivated, and
+   makes it active only once the identity names that server again. That takes an
+   operation signed by one of the identity's rotation keys, and there is no command
+   for it here.
 4. `solarpds spaces renew --trust-clock`. Without it, those who follow the
    accounts here in spaces take nothing new from this server.
 5. A new [account password](oauth.md#using-it) for each account that has one,

@@ -160,6 +160,21 @@ impl MoveIn<'_> {
         Ok((old, did, state, log))
     }
 
+    /// Says of an account that is not in this store, though its identity names this
+    /// server, how that comes about and what is left to do. No command of this program
+    /// makes it active anywhere.
+    fn is_lost(&self, did: &str) -> String {
+        format!(
+            "the PLC directory names this server for {did}, and the account is not in this store, as \
+             when the store was put back to a copy from before it came here. Put back a copy that \
+             was made after it came, if there is one. {} still has the account as {did} left it, \
+             deactivated, and does not make it active while the identity names this server: that \
+             changes only with an operation signed by one of the identity's rotation keys, for which \
+             this program has no command",
+            self.from
+        )
+    }
+
     /// The first half: the copy, and the code asked for. Run again, it
     /// carries on where it left off: a copy cut short is finished, and a
     /// repo older than the old server's, as one moved away from here and
@@ -179,6 +194,9 @@ impl MoveIn<'_> {
         // The directory naming this server, the account here is the one
         // that counts, however it came to be deactivated.
         if names(&state, &self.address()) {
+            if here.is_none() {
+                return Err(self.is_lost(&did));
+            }
             return Err(format!(
                 "the PLC directory names this server for {did}, not {}: if a move here was \
                  under way, finish it by running move-in again with --token; if not, run \
@@ -474,7 +492,11 @@ impl MoveIn<'_> {
             .account(&did)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| {
-                format!("{did} has not been copied here: run move-in without --token first")
+                if names(&state, &self.address()) {
+                    self.is_lost(&did)
+                } else {
+                    format!("{did} has not been copied here: run move-in without --token first")
+                }
             })?;
         if store
             .account_status(&account)

@@ -106,37 +106,30 @@ fn what_went_to_the_new_server_is_not_said_to_be_nowhere_else() {
     );
 }
 
-/// The copy is from before the account came here. Whoever does what each command
-/// says to do next goes round in a circle, with an account that is active nowhere.
+/// The copy is from before the account came here. No command of this program makes it
+/// active anywhere then, so none is offered, and what there is to do is said.
 #[test]
 fn an_account_that_came_after_the_copy_is_not_sent_round_in_a_circle() {
     let scene = Scene::coming("r33-words-back-came");
     put_by(&scene);
     scene.copy().done();
     scene.finish().done();
-    put_back(&scene);
+    // While the store has it, it is offered to be made active, and that does it.
+    run(&scene, &["deactivate", "here.db", &scene.did]).done();
+    let said = scene.copy().stopped(&["names this server"]);
+    pasted(&scene.dir, &printed(&said, "solarpds activate")).done();
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
 
-    let first = scene.copy();
-    let second = scene.finish();
-    let third = pasted(&scene.dir, &printed(&first.said, "solarpds activate"));
-    let anywhere = [scene.here(), scene.other.store()]
-        .iter()
-        .any(|store| active(store, &scene.did) == Some(true));
-    let ways_on = [
-        "finish it by running move-in again with --token",
-        "run move-in without --token first",
-        "no account",
-    ];
-    let circle = [&first, &second, &third]
-        .iter()
-        .zip(ways_on)
-        .all(|(ran, way)| !ran.ok && ran.said.contains(way));
-    assert!(
-        anywhere || !circle,
-        "it is active at neither server. Without a code:\n{}\nas that says, with one:\n{}\nand \
-         the other thing it says:\n{}",
-        first.said,
-        second.said,
-        third.said
-    );
+    put_back(&scene);
+    for ran in [scene.copy(), scene.finish()] {
+        let said = ran.stopped(&[
+            "names this server",
+            "the account is not in this store",
+            "Put back a copy that was made after it came",
+            "signed by one of the identity's rotation keys",
+        ]);
+        for offer in ["solarpds ", "--token", "move-in"] {
+            assert!(!said.contains(offer), "it offers {offer:?}:\n{said}");
+        }
+    }
 }
