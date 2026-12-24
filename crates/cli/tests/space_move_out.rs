@@ -692,7 +692,7 @@ fn a_run_killed_before_the_operation_can_be_run_again() {
         IMPORT_META,
         IMPORT,
         "com.atproto.repo.uploadBlob",
-        "com.atproto.identity.getRecommendedDidCredentials",
+        "com.atproto.repo.listMissingBlobs",
     ] {
         let reached = Arc::new(AtomicBool::new(false));
         let (flag, new) = (reached.clone(), scene.new.clone());
@@ -952,7 +952,7 @@ fn a_space_deleted_here_is_deleted_there_too() {
     // A move that is given up leaves what it had sent at the other server.
     given_up(
         &scene,
-        "com.atproto.identity.getRecommendedDidCredentials",
+        "com.atproto.repo.listMissingBlobs",
         Reply::error(500, "InternalServerError", "Internal Server Error"),
         &[],
     );

@@ -192,21 +192,29 @@ fn what_is_changed_here_while_it_is_sent_stops_the_move_before_the_directory_is_
     found(&scene.here(), &scene.did, &own, &[FAR], false);
     write(&scene.here(), &scene.did, &own, "one", "x", &[]);
     let args = scene.out_args();
-    let all = Meddler::new(usize::MAX, How::Not);
-    let plain = {
-        let scene = Scene::going("meanwhile-plain");
+    // How much a run asks before that, the first and one that finds the account there.
+    let plain = |there: bool| {
+        let scene = Scene::going(&format!("meanwhile-plain-{there}"));
         found(&scene.here(), &scene.did, &scene.own(), &[FAR], false);
         write(&scene.here(), &scene.did, &scene.own(), "one", "x", &[]);
+        if there {
+            let ill = || Reply::error(500, "InternalServerError", "Internal Server Error");
+            scene
+                .directory
+                .twist(move |req| (req.method == "POST").then(ill));
+            assert!(!scene.leave(&[]).ok);
+            straight(&scene);
+        }
+        let all = Meddler::new(usize::MAX, How::Not);
         meddled(&scene, &scene.out_args(), &all, &|| ()).done();
         let asked = all.asked.lock().unwrap();
-        asked
-            .iter()
-            .position(|name| name == "POST directory")
-            .unwrap()
+        let mut asked = asked.iter();
+        asked.position(|name| name == "POST directory").unwrap()
     };
+    let (first, later) = (plain(false), plain(true));
     let line = |what: &str| format!("solarpds {what} here.db {}", scene.did);
     let sent = "or written to, while it was sent to";
-    let stops = |words: &str, meanwhile: &dyn Fn()| {
+    let stops = |plain: usize, words: &str, meanwhile: &dyn Fn()| {
         // The last answer before the directory is told.
         let last = Meddler::new(plain - 1, How::Overtaken);
         let ran = meddled(&scene, &args, &last, meanwhile);
@@ -215,7 +223,7 @@ fn what_is_changed_here_while_it_is_sent_stops_the_move_before_the_directory_is_
         assert!(!so.named_there && so.here, "{} {so:?}", last.name());
     };
     // It is active, and nothing else has changed.
-    stops(sent, &|| {
+    stops(first, sent, &|| {
         pasted(&scene.dir, &line("activate")).done();
     });
     // It is deactivated again by then, with a post more, or with a note in a space.
@@ -224,12 +232,12 @@ fn what_is_changed_here_while_it_is_sent_stops_the_move_before_the_directory_is_
         r#"{"$type":"app.bsky.feed.post","text":"a","createdAt":"2026-12-01T01:00:00.000Z"}"#,
     )
     .unwrap();
-    stops(sent, &|| {
+    stops(later, sent, &|| {
         let post = line("write") + " create app.bsky.feed.post post.json";
         let all = [line("activate"), post, line("deactivate")];
         pasted(&scene.dir, &all.join(" && ")).done();
     });
-    stops("it has been changed here meanwhile", &|| {
+    stops(later, "it has been changed here meanwhile", &|| {
         while_active(&scene.here(), &scene.did, || {
             write(&scene.here(), &scene.did, &own, "two", "x", &[]);
         });

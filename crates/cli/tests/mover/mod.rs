@@ -612,7 +612,12 @@ impl Pds {
                 let body = solarpds_drisl::from_json(&req.body).unwrap();
                 let mut kept = Vec::new();
                 assert!(body.get("preferences").unwrap().encode(&mut kept));
-                store.set_preferences(account, &kept).unwrap();
+                // Whoever sends them to an account that is not active yet brings it here.
+                if store.account_status(account).unwrap().is_none() {
+                    store.set_preferences(account, &kept).unwrap();
+                } else {
+                    store.bring_preferences(account, &kept).unwrap();
+                }
                 Reply::nothing()
             }
             "com.atproto.identity.requestPlcOperationSignature" => Reply::nothing(),

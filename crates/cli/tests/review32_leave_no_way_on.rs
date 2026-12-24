@@ -239,7 +239,7 @@ fn what_is_written_here_between_two_runs_does_not_stay_behind_without_a_word() {
         "before",
         &[],
     );
-    let meddler = Meddler::new(6, How::OvertakenIll);
+    let meddler = Meddler::new(7, How::OvertakenIll);
     let second = Mutex::new(None);
     meddled(&scene, &scene.out_args(), &meddler, &|| {
         let child = solarpds(&scene.dir, &scene.out_args())

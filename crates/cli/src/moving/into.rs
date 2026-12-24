@@ -1,18 +1,19 @@
 //! The `move-in` command: an account comes here from another PDS, in two runs.
 
 use super::arriving::{Arriving, as_it_was, without_their_space};
+use super::posts::{Posts, stand};
 use super::remote::{Failed, Remote, object, text_of};
 use super::{
     Sent, canonical, current, document, either_goes_or_stays, handle_free, has_its_key, is_news,
-    keep_identity, names, password_from_stdin, same_address, send_operation, space_given, typed,
-    unended, writes_open,
+    keep_identity, known_as, names, password_from_stdin, same_address, send_operation, space_given,
+    typed, unended, writes_open,
 };
 use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_kem_key, new_signing_key, now_micros, open};
 use solarpds_drisl::{Cid, Key, Map, Value};
 use solarpds_repo::plc::{self, PDS_KIND, PDS_SERVICE, Service, State};
 use solarpds_repo::{Curve, PublicKey, SigningKey};
 use solarpds_server::plc_directory;
-use solarpds_store::{Account, BlobAdded, BlobError, ImportOptions, Store};
+use solarpds_store::{Account, BlobAdded, BlobError, ImportOptions, Stand, Store};
 use solarpds_syntax::{Handle, Tid};
 use std::cell::OnceCell;
 
@@ -143,6 +144,8 @@ struct MoveIn<'a> {
     /// Whether the move may finish with blobs the records refer to not
     /// here, as when the old server has lost one for good.
     leave_missing_blobs: bool,
+    /// Whether the repo there takes the place of a later one here.
+    replace_posts: bool,
     /// Whether what the account has in spaces is left where it is.
     without_spaces: bool,
     /// The spaces in which what the old server has is to take the place of what
@@ -160,6 +163,7 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
     let mut directory = plc_directory::DEFAULT;
     let mut recovery = Vec::new();
     let (mut leave_missing_blobs, mut without_spaces) = (false, false);
+    let mut replace_posts = false;
     let (mut replace_space, mut leave_space) = (Vec::new(), Vec::new());
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -170,6 +174,7 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
         };
         match arg.as_str() {
             "--leave-missing-blobs" => leave_missing_blobs = true,
+            "--replace-posts" => replace_posts = true,
             "--without-spaces" => without_spaces = true,
             "--replace-space" => {
                 replace_space.push(space_given("--replace-space", value("--replace-space")?)?);
@@ -222,6 +227,7 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
         recovery,
         token,
         leave_missing_blobs,
+        replace_posts,
         without_spaces,
         replace_space,
         leave_space,
@@ -484,14 +490,24 @@ impl MoveIn<'_> {
             }
             // A repo here newer than the old server's has been written to
             // since it left there, and copying would lose that.
-            Some(account) if written > Some(latest_rev) => {
+            Some(account) if written > Some(latest_rev) && !self.replace_posts => {
                 return Err(format!(
                     "{did}'s repo here, at revision {}, is newer than {}'s, at {latest_rev}: \
-                     moving in from there would lose what was written here",
-                    account.rev, self.from
+                     moving in from there would lose what was written here. `solarpds export {} \
+                     {did} <file.car>` keeps a copy of it, and --replace-posts has the one from \
+                     there take its place",
+                    account.rev,
+                    self.from,
+                    typed(self.store)
                 ));
             }
             _ => {
+                if let (Some(account), Some(now), false) =
+                    (&here, stand(&latest), self.replace_posts)
+                {
+                    let posts = self.posts(&old, &store, account, &state);
+                    self.nothing_only_here(&posts, now)?;
+                }
                 let key = state
                     .signing_key()
                     .and_then(|k| PublicKey::from_did_key(k).ok())
@@ -536,22 +552,16 @@ impl MoveIn<'_> {
                 .set_signing_key(&did, &new_signing_key()?)
                 .map_err(|e| e.to_string())?;
         }
+        self.keep_where_it_stands(&old, &store, &account, &state, latest)?;
         let copied = copy_blobs(&old, &store, &account)?;
         let spaces = self.copy_spaces(&old, &mut store, &account, &state)?;
         // The app's preferences are not part of the repo, and a server
         // without an AppView may not keep them: said, not fatal.
-        match old.get("app.bsky.actor.getPreferences", &[]) {
-            Ok(preferences) => {
-                if let Some(list @ Value::Array(_)) = preferences.get("preferences") {
-                    let mut bytes = Vec::new();
-                    if list.encode(&mut bytes) {
-                        store
-                            .set_preferences(&account, &bytes)
-                            .map_err(|e| e.to_string())?;
-                    }
-                }
-            }
-            Err(e) => println!("the preferences were not copied: {}", e.words),
+        if let Err(why) = self
+            .posts(&old, &store, &account, &state)
+            .bring_preferences(false)?
+        {
+            println!("the preferences were not copied: {why}");
         }
         let missing = store.missing_blobs(&account).map_err(|e| e.to_string())?;
         println!(
@@ -579,6 +589,77 @@ impl MoveIn<'_> {
             self.second_run(self.handle)
         );
         Ok(())
+    }
+
+    /// Notes where the repo that was copied stands at the old server, for a move back
+    /// there to tell what has been written at which of the two since. `latest` is where it
+    /// stood before it was copied.
+    fn keep_where_it_stands(
+        &self,
+        old: &Remote,
+        store: &Store,
+        account: &Account,
+        state: &State,
+        mut latest: Value,
+    ) -> Result<(), String> {
+        let posts = self.posts(old, store, account, state);
+        let written = store.repo_written_at(account).map_err(|e| e.to_string())?;
+        if !is_at(account, Some(written), &latest) {
+            latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &account.did)])?;
+        }
+        // Written to since, it is copied once more before the move is finished.
+        if is_at(account, Some(written), &latest)
+            && let Some(now) = stand(&latest)
+        {
+            posts.since(now)?;
+        }
+        Ok(())
+    }
+
+    /// The account's public posts and preferences at the old server.
+    fn posts<'a>(
+        &'a self,
+        old: &'a Remote,
+        store: &'a Store,
+        account: &'a Account,
+        state: &State,
+    ) -> Posts<'a> {
+        Posts {
+            store,
+            path: self.store,
+            account,
+            at: old,
+            // If it does not say, a move back there only asks more than it would have to.
+            server: known_as(state, old).unwrap_or_default(),
+        }
+    }
+
+    /// Sees that nothing is lost if the repo here is replaced by the one from the old
+    /// server, which was written to later: something may have been written here alone,
+    /// as by an app that did not know that the account had left.
+    fn nothing_only_here(&self, posts: &Posts<'_>, now: Stand) -> Result<(), String> {
+        let did = &posts.account.did;
+        let looked = posts.only_ever_here(now).map_err(|why| {
+            format!(
+                "{}. So it is not known whether something of {did}'s was only ever here, and what \
+                 is there would take its place: nothing was changed. If this stays so, \
+                 --replace-posts goes on without looking",
+                unended(&why)
+            )
+        })?;
+        let Some(names) = looked else {
+            return Ok(());
+        };
+        Err(format!(
+            "some of {did}'s records here are not at {}, or not like this, and are not known to \
+             have been at any other server: {names}. Moving in puts the repo from there in the \
+             place of the one here, and they would be lost if they were only ever here. If a \
+             copy of the store was put back, they may also have been deleted or changed there \
+             since. `solarpds export {} {did} <file.car>` keeps a copy of what is here, and \
+             --replace-posts has the one from there take its place",
+            self.from,
+            typed(self.store)
+        ))
     }
 
     /// The first run, for the server at this address and with this name to sign in by there.
@@ -864,6 +945,10 @@ impl MoveIn<'_> {
                 );
             }
             let before = self.last_before(&log).unwrap_or_else(|| state.clone());
+            // Those of a server that the account was at before that may be older.
+            if self.last_of_several(&log).is_none() {
+                self.preferences_once_more(&old, &store, &account, &before);
+            }
             self.look_once_more(&old, &mut store, &account, &before);
             let finished = self.finish_after(&old, &store, &did, &state);
             // An older version of this program left the key for spaces as it
@@ -974,6 +1059,7 @@ impl MoveIn<'_> {
         })?;
         // Whatever comes of the rest, whoever reads this knows where the move stands.
         println!("the PLC directory names {} for {did} now", self.address());
+        self.preferences_once_more(&old, &store, &account, &state);
         // The old server has taken word of what others wrote until now, and they
         // will not say it again.
         if !self.without_spaces {
@@ -1199,6 +1285,19 @@ impl MoveIn<'_> {
                  --leave-missing-blobs to move without them"
             )),
             _ => self.say_without_their_space(store, account),
+        }
+    }
+
+    /// Brings the preferences again if they were changed at the old server since they were
+    /// copied, and not here. The account was in use there until now.
+    fn preferences_once_more(&self, old: &Remote, store: &Store, account: &Account, state: &State) {
+        let posts = self.posts(old, store, account, state);
+        if let Err(why) = posts.bring_preferences(true).unwrap_or_else(Err) {
+            println!(
+                "the preferences were not brought once more: if {} changed any at {} since they \
+                 were copied, that is not here: {why}",
+                account.did, self.from
+            );
         }
     }
 

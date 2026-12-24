@@ -32,12 +32,14 @@
 //! solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
 //! solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
 //!                  --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
-//!                  [--leave-missing-blobs] [--without-spaces] [--leave-space <space>]...
-//!                  [--replace-space <space>]...
+//!                  [--leave-missing-blobs] [--replace-posts] [--without-spaces]
+//!                  [--leave-space <space>]... [--replace-space <space>]...
 //! solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
-//!                   [--email <email>] [--invite <code>] [--plc <url>] [--without-spaces]
+//!                   [--email <email>] [--invite <code>] [--plc <url>] [--replace-posts]
+//!                   [--replace-preferences | --leave-preferences] [--without-spaces]
 //!                   [--leave-space <space>]... [--replace-space <space>]...
 //!                   [--let-go <space>]...
+//! solarpds bring-posts <store> <did> --from <pds url> --password <password|-> [--all]
 //! solarpds plc check <did> <log.json|->
 //! solarpds plc genesis <key-file> --handle <handle> --pds <url>
 //!                      [--signing-key <did:key>] [--rotation-key <did:key>]...
@@ -129,6 +131,19 @@
 //! recommends with this store's rotation key, keeping any other rotation
 //! keys ahead of its own, activates the account there and deactivates it
 //! here. Only `did:plc` accounts move.
+//!
+//! The repo that is sent takes the place of the one the account may have at the
+//! other server from before. If posts or other public records were written there
+//! since both had the same, or it cannot be told whether they were, `move-out`
+//! stops before it changes anything and names them. `bring-posts` fetches here what
+//! was written there, into an account that is active here; what was deleted there, or
+//! changed at both, it names and leaves. Where nothing is known of that server, it
+//! brings what is only there with `--all` alone, since that may have been deleted
+//! here. `--replace-posts` moves without looking. The preferences go along if they were
+//! changed here and not there, and stay if it is the other way round; changed at both,
+//! they are asked about, and `--replace-preferences` or `--leave-preferences` answers.
+//! `move-in` stops if the repo here is newer than the one there, which
+//! `--replace-posts` has it replace all the same.
 //!
 //! What the account has in spaces moves with it both ways: the policy and the
 //! members of those that are its own, its repo in each, and the blobs those
@@ -275,12 +290,14 @@ const USAGE: &str = "usage:
   solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
   solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
                    --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
-                   [--leave-missing-blobs] [--without-spaces] [--leave-space <space>]...
-                   [--replace-space <space>]...
+                   [--leave-missing-blobs] [--replace-posts] [--without-spaces]
+                   [--leave-space <space>]... [--replace-space <space>]...
   solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
-                    [--email <email>] [--invite <code>] [--plc <url>] [--without-spaces]
+                    [--email <email>] [--invite <code>] [--plc <url>] [--replace-posts]
+                    [--replace-preferences | --leave-preferences] [--without-spaces]
                     [--leave-space <space>]... [--replace-space <space>]...
                     [--let-go <space>]...
+  solarpds bring-posts <store> <did> --from <pds url> --password <password|-> [--all]
   solarpds plc check <did> <log.json|->
   solarpds plc genesis <key-file> --handle <handle> --pds <url>
                        [--signing-key <did:key>] [--rotation-key <did:key>]...
@@ -1571,6 +1588,7 @@ fn run() -> ExitCode {
             },
             "move-in" => moving::move_in(rest),
             "move-out" => moving::move_out(rest),
+            "bring-posts" => moving::bring_posts(rest),
             "activate" => set_active(rest, true),
             "deactivate" => set_active(rest, false),
             "power" => power::power(rest),

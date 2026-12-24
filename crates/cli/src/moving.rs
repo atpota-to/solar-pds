@@ -9,7 +9,9 @@
 //! the account's keys here; check that operation, send it to the PLC directory,
 //! activate the account here and deactivate it there. Moving out (`out`) is the
 //! same the other way, and needs no code: the store's own rotation key signs
-//! the operation. What the account has in spaces goes along (`leaving`).
+//! the operation. What the account has in spaces goes along (`leaving`). What the
+//! server it goes to has of its public posts and preferences from before is looked at
+//! first, and can be fetched (`posts`).
 //!
 //! This file has what both ways do with the DID's state and with the store.
 
@@ -19,6 +21,7 @@ mod into;
 mod leaving;
 mod listed;
 mod out;
+mod posts;
 mod remote;
 #[cfg(test)]
 #[allow(
@@ -33,6 +36,7 @@ mod same;
 pub(crate) use arriving::without_their_space;
 pub use into::move_in;
 pub use out::move_out;
+pub use posts::bring_posts;
 
 use crate::now_micros;
 use remote::{Failed, Remote, text_of};

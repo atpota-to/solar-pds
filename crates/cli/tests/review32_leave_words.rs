@@ -86,7 +86,7 @@ fn a_space_that_is_left_at_the_old_server_is_not_said_to_be_here() {
 fn an_account_that_may_be_active_there_is_not_said_not_to_be() {
     let scene = Scene::going("words-late");
     // It is in no space, so there are fewer requests.
-    let meddler = Meddler::new(9, How::Late);
+    let meddler = Meddler::new(10, How::Late);
     let ran = meddled(&scene, &scene.out_args(), &meddler, &|| ());
     assert_eq!(meddler.name(), "server.activateAccount");
     assert!(!ran.ok && whereabouts(&scene).there);
@@ -106,7 +106,7 @@ fn what_is_let_go_of_by_name_and_is_nowhere_else_is_said_to_be_so() {
     let own = scene.own();
     found(&scene.here(), &scene.did, &own, &[FAR], false);
     write(&scene.here(), &scene.did, &own, "one", "at both", &[]);
-    let killed = Meddler::new(12, How::KillAfter);
+    let killed = Meddler::new(13, How::KillAfter);
     meddled(&scene, &scene.out_args(), &killed, &|| ());
     assert_eq!(killed.name(), "POST directory");
     while_active(&scene.here(), &scene.did, || {

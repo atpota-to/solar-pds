@@ -210,6 +210,9 @@ pub enum ImportError {
         /// What is wrong with it.
         error: solarpds_repo::RecordError,
     },
+    /// Two files that were to be of one commit are of two: the repo was written to
+    /// between them. See [`Store::compare_repo`](crate::Store::compare_repo).
+    Changed,
 }
 
 impl fmt::Display for ImportError {
@@ -224,6 +227,7 @@ impl fmt::Display for ImportError {
             ImportError::WrongDid { found } => {
                 write!(f, "the repo belongs to {found}, not the account expected")
             }
+            ImportError::Changed => f.write_str("the repo was written to while it was read"),
             ImportError::BadSignature => f.write_str("the commit's signature does not verify"),
             ImportError::RevOutOfRange => f.write_str("the commit's revision is out of range"),
             ImportError::AccountExists(did) => write!(f, "the store already has a repo for {did}"),

@@ -19,7 +19,7 @@ pub const MAX_BLOCK_LEN: usize = 2 * 1024 * 1024;
 
 /// How much an import may store beyond twice what it was sent, in bytes. See
 /// [`ImportError::TooMuchRepetition`].
-const REPETITION_SLACK: u64 = 1024 * 1024;
+pub(crate) const REPETITION_SLACK: u64 = 1024 * 1024;
 
 /// How an import should be checked.
 #[derive(Debug, Clone, Default)]
@@ -107,6 +107,15 @@ fn scratch_path(store: &Path) -> Result<PathBuf, Error> {
     Ok(path)
 }
 
+/// Makes a file that is not there yet and that nobody else may read.
+fn private(path: &Path) -> std::io::Result<File> {
+    let mut options = File::options();
+    options.read(true).write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
+}
+
 impl Store {
     /// A new file beside the store, for something large on its way in or out. It
     /// can be read and written, and has no name by the time it is given out: what
@@ -118,16 +127,12 @@ impl Store {
     /// may be its memory.
     pub fn scratch(&self) -> Result<File, Error> {
         let prefix = staging_prefix(&self.path).ok_or(Error::Path)?;
-        let mut options = File::options();
-        options.read(true).write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         loop {
             // If this is cut short before the name is gone, the next opening of
             // the store clears away what has it.
             let name = u64::from_le_bytes(session::random::<8>()?);
             let path = self.path.with_file_name(format!("{prefix}-{name:016x}"));
-            let file = match options.open(&path) {
+            let file = match private(&path) {
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
                 other => other?,
             };
@@ -147,26 +152,47 @@ impl Store {
 /// which are records until the tree has been walked from the commit. So
 /// they are parked here first. It is a file, so parking a large repo costs
 /// disk and not memory, and it has no journal, so parking is cheap.
-struct Staging<'c> {
-    conn: &'c Connection,
+pub(crate) struct Staging<'c> {
+    pub(crate) conn: &'c Connection,
     path: PathBuf,
 }
 
 impl<'c> Staging<'c> {
-    fn attach(conn: &'c Connection, store: &Path, cache_kib: u32) -> Result<Self, Error> {
+    pub(crate) fn attach(
+        conn: &'c Connection,
+        store: &Path,
+        cache_kib: u32,
+        tables: &str,
+    ) -> Result<Self, Error> {
         // A name of its own, so two imports never share a scratch file.
         let path = scratch_path(store)?;
         // The store's path was made absolute and checked to be UTF-8 when it
         // was opened, so this is too, and SQLite reads it as a plain path.
         let text = path.to_str().ok_or(Error::Path)?;
-        conn.execute("ATTACH DATABASE ?1 AS staging", [text])?;
+        // It is made here, for this account alone: SQLite makes none for a connection to
+        // a store that had to be there already.
+        private(&path)?;
+        if let Err(e) = conn.execute("ATTACH DATABASE ?1 AS staging", [text]) {
+            let _ = std::fs::remove_file(&path);
+            return Err(e.into());
+        }
         let staging = Staging { conn, path };
-        conn.pragma_update(Some("staging"), "journal_mode", "OFF")?;
         conn.pragma_update(Some("staging"), "synchronous", "OFF")?;
         conn.pragma_update(Some("staging"), "cache_size", -i64::from(cache_kib))?;
-        conn.execute_batch(
-            "CREATE TABLE staging.block (cid BLOB PRIMARY KEY, bytes BLOB NOT NULL) STRICT, WITHOUT ROWID",
-        )?;
+        // Without a journal, tables that are half made where the disk is full could not
+        // be taken back, and nothing could be done over this connection any more.
+        conn.pragma_update(Some("staging"), "journal_mode", "MEMORY")?;
+        conn.execute_batch(&format!(
+            "BEGIN;
+             CREATE TABLE staging.block (cid BLOB PRIMARY KEY, bytes BLOB NOT NULL)
+             STRICT, WITHOUT ROWID;
+             {tables}
+             COMMIT"
+        ))
+        .inspect_err(|_| {
+            let _ = conn.execute_batch("ROLLBACK");
+        })?;
+        conn.pragma_update(Some("staging"), "journal_mode", "OFF")?;
         Ok(staging)
     }
 }
@@ -179,8 +205,17 @@ impl Drop for Staging<'_> {
 }
 
 /// The parked blocks, as something the tree walker can read from.
-struct Parked<'c> {
+pub(crate) struct Parked<'c> {
     stmt: rusqlite::Statement<'c>,
+}
+
+impl<'c> Parked<'c> {
+    /// Reads from the blocks that are parked beside this connection's store.
+    pub(crate) fn new(conn: &'c Connection) -> Result<Self, rusqlite::Error> {
+        Ok(Parked {
+            stmt: conn.prepare(SELECT_PARKED)?,
+        })
+    }
 }
 
 impl BlockStore for Parked<'_> {
@@ -222,7 +257,7 @@ impl Store {
         input: &mut dyn Read,
         options: &ImportOptions<'_>,
     ) -> Result<ImportReport, ImportError> {
-        let staging = Staging::attach(&self.conn, &self.path, self.cache_kib)?;
+        let staging = Staging::attach(&self.conn, &self.path, self.cache_kib, "")?;
         let result = import(&self.conn, input, options, false);
         drop(staging);
         result
@@ -240,7 +275,7 @@ impl Store {
         input: &mut dyn Read,
         options: &ImportOptions<'_>,
     ) -> Result<ImportReport, ImportError> {
-        let staging = Staging::attach(&self.conn, &self.path, self.cache_kib)?;
+        let staging = Staging::attach(&self.conn, &self.path, self.cache_kib, "")?;
         let result = import(&self.conn, input, options, true);
         drop(staging);
         result
@@ -248,23 +283,30 @@ impl Store {
 }
 
 /// What parking found.
-struct ParkedInput {
+pub(crate) struct ParkedInput {
     /// The first root in the header.
-    root: Cid,
+    pub(crate) root: Cid,
     /// Distinct blocks parked.
-    blocks: u64,
+    pub(crate) blocks: u64,
     /// Their bytes, added up.
-    bytes: u64,
+    pub(crate) bytes: u64,
 }
 
-/// Parks every block of the input, checking each against its hash.
-fn park(conn: &Connection, input: &mut dyn Read) -> Result<ParkedInput, ImportError> {
+/// Where an import parks its blocks.
+pub(crate) const PARK: &str = "INSERT OR IGNORE INTO staging.block (cid, bytes) VALUES (?1, ?2)";
+
+/// Parks every block of the input with this statement, which is given its CID and its
+/// bytes, checking each against its hash.
+pub(crate) fn park(
+    conn: &Connection,
+    input: &mut dyn Read,
+    insert: &str,
+) -> Result<ParkedInput, ImportError> {
     let tx = conn.unchecked_transaction()?;
     let mut root: Option<Cid> = None;
     let (mut blocks, mut bytes) = (0u64, 0u64);
     {
-        let mut insert =
-            tx.prepare("INSERT OR IGNORE INTO staging.block (cid, bytes) VALUES (?1, ?2)")?;
+        let mut insert = tx.prepare(insert)?;
         let mut stream = CarStream::new(MAX_BLOCK_LEN + Cid::LEN);
         let mut chunk = vec![0u8; 64 * 1024];
         loop {
@@ -314,7 +356,7 @@ fn import(
     options: &ImportOptions<'_>,
     replace: bool,
 ) -> Result<ImportReport, ImportError> {
-    let parked = park(conn, input)?;
+    let parked = park(conn, input, PARK)?;
     let root = parked.root;
 
     // The commit.
@@ -322,9 +364,7 @@ fn import(
         return Err(ImportError::Commit(CommitError::LinkCodec));
     }
     let mut scratch = Vec::new();
-    let mut lookup = Parked {
-        stmt: conn.prepare(SELECT_PARKED)?,
-    };
+    let mut lookup = Parked::new(conn)?;
     if !lookup.get(&root, &mut scratch)? {
         return Err(ImportError::MissingCommit(root));
     }
@@ -362,6 +402,7 @@ fn import(
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
+    let mut replaced = false;
     let (account, handle) = match existing {
         None => {
             tx.execute(
@@ -381,6 +422,7 @@ fn import(
         // The repo goes, and the new one takes its place; the account and
         // what is kept beside the repo stay.
         Some((id, Some(_), handle)) if replace => {
+            replaced = true;
             for table in ["node", "record", "record_blob"] {
                 tx.execute(&format!("DELETE FROM {table} WHERE account = ?1"), [id])?;
             }
@@ -400,9 +442,10 @@ fn import(
         Some(_) => return Err(ImportError::AccountExists(commit.did)),
     };
 
-    // Records are stored once per path. A file that names one large record
-    // at thousands of paths would otherwise turn a megabyte into gigabytes,
-    // so what is stored may not pass twice what was sent.
+    // Records are stored once per path, each with its whole name, of which a node has
+    // only what the one before it does not begin with. A file that names one large
+    // record at thousands of paths would otherwise turn a megabyte into gigabytes, so
+    // what is stored may not pass twice what was sent.
     let allowance = parked
         .bytes
         .saturating_mul(2)
@@ -410,9 +453,7 @@ fn import(
     let (mut nodes, mut records, mut untyped, mut stored) = (0u64, 0u64, 0u64, 0u64);
     let mut failure: Option<ImportError> = None;
     {
-        let mut tree = Parked {
-            stmt: tx.prepare(SELECT_PARKED)?,
-        };
+        let mut tree = Parked::new(&tx)?;
         let mut put_node =
             tx.prepare("INSERT INTO node (account, cid, bytes, rev) VALUES (?1, ?2, ?3, ?4)")?;
         let mut put_record = tx.prepare(
@@ -467,7 +508,7 @@ fn import(
                             &scratch,
                         )?;
                         records += 1;
-                        stored += scratch.len() as u64;
+                        stored += (scratch.len() + key.len()) as u64;
                     }
                 }
                 if stored > allowance {
@@ -495,6 +536,9 @@ fn import(
         }
     }
     drop(lookup);
+    if replaced {
+        crate::elsewhere::taken_in(&tx, account, &root, commit.rev)?;
+    }
     // Nothing after this line can fail the import: once the transaction is
     // committed the repo is in, and the caller must be told so.
     tx.commit()?;

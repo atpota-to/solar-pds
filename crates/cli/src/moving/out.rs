@@ -1,6 +1,7 @@
 //! The `move-out` command: an account goes from here to another PDS, in one run.
 
 use super::leaving::{Leaving, Looked, count};
+use super::posts::{Posts, Preferences};
 use super::remote::{Remote, object, text_of};
 use super::{
     Sent, Stop, current, either_goes_or_stays, handle_free, has_its_key, is_named, is_news,
@@ -12,7 +13,7 @@ use solarpds_drisl::{Cid, Value, json_string};
 use solarpds_repo::SigningKey;
 use solarpds_repo::plc::{self, State};
 use solarpds_server::plc_directory;
-use solarpds_store::{Account, Store};
+use solarpds_store::{Account, Stand, Store};
 use solarpds_syntax::SpaceRef;
 use std::cell::{Cell, OnceCell};
 use std::collections::BTreeSet;
@@ -24,7 +25,8 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
     let (mut to, mut password, mut handle, mut email, mut invite) = (None, None, None, None, None);
     let mut directory = plc_directory::DEFAULT;
-    let mut without_spaces = false;
+    let (mut without_spaces, mut replace_posts) = (false, false);
+    let (mut replace_preferences, mut leave_preferences) = (false, false);
     let (mut let_go, mut replace, mut leave) = (Vec::new(), Vec::new(), Vec::new());
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -35,6 +37,9 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
         };
         match arg.as_str() {
             "--without-spaces" => without_spaces = true,
+            "--replace-posts" => replace_posts = true,
+            "--replace-preferences" => replace_preferences = true,
+            "--leave-preferences" => leave_preferences = true,
             "--let-go" => let_go.push(space_given("--let-go", value("--let-go")?)?),
             "--replace-space" => {
                 replace.push(space_given("--replace-space", value("--replace-space")?)?);
@@ -53,6 +58,18 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
     }
     let ([store_path, did], Some(to), Some(password)) = (plain.as_slice(), to, password) else {
         return Err(USAGE.into());
+    };
+    let preferences = match (replace_preferences, leave_preferences) {
+        (true, true) => {
+            return Err(
+                "--replace-preferences and --leave-preferences say the opposite: give one or the \
+                 other"
+                    .into(),
+            );
+        }
+        (true, false) => Preferences::Replace,
+        (false, true) => Preferences::Leave,
+        (false, false) => Preferences::Ask,
     };
     for space in &let_go {
         if SpaceRef::new(space).is_ok_and(|space| space.authority().as_str() != *did) {
@@ -144,6 +161,8 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
         account: &account,
         directory,
         to,
+        replace_posts,
+        preferences,
         without_spaces,
         replace: &replace,
         leave: &leave,
@@ -247,6 +266,10 @@ struct Going<'a> {
     directory: &'a str,
     /// The address of the server it moves to.
     to: &'a str,
+    /// Whether the public posts here take the place of what is there, whatever that is.
+    replace_posts: bool,
+    /// What is to be done where the preferences have been changed at both.
+    preferences: Preferences,
     /// Whether what it has in spaces stays here.
     without_spaces: bool,
     /// The spaces in which what is here is to take the place of what is there.
@@ -315,13 +338,32 @@ impl Going<'_> {
             }),
         };
         let asked = ready()?;
-        // And what it has from a time the account was there before.
+        // And what it has from a time the account was there before: its public posts and
+        // preferences first, and what it has in spaces.
+        let posts = Posts {
+            store,
+            path: self.path,
+            account,
+            at: &new,
+            server: leaving.server().map_err(String::from)?,
+        };
+        if !there {
+            posts.forget()?;
+        }
+        let (stood, lost) = self.look_at_posts(&posts, there)?;
         let named = !(self.replace.is_empty() && self.leave.is_empty());
         let looked = if !self.without_spaces && (there || named) {
-            Some(leaving.look(there)?)
+            // Whoever is asked about both is told of both at once.
+            Some(leaving.look(there).map_err(|why| match &lost {
+                Some(lost) => format!("{}. And {lost}", unended(&why)),
+                None => why,
+            })?)
         } else {
             None
         };
+        if let Some(lost) = lost {
+            return Err(lost.into());
+        }
 
         // From here the account takes no writes, or one made while the repo
         // and blobs are on their way would be left behind. Should the move stop
@@ -346,13 +388,26 @@ impl Going<'_> {
             None if self.without_spaces || leaving.deleted()?.is_empty() => Looked::default(),
             _ => leaving.look(there)?,
         };
+        // And that server may have taken another post until now.
+        if there && !self.replace_posts && posts.stand().map_err(String::from)? != stood {
+            let (_, lost) = self.look_at_posts(&posts, there)?;
+            if let Some(lost) = lost {
+                return Err(lost.into());
+            }
+        }
         let commit = || {
             let account = store.account(did).map_err(|e| e.to_string())?;
             Ok::<_, String>(account.map(|account| account.commit))
         };
         let sent = commit()?;
         let ours = rotation.public().to_did_key();
-        let wanted = send_to_new(store, account, self.state, &leaving, &ours)?;
+        // An account that was only made there now has none that anybody set.
+        let preferences = if there {
+            self.preferences
+        } else {
+            Preferences::Replace
+        };
+        let wanted = send_to_new(&posts, preferences, self.state, &leaving, &ours)?;
         self.named.get_or_init(|| place(&wanted, &new));
         // An app may have made the first of them just before the account was
         // deactivated.
@@ -384,6 +439,41 @@ impl Going<'_> {
         }
         let now = send_operation(self.directory, did, log, op, &wanted)?;
         Ok((now, new, looked.delete))
+    }
+
+    /// Looks at what the new server has of the account's public posts and preferences,
+    /// if the account was there before this run. Gives where the repo stood there, and
+    /// what the owner is to say or do first, if there is something that would be lost.
+    fn look_at_posts(
+        &self,
+        posts: &Posts<'_>,
+        there: bool,
+    ) -> Result<(Option<Stand>, Option<String>), String> {
+        if !there {
+            return Ok((None, None));
+        }
+        let (stood, lost) = match self.replace_posts {
+            true => (None, None),
+            false => posts.look()?,
+        };
+        let asked = posts.ask_preferences(self.preferences)?;
+        let mut lost: Vec<String> = lost.into_iter().chain(asked).collect();
+        if lost.is_empty() {
+            return Ok((stood, None));
+        }
+        lost.push(if self.was_active {
+            "Nothing was changed".into()
+        } else {
+            format!(
+                "{} is still deactivated here, from before this run, and whatever is to be written \
+                 or changed here is to be done once it is active: if the PLC directory still names \
+                 this server, `solarpds activate {} {}` makes it so",
+                self.account.did,
+                typed(self.path),
+                self.account.did
+            )
+        });
+        Ok((stood, Some(lost.join(". "))))
     }
 
     /// What the account has in spaces, to be sent to the new server.
@@ -419,10 +509,13 @@ impl Going<'_> {
                     return Err(format!(
                         "{did} is active at {to} too, though the PLC directory names this server \
                          for it. What was written there since it left is not here, and this move \
-                         would put what is here in its place, so nothing was changed. Keep what is \
-                         only there, and have the account deactivated there: the last command of the \
-                         move-in from there does that when it is run again, and so does an app. Then \
-                         run this same command again"
+                         would put what is here in its place, so nothing was changed. Fetch what is \
+                         only there with `solarpds bring-posts {} {did} --from {} --password -`, and \
+                         have the account deactivated there: the last command of the move-in from \
+                         there does that when it is run again, and so does an app. Then run this \
+                         same command again",
+                        typed(self.path),
+                        typed(to)
                     ));
                 }
                 let idle = match there {
@@ -679,15 +772,17 @@ impl Finish<'_> {
 /// DID is to have, with the new server's credentials and the owner's other
 /// rotation keys ahead of them.
 fn send_to_new(
-    store: &Store,
-    account: &Account,
+    posts: &Posts<'_>,
+    preferences: Preferences,
     state: &State,
     leaving: &Leaving<'_>,
     ours: &str,
 ) -> Result<State, String> {
-    let new = leaving.new;
+    let (store, account, new) = (posts.store, posts.account, leaving.new);
     let (did, to) = (account.did.as_str(), new.base.as_str());
-    // The repo, written to a file beside the store and sent from it.
+    // The repo, written to a file beside the store and sent from it. What is sent is
+    // kept first: the answer may not come.
+    let sent = posts.sending()?;
     let mut car = store.scratch().map_err(|e| e.to_string())?;
     store
         .export_repo(did, &mut car)
@@ -701,6 +796,14 @@ fn send_to_new(
         length,
     )?;
     drop(car);
+    // It is there now, whatever comes of the next question. It may go by a revision of its
+    // own from here on.
+    posts.arrived()?;
+    if let Ok(Some(now)) = posts.stand()
+        && now.commit == sent
+    {
+        posts.since(now)?;
+    }
     // The blobs the new server says it is missing.
     let mut cursor: Option<String> = None;
     let mut listing = Listing::new(new, "com.atproto.repo.listMissingBlobs", store, account)?;
@@ -742,15 +845,7 @@ fn send_to_new(
         }
     }
     println!("{blobs} blobs sent to {to}");
-    if let Some(bytes) = store.preferences(account).map_err(|e| e.to_string())? {
-        let list = Value::decode(&bytes).map_err(|e| e.to_string())?;
-        if let Err(e) = new.post(
-            "app.bsky.actor.putPreferences",
-            &object(vec![("preferences", list)]),
-        ) {
-            println!("the preferences were not sent: {}", e.words);
-        }
-    }
+    posts.send_preferences(preferences)?;
 
     // The state that names the new server, to be signed with this store's
     // rotation key. The owner's own keys stay, ahead of the new server's.

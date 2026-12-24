@@ -59,11 +59,25 @@ other hosts that were taken back. There is no tree, no signed commit and no
 event in any of them: [spaces.md](spaces.md) has how a repo in a space differs
 from a public one.
 
-One more table, `same_at`, is made by the first [move](identity.md#moving-in-and-out)
+Two more tables are for moving, and each is made by the first thing that is
+written in it. They are in no version, and a program that does not know them
+leaves them alone. `elsewhere` has a row for each account and each server it was
+at: where its public repo stood there, a mark for each record that both had then,
+the commit that was last sent there with the marks of what it had, and a digest of
+the preferences that both had. One more row is for the repo that was last taken in
+and the preferences that were brought, for as long as it is not known from which
+server they came, and for a server that is put back to a copy. The table is what
+`move-out` goes by to tell [what was posted
+there](identity.md#public-posts-that-only-the-other-server-has) since, and
+`move-in` to tell what was never anywhere but here. A mark is eight bytes, the end
+of a hash of a record's name and what is in it, so a repo of 100,000 records takes
+800 KB for each such list. Nothing is added to it by writing, only by a move, by
+`bring-posts` or by looking.
+
+The other, `same_at`, is made by the first [move](identity.md#moving-in-and-out)
 of an account that has something in spaces. It has a row for each account and
 space: the server that what is here of it was last the same at, and what stood
-here and there then, as digests. It is in no version, and a program that does
-not know it leaves it alone.
+here and there then, as digests.
 
 Reading or listing records uses the `record` table alone and never touches
 the tree. An export is the commit and two table scans. Both tables of

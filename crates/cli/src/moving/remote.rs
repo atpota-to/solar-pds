@@ -326,6 +326,26 @@ impl Remote {
         self.with_session(&mut |auth| self.ask("GET", nsid, query, None, auth))
     }
 
+    /// The same, asked up to three times if the answer may be another in a moment. For what
+    /// is not asked again by the next run.
+    pub(super) fn get_with_patience(
+        &self,
+        nsid: &str,
+        query: &[(&str, &str)],
+    ) -> Result<Value, Failed> {
+        let mut waits = [1, 2].into_iter();
+        loop {
+            let why = match self.get(nsid, query) {
+                Err(why) if why.may_pass() => why,
+                answer => return answer,
+            };
+            let Some(wait) = waits.next() else {
+                return Err(why);
+            };
+            std::thread::sleep(Duration::from_secs(wait));
+        }
+    }
+
     /// The same with a credential for a space, and not with the session. `key` is the
     /// one that it is made out to.
     pub(super) fn get_in_space(

@@ -163,12 +163,15 @@ name.
 ```text
 solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
                  --hostname <name> [--plc <url>] [--recovery-key <did:key>]...
-                 [--token <code>] [--leave-missing-blobs] [--without-spaces]
-                 [--leave-space <space>]... [--replace-space <space>]...
+                 [--token <code>] [--leave-missing-blobs] [--replace-posts]
+                 [--without-spaces] [--leave-space <space>]...
+                 [--replace-space <space>]...
 solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
-                  [--email <email>] [--invite <code>] [--plc <url>] [--without-spaces]
+                  [--email <email>] [--invite <code>] [--plc <url>] [--replace-posts]
+                  [--replace-preferences | --leave-preferences] [--without-spaces]
                   [--leave-space <space>]... [--replace-space <space>]...
                   [--let-go <space>]...
+solarpds bring-posts <store> <did> --from <pds url> --password <password|-> [--all]
 ```
 
 A password given as `-` is read from the first line of standard input,
@@ -199,14 +202,20 @@ copied, the run names it and asks for no code. Run again without `--token`, it
 carries on where it left off: blobs already here are not fetched again, and a
 repo older than the old server's, as an account that moved away from here and
 was written to since leaves behind, is copied again in place of the old one. A
-repo here newer than the old server's is refused rather than copied over, and so
-is a move while the directory names this server: then either a move here was not
-finished, which running the second half again does, with any word for the code
-by then, or the account here is the one that counts and is to be activated. The
-run gives the command that finishes the move, which does no harm in the second
-case: what was changed here since stays. Such a command leaves a space as it is
-if it was changed here, so `--replace-space` does nothing in it, and the run
-says so. How to have what the other server has of it afterwards is [told
+repo here newer than the old server's is refused rather than copied over, unless
+`--replace-posts` is given. So is an older one with records in it that are not
+there and are not known to have been at any other server, such as those an app
+wrote after a copy of the store was put back: the run names them. There may be
+some among them that were sent there after that copy was made, and that their
+owner has deleted or changed there. If the store knows of no server that the
+account was at, it cannot tell, and goes on. A move while the directory names
+this server is refused too: then either a move here was not finished, which
+running the second half again does, with any word for the code by then, or the
+account here is the one that counts and is to be activated. The run gives the
+command that finishes the move, which does no harm in the second case: what was
+changed here since stays. Such a command leaves a space as it is if it was
+changed here, so `--replace-space` does nothing in it, and the run says so. How
+to have what the other server has of it afterwards is [told
 below](#a-space-that-both-servers-have-something-of). If the account was at
 several servers before, the directory's log says which was the last. If it has
 another address for that one than `--from`, the run says so and gives the
@@ -230,7 +239,10 @@ key after any `--recovery-key`s, the new signing key and a new key for spaces,
 and keeps the rest of the DID as it was; checks that operation follows the chain
 and says what was asked; sends it to the directory and reads it back; copies
 once more what has changed in the spaces; keeps the new document and activates
-the account here, both or neither; and deactivates it there.
+the account here, both or neither; and deactivates it there. If the preferences
+were changed there since the first run, and not here, it brings those as well, and
+so it does if the first run could not copy them. If they were changed at both,
+those here stay, and it says so.
 
 If only that last cannot be done, the run says that the move is made and what is
 left, and running it again does no more than that. If the directory gives no
@@ -280,13 +292,14 @@ once they write again.
 `move-out` needs no code, since the store's own rotation key signs the move. It
 makes the account on the new server with a token signed by the account's key,
 which shows the account is the DID's, or signs in there if the account is there
-already, as when moving back. It does not go to a server where the account is
-still active, as after a move home whose last step failed: an app may have gone
-on writing there, and the repo from here would take the place of that. The run
-says so and changes nothing. Once the account is deactivated there the move goes
-on, and what was written there after it left is replaced. If the account is in a
-space it stops before anything here changes if that server is from before
-spaces, or if the password is one made for an app, which may not bring them in.
+already, as when moving back. The repo that it sends takes the place of the one
+there, so it stops, before anything changes, if posts were written there that are
+[not here](#public-posts-that-only-the-other-server-has). It does not go at all to
+a server where the account is still active, as after a move home whose last step
+failed: an app may be writing there at that moment. The run says so and changes
+nothing. If the account is in a space it stops before anything here changes if
+that server is from before spaces, or if the password is one made for an app,
+which may not bring them in.
 A server from before spaces usually says so before the account is made there; if
 not, the account stays there, deactivated, the run says so, and the next one
 finds it. It stops as well if it cannot tell [what is to become of a
@@ -335,6 +348,83 @@ left or from an earlier run, is the account's again, and the first few such
 spaces are named. After `move-out` it is still in this store. It is also the
 way to move to a server from before spaces. Coming from one needs nothing:
 `move-in` says that there are none to bring.
+
+### public posts that only the other server has
+
+An app that was signed in to the account at another server can go on writing
+there after the account has left, if it is made active there again or never
+heard that it moved. `move-out` to there would put the repo from here in the
+place of all that. So it looks first. For each server [the store](store.md)
+keeps where the repo stood there when that was last known, and a mark of each
+record that both had then. If the repo there still stands so, nothing was written
+since, and the move goes on. If not, `move-out` fetches it, and what it has got
+new since, and holds that against what is here and against the marks. That takes
+room beside the store for as long as it looks, for the whole repo.
+
+It stops if there are records that were written or changed there, or deleted
+there and are still here. It says how many of each and names the first five.
+Nothing has been changed by then at either server. What was only written, changed
+or deleted here is no reason to stop, so whoever writes where the account is, and
+goes back and forth, is asked nothing.
+
+Where it cannot tell whether a record was written here or deleted there, it names
+that too, and goes on: the record is public there again after the move. Whoever
+wants it gone deletes it in an app, here before the move or there after it.
+
+`bring-posts <store> <did> --from <pds url> --password <password>` fetches here
+what was written there and is not here, and what was changed there and not here,
+with the pictures, as new commits of the account's. The account has to be active
+here, and nothing changes at the other server. A record that this one does not
+take, or whose picture cannot be had, is named and left. It never deletes, and
+where a record was changed at both it takes neither side. It names those, for
+their owner to change or delete here in an app. Then `move-out` goes on.
+`--replace-posts` has it go on without looking.
+
+Some of it cannot be told:
+
+- Of a server that nothing is kept of, as after a move by a version from before
+  this, or by a tool, every record that is there and not here as it is there
+  makes it stop. A record that is only there may have been deleted here, so
+  `bring-posts` takes those only with `--all`. Those that are only here are named.
+- A server may not say what is new since a revision, or say it wrongly after it
+  was put back to a copy. What both once had is known all the same. A record that
+  is only there and has no mark is named, and `bring-posts` takes it with `--all`.
+  It is the same with one that says to the byte what another there says, which the
+  reference stores once and does not call new.
+- What a server lost by being put back to a copy passes for deleted there, if it
+  was written to after that.
+- A record that was changed there and changed back, or deleted and written again
+  just as it was, counts as not touched. If it is not here any more, it is gone
+  there too after the move, and nothing is said of it.
+- What was deleted there is only seen where the record here is as it was. If it
+  was changed here since, the one from here goes there.
+- A run that was cut off has not noted all that it did. If the answer to the repo
+  that was sent never came, or on the way home the old server did not say which one
+  it is, a record that was deleted there after that is named as one that may have
+  been, but for a repo that was sent if nothing at all is there by then: it is taken
+  not to have arrived. What `bring-posts` had fetched when it was cut off, and was
+  deleted here before the next run, that run fetches again.
+- If the account went on from there to a third server by another program and came
+  home from that one, this store never knew that what was written there in between
+  was there. That it was deleted there since is not seen, and it is public there
+  again after the next move to there.
+- A record that was put back here to what another server once had is not among those
+  that `move-in` stops for.
+- If nothing at all is left there, the account may have been made anew at that
+  server. So that stops nothing either, and what was there is named.
+
+Whether the repo there is signed as it should be is not looked at. It is the
+other server's word, to somebody who has just signed in to it.
+
+The preferences go by the same rule, as a whole: those from here are sent if
+those there are as they last were at both, and those there stay if only they were
+changed, or all deleted. If both were, or it is not known, `move-out` asks for
+`--replace-preferences` or `--leave-preferences`, before it changes anything. It
+does so too if that server does not say, asked three times, what it has. An account
+that the run has just made there has none that anybody set, so it is sent those
+from here whatever that server says. `bring-posts` leaves them alone.
+A server that adds how old somebody is to what it gives out has not changed them
+by that.
 
 ### a space that both servers have something of
 
@@ -406,9 +496,9 @@ A run that finishes a move once more, as after a store was put back to a copy,
 leaves `--replace-space` out. What the other server has of a space that was
 changed here is still to be had after that, by a `move-out` to there with
 `--leave-space` for it and a `move-in` with `--replace-space`. Those are two
-whole moves. The first puts the public repo and the preferences from here in the
-place of those there, and nobody is asked: what was posted or set there and is
-not here is gone, unless it was kept before. Look first whether the account is
+whole moves. The first asks about [what was posted
+there](#public-posts-that-only-the-other-server-has) and is not here, and
+`bring-posts` fetches that before. Look first whether the account is
 still there and still has the space. If not, `move-out` makes the account anew,
 and `--replace-space` then deletes the space here.
 
@@ -527,6 +617,17 @@ its own domain's document.
   takes an account back and forth at random, with writes at both servers, copies
   put by and runs without the spaces, and holds that nothing is lost or replaced
   that nobody asked about.
+- **What was posted at the other server.**
+  [`move_posts.rs`](../crates/cli/tests/move_posts.rs) has posts written, changed
+  and deleted at both, and answers that are lost, late or make no sense.
+  [`move_posts_history.rs`](../crates/cli/tests/move_posts_history.rs) takes an
+  account back and forth at random between two servers, with the commands as they
+  are and requests that fail, and
+  [`crates/store/tests/elsewhere.rs`](../crates/store/tests/elsewhere.rs)
+  does it with the comparison alone, against a model that knows who wrote what.
+  They hold that nothing written there is lost without a word, but for what is
+  listed [above](#public-posts-that-only-the-other-server-has). The `review36_*`
+  tests are what reviewers found.
 - [`crates/cli/tests/spaces_on.rs`](../crates/cli/tests/spaces_on.rs) switches
   spaces on against a stand-in directory that fails, lies, loses its answer or
   has been written to by somebody else meanwhile.
@@ -556,6 +657,10 @@ its own domain's document.
   `activateAccount`, `deactivateAccount`); this server does not answer
   those yet, so only its own command line can move an account in or out. For
   the same reason an account cannot move from one Solar PDS to another.
+- **Following a repo that went back.** `move-in --replace-posts` can put an older
+  repo in the place of a newer one. Its records keep the older revision, so
+  whoever then asks `getRepo` for what is new since the newer one is not given
+  them, and has to read the whole repo once.
 - **Looking up the documents of the accounts here** by itself.
   `create-account`, `spaces on` and the moves keep what the directory gives
   them, and any other change is given to the store with `solarpds identity`.

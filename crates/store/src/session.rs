@@ -418,10 +418,29 @@ impl Store {
 
     /// Saves the account's preferences for the app, as canonical DRISL.
     pub fn set_preferences(&self, account: &Account, bytes: &[u8]) -> Result<(), Error> {
+        self.put_preferences(account, bytes, false)
+    }
+
+    /// The same with those that another server has, for an account that is brought from
+    /// there. That there is a server which has them is kept: see
+    /// [`Elsewhere::given`](crate::Elsewhere::given).
+    pub fn bring_preferences(&self, account: &Account, bytes: &[u8]) -> Result<(), Error> {
+        self.put_preferences(account, bytes, true)
+    }
+
+    fn put_preferences(
+        &self,
+        account: &Account,
+        bytes: &[u8],
+        are_brought: bool,
+    ) -> Result<(), Error> {
         let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         crate::power::open_for_writes(&tx)?;
         tx.prepare_cached("INSERT OR REPLACE INTO preference (account, bytes) VALUES (?1, ?2)")?
             .execute((account.id, bytes))?;
+        if are_brought {
+            crate::elsewhere::given_preferences(&tx, account.id, bytes)?;
+        }
         tx.commit()?;
         Ok(())
     }

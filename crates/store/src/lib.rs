@@ -9,6 +9,7 @@
 //! a time, so its memory use does not depend on the size of the repo.
 
 mod blob;
+mod elsewhere;
 mod error;
 mod export;
 mod import;
@@ -21,6 +22,7 @@ mod status;
 mod write;
 
 pub use blob::{BlobAdded, BlobError, BlobInfo, Intake, KEEP_UNUSED_MICROS, MAX_BLOB_LEN};
+pub use elsewhere::{Compared, Difference, Differs, Elsewhere, Since, Stand, preferences_digest};
 pub use error::{Error, ImportError};
 pub use export::{Export, ExportReport};
 pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
