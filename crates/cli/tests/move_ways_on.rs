@@ -551,7 +551,8 @@ fn nor_does_the_command_that_finishes_a_move_change_what_was_done_here_since() {
 }
 
 /// `--replace-space` does nothing in a run that finishes a move, since what is here may be
-/// nowhere else. Each run says so before it is left, and what is said to bring it does.
+/// nowhere else. Each run says so before it is left, and what `docs/identity.md` has for
+/// it brings it.
 #[test]
 fn what_is_not_replaced_when_a_move_is_finished_comes_with_another() {
     let scene = Scene::going("replace-later");
@@ -593,7 +594,7 @@ fn what_is_not_replaced_when_a_move_is_finished_comes_with_another() {
     assert!(whereabouts(&scene).here && !whereabouts(&scene).there);
     assert_eq!(notes(&scene.here(), &scene.did, &own), ["one"]);
 
-    // What it says after that.
+    // The two moves that the documents have for it.
     scene.leave(&["--leave-space", &own]).done();
     let first = scene.run(scene.in_args(), &chosen).done();
     pasted(&scene.dir, &printed(&first, "solarpds move-in")).done();

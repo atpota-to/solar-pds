@@ -204,18 +204,19 @@ is a move while the directory names this server: then either a move here was not
 finished, which running the second half again does, with any word for the code
 by then, or the account here is the one that counts and is to be activated. The
 run gives the command that finishes the move, which does no harm in the second
-case: what was changed here since stays. Such a command replaces nothing here,
-so `--replace-space` does nothing in it. The run says so, and which two moves
-bring the other server's copy afterwards. If the account was at several servers
-before, the directory's log says which was the last. If it has another address
-for that one than `--from`, the run says so and gives the command that begins
-again with it, since what was written there is there still. What was said of
-spaces with `--leave-space` or `--without-spaces` is not in that command, and is
-to be said again if it holds for that server too. A server that is one of many
-behind one address is in the log by its own, so both may be the same, and only
-whoever is moving can tell. Bytes the old server gives back for a blob that are
-not that blob, and a blob it will not give, are said and passed over, and the
-rest still come.
+case: what was changed here since stays. Such a command leaves a space as it is
+if it was changed here, so `--replace-space` does nothing in it, and the run
+says so. How to have what the other server has of it afterwards is [told
+below](#a-space-that-both-servers-have-something-of). If the account was at
+several servers before, the directory's log says which was the last. If it has
+another address for that one than `--from`, the run says so and gives the
+command that begins again with it, since what was written there is there still.
+What was said of spaces with `--leave-space` or `--without-spaces` is not in
+that command, and is to be said again if it holds for that server too. A server
+that is one of many behind one address is in the log by its own, so both may be
+the same, and only whoever is moving can tell. Bytes the old server gives back
+for a blob that are not that blob, and a blob it will not give, are said and
+passed over, and the rest still come.
 
 The second run, with `--token` and the code, refuses if anything has been
 written to the old server since the copy, which would be lost, or if a blob the
@@ -370,9 +371,16 @@ nothing: two servers that do not know of each other each count on.
 What the other server has can be just as it once was and still have been changed
 in between. A later revision than it had there then says so: what was changed
 here may have been there as well, and have been taken back there since. So that
-is asked about too, if what is here is not the same. Where the space was last the
-same as at some third server, a later revision at the one that is asked than here
-says as much.
+is asked about too, if what is here is not the same. Where the space was last
+the same as at some third server, a later revision at the one that is asked than
+here says as much.
+
+Two such changes are not seen. What is here can be as it once was too, and
+nothing is kept of that: if a record was written here and deleted again, and the
+other server was given it in between, as by a first run that was never finished,
+`move-out` leaves it there. And if a deletion at the other server has brought it
+back to just what this store knows from some third server, that is taken for old
+if there was a change here since.
 
 The policy and the members have no revision to tell it by, so `move-in` asks
 whenever they were changed here since. `move-out` does not, and sends them as
@@ -382,17 +390,27 @@ no spaces, or with that space left there.
 
 `--replace-space <space>` has what the account has where it is take the place of
 what the server it goes to has, also where that is nothing, and in a space of
-its own the policy and the members go with it. `--leave-space <space>` leaves one
-space as it is at both, which is also for one that cannot be copied, so that it
-does not keep the others. If an earlier run had stopped part way in that space,
-what is left where the account goes can be the new policy and members over what
-was written there before: whoever was let in since can then read what had been
-deleted before they came. The run that stops says so. Both commands say so again
-when they leave such a space, also with `--without-spaces`, but for one that
-`move-out` was given `--replace-space` for and that this server knew nothing of
-at the other. Both flags may be given more than once. The second run of
-`move-in` needs `--leave-space` as well, and no `--replace-space` once the space
-has been copied.
+its own the policy and the members go with it. `--leave-space <space>` leaves
+one space as it is at both, which is also for one that cannot be copied, so that
+it does not keep the others. If an earlier run had stopped part way in that
+space, what is left where the account goes can be the new policy and members
+over what was written there before: whoever was let in since can then read what
+had been deleted before they came. The run that stops says so. Both commands say
+so again when they leave such a space, also with `--without-spaces`, but for one
+that `move-out` was given `--replace-space` for and that this server knew
+nothing of at the other. Both flags may be given more than once. The second run
+of `move-in` needs `--leave-space` as well, and no `--replace-space` once the
+space has been copied.
+
+A run that finishes a move once more, as after a store was put back to a copy,
+leaves `--replace-space` out. What the other server has of a space that was
+changed here is still to be had after that, by a `move-out` to there with
+`--leave-space` for it and a `move-in` with `--replace-space`. Those are two
+whole moves. The first puts the public repo from here in the place of the one
+there, and nobody is asked: what was posted there and is not here is gone,
+unless it was kept before. Look first whether the account is still there and
+still has the space. If not, `move-out` makes the account anew, and
+`--replace-space` then deletes the space here.
 
 What is here is only taken for old if it was the same at the very server that is
 asked, and if that is the one the directory names. If the account has been on to

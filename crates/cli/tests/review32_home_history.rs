@@ -1426,7 +1426,8 @@ impl World {
             // The directory has another address for this server than the one that is given
             // here, and a name is asked about then. Two commands are printed, and either is
             // to lead on: the one for the address in the log, with what was said of spaces
-            // before, as it is told to be given again, or the one for this address.
+            // before, as it is told to be given again, or the one for this address. The log's
+            // address is a name that nobody has, so its stand-in is asked in its place.
             if named
                 && ran
                     .said
@@ -1434,11 +1435,18 @@ impl World {
             {
                 let other_way = self.dice.chance(50);
                 let command = |said: &str| {
-                    said.lines()
+                    let line = said
+                        .lines()
                         .find_map(|line| line.strip_prefix("  solarpds move-in "))
                         .unwrap_or_else(|| self.wrong(&format!("no command: {}", ran.said)))
                         .replace("<password>", "the-password")
-                        .replace("<code>", "12345")
+                        .replace("<code>", "12345");
+                    SERVERS.iter().fold(line, |line, at| {
+                        line.replace(
+                            &format!("--from {} ", at.address()),
+                            &format!("--from {} ", self.pds(*at).url),
+                        )
+                    })
                 };
                 second = match ran.said.split_once("If the two are one server") {
                     Some((other, _)) if other_way => {

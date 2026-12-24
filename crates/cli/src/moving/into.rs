@@ -1091,15 +1091,15 @@ impl MoveIn<'_> {
         }))
     }
 
-    /// Says that a run which finishes a move leaves `--replace-space` out, and what brings
-    /// the other server's copy all the same.
+    /// Says that a run which finishes a move leaves `--replace-space` out. What brings the
+    /// other server's copy all the same is two more moves, which can cost what was posted in
+    /// public there, so it is told in `docs/identity.md` with that, and not named here.
     fn not_replaced(&self) -> String {
         format!(
-            "--replace-space is left out: a run that finishes a move replaces nothing here, since it \
-             may be nowhere else. What the other server has of {} stays there. Once the account is \
-             active here, `move-out` to that server with --leave-space for it, and then `move-in` \
-             with --replace-space, bring it",
-            self.replace_space.join(" and ")
+            "--replace-space is left out: a run that finishes a move leaves {} as it is here if it \
+             may have been changed here, whatever {} has of it",
+            self.replace_space.join(" and "),
+            self.from
         )
     }
 
