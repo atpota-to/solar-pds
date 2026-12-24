@@ -284,6 +284,9 @@ struct World {
     /// it was told to leave there what it had where it came from: which server that
     /// was, and what its copy had seen. All but that one hear of what was chosen.
     chosen: BTreeMap<(At, String), (At, BTreeSet<u32>)>,
+    /// The spaces that a server still has as the account left it, which no other was
+    /// told of: it moved with a tool that knows of none, or was told to leave them.
+    apart: BTreeSet<(At, String)>,
     /// How often the account has moved.
     moves: u32,
     /// The copies that were made of stores.
@@ -380,6 +383,7 @@ impl World {
             told: vec![format!("({hides:?} hides what is empty)")],
             asked: BTreeSet::new(),
             chosen: BTreeMap::new(),
+            apart: BTreeSet::new(),
             moves: 0,
             copies: BTreeMap::new(),
             old: BTreeSet::new(),
@@ -817,7 +821,14 @@ impl World {
                 // Where there is no repo there is nothing to tell it by that the space was
                 // deleted and made again.
                 let bare = self.bare.contains(&(to, uri.clone()));
+                // Nor is there anything to tell it by that somebody was let in and put
+                // out again there, if this server did not hear of it.
+                let who_only = self.out
+                    && was.notes == is.notes
+                    && self.apart.contains(&(to, uri.clone()))
+                    && self.had(from, &uri, was);
                 let kept = *was == Has::default()
+                    || who_only
                     || (!back && (nothing || still))
                     || ((!back || bare) && self.had(from, &uri, was));
                 // A server that was put back, and has nothing of it in somebody else's
@@ -856,6 +867,9 @@ impl World {
                 && is.live != was.live
                 && is.live == theirs.live
                 && is.notes.is_empty();
+            if is == theirs {
+                self.apart.remove(&(to, uri.clone()));
+            }
             if is == theirs || half {
                 // Not what wrote a record that has not come yet.
                 let yet = |event: &u32| {
@@ -969,6 +983,13 @@ impl World {
             self.chosen.insert((to, uri.clone()), (from, knew));
         }
         let all_left = said.contains("--without-spaces asks");
+        for uri in self
+            .all
+            .iter()
+            .filter(|uri| all_left || left.contains(*uri))
+        {
+            self.apart.insert((from, uri.clone()));
+        }
         for uri in self.all.clone() {
             let same = is[&uri] == was[&uri];
             // Of one of its own that is at neither nothing is read by anybody.
@@ -1391,6 +1412,8 @@ impl World {
         let mut named = self.pds(to).clone();
         named.url = to.address();
         moved_by_another_tool(&self.scene, self.pds(from), &named);
+        self.apart
+            .extend(self.all.iter().map(|uri| (from, uri.clone())));
         self.at = to;
         self.moves += 1;
         self.asked.retain(|(at, _)| *at != to);

@@ -310,7 +310,9 @@ the other server just as it once was, at a later revision than it had there then
 has been written to: what was changed here may have been there and been taken back
 since. That is asked about too, if it is not the same here. The policy and the
 members have no revision to tell that by, so `move-in` asks whenever they were
-changed here since.
+changed here since. `move-out` does not: if somebody was let in here and was
+taken out again at the new server, and the account came back from there with a
+tool that knows of no spaces, or with that one left there, they are let in again.
 
 `--replace-space <space>` has what the account has where it is take the place of
 what the server it goes to has, also where that is nothing, and in a space of
