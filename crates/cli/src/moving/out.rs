@@ -123,9 +123,19 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
             );
             return left(state, new, None);
         }
-        return Err(format!(
+        let mut why = format!(
             "{did}'s rotation keys do not include this store's, {ours}: it cannot sign the move"
-        ));
+        );
+        if let (true, Some(named)) = (was_moved(&store, &account, &state)?, state.pds()) {
+            why.push_str(&format!(
+                ". The PLC directory names {named} for it by now, with a key that is not here: it \
+                 has moved there, and is not to be active here as well. Run `solarpds deactivate \
+                 {} {did}`, and then this same command again to finish the move. What was posted \
+                 here since it was sent is in this store alone",
+                typed(store_path)
+            ));
+        }
+        return Err(why);
     }
     let going = Going {
         store: &store,
@@ -173,6 +183,20 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
 fn is_active(store: &Store, account: &Account) -> Result<bool, String> {
     let status = store.account_status(account).map_err(|e| e.to_string())?;
     Ok(status.is_none())
+}
+
+/// Whether an account's identity names another server than the document that is
+/// kept here, and a key for its repo that this store does not have.
+fn was_moved(store: &Store, account: &Account, state: &State) -> Result<bool, String> {
+    let kept = store.did_doc(account).map_err(|e| e.to_string())?;
+    let kept = kept.and_then(|kept| Value::decode(&kept).ok());
+    let kept = kept.as_ref().and_then(|kept| kept.get("service"));
+    let key = store
+        .signing_key_public(account)
+        .map_err(|e| e.to_string())?
+        .map(|key| key.to_did_key());
+    Ok(kept != plc::document(&account.did, state).get("service")
+        && state.signing_key() != key.as_deref())
 }
 
 /// Where an account's identity says that it is, with the address that server is

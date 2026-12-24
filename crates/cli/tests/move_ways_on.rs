@@ -130,3 +130,52 @@ fn whoever_was_left_deactivated_is_told_so_by_whatever_stops_the_next_run() {
     straight(&scene);
     scene.leave(&[]).done();
 }
+
+/// The directory took the operation and showed it only later, and meanwhile the
+/// account was made active here, as was offered.
+#[test]
+fn an_account_that_is_active_here_after_it_moved_is_put_right_by_what_is_printed() {
+    let scene = Scene::going("put-right");
+    let own = scene.own();
+    found(&scene.here(), &scene.did, &own, &[FAR], false);
+    write(&scene.here(), &scene.did, &own, "one", "x", &[]);
+    stale(&scene);
+    assert!(!scene.leave(&[]).ok);
+    let second = scene.leave(&[]).stopped(&["to stay"]);
+    pasted(&scene.dir, &printed(&second, "solarpds activate")).done();
+    straight(&scene);
+    let named = format!("names {} for it by now", scene.other.url);
+    let said = scene
+        .leave(&[])
+        .stopped(&[&named, "this same command again"]);
+    pasted(&scene.dir, &printed(&said, "solarpds deactivate")).done();
+    scene.leave(&[]).done();
+    let so = whereabouts(&scene);
+    assert!(!so.here && so.there && so.named_there, "{so:?}");
+    assert_eq!(members(&scene.here(), &own), None);
+    assert_eq!(notes(&scene.other.store(), &scene.did, &own), ["one"]);
+}
+
+/// Whoever cannot sign the move for another reason is not told to deactivate it.
+#[test]
+fn an_account_that_lives_here_and_whose_identity_is_in_other_hands_is_not_said_to_have_moved() {
+    let scene = Scene::going("other-hands");
+    let state = scene.directory.state(&scene.did);
+    let mut other = state.clone();
+    other.rotation_keys = vec![
+        solarpds_repo::SigningKey::from_bytes(solarpds_repo::Curve::P256, &[7; 32])
+            .unwrap()
+            .public()
+            .to_did_key(),
+    ];
+    let prev = scene
+        .directory
+        .log(&scene.did)
+        .last()
+        .and_then(solarpds_repo::plc::cid);
+    let key = scene.here().plc_rotation_key().unwrap();
+    let op = solarpds_repo::plc::sign(&other.operation(prev.as_ref()), &key).unwrap();
+    scene.directory.take(&scene.did, op);
+    let said = scene.leave(&[]).stopped(&["it cannot sign the move"]);
+    assert!(!said.contains("deactivate"), "{said}");
+}
