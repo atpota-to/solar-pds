@@ -86,6 +86,14 @@ unreachable = "warn"
 # easily missed.
 significant_drop_in_scrutinee = "warn"
 
+# Other people's code is optimised in the tests' builds as well: the curves, the
+# hashes, SQLite. The tests make a great many signatures, and those that make
+# the most take a third to a quarter of the processor's time with this. What is
+# ours is built as it always was, and all of it with the checks for overflow
+# that a release leaves out.
+[profile.dev.package."*"]
+opt-level = 2
+
 # Size first: this is the profile the size budgets are measured with.
 [profile.release]
 opt-level = "s"
