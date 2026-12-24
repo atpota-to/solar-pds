@@ -342,7 +342,7 @@ after the copy was made is judged here, by the rule and the members that came
 with it.
 
 Now and then that puts somebody back on the list who had been taken off it. It
-can happen to people with an account here whom the rule still lets write, in two
+can happen to people with an account here whom the rule still lets write, in three
 cases:
 
 - This server still had to tell the old one of something they or others here had
@@ -350,6 +350,11 @@ cases:
 - It was an app that brought the copy, and not `move-in`. An app does not say
   when a copy was made, so everything here that is newer than the newest write
   in it is judged here.
+- The space had stayed here when its account left, the other server had it too,
+  and somebody was taken off its list there. While an account is away, that
+  server is told of what is written here. If the server here is stopped for the
+  whole of the move home, it does not tell the other one of this once more, does
+  not hear that they were taken off, and judges what they wrote before that.
 
 They have to be taken off once more. If a space stayed here when its account
 left, whoever was taken off its list here is still off it when it comes home.

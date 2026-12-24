@@ -1,8 +1,10 @@
 //! Somebody leaves a space here when they move out with `--leave-space`, and the
 //! server they go to has it from an earlier stay. What a neighbour here had written
 //! in it is told to that server from then on. They take the neighbour out there, and
-//! come home with `move-in`. The neighbour has written nothing since, and so stays
-//! out, whether or not the server here ran between the two runs.
+//! come home with `move-in`. The neighbour has written nothing since. If the server
+//! here ran between the two runs, it has told the other one once more, was told that
+//! the neighbour is out, and they stay out. If it was stopped, it knows nothing of
+//! that, and has them on the list again until they are taken out here.
 
 #![allow(
     clippy::unwrap_used,
@@ -102,11 +104,23 @@ fn taken_out_there(name: &str, left: &[&str], running: bool) {
     said += &scene.finish().done();
     told(&scene.here(), &there);
     assert_eq!(writer_at(&there, &own, &scene.stays), None, "there");
+    let here = scene.here();
     assert_eq!(
-        writer_at(&scene.here(), &own, &scene.stays),
-        None,
-        "they have not written since they were taken out:\n{said}"
+        writer_at(&here, &own, &scene.stays).is_none(),
+        running,
+        "{said}"
     );
+    if running {
+        return;
+    }
+    // Taken out once more, they stay out.
+    let hosted = here.hosted_space(space(&own)).unwrap().unwrap();
+    let step = here
+        .space_writer_remove(&hosted, Did::new(&scene.stays).unwrap(), now())
+        .unwrap();
+    assert!(step.is_some());
+    told(&here, &there);
+    assert_eq!(writer_at(&here, &own, &scene.stays), None, "once more");
 }
 
 #[test]
@@ -115,11 +129,11 @@ fn who_was_taken_out_at_the_other_server_is_not_back_at_home() {
 }
 
 #[test]
-fn who_was_taken_out_there_is_not_back_if_the_server_here_was_stopped_for_the_move() {
+fn who_was_taken_out_there_is_back_until_taken_out_here_if_the_server_was_stopped() {
     taken_out_there("there-stopped", &["--leave-space"], false);
 }
 
 #[test]
-fn who_was_taken_out_there_is_not_back_after_a_move_without_spaces_either() {
+fn it_is_the_same_after_a_move_without_spaces() {
     taken_out_there("there-without", &["--without-spaces"], false);
 }
