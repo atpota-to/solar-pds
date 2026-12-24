@@ -108,13 +108,19 @@ before stays root's, and so does a folder if the command was cut off just as it
 made it. `chown -R` of `<store>.blobs`, or of the folder that it is a link to,
 to whoever the server runs as puts that right.
 
-An account's folder can be a link too, and the server goes through it to
-wherever it may go itself. A command that is run as root puts nothing through
-one into a folder that is not the store owner's: else whoever has the store
-could have root make a file where they may make none. It looks once, and only
-where there is a `/proc`, so a link that is put there in the moment after is
-followed. It is better to run commands as whoever the server runs as, since root
-goes by what that one has put beside the store.
+An account's folder can be a link too, and a server that runs as whoever has the
+store goes through it to wherever they may go themselves. What runs as somebody
+else, as a command that is run as root does, puts nothing through one into a
+folder that is not the store owner's: else whoever has the store could have root
+make a file where they may make none. That is so where root made the link too,
+since it can lead by way of a folder of theirs. And it is so for a server that
+runs as root on somebody else's store, as one in a container may: it refuses the
+upload, and its log says why. What helps is to run it as whoever has the store.
+Giving them the folder that the link leads to helps too, if that was made for
+the pictures and for nothing else. It looks once, and only where there is a
+`/proc`, so a link that is put there in the moment after is followed. It is
+better to run commands as whoever the server runs as, since root goes by what
+that one has put beside the store.
 
 A blob is taken in through a scratch file, `.incoming-<process>-<n>-<random>`,
 made only where nothing is, and locked while it is written. Opening the store removes scratch files left

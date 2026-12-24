@@ -7,10 +7,12 @@
 //! and not by what the program says. Nothing is to be made in a folder of
 //! root's. And whoever may put pictures somewhere is to go on being let.
 //!
-//! Two are refused who were not before, and those tests fail: an admin who made
-//! the link, to a folder of root's that the server's group may write in; and the
-//! server itself where it runs as root on a store that is somebody else's, as in
-//! a container that a store was carried into.
+//! Two are refused who mean no harm: an admin who made the link, to a folder of
+//! root's that the server's group may write in; and the server itself where it
+//! runs as root on a store that is somebody else's, as in a container that a store
+//! was carried into. Whose the link is says too little to let them pass, since one
+//! of root's can lead by way of a folder of the server's. They are told what to do,
+//! and it helps.
 //!
 //! All of it needs root. Without it nothing is tried, and that is said.
 
@@ -190,7 +192,7 @@ const WELL: [(&str, Layout); 6] = [
 ];
 
 /// Ways by which root would be led away.
-const LED_AWAY: [(&str, Layout); 5] = [
+const LED_AWAY: [(&str, Layout); 6] = [
     ("the account's folder is a link", |dir, at| {
         folder(&blobs(at), SERVER, 0o755);
         link(dir.file("roots"), &blobs(at).join(DID));
@@ -215,6 +217,14 @@ const LED_AWAY: [(&str, Layout); 5] = [
         folder(&blobs(at), SERVER, 0o755);
         link(dir.file("others"), &blobs(at).join(DID));
     }),
+    (
+        "root made it, and it leads by way of a folder of the server's",
+        |dir, at| {
+            folder(&blobs(at), SERVER, 0o755);
+            symlink(dir.file("servers/pictures"), blobs(at).join(DID)).unwrap();
+            link("../roots", &dir.file("servers/pictures"));
+        },
+    ),
 ];
 
 /// The same store by the names it can be given: where from, and how.
@@ -284,39 +294,59 @@ fn a_store_that_is_given_by_a_link_is_whose_the_store_is() {
     }
 }
 
+/// What is said to whoever is refused, for them to go on with. That it helps as
+/// well to give the folder away is only in `docs/store.md`: where the server's
+/// user chose the folder, that is what they are after.
+const WAY_ON: &str = "run this as whoever has the store";
+
 /// An admin has put one account's pictures on another disk: the folder there is
 /// root's, and those of the server's group may write in it, so the server keeps
-/// its pictures there. The link is root's own, and no doing of the server's.
-/// `move-in` run as root stopped nowhere before.
+/// its pictures there. The link is root's own, and no doing of the server's. A
+/// command that is run as root is refused all the same. It comes to its end if it
+/// is run as it is told to be, or if the server's user is given the folder.
 #[test]
-fn root_goes_through_a_link_of_its_own_to_where_the_server_keeps_its_pictures() {
-    let Some((dir, at)) = laid_out("review34-doors-admins", SERVER) else {
-        return;
-    };
-    let disk = dir.file("disk");
-    folder(&disk, 0, 0o770);
-    chown(&disk, Some(0), Some(SERVER)).unwrap();
-    folder(&blobs(&at), 0, 0o755);
-    symlink(&disk, blobs(&at).join(DID)).unwrap();
-    // It is well for the server.
-    let (went, said) = takes_in(&dir, SERVER, Path::new("/"), &at);
-    assert!(went, "{said}");
-    fs::remove_file(disk.join(Cid::of_raw(PICTURE).to_string())).unwrap();
-    let (went, said) = takes_in(&dir, 0, Path::new("/"), &at);
-    assert!(went, "{said}");
-    assert!(read_by_the_server(&disk));
+fn root_is_told_what_to_do_where_a_link_of_its_own_leads_to_a_folder_of_its_own() {
+    for given in [false, true] {
+        let Some((dir, at)) = laid_out(&format!("review34-doors-admins-{given}"), SERVER) else {
+            return;
+        };
+        let disk = dir.file("disk");
+        folder(&disk, 0, 0o770);
+        chown(&disk, Some(0), Some(SERVER)).unwrap();
+        folder(&blobs(&at), 0, 0o755);
+        symlink(&disk, blobs(&at).join(DID)).unwrap();
+        let (went, said) = takes_in(&dir, 0, Path::new("/"), &at);
+        assert!(!went && said.contains(WAY_ON), "{said}");
+        assert_eq!(all_in(&disk), []);
+        let who = if given {
+            chown(&disk, Some(SERVER), Some(SERVER)).unwrap();
+            0
+        } else {
+            SERVER
+        };
+        let (went, said) = takes_in(&dir, who, Path::new("/"), &at);
+        assert!(went, "{given}: {said}");
+        assert!(read_by_the_server(&disk), "{given}");
+    }
 }
 
 /// In a container the server may run as root, on a store that was carried there
-/// and is still whose it was. "The server goes through it to wherever it may go
-/// itself", say the docs.
+/// and is still whose it was. It goes through a link to a folder of theirs, and to
+/// any other once it runs as them or the folder is theirs.
 #[test]
-fn a_server_that_runs_as_root_on_a_store_of_somebody_elses_goes_through_a_link() {
+fn a_server_that_runs_as_root_on_a_store_of_somebody_elses_is_told_what_to_do_about_a_link() {
     let Some((dir, at)) = laid_out("review34-doors-container", OTHER) else {
         return;
     };
+    let disk = dir.file("roots");
     folder(&blobs(&at), OTHER, 0o755);
-    symlink(dir.file("roots"), blobs(&at).join(DID)).unwrap();
+    symlink(&disk, blobs(&at).join(DID)).unwrap();
     let (went, said) = takes_in(&dir, 0, Path::new("/"), &at);
-    assert!(went, "an upload to the server is refused: {said}");
+    assert!(!went && said.contains(WAY_ON), "{said}");
+    assert_eq!(all_in(&disk), []);
+    chown(&disk, Some(OTHER), Some(OTHER)).unwrap();
+    let (went, said) = takes_in(&dir, 0, Path::new("/"), &at);
+    assert!(went, "{said}");
+    let whose: Vec<u32> = all_in(&disk).into_iter().map(|(_, whose)| whose).collect();
+    assert_eq!(whose, [OTHER]);
 }
