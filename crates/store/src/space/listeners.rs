@@ -721,21 +721,32 @@ impl Store {
         };
         let tries = tries.saturating_add(1);
         let long = since <= micros(now_micros.saturating_sub(GIVE_UP_MICROS))?;
-        match outcome {
+        let is_gone = match outcome {
             Outcome::Told if !deleted => {
                 tx.prepare_cached(
                     "UPDATE space_listener SET owed = ?2, owed_since = ?3, tries = 0 WHERE id = ?1",
                 )?
                 .execute((id, TOLD, micros(now_micros)?))?;
+                false
             }
             _ if has_failed && !(long && tries >= GIVE_UP_TRIES && outcome == Outcome::Again) => {
                 tx.prepare_cached("UPDATE space_listener SET tries = ?2 WHERE id = ?1")?
                     .execute((id, tries))?;
+                false
             }
-            _ => drop_listener(&tx, id)?,
-        }
+            _ => {
+                drop_listener(&tx, id)?;
+                true
+            }
+        };
         tx.commit()?;
-        self.listening.forget(id);
+        if is_gone {
+            self.listening.forget(id);
+        } else {
+            // A renewal stays remembered: it does not count while word is owed
+            // that the space was deleted, and does again once the space is back.
+            self.listening.heard.borrow_mut().remove(&id);
+        }
         Ok(())
     }
 }
