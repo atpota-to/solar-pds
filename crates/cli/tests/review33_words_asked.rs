@@ -17,6 +17,8 @@ mod review31_moving;
 use mover::*;
 use review31_moving::Scene;
 use solarpds_store::Store;
+use solarpds_store::space::SpaceWrite;
+use solarpds_syntax::RepoPath;
 
 /// What `move-in` asks of an account that left its spaces here, with so many notes
 /// in one, and wrote so many in the same space at the other server.
@@ -52,6 +54,49 @@ fn move_in_asks_so_that_it_can_be_answered() {
     assert_ne!(
         much_here, much_there,
         "nothing in what is asked tells the two apart"
+    );
+}
+
+/// Takes back a note.
+fn take_back(store: &Store, did: &str, uri: &str, key: &str) {
+    let who = store.account(did).unwrap().unwrap();
+    let path = format!("{NOTE}/{key}");
+    let gone = SpaceWrite::Delete {
+        path: RepoPath::new(&path).unwrap(),
+        or_nothing: false,
+    };
+    store
+        .space_write(&who, space(uri), &[gone], now())
+        .unwrap()
+        .unwrap();
+}
+
+/// The account left its spaces here, wrote one note in one of them at the other
+/// server and took it back, and comes home. It is told that the other server has
+/// something else of that space, and is offered to have that take the place of
+/// what is here. There is nothing there: whoever takes the offer has everything
+/// deleted that was ever written in it, and gets nothing.
+#[test]
+fn a_space_with_nothing_in_it_is_not_said_to_have_something_else() {
+    let scene = Scene::going("r33-words-nothing-there");
+    let far = scene.far();
+    write(&scene.here(), &scene.did, &far, "one", "years of it", &[]);
+    scene.leave(&["--without-spaces"]).done();
+    let there = scene.other.store();
+    write(&there, &scene.did, &far, "try", "a try", &[]);
+    take_back(&there, &scene.did, &far, "try");
+    assert!(notes(&there, &scene.did, &far).is_empty());
+
+    let asks = scene.copy();
+    assert!(!asks.ok, "nothing is asked: {}", asks.said);
+    let args = scene.in_args();
+    let taken = scene.run(args, &["--replace-space", &far]).done();
+    let left = notes(&scene.here(), &scene.did, &far);
+    assert!(
+        !asks.said.contains("has something else"),
+        "nothing is written there, and it was said:\n{}\nWith what that offers, what is left here \
+         is {left:?}:\n{taken}",
+        asks.said
     );
 }
 
