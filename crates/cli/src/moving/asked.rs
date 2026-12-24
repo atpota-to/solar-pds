@@ -9,7 +9,8 @@ use solarpds_store::{Account, Error, Store};
 use solarpds_syntax::SpaceRef;
 
 /// Where a repo stands, and when that was. One that a move has copied counts from
-/// then on: its revision is of that time, at the server that it was copied to.
+/// then on: its revision is of that time, at the server that it was copied to. So does
+/// one that was renewed after a copy of the store was put back.
 fn stands(repo: &Repo) -> String {
     let when = solarpds_repo::datetime(repo.rev.timestamp_micros());
     format!("at revision {} of {when}", repo.rev)
@@ -27,8 +28,15 @@ pub(super) fn what_is_here(
     let mut said = match (here.repo, head) {
         (Some(repo), Some(head)) => {
             let size = store.space_size(&head, u64::MAX).map_err(fault)?;
+            // The day of a renewal is not to pass for one on which something was written.
+            let then = if head.is_untouched() {
+                "copied here then, or given a new revision then by `solarpds spaces renew`: it was \
+                 last changed before that"
+            } else {
+                "last changed or copied here"
+            };
             format!(
-                "here there are {} records in it, {} (last changed or copied here)",
+                "here there are {} records in it, {} ({then})",
                 size.records,
                 stands(&repo)
             )

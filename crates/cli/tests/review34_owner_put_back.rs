@@ -38,8 +38,19 @@ fn put_back(scene: &Scene) {
     run("solarpds wake here.db");
     let said = run("solarpds spaces check here.db");
     says(&said, "it needs `solarpds spaces renew` as well");
-    run("solarpds spaces renew here.db --trust-clock");
+    let said = run("solarpds spaces renew here.db --trust-clock");
+    if !said.contains("0 repos in spaces and") {
+        says(&said, LATER);
+    }
 }
+
+/// What `spaces renew` says of what was written elsewhere since the copy was made.
+const LATER: &str = "since the copy was made is later than that all the same";
+
+/// What the question says of what is here, where nothing was written since it was
+/// copied or renewed.
+const RENEWED: &str = "given a new revision then by `solarpds spaces renew`: it was last changed \
+                       before that";
 
 /// The days that a question names of what is here and of what is there, in the order
 /// in which it says them.
@@ -91,8 +102,9 @@ fn what_is_from_the_copy_is_not_said_to_be_later_than_what_was_written_since() {
 
 /// Somebody went to the other server after the copy was made, wrote there and came
 /// home. The copy is put back, and she goes there again. The question which of the two
-/// is to stay is answered by the days that it names, and there is nothing else to go
-/// by. What was written there is nowhere afterwards.
+/// is to stay names the day of each. That of what is here is the day on which it was
+/// renewed, and it says so: whoever goes by a day only where something was changed on it
+/// keeps what was written last.
 #[test]
 fn whoever_keeps_what_is_said_to_be_the_later_keeps_what_was_written_last() {
     let scene = Scene::going("r34-owner-round");
@@ -109,7 +121,7 @@ fn whoever_keeps_what_is_said_to_be_the_later_keeps_what_was_written_last() {
 
     let asked = scene.leave(&[]).stopped(&["is to be said first"]);
     let (here, elsewhere) = days(&asked);
-    let keep = if here > elsewhere {
+    let keep = if here > elsewhere && !asked.contains(RENEWED) {
         "--replace-space"
     } else {
         "--leave-space"

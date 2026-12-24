@@ -208,7 +208,11 @@ Then:
    new server since, the command says that it is not let go of here, and with
    which `--let-go` it is. What is at the new server stays as it is.
 4. `solarpds spaces renew --trust-clock`. Without it, those who follow the
-   accounts here in spaces take nothing new from this server.
+   accounts here in spaces take nothing new from this server. It changes nothing
+   but the revisions, which are of that day from then on. If a move asks one day
+   [which of two is to stay](identity.md#a-space-that-both-servers-have-something-of),
+   what was written at the other server since the copy was made is later than what
+   is here from the copy all the same.
 5. A new [account password](oauth.md#using-it) for each account that has one,
    since the copy still has apps in it that were signed out of later. An app
    password that was revoked later is back too, and has to be revoked again.

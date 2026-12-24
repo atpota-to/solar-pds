@@ -88,6 +88,17 @@ pub struct SpaceHead {
     pub data: [u8; 32],
 }
 
+impl SpaceHead {
+    /// Whether nothing has been written in the repo since it was taken in as a whole, or
+    /// was given a new revision with nothing changed: see [`Store::space_renew`]. The
+    /// time of its revision is then not that of a change.
+    ///
+    /// [`Store::space_renew`]: crate::Store::space_renew
+    pub fn is_untouched(&self) -> bool {
+        self.floor == Some(self.rev)
+    }
+}
+
 /// One change to a record in a space.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpaceWrite<'a> {
