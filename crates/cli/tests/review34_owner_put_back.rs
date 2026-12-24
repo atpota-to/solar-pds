@@ -142,8 +142,26 @@ fn whoever_keeps_what_is_said_to_be_the_later_keeps_what_was_written_last() {
 #[test]
 fn whoever_was_away_when_the_copy_was_made_is_told_how_to_be_active_again() {
     let scene = away_and_home("r34-owner-away");
-    let said = scene.copy().stopped(&["names this server"]);
-    let line = printed(&said, "solarpds activate");
+    finished_as_printed(&scene);
+}
+
+/// The same where the move home was made with a recovery key, which she does not think of
+/// by now: the command has it.
+#[test]
+fn and_so_is_whoever_came_home_with_a_recovery_key() {
+    let key = "did:key:zQ3shhCGUqDKjStzuDxPkTxN6ujddP4RkEKJJouJGRRkaLGbg";
+    let scene = away_and_home_with("r34-owner-away-key", &["--recovery-key", key]);
+    let said = finished_as_printed(&scene);
+    assert!(said.contains(key), "{said}");
+}
+
+/// Runs the first half of `move-in`, and then the command that it prints.
+#[track_caller]
+fn finished_as_printed(scene: &Scene) -> String {
+    let said = scene
+        .copy()
+        .stopped(&["names this server", "with any word for the code"]);
+    let line = printed(&said, "solarpds move-in");
     let ran = pasted(&scene.dir, &line);
     assert_eq!(
         active(&scene.here(), &scene.did),
@@ -151,11 +169,13 @@ fn whoever_was_away_when_the_copy_was_made_is_told_how_to_be_active_again() {
         "`{line}` is what was printed, and it says: {}\nand before that was said: {said}",
         ran.said
     );
+    let (here, own) = (scene.here(), scene.own());
+    assert_eq!(notes(&here, &scene.did, &own), ["one", "two"]);
+    assert_eq!(active(&scene.other.store(), &scene.did), Some(false));
+    said
 }
 
-/// There is a way for her: the second run of `move-in`, with anything for a code. She
-/// can get none, since the first run asks for none by now, and it is not said that it
-/// need not be one.
+/// The code can be any word. She can get none, since the first run asks for none by now.
 #[test]
 fn whoever_was_away_when_the_copy_was_made_can_be_active_again_with_any_code() {
     let scene = away_and_home("r34-owner-away-any");
@@ -168,6 +188,11 @@ fn whoever_was_away_when_the_copy_was_made_can_be_active_again_with_any_code() {
 /// Somebody who left, was away when the copy was made, wrote there and came home, and
 /// a store that was put back to that copy.
 fn away_and_home(name: &str) -> Scene {
+    away_and_home_with(name, &[])
+}
+
+/// The same, where both runs of the move home are told this as well.
+fn away_and_home_with(name: &str, more: &[&str]) -> Scene {
     let scene = Scene::going(name);
     let own = scene.own();
     found(&scene.here(), &scene.did, &own, &[&scene.stays], false);
@@ -176,8 +201,9 @@ fn away_and_home(name: &str) -> Scene {
     put_by(&scene);
     let there = scene.other.store();
     write(&there, &scene.did, &own, "two", "there", &[]);
-    scene.copy().done();
-    scene.finish().done();
+    scene.run(scene.in_args(), more).done();
+    let last = [more, &["--token", "12345-ABCDE"]].concat();
+    scene.run(scene.in_args(), &last).done();
     put_back(&scene);
     assert_eq!(active(&scene.here(), &scene.did), Some(false));
     assert_eq!(active(&there, &scene.did), Some(false));

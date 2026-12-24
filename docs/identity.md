@@ -200,9 +200,10 @@ it left off: blobs already here are not fetched again, and a repo older than the
 old server's, as an account that moved away from here and was written to since
 leaves behind, is copied again in place of the old one. A repo here newer than
 the old server's is refused rather than copied over, and so is a move while the
-directory names this server: then either a move here is under way, and running
-the second half again finishes it, or the account here is the one that counts
-and is to be activated. Bytes the old server gives back for a blob that are not
+directory names this server: then either a move here was not finished, which
+running the second half again does, with any word for the code by then, or the
+account here is the one that counts and is to be activated. The run gives the
+command for whichever it is. Bytes the old server gives back for a blob that are not
 that blob, and a blob it will not give, are said and passed over, and the rest
 still come.
 

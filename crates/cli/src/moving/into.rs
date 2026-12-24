@@ -175,6 +175,30 @@ impl MoveIn<'_> {
         )
     }
 
+    /// Whether an account that is here and not active came by an operation of which this
+    /// store has kept nothing: the document that is kept names another server, and this
+    /// store has the keys that the directory names. The second run finishes that move.
+    fn is_unfinished(
+        &self,
+        store: &Store,
+        account: &Account,
+        state: &State,
+    ) -> Result<bool, String> {
+        let named = state
+            .verification_methods
+            .iter()
+            .find(|(name, _)| name == "atproto_kem");
+        let has_kem = match named {
+            Some((_, named)) => {
+                let secret = store.kem_key(account).map_err(|e| e.to_string())?;
+                let key = secret.and_then(|key| SigningKey::from_bytes(Curve::P256, &key).ok());
+                key.is_some_and(|key| key.public().to_did_key() == *named)
+            }
+            None => true,
+        };
+        Ok(has_kem && has_its_key(store, account, state)? && is_news(store, account, state)?)
+    }
+
     /// The first half: the copy, and the code asked for. Run again, it
     /// carries on where it left off: a copy cut short is finished, and a
     /// repo older than the old server's, as one moved away from here and
@@ -194,8 +218,22 @@ impl MoveIn<'_> {
         // The directory naming this server, the account here is the one
         // that counts, however it came to be deactivated.
         if names(&state, &self.address()) {
-            if here.is_none() {
+            let Some(account) = &here else {
                 return Err(self.is_lost(&did));
+            };
+            if self.is_unfinished(&store, account, &state)? {
+                // As the operation was made, or the second run would not know it again.
+                let ours = self.rotation_keys(&store)?;
+                let mut recovery = state.rotation_keys.clone();
+                recovery.retain(|key| ours.last() != Some(key));
+                return Err(format!(
+                    "the PLC directory names this server for {did}, not {}, and {did} is not \
+                     active here yet, as where a move here was not finished, or where this store \
+                     was put back to a copy made while {did} was away. This finishes the move, with \
+                     any word for the code:\n  {}",
+                    self.from,
+                    self.second_run(&recovery)
+                ));
             }
             return Err(format!(
                 "the PLC directory names this server for {did}, not {}: if a move here was \
@@ -309,7 +347,7 @@ impl MoveIn<'_> {
         println!(
             "{} has been asked to email a code to the account's address. Finish with:\n  {}",
             self.from,
-            self.second_run()
+            self.second_run(&self.recovery)
         );
         Ok(())
     }
@@ -317,8 +355,8 @@ impl MoveIn<'_> {
     /// The command that finishes the move, with all that this run was told and
     /// the second has to be told as well: it is run as it is printed, once the
     /// password and the code are in it. A space that `--replace-space` named is a
-    /// copy like any other by then.
-    fn second_run(&self) -> String {
+    /// copy like any other by then. `recovery` are the owner's own rotation keys.
+    fn second_run(&self, recovery: &[String]) -> String {
         let mut words = vec![
             "solarpds move-in".to_owned(),
             typed(self.store),
@@ -332,7 +370,7 @@ impl MoveIn<'_> {
         if self.directory != plc_directory::DEFAULT {
             words.extend(["--plc".to_owned(), typed(self.directory)]);
         }
-        for key in &self.recovery {
+        for key in recovery {
             words.extend(["--recovery-key".to_owned(), typed(key)]);
         }
         words.push("--token <code>".to_owned());
