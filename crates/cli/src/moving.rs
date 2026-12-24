@@ -30,6 +30,7 @@ mod remote;
 mod review33_record_table;
 mod same;
 
+pub(crate) use arriving::without_their_space;
 pub use into::move_in;
 pub use out::move_out;
 

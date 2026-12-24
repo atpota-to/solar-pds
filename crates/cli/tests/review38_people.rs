@@ -1,5 +1,5 @@
 //! People whose account is active nowhere, and who do what `move-in` prints: as it is
-//! printed, nothing else, and in every order that the words allow, five steps at the most.
+//! printed, nothing else, and in every order that the words allow, six steps at the most.
 //!
 //! She lived here, went to another server, wrote something in her space there and came
 //! home. Then one of these happened: the store was put back to a copy from while she was
@@ -483,6 +483,30 @@ impl Her<'_> {
             "is already here, and active",
             "it is deactivated at",
         ];
+        // It is made by then, and the server that the log has may not know.
+        if said.contains("run this same command once more then") {
+            let other = &self.world.scene.other.url;
+            assert!(said.contains(&format!("--from {other},")), "{said}");
+            let line = with(&step.line, "--from", other);
+            add("to that one", line, step.right, false, step.told);
+        }
+        // The first run, with the address that the directory's log has.
+        if said.contains("and this goes on with it:") {
+            let first = move_in.clone().unwrap();
+            assert!(!first.contains("--token"), "{first}");
+            add("goes on with that one", first, step.right, false, false);
+            let is_silent = said.contains("run this same command again when it answers");
+            if is_silent && sleeps {
+                add(
+                    "waits, again",
+                    step.line.clone(),
+                    step.right,
+                    true,
+                    step.told,
+                );
+            }
+            return all;
+        }
         if said.contains(known[0]) {
             if let Some((line, right)) = &fixed {
                 add("puts right", line.clone(), *right, false, false);
@@ -678,7 +702,7 @@ impl Her<'_> {
         }
         if depth == 0 {
             if here.0 != Some(true) {
-                self.fault("active nowhere after five steps", &step, &said);
+                self.fault("active nowhere after six steps", &step, &said);
             }
             return;
         }
@@ -765,9 +789,11 @@ fn everything(way: Way, others: usize) {
                         line,
                         right,
                         is,
-                        told: token == SECOND && silent && *from == scene.other.url,
+                        // And that it goes by the address that it is given.
+                        told: token == SECOND
+                            && (silent && *from == scene.other.url || *from == world.earlier.url),
                     };
-                    her.goes(step, 4, &rest);
+                    her.goes(step, 5, &rest);
                 }
             }
         }

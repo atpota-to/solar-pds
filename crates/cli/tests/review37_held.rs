@@ -63,7 +63,7 @@ fn has_all(scene: &Scene, said: &str) {
 fn what_is_printed_after_a_refusal_brings_all_of_it_with_the_right_password() {
     let scene = put_back("r37-held-refused");
     scene.other.twist(|_| Some(refused()));
-    let said = scene.copy().stopped(&["Invalid identifier"]);
+    let said = scene.copy_by_did().stopped(&["Invalid identifier"]);
     scene.other.straight();
     let ran = pasted(&scene.dir, &printed(&said, "solarpds move-in")).done();
     has_all(&scene, &ran);
@@ -75,7 +75,7 @@ fn what_is_printed_while_it_sleeps_brings_all_of_it_once_it_answers() {
     let scene = put_back("r37-held-asleep");
     scene.other.twist(|_| Some(ill()));
     let said = scene
-        .copy()
+        .copy_by_did()
         .stopped(&["502", "run this same command again"]);
     scene.other.straight();
     let ran = pasted(&scene.dir, &printed(&said, "solarpds move-in")).done();
@@ -104,7 +104,7 @@ fn whoever_signs_in_by_an_address_is_told_to_wait_as_well() {
 fn what_was_printed_does_nothing_once_the_identity_names_another_server() {
     let scene = put_back("r37-held-elsewhere");
     scene.other.twist(|_| Some(ill()));
-    let said = scene.copy().stopped(&["502"]);
+    let said = scene.copy_by_did().stopped(&["502"]);
     let mut state = scene.directory.state(&scene.did);
     state.services[0].1.endpoint = "https://elsewhere.test".to_owned();
     let prev = plc::cid(scene.directory.log(&scene.did).last().unwrap()).unwrap();

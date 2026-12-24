@@ -27,43 +27,97 @@ const MOST_LOOKED_AT: usize = 100;
 /// How many of the accounts that may be meant are named, when it is not known which is.
 const MOST_NAMED: usize = 5;
 
-/// Whose move there is to finish here, as far as can be told without the old server.
-enum Named {
-    /// That of the account that was named, with what its DID is.
-    This(String, State),
-    /// One of these may be meant, or somebody else, so nothing is done for any: each with
-    /// the name that the directory has for it.
-    OneOf(Vec<(String, Option<String>)>),
+/// An account that is active nowhere: it is here and deactivated, and the PLC directory names
+/// this server and this store's key for it.
+struct Asleep {
+    /// The account.
+    account: Account,
+    /// What its DID is.
+    state: State,
+    /// How it came to be that.
+    log: Vec<Value>,
 }
 
-/// What is said of the accounts that may be meant, if there are any.
-fn may_be(those: &[(String, Option<String>)]) -> Option<String> {
-    let item = |(did, name): &(String, Option<String>)| match name {
-        Some(name) => format!("{did} ({name})"),
-        None => did.clone(),
-    };
-    let those_are = match those {
-        [] => return None,
-        [one] => {
-            return Some(format!(
+/// Those that may be meant where the old server cannot say whose move it is.
+#[derive(Default)]
+struct Candidates {
+    /// Each of which there is a move to finish.
+    those: Vec<Candidate>,
+    /// Who else is here and goes by the name that was given, with the address of the server
+    /// that the directory names for it: nothing is to be finished for it.
+    elsewhere: Vec<(Candidate, String)>,
+}
+
+/// One of them.
+struct Candidate {
+    /// Its DID.
+    did: String,
+    /// The name that the directory has for it, if that is one, and the one that it has in this
+    /// store, if that is another.
+    called: Vec<String>,
+}
+
+impl Candidate {
+    /// One that goes by what these two say.
+    fn new(account: &Account, state: &State) -> Candidate {
+        // Its owner can have anything put into the directory.
+        let there = state.handle().and_then(|it| Handle::new(it).ok());
+        let there = there.map(|it| it.as_str().to_owned());
+        let here = account
+            .handle
+            .clone()
+            .filter(|it| Some(it) != there.as_ref());
+        let here = here.map(|it| format!("{it} in this store"));
+        Candidate {
+            did: account.did.clone(),
+            called: there.into_iter().chain(here).collect(),
+        }
+    }
+
+    /// It as it is shown.
+    fn shown(&self) -> String {
+        if self.called.is_empty() {
+            return self.did.clone();
+        }
+        format!("{} ({})", self.did, self.called.join(", "))
+    }
+}
+
+impl Candidates {
+    /// What is said of them, if there are any.
+    fn said(&self) -> Option<String> {
+        let mut said = match self.those.as_slice() {
+            [] => return None,
+            [one] => format!(
                 "{} is here and active nowhere, though the PLC directory names this server for it. \
                  If that is the account that moves, run this same command again with --handle {}",
-                item(one),
-                one.0
+                one.shown(),
+                one.did
+            ),
+            all => format!(
+                "These are here and active nowhere, though the PLC directory names this server for \
+                 them: {}{}. If one of them is the account that moves, run this same command again \
+                 with its DID for --handle",
+                all.iter()
+                    .take(MOST_NAMED)
+                    .map(Candidate::shown)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                match all.len().saturating_sub(MOST_NAMED) {
+                    0 => String::new(),
+                    more => format!(", and {more} more"),
+                }
+            ),
+        };
+        for (one, at) in self.elsewhere.iter().take(MOST_NAMED) {
+            said.push_str(&format!(
+                ". {} goes by that name too and is here, but the directory names {at:?} for it: if \
+                 that is the account that moves, there is nothing to finish yet",
+                one.shown()
             ));
         }
-        more => more.iter().take(MOST_NAMED).map(item).collect::<Vec<_>>(),
-    };
-    let more = match those.len().saturating_sub(MOST_NAMED) {
-        0 => String::new(),
-        more => format!(", and {more} more"),
-    };
-    Some(format!(
-        "These are here and active nowhere, though the PLC directory names this server for them: \
-         {}{more}. If one of them is the account that moves, run this same command again with its \
-         DID for --handle",
-        those_are.join(", ")
-    ))
+        Some(said)
+    }
 }
 
 /// What `move-in` was given.
@@ -223,27 +277,39 @@ impl MoveIn<'_> {
     /// is why the old server did not let it in, if it did not: it may only be asleep, and
     /// nothing but this brings what the account has in spaces there.
     ///
-    /// Then who is asking is not known, only that the directory has the name that was
-    /// given for this account, and an account can have any name put there. So the command
-    /// has the DID, and none of the keys that the identity has: it can neither be used for
-    /// anybody else nor give them anything.
+    /// The commands have the DID, and none of the keys that the identity has: they are for
+    /// nobody else, and give nobody anything.
     fn way_on(
         &self,
         store: &Store,
-        account: &Account,
-        state: &State,
+        asleep: &Asleep,
         why: Option<&Failed>,
     ) -> Result<String, String> {
-        let (did, from) = (&account.did, self.from);
-        let activate = format!("`solarpds activate {} {did}`", typed(self.store));
-        if !has_its_key(store, account, state)? {
+        let (did, from) = (&asleep.account.did, self.from);
+        if !has_its_key(store, &asleep.account, &asleep.state)? {
             return Ok(format!(
                 "the PLC directory names this server for {did}, not {from}: if a move here was \
                  under way, finish it by running move-in again with --token; if not, run \
-                 {activate} to make the account active here again"
+                 `solarpds activate {} {did}` to make the account active here again",
+                typed(self.store)
             ));
         }
-        let finishes = match why {
+        let begins = format!(
+            "the PLC directory names this server for {did}, not {from}, and {did} is not active \
+             here, as where a move here was not finished, where this store was put back to a copy \
+             made while {did} was away, or where it was deactivated here"
+        );
+        let finishes = self.command_again(from, did, true);
+        if let Some(last) = self.another_was_last(&asleep.log) {
+            let one = match why {
+                None => {
+                    format!("this finishes the move, with any word for the code:\n  {finishes}")
+                }
+                Some(why) => self.once_more(why),
+            };
+            return Ok(format!("{begins}. {}", self.goes_on_with(did, &last, &one)));
+        }
+        let when = match why {
             None => "This finishes the move, with any word for the code".to_owned(),
             Some(why) if why.is_refusal() => format!(
                 "If the name or the password was not right, or {from} is not the address of the \
@@ -258,19 +324,54 @@ impl MoveIn<'_> {
                  code"
             ),
         };
-        let mut said = format!(
-            "the PLC directory names this server for {did}, not {from}, and {did} is not active \
-             here, as where a move here was not finished, where this store was put back to a copy \
-             made while {did} was away, or where it was deactivated here. {finishes}:\n  {}",
-            self.second_run(did)
-        );
-        // It lives here, by the document that is kept, and may have been deactivated by hand.
-        if why.is_none() && !is_news(store, account, state)? {
-            said.push_str(&format!(
-                "\n{activate} makes it active here as well, without what it has in spaces at {from}"
-            ));
+        Ok(format!("{begins}. {when}:\n  {finishes}"))
+    }
+
+    /// The address of the last server that an account was at before it came home, if the
+    /// directory's log has another for it than was given. Whoever has been here twice came
+    /// here twice, and may give the address that was right the first time.
+    ///
+    /// It may be the same server all the same, one of many behind a door or one that is
+    /// reached by another name too. So this is only looked at where it can be told apart
+    /// by who has been where, and is said and not taken for certain.
+    fn another_was_last(&self, log: &[Value]) -> Option<String> {
+        let mut states = log.iter().rev().filter_map(|op| plc::state_of(op).ok());
+        let is_here = |state: &State| names(state, &self.address());
+        let last = states.find(|state| !is_here(state))?.pds()?.to_owned();
+        let is_plain = |it: &str| {
+            let host = it.strip_prefix("https://").or(it.strip_prefix("http://"));
+            host.is_some_and(|host| !host.is_empty() && host.bytes().all(|b| b.is_ascii_graphic()))
+        };
+        (states.any(|state| is_here(&state)) && is_plain(&last) && !same_address(&last, self.from))
+            .then_some(last)
+    }
+
+    /// What the DID was when it last named another server than this one, if it ever did.
+    fn last_before(&self, log: &[Value]) -> Option<State> {
+        let mut states = log.iter().rev().filter_map(|op| plc::state_of(op).ok());
+        states.find(|was| !names(was, &self.address()))
+    }
+
+    /// Says that the account was at another server last, by the directory's log, and how
+    /// to go on with that one: from the first run, which finishes nothing. `one` is what
+    /// to do if it is the same server.
+    fn goes_on_with(&self, did: &str, last: &str, one: &str) -> String {
+        format!(
+            "The directory's log has {last} for the server that {did} was at last, and not {}. If \
+             that is another server, what {did} wrote there is there still, and this goes on with \
+             it:\n  {}\nIf the two are one server, {one}",
+            self.from,
+            self.command_again(last, did, false)
+        )
+    }
+
+    /// What there is to do about a server that did not let the account in.
+    fn once_more(&self, why: &Failed) -> String {
+        if why.is_refusal() {
+            "run this same command again with the right name and password".to_owned()
+        } else {
+            "run this same command again when it answers".to_owned()
         }
-        Ok(said)
     }
 
     /// Why nothing is copied when the old server does not let the account in, and what
@@ -279,19 +380,25 @@ impl MoveIn<'_> {
     fn not_let_in(&self, why: Failed) -> String {
         let more = || {
             let store = open(self.store, false)?;
-            Ok::<_, String>(match self.named_here(&store)? {
-                Named::OneOf(those) => may_be(&those),
-                Named::This(did, state) => {
-                    let account = self.account(&store, &did)?;
-                    let way_on = self.way_on(&store, &account, &state, Some(&why))?;
-                    Some(format!("But {way_on}"))
-                }
-            })
+            if !self.has_did() {
+                return Ok(self.candidates(&store)?.said());
+            }
+            let Some(asleep) = self.asleep(&store)? else {
+                return Ok(None);
+            };
+            let way_on = self.way_on(&store, &asleep, Some(&why))?;
+            Ok::<_, String>(Some(format!("But {way_on}")))
         };
         match more() {
             Ok(Some(more)) => format!("{}. {more}", unended(&why.words)),
             _ => why.words,
         }
+    }
+
+    /// Whether the account was named by its DID. Then it is that one and no other, whoever
+    /// is asking; a name is whatever somebody had put into the directory.
+    fn has_did(&self) -> bool {
+        self.handle.starts_with("did:")
     }
 
     /// The first half: the copy, and the code asked for. Run again, it
@@ -317,10 +424,15 @@ impl MoveIn<'_> {
         // The directory naming this server, the account here is the one
         // that counts, however it came to be deactivated.
         if names(&state, &self.address()) {
-            let Some(account) = &here else {
+            let Some(account) = here else {
                 return Err(self.is_lost(&did));
             };
-            return Err(self.way_on(&store, account, &state, None)?);
+            let asleep = Asleep {
+                account,
+                state,
+                log,
+            };
+            return Err(self.way_on(&store, &asleep, None)?);
         }
         let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &did)])?;
         let latest_rev = revision(&latest).ok_or("the old server names no revision")?;
@@ -426,21 +538,21 @@ impl MoveIn<'_> {
         println!(
             "{} has been asked to email a code to the account's address. Finish with:\n  {}",
             self.from,
-            self.second_run(self.handle)
+            self.command(self.from, self.handle, true)
         );
         Ok(())
     }
 
-    /// The command that finishes the move, with all that this run was told and
-    /// the second has to be told as well: it is run as it is printed, once the
-    /// password and the code are in it. A space that `--replace-space` named is a
-    /// copy like any other by then. `handle` is the name to sign in by.
-    fn second_run(&self, handle: &str) -> String {
+    /// The command that finishes the move, or the one that begins it, with all that this run
+    /// was told and the next has to be told as well: it is run as it is printed, once the
+    /// password and the code are in it. `from` is the address of the old server, and
+    /// `handle` the name to sign in by there.
+    fn command(&self, from: &str, handle: &str, finishes: bool) -> String {
         let mut words = vec![
             "solarpds move-in".to_owned(),
             typed(self.store),
             "--from".to_owned(),
-            typed(self.from),
+            typed(from),
             "--handle".to_owned(),
             typed(handle),
             "--password <password> --hostname".to_owned(),
@@ -452,7 +564,9 @@ impl MoveIn<'_> {
         for key in &self.recovery {
             words.extend(["--recovery-key".to_owned(), typed(key)]);
         }
-        words.push("--token <code>".to_owned());
+        if finishes {
+            words.push("--token <code>".to_owned());
+        }
         if self.leave_missing_blobs {
             words.push("--leave-missing-blobs".to_owned());
         }
@@ -463,6 +577,17 @@ impl MoveIn<'_> {
             words.extend(["--leave-space".to_owned(), typed(space)]);
         }
         words.join(" ")
+    }
+
+    /// The same for an account whose identity names this server already, by its DID. No first
+    /// run has copied anything for it, so the spaces that `--replace-space` named are named
+    /// once more; otherwise they are copies like any other by then.
+    fn command_again(&self, from: &str, did: &str, finishes: bool) -> String {
+        let mut command = self.command(from, did, finishes);
+        for space in &self.replace_space {
+            command.push_str(&format!(" --replace-space {}", typed(space)));
+        }
+        command
     }
 
     /// The rotation keys that the DID is to have, the most powerful first.
@@ -492,23 +617,39 @@ impl MoveIn<'_> {
         })
     }
 
-    /// Says which keys were given that the identity does not have, where the operation is
-    /// sent already and nothing more is signed.
-    fn say_not_given(&self, did: &str, state: &State) {
-        let not: Vec<&str> = self
-            .recovery
-            .iter()
-            .filter(|key| !state.rotation_keys.contains(key))
-            .map(String::as_str)
-            .collect();
-        if !not.is_empty() {
+    /// Says who can change the identity, where the operation is sent already and nothing more
+    /// is signed: which keys were given that it does not have, and which it has that are
+    /// neither this store's nor given. The old server signed that operation, and may have
+    /// sent it itself with a key of its own.
+    fn say_keys(&self, store: &Store, did: &str, state: &State) -> Result<(), String> {
+        let (wanted, has) = (self.rotation_keys(store)?, &state.rotation_keys);
+        let without = |all: &[String], those: &[String]| {
+            let left = all.iter().filter(|key| !those.contains(key));
+            left.cloned().collect::<Vec<_>>().join(" ")
+        };
+        let not_given = without(&self.recovery, has);
+        if !not_given.is_empty() {
             println!(
                 "the identity of {did} does not have these rotation keys that were given with \
-                 --recovery-key, and is not given them now: {}. It has {}",
-                not.join(" "),
-                state.rotation_keys.join(" ")
+                 --recovery-key, and is not given them now: {not_given}. It has {}",
+                has.join(" ")
             );
         }
+        let others = without(has, &wanted);
+        if !others.is_empty() {
+            println!(
+                "the identity of {did} has rotation keys that are neither this store's nor given \
+                 with --recovery-key: {others}. Whoever holds one of them can change it. If they are \
+                 not {did}'s own, they may be of the server that it comes from"
+            );
+        }
+        if wanted.last().is_some_and(|ours| !has.contains(ours)) {
+            println!(
+                "this store's rotation key is not among those of {did}, so that nothing here can \
+                 change its identity, and it cannot move away from here with move-out"
+            );
+        }
+        Ok(())
     }
 
     /// What the account has in spaces, to be copied as this was told to.
@@ -664,14 +805,18 @@ impl MoveIn<'_> {
         // whichever rotation keys the identity has been given since.
         if names(&state, &self.address()) && has_its_key(&store, &account, &state)? {
             println!("the PLC directory names this server for {did} already: finishing the move");
-            self.say_not_given(&did, &state);
-            // Where the account was before it was here.
-            let before = log
-                .iter()
-                .rev()
-                .filter_map(|op| plc::state_of(op).ok())
-                .find(|was| !names(was, &self.address()))
-                .unwrap_or_else(|| state.clone());
+            self.say_keys(&store, &did, &state)?;
+            if let Some(last) = self.another_was_last(&log) {
+                println!(
+                    "the directory's log has {last} for the server that {did} was at last, and not \
+                     {}. If that is another server, what {did} wrote there does not come with this, \
+                     and it may be active there still: run this same command once more then, with \
+                     --from {}, which deactivates it there",
+                    self.from,
+                    typed(&last)
+                );
+            }
+            let before = self.last_before(&log).unwrap_or_else(|| state.clone());
             self.look_once_more(&old, &mut store, &account, &before);
             let finished = self.finish_after(&old, &store, &did, &state);
             // An older version of this program left the key for spaces as it
@@ -796,39 +941,47 @@ impl MoveIn<'_> {
     /// done.
     fn finish_alone(&self, why: Failed) -> Result<(), String> {
         let store = open(self.store, false)?;
-        let (did, now) = match self.named_here(&store)? {
-            Named::This(did, now) => (did, now),
-            Named::OneOf(those) => {
-                return Err(match may_be(&those) {
-                    None => why.words,
-                    Some(said) if why.is_refusal() => format!("{}. {said}", unended(&why.words)),
-                    Some(said) => format!(
-                        "{}. {said}. That finishes the move without {}, if it does not answer then: \
-                         wait until it does, if it is only asleep",
-                        unended(&why.words),
-                        self.from
-                    ),
-                });
-            }
-        };
-        writes_open(&store, self.store)?;
-        let not_yet = |why: String| self.not_yet(&store, &did, why);
-        keep_identity(&store, &did, &now).map_err(not_yet)?;
         // It is there, and may only have been given the wrong password. With the right
         // one it can be asked what was written there since.
         let refused = why.is_refusal();
-        let (from, why) = (self.from, unended(&why.words));
+        if !self.has_did() {
+            return Err(match self.candidates(&store)?.said() {
+                None => why.words,
+                Some(said) if refused => format!("{}. {said}", unended(&why.words)),
+                Some(said) => format!(
+                    "{}. {said}. That finishes the move without {}, if it does not answer then: wait \
+                     until it does, if it is only asleep",
+                    unended(&why.words),
+                    self.from
+                ),
+            });
+        }
+        let Some(asleep) = self.asleep(&store)? else {
+            return Err(why.words);
+        };
+        let did = &asleep.account.did;
+        let from = self.from;
         let named = format!(
-            "{why}. The PLC directory names {} and this store's keys for {did} already",
+            "{}. The PLC directory names {} and this store's key for {did}'s repo already",
+            unended(&why.words),
             self.address()
         );
+        if let Some(last) = self.another_was_last(&asleep.log) {
+            return Err(format!(
+                "{named}, but {did} is still deactivated here. {}",
+                self.goes_on_with(did, &last, &self.once_more(&why))
+            ));
+        }
+        writes_open(&store, self.store)?;
+        let not_yet = |why: String| self.not_yet(&store, did, why);
+        keep_identity(&store, did, &asleep.state).map_err(not_yet)?;
         if refused {
             return Err(format!(
                 "{named}, but {did} is still deactivated here. Run this same command again with the \
-                 name and the password that it has at {from}, or with the address of the server that \
-                 it comes from, if that is another. If it has no account there any more, \
-                 `solarpds activate {} {did}` makes it active here, without what was written there \
-                 since it was copied",
+                 name and the password that it has at {from}. If that is not the address of the \
+                 server that it comes from, begin with the right one again, without --token. If it has \
+                 no account there any more, `solarpds activate {} {did}` makes it active here, \
+                 without what was written there since it was copied",
                 typed(self.store)
             ));
         }
@@ -836,35 +989,58 @@ impl MoveIn<'_> {
         println!(
             "what was written to {did} there since it was copied here is not here, if anything was"
         );
-        self.say_as_it_was(&store, &self.account(&store, &did)?)?;
+        self.say_keys(&store, did, &asleep.state)?;
+        self.say_as_it_was(&store, &self.account(&store, did)?)?;
         store
-            .activate(&did, now_micros()?)
+            .activate(did, now_micros()?)
             .map_err(|e| not_yet(e.to_string()))?;
-        self.say_moved(&did);
+        self.say_moved(did);
         Err(format!(
             "one thing is left: {did} is not deactivated at {from}, which goes on serving what it has \
              of it once it answers. Run this same command again then"
         ))
     }
 
-    /// Which account is not active here though the directory names this server and this
-    /// store's key for it.
+    /// The account that was named by its DID, if there is a move of it to finish here.
+    fn asleep(&self, store: &Store) -> Result<Option<Asleep>, String> {
+        let account = store.account(self.handle).map_err(|e| e.to_string())?;
+        let Some(account) = account.filter(|it| it.did.starts_with("did:plc:")) else {
+            return Ok(None);
+        };
+        if store
+            .account_status(&account)
+            .map_err(|e| e.to_string())?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        // Without its word there is nothing to go by.
+        let Ok((state, log)) = current(self.directory, &account.did) else {
+            return Ok(None);
+        };
+        let is_so = names(&state, &self.address()) && has_its_key(store, &account, &state)?;
+        Ok(is_so.then_some(Asleep {
+            account,
+            state,
+            log,
+        }))
+    }
+
+    /// Which accounts may be meant by a name that is not a DID: those that are active nowhere,
+    /// and go by it in the directory or are not known here yet to have come. Any other lives
+    /// here, and was deactivated since it came.
     ///
-    /// Where a DID was given it is that one or none. A name is less, since anybody can have
-    /// any name put into the directory: it is enough if one account here goes by it, and no
-    /// other that is here goes by it as well. If one that goes by it is on its way here, and
-    /// its identity names another server, then that is the one who is asking, and there is
-    /// nothing to finish. Without either, those are named whose move is not finished by the
-    /// document that is kept here. Any other lives here, and was deactivated since it came.
-    fn named_here(&self, store: &Store) -> Result<Named, String> {
+    /// Nothing is ever done for them by that name alone. Anybody can have any name put into
+    /// the directory, and the old server, which knows whose it is there, has not said.
+    /// If one that goes by it is on its way here from that server, it is the one who is
+    /// asking, and nothing is to be finished for it.
+    fn candidates(&self, store: &Store) -> Result<Candidates, String> {
         let fault = |e: solarpds_store::Error| e.to_string();
-        let by_did = self.handle.starts_with("did:");
-        let (mut named, mut others) = (Vec::new(), Vec::new());
+        let is_name = Handle::new(self.handle).is_ok();
+        let (mut by_name, mut news) = (Vec::new(), Vec::new());
+        let mut elsewhere = Vec::new();
         let (mut looked, mut failed) = (0, 0);
         for did in store.account_dids().map_err(fault)? {
-            if by_did && did != self.handle {
-                continue;
-            }
             let account = self.account(store, &did)?;
             let idle = store.account_status(&account).map_err(fault)?.is_some();
             if !idle || !did.starts_with("did:plc:") {
@@ -887,41 +1063,28 @@ impl MoveIn<'_> {
                 }
                 continue;
             };
-            let is_named = by_did
-                || now
+            let goes_by_it = is_name
+                && now
                     .handle()
                     .is_some_and(|it| it.eq_ignore_ascii_case(self.handle));
+            let one = Candidate::new(&account, &now);
             if names(&now, &self.address()) && has_its_key(store, &account, &now)? {
-                if is_named {
-                    named.push((did, now));
+                if goes_by_it {
+                    by_name.push(one);
                 } else if is_news(store, &account, &now)? {
-                    others.push((did, now));
+                    news.push(one);
                 }
-            } else if is_named {
-                return Ok(Named::OneOf(Vec::new()));
+            } else if goes_by_it {
+                if names(&now, self.from) {
+                    return Ok(Candidates::default());
+                }
+                elsewhere.push((one, now.pds().unwrap_or_default().to_owned()));
             }
         }
-        // Whoever was not looked up may go by that name as well.
-        let all = failed == 0 && looked <= MOST_LOOKED_AT;
-        if (all || by_did)
-            && named.len() == 1
-            && let Some((did, now)) = named.pop()
-        {
-            return Ok(Named::This(did, now));
-        }
-        let those = if named.is_empty() { others } else { named };
-        // A name in the directory is whatever its owner had put there.
-        let name = |now: &State| {
-            Handle::new(now.handle()?)
-                .ok()
-                .map(|it| it.as_str().to_owned())
-        };
-        Ok(Named::OneOf(
-            those
-                .iter()
-                .map(|(did, now)| (did.clone(), name(now)))
-                .collect(),
-        ))
+        // The others only where nobody goes by it.
+        let nobody = by_name.is_empty() && elsewhere.is_empty();
+        let those = if nobody { news } else { by_name };
+        Ok(Candidates { those, elsewhere })
     }
 
     /// An account that is here.
@@ -1077,8 +1240,8 @@ impl MoveIn<'_> {
     /// Says that the move is made.
     fn say_moved(&self, did: &str) {
         println!(
-            "{did} has moved here: the PLC directory names {} and this store's keys, and it is \
-             active here",
+            "{did} has moved here: the PLC directory names {} and this store's key for its repo, and \
+             it is active here",
             self.address()
         );
     }

@@ -38,11 +38,11 @@ fn told(name: &str, gone: fn() -> Reply) -> (Scene, String) {
     scene.finish().done();
     run("rm -f here.db here.db-* && cp copy/here.db . && solarpds wake here.db");
     scene.other.twist(move |_| Some(gone()));
-    let mut said = scene.copy().said;
+    let mut said = scene.copy_by_did().said;
     said += &if said.contains("solarpds move-in") {
         pasted(&scene.dir, &printed(&said, "solarpds move-in")).said
     } else {
-        scene.finish().said
+        scene.finish_by_did().said
     };
     if said.contains("solarpds activate") {
         said += &pasted(&scene.dir, &printed(&said, "solarpds activate")).said;

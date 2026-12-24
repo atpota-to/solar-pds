@@ -274,7 +274,9 @@ fn a_move_in_that_the_directory_has_taken_is_finished_without_the_old_server() {
     // Whoever is told that the password is wrong gives the right one.
     scene.other.twist(|_| Some(INVALID()));
     let activate = format!("solarpds activate here.db {}", scene.did);
-    let said = scene.finish().stopped(&["Invalid password", &activate]);
+    let said = scene
+        .finish_by_did()
+        .stopped(&["Invalid password", &activate]);
     assert!(!whereabouts(&scene).here, "{said}");
     scene
         .other
@@ -284,12 +286,15 @@ fn a_move_in_that_the_directory_has_taken_is_finished_without_the_old_server() {
     scene
         .directory
         .twist(|_| Some(Reply::error(500, "InternalServerError", "no")));
-    scene.finish().stopped(&["Bad Gateway"]);
+    let token = ["--token", "12345-ABCDE"];
+    scene
+        .run(scene.did_args(), &token)
+        .stopped(&["Bad Gateway"]);
     assert!(!whereabouts(&scene).here);
     scene
         .directory
         .twist(move |req| Some(directory_does(&directory, req)));
-    let said = scene.finish().stopped(&[
+    let said = scene.finish_by_did().stopped(&[
         "has moved here",
         "what was written to",
         "one thing is left",
@@ -311,7 +316,7 @@ fn a_move_in_is_finished_by_hand_when_the_old_server_has_no_such_account() {
     let scene = Scene::coming("by-hand");
     taken_unanswered(&scene);
     scene.other.twist(|_| Some(INVALID()));
-    let said = scene.finish().stopped(&["Invalid password"]);
+    let said = scene.finish_by_did().stopped(&["Invalid password"]);
     pasted(&scene.dir, &printed(&said, "solarpds activate")).done();
     assert!(whereabouts(&scene).here);
 }
@@ -347,12 +352,21 @@ fn whoever_lives_here_and_is_not_active_is_not_made_so_by_a_move_of_another() {
 
 /// Whoever signs in by an address may be the one whose move is to be finished, or may be
 /// somebody else. So that one is named, with what to say if it is, and nothing is done.
+/// Somebody who lives here has had that address put into the directory, where it is no name
+/// of anybody's, and is not named.
 #[test]
 fn whoever_gives_a_name_that_the_directory_does_not_know_is_told_which_to_give() {
     let scene = Scene::coming("by-address");
     taken_unanswered(&scene);
     let line = format!("solarpds deactivate here.db {}", scene.stays);
     pasted(&scene.dir, &line).done();
+    let mut state = scene.directory.state(&scene.stays);
+    state.also_known_as = vec!["at://mover@example.com".to_owned()];
+    let log = scene.directory.log(&scene.stays);
+    let prev = solarpds_repo::plc::cid(log.last().unwrap()).unwrap();
+    let key = scene.here().plc_rotation_key().unwrap();
+    let op = solarpds_repo::plc::sign(&state.operation(Some(&prev)), &key).unwrap();
+    scene.directory.take(&scene.stays, op);
     scene
         .other
         .twist(|_| Some(Reply::error(502, "BadGateway", "Bad Gateway")));
@@ -361,7 +375,8 @@ fn whoever_gives_a_name_that_the_directory_does_not_know_is_told_which_to_give()
     args[name] = "mover@example.com";
     let last = ["--token", "12345-ABCDE"];
     let give = format!("--handle {}", scene.did);
-    scene.run(args.clone(), &last).stopped(&[&give]);
+    let said = scene.run(args.clone(), &last).stopped(&[&give]);
+    assert!(!said.contains(&scene.stays), "{said}");
     assert!(!whereabouts(&scene).here);
     args[name] = &scene.did;
     scene.run(args, &last).stopped(&["has moved here"]);
@@ -490,11 +505,11 @@ fn whoever_moves_in_where_they_live_is_given_the_command_that_makes_them_active(
     )
     .done();
     let said = scene.copy().stopped(&["names this server"]);
-    pasted(&scene.dir, &printed(&said, "solarpds activate")).done();
+    pasted(&scene.dir, &printed(&said, "solarpds move-in")).done();
     assert!(whereabouts(&scene).here);
 }
 
-/// The other command that is printed then does no harm either: what has been written and
+/// It does no harm: what has been written and
 /// deleted here since the account came stays as it is, whatever the old server still has.
 #[test]
 fn nor_does_the_command_that_finishes_a_move_change_what_was_done_here_since() {
@@ -523,6 +538,59 @@ fn nor_does_the_command_that_finishes_a_move_change_what_was_done_here_since() {
     pasted(&scene.dir, &printed(&said, "solarpds move-in")).done();
     assert!(whereabouts(&scene).here && !whereabouts(&scene).there);
     assert_eq!(notes(&scene.here(), &scene.did, &own), ["three", "two"]);
+    // Nor with a flag from the day that the account came: what is here is known to be later.
+    pasted(&scene.dir, &line).done();
+    let flag = ["--replace-space", own.as_str()];
+    let said = scene
+        .run(scene.in_args(), &flag)
+        .stopped(&["This finishes the move"]);
+    let line = printed(&said, "solarpds move-in");
+    assert!(line.ends_with(&flag.join(" ")), "{line}");
+    pasted(&scene.dir, &line).done();
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["three", "two"]);
+}
+
+/// Many servers are behind one address, and the directory has another for each of them.
+/// Whoever came here from there once is asked nothing about it. Whoever went back and came
+/// home again is, and finishes the move with either.
+#[test]
+fn a_server_behind_another_address_is_not_taken_for_another() {
+    let scene = Scene::coming("door");
+    taken_unanswered(&scene);
+    assert_ne!(scene.other.url, "https://other.test");
+    let said = scene.copy().stopped(&["This finishes the move"]);
+    assert!(!said.contains("https://other.test"), "{said}");
+    pasted(&scene.dir, &printed(&said, "solarpds move-in")).done();
+    assert!(whereabouts(&scene).here && !whereabouts(&scene).there);
+
+    // There and back, by the other address.
+    let door = Pds::start(&scene.dir, "other", &scene.directory);
+    scene.leave(&[]).done();
+    let mut args = scene.in_args();
+    args[3] = &door.url;
+    scene.run(args.clone(), &[]).done();
+    let (directory, did) = (scene.directory.clone(), scene.did.clone());
+    let before = directory.log(&did).len();
+    scene.directory.twist(move |req| {
+        let reply = directory_does(&directory, req);
+        Some(if directory.log(&did).len() == before {
+            reply
+        } else {
+            Reply::error(504, "UpstreamTimeout", "Gateway Timeout")
+        })
+    });
+    let last = ["--token", "12345-ABCDE"];
+    scene.run(args.clone(), &last).stopped(&["may have taken"]);
+    straight(&scene);
+    let said = scene
+        .run(args, &[])
+        .stopped(&["If that is another server", "If the two are one server"]);
+    let first = printed(&said, "solarpds move-in");
+    assert!(first.contains(&scene.other.url) && !first.contains("--token"));
+    let last = said.lines().last().unwrap().trim();
+    assert!(last.contains(&door.url) && last.contains("--token"));
+    pasted(&scene.dir, last).done();
+    assert!(whereabouts(&scene).here && !whereabouts(&scene).there);
 }
 
 /// A first run brought all of it, and the second is told to leave it there. What was

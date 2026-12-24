@@ -218,12 +218,13 @@ Then:
    An account that was away when the copy was made, and has come home since, is
    in it as it was when it left, deactivated, and is active nowhere. The first run
    of the `move-in` that it came by prints the command that finishes its move once
-   more, with what it has in spaces at the other server. If it has no account there
-   any more, the command says what to do instead. If that server is gone, it finishes
-   the move without what was written there. It does the same if that server is only
-   asleep, or if the address is not the right one, and nothing brings the rest
-   afterwards: see that the address is that of the server that the account was at
-   last, and wait until it answers.
+   more, with what it has in spaces at the other server. If the other server does not
+   let it in, that run asks for its DID first. If it has no account there any more,
+   the command says what to do instead. If that server is gone, it finishes the move
+   without what was written there. It does the same if that server is only asleep, and
+   nothing brings the rest afterwards, so wait until it answers. If it came here more
+   than once, the `move-in` that counts is the last one. With the address of an
+   earlier server the first run names the last by the directory's log.
 
    What either of these two posted in public while it was away is not brought by
    anything. It is still at the other server, until the account moves there once

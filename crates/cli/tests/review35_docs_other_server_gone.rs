@@ -46,14 +46,14 @@ fn put_back(name: &str) -> Scene {
 #[track_caller]
 fn told_a_way_on(scene: &Scene, reply: Reply) {
     scene.other.twist(move |_| Some(reply.clone()));
-    let first = scene.copy();
+    let first = scene.copy_by_did();
     assert!(!first.ok, "{}", first.said);
     // What somebody would try by themselves does not do.
     let line = format!("solarpds activate here.db {}", scene.did);
     let activate = pasted(&scene.dir, &line).stopped(&["does not name the key"]);
     assert_eq!(active(&scene.here(), &scene.did), Some(false));
     // This does, and she cannot know.
-    let last = scene.run(scene.in_args(), &["--token", "x"]);
+    let last = scene.run(scene.did_args(), &["--token", "x"]);
     if active(&scene.here(), &scene.did) != Some(true) {
         pasted(&scene.dir, &line).done();
     }

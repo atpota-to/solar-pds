@@ -114,10 +114,10 @@ fn an_account_that_came_after_the_copy_is_not_sent_round_in_a_circle() {
     put_by(&scene);
     scene.copy().done();
     scene.finish().done();
-    // While the store has it, it is offered to be made active, and that does it.
+    // While the store has it, a command is printed that makes it active.
     run(&scene, &["deactivate", "here.db", &scene.did]).done();
     let said = scene.copy().stopped(&["names this server"]);
-    pasted(&scene.dir, &printed(&said, "solarpds activate")).done();
+    pasted(&scene.dir, &printed(&said, "solarpds move-in")).done();
     assert_eq!(active(&scene.here(), &scene.did), Some(true));
 
     put_back(&scene);

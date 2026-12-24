@@ -156,7 +156,8 @@ fn a_move_in_is_finished_when_the_old_server_is_gone_by_then() {
     scene
         .other
         .twist(|_| Some(Reply::error(502, "BadGateway", "Bad Gateway")));
-    let again = scene.finish();
+    // By the name it says which DID to give.
+    let again = scene.finish_by_did();
     let activate = pasted(
         &scene.dir,
         &format!("solarpds activate here.db {}", scene.did),

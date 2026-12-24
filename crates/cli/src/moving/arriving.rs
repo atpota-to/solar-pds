@@ -411,7 +411,9 @@ impl Arriving<'_> {
         }
         let head = listed.head.clone().map_err(Trouble::This)?;
         let mut seen = self.look(space, Some(head))?;
-        if !moved && self.is_to_go(space) {
+        // Once the move is made only where nothing here says which is the later: whoever was
+        // deactivated here since may have written in it, and that is known.
+        if self.is_to_go(space) && (!moved || seen.way == Way::Ask) {
             seen.replace();
         }
         self.take(space, seen, moved)
@@ -1085,7 +1087,7 @@ pub(super) fn as_it_was(
 /// Says of which spaces of the account's own nothing is here but what it wrote in
 /// them, with the space itself elsewhere, or nowhere. All of them are named: an app
 /// that makes one of that name has what is here of it deleted, and does not ask.
-pub(super) fn without_their_space(
+pub(crate) fn without_their_space(
     store: &Store,
     account: &Account,
     path: &str,

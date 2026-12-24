@@ -95,6 +95,40 @@ impl Scene {
         ]
     }
 
+    /// The same with the DID of the one who moves for the name.
+    pub fn did_args(&self) -> Vec<&str> {
+        let mut args = self.in_args();
+        args[5] = &self.did;
+        args
+    }
+
+    /// The first run by the name, which the old server does not take: it says which DID to
+    /// give and does nothing. Then the same with the DID, which is given back.
+    #[track_caller]
+    pub fn copy_by_did(&self) -> Ran {
+        self.gives_did(&self.copy());
+        self.run(self.did_args(), &[])
+    }
+
+    /// The same with the second run.
+    #[track_caller]
+    pub fn finish_by_did(&self) -> Ran {
+        self.gives_did(&self.finish());
+        self.run(self.did_args(), &["--token", "12345-ABCDE"])
+    }
+
+    /// Whoever cannot be asked at the old server is not known by a name.
+    #[track_caller]
+    fn gives_did(&self, by_name: &Ran) {
+        assert!(!by_name.ok, "{}", by_name.said);
+        let give = format!("run this same command again with --handle {}", self.did);
+        assert!(by_name.said.contains(&give), "{}", by_name.said);
+        assert!(!by_name.said.contains("`solarpds "), "{}", by_name.said);
+        let account = self.here().account(&self.did).unwrap().unwrap();
+        let status = self.here().account_status(&account).unwrap();
+        assert!(status.is_some(), "{}", by_name.said);
+    }
+
     /// Runs `move-out`.
     pub fn leave(&self, more: &[&str]) -> Ran {
         self.run(self.out_args(), more)

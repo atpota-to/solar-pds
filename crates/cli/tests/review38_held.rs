@@ -58,7 +58,7 @@ fn nobody_is_let_back_in_by_the_last_step_of_one_who_is_active_here() {
 
 /// She lives here. Since she came she has taken somebody out of one space, and has deleted
 /// another. The server that she came from still has both as they were. The command that
-/// finishes a move, which is printed as one of two, brings none of that back.
+/// finishes a move, which is printed then, brings none of that back.
 #[test]
 fn finishing_a_move_that_is_long_made_lets_nobody_back_into_a_space() {
     let scene = Scene::coming("r38-long-made");
@@ -81,7 +81,7 @@ fn finishing_a_move_that_is_long_made_lets_nobody_back_into_a_space() {
     let line = format!("solarpds deactivate here.db {}", scene.did);
     pasted(&scene.dir, &line).done();
 
-    let said = scene.copy().stopped(&["solarpds activate"]);
+    let said = scene.copy().stopped(&["This finishes the move"]);
     let last = pasted(&scene.dir, &printed(&said, "solarpds move-in")).done();
     assert!(whereabouts(&scene).here);
     let after = [&kept, &gone].map(|uri| (members(&here, uri), notes(&here, &scene.did, uri)));

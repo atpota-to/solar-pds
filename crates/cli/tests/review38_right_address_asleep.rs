@@ -59,8 +59,40 @@ fn puts_right(name: &str, mistyped: bool) {
     let third = Pds::start(&scene.dir, "third", &scene.directory);
     let mut args = scene.in_args();
     args[3] = &third.url;
+    // By the DID, as a run by the name says.
+    let give = format!("--handle {}", scene.did);
+    scene
+        .run(args.clone(), &[])
+        .stopped(&["Invalid identifier", &give]);
+    args[5] = &scene.did;
     let first = scene.run(args, &[]).stopped(&["Invalid identifier"]);
     let line = printed(&first, "solarpds move-in");
+    if line.contains(&scene.other.url) {
+        // It says which address is the right one, and only begins with that.
+        assert!(!line.contains("--token"), "{line}");
+        scene
+            .other
+            .twist(|_| Some(Reply::error(502, "BadGateway", "Bad gateway")));
+        let from = if mistyped {
+            "http://127.0.0.1:9"
+        } else {
+            &scene.other.url
+        };
+        let said = pasted(&scene.dir, &with(&line, "--from", from)).stopped(&[]);
+        assert!(warns(&said) || said.contains(&scene.other.url), "{said}");
+        assert_eq!(active(&scene.here(), &scene.did), Some(false), "{said}");
+        scene.other.straight();
+        let said = pasted(&scene.dir, &line).stopped(&["This finishes the move"]);
+        pasted(&scene.dir, &printed(&said, "solarpds move-in")).done();
+        let here = scene.here();
+        assert_eq!(active(&here, &scene.did), Some(true));
+        assert_eq!(
+            notes(&here, &scene.did, &scene.own()),
+            ["one", "two"],
+            "{first}"
+        );
+        return;
+    }
     let second = pasted(&scene.dir, &line).stopped(&["Invalid identifier"]);
     let mut third = String::new();
     if second.contains("the address of the server") && !warns(&first) && !warns(&second) {

@@ -87,12 +87,18 @@ impl Twice {
         self.scene.run(args, more)
     }
 
-    /// What is printed is run, if nothing in it says that the address may be wrong.
+    /// What is printed is run, and what that prints, if nothing in it says that the address
+    /// may be wrong.
     fn does_as_printed(&self) -> String {
         let mut all = self.at_earlier(&[]).stopped(&[&self.scene.did]);
-        if !all.contains("the address") {
-            let line = printed(&all, "solarpds move-in");
-            all.push_str(&pasted(&self.scene.dir, &line).said);
+        let mut last = all.clone();
+        for _ in 0..3 {
+            if all.contains("the address") || !last.contains("solarpds move-in") {
+                break;
+            }
+            let line = printed(&last, "solarpds move-in");
+            last = pasted(&self.scene.dir, &line).said;
+            all.push_str(&last);
         }
         all
     }

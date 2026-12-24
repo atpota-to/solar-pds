@@ -50,7 +50,9 @@ fn gone_there(name: &str) -> Scene {
 #[test]
 fn the_first_run_names_a_way_on() {
     let scene = gone_there("r35-gone");
-    let said = scene.copy().stopped(&["Invalid identifier or password"]);
+    let said = scene
+        .copy_by_did()
+        .stopped(&["Invalid identifier or password"]);
     assert!(
         said.contains("solarpds "),
         "{} is active nowhere, and this is all that is said:\n{said}",
@@ -63,7 +65,7 @@ fn the_first_run_names_a_way_on() {
 fn the_last_run_names_one() {
     let scene = gone_there("r35-gone-last");
     let said = scene
-        .run(scene.in_args(), &["--token", "x"])
+        .run(scene.did_args(), &["--token", "x"])
         .stopped(&["If it has no account there any more"]);
     pasted(&scene.dir, &printed(&said, "solarpds activate")).done();
     assert_eq!(active(&scene.here(), &scene.did), Some(true));

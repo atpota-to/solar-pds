@@ -1012,10 +1012,10 @@ fn plc_genesis(args: &[String]) -> Result<(), String> {
 
 /// The `activate` and `deactivate` commands.
 fn set_active(args: &[String], active: bool) -> Result<(), String> {
-    let [store, did] = args else {
+    let [path, did] = args else {
         return Err(USAGE.into());
     };
-    let store = open(store, false)?;
+    let store = open(path, false)?;
     let account = store
         .account(did)
         .map_err(|e| e.to_string())?
@@ -1045,6 +1045,10 @@ fn set_active(args: &[String], active: bool) -> Result<(), String> {
             .activate(did, now_micros()?)
             .map_err(|e| e.to_string())?;
         println!("{did} is active");
+        // An app may make one of them anew at once, now that it can.
+        if let Some(said) = moving::without_their_space(&store, &account, path)? {
+            println!("{said}");
+        }
     } else {
         store
             .deactivate(did, now_micros()?)

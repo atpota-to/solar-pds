@@ -204,9 +204,15 @@ is a move while the directory names this server: then either a move here was not
 finished, which running the second half again does, with any word for the code
 by then, or the account here is the one that counts and is to be activated. The
 run gives the command that finishes the move, which does no harm in the second
-case, and `activate` as well if that may be all there is to do. Bytes the old server gives back for a
-blob that are not that blob, and a blob it will not give, are said and passed
-over, and the rest still come.
+case: what is known to be later here stays, with `--replace-space` as well. If
+the account has been here before, went to another server and came home, the
+directory's log says which server that was. If it has another address for it
+than `--from`, the run says so and gives the command that begins again with that
+one, since what was written there is there still. A server that is one of many
+behind one address is in the log by its own, so both may be the same, and only
+whoever is moving can tell. Bytes the old server gives back for a blob that are
+not that blob, and a blob it will not give, are said and passed over, and the
+rest still come.
 
 The second run, with `--token` and the code, refuses if anything has been
 written to the old server since the copy, which would be lost, or if a blob
@@ -227,19 +233,26 @@ left, and running it again does no more than that. If the directory gives no
 answer, the run says to run the same command again: once the directory names
 this server with this store's key for the repo, that finishes the move whatever
 else has happened, and says what the old server took since the copy and which
-blobs are missing. That needs no answer from the old server: if it has none, the
-move is finished without it, and the same command deactivates the account there
-once it is back. Whatever was written in spaces there since the copy is left
-behind then, so if that server is only asleep it is better to wait.
+blobs are missing. It also says which rotation keys the identity has that are
+neither this store's nor given with `--recovery-key`. The old server signed that
+operation, and one that means harm can have sent it itself with a key of its own
+in it: whoever holds such a key can change the identity.
 
-If the old server does not let the account in, nobody has said whose move it is.
-Then `--handle` has to name an account that is here and whose identity names this
-server: by its DID, or by the name that the directory has for it, if no other
-account here goes by that. Anybody can have any name put into the directory. If
-none is named like that, as with an e-mail address, the run says which accounts
-it may be and does nothing for them. The commands that `move-in` prints in such a
-case have the DID in them and none of the identity's keys, and a run that was
-given a DID goes no further with a session for another.
+Finishing needs no answer from the old server. If it has none and `--handle` is
+the account's DID, the move is finished without it, and the same command
+deactivates the account there once it is back. Whatever was written in spaces
+there since the copy is left behind then, so if that server is only asleep it is
+better to wait.
+
+If the old server does not let the account in, nobody has said whose move it is,
+and anybody can have any name put into the directory. So nothing is done then for
+a name: the run says which accounts it may be, and to give the DID of the right
+one for `--handle`. Those are the ones that are deactivated here though the
+directory names this server for them, and that go by the name there, or whose
+move is not finished by the document that is kept here if nobody goes by it. The
+commands that `move-in` prints in such a case have the DID in them and none of
+the identity's keys, and a run that was given a DID goes no further with a session
+for another.
 
 What an app writes at the old server after it was last looked at, and before
 the account is deactivated there, is not brought along. For the public repo that

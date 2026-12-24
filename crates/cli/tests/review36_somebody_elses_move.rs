@@ -205,28 +205,31 @@ fn by_the_newcomers_name(name: &str, copied: bool) {
         Some(Reply::error(401, "AuthenticationRequired", words))
     });
     let said = two.newcomer_copies().stopped(&["Invalid identifier"]);
-    // Only one who is not on the way here can be taken for the other.
-    assert_eq!(said.contains(&scene.did), !copied, "{said}");
+    // Nothing is printed that could be run, and each is shown with what tells them apart.
+    assert!(!said.contains("solarpds move-in"), "{said}");
+    assert!(!said.contains("solarpds activate"), "{said}");
+    let known = format!("{} (newcomer.test, mover.test in this store)", scene.did);
+    assert!(said.contains(&known), "{said}");
+    let is_away = format!(
+        "{} (newcomer.test) goes by that name too and is here, but the directory names \
+         \"https://third.test\" for it",
+        two.newcomer
+    );
+    assert_eq!(said.contains(&is_away), copied, "{said}");
     two.third.straight();
-    if !copied {
-        let line = printed(&said, "solarpds move-in");
-        assert!(line.contains(&format!("--handle {}", scene.did)), "{line}");
-        assert!(!line.contains("did:key:"), "{line}");
-        pasted(&scene.dir, &line).stopped(&["Invalid identifier"]);
-    }
     let keys = scene.directory.state(&two.newcomer).rotation_keys;
     assert!(!keys.contains(&key.public().to_did_key()), "{said}");
     assert_eq!(active(&scene.here(), &scene.did), Some(false));
 }
 
-/// The newcomer is on the way here: nothing is said of the other.
+/// The newcomer is on the way here, from a server that is in the directory by another
+/// address than the one that was given.
 #[test]
 fn nor_does_one_who_says_that_they_go_by_the_newcomers_name() {
     by_the_newcomers_name("r36-name", true);
 }
 
-/// Of the newcomer nothing is here yet. The command that is printed has the DID of the one
-/// whom the directory has that name for, and none of the keys.
+/// Of the newcomer nothing is here yet.
 #[test]
 fn nor_before_anything_of_the_newcomer_is_here() {
     by_the_newcomers_name("r36-name-first", false);
