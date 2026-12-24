@@ -27,9 +27,14 @@ fn rev() -> String {
     Tid::from_parts(now() * 1_000_000, 1).unwrap().to_string()
 }
 
-/// What an answer says, with everything a stranger can see of it but the time.
+/// What an answer says, with everything a stranger can see of it but the time. That
+/// goes on between one answer and the next, by some seconds where the machine is slow,
+/// so what is a few seconds short of an hour counts as one.
 fn whole(reply: &Reply) -> (u16, Option<String>, String) {
-    let after = reply.header("retry-after").map(str::to_owned);
+    let after = reply.header("retry-after").map(|secs| {
+        let hour = matches!(secs.parse(), Ok(3580..=3600));
+        if hour { "3600" } else { secs }.to_owned()
+    });
     (reply.status, after, reply.text())
 }
 

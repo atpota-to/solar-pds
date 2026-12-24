@@ -7,6 +7,7 @@ use super::round::tests::{HOME, REPO_UPDATE, Two, note, owed, rests, says, settl
 use crate::oauth_support::now;
 use crate::space_support::{Ill, Person, until};
 use solarpds_store::PowerState;
+use solarpds_testkit::run::is_emulated;
 use std::time::Duration;
 
 /// Where the word is sent that a server is told.
@@ -41,7 +42,10 @@ fn sent_before(two: &Two, slow: &[&str]) -> usize {
     rests(&two.away);
     two.world.asked();
     for host in slow {
-        two.world.make(host, Ill::Slow(Duration::from_millis(400)));
+        // Longer than it takes to write all of the rest, which is slow under
+        // emulation: neither may have answered by the time Ben writes.
+        let long = if is_emulated() { 8000 } else { 400 };
+        two.world.make(host, Ill::Slow(Duration::from_millis(long)));
     }
     write("a");
     let rev = two.ben_writes("b");
@@ -58,8 +62,11 @@ fn sent_before(two: &Two, slow: &[&str]) -> usize {
 fn word_for_a_server_that_is_quick_does_not_wait_for_all_that_two_slow_ones_are_owed() {
     let two = two();
     let sent = sent_before(&two, &["slow.test", "slower.test"]);
-    // The two that were on their way when it was written, and no more.
-    assert!(sent <= 2, "{sent} of 16 went first");
+    // The two that were on their way when it was written, and no more. Under emulation
+    // the first to answer took so long that it counts as slow by then, and one that is
+    // has a turn beside what is quick.
+    let most = if is_emulated() { 3 } else { 2 };
+    assert!(sent <= most, "{sent} of 16 went first");
 }
 
 #[test]

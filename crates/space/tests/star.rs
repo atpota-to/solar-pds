@@ -115,6 +115,11 @@ fn the_format_is_read_as_the_fixtures_and_the_reference_have_it() {
             let want = if name.ends_with("(empty)") || name.ends_with("truncated magic") {
                 // As far as it goes it is right.
                 StarError::CutShort
+            } else if usize::BITS < 64 && name.contains("2^56") {
+                // More than there can ever be on a 32-bit processor, and refused at
+                // once there. Where there is a limit, as there is in the server, it
+                // is refused at once by any.
+                StarError::TooLarge
             } else {
                 named(case["message"].as_str().unwrap())
             };

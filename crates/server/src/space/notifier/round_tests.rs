@@ -14,6 +14,7 @@ use solarpds_repo::token::{base64url, from_base64url};
 use solarpds_space::Policy;
 use solarpds_store::space::{Hosted, Listener as Registered};
 use solarpds_syntax::{Did, SpaceRef, Tid};
+use solarpds_testkit::run::is_emulated;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -533,7 +534,9 @@ fn at_once(power: PowerState) -> usize {
             move |_| {
                 assert_eq!(at_one.fetch_add(1, Ordering::SeqCst), 0, "two at once");
                 most.fetch_max(at_all.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
-                std::thread::sleep(Duration::from_millis(20));
+                // Long enough for another to be told meanwhile, if one is.
+                let long = if is_emulated() { 500 } else { 20 };
+                std::thread::sleep(Duration::from_millis(long));
                 at_all.fetch_sub(1, Ordering::SeqCst);
                 at_one.fetch_sub(1, Ordering::SeqCst);
                 says(200, "")
