@@ -541,8 +541,8 @@ impl Finish<'_> {
             .post_empty("com.atproto.server.activateAccount")
             .map_err(|e| {
                 format!(
-                    "{}. The PLC directory names {place} for {did}, where it is not active yet: \
-                     {again}",
+                    "{}. The PLC directory names {place} for {did}, and it may be that it is not \
+                     active yet there: {again}",
                     unended(&e.words)
                 )
             })?;
