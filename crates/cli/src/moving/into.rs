@@ -3,8 +3,9 @@
 use super::arriving::{Arriving, as_it_left, without_their_space};
 use super::remote::{Failed, Remote, object, text_of};
 use super::{
-    Sent, canonical, current, either_goes_or_stays, handle_free, keep_identity, names,
-    password_from_stdin, same_address, send_operation, space_given, typed, unended, writes_open,
+    Sent, canonical, current, either_goes_or_stays, handle_free, has_its_key, is_news,
+    keep_identity, names, password_from_stdin, same_address, send_operation, space_given, typed,
+    unended, writes_open,
 };
 use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_kem_key, new_signing_key, now_micros, open};
 use solarpds_drisl::{Cid, Key, Map, Value};
@@ -18,6 +19,10 @@ use std::cell::OnceCell;
 /// How many of the keys that an account had before its repo is held against, the
 /// newest first.
 const KEYS_BEFORE: usize = 16;
+
+/// How many of the accounts that are deactivated here the directory is asked
+/// about, when the old server cannot say whose move is to be finished.
+const MOST_LOOKED_AT: usize = 100;
 
 /// What `move-in` was given.
 struct MoveIn<'a> {
@@ -135,7 +140,16 @@ impl MoveIn<'_> {
     fn begin(&self) -> Result<(Remote, String, State, Vec<Value>), String> {
         let mut old = Remote::new(self.from);
         let session = old.sign_in(self.handle, self.password)?;
-        let did = text_of(&session, "did")
+        self.begun(old, &session)
+    }
+
+    /// The same once there is a session at the old server.
+    fn begun(
+        &self,
+        old: Remote,
+        session: &Value,
+    ) -> Result<(Remote, String, State, Vec<Value>), String> {
+        let did = text_of(session, "did")
             .ok_or("the session names no DID")?
             .to_owned();
         // Checked whole, and shown escaped if it is not one: the old server
@@ -440,7 +454,12 @@ impl MoveIn<'_> {
     /// The second half: the operation, signed by the old server with the
     /// code, sent; the account activated here and deactivated there.
     fn finish(&self, token: &str) -> Result<(), String> {
-        let (old, did, state, log) = self.begin()?;
+        let mut old = Remote::new(self.from);
+        let session = match old.sign_in(self.handle, self.password) {
+            Ok(session) => session,
+            Err(why) => return self.finish_alone(why),
+        };
+        let (old, did, state, log) = self.begun(old, &session)?;
         if self.is_here(&old).unwrap_or(false) {
             return Err(self.is_itself(&did));
         }
@@ -458,14 +477,7 @@ impl MoveIn<'_> {
         {
             // An earlier run may have been left with this alone to do. Nothing
             // is copied any more: the account is in use here.
-            let ours = store
-                .signing_key_public(&account)
-                .map_err(|e| e.to_string())?
-                .map(|key| key.to_did_key());
-            if names(&state, &self.address())
-                && ours.is_some()
-                && state.signing_key() == ours.as_deref()
-            {
+            if names(&state, &self.address()) && has_its_key(&store, &account, &state)? {
                 self.say_moved(&did);
                 return self.let_go(&old, &did);
             }
@@ -593,6 +605,100 @@ impl MoveIn<'_> {
             stop.why
         })?;
         self.finish_after(&old, &store, &did, &now)
+    }
+
+    /// What there is to do when the old server does not let the account in. If the
+    /// directory has taken the operation the account is to be active here, whatever
+    /// has become of that server. If not, or if the directory cannot say, nothing is
+    /// done.
+    fn finish_alone(&self, why: Failed) -> Result<(), String> {
+        let store = open(self.store, false)?;
+        let Some((did, now)) = self.named_here(&store)? else {
+            return Err(why.words);
+        };
+        writes_open(&store)?;
+        keep_identity(&store, &did, &now)?;
+        // It is there, and may only have been given the wrong password. With the right
+        // one it can be asked what was written there since.
+        let refused =
+            matches!(why.status, Some(400..=499)) && why.error.is_some() && !why.no_such_method();
+        let (from, why) = (self.from, unended(&why.words));
+        let named = format!(
+            "{why}. The PLC directory names {} and this store's keys for {did} already",
+            self.address()
+        );
+        if refused {
+            return Err(format!(
+                "{named}, but {did} is still deactivated here. Run this same command again with the \
+                 name and the password that it has at {from}. If it has no account there any more, \
+                 `solarpds activate {} {did}` makes it active here, without what was written there \
+                 since it was copied",
+                typed(self.store)
+            ));
+        }
+        println!("{named}: finishing the move without {from}");
+        println!(
+            "what was written to {did} there since it was copied here is not here, if anything was"
+        );
+        self.say_as_it_left(&store, &self.account(&store, &did)?)?;
+        store
+            .activate(&did, now_micros()?)
+            .map_err(|e| e.to_string())?;
+        self.say_moved(&did);
+        Err(format!(
+            "one thing is left: {did} is not deactivated at {from}, which goes on serving what it has \
+             of it once it answers. Run this same command again then"
+        ))
+    }
+
+    /// The account that is not active here though the directory names this server
+    /// and this store's keys for it, with what its DID is: the one that goes by the
+    /// name that was given, or the only one of which the document that is kept here does
+    /// not say so yet. Any other lives here, and was deactivated since it came.
+    fn named_here(&self, store: &Store) -> Result<Option<(String, State)>, String> {
+        let fault = |e: solarpds_store::Error| e.to_string();
+        let (mut found, mut looked, mut failed) = (Vec::new(), 0, 0);
+        for did in store.account_dids().map_err(fault)? {
+            let account = self.account(store, &did)?;
+            let idle = store.account_status(&account).map_err(fault)?.is_some();
+            if !idle || !did.starts_with("did:plc:") {
+                continue;
+            }
+            looked += 1;
+            if looked > MOST_LOOKED_AT {
+                println!(
+                    "only the first {MOST_LOOKED_AT} of the accounts that are deactivated here were \
+                     looked up in the PLC directory"
+                );
+                break;
+            }
+            let Ok((now, _)) = current(self.directory, &did) else {
+                // One may be unknown there. If it is the directory that is ill, to go on
+                // would take long and find nothing.
+                failed += 1;
+                if failed == 3 {
+                    break;
+                }
+                continue;
+            };
+            if names(&now, &self.address()) && has_its_key(store, &account, &now)? {
+                if did == self.handle || now.handle() == Some(self.handle) {
+                    return Ok(Some((did, now)));
+                }
+                if is_news(store, &account, &now)? {
+                    found.push((did, now));
+                }
+            }
+        }
+        Ok(found.pop().filter(|_| found.is_empty()))
+    }
+
+    /// An account that is here.
+    fn account(&self, store: &Store, did: &str) -> Result<Account, String> {
+        store
+            .account(did)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("{did} is not here any more"))
     }
 
     /// Refuses to go on if what the account has in spaces at the old server is

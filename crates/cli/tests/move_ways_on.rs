@@ -240,3 +240,123 @@ fn what_is_changed_here_while_it_is_sent_stops_the_move_before_the_directory_is_
     let at = |store: solarpds_store::Store| store.account(&scene.did).unwrap().unwrap().rev;
     assert!(at(scene.here()) <= at(scene.other.store()));
 }
+
+const INVALID: fn() -> Reply = || Reply::error(401, "AuthenticationRequired", "Invalid password");
+
+/// The first run of a move in, and what the second leaves if the directory takes
+/// its operation and gives no answer.
+fn taken_unanswered(scene: &Scene) {
+    scene.copy().done();
+    let (directory, did) = (scene.directory.clone(), scene.did.clone());
+    scene.directory.twist(move |req| {
+        let reply = directory_does(&directory, req);
+        Some(match directory.log(&did).len() {
+            1 => reply,
+            _ => Reply::error(504, "UpstreamTimeout", "Gateway Timeout"),
+        })
+    });
+    assert!(!scene.finish().ok);
+    straight(scene);
+}
+
+#[test]
+fn a_move_in_that_the_directory_has_taken_is_finished_without_the_old_server() {
+    let scene = Scene::coming("alone");
+    let own = scene.own();
+    found(&scene.other.store(), &scene.did, &own, &[FAR], false);
+    write(&scene.other.store(), &scene.did, &own, "one", "x", &[]);
+    taken_unanswered(&scene);
+    let so = whereabouts(&scene);
+    assert!(!so.here && !so.named_there, "{so:?}");
+    // Whoever is told that the password is wrong gives the right one.
+    scene.other.twist(|_| Some(INVALID()));
+    let activate = format!("solarpds activate here.db {}", scene.did);
+    let said = scene.finish().stopped(&["Invalid password", &activate]);
+    assert!(!whereabouts(&scene).here, "{said}");
+    scene
+        .other
+        .twist(|_| Some(Reply::error(502, "BadGateway", "Bad Gateway")));
+    // The directory is ill as well: nothing is known, and nothing is done.
+    let directory = scene.directory.clone();
+    scene
+        .directory
+        .twist(|_| Some(Reply::error(500, "InternalServerError", "no")));
+    scene.finish().stopped(&["Bad Gateway"]);
+    assert!(!whereabouts(&scene).here);
+    scene
+        .directory
+        .twist(move |req| Some(directory_does(&directory, req)));
+    scene.finish().stopped(&[
+        "has moved here",
+        "what was written to",
+        "one thing is left",
+        "Run this same command again",
+    ]);
+    assert!(whereabouts(&scene).here);
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["one"]);
+    // It is there again.
+    scene.other.straight();
+    assert!(whereabouts(&scene).there);
+    scene.finish().done();
+    assert!(!whereabouts(&scene).there);
+}
+
+/// By hand, as is said for one that the old server does not know any more.
+#[test]
+fn a_move_in_is_finished_by_hand_when_the_old_server_has_no_such_account() {
+    let scene = Scene::coming("by-hand");
+    taken_unanswered(&scene);
+    scene.other.twist(|_| Some(INVALID()));
+    let said = scene.finish().stopped(&["Invalid password"]);
+    pasted(&scene.dir, &printed(&said, "solarpds activate")).done();
+    assert!(whereabouts(&scene).here);
+}
+
+/// As long as the directory names the old server the account is where it was, and
+/// the old server's silence changes nothing.
+#[test]
+fn a_move_in_that_is_not_made_is_not_finished_without_the_old_server() {
+    let scene = Scene::coming("not-alone");
+    scene.copy().done();
+    scene
+        .other
+        .twist(|_| Some(Reply::error(502, "BadGateway", "Bad Gateway")));
+    let said = scene.finish().stopped(&["Bad Gateway"]);
+    assert!(!said.contains("has moved here"), "{said}");
+    assert!(!whereabouts(&scene).here);
+    assert_eq!(scene.directory.log(&scene.did).len(), 1);
+}
+
+/// Somebody else who lives here, and has deactivated their account, is not taken
+/// for the one who comes.
+#[test]
+fn whoever_lives_here_and_is_not_active_is_not_made_so_by_a_move_of_another() {
+    let scene = Scene::coming("not-them");
+    let line = format!("solarpds deactivate here.db {}", scene.stays);
+    pasted(&scene.dir, &line).done();
+    scene
+        .other
+        .twist(|_| Some(Reply::error(502, "BadGateway", "Bad Gateway")));
+    let said = scene.finish().stopped(&["Bad Gateway"]);
+    assert_eq!(active(&scene.here(), &scene.stays), Some(false), "{said}");
+}
+
+/// Whoever signs in by an address is found by what the directory says, which is not
+/// known here yet of the one who is on the way.
+#[test]
+fn whoever_comes_is_found_without_a_name_that_the_directory_knows() {
+    let scene = Scene::coming("by-address");
+    taken_unanswered(&scene);
+    let line = format!("solarpds deactivate here.db {}", scene.stays);
+    pasted(&scene.dir, &line).done();
+    scene
+        .other
+        .twist(|_| Some(Reply::error(502, "BadGateway", "Bad Gateway")));
+    let mut args = scene.in_args();
+    let name = args.iter().position(|arg| *arg == "mover.test").unwrap();
+    args[name] = "mover@example.com";
+    let said = scene.run(args, &["--token", "12345-ABCDE"]);
+    said.stopped(&["has moved here"]);
+    assert!(whereabouts(&scene).here);
+    assert_eq!(active(&scene.here(), &scene.stays), Some(false));
+}

@@ -29,7 +29,7 @@ use remote::{Failed, Remote};
 use solarpds_drisl::Value;
 use solarpds_repo::plc::{self, State};
 use solarpds_server::plc_directory::{self, SubmitError};
-use solarpds_store::Store;
+use solarpds_store::{Account, Store};
 use solarpds_syntax::SpaceRef;
 use std::fmt;
 
@@ -90,6 +90,24 @@ fn same_key(one: &State, other: &State) -> bool {
 fn is_named(state: &State, server: &Remote) -> Result<bool, Failed> {
     let its = recommended(server)?;
     Ok(its.pds().is_some_and(|pds| names(state, pds)) && same_key(&its, state))
+}
+
+/// Whether this store has the key that a DID's state names for the account's repo.
+fn has_its_key(store: &Store, account: &Account, state: &State) -> Result<bool, String> {
+    let key = store
+        .signing_key_public(account)
+        .map_err(|e| e.to_string())?
+        .map(|key| key.to_did_key());
+    Ok(key.is_some() && key.as_deref() == state.signing_key())
+}
+
+/// Whether a DID's state names another server than the document that is kept here,
+/// if one is.
+fn is_news(store: &Store, account: &Account, state: &State) -> Result<bool, String> {
+    let kept = store.did_doc(account).map_err(|e| e.to_string())?;
+    let kept = kept.and_then(|kept| Value::decode(&kept).ok());
+    let kept = kept.as_ref().and_then(|kept| kept.get("service"));
+    Ok(kept != plc::document(&account.did, state).get("service"))
 }
 
 /// A word as it is typed into a shell: as it is, unless there is something in it

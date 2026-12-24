@@ -218,7 +218,9 @@ move is made and what is left, and running it again does no more than that. If
 the directory gives no answer, the run says to run the same command again:
 once the directory names this server with this store's keys, that finishes the
 move whatever else has happened, and says what the old server took since the
-copy and which blobs are missing.
+copy and which blobs are missing. That needs no answer from the old server: if
+it has none, the move is finished without it, and the same command deactivates
+the account there once it is back.
 
 What an app writes at the old server after that last look, and before the
 account is deactivated there, is not brought along, in a space or in the public

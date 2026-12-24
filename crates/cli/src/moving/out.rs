@@ -3,8 +3,9 @@
 use super::leaving::{Leaving, Looked, count};
 use super::remote::{Remote, object, text_of};
 use super::{
-    Sent, Stop, current, either_goes_or_stays, handle_free, is_named, keep_identity, names,
-    password_from_stdin, same_address, send_operation, space_given, typed, unended, writes_open,
+    Sent, Stop, current, either_goes_or_stays, handle_free, has_its_key, is_named, is_news,
+    keep_identity, names, password_from_stdin, same_address, send_operation, space_given, typed,
+    unended, writes_open,
 };
 use crate::{USAGE, now_micros, open};
 use solarpds_drisl::{Cid, Value, json_string};
@@ -188,15 +189,8 @@ fn is_active(store: &Store, account: &Account) -> Result<bool, String> {
 /// Whether an account's identity names another server than the document that is
 /// kept here, and a key for its repo that this store does not have.
 fn was_moved(store: &Store, account: &Account, state: &State) -> Result<bool, String> {
-    let kept = store.did_doc(account).map_err(|e| e.to_string())?;
-    let kept = kept.and_then(|kept| Value::decode(&kept).ok());
-    let kept = kept.as_ref().and_then(|kept| kept.get("service"));
-    let key = store
-        .signing_key_public(account)
-        .map_err(|e| e.to_string())?
-        .map(|key| key.to_did_key());
-    Ok(kept != plc::document(&account.did, state).get("service")
-        && state.signing_key() != key.as_deref())
+    let has_key = has_its_key(store, account, state)?;
+    Ok(!has_key && is_news(store, account, state)?)
 }
 
 /// Where an account's identity says that it is, with the address that server is
@@ -232,7 +226,7 @@ fn sign_in_where_named(
             unended(&why)
         )
     };
-    new.sign_in(did, password).map_err(unknown)?;
+    new.sign_in(did, password).map_err(|e| unknown(e.words))?;
     if is_named(state, &new).map_err(|e| unknown(e.words))? {
         Ok(new)
     } else {
@@ -437,8 +431,8 @@ impl Going<'_> {
             .post_with("com.atproto.server.createAccount", made, &token)
             .map_err(|why| {
                 format!(
-                    "{}; and signing in there as {did} failed too: {signing_in}",
-                    why.words
+                    "{}; and signing in there as {did} failed too: {}",
+                    why.words, signing_in.words
                 )
             })?;
         match text_of(&made, "accessJwt") {

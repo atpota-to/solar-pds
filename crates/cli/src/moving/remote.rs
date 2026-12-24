@@ -212,15 +212,20 @@ impl Remote {
     }
 
     /// Asks for a session; gives the answer, and the access token that is in it.
-    fn session_for(&self, identifier: &str, password: &str) -> Result<(Value, String), String> {
+    fn session_for(&self, identifier: &str, password: &str) -> Result<(Value, String), Failed> {
         let nsid = "com.atproto.server.createSession";
         let with = json(&object(vec![
             ("identifier", Value::Text(identifier.to_owned())),
             ("password", Value::Text(password.to_owned())),
-        ]))?;
+        ]))
+        .map_err(Failed::unanswered)?;
         let session = self.ask("POST", nsid, &[], Some(("application/json", &with)), None)?;
         let access = text_of(&session, "accessJwt")
-            .ok_or("the session has no access token")?
+            .ok_or_else(|| Failed {
+                status: Some(200),
+                error: None,
+                words: "the session has no access token".into(),
+            })?
             .to_owned();
         Ok((session, access))
     }
@@ -404,7 +409,7 @@ impl Remote {
     }
 
     /// Signs in with a password, and keeps the session.
-    pub(super) fn sign_in(&mut self, identifier: &str, password: &str) -> Result<Value, String> {
+    pub(super) fn sign_in(&mut self, identifier: &str, password: &str) -> Result<Value, Failed> {
         let (session, access) = self.session_for(identifier, password)?;
         self.keep_session(identifier, password, access);
         Ok(session)
