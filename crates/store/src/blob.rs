@@ -212,8 +212,9 @@ pub(crate) fn clear_stale(root: &Path, store: &Path) {
 /// other.
 ///
 /// A command may be run as root on the store of a server that runs as somebody
-/// else, who has to be able to read what it brings. So a folder is given to
-/// whoever has the store's file, `store`, and each file in it too: see [`give`].
+/// else, who has to be able to read what it brings. So a folder that it makes is
+/// given to whoever has the store's file, `store`, and each file that it makes
+/// in one too: see [`give`]. One that is there already stays whose it is.
 fn make_dir(dir: &Path, store: &Path) -> std::io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
@@ -230,6 +231,39 @@ fn make_dir(dir: &Path, store: &Path) -> std::io::Result<()> {
     {
         give(&made, store);
     }
+    Ok(())
+}
+
+/// Refuses an account's folder, `dir`, that is a link to a folder which is not
+/// the store owner's, where this process does not run as the owner. The owner
+/// can put a link there to any folder of root's, and a command that is run as
+/// root would make a file in it for them, of bytes that others chose. The server
+/// itself goes through any link: it can do no more than its owner can.
+///
+/// Who this process runs as is what `/proc` says. Where there is none, nothing
+/// is refused. A link that is put there after this look is not seen.
+fn not_led_away(dir: &Path, store: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if fs::symlink_metadata(dir)?.is_symlink()
+            && let Ok(this) = fs::metadata("/proc/self")
+        {
+            let owner = fs::metadata(store)?.uid();
+            if this.uid() != owner && fs::metadata(dir)?.uid() != owner {
+                return Err(std::io::Error::new(
+                    ErrorKind::PermissionDenied,
+                    format!(
+                        "{} is a link to a folder that is not the store owner's, so nobody but \
+                         the store's owner may put files there through it",
+                        dir.display()
+                    ),
+                ));
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (dir, store);
     Ok(())
 }
 
@@ -574,6 +608,7 @@ impl Store {
         let dir = self.blob_dir(account);
         make_dir(&self.blob_root(), &self.path).map_err(Error::from)?;
         make_dir(&dir, &self.path).map_err(Error::from)?;
+        not_led_away(&dir, &self.path).map_err(Error::from)?;
         // The scratch file is locked until it has its own name, so that
         // another process opening the store does not take it for one left
         // behind. That process may have removed it in the moment before it

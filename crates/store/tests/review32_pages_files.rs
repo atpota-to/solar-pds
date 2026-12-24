@@ -121,6 +121,10 @@ fn a_link_in_the_place_of_a_folder_changes_nothing_elsewhere() {
     let Some(at) = servers_store(&dir) else {
         return;
     };
+    if !Path::new("/proc/self").exists() {
+        eprintln!("nothing was tried: it is /proc that says who a command runs as");
+        return;
+    }
     let (roots, blobs) = (dir.file("roots"), dir.file("s.db.blobs"));
     fs::create_dir(&roots).unwrap();
     fs::set_permissions(&roots, fs::Permissions::from_mode(0o755)).unwrap();
@@ -130,6 +134,9 @@ fn a_link_in_the_place_of_a_folder_changes_nothing_elsewhere() {
     for _ in 0..2 {
         let ran = run_as_root(&at, "022");
         assert!(!ran.status.success());
+        let said = String::from_utf8_lossy(&ran.stdout).into_owned();
+        let why = format!("{DID} is a link to a folder that is not the store owner's");
+        assert!(said.contains(&why), "{said}");
         assert_eq!(fs::read_dir(&roots).unwrap().count(), 0);
     }
     let meta = fs::metadata(&roots).unwrap();
@@ -152,4 +159,23 @@ fn a_link_in_the_place_of_a_folder_changes_nothing_elsewhere() {
             .is_err()
     );
     assert!(!dir.file("nothing").exists());
+}
+
+/// The server itself goes through any link: it can do no more there than
+/// whoever it runs as. Here that is root, whose store it is, and the folder is
+/// somebody else's.
+#[test]
+fn the_server_itself_puts_its_pictures_wherever_a_link_leads() {
+    let dir = TempDir::new("review32-pages-own-link");
+    let Some(at) = servers_store(&dir) else {
+        return;
+    };
+    chown(&at, Some(0), Some(0)).unwrap();
+    let (elsewhere, blobs) = (dir.file("elsewhere"), dir.file("s.db.blobs"));
+    fs::create_dir(&elsewhere).unwrap();
+    chown(&elsewhere, Some(SERVER), Some(SERVER)).unwrap();
+    fs::create_dir(&blobs).unwrap();
+    symlink(&elsewhere, blobs.join(DID)).unwrap();
+    as_root(&at, "022");
+    assert!(elsewhere.join(Cid::of_raw(PICTURE).to_string()).exists());
 }
