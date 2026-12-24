@@ -399,3 +399,18 @@ fn an_account_that_a_copy_brings_back_is_let_go_of_again_by_the_same_move_out() 
     scene.copy().done();
     assert_eq!(notes(&scene.here(), &scene.did, &own), ["one", "two"]);
 }
+
+#[test]
+fn whoever_moves_in_where_they_live_is_given_the_command_that_makes_them_active() {
+    let scene = Scene::coming("lives-here");
+    scene.copy().done();
+    scene.finish().done();
+    pasted(
+        &scene.dir,
+        &format!("solarpds deactivate here.db {}", scene.did),
+    )
+    .done();
+    let said = scene.copy().stopped(&["names this server"]);
+    pasted(&scene.dir, &printed(&said, "solarpds activate")).done();
+    assert!(whereabouts(&scene).here);
+}

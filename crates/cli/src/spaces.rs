@@ -650,8 +650,9 @@ fn renew(args: &[String]) -> Result<(), String> {
     if renewed.kept != 0 {
         println!(
             "{} of accounts that are not active here stay at the revision they have. If one of \
-             those is made active here with `solarpds activate`, run this once more",
-            count(renewed.kept, "repo in a space", "repos in spaces")
+             those is made active here with `solarpds activate {} <did>`, run this once more",
+            count(renewed.kept, "repo in a space", "repos in spaces"),
+            crate::moving::typed(path)
         );
     }
     Ok(())

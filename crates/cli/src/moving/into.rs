@@ -182,8 +182,9 @@ impl MoveIn<'_> {
             return Err(format!(
                 "the PLC directory names this server for {did}, not {}: if a move here was \
                  under way, finish it by running move-in again with --token; if not, run \
-                 `solarpds activate` to make the account active here again",
-                self.from
+                 `solarpds activate {} {did}` to make the account active here again",
+                self.from,
+                typed(self.store)
             ));
         }
         let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &did)])?;
