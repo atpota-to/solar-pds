@@ -7,7 +7,8 @@
 //! known, and what apps that manage spaces were asked about them was not
 //! counted. Now one app whose own address hangs, or which asks often, keeps the
 //! person's next app from being let in, and has their own server told to wait
-//! with word of what they write.
+//! with word of what they write. Nothing has to be wrong for it either: of two
+//! apps that follow sixteen spaces each, the second is not let in to all.
 //!
 //! Each has a control: with the first app of somebody else, all is well.
 
@@ -231,6 +232,42 @@ fn an_app_that_asks_often_uses_up_nothing_of_the_next_app_of_the_same_person() {
 #[test]
 fn an_app_that_asks_often_uses_up_nothing_of_anybody_else() {
     assert_eq!(beside_an_app_that_asks_often(1), "200");
+}
+
+/// Two apps that are both well each follow the same sixteen spaces, and ask one
+/// after the other to be let in to each and told of it: the first for `of`, the
+/// second for Ben. In to how many each is let.
+fn two_that_are_well(of: usize) -> [usize; 2] {
+    let (world, home, ann, both) = cast();
+    let rooms: Vec<String> = (0..16)
+        .map(|n| {
+            let space = ann.space(&format!("room{n}"));
+            let members = [(&both[0], true, true), (&both[1], true, true)];
+            home.keep_space(&ann, &space, &by_members(false, false), &members);
+            space
+        })
+        .collect();
+    willing(&world, "first.test");
+    willing(&world, "second.test");
+    let all = |from, who, listener| {
+        let one = |room: &&String| authorize(&home, from, who, room, Some(listener)).status == 200;
+        rooms.iter().filter(one).count()
+    };
+    [
+        all(FIRST, &both[of], "first.test"),
+        all(SECOND, &both[0], "second.test"),
+    ]
+}
+
+#[test]
+fn two_apps_of_one_person_that_are_well_are_let_in_to_sixteen_spaces_each() {
+    assert_eq!(two_that_are_well(0), [16, 16]);
+}
+
+/// The control.
+#[test]
+fn an_app_of_each_of_two_people_is_let_in_to_sixteen_spaces() {
+    assert_eq!(two_that_are_well(1), [16, 16]);
 }
 
 /// Ben and Bea write in a space that an app manages. It cannot be reached for a
