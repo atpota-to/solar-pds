@@ -594,3 +594,46 @@ fn a_space_that_was_made_alike_there_does_not_empty_what_is_here() {
     }
     is_home(&scene);
 }
+
+/// Once the directory names this server the old one does not say any more what the
+/// account has: nothing is deleted here for it, and nothing is left unsaid. What it
+/// leaves out of its list, and has, is asked for by name.
+#[test]
+fn what_the_old_server_has_no_more_once_the_move_is_made_is_named() {
+    let scene = Scene::coming("made-gone");
+    let (own, far, late) = (scene.own(), scene.far(), room(FAR, "late"));
+    let there = scene.other.store();
+    found(&there, &scene.did, &own, &[FAR], false);
+    for uri in [&own, &far, &late] {
+        write(&there, &scene.did, uri, "letters", "years of them", &[]);
+    }
+    scene.copy().done();
+    made_and_not_known(&scene);
+    let hosted = there.hosted_space(space(&own)).unwrap().unwrap();
+    there.space_delete(&hosted, now()).unwrap();
+    wipe(&there, &scene.did, &far);
+    write(&there, &scene.did, &late, "new", "one line", &[]);
+    let (pds, left_out, none) = (scene.other.clone(), late.clone(), far.clone());
+    scene.other.twist(move |req| {
+        // It keeps no repo that has nothing in it.
+        if req.nsid.ends_with(".getLatestCommit") && req.asked("space") == none {
+            return Some(Reply::error(400, "RepoNotFound", "Could not find repo"));
+        }
+        (req.nsid == LIST).then(|| {
+            let mut page: serde_json::Value =
+                serde_json::from_slice(&pds.answer(req).body).unwrap();
+            let all = page["spaces"].as_array_mut().unwrap();
+            all.retain(|one| one["space"] != left_out.as_str() && one["space"] != none.as_str());
+            Reply::json(&page)
+        })
+    });
+    let said = scene.finish().done();
+    for uri in [&own, &far] {
+        let gone = format!("has nothing of {}'s in {uri} any more", scene.did);
+        says(&said, &gone);
+        assert_eq!(notes(&scene.here(), &scene.did, uri), ["letters"]);
+    }
+    says(&said, "delete it here with an app if it is to go");
+    assert_eq!(notes(&scene.here(), &scene.did, &late), ["letters", "new"]);
+    is_home(&scene);
+}

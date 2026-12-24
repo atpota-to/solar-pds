@@ -139,8 +139,8 @@ impl Arriving<'_> {
     /// is an error.
     ///
     /// `moved` is whether the account's identity names this server already. Then
-    /// what the old server no longer lists is left here as it is: it is not the
-    /// old server that says what the account has.
+    /// nothing is deleted here because the old server has nothing of it any more: it
+    /// is not that server that says what the account has. It is named.
     pub(super) fn copy(&mut self, moved: bool) -> Result<Copied, String> {
         let (old, did, left) = (self.old, self.account.did.as_str(), self.leave);
         let mut copied = Copied::default();
@@ -149,10 +149,7 @@ impl Arriving<'_> {
             unlisted.remove(&listed.space);
             copied.count(did, &listed.space, self.bring(listed, moved))
         })?;
-        if moved {
-            return Ok(copied);
-        }
-        for space in self.replace.iter().chain(left) {
+        for space in self.replace.iter().chain(left).filter(|_| !moved) {
             if unlisted.contains(space) && !self.was_here(space)? {
                 return Err(format!(
                     "nothing is known of {space}, which was named to this command: {} has no such \
@@ -166,7 +163,7 @@ impl Arriving<'_> {
         };
         copied.spaces = Some(spaces);
         for space in &unlisted {
-            copied.count(did, space, self.unlisted(space))?;
+            copied.count(did, space, self.unlisted(space, moved))?;
         }
         Ok(copied)
     }
@@ -376,8 +373,9 @@ impl Arriving<'_> {
     }
 
     /// Sees to a space that is here, or was named, and that the old server does
-    /// not list; says whether something was copied.
-    fn unlisted(&mut self, space: &str) -> Result<bool, Trouble> {
+    /// not list; says whether something was copied. `moved` is as in
+    /// [`Arriving::copy`].
+    fn unlisted(&mut self, space: &str, moved: bool) -> Result<bool, Trouble> {
         let named = space_of(space)?;
         if self.is_to_stay(named) {
             println!("{}", self.is_left(named, false));
@@ -386,12 +384,15 @@ impl Arriving<'_> {
         let Some(mut seen) = self.left_out(named)? else {
             return Ok(false);
         };
-        if self.is_to_go(named) {
-            seen.replace();
-        } else if !seen.is_gone() {
-            return Err(self.leaves_out(named));
+        // Once the move is made there is no other run that could be told to have it.
+        if !moved {
+            if self.is_to_go(named) {
+                seen.replace();
+            } else if !seen.is_gone() {
+                return Err(self.leaves_out(named));
+            }
         }
-        self.take(named, seen, false)
+        self.take(named, seen, moved)
     }
 
     /// Looks at a space that the old server does not list. It is asked for it by
@@ -555,7 +556,8 @@ impl Arriving<'_> {
     /// account has.
     fn say_it_stays(&self, space: SpaceRef<'_>) {
         println!(
-            "{} has nothing of {}'s in {space} any more: what is here is left as it is",
+            "{} has nothing of {}'s in {space} any more, and what is here of it is live here again: \
+             delete it here with an app if it is to go",
             self.old.base, self.account.did
         );
     }
@@ -849,25 +851,23 @@ impl Seen {
     }
 }
 
-/// Says of an account that comes home without its spaces, or from a server that
-/// has none, that what went along when it left is here as it was then; `None` if
-/// nothing did, or there is nothing in it.
-pub(super) fn as_it_left(
+/// Says of an account that comes without its spaces, or from a server that has
+/// none, which of them are here all the same and are its again, whether from when it
+/// left or because an earlier run of the move brought them; `None` if none are.
+pub(super) fn as_it_was(
     store: &Store,
     account: &Account,
     from: &str,
 ) -> Result<Option<String>, String> {
     let did = &account.did;
-    let few = Few::of(&written_here(store, account, &|space, here, known| {
-        let as_it_was = known.is_some_and(|known| {
-            known.went && here.repo.and_then(|repo| repo.written) == Some(known.here)
-        });
-        as_it_was && (here.is_live() || space.authority().as_str() != did)
+    let few = Few::of(&all_here(store, account, &|space, here| {
+        here.is_live() || (here.is_written() && space.authority().as_str() != did)
     })?);
     Ok((few.all != 0).then(|| {
         format!(
-            "what is here of {few} is as it was when {did} left: what was changed or deleted at \
-             {from} since is not known here"
+            "what is here of {few} is {did}'s again once the move is done. It is as it was when {did} \
+             left, or when an earlier run brought it: what was changed or deleted at {from} since is \
+             not known here"
         )
     }))
 }
@@ -881,8 +881,8 @@ pub(super) fn without_their_space(
     path: &str,
 ) -> Result<Option<String>, String> {
     let did = &account.did;
-    let all = written_here(store, account, &|space, here, _| {
-        !here.is_live() && space.authority().as_str() == did
+    let all = all_here(store, account, &|space, here| {
+        !here.is_live() && here.is_written() && space.authority().as_str() == did
     })?;
     Ok((!all.is_empty()).then(|| {
         format!(
@@ -895,12 +895,12 @@ pub(super) fn without_their_space(
     }))
 }
 
-/// The spaces here in which the account has written anything, of which `is` says
-/// yes to the space, what is here of it, and what was known of it before.
-fn written_here(
+/// The account's spaces here of which `is` says yes to the space and to what is here
+/// of it.
+fn all_here(
     store: &Store,
     account: &Account,
-    is: &dyn Fn(SpaceRef<'_>, &Side, Option<&SameAt>) -> bool,
+    is: &dyn Fn(SpaceRef<'_>, &Side) -> bool,
 ) -> Result<Vec<String>, String> {
     let mut all = Vec::new();
     store
@@ -909,8 +909,8 @@ fn written_here(
     let mut found = Vec::new();
     for name in all {
         let space = space_of(&name)?;
-        let (here, known) = Side::here(store, account, space)?;
-        if here.is_written() && is(space, &here, known.as_ref()) {
+        let (here, _) = Side::here(store, account, space)?;
+        if is(space, &here) {
             found.push(name);
         }
     }

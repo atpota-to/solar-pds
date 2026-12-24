@@ -1,6 +1,6 @@
 //! The `move-in` command: an account comes here from another PDS, in two runs.
 
-use super::arriving::{Arriving, as_it_left, without_their_space};
+use super::arriving::{Arriving, as_it_was, without_their_space};
 use super::remote::{Failed, Remote, object, text_of};
 use super::{
     Sent, canonical, current, either_goes_or_stays, handle_free, has_its_key, is_news,
@@ -377,10 +377,10 @@ impl MoveIn<'_> {
         }
     }
 
-    /// Says which of what is here of the account's spaces is from when it left,
-    /// where nothing of them comes from the old server.
-    fn say_as_it_left(&self, store: &Store, account: &Account) -> Result<(), String> {
-        if let Some(said) = as_it_left(store, account, self.from)? {
+    /// Says which of the account's spaces are here from before, where nothing of them
+    /// comes from the old server.
+    fn say_as_it_was(&self, store: &Store, account: &Account) -> Result<(), String> {
+        if let Some(said) = as_it_was(store, account, self.from)? {
             println!("{said}");
         }
         self.say_without_their_space(store, account)
@@ -410,7 +410,7 @@ impl MoveIn<'_> {
                  it there once the account is deactivated",
                 self.from
             );
-            self.say_as_it_left(store, account)?;
+            self.say_as_it_was(store, account)?;
             return Ok(None);
         }
         let mut arriving = self.arriving(old, store, account, state);
@@ -418,7 +418,7 @@ impl MoveIn<'_> {
         match copied.spaces {
             None => {
                 println!("{} is from before spaces, and has none", self.from);
-                self.say_as_it_left(store, account)?;
+                self.say_as_it_was(store, account)?;
             }
             Some(0) => {}
             Some(spaces) => {
@@ -641,7 +641,7 @@ impl MoveIn<'_> {
         println!(
             "what was written to {did} there since it was copied here is not here, if anything was"
         );
-        self.say_as_it_left(&store, &self.account(&store, &did)?)?;
+        self.say_as_it_was(&store, &self.account(&store, &did)?)?;
         store
             .activate(&did, now_micros()?)
             .map_err(|e| e.to_string())?;
@@ -718,7 +718,7 @@ impl MoveIn<'_> {
                 "what {did} has in spaces is left at {}, as --without-spaces asks",
                 self.from
             );
-            return self.say_as_it_left(store, account);
+            return self.say_as_it_was(store, account);
         }
         let mut arriving = self.arriving(old, store, account, state);
         arriving.check()?;
@@ -765,7 +765,7 @@ impl MoveIn<'_> {
             );
         }
         if self.without_spaces {
-            return self.say_as_it_left(store, account);
+            return self.say_as_it_was(store, account);
         }
         let mut arriving = self.arriving(old, store, account, state);
         let copied = arriving.copy(true).and_then(|copied| {

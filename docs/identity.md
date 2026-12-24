@@ -271,7 +271,9 @@ last lines of `move-out` say so.
 
 With `--without-spaces` either command leaves what is in spaces where it is.
 After `move-in` that is at the old server, where nobody can read it once the
-account is deactivated there. After `move-out` it is still in this store. It is
+account is deactivated there. What is here all the same, from when the account
+left or from an earlier run, is the account's again, and the first of it is
+named. After `move-out` it is still in this store. It is
 also the way to move to a server from before spaces. Coming from one needs
 nothing: `move-in` says that there are none to bring.
 
@@ -341,6 +343,10 @@ server says that, and it goes here when it is gone there. That is named too.
 A server that an account was sent to by another's `move-out` is not told which
 one that was. If the account leaves it, and is fetched again later with
 `move-in` run there, that asks about each space that is not the same at both.
+
+Once the directory names this server it is not the old one that says what the
+account has. A run of `move-in` that only finishes the move brings what was
+written there since the copy, deletes nothing here, and names what is gone there.
 
 A space that somebody else here keeps stays as it is, but for what this account
 wrote in it.

@@ -286,12 +286,13 @@ fn a_move_in_that_the_directory_has_taken_is_finished_without_the_old_server() {
     scene
         .directory
         .twist(move |req| Some(directory_does(&directory, req)));
-    scene.finish().stopped(&[
+    let said = scene.finish().stopped(&[
         "has moved here",
         "what was written to",
         "one thing is left",
         "Run this same command again",
     ]);
+    says(&said, &format!("what is here of {own} is"));
     assert!(whereabouts(&scene).here);
     assert_eq!(notes(&scene.here(), &scene.did, &own), ["one"]);
     // It is there again.
@@ -413,4 +414,31 @@ fn whoever_moves_in_where_they_live_is_given_the_command_that_makes_them_active(
     let said = scene.copy().stopped(&["names this server"]);
     pasted(&scene.dir, &printed(&said, "solarpds activate")).done();
     assert!(whereabouts(&scene).here);
+}
+
+/// A first run brought all of it, and the second is told to leave it there. What was
+/// deleted there in between is then live here again, and is named.
+#[test]
+fn what_an_earlier_run_brought_is_named_when_the_rest_is_left_there() {
+    let scene = Scene::coming("brought");
+    let (own, far) = (scene.own(), scene.far());
+    let there = scene.other.store();
+    // Nothing is written in the one of its own.
+    found(&there, &scene.did, &own, &[FAR], false);
+    write(&there, &scene.did, &far, "one", "x", &[]);
+    drop(there);
+    let named = |said: &str| {
+        let line = said
+            .lines()
+            .find(|line| line.starts_with("what is here of"));
+        let line = line.unwrap_or_default();
+        assert!(line.contains(&own) && line.contains(&far), "{said}");
+    };
+    let plain = scene.run(scene.in_args(), &["--without-spaces"]).done();
+    assert!(!plain.contains("what is here of"), "{plain}");
+    scene.copy().done();
+    let again = scene.run(scene.in_args(), &["--without-spaces"]).done();
+    named(&again);
+    let flags = ["--without-spaces", "--token", "12345-ABCDE"];
+    named(&scene.run(scene.in_args(), &flags).done());
 }
