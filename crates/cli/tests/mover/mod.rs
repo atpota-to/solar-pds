@@ -593,7 +593,12 @@ impl Pds {
                 }
             }
             "com.atproto.identity.getRecommendedDidCredentials" => {
-                // A move that was stopped may have left the account without one.
+                // A move that was stopped may have left the account without the one or
+                // the other.
+                if store.signing_key_public(account).unwrap().is_none() {
+                    let key = SigningKey::from_bytes(Curve::K256, &[0x44; 32]).unwrap();
+                    store.set_signing_key(&account.did, &key).unwrap();
+                }
                 let kem = store.kem_key_or(account, &[0x43; 32]).unwrap();
                 let kem = SigningKey::from_bytes(Curve::P256, &kem).unwrap().public();
                 Reply::json(&json!({
