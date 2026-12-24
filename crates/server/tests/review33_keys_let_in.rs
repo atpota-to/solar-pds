@@ -1,11 +1,12 @@
 //! Third review, of the mend for crowd-5, asked over real connections: somebody
-//! known in a space takes over the registration of an app that they renew from
-//! somebody who is not. Here is what that person is answered afterwards.
+//! known in a space took over the registration of an app that they renewed from
+//! somebody who is not. Here is what that person was answered afterwards.
 //!
-//! They may have four, and those they have taken over count for as long as
-//! anybody else goes on with the app. And taking one over has to be written
-//! down, where a renewal had not: while the disk takes nothing, a stranger is
-//! let in and whoever is on the list is not.
+//! They may have four, and those they had taken over counted for as long as
+//! anybody else went on with the app. And taking one over had to be written
+//! down, where a renewal had not: while the disk took nothing, a stranger was
+//! let in and whoever is on the list was not. So nothing that is live is taken
+//! over any more, and nobody is answered worse for having looked.
 
 #![allow(
     clippy::unwrap_used,

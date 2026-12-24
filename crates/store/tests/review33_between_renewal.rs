@@ -1,7 +1,7 @@
 //! A service that renewed what it asked for is not told that it has lapsed,
-//! whatever became of word that the space was deleted: the mend that lets a
+//! whatever became of word that the space was deleted: the mend that let a
 //! member take over a service, and the one that writes down what came of telling
-//! it, both go by what is remembered of its row.
+//! it, both went by what is remembered of its row.
 
 #![allow(
     clippy::unwrap_used,

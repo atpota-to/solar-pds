@@ -437,9 +437,13 @@ another, and is told to come back for the rest.
 
 While all 64 listeners of a space are live, no stranger's is added. One of
 somebody known in the space takes the place of a stranger's: of whoever has
-the most, the one that ends first. An app renews its listener for whichever of
-its people it asks with, so one that was made for a stranger is taken over by
-the first who is known that it is renewed for, up to four for each.
+the most, the one that ends first. An app has one listener for all of its
+people, and that counts as whoever's it was made for. So one that was made for
+a stranger may have to make way though members use the app too. When the app
+next asks for one of them, ten minutes later at the most while they use it, it
+has a listener again, and that is a member's. A listener that has lapsed passes
+to the next person the app asks for, if whoever it was made for has four
+others.
 
 When 1,000 credentials are remembered that were taken back for spaces nobody
 here has a repo in, and another authority takes one back, the oldest is forgotten

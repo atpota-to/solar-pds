@@ -15,10 +15,11 @@
 //! be told that it has lapsed though it had renewed: it asks again, as it would
 //! have to have done some minutes later.
 //!
-//! Whoever made a registration answers for it, and it counts as theirs. An app
-//! renews one for whichever of its people it asks with, so the first of them who
-//! is known in the space takes it over from somebody who is not, once and for
-//! good. That is written at once.
+//! A registration counts as whoever's made it for as long as it is live,
+//! whoever renews it: an app has one for all of its people, and none of them is
+//! to answer for how many others use. Once it has lapsed, and whoever made it
+//! has as many others as they may, it passes to the next it is renewed for who
+//! has not. That is written at once.
 
 use super::host::policy_now;
 use super::told::GIVE_UP_TRIES;
@@ -282,25 +283,18 @@ fn is_known(conn: &Connection, space: &Hosted, who: &str) -> Result<bool, Error>
     Ok(known.exists((space.id, who, managed))?)
 }
 
-/// Whether `who`, for whom this registration is renewed, answers for it from now
-/// on: if they are known in the space and whoever has answered for it is not,
-/// unless they have as many as they may.
-fn takes_over(
-    conn: &Connection,
-    space: &Hosted,
-    rows: &[Row],
-    id: i64,
-    who: &str,
-    now: i64,
-) -> Result<bool, Error> {
-    let had = rows.iter().find(|row| row.id == id);
-    Ok(match had.filter(|row| row.who != who) {
-        Some(row) => {
-            !has_enough(rows, who, Some(id), now)
-                && !is_known(conn, space, &row.who)?
-                && is_known(conn, space, who)?
-        }
-        None => false,
+/// Whether a registration passes to `who`, for whom it is renewed: if it has
+/// lapsed, and whoever it counts as has as many others as they may, and `who`
+/// has not. Else all of an app's people would be refused for how many one of
+/// them has. Those who did not say who they are get no more places by it than
+/// they may have.
+fn passes_on(rows: &[Row], id: i64, who: &str, now: i64) -> bool {
+    let unnamed = rows.iter().filter(|row| row.is_unnamed()).count();
+    rows.iter().find(|row| row.id == id).is_some_and(|row| {
+        !row.is_live(now)
+            && has_enough(rows, &row.who, Some(id), now)
+            && !has_enough(rows, who, Some(id), now)
+            && (!is_unnamed(who) || row.is_unnamed() || unnamed < MAX_LISTENERS_UNNAMED)
     })
 }
 
@@ -393,8 +387,9 @@ impl Store {
     /// have missed.
     ///
     /// A renewal is only remembered, unless the service was owed word or had
-    /// been told that it had lapsed, or `who` takes the registration over. While
-    /// writes are closed every renewal is, and a new registration is refused.
+    /// been told that it had lapsed, or a registration that had lapsed passes to
+    /// `who`. While writes are closed every renewal is, and a new registration is
+    /// refused, as is one that would have to pass to somebody.
     ///
     /// Whether the service is there and knows the token is for the caller to
     /// have asked, unless [`Store::space_has_listener`].
@@ -411,7 +406,7 @@ impl Store {
         let (until, now) = (micros(listener.expires_micros)?, micros(now_micros)?);
         if let Some((id, expires, NOTHING)) = known(&self.conn, space.id, endpoint, token)? {
             let rows = self.registrations(&self.conn, space.id)?;
-            if !takes_over(&self.conn, space, &rows, id, who, now)? {
+            if !passes_on(&rows, id, who, now) {
                 return self.renew(space, id, (until, expires), &rows, now);
             }
         }
@@ -437,7 +432,7 @@ impl Store {
             Some((id, _, _)) => {
                 let had = rows.iter().find(|row| row.id == id);
                 let had = had.ok_or(Error::Corrupt("a registration is not among its space's"))?;
-                let who = if takes_over(&tx, space, &rows, id, who, now)? {
+                let who = if passes_on(&rows, id, who, now) {
                     who
                 } else {
                     &had.who
