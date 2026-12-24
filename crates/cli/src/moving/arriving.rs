@@ -19,6 +19,7 @@ use super::same::{Going, Side, Way, same_now, way};
 use super::{Few, address, names, recommended, same_key, space_of, typed, unended};
 use crate::now_micros;
 use solarpds_drisl::{Cid, Value};
+use solarpds_fetch::Opened;
 use solarpds_repo::plc::State;
 use solarpds_store::space::{
     ArchiveError, CameFrom, SameAt, Settings, SpaceError, SpaceHead, nothing_written,
@@ -28,6 +29,7 @@ use solarpds_syntax::{SpaceRef, Tid};
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
 use std::fs::File;
+use std::io::Seek;
 
 /// What an account has in spaces, being copied here.
 pub(super) struct Arriving<'a> {
@@ -559,22 +561,30 @@ impl Arriving<'_> {
     /// Has a space here as the old server has it; says whether anything of it was
     /// copied. `moved` is as in [`Arriving::copy`].
     fn have(&mut self, space: SpaceRef<'_>, mut seen: Seen, moved: bool) -> Result<bool, Trouble> {
-        // The space first, which the authority's own repo in it needs here: some
-        // of what is in that is written from the policy and the members.
         let stays = moved && seen.is_cleared() && seen.here.is_written();
         let follows = !stays && !seen.is_same_repo();
+        let clears = follows && seen.is_cleared() && seen.here.is_written();
+        let comes = follows && !clears && seen.there.repo.is_some();
+        // Who is let in there now reads whatever is here once the settings are. So
+        // those wait until the repo is known to be good, which is then twice on the
+        // disk for a while.
+        let whole = if comes && self.is_own(space) {
+            Some(self.fetch_repo(space)?)
+        } else {
+            None
+        };
+        // The space before the repo, which needs it here: some of what is in the
+        // authority's own is written from the policy and the members.
         let mut new = self.bring_settings(space, &mut seen, follows)?;
         if stays {
             self.say_it_stays(space);
             return Ok(new);
         }
-        if follows {
-            if seen.is_cleared() && seen.here.is_written() {
-                self.clear(space)?;
-            } else if seen.there.repo.is_some() {
-                self.bring_repo(space)?;
-                new = true;
-            }
+        if clears {
+            self.clear(space)?;
+        } else if comes {
+            self.bring_repo(space, whole)?;
+            new = true;
         }
         self.settle(space, &seen.there)?;
         Ok(new)
@@ -641,36 +651,73 @@ impl Arriving<'_> {
             .map_err(|e| e.to_string())
     }
 
-    /// Copies the account's repo in a space, in the place of what is here of it.
-    fn bring_repo(&mut self, space: SpaceRef<'_>) -> Result<(), Trouble> {
+    /// Asks for the account's repo in a space.
+    fn open_repo(&self, space: SpaceRef<'_>) -> Result<Opened, Trouble> {
         let query = [
             ("space", space.as_str()),
             ("repo", self.account.did.as_str()),
         ];
-        let server = self.server()?.to_owned();
-        let mut answer = self.old.open("com.atproto.space.getRepo", &query)?;
-        let taken = self.store.space_import_repo_from(
-            self.account,
-            space,
-            &mut answer.body,
-            &server,
-            now_micros()?,
-        );
-        match (taken, answer.body.failure()) {
-            (Ok(_), _) => Ok(()),
-            (Err(_), Some(failure)) => Err(Trouble::This(format!(
-                "the repo did not come whole: {failure}"
-            ))),
-            // It is a record where it comes from, and can be had there.
-            (Err(e @ SpaceError::Archive(ArchiveError::TooDeep(_))), None) => {
-                Err(Trouble::This(format!(
-                    "{e} Take that record out at {}, or give --leave-space {}",
-                    self.old.base,
-                    typed(space.as_str())
-                )))
-            }
-            (Err(e), None) => Err(trouble(&e)),
+        Ok(self.old.open("com.atproto.space.getRepo", &query)?)
+    }
+
+    /// Has the account's repo in a space in a file, whole and good, with nothing
+    /// changed here yet.
+    fn fetch_repo(&self, space: SpaceRef<'_>) -> Result<File, Trouble> {
+        let mut answer = self.open_repo(space)?;
+        let ill = |e: std::io::Error| Trouble::All(e.to_string());
+        let mut file = self.store.scratch().map_err(|e| e.to_string())?;
+        let copied = std::io::copy(&mut answer.body, &mut file);
+        if let Some(failure) = answer.body.failure() {
+            return Err(cut_short(&failure));
         }
+        copied.map_err(ill)?;
+        file.rewind().map_err(ill)?;
+        self.store
+            .space_repo_fits(self.account, space, &mut file, now_micros()?)
+            .map_err(|e| self.no_good(space, &e))?;
+        file.rewind().map_err(ill)?;
+        Ok(file)
+    }
+
+    /// Copies the account's repo in a space, in the place of what is here of it:
+    /// from this file, if it has been fetched, or else as it comes.
+    fn bring_repo(&mut self, space: SpaceRef<'_>, whole: Option<File>) -> Result<(), Trouble> {
+        let server = self.server()?.to_owned();
+        let now = now_micros()?;
+        let (taken, failure) = if let Some(mut file) = whole {
+            let taken =
+                self.store
+                    .space_import_repo_from(self.account, space, &mut file, &server, now);
+            (taken, None)
+        } else {
+            let mut answer = self.open_repo(space)?;
+            let taken = self.store.space_import_repo_from(
+                self.account,
+                space,
+                &mut answer.body,
+                &server,
+                now,
+            );
+            (taken, answer.body.failure())
+        };
+        match (taken, failure) {
+            (Ok(_), _) => Ok(()),
+            (Err(_), Some(failure)) => Err(cut_short(&failure)),
+            (Err(e), None) => Err(self.no_good(space, &e)),
+        }
+    }
+
+    /// The fault of an archive that is not taken in here, or of the store.
+    fn no_good(&self, space: SpaceRef<'_>, e: &SpaceError) -> Trouble {
+        // It is a record where it comes from, and can be had there.
+        if let SpaceError::Archive(ArchiveError::TooDeep(_)) = e {
+            return Trouble::This(format!(
+                "{e} Take that record out at {}, or give --leave-space {}",
+                self.old.base,
+                typed(space.as_str())
+            ));
+        }
+        trouble(e)
     }
 
     /// Deletes what is here of a space, of which the old server has nothing any
@@ -958,6 +1005,11 @@ fn all_here(
         }
     }
     Ok(found)
+}
+
+/// The fault of a repo that did not come to its end.
+fn cut_short(failure: &solarpds_fetch::Error) -> Trouble {
+    Trouble::This(format!("the repo did not come whole: {failure}"))
 }
 
 /// Whether what the store said is of the archive it was given, or of the store.

@@ -186,7 +186,9 @@ it named before, since a server that takes a repo in need not sign it before
 something is written; then each blob the records
 name, asked for by its CID and taken in as it comes; then what the account has
 in spaces, with the blobs those records name; then the preferences, the birth
-date included. The account is here, deactivated, with a new signing key. Last,
+date included. The repo in a space of the account's own is in a file beside the
+store, whole and checked, before the policy and the members are taken in: a space
+whose repo cannot be had is left here as it was. The account is here, deactivated, with a new signing key. Last,
 the old server is asked to email the account a code, and the run says how many
 blobs the records refer to are still not here, which of the DID's rotation
 keys the move will not keep, and the command that finishes it, with all that

@@ -79,6 +79,12 @@ impl World {
         self.store.space_import_repo(&alice, space(uri), input, now)
     }
 
+    /// Whether an archive would be taken in.
+    fn fits(&self, uri: &str, archive: &[u8], now: u64) -> Result<(), SpaceError> {
+        self.store
+            .space_repo_fits(&self.alice, space(uri), &mut &archive[..], now)
+    }
+
     /// Writes records as a client does, with their pictures brought first.
     fn write(&self, uri: &str, records: &Records) {
         for picture in 0..5u8 {
@@ -258,6 +264,8 @@ fn the_revision_is_later_than_the_archives_than_the_repos_and_than_the_clock() {
     let bytes = archive(ALICE, &uri, later + 6 * 60 * 1_000_000, &records);
     let refused = w.import_from(&uri, &mut &bytes[..], later);
     assert!(matches!(refused, Err(SpaceError::FutureRev)), "{refused:?}");
+    let asked = w.fits(&uri, &bytes, later);
+    assert!(matches!(asked, Err(SpaceError::FutureRev)), "{asked:?}");
     assert_eq!(everything(&w.conn, true), before);
 }
 
@@ -293,9 +301,18 @@ fn an_archive_cut_at_any_byte_changes_nothing() {
                 ),
                 "{len}: {read:?}"
             );
+            let asked = w.fits(&uri, &small[..len], START);
+            assert!(
+                matches!(
+                    asked,
+                    Err(SpaceError::Archive(ArchiveError::Star(StarError::CutShort)))
+                ),
+                "{len}: {asked:?}"
+            );
         }
     }
     archive_whole(&mut &small[..]).unwrap();
+    w.fits(&uri, &small, START).unwrap();
     w.import(&uri, &small).unwrap();
 }
 
@@ -549,6 +566,11 @@ fn an_archive_that_is_not_what_it_says_is_refused_and_the_reason_is_said() {
             (want, Err(SpaceError::Archive(why))) => assert_eq!(why, *want, "{name}"),
             other => panic!("{name}: {other:?}"),
         }
+        // Whoever asks first whether it would be taken in is told the same.
+        match w.fits(&uri, &bytes, START) {
+            Err(SpaceError::Archive(why)) => assert_eq!(why, want, "{name}"),
+            other => panic!("{name}: {other:?}"),
+        }
         match w.import(&uri, &bytes) {
             Err(SpaceError::Archive(why)) => {
                 assert_eq!(why, want, "{name}");
@@ -572,6 +594,8 @@ fn an_archive_that_is_not_what_it_says_is_refused_and_the_reason_is_said() {
 
     // Servers have let records in without a type.
     let pairs: [(&str, &[u8]); 2] = [(a, &one), (b, no_type)];
+    w.fits(&uri, &good(&pairs), START).unwrap();
+    assert_eq!(everything(&w.conn, true), before);
     w.import(&uri, &good(&pairs)).unwrap();
     assert_eq!(w.records(&uri)[b], no_type);
 }

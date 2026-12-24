@@ -230,6 +230,41 @@ pub fn archive_whole(input: &mut dyn Read) -> Result<[u8; 32], SpaceError> {
     }
 }
 
+/// Reads what an archive has of a repo, if it is the account's in this space, with a
+/// revision that is not further ahead of `now_micros` than one may be.
+fn head_of(
+    meta: &[u8],
+    account: &Account,
+    space: SpaceRef<'_>,
+    now_micros: u64,
+) -> Result<ArchiveHead, SpaceError> {
+    let head = ArchiveHead::read(meta)?;
+    if head.did != account.did {
+        return Err(ArchiveError::WrongRepo { found: head.did }.into());
+    }
+    if head.space != space.as_str() {
+        return Err(ArchiveError::WrongSpace { found: head.space }.into());
+    }
+    if head.rev.timestamp_micros() > now_micros.saturating_add(MAX_AHEAD_MICROS) {
+        return Err(SpaceError::FutureRev);
+    }
+    Ok(head)
+}
+
+/// The same as [`record_at`], of a record that does not say it is of another
+/// collection.
+fn record_of_its_type<'a>(
+    key: &'a [u8],
+    value: &[u8],
+) -> Result<(RepoPath<'a>, Cid), ArchiveError> {
+    let (path, cid) = record_at(key, value)?;
+    match record_type(value) {
+        Ok(None) => Ok((path, cid)),
+        Ok(Some(kind)) if kind == path.collection() => Ok((path, cid)),
+        _ => Err(ArchiveError::WrongType(path.as_str().to_owned())),
+    }
+}
+
 /// What an archive has under a key, if it is a record and has a record's name.
 fn record_at<'a>(key: &'a [u8], value: &[u8]) -> Result<(RepoPath<'a>, Cid), ArchiveError> {
     star::record(key, value).map_err(|e| {
@@ -366,7 +401,40 @@ impl Store {
         done
     }
 
-    /// The same, once it is known that it may be done.
+    /// Reads an archive to its end and says whether [`Store::space_import_repo_from`]
+    /// would take it in: whether it is of the account's repo in this space, and whole,
+    /// and each record in it is one that is taken. Nothing is done with it. This is for
+    /// a caller that has something else to change before that, and does not want to
+    /// have changed it for an archive that is no good.
+    ///
+    /// Whether its records name blobs too many times is seen only by taking it in.
+    pub fn space_repo_fits(
+        &self,
+        account: &Account,
+        space: SpaceRef<'_>,
+        input: &mut dyn Read,
+        now_micros: u64,
+    ) -> Result<(), SpaceError> {
+        let (mut head, mut all) = (None, SetHash::empty());
+        read_archive(input, &mut |item, _| {
+            match item {
+                Item::Meta(meta) => head = Some(head_of(meta, account, space, now_micros)?),
+                Item::Pair { key, value } => {
+                    let (path, cid) = record_of_its_type(key, value)?;
+                    all.add(path.as_str(), &cid).map_err(too_long)?;
+                }
+                Item::End => {}
+            }
+            Ok(true)
+        })?;
+        match head {
+            Some(head) if head.data == all.data() => Ok(()),
+            Some(_) => Err(ArchiveError::WrongDigest.into()),
+            None => Err(StarError::CutShort.into()),
+        }
+    }
+
+    /// Takes an archive in, once it is known that it may be done.
     fn take_repo_in(
         &mut self,
         account: &Account,
@@ -420,7 +488,10 @@ impl Import<'_> {
         read_archive(input, &mut |item, received| {
             self.received = received;
             match item {
-                Item::Meta(meta) => head = Some(self.accept(meta, space)?),
+                Item::Meta(meta) => {
+                    let now = self.clock.now_micros();
+                    head = Some(head_of(meta, self.account, space, now)?);
+                }
                 Item::Pair { key, value } => self.take(key, value)?,
                 Item::End => {}
             }
@@ -433,30 +504,9 @@ impl Import<'_> {
         self.finish(space, before, &head)
     }
 
-    /// Whether this is an archive of the repo it is to be taken in as.
-    fn accept(&self, meta: &[u8], space: SpaceRef<'_>) -> Result<ArchiveHead, SpaceError> {
-        let head = ArchiveHead::read(meta)?;
-        if head.did != self.account.did {
-            return Err(ArchiveError::WrongRepo { found: head.did }.into());
-        }
-        if head.space != space.as_str() {
-            return Err(ArchiveError::WrongSpace { found: head.space }.into());
-        }
-        let latest = self.clock.now_micros().saturating_add(MAX_AHEAD_MICROS);
-        if head.rev.timestamp_micros() > latest {
-            return Err(SpaceError::FutureRev);
-        }
-        Ok(head)
-    }
-
     /// Takes one record.
     fn take(&mut self, key: &[u8], value: &[u8]) -> Result<(), SpaceError> {
-        let (path, cid) = record_at(key, value)?;
-        match record_type(value) {
-            Ok(None) => {}
-            Ok(Some(kind)) if kind == path.collection() => {}
-            _ => return Err(ArchiveError::WrongType(path.as_str().to_owned()).into()),
-        }
+        let (path, cid) = record_of_its_type(key, value)?;
         let left_out = published(path.as_str());
         if left_out && self.kept.is_none() {
             self.kept = Some(self.all.clone());
