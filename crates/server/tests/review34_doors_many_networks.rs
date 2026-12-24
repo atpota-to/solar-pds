@@ -1,24 +1,24 @@
 //! Fourth review, of the mend 1314376. What somebody known in a space has had
 //! asked of other servers is counted for each network they ask from. So one who
-//! asks from several has a share at each, and there is no end any more to how
-//! long they keep their one turn busy.
+//! asks from several has a share at each, and can keep their one turn busy for as
+//! long as they go on.
 //!
 //! Two of the six turns are never strangers'. They are what lets a member in
 //! while strangers with slow servers have the other four. Here two members ask
 //! again and again, each from five networks, to be told at an address of their
-//! own that never answers. Then those two turns are theirs for as long as they go
-//! on, and the places to wait in as well, and no other member is let in who wants
-//! to be told. Before the mend each of the two had 100 seconds in five minutes,
-//! and then the turns were free.
+//! own that never answers. Then those two turns are theirs, and the places to wait
+//! in as well, and no other member is let in who wants to be told and is not yet:
+//! they are told to come again. `docs/spaces.md` says so, "what is bounded". What
+//! is held here is that this is all that they are told, and that it is over once the
+//! two stop. `oauth/review34_doors_turns.rs` has why it is left so.
 //!
 //! A network here is a /24, or a /48 of IPv6, so one line at home is one. The two
 //! ask from networks that the strangers ask from too, where they are counted
 //! apart.
 //!
-//! The control is the same with the two asking from one network each. Both take
-//! three minutes over real connections and are left out of the run for that. The
-//! same is held in a moment beside the turns, in
-//! `oauth/review34_doors_turns.rs`.
+//! The control is the same with the two asking from one network each, for as long as
+//! it lasts. Both take three minutes over real connections and are left out of the
+//! run for that. The same is held in a moment beside the turns.
 
 #![allow(
     clippy::unwrap_used,
@@ -142,8 +142,8 @@ fn stranger(world: &World, home: &Server, space: &str, from: &str) -> Reply {
 /// answers at once: in seconds from when he first asked. He asks from his own
 /// network again and again, each time about another space. Meanwhile strangers
 /// have what strangers may have, and two other members ask from this many
-/// networks each.
-fn let_in(networks: usize) -> (Vec<u64>, usize) {
+/// networks each, until so many seconds are over.
+fn let_in(networks: usize, stop: u64) -> (Vec<u64>, usize) {
     let world = World::new();
     let ann = Person::new("ann", "home.test");
     let home = start(&world, "home.test", &[&ann]);
@@ -180,10 +180,10 @@ fn let_in(networks: usize) -> (Vec<u64>, usize) {
     let strangers = Networks::first(STRANGERS);
     let theirs = [0, 1].map(|_| Networks::first(networks));
     let members = [(&eve, "eve.test"), (&mal, "mal.test")];
-    let over = AtomicBool::new(false);
+    let (over, stopped) = (AtomicBool::new(false), AtomicBool::new(false));
     let mut heard = Vec::new();
     std::thread::scope(|scope| {
-        let _over = Over(&over);
+        let _over = (Over(&over), Over(&stopped));
         // Four have a turn and two wait for the next, and so do one and one of
         // each of the two members.
         for _ in 0..6 {
@@ -195,9 +195,9 @@ fn let_in(networks: usize) -> (Vec<u64>, usize) {
         }
         for ((who, host), networks) in members.into_iter().zip(&theirs) {
             for _ in 0..2 {
-                let (home, over, space) = (&home, &over, &rooms[0]);
+                let (home, stopped, space) = (&home, &stopped, &rooms[0]);
                 scope.spawn(move || {
-                    goes_on(over, networks, |from| {
+                    goes_on(stopped, networks, |from| {
                         authorize(home, from, who, space, at(host))
                     });
                 });
@@ -214,6 +214,9 @@ fn let_in(networks: usize) -> (Vec<u64>, usize) {
             if began.elapsed() >= FOR {
                 break;
             }
+            if began.elapsed().as_secs() >= stop {
+                stopped.store(true, Ordering::SeqCst);
+            }
             let reply = authorize(&home, "203.0.113.9", &ben, room, at("well.test"));
             match reply.status {
                 200 => heard.push(began.elapsed().as_secs()),
@@ -227,23 +230,24 @@ fn let_in(networks: usize) -> (Vec<u64>, usize) {
     (heard, count)
 }
 
+/// How often of these he was let in with half a minute gone since they were to stop,
+/// or to have had their share: the last of what they asked is over by then.
+fn late(heard: &[u64]) -> usize {
+    heard.iter().filter(|&&at| at >= 130).count()
+}
+
 #[test]
 #[ignore = "it takes three minutes: run it with --ignored"]
-fn a_member_is_let_in_whatever_two_others_do_who_ask_from_five_networks_each() {
-    let (heard, count) = let_in(5);
-    assert!(
-        heard.iter().any(|&at| at >= 130),
-        "of {count} times in {} seconds Ben was let in after so many: {heard:?}",
-        FOR.as_secs()
-    );
+fn a_member_whom_two_others_at_five_networks_each_held_up_is_let_in_once_they_stop() {
+    let (heard, count) = let_in(5, 100);
+    assert!(late(&heard) >= 4, "of {count} times: {heard:?}");
 }
 
 /// The control: from one network each has its 100 seconds, and then Ben is let
-/// in.
+/// in though they go on.
 #[test]
 #[ignore = "it takes three minutes: run it with --ignored"]
 fn a_member_is_let_in_when_two_others_have_had_their_share_at_one_network_each() {
-    let (heard, count) = let_in(1);
-    let late = heard.iter().filter(|&&at| at >= 130).count();
-    assert!(late >= 4, "of {count} times: {heard:?}");
+    let (heard, count) = let_in(1, u64::MAX);
+    assert!(late(&heard) >= 4, "of {count} times: {heard:?}");
 }

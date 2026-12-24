@@ -444,8 +444,8 @@ same. What is sent about one space, be it here or not, takes no room from
 another.
 
 Strangers with slow servers can hold every turn that strangers have. For
-whoever is known in a space there are others, and each of them has a share that
-nobody else uses up. Known is who has an account here, is on the space's list
+whoever is known in a space there are two others, and how often each of them may
+ask is counted apart. Known is who has an account here, is on the space's list
 or was let write by its app, once their token was found to be theirs: where an
 app lets anybody write, that is whoever has. To find that out for a `did:web`
 that was not looked up lately is a stranger's question still, so they may have
@@ -456,6 +456,12 @@ own server may, when those ask from different networks. At one moment they have
 one turn between them. So while an app's own address hangs, the next is told to
 come again, for about two minutes in five at the most if that app asks from one
 network.
+
+While strangers hold every turn of theirs, two people who are known can hold
+those two as well, for as long as they go on: each has to ask from three
+networks or more, and to name addresses that hang. Somebody else who is known
+has to come again then, if their app is new here or wants to be told of changes
+for the first time. Apps that are told already stay so, and nothing is lost.
 
 An app that hangs has no more than its part of the turns, so people are asked
 about at the next one all the same, while those who are asked about there wait

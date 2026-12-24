@@ -552,6 +552,11 @@ impl Asking {
     /// asks from its own, and so does their server, and none of them is to use
     /// up what the next may have. What they have at one moment is theirs
     /// wherever they ask from, or two people could have every turn.
+    ///
+    /// So two of them who ask from several networks each can keep the turns that
+    /// strangers may not have, for as long as they go on. Were what they had at
+    /// all of these held against that, one app that hangs would shut out the
+    /// others of its person whenever strangers have all that is theirs.
     fn count_of(&mut self, asker: &Asker) -> Option<&mut Count> {
         self.counts
             .iter_mut()
