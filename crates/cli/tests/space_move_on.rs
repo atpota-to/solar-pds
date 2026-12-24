@@ -150,3 +150,46 @@ fn what_is_left_where_a_space_went_on_from_is_not_replaced_unasked() {
     assert_eq!(notes(&there, &scene.did, &own), ["third"]);
     assert_eq!(members(&there, &own), Some(vec![]));
 }
+
+#[test]
+fn what_went_on_to_another_server_from_there_is_not_deleted_here() {
+    let scene = Scene::going("not-deleted");
+    let (own, far) = (scene.own(), scene.far());
+    let second = room(&scene.did, "second");
+    for uri in [&own, &second] {
+        found(&scene.here(), &scene.did, uri, &[FAR], false);
+    }
+    for uri in [&own, &second, &far] {
+        write(&scene.here(), &scene.did, uri, "first", "at the first", &[]);
+    }
+    scene.leave(&[]).done();
+    // From there its own space goes on to the third server, and one of them is
+    // deleted before that.
+    let store = scene.other.store();
+    let hosted = store.hosted_space(space(&second)).unwrap().unwrap();
+    store.space_delete(&hosted, now()).unwrap();
+    let last = third(&scene, "third");
+    moved_by_another_tool(&scene, &scene.other, &last);
+    let who = store.account(&scene.did).unwrap().unwrap();
+    store
+        .spaces_left_but(&who, &std::collections::BTreeSet::new())
+        .unwrap();
+    // It comes back without it, and home from there.
+    moved_by_another_tool(&scene, &last, &scene.other);
+    assert_eq!(
+        has(&scene, &scene.other),
+        (None, vec!["first".into()], vec!["first".into()])
+    );
+
+    let went_on = format!(
+        "{own} is not at {} any more, and was not deleted there",
+        scene.other.url
+    );
+    for ran in [scene.copy(), scene.finish()] {
+        let said = ran.done();
+        says(&said, &went_on);
+        assert!(!said.contains(&format!("{own}: ")), "{said}");
+        assert_eq!(notes(&scene.here(), &scene.did, &own), ["first"]);
+        assert_eq!(notes(&scene.here(), &scene.did, &second), [""; 0]);
+    }
+}

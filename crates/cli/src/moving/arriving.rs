@@ -13,7 +13,7 @@
 //! where that is nothing. Where it cannot be told, the account's owner is asked.
 
 use super::into::take_blob;
-use super::listed::{Head, Heard, Listed, each_space, head_there, settings_there};
+use super::listed::{Head, Heard, Listed, each_space, side_there};
 use super::remote::{Failed, Remote};
 use super::same::{Going, Side, Way, same_now, way};
 use super::{Few, address, names, recommended, same_key, space_of, typed, unended};
@@ -195,7 +195,9 @@ impl Arriving<'_> {
             }
             let without = |why| without(&listed.space, why);
             let head = listed.head.clone().map_err(without)?;
-            let seen = self.look(space, head).map_err(|e| without(e.into()))?;
+            let seen = self
+                .look(space, Some(head))
+                .map_err(|e| without(e.into()))?;
             self.is_still(space, seen, &without)
         })?;
         if heard == Heard::NoSuchMethod {
@@ -366,7 +368,7 @@ impl Arriving<'_> {
             return Ok(false);
         }
         let head = listed.head.clone().map_err(Trouble::This)?;
-        let mut seen = self.look(space, head)?;
+        let mut seen = self.look(space, Some(head))?;
         if !moved && self.is_to_go(space) {
             seen.replace();
         }
@@ -401,13 +403,7 @@ impl Arriving<'_> {
         if !here.is_live() && !here.is_written() && !was && !self.is_to_go(space) {
             return Ok(None);
         }
-        let (settings, file) = self.settings(space)?;
-        let head = match settings {
-            Settings::Deleted => None,
-            _ => head_there(self.old, space.as_str(), &self.account.did)?,
-        };
-        self.seen(space, Side::there(settings, head), file)
-            .map(Some)
+        self.look(space, None).map(Some)
     }
 
     /// The fault of a list that leaves out a space of which the old server says,
@@ -427,32 +423,10 @@ impl Arriving<'_> {
         ))
     }
 
-    /// Looks at a space that is on the old server's list, where the account's
-    /// repo in it stands there at `head`.
-    fn look(&self, space: SpaceRef<'_>, head: Option<Head>) -> Result<Seen, Trouble> {
-        let (settings, file) = self.settings(space)?;
-        // What a list still says of one that is gone is nothing to go by.
-        let head = head.filter(|_| settings != Settings::Deleted);
-        self.seen(space, Side::there(settings, head), file)
-    }
-
-    /// The settings that the old server has of a space, if it is the account's
-    /// own, and the archive they came in.
-    fn settings(&self, space: SpaceRef<'_>) -> Result<(Settings, Option<File>), Failed> {
-        if self.is_own(space) {
-            settings_there(self.old, space, self.store)
-        } else {
-            Ok((Settings::Not, None))
-        }
-    }
-
-    /// Decides on a space of which that is there.
-    fn seen(
-        &self,
-        space: SpaceRef<'_>,
-        there: Side,
-        settings: Option<File>,
-    ) -> Result<Seen, Trouble> {
+    /// Looks at a space, and decides on it. `head` is what the old server's list
+    /// says of the account's repo in it, if it names it.
+    fn look(&self, space: SpaceRef<'_>, head: Option<Option<Head>>) -> Result<Seen, Trouble> {
+        let (there, settings) = side_there(self.old, space, &self.account.did, self.store, head)?;
         let (here, known) = Side::here(self.store, self.account, space)?;
         let way = way(Going::In, &here, &there, known.as_ref(), self.server()?);
         Ok(Seen {
@@ -476,7 +450,14 @@ impl Arriving<'_> {
             Way::Ask => Err(Trouble::This(self.both(space, &seen))),
             Way::Ours => {
                 self.settings_too(space, &mut seen)?;
-                if seen.here.settings == Settings::Deleted {
+                if seen.there.is_left_over() {
+                    if seen.here.is_live() || seen.here.is_written() {
+                        println!(
+                            "{space} is not at {from} any more, and was not deleted there: it was \
+                             taken to another server from there. What is here of it is left as it is"
+                        );
+                    }
+                } else if seen.here.settings == Settings::Deleted {
                     println!(
                         "{space} was deleted here, and {from} still has it: it is left there, and \
                          stays deleted here"
@@ -769,7 +750,7 @@ impl Arriving<'_> {
                  there"
             );
         }
-        let theirs = if seen.there.is_nothing() {
+        let theirs = if seen.is_gone() {
             "nothing of it"
         } else {
             "something else"
@@ -809,7 +790,7 @@ impl Seen {
     /// Whether there is nothing of it there: no space, if it is the account's own,
     /// and no repo in any other.
     fn is_gone(&self) -> bool {
-        self.there.is_nothing()
+        self.there.settings == Settings::Deleted || self.there.is_nothing()
     }
 
     /// Whether the account has nothing in it there.

@@ -314,12 +314,14 @@ server is asked for each space by its name, and has to answer that there is no
 such space, or no repo of the account's in it. A space that its list leaves out
 and that it has is a fault of that server's, and stops the move.
 
-A server that answers so is believed, though, also when it is wrong. One that was
-itself put back to a copy from before the space was made answers so. So does one
-that the account has left since, for a space that went on to the next server: if
-the account then came back to it without its spaces, and comes here from there,
-what is here of them is deleted, though the server in between still has them.
-Each is named when it is deleted.
+A space of the account's own that went on to another server from the one that is
+asked is not there any more, and what was written in it is. It was not deleted
+then: `move-in` leaves what is here of it as it is, and says so, and `move-out`
+asks before one of that name takes the place of what is left there.
+
+A server that answers so is believed, though, also when it is wrong: one that was
+itself put back to a copy from before the space was made answers so. Each space
+is named when it is deleted.
 
 A server that an account was sent to by another's `move-out` is not told which
 one that was. If the account leaves it, and is fetched again later with
