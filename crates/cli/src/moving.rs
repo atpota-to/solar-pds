@@ -14,6 +14,7 @@
 //! This file has what both ways do with the DID's state and with the store.
 
 mod arriving;
+mod asked;
 mod into;
 mod leaving;
 mod listed;

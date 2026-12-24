@@ -160,7 +160,10 @@ fn what_is_taken_back_after_a_second_move_out_stopped_is_not_there_unasked() {
         let again = scene.leave(&[]);
         if !again.ok {
             // Which is right where some of it had got there.
-            says(&again.said, "nobody can tell which is to stay");
+            says(
+                &again.said,
+                "it is not known here which of the two is the later",
+            );
             return;
         }
         let there = has(&scene.other.store(), scene, uris);

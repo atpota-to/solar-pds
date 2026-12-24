@@ -14,6 +14,7 @@
 //! account comes home, what the other server has of them then is what became of
 //! them.
 
+use super::asked::{what_is_here, what_is_there};
 use super::listed::{Head, each_space, head_there, settings_there, side_there};
 use super::remote::{Failed, Remote, object};
 use super::same::{Going, Side, Way, half_sent, same_now, way};
@@ -255,8 +256,8 @@ impl Leaving<'_> {
             return Ok(looked);
         }
         println!(
-            "{} of {did}'s spaces have something at {to} that did not come from here, and something \
-             else here, and nobody can tell which is to stay:",
+            "{} of {did}'s spaces have something at {to} and something else here, and it is not known \
+             here which of the two is the later, or whether one has all that the other has:",
             asked.all
         );
         for told in told {
@@ -438,62 +439,23 @@ impl Leaving<'_> {
         there: Result<Side, String>,
     ) -> Result<String, String> {
         let (did, to) = (&self.account.did, &self.new.base);
-        let fault = |e: solarpds_store::Error| e.to_string();
         let named = typed(space.as_str());
-        let ours = if here.settings == Settings::Deleted {
+        let deleted = here.settings == Settings::Deleted;
+        let ours = if deleted {
             format!("{did} has deleted it here")
         } else {
-            let mut ours = match self.head(space)? {
-                Some(head) => format!(
-                    "here there are {} records in it, at revision {}",
-                    self.store
-                        .space_size(&head, u64::MAX)
-                        .map_err(fault)?
-                        .records,
-                    head.rev
-                ),
-                None => format!("here {did} has no repo in it"),
-            };
-            if let Some(hosted) = self.store.hosted_space(space).map_err(fault)?
-                && here.is_live()
-            {
-                let mut members = 0u32;
-                self.store
-                    .space_members(&hosted, None, &mut |_, _| {
-                        members += 1;
-                        true
-                    })
-                    .map_err(fault)?;
-                ours.push_str(&format!(", and {members} members"));
-            }
-            ours
+            what_is_here(self.store, self.account, space, here)?
+        };
+        let replace = if deleted {
+            "have it deleted there too"
+        } else if !here.is_written() && there.as_ref().is_ok_and(Side::is_written) {
+            "have what is written there deleted, as nothing is here"
+        } else {
+            "have what is here take the place of what is there"
         };
         let theirs = match there {
             Err(why) => format!("what {to} has is not known: {}", unended(&why)),
-            Ok(there) => {
-                let mut theirs = match there.repo {
-                    Some(repo) if there.is_left_over() => format!(
-                        "{to} has what was written in it before it went on from there, at revision \
-                         {}",
-                        repo.rev
-                    ),
-                    Some(repo) => format!("{to} has a repo in it at revision {}", repo.rev),
-                    None => format!("{to} has no repo in it"),
-                };
-                if there.is_live() {
-                    theirs.push_str(if there.settings == here.settings {
-                        ", and the same policy and members"
-                    } else {
-                        ", and another policy or other members"
-                    });
-                }
-                theirs
-            }
-        };
-        let replace = if here.settings == Settings::Deleted {
-            "have it deleted there too"
-        } else {
-            "have what is here take the place of what is there"
+            Ok(there) => what_is_there(to, did, here, &there),
         };
         Ok(format!(
             "{space}: {ours}; {theirs}. Give --replace-space {named} to {replace}, or --leave-space \

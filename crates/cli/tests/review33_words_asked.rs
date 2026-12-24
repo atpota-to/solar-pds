@@ -98,6 +98,31 @@ fn a_space_with_nothing_in_it_is_not_said_to_have_something_else() {
          is {left:?}:\n{taken}",
         asks.said
     );
+    says(
+        &asks.said,
+        &format!("--replace-space {far} to have what is here deleted"),
+    );
+}
+
+/// The same of a space of its own, which an app has made there again with other
+/// members, and in which the account has written nothing yet.
+#[test]
+fn a_space_that_was_made_again_and_not_written_in_is_said_to_be_that() {
+    let scene = Scene::going("r33-words-made-there");
+    let own = scene.own();
+    found(&scene.here(), &scene.did, &own, &[&scene.stays], false);
+    write(&scene.here(), &scene.did, &own, "one", "years of it", &[]);
+    scene.leave(&["--without-spaces"]).done();
+    found(&scene.other.store(), &scene.did, &own, &[], false);
+    let (did, from) = (&scene.did, &scene.other.url);
+    scene.copy().stopped(&[
+        &format!(
+            "{from} has it with nothing of {did}'s in it, and another policy or other members"
+        ),
+        &format!("--replace-space {own} to have what {did} wrote in it here deleted"),
+        &format!("where nobody can read it once {did} is deactivated there"),
+    ]);
+    assert_eq!(notes(&scene.here(), did, &own), ["one"]);
 }
 
 /// `move-out` does name where each side is, by a revision, which nobody reads as a

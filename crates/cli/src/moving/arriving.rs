@@ -12,6 +12,7 @@
 //! since it was the same there gives way to what the old server has now, also
 //! where that is nothing. Where it cannot be told, the account's owner is asked.
 
+use super::asked::{what_is_here, what_is_there};
 use super::into::{kem_key, take_blob};
 use super::listed::{Head, Heard, Listed, each_space, side_there};
 use super::remote::{Failed, Remote, object, text_of};
@@ -286,7 +287,7 @@ impl Arriving<'_> {
             Way::Ask => {
                 return Err(format!(
                     "{space}: {}. Run move-in again without --token",
-                    self.both(space, &seen)
+                    self.both(space, &seen)?
                 ));
             }
             Way::Theirs if gone && seen.here.is_live() => {
@@ -533,9 +534,10 @@ impl Arriving<'_> {
         let (did, from) = (&self.account.did, &self.old.base);
         match seen.way {
             Way::Ask if moved => Err(Trouble::This(format!(
-                "what is here did not come from {from}, and is left"
+                "it is not known here which is the later, what is here or what {from} has, and what \
+                 is here is left"
             ))),
-            Way::Ask => Err(Trouble::This(self.both(space, &seen))),
+            Way::Ask => Err(Trouble::This(self.both(space, &seen)?)),
             Way::Ours => {
                 self.settings_too(space, &mut seen)?;
                 if seen.there.is_left_over() {
@@ -907,23 +909,21 @@ impl Arriving<'_> {
         }
     }
 
-    /// Says that both servers have something of a space, and how to have which.
-    fn both(&self, space: SpaceRef<'_>, seen: &Seen) -> String {
+    /// Says what both servers have of a space, and how to have which.
+    fn both(&self, space: SpaceRef<'_>, seen: &Seen) -> Result<String, String> {
         let (did, from) = (&self.account.did, &self.old.base);
         let named = typed(space.as_str());
+        let theirs = what_is_there(from, did, &seen.here, &seen.there);
+        let unread = format!("where nobody can read it once {did} is deactivated there");
         if seen.here.settings == Settings::Deleted {
-            return format!(
-                "{did} deleted it here, and {from} has it, from before or changed since. Nothing of \
-                 it was changed here. Give --replace-space {named} to have it here again as {from} \
-                 has it, or --leave-space {named} to leave it deleted here and leave there what is \
-                 there"
-            );
+            return Ok(format!(
+                "{did} deleted it here, and what {from} has is from before or changed since: \
+                 {theirs}. Nothing of it was changed here. Give --replace-space {named} to have it \
+                 here again as {from} has it, or --leave-space {named} to leave it deleted here and \
+                 leave there what is there, {unread}"
+            ));
         }
-        let theirs = if seen.is_gone() {
-            "nothing of it"
-        } else {
-            "something else"
-        };
+        let ours = what_is_here(self.store, self.account, space, &seen.here)?;
         let live = seen.here.is_live();
         let export = if seen.here.is_written() {
             format!(
@@ -939,12 +939,34 @@ impl Arriving<'_> {
         } else {
             String::new()
         };
-        format!(
-            "{did} has something in it here that did not come from {from}, and {from} has {theirs}. \
-             Nothing of it was changed here{export}. Give --replace-space {named} to have what \
-             {from} has take its place, or --leave-space {named} to keep what is here and leave \
-             there what is there"
-        )
+        // Nothing takes the place of what is here where nothing is there, and whoever
+        // is asked is to read that.
+        let goes = seen.is_cleared() && seen.here.is_written();
+        let (unknown, replace, leave) = if goes && !seen.there.is_live() {
+            (
+                "whether what is here has ever been there",
+                "have what is here deleted".to_owned(),
+                "keep it".to_owned(),
+            )
+        } else {
+            (
+                "which of the two is the later, or whether one has all that the other has",
+                if goes {
+                    format!(
+                        "have what {did} wrote in it here deleted, and the policy and the members as \
+                         {from} has them"
+                    )
+                } else {
+                    format!("have what {from} has take the place of what is here")
+                },
+                format!("keep what is here and leave there what is there, {unread}"),
+            )
+        };
+        Ok(format!(
+            "{did} has something in it here, and it is not known here {unknown}: {ours}; {theirs}. \
+             Nothing of it was changed here{export}. Give --replace-space {named} to {replace}, or \
+             --leave-space {named} to {leave}"
+        ))
     }
 }
 

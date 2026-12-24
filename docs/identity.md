@@ -302,8 +302,11 @@ they change anything of the space:
   `move-out`. One that was deleted here stays deleted, and is deleted there. What
   is here is also sent where the new server has nothing of the space, for
   whatever reason: the account is here, and so is the space.
+- One that was deleted there and changed here since stays here. `move-in` names it
+  and goes on: what was written here is nowhere else.
 - If both have changed it, or it is not known that it ever was the same, nobody
-  guesses. The space is named, with how to have which, nothing of it is changed,
+  guesses. The space is named, with what each has of it, when that was last changed
+  or copied there and how to have which, nothing of it is changed,
   and the move stops before anything is final. `move-out` stops before the account
   is deactivated here, and changes nothing at either server. Only one that has the
   same policy and members as the other, and no repo of the account's in it, gives
