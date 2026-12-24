@@ -86,8 +86,8 @@ fn told(here: &Store, other: &Store) {
 
 /// Two who have an account here write in the space of somebody who keeps it here,
 /// and the later one is taken out. The keeper leaves without the space, an app
-/// brings it after them, and they come home with `--replace-space`. Nothing was
-/// owed to anybody before that. `running` is whether the server here runs while
+/// brings it after them, and they come home with `--replace-space`. Nothing is
+/// owed to anybody any more before that. `running` is whether the server here runs while
 /// they do, and so tells the old one again what the first run has it tell.
 fn taken_out(name: &str, running: bool) {
     let scene = Scene::going(name);
@@ -112,6 +112,11 @@ fn taken_out(name: &str, running: bool) {
     there
         .space_meta_import(&who, space(&own), &mut &meta[..], now())
         .unwrap();
+    assert_eq!(writer_at(&there, &own, &late), None);
+    // The server that the space went to is told of who else has written in it, and not
+    // of whoever was taken out.
+    told(&scene.here(), &there);
+    assert!(writer_at(&there, &own, &scene.stays).is_some());
     assert_eq!(writer_at(&there, &own, &late), None);
 
     let replace = ["--replace-space", &own];
