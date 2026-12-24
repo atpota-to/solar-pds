@@ -74,8 +74,9 @@ is the option of a smaller board, and better use of the power it has:
 - **Small enough for small boards.** A Pi Zero 2 W has 512 MB of memory and
   idles at about 0.6 W. The longer-term dare is an ESP32-S3 with 8 MB of PSRAM,
   at an estimated third of that.
-- **One binary, one SQLite file, blobs on disk.** A backup or an update is a
-  file copy.
+- **One binary, one SQLite file, blobs on disk.** An update is a file copy, and a
+  [backup](docs/power.md#making-a-copy) is a copy of the store and of the folder
+  its blobs are in.
 - **Heavy work waits for spare power.** Backups, repo exports and other big jobs
   run when power is plentiful: whenever they're due on wall power, and on solar
   only once the battery is full and the panel is still producing.
