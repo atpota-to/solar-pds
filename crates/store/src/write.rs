@@ -257,6 +257,48 @@ fn key_from_bytes(bytes: &[u8]) -> Result<SigningKey, Error> {
     SigningKey::from_bytes(curve, secret).map_err(|_| corrupt())
 }
 
+/// A commit of this repo at this revision, signed with this key: its CID and its
+/// bytes.
+fn signed(did: &str, rev: Tid, root: Cid, key: &SigningKey) -> (Cid, Vec<u8>) {
+    let mut bytes = Vec::new();
+    Commit::sign(did, rev, root, None, key).encode(&mut bytes);
+    (Cid::of_drisl(&bytes), bytes)
+}
+
+/// Signs what an account's repo holds once more, as its next revision, if the
+/// commit it stands at is not signed with the account's key here. So it is after
+/// a move, until the account writes something: the commit is as it came, and
+/// whoever goes by the DID document from now on finds only this store's key
+/// there, and cannot check it. Nothing is done if there is no key here, or the
+/// document names another, or no revision can follow.
+pub(crate) fn sign_head(tx: &Transaction<'_>, id: i64, now_micros: u64) -> Result<(), Error> {
+    type Row = (Vec<u8>, Option<Vec<u8>>, Option<Vec<u8>>);
+    let (commit, key, doc): Row = tx
+        .prepare_cached("SELECT commit_bytes, signing_key, did_doc FROM account WHERE id = ?1")?
+        .query_row([id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+    let Some(key) = key.as_deref().map(key_from_bytes).transpose()? else {
+        return Ok(());
+    };
+    let is_named = doc.is_none_or(|doc| {
+        Value::decode(&doc).is_ok_and(|doc| atproto_key(&doc) == Some(key.public()))
+    });
+    let commit =
+        Commit::decode(&commit).map_err(|_| Error::Corrupt("a stored commit is malformed"))?;
+    if !is_named || commit.verify(&key.public()).is_ok() {
+        return Ok(());
+    }
+    let next = Tid::next(Some(commit.rev), now_micros, CLOCK_ID);
+    let Some((rev, number)) = next.and_then(|rev| Some((rev, rev_value(rev)?))) else {
+        return Ok(());
+    };
+    let (cid, bytes) = signed(&commit.did, rev, commit.data, &key);
+    tx.prepare_cached(
+        "UPDATE account SET commit_cid = ?2, commit_bytes = ?3, rev = ?4 WHERE id = ?1",
+    )?
+    .execute((id, cid.as_bytes().as_slice(), &bytes, number))?;
+    Ok(())
+}
+
 /// Appends an event and returns its number. The number is part of the
 /// frame, so the row goes in first to learn it.
 ///
@@ -731,10 +773,7 @@ impl Store {
             .map_err(WriteError::Tree)?;
         let rev = Tid::next(Some(account.rev), now_micros, CLOCK_ID).ok_or(WriteError::Clock)?;
         let rev_number = rev_value(rev).ok_or(WriteError::Clock)?;
-        let commit = Commit::sign(did, rev, change.root, None, &key);
-        let mut commit_bytes = Vec::new();
-        commit.encode(&mut commit_bytes);
-        let commit_cid = Cid::of_drisl(&commit_bytes);
+        let (commit_cid, commit_bytes) = signed(did, rev, change.root, &key);
 
         // What the event carries: the commit, the new nodes, the unchanged
         // nodes that prove the change, and the new records.

@@ -58,7 +58,8 @@ impl Store {
     /// Activates an account, as when one moved in is ready: relays are told
     /// it is active, who it is, and where its repo stands, in that order, as
     /// the reference tells them, so that one that has never seen it can
-    /// start from its current commit. What others here wrote in its spaces is
+    /// start from its current commit, which is signed anew if it is not signed
+    /// with the account's key here. What others here wrote in its spaces is
     /// judged here from then on. Nothing happens to one already active.
     pub fn activate(&self, did: &str, now_micros: u64) -> Result<(), Error> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
@@ -69,6 +70,7 @@ impl Store {
         if status.is_none() {
             return Ok(());
         }
+        crate::write::sign_head(&tx, id, now_micros)?;
         let (commit, rev, commit_bytes, handle): (Vec<u8>, i64, Vec<u8>, Option<String>) = tx
             .query_row(
                 "SELECT commit_cid, rev, commit_bytes, handle FROM account WHERE id = ?1",

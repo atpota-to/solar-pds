@@ -133,7 +133,10 @@ change it, and the firehose tells relays, as the reference tells them: an
 `#account` event when an account is deactivated, and on activation an
 `#account` event, an `#identity` event and a `#sync` event carrying the
 signed commit, so that a relay that has never seen the repo can start from
-it. Activation is refused while the stored DID document names another key
+it. A commit that another server signed, as an account that comes here has
+it, is signed anew then with the account's key here, over the same tree and
+at the next revision: only that key is in the DID document by now, for
+relays and for the next server to check it by. Activation is refused while the stored DID document names another key
 than the one the store signs with, since relays would refuse the repo.
 
 A deactivated account, as in the reference: `getRepoStatus` and `listRepos`

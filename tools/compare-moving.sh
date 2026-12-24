@@ -148,6 +148,7 @@ solarpds("move-in", store, *moving)
 assert status_here(did) == "deactivated"
 listed = solarpds("accounts", store)
 assert latest["cid"] in listed, (latest, listed)
+copied = sqlite3.connect(store).execute("SELECT commit_cid, data_cid FROM account WHERE did = ?", (did,)).fetchone()
 code = sqlite3.connect(f"{work}/reference/account.sqlite").execute(
     "SELECT token FROM email_token WHERE purpose = 'plc_operation' AND did = ?", (did,)).fetchone()[0]
 solarpds("move-in", store, *moving, "--token", code)
@@ -161,6 +162,13 @@ assert xrpc("GET", "com.atproto.sync.getRepoStatus", query=f"?did={did}")["activ
 here = sqlite3.connect(store)
 blobs = here.execute("SELECT count(*) FROM blob b JOIN account a ON a.id = b.account WHERE a.did = ?", (did,)).fetchone()[0]
 assert blobs == 2, blobs
+# The commit is this store's too, over the same tree: the repo is taken in where
+# only the key that the identity names now is believed.
+data_root = lambda: here.execute("SELECT commit_cid, data_cid FROM account WHERE did = ?", (did,)).fetchone()
+assert data_root()[1] == copied[1] and data_root()[0] != copied[0], (copied, data_root())
+solarpds("export", store, did, f"{work}/moved.car")
+solarpds("import", f"{work}/checked.db", f"{work}/moved.car", "--did", did,
+         "--key", data["verificationMethods"]["atproto"])
 # So is the key that others' credentials are read with, and the spaces are here
 # as they were there: also what the two servers write themselves of the policy
 # and the members.
@@ -170,7 +178,7 @@ for where in (own, theirs):
 assert kept_here(own)[0] == 1 and kept_here(own)[1] >= 1 and kept_here(own)[2] == 2, kept_here(own)
 print("its two spaces came with it, with the digests they had there, the members of its own and their picture")
 print(f"moved in: {did} names https://pds.solar.test, is active here and deactivated on the reference, "
-      f"with its commit {latest['cid']} unchanged and its image")
+      f"with the tree of its commit {latest['cid']}, signed anew, and its image")
 
 # Written to here, then out again.
 with open(f"{work}/post.json", "w") as f:

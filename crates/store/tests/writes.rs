@@ -509,6 +509,67 @@ fn an_imported_repo_is_written_to_with_its_key() {
     );
 }
 
+/// Somebody who comes here has a commit that the server they left has signed.
+/// Once they are active here it is this store's, at the same tree, and whoever
+/// hears of it can check it. That is done once, and never without the key, or for
+/// a document that names another.
+#[test]
+fn a_commit_that_another_server_signed_is_signed_anew_when_the_account_is_activated() {
+    let key_here = key();
+    let other = SigningKey::from_bytes(Curve::K256, &[0x22; 32]).unwrap();
+    // By which key the document names; none if it is not kept.
+    for (name, names, anew) in [
+        ("named", Some(&key_here), true),
+        ("none", None, true),
+        ("other", Some(&other), false),
+        ("no-key", Some(&key_here), false),
+    ] {
+        let dir = TempDir::new(&format!("signed-anew-{name}"));
+        let mut store = Store::open(&dir.file("s.db")).unwrap();
+        let repo = Repo::build(DID, 50, 9);
+        let options = ImportOptions {
+            deactivated: true,
+            ..ImportOptions::default()
+        };
+        store.import_repo(&mut &repo.car()[..], &options).unwrap();
+        if name != "no-key" {
+            store.set_signing_key(DID, &key_here).unwrap();
+        }
+        if let Some(names) = names {
+            store
+                .set_identity(DID, Some("w.test"), &doc_naming(names), START)
+                .unwrap();
+        }
+        let was = store.account(DID).unwrap().unwrap();
+        let last = store.event_range().unwrap().map_or(0, |(_, last)| last);
+        store.activate(DID, START + 1).unwrap();
+        let is = store.account(DID).unwrap().unwrap();
+        assert_eq!(is.data, was.data);
+        assert_eq!(is.rev > was.rev, anew, "{name}");
+        assert_eq!(is.commit != was.commit, anew, "{name}");
+
+        let events = store.events_after(last, 10).unwrap();
+        let (_, sync) = frame(&events.last().unwrap().1);
+        assert_eq!(text(sync.get("rev").unwrap()), is.rev.to_string());
+        let Some(Value::Bytes(car)) = sync.get("blocks") else {
+            panic!("no blocks")
+        };
+        let (cid, bytes) = CarReader::new(car.as_slice())
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap();
+        assert_eq!(cid, is.commit);
+        let commit = Commit::decode(bytes).unwrap();
+        assert_eq!(commit.verify(&key_here.public()).is_ok(), anew, "{name}");
+
+        // Once is enough.
+        store.deactivate(DID, START + 2).unwrap();
+        store.activate(DID, START + 3).unwrap();
+        assert_eq!(store.account(DID).unwrap().unwrap(), is, "{name}");
+    }
+}
+
 /// Old events are trimmed a few at a time, and a number is never used
 /// twice.
 #[test]
