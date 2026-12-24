@@ -12,6 +12,10 @@
 //! What stands here is only then as it was if it was the same at this very
 //! server, since it may never have been given to another. What stands there is
 //! known by what was the same anywhere: it is no more than what came by here.
+//! But the store is not told when another server fetches what is here. What is
+//! there may be as it was because something of here was deleted there again: a
+//! repo then has a later revision than it had there, and settings have nothing
+//! to tell it by.
 
 use super::address;
 use super::listed::Head;
@@ -211,13 +215,20 @@ pub(super) fn way(
         settings
             || match known {
                 None => !there.is_live(),
-                Some(known) => there.settings == known.settings,
+                // An account that comes here has left here, and may have had what
+                // was changed here with it.
+                Some(known) => {
+                    there.settings == known.settings && (going == Going::Out || !here.is_live())
+                }
             },
         repo || match known {
             None => there.repo.is_none(),
-            Some(known) => known.there.is_some_and(|(_, then)| {
-                there.repo.map_or(nothing, |repo| repo.all) == then
-                    || there.repo.and_then(|repo| repo.written) == Some(known.here)
+            Some(known) => known.there.is_some_and(|(rev, then)| {
+                let counts = known.server.is_empty() || known.server == server;
+                let later = |repo: Repo| counts && repo.rev > rev;
+                !there.repo.is_some_and(later)
+                    && (there.repo.map_or(nothing, |repo| repo.all) == then
+                        || there.repo.and_then(|repo| repo.written) == Some(known.here))
             }),
         },
     );
@@ -349,7 +360,7 @@ mod tests {
             settings: settings(one),
             here: digest(here),
             there: (there != b'?').then(|| {
-                let rev = if there == b'-' { 0 } else { 5 };
+                let rev = if there == b'-' { 0 } else { 7 };
                 (at(rev), digest(there))
             }),
         }
@@ -426,7 +437,9 @@ mod tests {
             for (here, there, expected) in [
                 ("sa", "sA", [Same, Same]),
                 ("sa", "tA", [Theirs, Theirs]),
-                ("ta", "sA", [Ours, Ours]),
+                // It may have gone along when the account left here, and been taken
+                // back there: nothing tells of that.
+                ("ta", "sA", [Ask, Ours]),
                 ("ta", "uA", [Ask, Ask]),
                 ("ta", "tA", [Same, Same]),
                 ("sb", "tA", [Ask, Ask]),
@@ -524,10 +537,29 @@ mod tests {
     fn a_server_that_was_put_back_to_an_older_copy_is_not_believed() {
         let far = known(THIS, true, ".aA");
         let here = side(".a", 9, true);
-        for (rev, expected) in [(4, Ask), (5, Theirs), (6, Theirs)] {
+        for (rev, expected) in [(6, Ask), (7, Theirs), (8, Theirs)] {
             let there = side(".b", rev, false);
             for going in [In, Out] {
                 assert_eq!(way(going, &here, &there, Some(&far), THIS), expected);
+            }
+        }
+    }
+
+    /// Another server has fetched what is here, and something of it was deleted there
+    /// again. Only the revision tells that the repo has been written to.
+    #[test]
+    fn what_is_there_as_it_was_and_was_written_to_since_is_asked_about() {
+        for (server, later) in [(THIS, Ask), ("", Ask), (THIRD, Ours)] {
+            let far = known(server, false, ".aA");
+            for (rev, expected) in [(6, Ours), (7, Ours), (8, later)] {
+                // One that was put back knows nothing, and is known all the same.
+                let (here, there) = (side(".b", 9, true), side(".A", rev, false));
+                for going in [In, Out] {
+                    assert_eq!(way(going, &here, &there, Some(&far), THIS), expected);
+                }
+                // Nobody has to be asked where what is here has not been changed.
+                let here = side(".a", 9, true);
+                assert_eq!(way(In, &here, &there, Some(&far), THIS), Same);
             }
         }
     }

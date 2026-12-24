@@ -294,8 +294,13 @@ they change anything of the space:
   way to that without a question.
 
 Whether something was changed is told by the digest of what the account wrote,
-and by one of the policy and the members. A revision tells nothing: two servers
-that do not know of each other each count on.
+and by one of the policy and the members. Which revision is the later tells
+nothing: two servers that do not know of each other each count on. But what is at
+the other server just as it once was, at a later revision than it had there then,
+has been written to: what was changed here may have been there and been taken back
+since. That is asked about too, if it is not the same here. The policy and the
+members have no revision to tell that by, so `move-in` asks whenever they were
+changed here since.
 
 `--replace-space <space>` has what the account has where it is take the place of
 what the server it goes to has, also where that is nothing, and in a space of

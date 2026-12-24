@@ -20,6 +20,8 @@ use mover::*;
 use review31_moving::Scene;
 use review32_home::*;
 use serde_json::{Value as Json, json};
+use solarpds_store::space::SpaceWrite;
+use solarpds_syntax::{Did, RepoPath};
 
 /// Has the list of a server leave these spaces out.
 fn leaves_out(pds: &Pds, out: &[&String]) {
@@ -192,4 +194,57 @@ fn what_went_on_to_another_server_from_there_is_not_deleted_here() {
         assert_eq!(notes(&scene.here(), &scene.did, &own), ["first"]);
         assert_eq!(notes(&scene.here(), &scene.did, &second), [""; 0]);
     }
+}
+
+/// Two servers of one's own, each of which fetches the account with `move-in`: the
+/// one that it is fetched from is not told what went along.
+#[test]
+fn what_was_deleted_at_the_server_that_fetched_it_does_not_come_back() {
+    let scene = Scene::coming("fetched");
+    let (own, far, did) = (scene.own(), scene.far(), scene.did.as_str());
+    let there = scene.other.store();
+    found(&there, did, &own, &[FAR], false);
+    write(&there, did, &far, "letters", "years", &[]);
+    scene.copy().done();
+    scene.finish().done();
+    write(&scene.here(), did, &far, "secret", "not for long", &[]);
+    enrol(&scene.here(), &own, &[&scene.stays]);
+
+    let first = Pds::start(&scene.dir, "here", &scene.directory);
+    let args = scene.in_args().into_iter().map(|word| match word {
+        "here.db" => "other.db",
+        "here.test" => "other.test",
+        word if word == scene.other.url => &first.url,
+        word => word,
+    });
+    let args: Vec<&str> = args.collect();
+    // That one was never told that both came here from there, and asks.
+    let more = ["--replace-space", &own, "--replace-space", &far];
+    scene.run(args.clone(), &more).done();
+    scene.run(args, &TOKEN).done();
+    let who = there.account(did).unwrap().unwrap();
+    let path = format!("{NOTE}/secret");
+    let delete = [SpaceWrite::Delete {
+        path: RepoPath::new(&path).unwrap(),
+        or_nothing: false,
+    }];
+    let done = there
+        .space_write(&who, space(&far), &delete, now())
+        .unwrap();
+    done.unwrap();
+    let hosted = there.hosted_space(space(&own)).unwrap().unwrap();
+    let put_out = [Did::new(&scene.stays).unwrap()];
+    there
+        .space_members_remove(&hosted, &put_out, now())
+        .unwrap();
+
+    // Both are there as they were when they first came here.
+    scene.copy().stopped(&[
+        &format!("{own} was not copied: {did} has something in it here"),
+        &format!("{far} was not copied: {did} has something in it here"),
+    ]);
+    scene.run(scene.in_args(), &more).done();
+    scene.finish().done();
+    assert_eq!(notes(&scene.here(), did, &far), ["letters"]);
+    assert_eq!(members(&scene.here(), &own), Some(vec![FAR.to_owned()]));
 }
