@@ -180,3 +180,8 @@ impl Store {
 #[cfg(test)]
 #[path = "told_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+#[path = "review33_written_level.rs"]
+mod review33_written_level;

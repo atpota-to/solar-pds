@@ -827,7 +827,13 @@ fn only_what_could_be_told_now_and_is_not_here_yet_is_news() {
     assert!(!desk.is_news(&one, NOW), "it is on its way");
     desk.done(started[0].0, End::Failed(None), 0, NOW, u16::MAX);
     assert!(!desk.is_news(&one, NOW), "its server is down");
-    assert!(!desk.is_news(&owed(1, "one", 2, 0), NOW));
+    let newer = owed(1, "one", 2, 0);
+    assert!(
+        desk.is_news(&newer, NOW),
+        "its time is before the next look"
+    );
+    desk.looks(std::slice::from_ref(&newer), NOW);
+    assert!(!desk.is_news(&newer, NOW), "it is looked at in time");
     assert!(desk.is_news(&one, NOW + MINUTE_MS));
     assert!(desk.is_news(&owed(1, "two", 1, 0), NOW));
     // Nor is what there is no room for.

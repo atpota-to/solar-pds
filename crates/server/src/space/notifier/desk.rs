@@ -431,8 +431,10 @@ impl Desk {
     }
 
     /// Whether something that is owed is news: whether it could be told now
-    /// and is not here yet.
-    pub(super) fn is_news(&self, owed: &Owed, now_ms: u64) -> bool {
+    /// and is not here yet, or has to wait until a time by which there would be
+    /// no look at the store. What there is only no room for is no news, and is
+    /// looked for once there is some.
+    pub(super) fn is_news(&mut self, owed: &Owed, now_ms: u64) -> bool {
         let key = Key::of(owed);
         let there = self.jobs.iter().find(|job| job.key() == Some(key));
         if let Some(What::Owed(there)) = there.map(|job| &job.what) {
@@ -440,7 +442,13 @@ impl Desk {
         }
         let name = name(owed);
         let place = self.hosts.place_of(&name);
-        self.waits_until(key, owed, place, now_ms).is_none() && self.has_room(key, place)
+        if let Some(until) = self.waits_until(key, owed, place, now_ms) {
+            let next = self.next_ms();
+            return until.is_some_and(|until| next.is_none_or(|next| next > until));
+        }
+        let has_room = self.has_room(key, place);
+        self.more |= !has_room;
+        has_room
     }
 
     /// Until when something has to wait, if it has to: `Some(None)` is until

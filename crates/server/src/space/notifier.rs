@@ -246,8 +246,9 @@ impl Notifier {
 
     /// Hears that somebody has written to the store, or said that they have,
     /// and pokes only if there is something to do about it: something to tell
-    /// that could be told now, a server that has just started or woken, or one
-    /// that is to stop telling. `store` is in hand already.
+    /// that could be told now or for which a time has to be set, a server that
+    /// has just started or woken, or one that is to stop telling. `store` is in
+    /// hand already.
     ///
     /// Every commit to a public repo is heard of like this, and in a store
     /// that no space has ever been in it costs one small question.
@@ -507,3 +508,11 @@ mod review32_queue_away;
 #[cfg(test)]
 #[path = "notifier/review32_queue_idle.rs"]
 mod review32_queue_idle;
+
+#[cfg(test)]
+#[path = "notifier/review33_desk_days.rs"]
+mod review33_desk_days;
+
+#[cfg(test)]
+#[path = "notifier/review33_judge_unpoked.rs"]
+mod review33_judge_unpoked;

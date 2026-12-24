@@ -121,7 +121,9 @@ fn a_disk_that_is_full_at_any_write_leaves_everything_whole_and_told_later() {
                     let there = every_row(&conn);
                     assert_eq!(Program::open(&db).owed(), there, "{tail:#?}");
                     let mine = program.owed();
-                    assert_eq!(mine.1, there.1);
+                    // What was told and could not be written down is owed by its row,
+                    // and not said again by the program that remembers it.
+                    assert!(mine.1.iter().all(|r| there.1.contains(r)));
                     assert!(mine.0.iter().all(|r| there.0.contains(r)));
                 }
             }
@@ -130,14 +132,17 @@ fn a_disk_that_is_full_at_any_write_leaves_everything_whole_and_told_later() {
                 .store
                 .set_power(PowerState::Awake, None, now)
                 .unwrap();
-            for owed in program.store.space_owed(usize::MAX).unwrap() {
-                program
-                    .store
-                    .space_outcome(&owed, Outcome::Told, now)
-                    .unwrap();
+            // What it had only remembered to have told is told again after a start.
+            for program in [&program, &Program::open(&db)] {
+                for owed in program.store.space_owed(usize::MAX).unwrap() {
+                    program
+                        .store
+                        .space_outcome(&owed, Outcome::Told, now)
+                        .unwrap();
+                }
+                let left = program.store.space_owed(usize::MAX).unwrap();
+                assert!(left.is_empty(), "{tail:#?}\n{left:?}");
             }
-            let left = program.store.space_owed(usize::MAX).unwrap();
-            assert!(left.is_empty(), "{tail:#?}\n{left:?}");
             assert_eq!(every_row(&conn), Default::default(), "{tail:#?}");
         }
     }

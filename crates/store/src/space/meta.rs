@@ -69,10 +69,15 @@ impl Importing<'_> {
                 if !is_coming(self.tx, id)? {
                     judge_again(self.tx, id, self.account.id)?;
                 }
-                for table in ["space_member", "space_writer"] {
-                    self.tx
-                        .execute(&format!("DELETE FROM {table} WHERE space = ?1"), [id])?;
-                }
+                self.tx
+                    .execute("DELETE FROM space_member WHERE space = ?1", [id])?;
+                // That somebody with an account here was taken out stays known, or
+                // what they wrote before would bring them back: `judge_from_now`.
+                self.tx.execute(
+                    "DELETE FROM space_writer AS w WHERE w.space = ?1 AND (w.removed IS NULL
+                       OR NOT EXISTS (SELECT 1 FROM account a WHERE a.did = w.did))",
+                    [id],
+                )?;
                 self.id = Some(id);
             }
             Entry::Member { did, member } => {
@@ -188,7 +193,8 @@ impl Store {
     /// what the archive says of its policy and its members, or are told of again
     /// to the server it comes from while the account is not active here. That is
     /// so if what they wrote was judged here, and not by the server that an
-    /// archive before this one came from.
+    /// archive before this one came from. Whoever of them was taken out here and
+    /// is not in the archive stays out until they write again.
     ///
     /// The space's revision is then later than any in the archive, than the one
     /// it had here, and than the clock. Services that asked to be told stay as

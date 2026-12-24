@@ -769,6 +769,49 @@ fn who_was_in_one_copy_and_not_in_the_next_is_not_let_back_in() {
     assert!(matches!(only(&w), Some(Owed::Repo { .. })));
 }
 
+/// Of those who were taken out here only whoever could be let back in by what is in
+/// this store has to be remembered: who has an account here.
+#[test]
+fn who_was_taken_out_here_is_remembered_past_an_archive_and_put_in_none() {
+    let w = world("meta-out-here");
+    let own = uri(ALICE, "own");
+    w.create(&own, ANYONE, START);
+    w.write(&w.bob, &own, START + 1);
+    w.wrote(&own, CAROL, START + 2).unwrap();
+    for out in [BOB, CAROL] {
+        let step = w
+            .store
+            .space_writer_remove(&w.hosted(&own), did(out), START + 3);
+        step.unwrap().unwrap();
+    }
+    w.store.deactivate(ALICE, START + 4).unwrap();
+    let there = archive(&own, ANYONE, &[(DAVE, START + 5, START + 5)]);
+    for n in 0..2 {
+        import(&w, &own, &there, START + DAY + n).unwrap();
+        assert_eq!(
+            names(&[BOB, DAVE]),
+            w.writers(&own).into_keys().collect::<Vec<_>>()
+        );
+        assert_eq!(w.live(&own), [DAVE]);
+        assert_eq!(export(&w, &own), there);
+    }
+    // Whoever the archive says is in it is.
+    let bob = w.store.space_head(&w.bob, space(&own)).unwrap().unwrap();
+    let mut there = Vec::new();
+    meta::head(space(&own), &policy(ANYONE), &mut there);
+    let writer = meta::Writer {
+        did: did(BOB),
+        repo_rev: bob.rev,
+        data: bob.data,
+        space_rev: rev(START + 6),
+    };
+    meta::writer(&writer, &mut there);
+    meta::end(&mut there);
+    import(&w, &own, &there, START + 2 * DAY).unwrap();
+    assert_eq!(w.live(&own), [BOB]);
+    assert_eq!(export(&w, &own), there);
+}
+
 /// An account can be hosted elsewhere for a while without anything of it being
 /// copied: a move out that was turned back.
 #[test]

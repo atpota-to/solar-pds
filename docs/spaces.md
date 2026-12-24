@@ -204,8 +204,9 @@ What a space's host has still to be told is on the disk with the write
 itself, so that stopping the server loses none of it. A thread tells it and
 ends when there is nothing left to tell. That a host has heard is written down
 at once, for the commands as well as the server to go by. It is not waited for
-until it is on the disk, which it is with the next write: only a power cut
-before that has the host told once more.
+until it is on the disk, which it is with the next write. The host is told once
+more only if the power is cut before that, if the disk is full, or if the server
+is stopped at that very moment.
 
 The host of the space is told first. When an account that has nothing in a
 space hosted elsewhere writes there, the app waits for that, for three seconds
@@ -227,14 +228,28 @@ is kept for it, for three days at the least.
 A host that does not answer is tried again within a minute, and then after
 waits that grow to an hour, or when it says, up to six hours. What somebody
 writes meanwhile is tried within seconds of a first failure and within a minute
-of a later one, unless the host asked for longer. A host that answers 401 is
-told again too, since either clock may be minutes wrong; any other refusal is
-its last word on that write.
+of a later one, unless the host asked for longer.
+
+A host that answers 401 is told again too, since either clock may be minutes
+wrong, and so is one that says the write is from too far ahead. After a 403 it
+is asked once more, a minute later, and the second is final. A server that sends
+elsewhere, or does not know the call, has not heard: it is told with the
+account's next write in that space, or when this server next starts. Any other
+refusal is a host's last word on that write. A host that does answer is not left
+alone as a whole. Each write it would not take waits by itself, so one that
+answers 401 to sixty of them is told of each once or twice an hour.
+
 After seven days of that, and eight tries at the least, a host is left alone
-until the account writes in that space again. That is not so in the first hour
-after this server starts or wakes: a box that was off for a week has not tried
-for a week, and may be there before its router is. Reading and writing here go on
-meanwhile. `solarpds spaces list` shows who has still to hear of what.
+until the account writes in that space again. The tries are counted for what
+each account wrote in each space, and a host that does not answer is tried with
+one of these at a time. So one that is owed sixty is tried for about two weeks.
+
+Nobody is given up on in the first hour after this server starts or wakes: a box
+that was off for a week has not tried for a week, and may be there before its
+router is. The days that it was off do count towards the seven, though. A host
+that comes back later than that hour may hear only with the account's next write
+in that space. Reading and writing here go on meanwhile. `solarpds spaces list`
+shows who has still to hear of what.
 
 ### while this one sleeps
 
@@ -325,7 +340,11 @@ here then, if the copy does not have it. Whoever the old server had refused or
 taken out by the time of the copy stays out until they write again. The time of
 the copy goes by this server's clock, before the copy is asked for, or, if the
 old server still had word to come from here, by the oldest of that: then it can
-let in somebody who was taken out since.
+let in somebody who was taken out since. An app that brings a space does not say
+when it asked for the copy, so the last write that the copy knows of stands for
+that: somebody who wrote after it and was then taken out is back, and has to be
+taken out again. If a space stayed here when its account left, whoever was taken
+out here before that is still out when it comes home.
 
 If a space cannot be brought, the move stops before anything is final and
 names it. It stops as well if an account that has spaces is to go to a server
