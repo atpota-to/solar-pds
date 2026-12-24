@@ -267,8 +267,9 @@ as it was. An import cut short by a power failure leaves a scratch file, which
 is removed the next time the store is opened.
 
 The commit is kept as it came, signed by whoever signed it. That is right for
-serving a copy of a repo. Moving an account onto the box will also need a new
-commit signed with the box's key, which is step 5.
+serving a copy of a repo. When an account is made active here, a commit that is
+not signed with this store's key for it is signed anew with that: see
+[identity](identity.md#account-status).
 
 Three limits keep a hostile file from costing more than its size:
 

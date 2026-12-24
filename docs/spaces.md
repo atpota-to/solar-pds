@@ -325,7 +325,11 @@ here then, if the copy does not have it. Whoever the old server had refused or
 taken out by the time of the copy stays out until they write again. The time of
 the copy goes by this server's clock, before the copy is asked for, or, if the
 old server still had word to come from here, by the oldest of that: then it can
-let in somebody who was taken out since.
+let in somebody who was taken out since. The `move-out` of another server, or an
+app, gives the copy and does not say when it was made, so the newest write that it
+knows of stands for that. Somebody with an account here who wrote after it, was
+taken out, and may still write by the rule is among the writers again then, and
+has to be taken out once more.
 
 If a space cannot be brought, the move stops before anything is final and
 names it. It stops as well if an account that has spaces is to go to a server

@@ -38,6 +38,17 @@ enum By {
     Given,
 }
 
+/// When Alice writes in her own space, if she does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hers {
+    /// Not at all.
+    Never,
+    /// Before Bob does.
+    First,
+    /// After him, so that the copy knows of a write later than his.
+    Last,
+}
+
 /// Writes one record.
 fn write(store: &Store, who: &Account, uri: &str, text: &str, now: u64) -> (Tid, [u8; 32]) {
     let bytes = record("com.example.note", text, &[]);
@@ -95,10 +106,10 @@ fn writers(db: &Path, uri: &str) -> Vec<String> {
 
 /// Bob has his account here and writes in Alice's space, which is at the old
 /// server. She takes him out of its writers there, and moves here a while later.
-/// Gives who writes in it once she is active here. `too` is whether she wrote in it
-/// herself, before he did.
-fn after_the_move(by: By, too: bool) -> Vec<String> {
-    let dir = TempDir::new(&format!("since-{by:?}-{too}"));
+/// Gives who writes in it once she is active here, and once she has taken him out
+/// here as well and is active here anew.
+fn after_the_move(by: By, hers: Hers) -> [Vec<String>; 2] {
+    let dir = TempDir::new(&format!("since-{by:?}-{hers:?}"));
     let (here, old) = (dir.file("here.db"), dir.file("old.db"));
     let (at_here, at_old) = (Store::open(&here).unwrap(), Store::open(&old).unwrap());
     let (alice, bob) = (account(&at_here, ALICE, true), account(&at_here, BOB, true));
@@ -109,7 +120,7 @@ fn after_the_move(by: By, too: bool) -> Vec<String> {
         .space_create(&keeper, space(&own), &anyone(), START)
         .unwrap();
     let mut now = START + SECOND;
-    if too {
+    if hers == Hers::First {
         write(&at_old, &keeper, &own, "hers", now);
     }
     // He writes, and the old server hears of it and takes it.
@@ -122,6 +133,10 @@ fn after_the_move(by: By, too: bool) -> Vec<String> {
         .unwrap();
     for owed in at_here.space_owed(10).unwrap() {
         at_here.space_outcome(&owed, Outcome::Told, now).unwrap();
+    }
+    if hers == Hers::Last {
+        now += SECOND;
+        write(&at_old, &keeper, &own, "hers", now);
     }
     // She takes him out. That is an hour before she moves.
     now += SECOND;
@@ -154,34 +169,48 @@ fn after_the_move(by: By, too: bool) -> Vec<String> {
     now += SECOND;
     at_here.activate(ALICE, now).unwrap();
     judge(&at_here, now);
-    let mut found = writers(&here, &own);
-    found.retain(|did| did != ALICE);
-    found
+    let found = || {
+        let mut found = writers(&here, &own);
+        found.retain(|did| did != ALICE);
+        found
+    };
+    let first = found();
+    now += SECOND;
+    let hosted = at_here.hosted_space(space(&own)).unwrap().unwrap();
+    at_here.space_writer_remove(&hosted, him, now).unwrap();
+    at_here.deactivate(ALICE, now + 1).unwrap();
+    at_here.activate(ALICE, now + SECOND).unwrap();
+    judge(&at_here, now + SECOND);
+    [first, found()]
 }
 
 /// `docs/spaces.md`: "Whoever the old server had refused or taken out by the time
 /// of the copy stays out until they write again."
 #[test]
 fn who_was_taken_out_before_the_copy_was_asked_for_stays_out() {
-    for too in [false, true] {
-        assert_eq!(
-            after_the_move(By::Asked, too),
-            Vec::<String>::new(),
-            "{too}"
-        );
+    for hers in [Hers::Never, Hers::First, Hers::Last] {
+        let [found, _] = after_the_move(By::Asked, hers);
+        assert_eq!(found, Vec::<String>::new(), "{hers:?}");
     }
 }
 
-/// The same is said there of `move-out`, which gives the copy to the server the
-/// account goes to.
+/// What `move-out` gives to the server the account goes to does not say when the copy
+/// was made, and not who was taken out. The newest write that it knows of stands for
+/// that. Somebody who wrote later than that may have done so after the copy, so they
+/// are let in again by the rule and have to be taken out once more, as is said there
+/// too.
 #[test]
-fn who_was_taken_out_before_the_copy_was_given_stays_out() {
-    let found = [false, true].map(|too| after_the_move(By::Given, too));
-    assert_eq!(
-        found,
-        [Vec::<String>::new(), Vec::new()],
-        "he was taken out an hour before the copy was made, and has not written since"
-    );
+fn who_wrote_last_and_was_taken_out_before_a_copy_was_given_is_to_be_taken_out_once_more() {
+    let (him, nobody) = (vec![BOB.to_owned()], Vec::new());
+    for (hers, first) in [
+        (Hers::Never, &him),
+        (Hers::First, &him),
+        (Hers::Last, &nobody),
+    ] {
+        let [found, then] = after_the_move(By::Given, hers);
+        assert_eq!(&found, first, "{hers:?}");
+        assert_eq!(then, nobody, "{hers:?}");
+    }
 }
 
 /// The pages and the commits of one write in the log.
