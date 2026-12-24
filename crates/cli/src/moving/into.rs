@@ -876,8 +876,8 @@ impl MoveIn<'_> {
                 let (stale, absent) = (copied.stale, copied.absent);
                 if stale.all != 0 {
                     println!(
-                        "{} of {did}'s spaces could not be copied once more from {}, and what was \
-                         changed there since is not here, or not all of it: {stale}",
+                        "{} of {did}'s spaces could not be copied once more from {}. If anything was \
+                         changed there since, it may not have come along: {stale}",
                         stale.all, self.from
                     );
                 }

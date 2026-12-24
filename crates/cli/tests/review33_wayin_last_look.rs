@@ -69,7 +69,7 @@ fn a_space_that_is_here_is_not_said_to_be_missing() {
     );
     says(
         &said,
-        &format!("what was changed there since is not here, or not all of it: {own}"),
+        &format!("If anything was changed there since, it may not have come along: {own}"),
     );
     let here = scene.here();
     assert_eq!(members(&here, &own).unwrap(), [FAR], "{said}");
