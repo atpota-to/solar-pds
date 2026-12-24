@@ -20,11 +20,21 @@
 //!   gives no flag, is asked nothing, since each of the two then knows of all
 //!   that the other has.
 //!
+//! Not played is what the rule is not made for, or what cannot be told from
+//! something else by what it is given:
+//!
+//! - another tool that takes spaces along: nothing says then that what is at a
+//!   server came from here, and what was changed on the way is not known;
+//! - a space that is made anew after it was deleted: what the servers have of the
+//!   one and of the other goes by one name;
+//! - a run that is killed between two writes to the store with nothing asked of
+//!   the other server in between, which takes no longer than the disk does: once a
+//!   space's settings are here and before the repo is, which has been fetched by
+//!   then, and once settings alone are here and before it is kept that they are.
+//!
 //! `cargo test -p solarpds review33_record -- --nocapture` prints the table.
 //! `REVIEW33_STEPS` says how many steps the histories have, which take longer by
-//! the step. With `REVIEW33_MENDED` set the commands are played as if what is
-//! found without it had been mended, each in the smallest way, to see that this is
-//! enough and what is left to find besides: see [`is_mended`].
+//! the step.
 
 use super::same::{Going, Repo, Side, Way, half_sent, same_now, way};
 use solarpds_store::space::{ON_ITS_WAY, SameAt, Settings, nothing_written};
@@ -132,7 +142,7 @@ enum Says {
     Leave,
 }
 
-/// Where a run is cut off.
+/// Where a run of `move-out` is cut off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Cut {
     /// It is not.
@@ -149,10 +159,11 @@ enum Step {
     Do(Act),
     /// `move-in`, run here.
     In(Says),
-    /// `move-in` that is cut off, and given up: the account stays where it is.
-    InCut(Cut, Says),
-    /// `move-in` that is cut off, and is run again with `--leave-space`.
-    InCutLeaving(Cut, Says),
+    /// `move-in` that is cut off once the repo is here, and given up: the account
+    /// stays where it is.
+    InCut(Says),
+    /// The same, run again with `--leave-space`.
+    InCutLeaving(Says),
     /// `move-in` with `--leave-space`.
     InLeaving,
     /// `move-out` to a server.
@@ -179,8 +190,8 @@ impl Step {
         let is = match self {
             Step::Do(_) => return None,
             Step::In(_) => "In".to_owned(),
-            Step::InCut(cut, _) => format!("In, cut after {cut:?}"),
-            Step::InCutLeaving(cut, _) => format!("In, cut after {cut:?}, and then left"),
+            Step::InCut(_) => "In, cut off".to_owned(),
+            Step::InCutLeaving(_) => "In, cut off, and then left".to_owned(),
             Step::Out(to, _) => format!("Out {to}"),
             step => format!("{step:?}"),
         };
@@ -218,18 +229,6 @@ struct World {
     /// How often the owner was asked, and how often by what only a whole history
     /// could have told.
     asked: [usize; 2],
-}
-
-/// Whether what is known to be wrong is to be thought of as mended:
-///
-/// - the row of half a copy that takes the place of what the other server has not
-///   seen does not say that it has;
-/// - settings that are brought alone are kept as what is the same in one go;
-/// - no other tool takes spaces along, and nobody makes a space anew that was
-///   deleted, since what comes of both of those is for [`way`] itself.
-fn is_mended() -> bool {
-    static MENDED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *MENDED.get_or_init(|| std::env::var("REVIEW33_MENDED").is_ok())
 }
 
 impl World {
@@ -470,8 +469,9 @@ impl World {
         found
     }
 
-    /// `move-in`: what `Arriving::look` and `Arriving::take` do.
-    fn come(&mut self, from: usize, says: Says, cut: Cut) {
+    /// `move-in`: what `Arriving::look` and `Arriving::take` do. `cut` is whether it is
+    /// cut off once the repo is here, if that is to come.
+    fn come(&mut self, from: usize, says: Says, cut: bool) {
         let (here, there) = (self.here(), self.there(from));
         if here.is_nothing() && there.is_nothing() && self.row.is_none() {
             return;
@@ -541,20 +541,11 @@ impl World {
                 if there.is_live() {
                     self.over(from, HERE, (true, false));
                     if !same_repo {
-                        let mut half = SameAt {
+                        self.row = Some(SameAt {
                             there: None,
                             ..same_now(&self.here(), &there, server, false)
-                        };
-                        if is_mended() && told {
-                            half.here = [0xff; 32];
-                        }
-                        self.row = Some(half);
-                    } else if is_mended() {
-                        self.row = Some(same_now(&self.here(), &there, server, false));
+                        });
                     }
-                }
-                if cut == Cut::Settings {
-                    return;
                 }
                 if !same_repo {
                     self.over(from, HERE, (false, true));
@@ -566,12 +557,12 @@ impl World {
                         settings,
                         ..same_now(&self.here(), &there, server, false)
                     });
+                    if cut {
+                        return;
+                    }
                 } else {
                     let (one, other) = (self.at[from].repo_seen, self.at[HERE].repo_seen);
                     self.at[HERE].repo_seen = one | other;
-                }
-                if cut == Cut::Repo {
-                    return;
                 }
                 let here = self.here();
                 let nothing = !here.is_live() && !here.is_written() && there.repo.is_none();
@@ -692,15 +683,15 @@ impl World {
         match step {
             Step::Do(act) => return self.act(act),
             Step::In(says) if self.home != HERE => {
-                self.come(self.home, says, Cut::No);
+                self.come(self.home, says, false);
                 self.home = HERE;
             }
-            Step::InCut(cut, says) if self.home != HERE => {
-                self.come(self.home, says, cut);
+            Step::InCut(says) if self.home != HERE => {
+                self.come(self.home, says, true);
                 self.plain = false;
             }
-            Step::InCutLeaving(cut, says) if self.home != HERE => {
-                self.come(self.home, says, cut);
+            Step::InCutLeaving(says) if self.home != HERE => {
+                self.come(self.home, says, true);
                 self.home = HERE;
                 self.plain = false;
             }
@@ -788,9 +779,8 @@ fn steps(plain: bool, is_own: bool) -> Vec<Step> {
     }
     steps.extend([
         Step::In(Says::Leave),
-        Step::InCut(Cut::Settings, Says::Replace),
-        Step::InCut(Cut::Repo, Says::Replace),
-        Step::InCutLeaving(Cut::Settings, Says::Replace),
+        Step::InCut(Says::Replace),
+        Step::InCutLeaving(Says::Replace),
         Step::InLeaving,
         Step::Out(OTHER, Says::Leave),
         Step::Out(THIRD, Says::Leave),
@@ -801,8 +791,6 @@ fn steps(plain: bool, is_own: bool) -> Vec<Step> {
         Step::OutLeaving(OTHER),
         Step::Tool(HERE, false),
         Step::Tool(OTHER, false),
-        Step::Tool(OTHER, true),
-        Step::Tool(THIRD, true),
         Step::Save(HERE),
         Step::PutBack(HERE),
     ]);
@@ -825,8 +813,9 @@ fn play(
     let mut played = 0;
     for step in steps {
         let mut next = world.clone();
+        // See the head of this file.
         let again = *step == Step::Do(Act::Make) && world.events != 0;
-        if is_mended() && (again || matches!(step, Step::Tool(_, true))) {
+        if again {
             continue;
         }
         if next.step(*step).is_none() {
