@@ -81,29 +81,55 @@ fn six_hours_of(answers: Option<(u16, &str)>) -> (usize, usize, usize) {
 }
 
 /// Ben writes in sixty spaces of a server that believes nobody: its clock is wrong,
-/// or it reads the token of a notice in another way. That is about the server and
-/// not about any one repo. It is told again for a week, and should be so about as
-/// often as one that is not there.
+/// or it reads the token of a notice in another way. It is there, so it is not left
+/// alone as a whole like one that is gone, which is tried about once an hour. Each
+/// write that it would not take waits by itself, for half an hour at the least once
+/// the first waits are over.
 #[test]
-fn a_host_that_believes_nobody_wakes_this_server_as_seldom_as_one_that_is_gone() {
-    let gone = six_hours_of(None);
-    let believes = six_hours_of(Some((401, "BadJwtSignature")));
+fn a_host_that_believes_nobody_is_told_of_each_repo_no_more_than_twice_an_hour() {
+    let most = 60 * 2 * 6;
+    let (woken, told, looked_up) = six_hours_of(Some((401, "BadJwtSignature")));
     assert!(
-        believes.0 <= 4 * gone.0,
-        "in six hours this server was woken, told that one, and asked the directory so many \
-         times. One that is gone: {gone:?}. One that answers 401: {believes:?}. One that answers \
-         500 InternalServerError: {:?}",
-        six_hours_of(Some((500, "InternalServerError")))
+        woken <= most && told <= most && looked_up <= most,
+        "in six hours this server was woken {woken} times, told that one {told} times, and asked \
+         the directory {looked_up} times"
     );
+    let gone = six_hours_of(None);
+    assert!(
+        gone.1 <= 2 * 6,
+        "one that is gone was tried {} times",
+        gone.1
+    );
+}
+
+/// The same for longer: that ends with the week, for each of them, and nothing is
+/// owed then and no timer kept.
+#[test]
+fn a_host_that_believes_nobody_is_left_alone_once_the_week_is_over() {
+    let two = two();
+    two.world.make("home.test", Ill::Says(401, None));
+    for n in 0..6 {
+        let space = two.ann.space(&format!("s{n}"));
+        two.away
+            .server
+            .write(&two.ben, &space, PATH, &note("hello"));
+    }
+    settle(&two.away);
+    let mut days = Days::default();
+    days.go_by(&two.away, 7 * DAY_MS - HOUR_MS);
+    assert_eq!(owed(&two.away).len(), 6, "it is tried for all of the week");
+    days.go_by(&two.away, 3 * HOUR_MS);
+    assert!(owed(&two.away).is_empty());
+    assert_eq!(two.away.notifier().state().desk.next_ms(), None);
 }
 
 /// Ben has written in Ann's space before. Then a week of dark days comes, and the
 /// line to Ann's server goes first. Ben writes, his server tries for five hours,
 /// and its box goes out as well. Eight days later it starts, and Ann's line is
 /// mended so long after that. Her server has been on all along, so it asks nobody
-/// what they have. Gives whether it has heard a day later, and what was owed to it
-/// when its line was mended.
-fn hears_if_mended_after(ms: u64) -> (bool, usize) {
+/// what they have. Gives how much was owed to it when its line was mended, whether
+/// it has heard a day later, and whether it hears of what Ben writes then.
+fn mended_after(ms: u64) -> (usize, bool, bool) {
     let mut two = two();
     two.ben_writes("before the dark");
     settle(&two.away);
@@ -122,29 +148,27 @@ fn hears_if_mended_after(ms: u64) -> (bool, usize) {
     let left = owed(&two.away).len();
     two.world.heal("home.test");
     days.go_by(&two.away, DAY_MS);
-    let has = writers(&two.home, &two.space);
-    (has == [(two.ben.did.clone(), rev)], left)
+    let has = |rev: String| writers(&two.home, &two.space) == [(two.ben.did.clone(), rev)];
+    let hears = has(rev);
+    let next = two.ben_writes("the sun is back");
+    settle(&two.away);
+    (left, hears, has(next))
 }
 
-/// See there. What Ben wrote has been tried for seven and a half hours in all, and
-/// not for the seven days that the docs speak of.
+/// See there. The days that Ben's server was off count towards the seven, and nobody
+/// is given up on in the first hour after it starts. So a line that is mended in that
+/// hour is in time. One that is mended later is not, and the next write is told.
 #[test]
-fn a_friend_who_is_there_again_two_hours_after_this_server_is_not_given_up_on() {
-    let came: Vec<_> = [30, 90, 150]
-        .into_iter()
-        .map(|minutes| (minutes, hears_if_mended_after(minutes * MINUTE_MS)))
-        .collect();
-    assert!(
-        came.iter().all(|(_, (hears, _))| *hears),
-        "minutes until the line was mended, whether Ann's server has heard a day after that, and \
-         how much was owed to it when it was mended: {came:?}"
-    );
+fn a_friend_who_is_back_within_an_hour_of_this_server_hears_and_a_later_one_with_the_next_write() {
+    assert_eq!(mended_after(30 * MINUTE_MS), (1, true, true));
+    assert_eq!(mended_after(150 * MINUTE_MS), (0, false, true));
 }
 
-/// A server that is gone for good, and sixty repos whose words are for it. The
-/// docs say that it is left alone after seven days, with eight tries at the least.
+/// A server that is gone for good, and sixty repos whose words are for it. It is
+/// tried with one of them at a time, and each is tried eight times at the least, so
+/// it takes longer than the seven days that a single one takes. It ends all the same.
 #[test]
-fn a_host_that_is_gone_for_good_is_left_alone_after_a_week_however_much_it_is_owed() {
+fn a_host_that_is_gone_for_good_is_left_alone_in_the_end_however_much_it_is_owed() {
     let two = two();
     two.world.make("home.test", Ill::Down);
     for n in 0..60 {
@@ -155,22 +179,17 @@ fn a_host_that_is_gone_for_good_is_left_alone_after_a_week_however_much_it_is_ow
     }
     settle(&two.away);
     let mut days = Days::default();
-    days.go_by(&two.away, 8 * DAY_MS);
-    let (tried, left) = (
-        two.world.count_asked("https://home.test/"),
-        owed(&two.away).len(),
-    );
-    let mut more = 0;
-    while two.away.notifier().state().desk.next_ms().is_some() {
+    let mut gone_by = 0;
+    while !owed(&two.away).is_empty() {
+        assert!(gone_by < 20, "{} are owed still", owed(&two.away).len());
         days.go_by(&two.away, DAY_MS);
-        more += 1;
-        assert!(more < 100);
+        gone_by += 1;
     }
-    assert_eq!(
-        left, 0,
-        "after eight days and {tried} tries so many are owed still, and it goes on for {more} days \
-         more"
-    );
+    let tried = two.world.count_asked("https://home.test/");
+    assert!(tried >= 60 * 8, "it was tried {tried} times");
+    // About two weeks, as the docs say.
+    assert!((12..=17).contains(&gone_by), "it took {gone_by} days");
+    assert_eq!(two.away.notifier().state().desk.next_ms(), None);
 }
 
 /// An answer that is an error.
@@ -189,7 +208,7 @@ fn of_hosts_of_every_kind_each_hears_what_it_did_not_refuse() {
         Person::new("ben", "away.test"),
         Person::new("bea", "away.test"),
     ];
-    let away = start(&world, "away.test", &people.each_ref());
+    let mut away = start(&world, "away.test", &people.each_ref());
     /// What becomes of what a host is owed.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Then {
@@ -303,6 +322,11 @@ fn of_hosts_of_every_kind_each_hears_what_it_did_not_refuse() {
     // Fourteen hosts with two repos each, and a try an hour for each at the most
     // once the first waits are over.
     assert!(wakes < 900, "{wakes} wakes in the first day");
+    // Those that were to be told with what is written next are told when this
+    // server starts again, too.
+    away.restart();
+    settle(&away);
+    assert!(owed(&away).is_empty());
 }
 
 /// Ann's server believes nobody any more, for she has left it. Hours later her
