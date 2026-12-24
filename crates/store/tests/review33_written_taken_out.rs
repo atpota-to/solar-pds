@@ -1,7 +1,7 @@
 //! Whoever the keeper of a space took out of its writers, and who has not
 //! written since, stays out when the space comes here. `docs/spaces.md` says so
-//! of whoever was taken out by the time of the copy, but for the case that the
-//! old server still had word to come from here.
+//! of whoever was taken out by the time of the copy, and names the two cases in
+//! which somebody who was taken out at the old server is back all the same.
 
 #![allow(
     clippy::unwrap_used,
@@ -102,10 +102,13 @@ fn who_was_taken_out_here_is_not_back_when_the_space_comes_home() {
 }
 
 /// An app moves the space here, which has never been here. Dave had written
-/// after Bob, and was taken out at the old server an hour before the app asked
-/// for the copy.
+/// after Bob, and was taken out at the old server before the app asked for the
+/// copy. The app does not say when that was, and the copy does not say that
+/// anybody was taken out. The last it knows of is what Bob wrote, so what Dave
+/// wrote after that is as if the old server had taken it after the copy. He is
+/// out for good once he is taken out here.
 #[test]
-fn who_was_taken_out_there_is_not_back_when_an_app_brings_the_space() {
+fn who_was_taken_out_there_is_back_when_an_app_brings_the_space_until_taken_out_here() {
     let w = world("w-out-app");
     let own = uri(ALICE, "own");
     let dave = dave(&w);
@@ -121,5 +124,13 @@ fn who_was_taken_out_there_is_not_back_when_an_app_brings_the_space() {
         .unwrap();
     w.store.activate(ALICE, now + 1).unwrap();
     settled(&w, &own, now + 2);
+    assert_eq!(w.live(&own), [BOB, DAVE]);
+    w.store
+        .space_writer_remove(&w.hosted(&own), did(DAVE), now + 3)
+        .unwrap()
+        .unwrap();
+    w.store.deactivate(ALICE, now + 4).unwrap();
+    w.store.activate(ALICE, now + 5).unwrap();
+    settled(&w, &own, now + 6);
     assert_eq!(w.live(&own), [BOB], "Dave has not written since");
 }
