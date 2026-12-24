@@ -49,7 +49,7 @@ const LATER: &str = "since the copy was made is later than that all the same";
 
 /// What the question says of what is here, where nothing was written since it was
 /// copied or renewed.
-const RENEWED: &str = "given a new revision then by `solarpds spaces renew`: it was last changed \
+const RENEWED: &str = "given a new revision by `solarpds spaces renew`: what is in it is from \
                        before that";
 
 /// The days that a question names of what is here and of what is there, in the order

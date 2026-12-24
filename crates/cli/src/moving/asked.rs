@@ -30,8 +30,8 @@ pub(super) fn what_is_here(
             let size = store.space_size(&head, u64::MAX).map_err(fault)?;
             // The day of a renewal is not to pass for one on which something was written.
             let then = if head.is_untouched() {
-                "copied here then, or given a new revision then by `solarpds spaces renew`: it was \
-                 last changed before that"
+                "copied here then, emptied, or given a new revision by `solarpds spaces renew`: \
+                 what is in it is from before that"
             } else {
                 "last changed or copied here"
             };

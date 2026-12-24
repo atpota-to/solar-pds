@@ -89,9 +89,9 @@ pub struct SpaceHead {
 }
 
 impl SpaceHead {
-    /// Whether nothing has been written in the repo since it was taken in as a whole, or
-    /// was given a new revision with nothing changed: see [`Store::space_renew`]. The
-    /// time of its revision is then not that of a change.
+    /// Whether nothing has been written in the repo since it was taken in as a whole, was
+    /// emptied, or was given a new revision with nothing changed: see
+    /// [`Store::space_renew`]. What is in it is from before the time of its revision then.
     ///
     /// [`Store::space_renew`]: crate::Store::space_renew
     pub fn is_untouched(&self) -> bool {
