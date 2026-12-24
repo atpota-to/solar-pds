@@ -249,6 +249,17 @@ struct Copied {
     moves: u32,
 }
 
+/// What a server that was put back had seen of a space and no longer has, and what
+/// its copy had been. If anything became of the space there since, it says the same
+/// as one where all of that was changed again.
+#[derive(Default)]
+struct Forgot {
+    seen: BTreeSet<u32>,
+    past: BTreeSet<Has>,
+    /// Whether anything became of the space there since.
+    since: bool,
+}
+
 struct World {
     scene: Scene,
     servers: [Pds; 3],
@@ -284,6 +295,11 @@ struct World {
     /// it was told to leave there what it had where it came from: which server that
     /// was, and what its copy had seen. All but that one hear of what was chosen.
     chosen: BTreeMap<(At, String), (At, BTreeSet<u32>)>,
+    /// What was seen of a space of its own that was deleted at a server, once the
+    /// account has left that: nothing is known of it there any more.
+    over: Seen,
+    /// What a server that was put back does not know any more of a space.
+    forgot: BTreeMap<(At, String), Forgot>,
     /// The spaces that a server still has as the account left it, which no other was
     /// told of: it moved with a tool that knows of none, or was told to leave them.
     apart: BTreeSet<(At, String)>,
@@ -383,6 +399,8 @@ impl World {
             told: vec![format!("({hides:?} hides what is empty)")],
             asked: BTreeSet::new(),
             chosen: BTreeMap::new(),
+            forgot: BTreeMap::new(),
+            over: Seen::new(),
             apart: BTreeSet::new(),
             moves: 0,
             copies: BTreeMap::new(),
@@ -448,6 +466,7 @@ impl World {
         self.told
             .push(format!("[{event}] at {:?}: {what} {uri}", self.at));
         self.faint.remove(&(self.at, uri.to_owned()));
+        self.changed(self.at, uri);
         self.seen
             .entry((self.at, uri.to_owned()))
             .or_default()
@@ -461,15 +480,28 @@ impl World {
 
     /// Whether what a server has of a space was just this at some time.
     fn had(&self, at: At, uri: &str, what: &Has) -> bool {
-        self.past
-            .get(&(at, uri.to_owned()))
-            .is_some_and(|past| past.contains(what))
+        let of = (at, uri.to_owned());
+        let forgot = self.forgot.get(&of).filter(|forgot| forgot.since);
+        self.past.get(&of).is_some_and(|past| past.contains(what))
+            || forgot.is_some_and(|forgot| forgot.past.contains(what))
     }
 
-    /// Whether a server that was put back has a space of that name without a repo in
-    /// it. It says the same as one where the space was deleted and made anew.
-    fn forgot(&self, at: At, uri: &str) -> bool {
-        self.old.contains(&at) && self.bare.contains(&(at, uri.to_owned()))
+    /// What a server seems to have seen, to whoever asks it.
+    fn tells(&self, at: At, uri: &str) -> BTreeSet<u32> {
+        let mut saw = self.saw(at, uri);
+        if let Some(forgot) = self.forgot.get(&(at, uri.to_owned()))
+            && forgot.since
+        {
+            saw.extend(&forgot.seen);
+        }
+        saw
+    }
+
+    /// Something became of a space at a server.
+    fn changed(&mut self, at: At, uri: &str) {
+        if let Some(forgot) = self.forgot.get_mut(&(at, uri.to_owned())) {
+            forgot.since = true;
+        }
     }
 
     /// Whether nothing is lost of a copy that has seen these if one takes its place
@@ -765,7 +797,7 @@ impl World {
         let after = self.has(to);
         for uri in self.all.clone() {
             let (was, is, theirs) = (&before[&uri], &after[&uri], &source[&uri]);
-            let (mut saw, mut other) = (self.saw(to, &uri), self.saw(from, &uri));
+            let (mut saw, mut other) = (self.saw(to, &uri), self.tells(from, &uri));
             if let Some((_, knew)) = self
                 .chosen
                 .get(&(from, uri.clone()))
@@ -776,8 +808,13 @@ impl World {
             if let (true, Some(faint)) = (self.out, self.faint.get(&(to, uri.clone()))) {
                 saw.retain(|event| !faint.contains(event));
             }
+            if let Some(over) = self.over.get(&(to, uri.clone())) {
+                saw.retain(|event| !over.contains(event));
+            }
             let asked = self.asked.contains(&(to, uri.clone()));
             if was != is {
+                self.changed(to, &uri);
+                self.over.remove(&(to, uri.clone()));
                 if stays(&uri) {
                     self.wrong(&format!("{uri} was to stay as it is at {to:?}: {said}"));
                 }
@@ -929,8 +966,7 @@ impl World {
                 } else if line.starts_with("copied what") {
                     is[uri] == then[uri]
                 } else if line.contains("nothing is here of it that has not been there") {
-                    self.is_in(&self.saw(ran, uri), &self.saw(other, uri))
-                        || self.forgot(other, uri)
+                    self.is_in(&self.saw(ran, uri), &self.tells(other, uri))
                         || self.had(other, uri, &before[uri])
                 } else if line.contains("is deleted there too") {
                     there[uri].live.is_none()
@@ -1036,6 +1072,15 @@ impl World {
                 if had {
                     self.wrong(&format!("{cid} of {space} is not at {to:?}:\n{said}"));
                 }
+            }
+        }
+        // A server that the account has left does not know any more what of its own
+        // it had deleted there.
+        let left = self.has(from);
+        for uri in &self.own {
+            if left[uri] == Has::default() {
+                let saw = self.saw(from, uri);
+                self.over.insert((from, uri.clone()), saw);
             }
         }
         self.at = to;
@@ -1146,8 +1191,7 @@ impl World {
                 if now[&uri].live != here[&uri].live {
                     let there = self.has(to)[&uri].live.is_some()
                         && (self.had(to, &uri, &here[&uri])
-                            || self.forgot(to, &uri)
-                            || self.is_in(&self.saw(from, &uri), &self.saw(to, &uri)));
+                            || self.is_in(&self.saw(from, &uri), &self.tells(to, &uri)));
                     if without
                         || leave.contains(&uri)
                         || now[&uri].live.is_some()
@@ -1351,11 +1395,11 @@ impl World {
             }
             self.hold((from, to), (&there, &before), stays, &ran.said);
             self.so((to, from), (&before, &there), &ran.said);
+            // What a list left out in the run that made the move nobody could know of.
+            if self.is_named(to) && matches!(fault, Fault::LeavesOut(_) | Fault::EndsEarly(_)) {
+                *all_said += &self.all.join(" ");
+            }
             if ran.ok {
-                // What a list left out in this run nobody could know of.
-                if matches!(fault, Fault::LeavesOut(_) | Fault::EndsEarly(_)) {
-                    *all_said += &self.all.join(" ");
-                }
                 return true;
             }
             if killed {
@@ -1475,8 +1519,21 @@ impl World {
                 copy(from, to);
             }
         }
+        for uri in &self.all {
+            let had = self.saw(at, uri);
+            let has = copied.seen.get(&(at, uri.clone()));
+            let gone = had
+                .into_iter()
+                .filter(|event| !has.is_some_and(|has| has.contains(event)));
+            let forgot = self.forgot.entry((at, uri.clone())).or_default();
+            forgot.since = false;
+            forgot.seen.extend(gone);
+            let past = self.past.get(&(at, uri.clone()));
+            forgot.past.extend(past.cloned().unwrap_or_default());
+        }
         self.seen.retain(|(of, _), _| *of != at);
         self.faint.retain(|(of, _), _| *of != at);
+        self.over.retain(|(of, _), _| *of != at);
         self.chosen.retain(|(of, _), _| *of != at);
         self.seen.extend(copied.seen.clone());
         self.past.retain(|(of, _), _| *of != at);

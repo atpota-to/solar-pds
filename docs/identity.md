@@ -336,12 +336,15 @@ asked is not there any more, and what was written in it is. It was not deleted
 then: `move-in` leaves what is here of it as it is, and says so, and `move-out`
 asks before one of that name takes the place of what is left there.
 
-A server that was itself put back to a copy from before a space was made answers
-so too. So one of the account's own is only deleted here if the server says that
-it was deleted there, as it says to those who follow a space. A Solar PDS says so
-for thirty days, unless the account has left it meanwhile. Otherwise the space
-stays here, and is named. Of what the account wrote in somebody else's space no
-server says that, and it goes here when it is gone there. That is named too.
+A server that was itself put back to a copy from before a space was made
+answers so too. So one of the account's own is only deleted here if the server
+says that it was deleted there, as it says to those who follow a space. A Solar
+PDS says so for thirty days, unless the account has left it meanwhile.
+Otherwise the space stays here, and is named. Of what the account wrote in
+somebody else's space no server says that, and it goes here when it is gone
+there. That is named too. And once something was written there again, after the
+server was put back, nothing tells that from a change like any other: what it
+had lost is taken for deleted.
 
 A server that an account was sent to by another's `move-out` is not told which
 one that was. If the account leaves it, and is fetched again later with
