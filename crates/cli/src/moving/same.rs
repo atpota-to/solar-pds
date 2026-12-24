@@ -233,8 +233,16 @@ pub(super) fn way(
         repo || match known {
             None => there.repo.is_none(),
             Some(known) => known.there.is_some_and(|(rev, then)| {
+                // Another server than the one it was the same at counts on from where
+                // it stands itself. Is that later than what is here, what was written
+                // here since may have been there, and been taken back.
                 let counts = known.server.is_empty() || known.server == server;
-                let later = |repo: Repo| counts && repo.rev > rev;
+                let rev = if counts {
+                    Some(rev)
+                } else {
+                    here.repo.map(|repo| repo.rev)
+                };
+                let later = |repo: Repo| rev.is_some_and(|rev| repo.rev > rev);
                 !there.repo.is_some_and(later)
                     && (there.repo.map_or(nothing, |repo| repo.all) == then
                         || there.repo.and_then(|repo| repo.written) == Some(known.here))
@@ -509,6 +517,13 @@ mod tests {
                     is(here, there, Some(&own), expected);
                 }
             }
+        }
+        // It was the same elsewhere, and at the one that is asked it has been written to
+        // since it was here last.
+        let far = known(THIRD, true, ".aA");
+        let (here, there) = (side(".b", 9, true), side(".A", 10, false));
+        for going in [In, Out] {
+            assert_eq!(way(going, &here, &there, Some(&far), THIS), Ask);
         }
         // An identity that names another server than the one that is asked.
         let far = known(THIS, true, ".aA");

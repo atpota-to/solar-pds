@@ -317,7 +317,9 @@ and by one of the policy and the members. Which revision is the later tells
 nothing: two servers that do not know of each other each count on. But what is at
 the other server just as it once was, at a later revision than it had there then,
 has been written to: what was changed here may have been there and been taken back
-since. That is asked about too, if it is not the same here. The policy and the
+since. That is asked about too, if it is not the same here. Where it was last the
+same at another server than the one that is asked, a later revision there than here
+says as much. The policy and the
 members have no revision to tell that by, so `move-in` asks whenever they were
 changed here since. `move-out` does not: if somebody was let in here and was
 taken out again at the new server, and the account came back from there with a
