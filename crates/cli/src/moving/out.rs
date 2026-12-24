@@ -97,7 +97,7 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
         }
         why
     };
-    writes_open(&store).map_err(idle)?;
+    writes_open(&store, store_path).map_err(idle)?;
     let (state, log) = current(directory, did).map_err(idle)?;
     let rotation = store.plc_rotation_key().map_err(|e| e.to_string())?;
     let ours = rotation.public().to_did_key();

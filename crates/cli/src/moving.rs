@@ -296,15 +296,17 @@ fn password_from_stdin() -> Result<String, String> {
 
 /// Refuses to go on while writes are closed, as the store would refuse what
 /// a move or a new account keeps once its operation is in the PLC
-/// directory, too late to take it back.
-pub(crate) fn writes_open(store: &Store) -> Result<(), String> {
+/// directory, too late to take it back. `path` is where the store is, for the
+/// command that opens them.
+pub(crate) fn writes_open(store: &Store, path: &str) -> Result<(), String> {
     let power = store.power().map_err(|e| e.to_string())?;
     if power.state.writes_open() {
         Ok(())
     } else {
         Err(format!(
-            "the server is {}, and writes are closed: run `solarpds wake` first",
-            power.state.name()
+            "the server is {}, and writes are closed: run `solarpds wake {}` first",
+            power.state.name(),
+            typed(path)
         ))
     }
 }

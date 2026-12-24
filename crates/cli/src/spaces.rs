@@ -608,7 +608,7 @@ fn renew(args: &[String]) -> Result<(), String> {
         return Err(USAGE.into());
     };
     let store = open(path, false)?;
-    crate::moving::writes_open(&store)?;
+    crate::moving::writes_open(&store, path)?;
     let now = now_micros()?;
     let newest = store.space_newest_micros().map_err(|e| e.to_string())?;
     let Some(newest) = newest else {

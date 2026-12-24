@@ -702,7 +702,7 @@ fn create_plc_account(args: &[String]) -> Result<(), String> {
             _ => plain.push(arg.as_str()),
         }
     }
-    let ([store], Some(handle), Some(hostname)) = (plain.as_slice(), handle, hostname) else {
+    let ([path], Some(handle), Some(hostname)) = (plain.as_slice(), handle, hostname) else {
         return Err(USAGE.into());
     };
     let handle = Handle::new(handle)
@@ -713,11 +713,11 @@ fn create_plc_account(args: &[String]) -> Result<(), String> {
     for key in &recovery {
         PublicKey::from_did_key(key).map_err(|_| format!("{key:?} is not a did:key"))?;
     }
-    let store = open(store, true)?;
+    let store = open(path, true)?;
     // No DID has an account here yet, so any holder is another account.
     moving::handle_free(&store, Some(&handle), "")?;
     // And writes open, so that nothing is published while they are closed.
-    moving::writes_open(&store)?;
+    moving::writes_open(&store, path)?;
     let rotation = store.plc_rotation_key().map_err(|e| e.to_string())?;
     let signing = new_signing_key()?;
     // In the first operation, so that the account's spaces are on from the

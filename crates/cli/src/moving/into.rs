@@ -511,7 +511,7 @@ impl MoveIn<'_> {
             }
             return Err(format!("{did} is already here, and active"));
         }
-        writes_open(&store)?;
+        writes_open(&store, self.store)?;
         let signing = store
             .signing_key_public(&account)
             .map_err(|e| e.to_string())?
@@ -661,7 +661,7 @@ impl MoveIn<'_> {
         let Some((did, now)) = self.named_here(&store)? else {
             return Err(why.words);
         };
-        writes_open(&store)?;
+        writes_open(&store, self.store)?;
         let not_yet = |why: String| self.not_yet(&did, &why);
         keep_identity(&store, &did, &now).map_err(not_yet)?;
         // It is there, and may only have been given the wrong password. With the right
