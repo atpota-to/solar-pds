@@ -1211,3 +1211,7 @@ fn servers_that_have_failed_all_night_do_not_hold_up_a_quick_one() {
 #[cfg(test)]
 #[path = "review33_desk_outage.rs"]
 mod review33_desk_outage;
+
+#[cfg(test)]
+#[path = "review34_word_heard.rs"]
+mod review34_word_heard;

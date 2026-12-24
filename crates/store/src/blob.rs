@@ -237,8 +237,13 @@ fn make_dir(dir: &Path, store: &Path) -> std::io::Result<()> {
 /// Refuses an account's folder, `dir`, that is a link to a folder which is not
 /// the store owner's, where this process does not run as the owner. The owner
 /// can put a link there to any folder of root's, and a command that is run as
-/// root would make a file in it for them, of bytes that others chose. The server
-/// itself goes through any link: it can do no more than its owner can.
+/// root would make a file in it for them, of bytes that others chose. A server
+/// that runs as the owner goes through any link: it can do no more than they can.
+///
+/// Whose the link is does not matter. One that root made can lead by way of a
+/// folder of the owner's, who can have it lead elsewhere from there. That it helps
+/// as well to give them the folder is not said to whoever is refused: where the
+/// owner chose the folder, that is what they are after.
 ///
 /// Who this process runs as is what `/proc` says. Where there is none, nothing
 /// is refused. A link that is put there after this look is not seen.
@@ -254,8 +259,8 @@ fn not_led_away(dir: &Path, store: &Path) -> std::io::Result<()> {
                 return Err(std::io::Error::new(
                     ErrorKind::PermissionDenied,
                     format!(
-                        "{} is a link to a folder that is not the store owner's, so nobody but \
-                         the store's owner may put files there through it",
+                        "{} is a link to a folder that is not the store owner's, so only they \
+                         may put files there through it: run this as whoever has the store",
                         dir.display()
                     ),
                 ));

@@ -520,3 +520,7 @@ mod review33_judge_unpoked;
 #[cfg(test)]
 #[path = "notifier/review33_wayout_former_home.rs"]
 mod review33_wayout_former_home;
+
+#[cfg(test)]
+#[path = "notifier/review34_word_looks.rs"]
+mod review34_word_looks;

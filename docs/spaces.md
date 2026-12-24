@@ -341,20 +341,25 @@ copy stays off it until they write again. What people with an account here wrote
 after the copy was made is judged here, by the rule and the members that came
 with it.
 
-Now and then that puts somebody back on the list who had been taken off it. It
-can happen to people with an account here whom the rule still lets write, in three
-cases:
+That somebody was taken off the list is known only at the server where it was
+done. So now and then a move puts somebody back on it who had been taken off, and
+has written nothing since. It can happen to people with an account here whom the
+rule still lets write, in four cases:
 
 - This server still had to tell the old one of something they or others here had
   written. All that was written here from then on is judged here.
-- It was an app that brought the copy, and not `move-in`. An app does not say
-  when a copy was made, so everything here that is newer than the newest write
-  in it is judged here.
+- It was an app that brought the copy, or `move-out` at the other server, and not
+  `move-in`. Neither says when the copy was made, so everything here that is newer
+  than the newest write in it is judged here.
 - The space had stayed here when its account left, the other server had it too,
-  and somebody was taken off its list there. While an account is away, that
-  server is told of what is written here. If the server here is stopped for the
-  whole of the move home, it does not tell the other one of this once more, does
-  not hear that they were taken off, and judges what they wrote before that.
+  and somebody was taken off its list there. If an app or `move-out` brings the
+  space home, whoever was on the list here when the account left is judged again.
+  `move-in` does so only if the server here is stopped for the whole of the move:
+  else it tells the other one of them once more, and hears that they are off.
+- The account leaves here by `move-out`. The new server is told of everybody here
+  who wrote in its spaces, but for those who were taken off the list here. If
+  somebody was taken off at a server where the account was before, it hears of
+  them too.
 
 They have to be taken off once more. If a space stayed here when its account
 left, whoever was taken off its list here is still off it when it comes home.
@@ -470,14 +475,20 @@ happens when there is too much of something:
   room from another.
 - **Questions to other servers**, such as who somebody is or which app is
   asking. Strangers with slow servers can take up all those that strangers have.
-  The others are kept for whoever is known in the space, and each of them has a
-  share that nobody else uses up. Finding out who somebody with a `did:web` is,
+  The other two are kept for whoever is known in the space, and how many each of
+  them may have is counted apart. Finding out who somebody with a `did:web` is,
   if that was not looked up lately, is a stranger's question still, so somebody
   who is known may have to come again.
 
   Each person has one such question under way at a time. So while the address of
   one of their apps hangs, their next app is told to come again, for about two
   minutes in five at the most if the one that hangs asks from one network.
+
+  While strangers take up all of theirs, two people who are known can take up
+  those two as well, for as long as they go on: each has to ask from three
+  networks or more, and to name addresses that hang. Somebody else who is known
+  has to come again then, if their app is new here or wants to be told of changes
+  for the first time. Apps that are told already stay so, and nothing is lost.
 - **Questions to the apps that manage spaces.** An app that hangs takes up no
   more than its part of them, so people are asked about at the next app all the
   same, and only those who are asked about at the one that hangs wait for one
