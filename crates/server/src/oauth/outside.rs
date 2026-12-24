@@ -296,7 +296,7 @@ const WHOLE_TURN: Duration = Duration::from_secs(20);
 /// How much of a turn has to be left when something is first asked for, if
 /// its not coming is to be held against it.
 const FAIR: Duration = Duration::from_secs(10);
-/// How many turns one asker may have in [`WINDOW_MS`].
+/// How many turns one asker may have in [`WINDOW_MS`], from one network.
 const SHARE: u32 = 30;
 /// How long its turns may take in that time, together, in milliseconds.
 /// Most take a second or two. This is for five that nobody answers in. One
@@ -383,7 +383,7 @@ pub(crate) struct Bounds {
     pub running: Places,
     /// The places to wait for one in.
     pub waiting: Places,
-    /// How many one asker may have in [`WINDOW_MS`].
+    /// How many one asker may have in [`WINDOW_MS`], from one network.
     pub share: u32,
     /// How long those may take, together, in milliseconds.
     pub share_ms: u64,
@@ -503,7 +503,7 @@ struct Asking {
     running: Vec<Asker>,
     /// Who waits for one.
     waiting: Vec<Asker>,
-    /// What each asker has had lately.
+    /// What each asker has had lately, from each network.
     counts: Vec<Count>,
 }
 
@@ -514,9 +514,9 @@ impl Default for Asking {
     }
 }
 
-/// What one asker has had.
+/// What one asker has had from one network.
 struct Count {
-    /// Whose it is, by the first they asked for.
+    /// Whose it is, and from where, by the first they asked for.
     who: Asker,
     /// When the count began, by the memory's clock.
     began: u64,
@@ -547,11 +547,15 @@ impl Asking {
         self.bounds.waiting.room_for(&self.waiting, &asker)
     }
 
-    /// What `asker` has had, if anything is counted of that.
+    /// What `asker` has had from where they ask, if anything is counted of
+    /// that. Whoever is known has a count for each network: each of their apps
+    /// asks from its own, and so does their server, and none of them is to use
+    /// up what the next may have. What they have at one moment is theirs
+    /// wherever they ask from, or two people could have every turn.
     fn count_of(&mut self, asker: &Asker) -> Option<&mut Count> {
         self.counts
             .iter_mut()
-            .find(|count| count.who.is_one_with(asker))
+            .find(|count| count.who.from == asker.from && count.who.is_one_with(asker))
     }
 
     /// Counts a turn for whoever asks, unless they have had their share.
@@ -603,7 +607,8 @@ impl Asking {
 pub(crate) enum NoTurn {
     /// Everyone's turns are taken.
     Busy,
-    /// This network has had its share, or this person if they are known.
+    /// This network has had its share, or this person, if they are known, has
+    /// had theirs for this network.
     TooOften,
 }
 
