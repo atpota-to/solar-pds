@@ -58,7 +58,9 @@ solarpds app-password store.db "$did" create phone-messages --privileged
 ```
 
 Each app password is printed once. Without `--recovery-key` the store's key
-is the only one.
+is the only one. The store is then all there is to have the account by, so
+[make a copy](power.md#making-a-copy) of it once the account is made, and keep
+that somewhere safe as well.
 
 ## the server
 

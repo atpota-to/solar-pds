@@ -178,9 +178,9 @@ So far, then:
   SQLite cut down, or a store written for flash that keeps no cache.
 - The HTTP layer is written so that it needs no operating system: reading a
   request, writing a response, turning a record into JSON and the WebSocket
-  handshake and frames build for the same bare RISC-V target and add 21 KB. The handlers above it need the
-  store, and the listener needs threads and sockets, which Espressif's
-  framework provides and which I have not tried there.
+  handshake and frames build for the same bare RISC-V target and add 21 KB. The
+  handlers above it need the store, and the listener needs threads and sockets,
+  which Espressif's framework provides and which I have not tried there.
 - None of this includes Wi-Fi, or the RAM that TLS takes. Those are the larger
   unknowns now.
 

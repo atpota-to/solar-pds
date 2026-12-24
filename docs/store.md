@@ -124,12 +124,11 @@ A blob is taken in through a scratch file, `.incoming-<process>-<n>-<random>`,
 made only where nothing is, and locked while it is written. Opening the store
 removes scratch files left by uploads that were cut short, and only those it can
 lock: one being written by another process, in another container or not, is left
-alone.
-The finished file goes into place and its row in under the store's write
-lock, and an unused blob's row and file go together under the same lock,
-so the two cannot cross. A crash part way through removing one can leave a
-row whose file is gone; such a row counts as a blob that is not here, so no
-record can take it up, and it goes at the next opening.
+alone. The finished file goes into place and its row in under the store's write
+lock, and an unused blob's row and file go together under the same lock, so the
+two cannot cross. A crash part way through removing one can leave a row whose
+file is gone; such a row counts as a blob that is not here, so no record can
+take it up, and it goes at the next opening.
 
 The schema has a version, and a store made by older code is brought up to date
 when it is opened, a step at a time, each in a transaction of its own. Version
