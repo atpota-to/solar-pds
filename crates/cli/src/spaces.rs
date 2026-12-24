@@ -641,6 +641,12 @@ fn renew(args: &[String]) -> Result<(), String> {
         count(renewed.repos, "repo in a space", "repos in spaces"),
         count(renewed.spaces, "space hosted here", "spaces hosted here")
     );
+    println!(
+        "an account that has moved away since the copy was made is active here again, as it was \
+         then, and is not to be: run `solarpds deactivate {} <did>`, and then the move-out that it \
+         left by once more",
+        crate::moving::typed(path)
+    );
     if renewed.kept != 0 {
         println!(
             "{} of accounts that are not active here stay at the revision they have. If one of \

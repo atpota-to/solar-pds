@@ -709,7 +709,15 @@ impl Leaving<'_> {
             return Ok(None);
         }
         Ok(match self.way(space, &here, known.as_ref(), head)? {
-            Ok((_, Way::Same | Way::Theirs)) => None,
+            Ok((there, Way::Same)) => {
+                // Nothing said so before now, as when this store was put back to a copy.
+                let same = same_now(&here, &there, &self.server()?, true);
+                self.store
+                    .space_same_keep(self.account, space, &same)
+                    .map_err(|e| e.to_string())?;
+                None
+            }
+            Ok((_, Way::Theirs)) => None,
             Ok((there, _)) if there.repo.is_none() && here.is_written() => {
                 Some(format!("{to} does not have {did}'s repo in it"))
             }

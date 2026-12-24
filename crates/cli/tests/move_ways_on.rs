@@ -360,3 +360,42 @@ fn whoever_comes_is_found_without_a_name_that_the_directory_knows() {
     assert!(whereabouts(&scene).here);
     assert_eq!(active(&scene.here(), &scene.stays), Some(false));
 }
+
+/// The steps of docs/power.md, "after a copy is put back", for an account that has
+/// moved away since the copy was made.
+#[test]
+fn an_account_that_a_copy_brings_back_is_let_go_of_again_by_the_same_move_out() {
+    let scene = Scene::going("copy-back");
+    let (own, far) = (scene.own(), scene.far());
+    let here = scene.here();
+    found(&here, &scene.did, &own, &[&scene.stays], false);
+    write(&here, &scene.did, &own, "one", "x", &[b"a picture"]);
+    write(&here, &scene.did, &far, "one", "x", &[]);
+    drop(here);
+    let run = |line: &str| pasted(&scene.dir, line).done();
+    run("solarpds wind-down here.db && mkdir copy && cp -r here.db here.db.blobs copy/");
+    run("solarpds wake here.db");
+    scene.leave(&[]).done();
+    run("rm -rf here.db here.db-* here.db.blobs && cp -r copy/. .");
+    run("solarpds wake here.db");
+    run("solarpds spaces check here.db");
+    assert!(whereabouts(&scene).here && whereabouts(&scene).there);
+    run(&format!("solarpds deactivate here.db {}", scene.did));
+    let said = scene.leave(&[]).done();
+    let so = whereabouts(&scene);
+    assert!(!so.here && so.there, "{so:?}");
+    assert_eq!(members(&scene.here(), &own), None);
+    // It was seen to be the same there. In somebody else's nothing was looked at.
+    let nowhere = format!("what {} has here in {far} is nowhere else", scene.did);
+    says(&said, &nowhere);
+    // Whoever has forgotten that step is told of it by the next.
+    says(
+        &run("solarpds spaces renew here.db --trust-clock"),
+        "solarpds deactivate here.db",
+    );
+    scene.leave(&[]).done();
+    // What was changed there since comes home unasked.
+    write(&scene.other.store(), &scene.did, &own, "two", "x", &[]);
+    scene.copy().done();
+    assert_eq!(notes(&scene.here(), &scene.did, &own), ["one", "two"]);
+}

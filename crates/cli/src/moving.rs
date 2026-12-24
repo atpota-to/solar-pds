@@ -112,7 +112,7 @@ fn is_news(store: &Store, account: &Account, state: &State) -> Result<bool, Stri
 
 /// A word as it is typed into a shell: as it is, unless there is something in it
 /// that a shell takes for more than itself.
-fn typed(word: &str) -> String {
+pub(crate) fn typed(word: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:@%+=,~".contains(c);
     if !word.is_empty() && !word.starts_with(['~', '=']) && word.chars().all(plain) {
         word.to_owned()
