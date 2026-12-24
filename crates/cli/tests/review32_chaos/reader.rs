@@ -178,6 +178,25 @@ impl Reader {
         gate
     }
 
+    /// Asks for a credential for this one of them, or for nobody, whoever it was
+    /// for before. Whoever is told is the same.
+    pub fn ask_as(&mut self, world: &mut World, space: &str, who: Option<usize>) -> Gate {
+        if self
+            .copies
+            .get(space)
+            .is_none_or(|copy| copy.token.is_empty())
+        {
+            return self.authorize(world, space);
+        }
+        let gate = self.authorize_for(world, space, who);
+        if gate == Gate::Open {
+            let copy = self.copies.get_mut(space).unwrap();
+            copy.by = who;
+            copy.gate = Some(Gate::Open);
+        }
+        gate
+    }
+
     /// The same for one of them.
     fn authorize_for(&mut self, world: &mut World, space: &str, who: Option<usize>) -> Gate {
         let mut input = json!({
