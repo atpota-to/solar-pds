@@ -128,9 +128,11 @@ fn that_an_account_is_active_again_is_heard_of_as_that() {
     let here = Counted::start("active", true);
     until("nothing is looked at when it starts", || here.rounds() == 1);
     here.word();
+    // Two that come at once can be heard as one.
+    until("a word is not heard", || here.rounds() == 2);
     let store = here.store();
     store.deactivate(&here.ann.did, MADE).unwrap();
-    until("two words are not heard", || here.rounds() == 3);
+    until("nobody hears that she has gone", || here.rounds() == 3);
     let notifier = here.notifier.get().unwrap();
     assert!(!notifier.is_to_ask(), "that she has gone is no reason");
     store.activate(&here.ann.did, MADE).unwrap();
