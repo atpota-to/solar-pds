@@ -59,7 +59,8 @@ fn large_documents_push_each_other_out_before_there_are_many() {
             .map(|n| json!({"id": format!("#{n}"), "serviceEndpoint": at}))
             .collect();
         let document = json!({"id": did, "service": services}).to_string();
-        here.world.put(&document_url(did).unwrap(), document);
+        let at = here.memory.directory.document(did).unwrap();
+        here.world.put(at.url(), document);
         assert_eq!(here.who(did, false).unwrap().services.len(), 16);
     }
     let kept = |did: &String| {

@@ -8,12 +8,12 @@ mod proxy;
 pub(crate) use auth::{Auth, Credentials, Grant, Needs, Proved, auth_failure, missing};
 pub(crate) use procedure::{Call, Takes, begin_upload, body_refused, finish_upload};
 pub(crate) use proxy::{
-    FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Prepared, ProxyCall, feed_generator,
-    not_passed_back, passed_back, proxy_call, service_token,
+    FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Prepared, ProxyCall, check_address,
+    feed_generator, not_passed_back, passed_back, proxy_call, service_token,
 };
 
 use crate::crawl::Crawl;
-use crate::oauth::{self, Memory, Outside};
+use crate::oauth::{self, Directory, Memory, Outside};
 use solarpds_drisl::{Cid, Value, json_string, to_json};
 use solarpds_http::websocket;
 use solarpds_http::{Head, Length, QueryError, Request, single, write_head};
@@ -163,6 +163,18 @@ impl App {
             Some((_, known)) => *known = url,
             None => self.services.push((target.to_owned(), url)),
         }
+        Ok(())
+    }
+
+    /// Gives the address of the PLC directory that the documents of DIDs are asked of, in
+    /// place of `https://plc.directory`. It is the owner's word, and the only address
+    /// this server reads a document at that need not be public: what strangers name is
+    /// asked for as before. Fails if it is not of the right shape. To be called before
+    /// the server starts.
+    pub fn set_plc(&mut self, url: &str) -> Result<(), String> {
+        let directory = Directory::given(url)?;
+        let memory = Arc::get_mut(&mut self.oauth).ok_or("the server has started already")?;
+        memory.directory = directory;
         Ok(())
     }
 

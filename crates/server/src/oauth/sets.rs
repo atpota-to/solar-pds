@@ -226,10 +226,11 @@ pub(crate) fn fetched<T>(
     let unfit = |why| Missing::Theirs(Trouble::Unfit(why));
     let name = dns_name(nsid).ok_or(unfit("its name has no domain"))?;
     let did = publisher(&errand.texts(&name)?).map_err(unfit)?;
-    let document = document_url(&did).ok_or(unfit(
+    let directory = &errand.memory().directory;
+    let document = directory.document(&did).ok_or(unfit(
         "its publisher's DID is not one that can be looked up",
     ))?;
-    let document = errand.get(&document, Wanted::Identity)?;
+    let document = errand.document(&document)?;
     let (key, host) = identity(errand, &document, &did).map_err(unfit)?;
     let proof = errand.get(
         &format!(
@@ -258,18 +259,6 @@ fn publisher(records: &[String]) -> Result<String, &'static str> {
         (Some(_), Some(_)) => Err("its domain names more than one publisher"),
         (None, _) => Err("its domain does not say who publishes it"),
     }
-}
-
-/// Where a DID's document is. Only the two kinds atproto has, and of the
-/// second only those that are a domain and nothing more, as atproto has it.
-pub(crate) fn document_url(did: &str) -> Option<String> {
-    if let Some(host) = did.strip_prefix("did:web:") {
-        return Handle::new(host)
-            .is_ok()
-            .then(|| format!("https://{host}/.well-known/did.json"));
-    }
-    let did = crate::plc_directory::checked(did).ok()?;
-    Some(format!("{}/{did}", crate::plc_directory::DEFAULT))
 }
 
 /// Text in a map, by its name.

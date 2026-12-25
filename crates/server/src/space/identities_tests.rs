@@ -29,6 +29,11 @@ struct Here {
 
 /// One with these people on it.
 fn here(people: &[&Person]) -> Here {
+    here_by(people, None)
+}
+
+/// The same, with a PLC directory that the owner gave.
+fn here_by(people: &[&Person], plc: Option<&str>) -> Here {
     let dir = TempDir::new(&format!("identities-{}", unique()));
     let store = Store::open(&dir.file("s.db")).unwrap();
     for person in people {
@@ -38,6 +43,9 @@ fn here(people: &[&Person]) -> Here {
     let mut app = App::new(store, Config { hostname }).unwrap();
     let world = World::new();
     assert!(app.set_outside(Box::new(way(&world, "one.test"))));
+    if let Some(plc) = plc {
+        app.set_plc(plc).unwrap();
+    }
     let memory = app.oauth().clone();
     let app = Arc::new(Mutex::new(app));
     Here {
@@ -124,6 +132,51 @@ fn an_account_here_is_known_from_the_store_and_one_that_left_from_its_document()
     assert_eq!(there.key, Some(moved.key.public()));
     assert_eq!(there.pds().as_deref(), Some("https://two.test"));
     assert_eq!(here.asked(), [ann.at()]);
+}
+
+/// A document from a directory on this machine is still written by whoever has the DID.
+/// It leads nowhere that one from the usual directory would not.
+#[test]
+fn a_document_from_a_directory_on_this_machine_does_not_lead_to_this_machine() {
+    let plc = "http://127.0.0.1:2582";
+    let here = here_by(&[], Some(plc));
+    for (n, (endpoint, leads_to)) in [
+        ("https://two.test", Some("https://two.test")),
+        (plc, None),
+        ("https://127.0.0.1:2582", None),
+        ("https://127.0.0.1", None),
+        ("http://localhost:2582", None),
+        ("https://localhost", None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let ben = Person::new(&format!("ben{n}"), "two.test");
+        let mut document = ben.document();
+        document["service"][0]["serviceEndpoint"] = endpoint.into();
+        here.world
+            .put(&format!("{plc}/{}", ben.did), document.to_string());
+        let read = here.who(&ben.did, false).unwrap();
+        assert_eq!(here.asked(), [format!("{plc}/{}", ben.did)]);
+        assert_eq!(read.key, Some(ben.key.public()));
+        assert_eq!(read.pds().as_deref(), leads_to, "{endpoint}");
+        // Nor is anybody's set of permissions read from there.
+        let document = solarpds_drisl::from_json(document.to_string().as_bytes()).unwrap();
+        let host = crate::oauth::sets::host(&document, &ben.did);
+        assert_eq!(
+            host.map(|host| format!("https://{host}")).as_deref(),
+            leads_to
+        );
+    }
+    // Nor is one that is a domain looked up there, whatever it says that domain is.
+    for did in [
+        "did:web:127.0.0.1%3A2582",
+        "did:web:localhost",
+        "did:web:127.0.0.1",
+    ] {
+        assert!(here.who(did, false).is_err(), "{did}");
+    }
+    assert!(here.asked().is_empty());
 }
 
 #[test]

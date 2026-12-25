@@ -10,6 +10,7 @@
 
 use super::clients::{self, Documents};
 use super::desk;
+use super::directory::Directory;
 use super::outside::{Network, Outside, Said, SpaceTurns, Turns};
 use super::sets::{self, Sets};
 use super::types::Types;
@@ -76,6 +77,8 @@ pub(crate) struct Memory {
     pub(crate) parsing: Mutex<()>,
     /// The way to other servers.
     pub(crate) outside: Box<dyn Outside>,
+    /// The PLC directory, which DIDs are looked up at.
+    pub(crate) directory: Directory,
     /// When this server started, by a clock that is never set.
     began: Instant,
     /// How long a test has had go by at once, in milliseconds.
@@ -110,6 +113,7 @@ impl Memory {
             said: Mutex::new(Said::new()),
             parsing: Mutex::new(()),
             outside: Box::new(Network),
+            directory: Directory::usual(),
             began: Instant::now(),
             #[cfg(test)]
             skipped_ms: std::sync::atomic::AtomicU64::new(0),

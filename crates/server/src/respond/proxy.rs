@@ -485,19 +485,25 @@ pub(crate) fn not_passed_back(e: &solarpds_fetch::Error) -> Response {
     }
 }
 
-/// Checks the address given for a service: `https://` and a host, or
-/// `http://` and this machine (`localhost` or 127.x.x.x), as for a test or a
-/// service beside this one; perhaps a port; nothing more. Plain HTTP
-/// anywhere else would send service tokens in clear.
+/// Checks what is given for a service: how clients name it, and its address.
 pub(crate) fn check_service(target: &str, url: &str) -> Result<(), String> {
     named_service(target).map_err(|f| format!("{target:?}: {}", f.message))?;
+    check_address("a service", url)
+}
+
+/// Checks the address that the owner gives of `what`, such as "a service":
+/// `https://` and a host, or `http://` and this machine (`localhost` or
+/// 127.x.x.x), as for a test or a service beside this one; perhaps a port;
+/// nothing more. Plain HTTP anywhere else would send service tokens in clear,
+/// and let whoever is on the way say who has a DID.
+pub(crate) fn check_address(what: &str, url: &str) -> Result<(), String> {
     let (tls, rest) = if let Some(rest) = url.strip_prefix("https://") {
         (true, rest)
     } else if let Some(rest) = url.strip_prefix("http://") {
         (false, rest)
     } else {
         return Err(format!(
-            "{url:?}: a service's address starts https://, or http:// on this machine"
+            "{url:?}: {what}'s address starts https://, or http:// on this machine"
         ));
     };
     let authority = rest.trim_end_matches('/');
@@ -508,7 +514,7 @@ pub(crate) fn check_service(target: &str, url: &str) -> Result<(), String> {
     let fine = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-');
     if host.is_empty() || !host.chars().all(fine) {
         return Err(format!(
-            "{url:?}: a service's address is a host and perhaps a port, with no path"
+            "{url:?}: {what}'s address is a host and perhaps a port, with no path"
         ));
     }
     if let Some(port) = port
@@ -522,7 +528,7 @@ pub(crate) fn check_service(target: &str, url: &str) -> Result<(), String> {
             .is_ok_and(|address| address.is_loopback());
     if !tls && !this_machine {
         return Err(format!(
-            "{url:?}: plain http:// is only for a service on this machine; use https://"
+            "{url:?}: plain http:// is only for {what} on this machine; use https://"
         ));
     }
     Ok(())

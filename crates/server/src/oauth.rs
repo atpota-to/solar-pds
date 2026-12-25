@@ -13,7 +13,7 @@
 //! - [`clients`], [`sets`] and [`types`] read what is kept elsewhere: the
 //!   document an app describes itself in, the lists of permissions others
 //!   publish, and what a type of space is for. They reach it through
-//!   [`outside`].
+//!   [`outside`], and [`directory`] says where the document of a DID is.
 //! - [`gate`] checks the token and the proof of a request to `/xrpc/`. What
 //!   the token then allows is in [`crate::respond`](mod@crate::respond).
 //! - [`memory`] is what is remembered between requests, none of which
@@ -24,6 +24,7 @@
 
 pub(crate) mod clients;
 mod desk;
+mod directory;
 pub(crate) mod gate;
 mod memory;
 pub(crate) mod outside;
@@ -32,6 +33,7 @@ pub(crate) mod sets;
 mod types;
 
 pub(crate) use desk::row;
+pub(crate) use directory::Directory;
 pub(crate) use memory::{EXPOSED, Memory, add};
 pub use outside::{Ask, MAX_TOLD, Outside, Told, Trouble, Wanted};
 pub(crate) use outside::{Errand, Missing, NoTurn, SENDERS};

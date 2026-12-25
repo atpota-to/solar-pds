@@ -16,7 +16,7 @@
 //! solarpds write <store> <did> update <collection> <record key> <record.json>
 //! solarpds write <store> <did> delete <collection> <record key>
 //! solarpds serve <store> --hostname <name> [--listen <address:port>] [--crawl <relay>]...
-//!                [--service <did#service>=<url>]... [--waking]
+//!                [--service <did#service>=<url>]... [--plc <url>] [--waking]
 //! solarpds request-crawl <relay> --hostname <name>
 //! solarpds number-past <store> <event>
 //! solarpds app-password <store> <did> create <name> [--privileged]
@@ -263,6 +263,12 @@
 //! by the name clients give it: `did:web:api.bsky.app#bsky_appview=https://
 //! api.bsky.app` is what is used when nothing is said.
 //!
+//! Who somebody elsewhere is, the server reads in the PLC directory: for spaces, and
+//! for the lists of permissions that apps name. `--plc` gives another than
+//! `https://plc.directory`, as for trying things out: an `https://` address, or
+//! `http://` on this machine only. What strangers name is asked for at public
+//! addresses alone, whatever is said here.
+//!
 //! With `SOLARPDS_PEAK_MEMORY` set in the environment, each command ends by
 //! printing the most memory the process had resident at once and how many
 //! bytes it sent to storage.
@@ -307,7 +313,7 @@ const USAGE: &str = "usage:
   solarpds write <store> <did> update <collection> <record key> <record.json>
   solarpds write <store> <did> delete <collection> <record key>
   solarpds serve <store> --hostname <name> [--listen <address:port>] [--crawl <relay>]...
-                 [--service <did#service>=<url>]... [--waking]
+                 [--service <did#service>=<url>]... [--plc <url>] [--waking]
   solarpds request-crawl <relay> --hostname <name>
   solarpds number-past <store> <event>
   solarpds app-password <store> <did> create <name> [--privileged]
@@ -1393,6 +1399,7 @@ fn serve(args: &[String]) -> Result<(), String> {
     let (mut hostname, mut listen) = (None, "127.0.0.1:2583");
     let mut crawl = Vec::new();
     let mut services = Vec::new();
+    let mut plc = None;
     let mut waking = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -1408,6 +1415,7 @@ fn serve(args: &[String]) -> Result<(), String> {
                     .ok_or("--service needs <did#service>=<url>")?;
                 services.push((target, url));
             }
+            "--plc" => plc = Some(rest.next().ok_or("--plc needs a URL")?),
             _ => plain.push(arg.as_str()),
         }
     }
@@ -1442,6 +1450,9 @@ fn serve(args: &[String]) -> Result<(), String> {
     )?;
     for (target, url) in services {
         app.set_service(target, url)?;
+    }
+    if let Some(plc) = plc {
+        app.set_plc(plc)?;
     }
     if !crawl.is_empty() {
         let named = hostname.clone();

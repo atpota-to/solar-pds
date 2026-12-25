@@ -117,7 +117,8 @@ fn a_crowd_does_not_have_a_full_space_forgotten() {
 fn an_issuer_can_be_spelled_otherwise_only_in_the_letters_of_a_domain() {
     let document = |did: &str| {
         Did::new(did).ok()?;
-        crate::oauth::sets::document_url(did)
+        let at = crate::oauth::Directory::usual().document(did)?;
+        Some(at.url().to_owned())
     };
     let plc = "did:plc:ewvi7nxzyoun6zhxrhs64oiz";
     assert!(document(plc).is_some());
