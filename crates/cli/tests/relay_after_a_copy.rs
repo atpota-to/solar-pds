@@ -1,6 +1,6 @@
 //! A relay that comes back once a copy of the store was put back, with the
-//! program itself: what the relay hears, and what the log says of one that is
-//! turned away.
+//! program itself: what the relay hears, what the log says of one that is
+//! turned away, and that the command which the log names has it read on.
 
 #![allow(
     clippy::unwrap_used,
@@ -132,9 +132,23 @@ fn a_relay_goes_on_after_a_copy_is_put_back_and_the_log_says_when_it_cannot() {
     hears(&mut goes_on, "after.test");
 
     // What is said of one that stands where the clock was wrong is written
-    // before it is told.
-    let mut turned_away = relay(address, ahead);
-    hears(&mut turned_away, "FutureCursor");
+    // before it is told. It comes back each time it is asked to, and is no news
+    // then.
+    for _ in 0..3 {
+        let mut turned_away = relay(address, ahead);
+        hears(&mut turned_away, "FutureCursor");
+    }
+    // What the line says to do, while the server runs.
+    let output = program()
+        .current_dir(&dir.0)
+        .args(["number-past", "copy.db", &ahead.to_string()])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let mut led_on = relay(address, ahead);
+    hears(&mut led_on, "HTTP/1.1 101");
+    announce(&store, "then.test", now);
+    hears(&mut led_on, "then.test");
     let _ = running.0.kill();
     let mut said = String::new();
     let mut errors = running.0.stderr.take().unwrap();
@@ -150,5 +164,7 @@ fn a_relay_goes_on_after_a_copy_is_put_back_and_the_log_says_when_it_cannot() {
                   away with FutureCursor. ";
     assert!(line.starts_with(begins), "{line}");
     assert!(line.contains(&format!("after event {ahead}, ")), "{line}");
+    let command = format!("`solarpds number-past <store> {ahead}`");
+    assert!(line.contains(&command), "{line}");
     assert!(copied < read && read < ahead);
 }

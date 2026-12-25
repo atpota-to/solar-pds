@@ -7,15 +7,15 @@
 //! from another database this one is attached to, and an upgrade from every
 //! older version, also with several programs at once.
 //!
-//! What goes wrong is in the last two tests: once the rows of that table are
+//! What went wrong is in the last two tests: once the rows of that table were
 //! lost, as after `.recover` of a file whose page with it was damaged, nothing
-//! makes them again. The triggers only update a row that is there and `noted`
-//! takes one that is not for 0, so from then on, for as long as the store is
-//! used, no reader is told that it missed something and the log is no longer
-//! bounded by its count. Nothing says so either: `quick_check` finds nothing.
-//! And with the clock behind, an event gets a number below those there are,
+//! made them again. The triggers only update a row that is there and `noted`
+//! takes one that is not for 0, so from then on, for as long as the store was
+//! used, no reader was told that it missed something and the log was no longer
+//! bounded by its count. Nothing said so either: `quick_check` finds nothing.
+//! And with the clock behind, an event got a number below those there are,
 //! where SQLite, which gave the numbers before, also looked at the largest in
-//! the table: no reader ever hears of it.
+//! the table: no reader ever heard of it. Opening the store makes them again now.
 
 #![allow(
     clippy::unwrap_used,
@@ -299,10 +299,10 @@ fn store_last(conn: &Connection) -> i64 {
         .unwrap()
 }
 
-/// Fails: a store that lost the notes is opened, written to and passed as whole
-/// without them. Both can be worked out again where they are missing, as the
-/// migration does: how many events there are, and the number before the oldest,
-/// or the last one if there is none.
+/// A store that lost the notes was opened, written to and passed as whole
+/// without them. Both are worked out again where they are missing, as they are
+/// for an older version: how many events there are, and the number before the
+/// oldest, or the last one if there is none.
 #[test]
 fn notes_that_were_lost_are_made_again() {
     let dir = TempDir::new("review40-lost");
@@ -337,8 +337,8 @@ fn notes_that_were_lost_are_made_again() {
     );
 }
 
-/// Fails: the last number given is only looked for in `sqlite_sequence`, and
-/// not among the events there are.
+/// The last number given is only looked for in `sqlite_sequence`, so that has to
+/// go by the events there are if it was lost.
 #[test]
 fn a_number_is_past_every_event_there_is() {
     let dir = TempDir::new("review40-back");

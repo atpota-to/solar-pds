@@ -16,7 +16,7 @@ use common::TempDir;
 use rusqlite::Connection;
 use solarpds_drisl::{Encoder, Value};
 use solarpds_repo::{Curve, SigningKey};
-use solarpds_store::{MAX_EVENTS_KEPT, RecordWrite, Store};
+use solarpds_store::{Error, MAX_EVENTS_KEPT, NUMBERS_PAST, PowerState, RecordWrite, Store};
 use solarpds_testkit::Rng;
 
 const DID: &str = "did:plc:nnnnnnnnnnnnnnnnnnnnnnnn";
@@ -183,6 +183,116 @@ fn what_is_written_after_a_copy_is_put_back_comes_after_what_was_read_before() {
     let key = SigningKey::from_bytes(Curve::K256, &[0x4f; 32]).unwrap();
     new.create_account("did:plc:other", &key, now).unwrap();
     assert_eq!(next(&new, read), (false, at(now)));
+}
+
+/// A relay has read an event with a number from a year ahead, and this store is
+/// a new one: `solarpds number-past`, while a server has the store open.
+#[test]
+fn the_next_event_is_numbered_past_the_one_that_was_asked_for() {
+    let dir = TempDir::new("numbers-past");
+    let server = made(&dir);
+    let command = Store::open_existing(&dir.file("s.db")).unwrap();
+    let conn = Connection::open(dir.file("s.db")).unwrap();
+    let last = post(&server, START + HOUR);
+    let read = at(START + 365 * DAY);
+    assert_eq!(command.number_past(read).unwrap(), last);
+    // It has to count as the newest, so that whoever has read it is not in the
+    // future, and as nothing that was trimmed.
+    assert_eq!(server.newest_event().unwrap(), read);
+    assert!(server.next_events(read, 1).unwrap().events.is_empty());
+    let now = START + 2 * HOUR;
+    assert_eq!(post(&server, now), read + 1);
+    assert_eq!(next(&server, read), (false, read + 1));
+    assert_eq!(next(&server, last), (false, read + 1));
+    assert_eq!(noted(&conn, "event_kept"), 5);
+
+    // Numbers never go down, and none is given twice.
+    for lower in [1, last, read, read + 1] {
+        assert_eq!(command.number_past(lower).unwrap(), read + 1);
+        assert_eq!(server.newest_event().unwrap(), read + 1);
+    }
+    // Numbers that a stranger may have made up, and the largest there is.
+    for wrong in [i64::MIN, -1, 0, NUMBERS_PAST.end() + 1, i64::MAX] {
+        assert_eq!(command.number_past(wrong).unwrap(), read + 1);
+        assert_eq!(server.newest_event().unwrap(), read + 1);
+    }
+    let most = *NUMBERS_PAST.end();
+    assert_eq!(command.number_past(most).unwrap(), read + 1);
+    assert_eq!(post(&server, now), most + 1);
+
+    // As any other write, not while the box is winding down.
+    server
+        .set_power(PowerState::WindingDown, None, now)
+        .unwrap();
+    let closed = command.number_past(most);
+    assert!(matches!(closed, Err(Error::WritesClosed)), "{closed:?}");
+}
+
+/// Where nothing was written yet, and in a store that has just been made.
+#[test]
+fn a_store_without_events_can_be_numbered_past_one_too() {
+    let dir = TempDir::new("numbers-past-none");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    let read = at(START + DAY);
+    assert_eq!(store.number_past(read).unwrap(), 0);
+    let key = SigningKey::from_bytes(Curve::K256, &[0x4e; 32]).unwrap();
+    store.create_account(DID, &key, START).unwrap();
+    assert_eq!(next(&store, read), (false, read + 1));
+}
+
+/// Whichever of the three rows is missing, two programs open the store at the
+/// same moment, and each number is there once and is right.
+#[test]
+fn a_number_that_is_missing_is_worked_out_again_and_the_others_are_left() {
+    const NAMES: [&str; 3] = ["event", "event_trimmed", "event_kept"];
+    let dir = TempDir::new("numbers-missing");
+    let store = made(&dir);
+    // The first three are trimmed four days on.
+    let first = post(&store, START + 4 * DAY);
+    let last = post(&store, START + 4 * DAY + HOUR);
+    drop(store);
+    let conn = Connection::open(dir.file("s.db")).unwrap();
+    let rows = || -> Vec<(String, i64)> {
+        conn.prepare("SELECT name, seq FROM sqlite_sequence ORDER BY name")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    for missing in 1..8 {
+        // Numbers that are there are not worked out again: these say more than
+        // the events do.
+        for (name, seq) in [("event", last + 9), ("event_trimmed", 7), ("event_kept", 2)] {
+            conn.execute(
+                "UPDATE sqlite_sequence SET seq = ?2 WHERE name = ?1",
+                (name, seq),
+            )
+            .unwrap();
+        }
+        let gone = |n: usize| missing & (1 << n) != 0;
+        for (n, name) in NAMES.iter().enumerate().filter(|(n, _)| gone(*n)) {
+            let changed = conn.execute("DELETE FROM sqlite_sequence WHERE name = ?1", [name]);
+            assert_eq!(changed.unwrap(), 1, "{n}");
+        }
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| Store::open_existing(&dir.file("s.db")).unwrap());
+            }
+        });
+        let expected = [
+            ("event", if gone(0) { last } else { last + 9 }),
+            ("event_kept", 2),
+            ("event_trimmed", if gone(1) { first - 1 } else { 7 }),
+        ];
+        assert_eq!(rows(), expected.map(|(name, seq)| (name.into(), seq)));
+    }
+    // Where nothing is missing nothing is written: the store opens at once while
+    // another process holds it for a long write, as an import does.
+    conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let began = std::time::Instant::now();
+    Store::open_existing(&dir.file("s.db")).unwrap();
+    assert!(began.elapsed() < std::time::Duration::from_secs(5));
 }
 
 /// A store of version 12, whose numbers begin at 1 and have no gaps, with

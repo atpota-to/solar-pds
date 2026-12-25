@@ -73,49 +73,83 @@ fn reader(agent: Option<&str>) -> Reader<'_> {
 
 #[test]
 fn the_log_says_who_was_turned_away_and_what_it_means() {
-    let mut lines = Lines::default();
-    let said = turned_away(&mut lines, 0, &reader(Some("relay/1.0")), 34).unwrap();
-    for part in [
-        "at 203.0.113.5 (\"relay/1.0\") was turned away with FutureCursor",
-        "after event 1830297600000000, and the newest here is 34",
-        "from 2028-01-01T00:00:00.000Z",
-    ] {
-        assert!(said.contains(part), "{said}");
-    }
-    let unknown = Reader {
-        address: None,
-        ..reader(None)
-    };
-    let said = turned_away(&mut lines, 0, &unknown, 34).unwrap();
-    assert!(
-        said.starts_with("a reader of the firehose was turned away"),
-        "{said}"
+    let said = |reader| turned_away(&mut TurnedAway::default(), 0, &reader, 34).unwrap();
+    assert_eq!(
+        said(reader(Some("relay/1.0"))),
+        "a reader of the firehose at 203.0.113.5 (\"relay/1.0\") was turned away with \
+         FutureCursor. It asks for what came after event 1830297600000000, and the newest here is \
+         34. That number is from 2028-01-01T00:00:00.000Z, and what is written here until then \
+         never gets to it. For a relay you have asked, and for nobody else: see that the clock is \
+         right, run `solarpds number-past <store> 1830297600000000`, and ask the relay again"
     );
-    // The largest there is, which is no date anybody has.
-    let largest = Reader {
-        cursor: Some(i64::MAX),
-        ..unknown
+    let unknown = |cursor| Reader {
+        cursor: Some(cursor),
+        address: None,
+        agent: None,
     };
-    let said = turned_away(&mut lines, 0, &largest, 34).unwrap();
-    assert!(said.contains("after event 9223372036854775807"), "{said}");
+    let begins = "a reader of the firehose was turned away";
+    assert!(said(unknown(NUMBER)).starts_with(begins));
+    // The largest that the command takes, and one that it does not.
+    let most = *NUMBERS_PAST.end();
+    assert!(said(unknown(most)).contains("`solarpds number-past <store> 4503599627370496`"));
+    assert!(said(unknown(most + 1)).ends_with(" never gets to it"));
+    // The largest there is, which is no date anybody has.
+    assert!(said(unknown(i64::MAX)).contains("after event 9223372036854775807"));
 }
 
 /// Whoever asks chooses what it calls itself, and how often it asks.
 #[test]
 fn a_stranger_cannot_write_what_they_like_in_the_log_or_as_much() {
-    let mut lines = Lines::default();
+    let mut lines = TurnedAway::default();
     let agent = format!("\u{1b}[2J\tone\u{9b}31m two {}", "x".repeat(10_000));
     let said = turned_away(&mut lines, 0, &reader(Some(&agent)), 34).unwrap();
     assert!(said.contains("(\"[2Jone31m two xxx"), "{said}");
     assert!(said.is_ascii() && !said.contains(char::is_control));
     assert!(said.len() < 700, "{}", said.len());
 
+    // With another cursor each time.
+    let asks = |n: i64| Reader {
+        cursor: Some(1_830_297_600_000_001 + n),
+        ..reader(None)
+    };
     let written = (0..10_000)
-        .filter_map(|_| turned_away(&mut lines, 1, &reader(None), 34))
+        .filter_map(|n| turned_away(&mut lines, 1, &asks(n), 34))
         .collect::<Vec<_>>();
     assert!(written.len() < 10, "{}", written.len());
     assert!(written.last().unwrap().contains("are left out"));
     // A while later there is room again.
-    let later = turned_away(&mut lines, 3_600_000, &reader(None), 34).unwrap();
-    assert!(later.contains("1830297600000000"), "{later}");
+    let later = turned_away(&mut lines, 3_600_000, &asks(10_000), 34).unwrap();
+    assert!(later.contains("1830297600010001"), "{later}");
+}
+
+/// A relay comes back with the same cursor each time it is asked, for as long as
+/// a year.
+#[test]
+fn the_same_cursor_is_said_once_a_day() {
+    const HOUR: u64 = 60 * 60 * 1000;
+    let relays = [1, 2, 3].map(|n| Reader {
+        cursor: Some(1_830_297_600_000_000 + n),
+        ..reader(None)
+    });
+    let mut told = TurnedAway::default();
+    let mut said = [0; 3];
+    // Three relays, each asked three times an hour for ten days.
+    for n in 0..10 * 24 * 3 {
+        for (relay, said) in relays.iter().zip(&mut said) {
+            let line = turned_away(&mut told, 5 * HOUR + n * HOUR / 3, relay, 34 + n as i64);
+            *said += i32::from(line.is_some());
+        }
+    }
+    assert_eq!(said, [10; 3]);
+    // One that was left out is not taken for one that was said.
+    let mut told = TurnedAway::default();
+    let asks = |n: i64| Reader {
+        cursor: Some(1_830_297_600_000_000 + n),
+        ..reader(None)
+    };
+    for n in 0..20 {
+        turned_away(&mut told, HOUR, &asks(n), 34);
+    }
+    assert!(turned_away(&mut told, 2 * HOUR, &asks(19), 34).is_some());
+    assert_eq!(turned_away(&mut told, 2 * HOUR, &asks(8), 34), None);
 }

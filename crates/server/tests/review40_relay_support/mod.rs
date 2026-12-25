@@ -84,6 +84,12 @@ impl Server {
         store.write(DID, &[create], clock()).unwrap();
     }
 
+    /// `solarpds number-past` with this number, as another process.
+    pub fn number_past(&self, event: u64) {
+        let store = Store::open_existing(&self.path).unwrap();
+        store.number_past(i64::try_from(event).unwrap()).unwrap();
+    }
+
     /// A reader of the firehose, with the cursor it comes with if it has one.
     pub fn reader(&self, cursor: Option<u64>) -> Reader {
         let mut stream = TcpStream::connect(self.address).unwrap();

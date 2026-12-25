@@ -250,7 +250,7 @@ curl "https://bsky.network/xrpc/com.atproto.sync.getHostStatus?hostname=pds.exam
 | --- | --- |
 | `active` | It reads this server, or has begun to try. `seq` is the number of the last event it has read, and -1 until there is one |
 | `offline` | It could not reach the server for about five minutes and has given up. It comes back once it is asked, and says `active` again a few seconds later |
-| `idle` | It has read an event with a later number than any here, as when this server's clock was once far ahead and the store is a new one since, and has stopped reading. The server's log says so too, and from which time on it can be asked again |
+| `idle` | It has read an event with a later number than any here, as when this server's clock was once far ahead and the store is a new one since, and has stopped reading. What is written meanwhile never gets to it. The server's log says so too, and names [the command](store.md#the-numbers-of-events) that has it read on |
 | `throttled`, `banned` | Whoever runs the relay has decided so |
 | no status, but `HostNotFound` | It was never asked, or could not reach the server when it was. The server's log has its answer |
 
@@ -469,7 +469,8 @@ What can go wrong was brought about as well:
   was asked again by itself, twenty minutes after it had been asked last, and took
   what had been written meanwhile. It was also brought to say `idle`, by a copy
   put back after the clock had been ahead, and read again when it was asked less
-  than five minutes before the time that the log had named.
+  than five minutes before the time that the log had named. In another run it read
+  on after `solarpds number-past`, an hour before that time.
 - **The machine:** the plug, `sudo reboot`, a server that was killed, a store made
   by root, a full disk under a running server, the pictures in a folder elsewhere,
   and the copy unpacked and read. Pulling the plug here ended every program at

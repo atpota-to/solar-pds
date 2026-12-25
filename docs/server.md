@@ -405,13 +405,16 @@ numbers is no reason: [they go by the clock](store.md#the-numbers-of-events).
 A cursor past the newest event is one from another store, as when a copy was put
 back or a new store is behind the name. Up to five minutes past the clock it is
 answered with every event from now on, whatever its number. If it is further
-ahead than that, the subscriber gets `FutureCursor` and the close, and the log a
-line: who it was, its cursor, the newest number here, the time its cursor is from
-and what that means. Anybody can ask with any cursor, so no more than ten lines
-are written in five minutes.
+ahead than that, the subscriber gets `FutureCursor` and the close, as the event
+stream specification has it, and the log a line: who it was, its cursor, the
+newest number here, the time its cursor is from, and what to do if it is a relay
+that one has asked. That is [`solarpds
+number-past`](store.md#the-numbers-of-events). The same cursor is said once a day,
+since a relay comes back with it each time it is asked. Anybody can ask with any
+cursor, so no more than ten lines are written in five minutes.
 
-What Bluesky's relay does with this was read in its code (indigo's `cmd/relay`).
-On 25 December 2026 that code did all of it but the last in [a closed
+What Bluesky's relay does with this was read in its code (indigo's `cmd/relay`),
+and on 25 December 2026 that code did all of it in [a closed
 network](trying-it.md#what-was-tried-and-what-was-not). It keeps the last number
 it read, also one that is lower than what it had, and says nothing of it. While
 it runs, it comes back after a lost connection with the highest number that it
@@ -419,8 +422,16 @@ has read. So if the clock was up to five minutes behind that number, and the
 connection is lost before the numbers here have passed it, the relay does not
 get what was written while it was gone. After `FutureCursor` it does not come
 back by itself. It does once it is asked to crawl this host, with the same
-cursor, and is turned away again until that time has come. It passes over
-`OutdatedCursor`.
+cursor, and is turned away again until that time has come, or until `number-past`.
+What was written in between has lower numbers than its cursor and never gets
+there. It passes over `OutdatedCursor`.
+
+Two more things it did there matter to what is sent. It drops a commit whose
+revision is not past the last one it has of the account, and refuses one whose
+revision is more than five minutes ahead of its clock, and takes neither later. So
+[a clock that was ahead](store.md#the-numbers-of-events) costs posts. And it takes
+2,500 events in an hour from one host, and 50 more for each account there. The
+rest waits, and comes after.
 
 A subscription is two threads. One reads what the client sends: it answers
 pings and honours the close. The other sends events, and when there are
@@ -997,7 +1008,8 @@ now counts what it verifies, and the relay's check runs beside it in CI.
 Not changed, from its list of worries it could not prove: trimming is
 driven by writes, so a burst of events goes 64 per later write once it is
 three days old; a clock that jumps ahead leaves revisions ahead, which
-relays refuse until real time catches up, as with the reference; and the
+relays refuse until real time catches up, and do not take then either, as with
+the reference; and the
 `#sync` event after an import, under [not done](#not-done).
 
 ## what a review of those fixes found

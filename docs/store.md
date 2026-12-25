@@ -298,13 +298,19 @@ as long as the clock is right. Numbers never go back in one store, whatever the
 clock does. A clock past 2^53 - 1 microseconds, which is in the year 2255, is
 not followed: JavaScript cannot tell larger numbers apart. A store from before
 version 13 keeps the numbers it has, and the next event is numbered by the clock.
+Once a relay has read one of those, going back to the older program and its store
+cuts the relay off: that program counts on from the small numbers, and the relay
+takes nothing from here until the newer one is back.
 
 There are gaps between the numbers, then, and a gap says nothing. Two things
 that used to be told from the numbers are written down: the number of the newest
 event trimmed away, and how many events are kept. They are two rows in
 `sqlite_sequence`, where SQLite keeps the last number it gave out. Every new
 event writes that page as it is, so they add none to a commit. Two triggers keep
-them, and `newest_event`, `next_events` and trimming read them.
+them, and `newest_event`, `next_events` and trimming read them. If the page is
+damaged, the `.recover` of SQLite's own shell leaves them out. Opening the store
+works out whichever of the three rows is missing from the events there are, and
+writes nothing if none is.
 
 It costs a commit no more to write. One new post in a repo of 20,000 wrote
 164,794 bytes before and 161,835 after, and with an event trimmed as well
@@ -314,22 +320,53 @@ used to go in empty and get its frame after, and goes in once now. Nothing holds
 these numbers; they were measured once.
 
 What the server does with a cursor from another store is in
-[server](server.md#the-firehose). Three things still go wrong:
+[server](server.md#the-firehose). Five things still go wrong. What Bluesky's relay
+does in the first three was seen on 25 December 2026 with its code in [a closed
+network](trying-it.md#what-was-tried-and-what-was-not):
 
 - **A clock that was once far ahead**, and then a copy from before that, or a new
-  store. The relay has read a number from the time the clock said, and nothing
-  written here comes after it until it is that time. It is turned away with
-  `FutureCursor`, and a line in the log says so, with the time. In the store it
-  happened in there is no such trouble: the numbers go on from the highest.
+  store. The relay has read a number from the time the clock said, and comes back
+  with it. It is turned away with `FutureCursor` until it is that time, and a line
+  in the log says so. What is written here meanwhile never gets to it, not even
+  once it reads again, since it goes on from the number it has. The way out is
+  `solarpds number-past`, below.
+- **A clock that was far ahead, and the same store since.** The numbers go on from
+  the highest, but so do the revisions of the repos, and Bluesky's relay refuses a
+  commit whose revision is more than five minutes ahead of its own clock. That is
+  each post written while the clock was further ahead than that, and each one
+  written since, until it is within five minutes of the last such revision. None
+  of them is taken later.
+- **A clock that was a few minutes ahead**, and then a copy from before that. The
+  relay reads on, but drops what an account commits, and says nothing, until the
+  clock here is past the last revision it has of that account. Those posts do not
+  get there later either.
 - **What was written after the copy was made is gone here and stays elsewhere.**
-  A post from then is still shown by whoever had read it, and can be deleted
-  neither there nor from here. A record deleted since is back here and stays
-  gone there. Nothing here notices, and nothing puts it right.
+  A post from then is still shown by whoever had read it, and an app cannot delete
+  it, since it is not here. [There is another
+  way](power.md#after-a-copy-is-put-back). A record deleted since is back here and
+  stays gone there. Nothing here notices, and nothing puts it right by itself.
 - **A clock that is behind when the first events are written** after a copy was
   put back gives them numbers that a relay may have read already, and it does not
   get those. `wake` refuses a clock that is behind the newest thing in the store,
   which in a copy is as old as the copy, so it does not notice. A relay that asks
   while the clock is still behind is turned away as above. See to the time first.
+
+`solarpds number-past <store> <event>` has the next event numbered past that one:
+it raises the last number given out, which is all that the server goes by. It may
+run beside the server. The relay is then no longer ahead, and reads on from there
+once it is asked again. What was written before the command has lower numbers and
+stays here. The line in the log has the number, and so has `seq` in the relay's
+own `getHostStatus`. Anybody can ask for the firehose with any number and have it
+in the log, so only a relay that one has asked is a reason for this. Numbers never
+go down again, and the next new store or older copy would then have the same
+trouble with every relay. So the command changes nothing for a number that has
+been passed already, and refuses 0, what is below it, and what is past 2^52, a
+time in the year 2112. The event stream specification wants both: the error for a
+number in the future, and a margin above all earlier numbers for a server that
+lost them. The command was tried in the same closed network with the relay's code,
+after three posts with the clock an hour ahead, for a copy and for a new store.
+The two posts that were written before the command stayed here, and the four after
+it got out, also past a lost connection and a restart of the server.
 
 ## how an import works
 
@@ -556,8 +593,9 @@ there. And a record without a `$type` is accepted, for the reason given above.
   importing at that moment, its scratch file loses its name too. On Linux
   that does no harm, since an open file stays usable. It would on Windows.
 - **The sequence floor.** The plan asks that event numbers never go back, even
-  after a restore from backup, and has a command raise them. There is no
-  command, since [the clock does it](#the-numbers-of-events). Revisions of the
+  after a restore from backup, and has a command raise them. [The clock does
+  it](#the-numbers-of-events), and the command there is, `number-past`, is only for
+  a clock that was once ahead. Revisions of the
   public repo go by the clock as well, and those of repos in spaces have [a
   command](spaces.md#after-a-copy-was-put-back). Bluesky's relay code, tried in
   [a closed network](trying-it.md#what-was-tried-and-what-was-not) with an

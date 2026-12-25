@@ -18,6 +18,7 @@
 //! solarpds serve <store> --hostname <name> [--listen <address:port>] [--crawl <relay>]...
 //!                [--service <did#service>=<url>]... [--waking]
 //! solarpds request-crawl <relay> --hostname <name>
+//! solarpds number-past <store> <event>
 //! solarpds app-password <store> <did> create <name> [--privileged]
 //! solarpds app-password <store> <did> list
 //! solarpds app-password <store> <did> revoke <name>
@@ -241,6 +242,14 @@
 //! asked. It says on standard error when a relay was asked the first time or
 //! after a failure, and the failures, though not each time the same.
 //!
+//! `number-past` has the next event on the firehose numbered past `<event>`. It
+//! is for a relay that has read an event of that number here, while the clock
+//! was ahead, and is turned away since the store is a new one or was put back
+//! from a copy: the line in the server's log about it has the number. The relay
+//! reads on from there once it is asked again. Numbers only go up, so there is
+//! no way back, and it is for nobody but a relay that one has asked. It may be
+//! run while the server runs.
+//!
 //! `serve` answers HTTP requests for what is in the store until it is
 //! stopped. It speaks plain HTTP and expects something in front of it to
 //! provide HTTPS, so it listens on this machine only unless told otherwise:
@@ -264,6 +273,7 @@
 mod birth_date;
 mod creating;
 mod moving;
+mod number_past;
 mod power;
 mod spaces;
 
@@ -298,6 +308,7 @@ const USAGE: &str = "usage:
   solarpds serve <store> --hostname <name> [--listen <address:port>] [--crawl <relay>]...
                  [--service <did#service>=<url>]... [--waking]
   solarpds request-crawl <relay> --hostname <name>
+  solarpds number-past <store> <event>
   solarpds app-password <store> <did> create <name> [--privileged]
   solarpds app-password <store> <did> list
   solarpds app-password <store> <did> revoke <name>
@@ -1498,6 +1509,7 @@ fn run() -> ExitCode {
             "write" => write(rest),
             "serve" => serve(rest),
             "request-crawl" => request_crawl_command(rest),
+            "number-past" => number_past::number_past(rest),
             "app-password" => app_password(rest),
             "password" => password(rest),
             "sessions" => sessions(rest),

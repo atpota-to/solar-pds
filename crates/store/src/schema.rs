@@ -360,20 +360,8 @@ CREATE TABLE account_key (
     // while they had none.
     Migration {
         sql: "
--- Two more numbers in the table where SQLite keeps the last one it gave out
--- for each table: that of the newest event trimmed away, 0 if none was, and
--- how many events there are. They are in there because every new event writes
--- that page as it is. A table of their own would be one page more in every
--- commit.
-INSERT INTO sqlite_sequence (name, seq) VALUES
-    ('event_trimmed', coalesce(
-        (SELECT min(seq) - 1 FROM event),
-        (SELECT seq FROM sqlite_sequence WHERE name = 'event'),
-        0)),
-    ('event_kept', (SELECT count(*) FROM event));
-
--- Kept right by the table itself, whoever writes: a program of version 12 may
--- still be running on this file.
+-- The numbers about the log are kept right by the table itself, whoever
+-- writes: a program of version 12 may still be running on this file.
 CREATE TRIGGER event_comes AFTER INSERT ON event
 BEGIN
     UPDATE sqlite_sequence SET seq = seq + 1 WHERE name = 'event_kept';
@@ -384,9 +372,42 @@ BEGIN
     UPDATE sqlite_sequence SET seq = max(seq, OLD.seq) WHERE name = 'event_trimmed';
 END;
 ",
-        then: None,
+        then: Some(note_events),
     },
 ];
+
+/// Makes whichever is missing of the three numbers about the event log, from
+/// the events there are.
+///
+/// They are rows of the table where SQLite keeps the last number it gave out
+/// for each table: `event` is that, `event_trimmed` is the number of the newest
+/// event trimmed away, 0 if none was, and `event_kept` how many events there
+/// are. The last two are in there because every new event writes that page as
+/// it is. A table of their own would be one page more in every commit.
+///
+/// Version 13 brought them. They can be missing later as well: `.recover`
+/// leaves them out if that page was damaged. Nothing else would make them again,
+/// and without them no reader is told that it missed something, the log has no
+/// bound, and a number could be given that is lower than those there are. Where
+/// nothing was trimmed, a reader may be told for nothing that it missed
+/// something, since that cannot be told from the events.
+fn note_events(conn: &Connection) -> Result<(), Error> {
+    Ok(conn.execute_batch(
+        "
+INSERT INTO sqlite_sequence (name, seq)
+SELECT 'event', (SELECT coalesce(max(seq), 0) FROM event)
+WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'event');
+INSERT INTO sqlite_sequence (name, seq)
+SELECT 'event_trimmed', coalesce(
+    (SELECT min(seq) - 1 FROM event),
+    (SELECT seq FROM sqlite_sequence WHERE name = 'event'))
+WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'event_trimmed');
+INSERT INTO sqlite_sequence (name, seq)
+SELECT 'event_kept', (SELECT count(*) FROM event)
+WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'event_kept');
+",
+    )?)
+}
 
 /// What the file says about itself.
 struct Identity {
@@ -402,30 +423,37 @@ struct Identity {
     modules: Option<String>,
     /// How many of the tables and indexes are those for spaces.
     of_spaces: i64,
+    /// How many of the three numbers about the event log are there: see
+    /// [`note_events`].
+    notes: i64,
 }
 
 /// Three separate questions, so they have to be asked inside one transaction
-/// to get one consistent answer. The modules come with the third: a question
-/// of their own at every opening would cost memory for as long as the store
-/// is open.
+/// to get one consistent answer. The modules and the numbers about the event log
+/// come with the third: a question of their own at every opening would cost
+/// memory for as long as the store is open.
 fn read_identity(conn: &Connection) -> Result<Identity, Error> {
     let application: i64 = conn.query_row("PRAGMA application_id", [], |row| row.get(0))?;
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let third = if (application, version) == (APPLICATION_ID, VERSION) {
         "SELECT count(*), (SELECT group_concat(name || ' ' || version, char(10)) FROM module),
-           count(CASE WHEN name GLOB 'space*' AND sql IS NOT NULL THEN 1 END)
+           count(CASE WHEN name GLOB 'space*' AND sql IS NOT NULL THEN 1 END),
+           (SELECT count(DISTINCT name) FROM sqlite_sequence
+            WHERE name IN ('event', 'event_trimmed', 'event_kept'))
          FROM sqlite_schema"
     } else {
-        "SELECT count(*), NULL, 0 FROM sqlite_schema"
+        "SELECT count(*), NULL, 0, 0 FROM sqlite_schema"
     };
-    let (entries, modules, of_spaces) =
-        conn.query_row(third, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+    let (entries, modules, of_spaces, notes) = conn.query_row(third, [], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })?;
     Ok(Identity {
         application,
         version,
         entries,
         modules,
         of_spaces,
+        notes,
     })
 }
 
@@ -530,6 +558,15 @@ pub(crate) fn prepare(conn: &Connection, create: bool) -> Result<bool, Error> {
         rusqlite::config::DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG,
         true,
     )?;
+    if file.notes < 3 {
+        patiently(conn, |conn| {
+            // Another process may be at it as well: each looks for itself what
+            // is missing, once it has the write lock.
+            let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+            note_events(&tx)?;
+            Ok(tx.commit()?)
+        })?;
+    }
     if spaces {
         patiently(conn, |conn| crate::space::complete(conn, file.of_spaces))?;
     }

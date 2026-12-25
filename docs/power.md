@@ -270,16 +270,37 @@ at. Why the fourth is needed is in
 
 The public repo needs no such step. Its events are [numbered by the
 clock](store.md#the-numbers-of-events), so a relay takes what is written from now
-on, if the machine had the right time at the first step. There is one case in
-which it does not: the clock was once far ahead, a relay read what was written
-then, and the copy is from before. When that relay asks, the server's log has a
-line with `FutureCursor`, which names the day from which it can be asked again,
-with `solarpds request-crawl`. Until then it takes nothing from here, and there is
-no command that changes that.
+on, if the machine had the right time at the first step. There are two cases in
+which it does not, both from a clock that was once ahead while a relay read, with
+a copy from before that:
+
+- By more than five minutes: the relay is turned away, and the server's log has a
+  line with `FutureCursor` and the number that the relay stands at. What is
+  written here from then on never gets to it, also not once it is that time. If it
+  is a relay you have asked, and the clock is right, run `solarpds number-past
+  <store> <number>` and ask the relay again, with `solarpds request-crawl`. It
+  takes what is written after that command. So look at the log soon after the
+  server has started, and [read what the command
+  does](store.md#the-numbers-of-events) first.
+- By a few minutes: the relay reads on, but leaves out what an account writes until
+  the clock is past the last revision it had of it. Those posts do not get there
+  later. Nothing here says so, and after those minutes it is over.
 
 What was posted in public after the copy was made is lost here, and others go on
-showing it. It cannot be deleted from here, since this server no longer has it. A
-post that was deleted since is back here and stays gone elsewhere.
+showing it. An app cannot delete it, since it is not here, and nothing here does it
+by itself. What there is to do goes by the post's address, the last part of which
+is its record key: write any post under that key, and delete it.
+
+```sh
+echo '{"$type":"app.bsky.feed.post","text":"","createdAt":"2026-12-25T00:00:00.000Z"}' > any.json
+solarpds write store.db <did> create app.bsky.feed.post <record key> any.json
+solarpds write store.db <did> delete app.bsky.feed.post <record key>
+```
+
+Both go out to whoever reads this server, and the first can be seen until the
+second has arrived. That the two are written and sent was tried. Whether Bluesky's
+AppView then takes the old post down was not. A post that was deleted since the
+copy is back here and stays gone elsewhere.
 
 ## spaces while a box sleeps
 
@@ -406,8 +427,8 @@ them.
   copy taken after `wind-down`, put back in the order above;
   [`crates/cli/tests/relay_after_a_copy.rs`](../crates/cli/tests/relay_after_a_copy.rs):
   a reader of the firehose that comes back after a copy was put back, with a
-  cursor from before and with one from a clock a year ahead; and the tests of
-  sleep in
+  cursor from before and with one from a clock a year ahead, which reads on after
+  `number-past`; and the tests of sleep in
   [`round_tests.rs`](../crates/server/src/space/notifier/round_tests.rs), of
   both servers in turn.
 - The `review17_*` tests in [`crates/cli/tests`](../crates/cli/tests), from

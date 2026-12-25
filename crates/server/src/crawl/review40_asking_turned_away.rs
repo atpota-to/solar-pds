@@ -4,22 +4,23 @@
 //! It is turned away with `FutureCursor`, and one long line in the log says so. It does
 //! not come back by itself. Before, whoever ran the server asked it again by hand, if
 //! at all. Now `serve --crawl` asks it after each twenty minutes in which something was
-//! written, each time it says yes, comes with the same cursor and is turned away, and
-//! each time the line is written. The count of lines about such readers starts anew
-//! every five minutes, so it never holds. That goes on for as long as the clock
-//! needs to get there, a year if it was a year ahead: 72 lines a day of some 500 bytes,
-//! where the rule for this log is "never one line an hour for a week".
+//! written, and each time it says yes, comes with the same cursor and is turned away.
+//! That goes on for as long as the clock needs to get there, a year if it was a year
+//! ahead.
 //!
-//! Seen with Bluesky's relay code in a closed network: one line for each ask.
+//! When this was reviewed the line was written each time. The count of lines about such
+//! readers starts anew every five minutes, so it never held: 72 lines a day of some 500
+//! bytes, where the rule for this log is "never one line an hour for a week". Seen with
+//! Bluesky's relay code in a closed network: one line for each ask. Since then the same
+//! cursor is said once a day.
 
 use super::*;
-use crate::cursor::{Reader, turned_away};
-use crate::space::Lines;
+use crate::cursor::{Reader, TurnedAway, turned_away};
 
 #[test]
 fn a_relay_that_is_turned_away_after_every_ask_does_not_fill_the_log() {
     let mut asking = Relay::default();
-    let mut lines = Lines::default();
+    let mut lines = TurnedAway::default();
     let relay = Reader {
         cursor: Some(1_830_297_600_000_000),
         address: None,

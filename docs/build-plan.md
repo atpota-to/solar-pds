@@ -238,7 +238,11 @@ exports, so a long export never blocks a write.
 The sequence number must never go backwards, including after a restore from
 backup. The store keeps a floor, the restore command raises it by a wide margin,
 and the event stream spec's advice to restart "with a healthy margin above any
-previous sequence number" becomes a tested behaviour, not a runbook step.
+previous sequence number" becomes a tested behaviour, not a runbook step. *Since:*
+[the clock is the margin](store.md#the-numbers-of-events). An event's number is
+the time, so what is written after a restore, or in a new store, comes after what
+was written before, and putting a copy back needs no command for it. There is one
+all the same, `solarpds number-past`, for a clock that was once far ahead.
 
 ## one write
 

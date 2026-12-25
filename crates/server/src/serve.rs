@@ -12,7 +12,7 @@
 //! place when someone new needs it.
 
 use crate::crawl;
-use crate::cursor::{self, Reader, Start};
+use crate::cursor::{self, Reader, Start, TurnedAway};
 use crate::oauth::{self, Memory};
 use crate::respond::{
     App, Auth, Body, Call, FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Needs, ProxyCall,
@@ -21,7 +21,7 @@ use crate::respond::{
     procedure_call, proxy_call, refusal, respond_with, sign_proxy, write_response_head,
     write_whole_response, writes_closed,
 };
-use crate::space::{self, Lines, Notifier};
+use crate::space::{self, Notifier};
 use solarpds_http::{Length, begin_chunk, end_chunk, parse, websocket, write_last_chunk};
 use solarpds_repo::{encode_error, encode_info};
 use solarpds_store::PowerState;
@@ -238,9 +238,9 @@ struct Shared {
     limits: Limits,
     places: Mutex<Places>,
     subscribers: Mutex<Subscribers>,
-    /// The lines that went to the log lately about readers of the firehose
-    /// that were turned away.
-    turned_away: Mutex<Lines>,
+    /// What the log was told lately of readers of the firehose that were
+    /// turned away.
+    turned_away: Mutex<TurnedAway>,
     /// The store's `data_version` when it was last looked at for news.
     version: Mutex<Option<i64>>,
     /// Requests being passed on to another service, and where those waiting
@@ -844,7 +844,7 @@ fn serve_with(
         limits,
         places: Mutex::new(Places::default()),
         subscribers: Mutex::new(Subscribers::default()),
-        turned_away: Mutex::new(Lines::default()),
+        turned_away: Mutex::new(TurnedAway::default()),
         version: Mutex::new(None),
         proxying: Mutex::new(0),
         proxy_turn: Condvar::new(),

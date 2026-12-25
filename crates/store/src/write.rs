@@ -49,6 +49,12 @@ const CARRY_MICROS: u64 = 5 * 60 * 1_000_000;
 /// it has is wrong.
 const MAX_CLOCK_NUMBER: i64 = (1 << 53) - 1;
 
+/// The event numbers that [`Store::number_past`] takes. The largest is a time in
+/// the year 2112. A clock was hardly ever that far ahead, but whoever asks for
+/// the firehose can name any number, and the numbers must not run out, nor come
+/// near to where JavaScript cannot tell them apart.
+pub const NUMBERS_PAST: std::ops::RangeInclusive<i64> = 1..=1 << 52;
+
 /// The clock identifier in the revisions this server makes.
 const CLOCK_ID: u16 = 0;
 
@@ -1069,8 +1075,33 @@ impl Store {
     }
 
     /// The number of the newest event there has been, or 0 if there was none.
+    /// After [`number_past`](Store::number_past) it is the number given there,
+    /// until there is an event past it.
     pub fn newest_event(&self) -> Result<i64, Error> {
         noted(&self.conn, "event")
+    }
+
+    /// Has the next event numbered past `event`, and returns the last number
+    /// there was before. If that is no lower, nothing is changed: numbers only
+    /// go up. Nor is it for a number that is not in [`NUMBERS_PAST`].
+    ///
+    /// It is for a relay that has read an event with a number from a time yet to
+    /// come, in another store of this name, and is turned away here as long as
+    /// the last number is lower. A server running on the store looks that up for
+    /// each event and for each reader that comes, and so needs no word of this.
+    pub fn number_past(&self, event: i64) -> Result<i64, Error> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        crate::power::open_for_writes(&tx)?;
+        let last = noted(&tx, "event")?;
+        if last < event && NUMBERS_PAST.contains(&event) {
+            // The row is there: opening the store makes it if it is not.
+            tx.execute(
+                "UPDATE sqlite_sequence SET seq = ?1 WHERE name = 'event'",
+                [event],
+            )?;
+        }
+        tx.commit()?;
+        Ok(last)
     }
 
     /// The numbers of the oldest and newest events kept, if there are any. How

@@ -7,13 +7,16 @@
 //! new one, or a copy put back. Numbers follow the clock
 //! (`crates/store/src/write.rs`), so a cursor past the newest event here is
 //! as a rule one from before today, and all that is written from now on comes
-//! after it. Only one that is past the clock as well is in the future.
+//! after it. Only one that is past the clock as well is in the future: the
+//! protocol has such a reader told so and its connection closed. The way out
+//! for a relay that stands there is `solarpds number-past`.
 //!
 //! Nothing here asks for the time or writes to the log, so that all of it can
 //! be tested: `serve.rs` does both.
 
 use crate::space::{Lines, Room};
 use solarpds_repo::datetime;
+use solarpds_store::NUMBERS_PAST;
 use std::net::IpAddr;
 
 /// How far past the clock a cursor may be and not be in the future, in
@@ -23,6 +26,11 @@ const AHEAD_MICROS: u64 = 5 * 60 * 1_000_000;
 
 /// The most of what a reader calls itself that goes to the log.
 const MAX_AGENT: usize = 100;
+
+/// How long a cursor that was said is not said again, in milliseconds: a day. A
+/// relay that is asked to read this server again comes with the same one each
+/// time, as much as three times an hour and until it is that time.
+const AGAIN_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// A reader of the firehose, as far as it is known.
 #[derive(Debug, Clone, Copy)]
@@ -60,17 +68,38 @@ pub(crate) fn start(cursor: Option<i64>, newest: i64, now_micros: u64) -> Start 
     }
 }
 
+/// What the log was told lately of readers that were turned away.
+#[derive(Debug, Default)]
+pub(crate) struct TurnedAway {
+    /// The lines written, whatever the cursor.
+    lines: Lines,
+    /// The last few cursors that were said, and when.
+    said: [(i64, u64); 8],
+}
+
 /// The line for the log about a reader turned away because its cursor is in
-/// the future, if there is to be one. Anybody can ask with any cursor, so only
-/// the first few in a while are written.
+/// the future, if there is to be one. The same cursor is said once a day.
+/// Anybody can ask with any cursor, so only the first few in a while are
+/// written.
 pub(crate) fn turned_away(
-    lines: &mut Lines,
+    told: &mut TurnedAway,
     now_ms: u64,
     reader: &Reader<'_>,
     newest: i64,
 ) -> Option<String> {
-    match lines.count(now_ms) {
-        Room::Yes => Some(line(reader, newest)),
+    let cursor = reader.cursor.unwrap_or_default();
+    let is_same = |&(said, at): &(i64, u64)| said == cursor && now_ms.saturating_sub(at) < AGAIN_MS;
+    if told.said.iter().any(is_same) {
+        return None;
+    }
+    match told.lines.count(now_ms) {
+        Room::Yes => {
+            told.said.rotate_right(1);
+            if let Some(first) = told.said.first_mut() {
+                *first = (cursor, now_ms);
+            }
+            Some(line(reader, cursor, newest))
+        }
         Room::NoMore => Some(
             "more readers of the firehose are turned away with FutureCursor than are written \
              here, and the next few minutes are left out"
@@ -81,8 +110,7 @@ pub(crate) fn turned_away(
 }
 
 /// What is said of one of them.
-fn line(reader: &Reader<'_>, newest: i64) -> String {
-    let cursor = reader.cursor.unwrap_or_default();
+fn line(reader: &Reader<'_>, cursor: i64, newest: i64) -> String {
     let address = reader
         .address
         .map(|address| format!(" at {address}"))
@@ -102,13 +130,19 @@ fn line(reader: &Reader<'_>, newest: i64) -> String {
         format!(" (\"{agent}\")")
     };
     let time = datetime(u64::try_from(cursor).unwrap_or(0));
+    // Not for a number that the command would refuse.
+    let way_out = if NUMBERS_PAST.contains(&cursor) {
+        format!(
+            ". For a relay you have asked, and for nobody else: see that the clock is right, run \
+             `solarpds number-past <store> {cursor}`, and ask the relay again"
+        )
+    } else {
+        String::new()
+    };
     format!(
         "a reader of the firehose{address}{agent} was turned away with FutureCursor. It asks for \
-         what came after event {cursor}, and the newest here is {newest}. Events are numbered by \
-         the clock, and that number is from {time}. If this is a relay, the clock here was once \
-         that far ahead or is behind now, and the store is a new one since or was put back from a \
-         copy. The relay reads nothing from here until the clock is past that time and it is \
-         asked again"
+         what came after event {cursor}, and the newest here is {newest}. That number is from \
+         {time}, and what is written here until then never gets to it{way_out}"
     )
 }
 
