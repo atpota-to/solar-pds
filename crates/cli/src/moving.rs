@@ -45,7 +45,7 @@ use solarpds_repo::plc::{self, PDS_SERVICE, State};
 use solarpds_server::plc_directory::{self, SubmitError};
 use solarpds_store::{Account, Store};
 use solarpds_syntax::SpaceRef;
-use std::cell::RefCell;
+use std::cell::Cell;
 use std::fmt;
 use std::time::Duration;
 
@@ -303,29 +303,30 @@ fn send_operation(
         }
     };
     // As patiently as a move asks for the rest, since it cannot go back from here.
-    let shown = RefCell::default();
+    // One that has only the operations from before, or not even all of those, is late. What
+    // it says is not taken for an answer: an account that goes back to where it was before
+    // has had the very state that is wanted now.
+    let is_late = Cell::new(false);
     let ask = || {
         let (state, ops) = plc_directory::state(directory, did)?;
-        shown.replace(ops);
-        Ok(state)
+        is_late.set(log.starts_with(&ops));
+        Ok(state.filter(|_| !is_late.get()))
     };
     let found = read_back(&ask, did, wanted, &std::thread::sleep);
-    // One that is late has the operations from before, or not yet the last of those.
-    let is_late = log.starts_with(&shown.borrow());
     let (sent, why) = match (found, refused) {
         (Ok(Some(kept)), _) if canonical(&kept) == canonical(wanted) => return Ok(kept),
         (Ok(_), Some(why)) => (Sent::No, why),
         (Err(e), Some(why)) => (Sent::Maybe, format!("{}. And {e}", unended(&why))),
         (Err(e), None) => (Sent::Yes, e),
-        (Ok(_), None) if is_late => (
+        (Ok(_), None) if is_late.get() => (
             Sent::Yes,
             format!("the PLC directory took {did}'s operation, and does not show it yet"),
         ),
         (Ok(other), None) => (
             Sent::Changed,
             format!(
-                "the PLC directory took {did}'s operation, and gives back something else, as where \
-                 it was changed since: it names {}",
+                "the PLC directory took {did}'s operation, and gives back something else: it was \
+                 changed since, or the directory is late. It names {}",
                 other.as_ref().and_then(State::pds).unwrap_or("no server")
             ),
         ),

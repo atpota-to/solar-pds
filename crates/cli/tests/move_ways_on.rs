@@ -206,7 +206,7 @@ fn a_did_that_was_changed_since_it_moved_out_is_said_to_be() {
     });
     let said = scene.leave(&[]).stopped(&[
         "gives back something else",
-        "it names https://third.example.com",
+        "It names https://third.example.com",
         "stays deactivated here",
     ]);
     assert!(!said.contains("does not show it yet"), "{said}");
