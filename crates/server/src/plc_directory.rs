@@ -7,12 +7,16 @@
 
 use solarpds_drisl::{Value, from_json};
 use solarpds_repo::plc::{self, State};
+use std::time::{Duration, Instant};
 
 /// Where the directory is unless told otherwise.
 pub const DEFAULT: &str = "https://plc.directory";
 
 /// The largest chain of operations read, in bytes. Each is about a kilobyte.
 const MAX_LOG: usize = 1024 * 1024;
+
+/// How long the directory is waited for each time that a DID is looked for.
+const FIND: Duration = Duration::from_secs(10);
 
 /// Whether `did` is a `did:plc` as the directory makes them: 24 letters of
 /// lowercase base32. Nothing else is put in a URL.
@@ -50,15 +54,22 @@ fn said(answer: &solarpds_fetch::Answer) -> String {
     format!("{} {}", answer.status, text.trim())
 }
 
-/// A DID's operations, as the directory gives them at `/<did>/log`, not
-/// yet checked.
-pub fn log(base: &str, did: &str) -> Result<Vec<Value>, String> {
-    let answer = solarpds_fetch::request("GET", &url(base, did, "/log")?, &[], &[], &limits())
-        .map_err(|e| format!("asking the PLC directory for {did}: {e}"))?;
+/// What the directory answers at `/<did>/log`, whatever it says.
+fn ask_log(
+    base: &str,
+    did: &str,
+    limits: &solarpds_fetch::Limits,
+) -> Result<solarpds_fetch::Answer, String> {
+    solarpds_fetch::request("GET", &url(base, did, "/log")?, &[], &[], limits)
+        .map_err(|e| format!("asking the PLC directory for {did}: {e}"))
+}
+
+/// The operations in such an answer.
+fn operations(did: &str, answer: &solarpds_fetch::Answer) -> Result<Vec<Value>, String> {
     if answer.status != 200 {
         return Err(format!(
             "the PLC directory, asked for {did}: {}",
-            said(&answer)
+            said(answer)
         ));
     }
     match from_json(&answer.body) {
@@ -67,6 +78,36 @@ pub fn log(base: &str, did: &str) -> Result<Vec<Value>, String> {
             "the PLC directory, asked for {did}, did not give a list of operations"
         )),
     }
+}
+
+/// A DID's operations, as the directory gives them at `/<did>/log`, not
+/// yet checked.
+pub fn log(base: &str, did: &str) -> Result<Vec<Value>, String> {
+    operations(did, &ask_log(base, did, &limits())?)
+}
+
+/// What a DID is now, if the directory has it, for one that it may not have yet.
+/// `None` if it says that it does not, with a 404 or a list with nothing in it. What
+/// it has is checked, and one that has been ended is an error.
+///
+/// All of it is over in [`FIND`], as this is for asking several times.
+pub fn find(base: &str, did: &str) -> Result<Option<State>, String> {
+    let limits = solarpds_fetch::Limits {
+        deadline: Some(Instant::now() + FIND),
+        ..limits()
+    };
+    let answer = ask_log(base, did, &limits)?;
+    if answer.status == 404 {
+        return Ok(None);
+    }
+    let ops = operations(did, &answer)?;
+    if ops.is_empty() {
+        return Ok(None);
+    }
+    let state = plc::check_log(did, &ops).map_err(|e| format!("{did}: {e}"))?;
+    state
+        .map(Some)
+        .ok_or_else(|| format!("{did} has been tombstoned"))
 }
 
 /// What a DID is now, from its operations, checked: `None` if it has been

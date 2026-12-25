@@ -876,13 +876,12 @@ fn a_new_plc_account_from_the_command_line() {
     assert!(text(&wrong).contains(&did), "{}", text(&wrong));
 }
 
-/// A PLC directory on this machine that keeps the operations sent to it,
-/// or refuses them all, and gives each DID's back at `/<did>/log`. The
-/// directory itself is `tools/compare-plc.sh`'s to check against.
+/// A PLC directory on this machine that keeps the operations sent to it
+/// and gives each DID's back at `/<did>/log`. The directory itself is `tools/compare-plc.sh`'s to check against.
 /// The operations a stand-in directory was sent, by DID.
 type Sent = std::sync::Arc<std::sync::Mutex<Vec<(String, serde_json::Value)>>>;
 
-fn stand_in_directory(accept: bool) -> (String, Sent) {
+fn stand_in_directory() -> (String, Sent) {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -918,12 +917,11 @@ fn stand_in_directory(accept: bool) -> (String, Sent) {
             let mut words = head.split(' ');
             let (method, path) = (words.next().unwrap(), words.next().unwrap());
             let (status, answer) = match (method, path.strip_suffix("/log")) {
-                ("POST", _) if accept => {
+                ("POST", _) => {
                     let op: serde_json::Value = serde_json::from_slice(&body).unwrap();
                     ops.lock().unwrap().push((path[1..].to_owned(), op));
                     ("200 OK", String::new())
                 }
-                ("POST", _) => ("400 Bad Request", r#"{"message":"no"}"#.to_owned()),
                 ("GET", Some(did)) => {
                     let log: Vec<serde_json::Value> = ops
                         .lock()
@@ -952,7 +950,7 @@ fn stand_in_directory(accept: bool) -> (String, Sent) {
 #[test]
 fn an_account_with_a_new_did_plc() {
     let dir = TempDir::new("cli-new-plc");
-    let (url, kept) = stand_in_directory(true);
+    let (url, kept) = stand_in_directory();
     let made = solarpds(
         &dir,
         &[
@@ -1033,9 +1031,9 @@ fn an_account_with_a_new_did_plc() {
     let sent = kept.lock().unwrap().clone();
     assert_eq!(sent[1].1["rotationKeys"][0].as_str(), Some(rotation));
 
-    // A directory that refuses: no account is made.
-    let (refusing, _) = stand_in_directory(false);
-    let refused = solarpds(
+    // No directory there: no account is made. One that refuses is tested beside
+    // `src/creating.rs`, as a refusal is only believed after some seconds.
+    let failed = solarpds(
         &dir,
         &[
             "create-account",
@@ -1045,11 +1043,15 @@ fn an_account_with_a_new_did_plc() {
             "--hostname",
             "pds.example.com",
             "--plc",
-            &refusing,
+            "http://127.0.0.1:1",
         ],
     );
-    assert!(!refused.status.success());
-    assert!(text(&refused).contains("refused"), "{}", text(&refused));
+    assert!(!failed.status.success());
+    assert!(
+        text(&failed).contains("Nothing was published"),
+        "{}",
+        text(&failed)
+    );
     let listed = solarpds(&dir, &["accounts", "other.db"]);
     assert!(!text(&listed).contains("did:plc"), "{}", text(&listed));
 }

@@ -30,7 +30,7 @@ something is written in a space:
 | `event` | each firehose event, as the frame that is sent | [a number by the clock](#the-numbers-of-events) that only goes up and is never used twice, even after old events are trimmed |
 | `app_password` | each account's app passwords, as a SHA-256 of the DID and the password, whether privileged, when made, and the random key its sessions' access tokens carry | account, name |
 | `refresh_token` | the refresh tokens given out and not used up, and the token each used one was replaced by | the token's id |
-| `secret` | secrets only this server knows, such as what session tokens are signed with | name |
+| `secret` | secrets only this server knows, such as what session tokens are signed with, and the keys and first operation of each [new DID](identity.md#a-new-did) whose account is not made yet | name |
 | `preference` | each account's preferences for the app | account |
 | `power` | the [power state](power.md) the supervisor last set, in one row | none |
 | `account_password` | the one password an account approves apps with on this server's own page, as a SHA-256 of the DID and the password, and when it was made | account |

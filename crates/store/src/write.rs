@@ -254,7 +254,7 @@ impl<E: Into<Error>> From<E> for WriteError {
 }
 
 /// Keys are kept as one byte naming the curve and the 32 secret bytes.
-fn key_bytes(key: &SigningKey) -> Vec<u8> {
+pub(crate) fn key_bytes(key: &SigningKey) -> Vec<u8> {
     let mut out = vec![match key.curve() {
         Curve::K256 => 1,
         Curve::P256 => 2,
@@ -263,7 +263,8 @@ fn key_bytes(key: &SigningKey) -> Vec<u8> {
     out
 }
 
-fn key_from_bytes(bytes: &[u8]) -> Result<SigningKey, Error> {
+/// The other way about.
+pub(crate) fn key_from_bytes(bytes: &[u8]) -> Result<SigningKey, Error> {
     let corrupt = || Error::Corrupt("a stored signing key is malformed");
     let (curve, secret) = bytes.split_first().ok_or_else(corrupt)?;
     let curve = match curve {
@@ -540,7 +541,7 @@ impl Store {
         key: &SigningKey,
         now_micros: u64,
     ) -> Result<Committed, WriteError> {
-        self.create_account_as(did, key, None, now_micros, true)
+        self.create_account_as(did, key, None, now_micros)
     }
 
     /// The same for an account that has from the start the key its repos in
@@ -553,16 +554,19 @@ impl Store {
         kem: &[u8; 32],
         now_micros: u64,
     ) -> Result<Committed, WriteError> {
-        self.create_account_as(did, key, Some(kem), now_micros, true)
+        self.create_account_as(did, key, Some(kem), now_micros)
     }
 
-    /// Makes the account for a DID just published that names this server,
+    /// Makes the account for a DID that has been published and names this server,
     /// `key` and `kem`, the key its repos in spaces are read with, and keeps
-    /// its handle and DID document, whatever the power state: the keys are
-    /// held nowhere else, and an operation in the PLC directory cannot be
-    /// taken back. The one change the store takes while writes are closed;
-    /// like every commit, it is synced, so the store is whole if the power
-    /// goes after it.
+    /// its handle and DID document: all of it at once, or none. If it was begun
+    /// here ([`Store::begin_account`]), what was kept of that goes.
+    ///
+    /// This is done whatever the power state, since an operation in the PLC
+    /// directory cannot be taken back, and nothing answers for its DID until the
+    /// account is here. It is the one change the store takes while writes are
+    /// closed; like every commit, it is synced, so the store is whole if the
+    /// power goes after it.
     pub fn keep_published_account(
         &self,
         did: &str,
@@ -572,27 +576,45 @@ impl Store {
         did_doc: &[u8],
         now_micros: u64,
     ) -> Result<(), WriteError> {
-        self.create_account_as(did, key, kem, now_micros, false)?;
-        self.set_identity_as(did, handle, did_doc, now_micros, false)
-            .map_err(WriteError::Store)
+        self.check_private()?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        Store::create_account_in(&tx, did, key, kem, now_micros)?;
+        crate::identity_in(&tx, did, handle, did_doc, now_micros)?;
+        crate::begun::remove(&tx, did)?;
+        tx.commit()?;
+        self.announce();
+        Ok(())
     }
 
-    /// `gated`: refused while writes are closed.
+    /// Makes an account of which nothing is known but its keys. Refused while
+    /// writes are closed.
     fn create_account_as(
         &self,
         did: &str,
         key: &SigningKey,
         kem: Option<&[u8; 32]>,
         now_micros: u64,
-        gated: bool,
+    ) -> Result<Committed, WriteError> {
+        self.check_private()?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        crate::power::open_for_writes(&tx).map_err(WriteError::Store)?;
+        let made = Store::create_account_in(&tx, did, key, kem, now_micros)?;
+        tx.commit()?;
+        self.announce();
+        Ok(made)
+    }
+
+    /// The same in the caller's transaction, once it is known that the store's
+    /// files are their owner's alone.
+    fn create_account_in(
+        tx: &Transaction<'_>,
+        did: &str,
+        key: &SigningKey,
+        kem: Option<&[u8; 32]>,
+        now_micros: u64,
     ) -> Result<Committed, WriteError> {
         if Did::new(did).is_err() {
             return Err(WriteError::InvalidDid);
-        }
-        self.check_private()?;
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        if gated {
-            crate::power::open_for_writes(&tx).map_err(WriteError::Store)?;
         }
         let exists: bool = tx.query_row(
             "SELECT EXISTS (SELECT 1 FROM account WHERE did = ?1)",
@@ -623,7 +645,7 @@ impl Store {
         )?;
         let account = tx.last_insert_rowid();
         if let Some(kem) = kem {
-            crate::space::keep_kem_key(&tx, account, kem)?;
+            crate::space::keep_kem_key(tx, account, kem)?;
         }
         tx.execute(
             "INSERT INTO node (account, cid, bytes, rev) VALUES (?1, ?2, ?3, ?4)",
@@ -634,13 +656,13 @@ impl Store {
         write_block(&mut car, &commit_cid, &commit_bytes);
         write_block(&mut car, &root, &root_bytes);
         append_event(
-            &tx,
+            tx,
             account,
             now_micros,
             &Event::Identity { did, handle: None },
         )?;
         append_event(
-            &tx,
+            tx,
             account,
             now_micros,
             &Event::Account {
@@ -650,7 +672,7 @@ impl Store {
             },
         )?;
         let seq = append_event(
-            &tx,
+            tx,
             account,
             now_micros,
             &Event::Commit(CommitEvent {
@@ -663,8 +685,6 @@ impl Store {
                 prev_data: None,
             }),
         )?;
-        tx.commit()?;
-        self.announce();
         Ok(Committed {
             seq: Some(seq),
             commit: commit_cid,

@@ -9,7 +9,8 @@
 //! solarpds blobs <store> <did> <file>... [--mime <type>]
 //! solarpds create-account <store> <did> [--key <key-file>] [--spaces-key <key-file>]
 //! solarpds create-account <store> --handle <handle> --hostname <name> [--plc <url>]
-//!                         [--recovery-key <did:key>]...
+//!                         [--recovery-key <did:key>]... [--any-handle]
+//! solarpds create-account <store> --forget <did>
 //! solarpds signing-key <store> <did> <key-file> [--any-key]
 //! solarpds write <store> <did> create <collection> [<record key>] <record.json>
 //! solarpds write <store> <did> update <collection> <record key> <record.json>
@@ -90,7 +91,14 @@
 //! which signs it. The operation is sent to the PLC directory, `--plc` or
 //! `https://plc.directory`, and read back and checked before the account is
 //! made with its document. Whoever holds a recovery key can take the account
-//! back from this server; with none, only the store's key can move it. A store is made readable by its owner alone, and
+//! back from this server; with none, only the store's key can move it. The keys
+//! and the operation are in the store before anything is sent, so the same
+//! command goes on with the same DID after a run that was cut short; `--forget`
+//! gives up one that was begun. A handle that leads to somebody already, as
+//! other servers see it, is refused before anything is made; `--any-handle`
+//! skips that. See docs/identity.md.
+//!
+//! A store is made readable by its owner alone, and
 //! a key is not put in one that others can read. `signing-key` gives the
 //! store the key of an imported account, read from a file of 64 hexadecimal
 //! digits, with `p256:` in front for a P-256 key, so that it can be written
@@ -246,6 +254,7 @@
 //! pages, in KiB. The default is 2048. It is here for measuring how small
 //! the store can run; it will move into the server's settings.
 
+mod creating;
 mod moving;
 mod power;
 mod spaces;
@@ -253,7 +262,7 @@ mod spaces;
 use solarpds_drisl::{Value, from_json};
 use solarpds_repo::token::{base64url, from_base64url};
 use solarpds_repo::{Commit, Curve, PublicKey, SigningKey, atproto_key, check_data, plc};
-use solarpds_server::{App, Config, Crawl, Limits, plc_directory};
+use solarpds_server::{App, Config, Crawl, Limits};
 use solarpds_store::{Account, BlobAdded, ImportOptions, RecordWrite, SessionId, Store};
 use solarpds_syntax::{Handle, Tid};
 use std::fs::File;
@@ -272,7 +281,8 @@ const USAGE: &str = "usage:
   solarpds blobs <store> <did> <file>... [--mime <type>]
   solarpds create-account <store> <did> [--key <key-file>] [--spaces-key <key-file>]
   solarpds create-account <store> --handle <handle> --hostname <name> [--plc <url>]
-                          [--recovery-key <did:key>]...
+                          [--recovery-key <did:key>]... [--any-handle]
+  solarpds create-account <store> --forget <did>
   solarpds signing-key <store> <did> <key-file> [--any-key]
   solarpds write <store> <did> create <collection> [<record key>] <record.json>
   solarpds write <store> <did> update <collection> <record key> <record.json>
@@ -705,100 +715,11 @@ fn new_kem_key() -> Result<([u8; 32], PublicKey), String> {
     })
 }
 
-/// `create-account` with a new `did:plc`: made here, its first operation
-/// signed with the store's rotation key and sent to the PLC directory, and
-/// read back from it before the account is made.
-fn create_plc_account(args: &[String]) -> Result<(), String> {
-    let mut plain = Vec::new();
-    let (mut handle, mut hostname, mut directory) = (None, None, plc_directory::DEFAULT);
-    let mut recovery = Vec::new();
-    let mut rest = args.iter();
-    while let Some(arg) = rest.next() {
-        match arg.as_str() {
-            "--handle" => handle = Some(rest.next().ok_or("--handle needs a handle")?),
-            "--hostname" => hostname = Some(rest.next().ok_or("--hostname needs a value")?),
-            "--plc" => directory = rest.next().ok_or("--plc needs a URL")?,
-            "--recovery-key" => {
-                recovery.push(rest.next().ok_or("--recovery-key needs a did:key")?.clone())
-            }
-            _ => plain.push(arg.as_str()),
-        }
-    }
-    let ([path], Some(handle), Some(hostname)) = (plain.as_slice(), handle, hostname) else {
-        return Err(USAGE.into());
-    };
-    let handle = Handle::new(handle)
-        .map_err(|_| format!("{handle:?} is not a handle"))?
-        .as_str()
-        .to_ascii_lowercase();
-    check_hostname(hostname)?;
-    for key in &recovery {
-        PublicKey::from_did_key(key).map_err(|_| format!("{key:?} is not a did:key"))?;
-    }
-    let store = open(path, true)?;
-    // No DID has an account here yet, so any holder is another account.
-    moving::handle_free(&store, Some(&handle), "")?;
-    // And writes open, so that nothing is published while they are closed.
-    moving::writes_open(&store, path)?;
-    let rotation = store.plc_rotation_key().map_err(|e| e.to_string())?;
-    let signing = new_signing_key()?;
-    // In the first operation, so that the account's spaces are on from the
-    // start and nothing has to be published for them later.
-    let (kem, kem_public) = new_kem_key()?;
-    // The owner's own recovery keys come first, the more powerful: with one
-    // of them the account can be taken back from this server.
-    let mut rotation_keys = recovery;
-    rotation_keys.push(rotation.public().to_did_key());
-    let state = plc::State::new(
-        rotation_keys,
-        &signing.public(),
-        &handle,
-        &format!("https://{hostname}"),
-    )
-    .with_method("atproto_kem", &kem_public);
-    let op =
-        plc::sign(&state.operation(None), &rotation).ok_or("the operation could not be signed")?;
-    let did = plc::did_for_genesis(&op).ok_or("the operation could not be written")?;
-    plc_directory::submit(directory, &did, &op)?;
-    // Believed only once the directory gives it back, checked.
-    let (kept, _) = plc_directory::state(directory, &did)?;
-    if kept.as_ref() != Some(&state) {
-        return Err(format!(
-            "the PLC directory took {did}'s first operation, and gives back something else"
-        ));
-    }
-    let mut doc = Vec::new();
-    if !plc::document(&did, &state).encode(&mut doc) {
-        return Err("the DID document could not be written".into());
-    }
-    // Published: kept whatever the power state, as a wind-down while the
-    // directory answered would otherwise leave the DID's keys nowhere.
-    store
-        .keep_published_account(
-            &did,
-            &signing,
-            Some(&kem),
-            Some(&handle),
-            &doc,
-            now_micros()?,
-        )
-        .map_err(|e| e.to_string())?;
-    println!("created {did}, hosted at https://{hostname}, with the handle {handle}");
-    println!("signing key did:key:{}", signing.public().to_multikey());
-    println!("rotation key {}", rotation.public().to_did_key());
-    if handle != *hostname {
-        println!(
-            "for the handle to resolve, its domain needs a DNS TXT record: \
-             _atproto.{handle} \"did={did}\""
-        );
-    }
-    Ok(())
-}
-
-/// Makes an account with an empty repo and a new key.
+/// Makes an account with an empty repo and a new key: for the DID that is given, or
+/// with a new one for a handle.
 fn create_account(args: &[String]) -> Result<(), String> {
-    if args.iter().any(|a| a == "--handle") {
-        return create_plc_account(args);
+    if args.iter().any(|a| a == "--handle" || a == "--forget") {
+        return creating::create(args);
     }
     let mut plain = Vec::new();
     let (mut key, mut spaces_key) = (None, None);

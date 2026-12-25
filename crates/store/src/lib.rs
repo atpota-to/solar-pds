@@ -8,6 +8,7 @@
 //! Everything that handles a whole repo, import and export, works a block at
 //! a time, so its memory use does not depend on the size of the repo.
 
+mod begun;
 mod blob;
 mod elsewhere;
 mod error;
@@ -21,6 +22,7 @@ pub mod space;
 mod status;
 mod write;
 
+pub use begun::Begun;
 pub use blob::{BlobAdded, BlobError, BlobInfo, Intake, KEEP_UNUSED_MICROS, MAX_BLOB_LEN};
 pub use elsewhere::{Compared, Difference, Differs, Elsewhere, Since, Stand, preferences_digest};
 pub use error::{Error, ImportError};
@@ -339,25 +341,11 @@ impl Store {
         did_doc: &[u8],
         now_micros: u64,
     ) -> Result<(), Error> {
-        self.set_identity_as(did, handle, did_doc, now_micros, true)
-    }
-
-    /// `gated`: refused while writes are closed.
-    pub(crate) fn set_identity_as(
-        &self,
-        did: &str,
-        handle: Option<&str>,
-        did_doc: &[u8],
-        now_micros: u64,
-        gated: bool,
-    ) -> Result<(), Error> {
         let tx = rusqlite::Transaction::new_unchecked(
             &self.conn,
             rusqlite::TransactionBehavior::Immediate,
         )?;
-        if gated {
-            power::open_for_writes(&tx)?;
-        }
+        power::open_for_writes(&tx)?;
         identity_in(&tx, did, handle, did_doc, now_micros)?;
         tx.commit()?;
         self.announce();

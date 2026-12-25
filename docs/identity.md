@@ -60,7 +60,8 @@ The command line:
 
 ```text
 solarpds create-account <store> --handle <handle> --hostname <name> [--plc <url>]
-                        [--recovery-key <did:key>]...
+                        [--recovery-key <did:key>]... [--any-handle]
+solarpds create-account <store> --forget <did>
 solarpds create-account <store> <did> [--key <key-file>] [--spaces-key <key-file>]
 solarpds spaces on <store> <did> [--plc <url>]
 solarpds plc check <did> <log.json|->
@@ -77,7 +78,8 @@ the store's rotation key, which signs it; and goes to the directory, `--plc`
 or `https://plc.directory`. The account is made only once the directory gives
 the operation back and it checks. With a recovery key, the owner can take the
 account back from this server without it; with none, only the store's key can
-move it.
+move it. What keeps this safe to stop and to run again is under
+[a new DID](#a-new-did).
 
 Given a DID instead, `create-account` makes an account for one that is there
 already or that somebody else will publish, such as a `did:web`. It makes both
@@ -93,6 +95,53 @@ nothing. With `--spaces-key` it names a key for spaces as well. The file is
 made if it is not there, readable by its owner alone, and is then the one to
 give to `create-account`. Without it the operation names none, and the
 command says so.
+
+## a new DID
+
+A DID that the directory has taken is public for good, and without its keys it
+is of no use to anybody. So `create-account --handle` keeps everything the
+account needs before it sends anything: the DID, its signed first operation, the
+key for the repo, the key for spaces, the handle, the host name and the
+directory. They are in the store's `secret` table, on the disk, and go in the
+moment that the account is made, in the same transaction.
+
+Whenever a run is stopped, the very same command goes on with it:
+
+- It asks the directory for the DID. If the directory has it, the account is made
+  and nothing is sent. If not, the same operation is sent again.
+- There is never a second DID for a handle that has one begun, also with several
+  runs at once.
+- After sending, the directory is asked up to five times over about eight
+  seconds, and longer if it does not answer, since it may show a new DID a little
+  late. A 404 and no answer at all count alike. After that the command stops, says
+  what is public and that nothing is lost, and is to be run again.
+- If the operation did not go out, or the directory refused it and says to the
+  last that it does not have the DID, then nothing was published. What was kept is
+  forgotten, and a command that is put right starts afresh. Only the run that
+  began it does that, and only if no other run went on with it meanwhile.
+- With another host name, directory or recovery key than the first time, the
+  command does nothing and says what is begun, with the command that goes on with
+  it and the one that gives it up. Two handles can each have one begun, and each
+  run names the others.
+- Once the account is here, the command says so and makes nothing. It ends with an
+  error then, as nothing was made.
+
+`create-account <store> --forget <did>` gives up one that was begun. Its keys are
+deleted. If the directory has the DID, it goes on saying that the DID is at this
+server, where nothing answers for it. Like the rest, this is refused while
+[writes are closed](power.md).
+
+Before a new DID is made, the command looks whom the handle leads to now, as other
+servers do: in the DNS TXT records of `_atproto.<handle>`, and then at
+`https://<handle>/.well-known/atproto-did`. If it leads to a DID, the command
+stops before anything is made, since the handle would be in the new DID's history
+for good and nobody would take it for the new account's. `--any-handle` goes on
+all the same, for a handle that is to change hands. If it leads nowhere, the
+command goes on, and says at the end which DNS record is needed. If that cannot be
+found out, it says so and goes on. A redirect at that address is not followed: it
+counts as not found out. This is done with `https://plc.directory` alone. Any
+other directory is for trying things out, and knows nothing of public names, so
+there no name is looked up.
 
 ## the key for spaces
 
@@ -636,8 +685,24 @@ its own domain's document.
   database, and makes two accounts with new DIDs against it, one with a
   recovery key: it takes both first operations, checking them with the same
   library plc.directory uses, and gives back the rotation keys and PDS made
-  here. A cargo test does the same against a stand-in directory, and one
-  that refuses, which leaves no account behind.
+  here. A third account is made through something that loses the directory's
+  answer and says six times that there is no such DID: the first run gives up, the
+  second sends the same operation again, which the directory refuses since it has
+  it, and finishes with the same DID.
+- **A new DID, stopped anywhere.**
+  [`crates/cli/tests/create_account.rs`](../crates/cli/tests/create_account.rs)
+  kills the command at each step that a stand-in directory sees, twice over, and at
+  180 instants spread over a run, and runs four at once. The store has the keys of
+  every DID that the directory has each time, and the same command ends with one
+  DID and its account. The tests beside
+  [`crates/cli/src/creating.rs`](../crates/cli/src/creating.rs) have directories
+  that lag, lose an answer, refuse, or give back something else, and names of the
+  test's own for whom a handle leads to. A killed process is not a power cut: that
+  what is kept is on the disk before anything is sent rests on SQLite's
+  `synchronous=FULL`, and was not tried by cutting the power. The look-up in the
+  DNS was tried by hand with a name server of its own in a network with nothing
+  else in it; the page over HTTPS with stand-ins alone; neither on real names, as
+  no test asks the internet.
 
 ## not done
 

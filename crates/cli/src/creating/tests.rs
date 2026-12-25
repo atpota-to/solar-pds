@@ -1,0 +1,913 @@
+//! `create-account --handle` against a directory that is slow, loses its answers,
+//! refuses or gives back something else, and against names of the test's own.
+//!
+//! Nothing here waits: what would is given to the test instead, which counts it. And
+//! nothing asks anybody outside. Where the public directory is named, the run is one
+//! that stops before anything is sent.
+
+#[path = "../../tests/creating/mod.rs"]
+mod directory;
+#[path = "../../../store/tests/common/mod.rs"]
+mod store_common;
+
+use super::led::{Led, Names, led};
+use super::{Asked, PAUSES, create};
+use directory::{Directory, Get, Moment, Post};
+use solarpds_repo::plc::{self, State};
+use solarpds_repo::{Curve, SigningKey};
+use solarpds_store::{PowerState, Store};
+use std::cell::RefCell;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+use store_common::TempDir;
+
+const HANDLE: &str = "me.example.com";
+const HOST: &str = "pds.example.com";
+const NOW: u64 = 1_800_000_000_000_000;
+
+/// No names at all: whoever asks for one fails the test.
+struct Nobody;
+
+impl Names for Nobody {
+    fn texts(&self, name: &str) -> Result<Vec<String>, String> {
+        panic!("somebody asked for the records of {name}");
+    }
+
+    fn page(&self, url: &str) -> Result<Option<(u16, Vec<u8>)>, String> {
+        panic!("somebody asked for {url}");
+    }
+}
+
+/// A store and a directory, with what a command is given.
+struct World {
+    dir: TempDir,
+    directory: Directory,
+    /// How long the runs would have waited.
+    waited: RefCell<Vec<Duration>>,
+}
+
+impl World {
+    fn new(name: &str) -> World {
+        World {
+            dir: TempDir::new(&format!("creating-{name}")),
+            directory: Directory::new(),
+            waited: RefCell::default(),
+        }
+    }
+
+    fn path(&self) -> String {
+        self.dir.file("s.db").to_str().unwrap().to_owned()
+    }
+
+    fn store(&self) -> Store {
+        Store::open(&self.dir.file("s.db")).unwrap()
+    }
+
+    /// The command, with what differs from the plain one.
+    fn run_with(&self, change: impl FnOnce(&mut Asked<'_>)) -> Result<(), String> {
+        let path = self.path();
+        let mut asked = Asked {
+            path: &path,
+            handle: HANDLE.to_owned(),
+            hostname: HOST.to_owned(),
+            directory: self.directory.url.clone(),
+            recovery: Vec::new(),
+            any_handle: false,
+        };
+        change(&mut asked);
+        asked.create(&Nobody, &|wait| self.waited.borrow_mut().push(wait))
+    }
+
+    fn run(&self) -> Result<(), String> {
+        self.run_with(|_| {})
+    }
+
+    /// The DIDs that are begun here.
+    fn begun(&self) -> Vec<String> {
+        let all = self.store().begun_accounts().unwrap();
+        all.into_iter().map(|one| one.did).collect()
+    }
+
+    /// That there is one DID, its account is here, whole, and nothing is left begun.
+    fn is_made(&self) -> String {
+        let kept = self.directory.kept();
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        let (did, op) = &kept[0];
+        let store = self.store();
+        assert_eq!(store.account_dids().unwrap(), std::slice::from_ref(did));
+        let account = store.account(did).unwrap().unwrap();
+        assert_eq!(account.handle.as_deref(), Some(HANDLE));
+        let key = store.signing_key_public(&account).unwrap().unwrap();
+        assert_eq!(
+            op["verificationMethods"]["atproto"].as_str(),
+            Some(key.to_did_key().as_str())
+        );
+        assert!(store.spaces_on(&account).unwrap());
+        assert!(store.did_doc(&account).unwrap().is_some());
+        assert_eq!(self.begun(), Vec::<String>::new());
+        did.clone()
+    }
+
+    /// That nothing is made, and one is begun.
+    fn is_begun(&self) -> String {
+        assert!(self.store().account_dids().unwrap().is_empty());
+        let begun = self.begun();
+        assert_eq!(begun.len(), 1, "{begun:?}");
+        begun[0].clone()
+    }
+}
+
+/// The words of a command, as this program is given them.
+fn words(command: &str) -> Vec<String> {
+    let words = command.split(' ').map(str::to_owned).collect::<Vec<_>>();
+    assert_eq!(words[..2], ["solarpds", "create-account"]);
+    words[2..].to_vec()
+}
+
+/// The commands that were said, each on a line of its own.
+fn commands(said: &str) -> Vec<&str> {
+    said.lines()
+        .filter_map(|line| line.strip_prefix("  "))
+        .collect()
+}
+
+#[test]
+fn a_directory_that_gives_it_back_at_once_is_not_waited_for() {
+    let world = World::new("plain");
+    world.run().unwrap();
+    world.is_made();
+    assert!(world.waited.borrow().is_empty());
+    assert_eq!(world.directory.asked(), 1);
+}
+
+/// It says 404 for a while after it took the operation, or cannot be reached, or has
+/// something in front of it that answers for it.
+#[test]
+fn a_directory_that_lags_is_asked_again() {
+    for (name, get) in [
+        ("missing", Get::Missing),
+        ("empty", Get::Empty),
+        ("lost", Get::Lose),
+        ("busy", Get::Say(502)),
+        ("nonsense", Get::Say(200)),
+    ] {
+        for times in 1..=PAUSES.len() {
+            let world = World::new(&format!("lags-{name}-{times}"));
+            world.directory.next_gets(&vec![get; times]);
+            world.run().unwrap();
+            world.is_made();
+            assert_eq!(*world.waited.borrow(), PAUSES[..times], "{name}");
+        }
+    }
+}
+
+/// Longer than anybody waits for it: the DID is public, and the next run finishes it.
+#[test]
+fn a_directory_that_lags_for_long_leaves_nothing_lost() {
+    for (name, get, says) in [
+        ("missing", Get::Missing, "does not give it back"),
+        ("lost", Get::Lose, "could not be asked for it since"),
+    ] {
+        let world = World::new(&format!("lags-long-{name}"));
+        world.directory.next_gets(&vec![get; PAUSES.len() + 1]);
+        let said = world.run().unwrap_err();
+        let did = world.is_begun();
+        assert_eq!(world.directory.kept()[0].0, did);
+        assert!(
+            said.contains(&did) && said.contains("public for good"),
+            "{said}"
+        );
+        assert!(
+            said.contains(says) && said.contains("Nothing is lost"),
+            "{said}"
+        );
+        assert!(said.contains("Run this same command again"), "{said}");
+        // It is there by then, so that nothing more is sent.
+        world.run().unwrap();
+        assert_eq!(world.is_made(), did);
+        assert_eq!(world.directory.came().len(), 1);
+    }
+}
+
+/// The directory still says that it is not there when the next run asks, and refuses it
+/// when it is sent again, as the reference does.
+#[test]
+fn a_directory_that_still_lags_at_the_next_run_is_waited_for() {
+    let world = World::new("lags-on");
+    let long = vec![Get::Missing; PAUSES.len() + 1];
+    world.directory.next_gets(&long);
+    world.run().unwrap_err();
+    let did = world.is_begun();
+    world
+        .directory
+        .next_gets(&[Get::Missing, Get::Missing, Get::Missing]);
+    world.run().unwrap();
+    assert_eq!(world.is_made(), did);
+    assert_eq!(world.directory.came().len(), 2);
+
+    // And for longer than that.
+    let world = World::new("lags-on-and-on");
+    world.directory.next_gets(&long);
+    world.run().unwrap_err();
+    let did = world.is_begun();
+    let longer = vec![Get::Missing; PAUSES.len() + 2];
+    world.directory.next_gets(&longer);
+    let said = world.run().unwrap_err();
+    assert_eq!(world.is_begun(), did);
+    assert!(said.contains("refused"), "{said}");
+    assert!(said.contains("is not known"), "{said}");
+    assert!(said.contains(&format!("--forget {did}")), "{said}");
+    world.run().unwrap();
+    assert_eq!(world.is_made(), did);
+}
+
+/// It took the operation, and what came back did not say so.
+#[test]
+fn an_answer_that_is_lost_or_wrong_is_not_believed() {
+    for (name, post) in [
+        ("lost", Post::JudgeAndLose),
+        ("502", Post::JudgeAndSay(502)),
+        ("400", Post::JudgeAndSay(400)),
+        ("409", Post::JudgeAndSay(409)),
+    ] {
+        let world = World::new(&format!("answer-{name}"));
+        world.directory.next_posts(&[post]);
+        world.run().unwrap();
+        world.is_made();
+        assert_eq!(world.directory.came().len(), 1);
+    }
+}
+
+/// The operation got lost on its way, and nobody can say so.
+#[test]
+fn an_operation_that_is_lost_is_sent_again_by_the_next_run() {
+    let world = World::new("lost");
+    world.directory.next_posts(&[Post::Lose]);
+    let said = world.run().unwrap_err();
+    let did = world.is_begun();
+    assert!(said.contains("is not known"), "{said}");
+    assert!(world.directory.kept().is_empty());
+    world.run().unwrap();
+    assert_eq!(world.is_made(), did);
+    let came = world.directory.came();
+    assert_eq!(came.len(), 2);
+    assert_eq!(came[0], came[1]);
+}
+
+/// Refused for good: nothing is public, so a command that is put right starts afresh.
+#[test]
+fn an_operation_that_is_refused_is_forgotten() {
+    for status in [400, 429] {
+        let world = World::new(&format!("refused-{status}"));
+        world.directory.next_posts(&[Post::Refuse(status)]);
+        let said = world.run().unwrap_err();
+        assert!(said.contains("refused"), "{said}");
+        assert!(said.contains("Nothing was published"), "{said}");
+        assert!(world.begun().is_empty());
+        assert!(world.store().account_dids().unwrap().is_empty());
+        // Not before it had the time to show up.
+        assert_eq!(*world.waited.borrow(), PAUSES);
+        world
+            .run_with(|asked| asked.hostname = "other.example.com".to_owned())
+            .unwrap();
+        world.is_made();
+        assert_ne!(world.directory.came()[0].0, world.directory.kept()[0].0);
+    }
+}
+
+/// Something in between sent it twice and passed on that the second was refused, and the
+/// directory shows it late: until the last look it may be there.
+#[test]
+fn a_refusal_is_not_believed_before_the_last_look() {
+    let world = World::new("refused-late");
+    world.directory.next_posts(&[Post::JudgeAndSay(400)]);
+    world.directory.next_gets(&[Get::Missing; PAUSES.len()]);
+    world.run().unwrap();
+    world.is_made();
+}
+
+/// Refused, and then it cannot be asked: something in between may have sent it twice.
+#[test]
+fn a_refusal_that_cannot_be_made_sure_of_forgets_nothing() {
+    let world = World::new("refused-unsure");
+    world.directory.next_posts(&[Post::JudgeAndSay(400)]);
+    world
+        .directory
+        .next_gets(&vec![Get::Lose; PAUSES.len() + 1]);
+    let said = world.run().unwrap_err();
+    let did = world.is_begun();
+    assert!(
+        said.contains("refused") && said.contains("is not known"),
+        "{said}"
+    );
+    world.run().unwrap();
+    assert_eq!(world.is_made(), did);
+}
+
+/// Nobody is there: nothing went, and a wrong address does not stay.
+#[test]
+fn a_directory_that_is_not_there_leaves_nothing_begun() {
+    let world = World::new("nobody-there");
+    let said = world
+        .run_with(|asked| asked.directory = "http://127.0.0.1:1".to_owned())
+        .unwrap_err();
+    assert!(said.contains("Nothing was published"), "{said}");
+    assert!(world.begun().is_empty());
+    let said = world
+        .run_with(|asked| asked.directory = "plc.example.com".to_owned())
+        .unwrap_err();
+    assert!(said.contains("Nothing was published"), "{said}");
+    assert!(world.begun().is_empty());
+    world.run().unwrap();
+    world.is_made();
+}
+
+/// A run that goes on with it cannot tell what became of it either, if the directory does
+/// not answer by then.
+#[test]
+fn a_run_that_goes_on_while_the_directory_is_away_changes_nothing() {
+    let world = World::new("away");
+    world.directory.next_posts(&[Post::Lose]);
+    world.run().unwrap_err();
+    let did = world.is_begun();
+    world.directory.next_gets(&[Get::Lose]);
+    let said = world.run().unwrap_err();
+    assert_eq!(world.is_begun(), did);
+    assert!(said.contains("once the PLC directory answers"), "{said}");
+    assert_eq!(world.directory.came().len(), 1);
+    // Refused this time. The first may be on its way still, so it stays.
+    world.directory.next_posts(&[Post::Refuse(400)]);
+    let said = world.run().unwrap_err();
+    assert_eq!(world.is_begun(), did);
+    assert!(said.contains("refused"), "{said}");
+    world.run().unwrap();
+    assert_eq!(world.is_made(), did);
+}
+
+/// Asked for otherwise than it was begun: it is said what is begun, with the commands
+/// that go on with it and that give it up. Both do.
+#[test]
+fn other_options_than_the_first_time_are_not_guessed_about() {
+    let recovery = |n: u8| {
+        let key = SigningKey::from_bytes(Curve::K256, &[n; 32]).unwrap();
+        key.public().to_did_key()
+    };
+    let elsewhere = Directory::new();
+    type Change<'a> = Box<dyn Fn(&mut Asked<'_>) + 'a>;
+    let changes: Vec<(&str, Change<'_>)> = vec![
+        (
+            "host",
+            Box::new(|asked| asked.hostname = "other.example.com".to_owned()),
+        ),
+        (
+            "directory",
+            Box::new(|asked| asked.directory = elsewhere.url.clone()),
+        ),
+        (
+            "without",
+            Box::new(|asked| {
+                asked.recovery.pop();
+            }),
+        ),
+        ("order", Box::new(|asked| asked.recovery.reverse())),
+    ];
+    for (name, change) in changes {
+        let world = World::new(&format!("otherwise-{name}"));
+        let keys = |asked: &mut Asked<'_>| asked.recovery = vec![recovery(3), recovery(4)];
+        world.directory.next_posts(&[Post::Lose]);
+        world.run_with(keys).unwrap_err();
+        let did = world.is_begun();
+        let said = world
+            .run_with(|asked| {
+                keys(asked);
+                change(asked);
+            })
+            .unwrap_err();
+        assert!(
+            said.contains("otherwise than it is asked for now"),
+            "{said}"
+        );
+        assert_eq!(world.is_begun(), did);
+        assert_eq!(world.directory.came().len(), 1);
+        assert!(elsewhere.came().is_empty());
+
+        let commands = commands(&said);
+        assert_eq!(commands.len(), 2, "{said}");
+        if name == "host" {
+            create(&words(commands[1])).unwrap();
+            assert!(world.begun().is_empty());
+            // Then it is what the command says now that is made, with another DID.
+            world
+                .run_with(|asked| {
+                    keys(asked);
+                    change(asked);
+                })
+                .unwrap();
+            assert_ne!(world.is_made(), did);
+        } else {
+            create(&words(commands[0])).unwrap();
+            assert_eq!(world.is_made(), did);
+            let op = &world.directory.kept()[0].1;
+            assert_eq!(op["rotationKeys"][0].as_str(), Some(&*recovery(3)));
+            assert_eq!(op["rotationKeys"][1].as_str(), Some(&*recovery(4)));
+        }
+    }
+}
+
+/// The same is meant where only the way of writing it is another.
+#[test]
+fn the_same_written_otherwise_is_the_same() {
+    let world = World::new("same");
+    world.directory.next_posts(&[Post::Lose]);
+    let args = |handle: &str, host: &str, slash: &str| {
+        let url = format!("{}{slash}", world.directory.url);
+        let path = world.path();
+        ["--handle", handle, "--hostname", host, "--plc", &url]
+            .into_iter()
+            .chain([path.as_str(), "--any-handle"])
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    // The first through the library, so that nothing waits.
+    world.run().unwrap_err();
+    let did = world.is_begun();
+    create(&args("Me.Example.com", "PDS.example.com", "/")).unwrap();
+    assert_eq!(world.is_made(), did);
+}
+
+/// Two people at once: each goes on with their own.
+#[test]
+fn two_begun_for_two_handles_stay_apart() {
+    let world = World::new("two");
+    world.directory.next_posts(&[Post::Lose, Post::Lose]);
+    world.run().unwrap_err();
+    let mine = world.is_begun();
+    let other = |asked: &mut Asked<'_>| asked.handle = "you.example.com".to_owned();
+    world.run_with(other).unwrap_err();
+    let begun = world.begun();
+    assert_eq!(begun.len(), 2);
+    let yours = begun.iter().find(|did| **did != mine).unwrap().clone();
+    world.run_with(other).unwrap();
+    assert_eq!(world.begun(), std::slice::from_ref(&mine));
+    assert_eq!(world.directory.kept()[0].0, yours);
+    world.run().unwrap();
+    assert!(world.begun().is_empty());
+    let store = world.store();
+    let who = |handle: &str| store.account_by_handle(handle).unwrap().unwrap().did;
+    assert_eq!(who(HANDLE), mine);
+    assert_eq!(who("you.example.com"), yours);
+    assert_eq!(world.directory.kept().len(), 2);
+}
+
+/// Somebody with a recovery key was there before the account was finished.
+#[test]
+fn a_did_that_is_something_else_by_now_is_not_made_an_account_of() {
+    let world = World::new("changed");
+    let recovery = SigningKey::from_bytes(Curve::K256, &[5; 32]).unwrap();
+    let keys = |asked: &mut Asked<'_>| asked.recovery = vec![recovery.public().to_did_key()];
+    world
+        .directory
+        .next_gets(&vec![Get::Missing; PAUSES.len() + 1]);
+    world.run_with(keys).unwrap_err();
+    let did = world.is_begun();
+    let first = world.store().begun_accounts().unwrap()[0].operation.clone();
+    let first = solarpds_drisl::Value::decode(&first).unwrap();
+    let mut state: State = plc::state_of(&first).unwrap();
+    state.services[0].1.endpoint = "https://elsewhere.example.com".to_owned();
+    let next = state.operation(plc::cid(&first).as_ref());
+    world
+        .directory
+        .add(&did, &plc::sign(&next, &recovery).unwrap());
+    let said = world.run_with(keys).unwrap_err();
+    assert!(said.contains("something else"), "{said}");
+    assert!(said.contains("https://elsewhere.example.com"), "{said}");
+    assert_eq!(world.is_begun(), did);
+    assert_eq!(world.directory.came().len(), 1);
+    // It can only be given up, or put back by whoever changed it.
+    create(&words(commands(&said)[0])).unwrap();
+    assert!(world.begun().is_empty());
+}
+
+/// While writes are closed nothing is sent, neither for a new one nor for one that is
+/// begun, and nothing is lost by it.
+#[test]
+fn writes_closed_meanwhile_are_waited_out() {
+    let world = World::new("closed");
+    let power = |state| world.store().set_power(state, None, NOW).unwrap();
+    power(PowerState::Asleep);
+    let said = world.run().unwrap_err();
+    assert!(said.contains("writes are closed"), "{said}");
+    assert!(world.begun().is_empty());
+    power(PowerState::Awake);
+    world.directory.next_posts(&[Post::Lose]);
+    world.run().unwrap_err();
+    let did = world.is_begun();
+    power(PowerState::Waking);
+    let said = world.run().unwrap_err();
+    assert!(said.contains("writes are closed"), "{said}");
+    assert!(
+        said.contains(&did) && said.contains("is kept until then"),
+        "{said}"
+    );
+    let given_up = create(&words(&super::forget(&world.path(), &did))).unwrap_err();
+    assert!(given_up.contains("writes are closed"), "{given_up}");
+    assert_eq!(world.is_begun(), did);
+    assert_eq!(
+        (world.directory.came().len(), world.directory.asked()),
+        (1, 5)
+    );
+    power(PowerState::Thrifty);
+    world.run().unwrap();
+    assert_eq!(world.is_made(), did);
+}
+
+/// Writes close between two steps of a run, whichever it is.
+#[test]
+fn writes_that_close_in_the_middle_of_a_run_lose_nothing() {
+    for moment in 0..6 {
+        for begun_before in [false, true] {
+            let world = World::new(&format!("closes-{moment}-{begun_before}"));
+            if begun_before {
+                world.directory.next_posts(&[Post::Lose]);
+                world.run().unwrap_err();
+            }
+            drop(world.store());
+            let db = world.dir.file("s.db");
+            world.directory.at(move |n, _| {
+                if n == moment {
+                    let store = Store::open(&db).unwrap();
+                    store.set_power(PowerState::WindingDown, None, NOW).unwrap();
+                }
+            });
+            let ran = world.run();
+            world.directory.at_no_moment();
+            world
+                .store()
+                .set_power(PowerState::Awake, None, NOW)
+                .unwrap();
+            if ran.is_err() {
+                world.is_begun();
+                world.run().unwrap();
+            }
+            world.is_made();
+        }
+    }
+}
+
+/// The command once more after it is done, as where it was stopped before it could say so.
+#[test]
+fn a_run_after_the_last_says_that_it_is_done() {
+    let world = World::new("done");
+    world.run().unwrap();
+    let did = world.is_made();
+    let said = world.run().unwrap_err();
+    assert!(
+        said.contains(&did) && said.contains("is here already"),
+        "{said}"
+    );
+    assert_eq!(world.is_made(), did);
+    assert_eq!(world.directory.came().len(), 1);
+}
+
+/// Somebody else here was given the handle while the DID was begun.
+#[test]
+fn a_handle_that_is_taken_here_meanwhile_is_said() {
+    let world = World::new("taken");
+    world
+        .directory
+        .next_gets(&vec![Get::Missing; PAUSES.len() + 1]);
+    world.run().unwrap_err();
+    let did = world.is_begun();
+    let other = "did:web:other.example.com";
+    let store = world.store();
+    let key = SigningKey::from_bytes(Curve::K256, &[6; 32]).unwrap();
+    store.create_account(other, &key, NOW).unwrap();
+    store
+        .set_identity(other, Some(HANDLE), b"\xa0", NOW)
+        .unwrap();
+    let said = world.run().unwrap_err();
+    assert!(said.contains(other) && said.contains(&did), "{said}");
+    assert!(said.contains("Nothing was done"), "{said}");
+    assert_eq!(world.begun(), std::slice::from_ref(&did));
+    // Once it has another one, this goes on.
+    store.set_identity(other, None, b"\xa0", NOW).unwrap();
+    world.run().unwrap();
+    assert!(world.begun().is_empty());
+    let mine = store.account_by_handle(HANDLE).unwrap().unwrap();
+    assert_eq!(mine.did, did);
+}
+
+/// The first run is refused, since another run has been there before it. It must not
+/// forget what that other one had taken, also where the directory does not show it yet.
+#[test]
+fn a_run_that_is_overtaken_forgets_nothing() {
+    let world = World::new("overtaken");
+    let db = world.dir.file("s.db");
+    world.directory.next_posts(&[Post::JudgeAndSay(400)]);
+    world
+        .directory
+        .next_gets(&vec![Get::Missing; PAUSES.len() + 1]);
+    world.directory.at(move |n, _| {
+        if n == 0 {
+            // As far as another run comes before it sends.
+            let store = Store::open(&db).unwrap();
+            let did = store.begun_accounts().unwrap()[0].did.clone();
+            assert!(store.send_begun_again(&did).unwrap());
+        }
+    });
+    world.run().unwrap_err();
+    let did = world.is_begun();
+    world.directory.at_no_moment();
+    world.run().unwrap();
+    assert_eq!(world.is_made(), did);
+}
+
+/// Given up while a run waits for the directory: that run has the keys, and finishes.
+/// One that has yet to send does not.
+#[test]
+fn one_that_is_given_up_in_the_middle_of_a_run() {
+    let world = World::new("given-up");
+    let db = world.dir.file("s.db");
+    world.directory.next_posts(&[Post::Lose]);
+    world.run().unwrap_err();
+    let did = world.is_begun();
+    let forget = move |n, _| {
+        if n == 0 {
+            let store = Store::open(&db).unwrap();
+            let did = store.begun_accounts().unwrap()[0].did.clone();
+            assert!(store.forget_begun_account(&did, false).unwrap());
+        }
+    };
+    // In the look before it is sent.
+    world.directory.at(forget.clone());
+    let said = world.run().unwrap_err();
+    assert!(said.contains(&did) && said.contains("given up"), "{said}");
+    assert_eq!(world.directory.came().len(), 1);
+    // While it is sent.
+    world.directory.at(forget);
+    world.run().unwrap();
+    assert_ne!(world.is_made(), did);
+}
+
+/// Two runs at once make one DID between them, whatever order things happen in, and
+/// neither fails.
+#[test]
+fn two_runs_at_once_make_one_did() {
+    let mut went_on = 0;
+    for round in 0..12 {
+        let world = World::new(&format!("at-once-{round}"));
+        drop(world.store());
+        let (path, url) = (world.path(), world.directory.url.clone());
+        let run = move || {
+            let asked = Asked {
+                path: &path,
+                handle: HANDLE.to_owned(),
+                hostname: HOST.to_owned(),
+                directory: url.clone(),
+                recovery: Vec::new(),
+                any_handle: false,
+            };
+            asked.create(&Nobody, &|_| {})
+        };
+        let runs: Vec<_> = (0..3).map(|_| std::thread::spawn(run.clone())).collect();
+        let ends: Vec<_> = runs.into_iter().map(|run| run.join().unwrap()).collect();
+        world.is_made();
+        // One that came when it was all done says that.
+        for end in &ends {
+            if let Err(said) = end {
+                assert!(said.contains("is here already"), "{said}");
+            }
+        }
+        went_on += ends.iter().filter(|end| end.is_ok()).count();
+    }
+    assert!(went_on >= 12, "{went_on}");
+}
+
+#[test]
+fn what_is_not_begun_is_not_given_up() {
+    let world = World::new("forget-nothing");
+    let forget = |did: &str| create(&[world.path(), "--forget".to_owned(), did.to_owned()]);
+    assert!(forget("did:plc:x").unwrap_err().contains("no store"));
+    drop(world.store());
+    let said = forget("did:plc:x").unwrap_err();
+    assert!(said.contains("there is none"), "{said}");
+    world.directory.next_posts(&[Post::Lose]);
+    world.run().unwrap_err();
+    let did = world.is_begun();
+    let said = forget("did:plc:x").unwrap_err();
+    assert!(said.contains(&did) && said.contains(HANDLE), "{said}");
+    assert_eq!(world.is_begun(), did);
+}
+
+#[test]
+fn giving_up_takes_no_other_word() {
+    for more in [
+        &["--handle", HANDLE][..],
+        &["--hostname", HOST],
+        &["--plc", "http://127.0.0.1:1"],
+        &["--any-handle"],
+        &["another"],
+    ] {
+        let mut args = vec!["s.db", "--forget", "did:plc:x"];
+        args.extend(more);
+        let args: Vec<String> = args.into_iter().map(str::to_owned).collect();
+        assert!(create(&args).unwrap_err().starts_with("usage:"), "{more:?}");
+    }
+}
+
+/// Names of the test's own, which count how often each is asked for.
+#[derive(Default)]
+struct Own {
+    texts: Option<Vec<&'static str>>,
+    page: Option<(u16, &'static str)>,
+    page_fails: bool,
+    asked: RefCell<Vec<String>>,
+}
+
+impl Names for Own {
+    fn texts(&self, name: &str) -> Result<Vec<String>, String> {
+        self.asked.borrow_mut().push(name.to_owned());
+        match &self.texts {
+            Some(texts) => Ok(texts.iter().map(|text| (*text).to_owned()).collect()),
+            None => Err("no answer in time".to_owned()),
+        }
+    }
+
+    fn page(&self, url: &str) -> Result<Option<(u16, Vec<u8>)>, String> {
+        self.asked.borrow_mut().push(url.to_owned());
+        if self.page_fails {
+            return Err("the answer could not be read".to_owned());
+        }
+        Ok(self
+            .page
+            .map(|(status, body)| (status, body.as_bytes().to_vec())))
+    }
+}
+
+const ONE: &str = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const OTHER: &str = "did:web:other.example.com";
+
+/// Whom it leads to, if to anybody.
+fn to(led: Led) -> Option<String> {
+    match led {
+        Led::To(did, _) => Some(did),
+        Led::Nowhere => None,
+        Led::Unknown(why) => panic!("{why}"),
+    }
+}
+
+#[test]
+fn a_handle_leads_where_other_servers_see_it_lead() {
+    let one = "did=did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+    let own = |texts: &[&'static str], page| Own {
+        texts: Some(texts.to_vec()),
+        page,
+        ..Own::default()
+    };
+    // The record alone, and before the page.
+    let names = own(&["v=spf1 -all", one], Some((200, OTHER)));
+    assert_eq!(to(led(&names, HANDLE, false)).as_deref(), Some(ONE));
+    assert_eq!(*names.asked.borrow(), ["_atproto.me.example.com"]);
+    // Two records: nobody takes either, and they are somebody's.
+    let names = own(&[one, "did=did:web:other.example.com"], None);
+    let both = format!("{ONE} and {OTHER}");
+    assert_eq!(to(led(&names, HANDLE, false)), Some(both));
+    // The page, as it is written by hand.
+    for page in [
+        "did:web:other.example.com",
+        "  did:web:other.example.com \n",
+        "did:web:other.example.com\r\nand more",
+    ] {
+        let names = own(&["did=", "did=nobody", "other"], Some((200, page)));
+        assert_eq!(to(led(&names, HANDLE, false)).as_deref(), Some(OTHER));
+        assert_eq!(
+            *names.asked.borrow(),
+            [
+                "_atproto.me.example.com",
+                "https://me.example.com/.well-known/atproto-did"
+            ]
+        );
+    }
+    // Nowhere: nothing there, no page, or one for people.
+    for page in [
+        None,
+        Some((404, OTHER)),
+        Some((200, "")),
+        Some((200, "<html>did:web:other.example.com</html>")),
+        Some((200, "did:")),
+    ] {
+        assert_eq!(led(&own(&[], page), HANDLE, false), Led::Nowhere);
+    }
+}
+
+#[test]
+fn a_handle_that_nobody_could_be_asked_about_is_not_taken_for_free() {
+    let unknown = |names: &Own, ours| match led(names, HANDLE, ours) {
+        Led::Unknown(why) => why,
+        other => panic!("{other:?}"),
+    };
+    // The name servers did not answer. The page may still say whose it is.
+    let mut names = Own::default();
+    let why = unknown(&names, false);
+    assert!(
+        why.contains("_atproto.me.example.com: no answer in time"),
+        "{why}"
+    );
+    assert!(!why.contains("https"), "{why}");
+    names.page = Some((200, OTHER));
+    assert_eq!(to(led(&names, HANDLE, false)).as_deref(), Some(OTHER));
+    // A page that is somewhere else, or away for now, or does not read.
+    for status in [301, 308, 500, 502] {
+        let names = Own {
+            texts: Some(vec![]),
+            page: Some((status, "")),
+            ..Own::default()
+        };
+        let why = unknown(&names, false);
+        assert!(why.contains(&status.to_string()), "{why}");
+        // On this server's own host it is this server's, which does not run yet.
+        assert_eq!(led(&names, HANDLE, true), Led::Nowhere);
+    }
+    let names = Own {
+        texts: Some(vec![]),
+        page_fails: true,
+        ..Own::default()
+    };
+    assert!(unknown(&names, false).contains("could not be read"));
+    assert_eq!(led(&names, HANDLE, true), Led::Nowhere);
+}
+
+/// With the public directory the handle is looked up, and one that is somebody else's
+/// stops it before anything is made or kept. The run gets no further than that, so that
+/// nobody is asked.
+#[test]
+fn a_handle_that_is_somebody_elses_is_not_published() {
+    let world = World::new("somebody-elses");
+    let path = world.path();
+    let asked = |hostname: &str, directory: &str, any_handle| Asked {
+        path: &path,
+        handle: HANDLE.to_owned(),
+        hostname: hostname.to_owned(),
+        directory: directory.to_owned(),
+        recovery: Vec::new(),
+        any_handle,
+    };
+    let theirs = || Own {
+        texts: Some(vec!["did=did:web:other.example.com"]),
+        ..Own::default()
+    };
+    for host in [HOST, HANDLE] {
+        let said = asked(host, "https://plc.directory", false)
+            .create(&theirs(), &|_| panic!("it waits"))
+            .unwrap_err();
+        assert!(
+            said.contains(&format!("leads to {OTHER} already")),
+            "{said}"
+        );
+        assert!(said.contains("_atproto.me.example.com"), "{said}");
+        assert!(said.contains("--any-handle"), "{said}");
+        assert!(world.begun().is_empty());
+        assert!(world.store().account_dids().unwrap().is_empty());
+    }
+    // It is not looked up if that is asked for, nor where another directory is used,
+    // which knows nothing of public names.
+    let looked_up = |asked: Asked<'_>| {
+        let names = theirs();
+        let refused = asked.is_nobodys(&names).is_err();
+        assert_eq!(refused, !names.asked.borrow().is_empty());
+        refused
+    };
+    assert!(looked_up(asked(HOST, "https://PLC.directory", false)));
+    assert!(!looked_up(asked(HOST, "https://plc.directory", true)));
+    assert!(!looked_up(asked(HOST, "https://plc.example.com", false)));
+    // Nobody's, and nobody who could say: both go on.
+    for texts in [Some(vec![]), None] {
+        let names = Own {
+            texts,
+            ..Own::default()
+        };
+        asked(HOST, "https://plc.directory", false)
+            .is_nobodys(&names)
+            .unwrap();
+        assert_eq!(names.asked.borrow().len(), 2);
+    }
+}
+
+/// How many moments a run has, so that the tests that go through them go through all.
+#[test]
+fn a_run_has_as_many_moments_as_are_tried() {
+    let world = World::new("moments");
+    world.directory.next_posts(&[Post::Lose]);
+    world.run().unwrap_err();
+    let count = Arc::new(AtomicUsize::new(0));
+    let counted = count.clone();
+    world.directory.at(move |_, moment| {
+        if moment == Moment::Come {
+            counted.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+    world.run().unwrap();
+    // The look, the operation, and the look at what came of it.
+    assert_eq!(count.load(Ordering::Relaxed), 3);
+}

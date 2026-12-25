@@ -55,7 +55,7 @@ fn canonical(state: &State) -> State {
 
 /// What went wrong, for a sentence of our own to follow it: another server's
 /// words may have a full stop of their own.
-fn unended(why: &str) -> &str {
+pub(crate) fn unended(why: &str) -> &str {
     why.trim_end_matches(['.', ' '])
 }
 
@@ -373,7 +373,7 @@ fn keep_identity(store: &Store, did: &str, state: &State) -> Result<(), String> 
 }
 
 /// A DID's document as the store keeps it.
-fn document(did: &str, state: &State) -> Result<Vec<u8>, String> {
+pub(crate) fn document(did: &str, state: &State) -> Result<Vec<u8>, String> {
     let mut doc = Vec::new();
     if !plc::document(did, state).encode(&mut doc) {
         return Err("the DID document could not be written".into());
