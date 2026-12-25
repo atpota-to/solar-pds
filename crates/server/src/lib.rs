@@ -27,6 +27,7 @@ use space_support::oauth as oauth_support;
 pub mod age;
 mod crawl;
 mod cursor;
+pub mod identity;
 mod oauth;
 pub mod plc_directory;
 mod respond;

@@ -4,14 +4,16 @@ use super::leaving::{Leaving, Looked, count};
 use super::posts::{Posts, Preferences};
 use super::remote::{Remote, object, text_of};
 use super::{
-    Sent, Stop, current, either_goes_or_stays, handle_free, has_its_key, is_named, is_news,
-    keep_identity, names, password_from_stdin, same_address, send_operation, space_given, typed,
-    unended, writes_open,
+    either_goes_or_stays, handle_free, is_named, is_news, keep_identity, password_from_stdin, say,
+    space_given, typed, writes_open,
 };
 use crate::{USAGE, now_micros, open};
 use solarpds_drisl::{Cid, Value, json_string};
 use solarpds_repo::SigningKey;
 use solarpds_repo::plc::{self, State};
+use solarpds_server::identity::{
+    Sent, Stop, current, has_its_key, names, same_address, send_operation, unended,
+};
 use solarpds_server::plc_directory;
 use solarpds_store::{Account, Stand, Store};
 use solarpds_syntax::SpaceRef;
@@ -437,7 +439,15 @@ impl Going<'_> {
             )
             .into());
         }
-        let now = send_operation(self.directory, did, log, op, &wanted)?;
+        let now = send_operation(
+            self.directory,
+            did,
+            log,
+            op,
+            &wanted,
+            &say,
+            &std::thread::sleep,
+        )?;
         Ok((now, new, looked.delete))
     }
 

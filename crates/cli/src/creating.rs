@@ -32,12 +32,13 @@ mod led;
 )]
 mod tests;
 
-use crate::moving::{document, read_back, typed, unended, writes_open};
+use crate::moving::{say, typed, writes_open};
 use crate::{USAGE, check_hostname, new_kem_key, new_signing_key, now_micros, open};
 use led::{Internet, Led, Names, led};
 use solarpds_drisl::Value;
 use solarpds_repo::PublicKey;
 use solarpds_repo::plc::{self, State};
+use solarpds_server::identity::{document, read_back, unended};
 use solarpds_server::plc_directory::{self, SubmitError};
 use solarpds_store::{Begun, Error as StoreError, Store};
 use solarpds_syntax::Handle;
@@ -531,7 +532,7 @@ impl<'a> Going<'a> {
         // What the directory answered is not what counts. It may have taken the operation
         // and its answer been lost, or have refused it because it has it already.
         let ask = || plc_directory::find(&self.begun.directory, did);
-        let back = match seen(read_back(&ask, did, &self.state, pause), &self.state) {
+        let back = match seen(read_back(&ask, did, &self.state, &say, pause), &self.state) {
             Seen::Same => return self.keep(),
             Seen::Other(what) => return Err(self.is_another(&what)),
             Seen::Missing => "does not give it back".to_owned(),

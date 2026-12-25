@@ -7,13 +7,14 @@
 //! `into` once the repo is copied, and `out` before it is sent and once it is there.
 
 use super::remote::{Failed, Remote, object, text_of};
-use super::{address, password_from_stdin, recommended, typed, unended, writes_open};
+use super::{password_from_stdin, recommended, typed, writes_open};
 use crate::{USAGE, now_micros, open};
 use solarpds_drisl::{Cid, Value};
 use solarpds_fetch::Opened;
 use solarpds_repo::blob_refs;
 use solarpds_repo::plc::State;
 use solarpds_server::age;
+use solarpds_server::identity::{address, unended};
 use solarpds_store::{
     Account, Compared, Difference, Differs, Elsewhere, Expect, ImportError, RecordWrite, Since,
     Stand, Store, WriteError, preferences_digest,

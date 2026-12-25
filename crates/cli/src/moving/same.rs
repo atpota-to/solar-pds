@@ -17,8 +17,8 @@
 //! repo then has a later revision than it had there, and settings have nothing
 //! to tell it by.
 
-use super::address;
 use super::listed::Head;
+use solarpds_server::identity::address;
 use solarpds_store::space::{ON_ITS_WAY, SameAt, Settings, nothing_written};
 use solarpds_store::{Account, Store};
 use solarpds_syntax::{SpaceRef, Tid};

@@ -55,6 +55,11 @@ it is needed, as the reference PDS keeps one for the whole server
 others can read. [`crates/server/src/plc_directory.rs`](../crates/server/src/plc_directory.rs)
 asks the directory for a DID's operations and checks them whole before
 believing them, and sends it new ones.
+[`crates/server/src/identity.rs`](../crates/server/src/identity.rs) has what is
+done with that: whether a DID names this server and this store's key, and one more
+operation checked against the chain that was seen, sent and read back. The
+commands and the server share it, so it prints nothing: whoever asks says where its
+words go and how it waits.
 
 The command line:
 

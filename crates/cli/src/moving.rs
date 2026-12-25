@@ -13,7 +13,9 @@
 //! server it goes to has of its public posts and preferences from before is looked at
 //! first, and can be fetched (`posts`).
 //!
-//! This file has what both ways do with the DID's state and with the store.
+//! This file has what both ways do with the old and the new server and with the store.
+//! What they do with the DID's state and with the PLC directory is in the library's
+//! `identity`, since the server does the same.
 
 mod arriving;
 mod asked;
@@ -42,45 +44,14 @@ use crate::now_micros;
 use remote::{Failed, Remote, text_of};
 use solarpds_drisl::Value;
 use solarpds_repo::plc::{self, PDS_SERVICE, State};
-use solarpds_server::plc_directory::{self, SubmitError};
+use solarpds_server::identity::{address, document, names};
 use solarpds_store::{Account, Store};
 use solarpds_syntax::SpaceRef;
-use std::cell::Cell;
 use std::fmt;
-use std::time::Duration;
 
-/// A state put in the order its operation reads back in, so that two can
-/// be compared: the directory gives its maps in canonical order.
-fn canonical(state: &State) -> State {
-    plc::state_of(&state.operation(None)).unwrap_or_else(|_| state.clone())
-}
-
-/// What went wrong, for a sentence of our own to follow it: another server's
-/// words may have a full stop of their own.
-pub(crate) fn unended(why: &str) -> &str {
-    why.trim_end_matches(['.', ' '])
-}
-
-/// What a DID is now, from the directory, checked; refused if tombstoned.
-fn current(directory: &str, did: &str) -> Result<(State, Vec<Value>), String> {
-    let (state, log) = plc_directory::state(directory, did)?;
-    let state = state.ok_or_else(|| format!("{did} has been tombstoned"))?;
-    Ok((state, log))
-}
-
-/// A server's address, written as every other way to write it is.
-fn address(url: &str) -> String {
-    url.trim_end_matches('/').to_ascii_lowercase()
-}
-
-/// Whether two addresses are the same server's, however each is written.
-fn same_address(one: &str, other: &str) -> bool {
-    address(one) == address(other)
-}
-
-/// Whether a DID's state names the server at this address as the account's.
-fn names(state: &State, address: &str) -> bool {
-    state.pds().is_some_and(|pds| same_address(pds, address))
+/// Says something to whoever runs the command: where the library's words go.
+pub(crate) fn say(line: &str) {
+    println!("{line}");
 }
 
 /// What a server would have the account's identity say, to the session there is:
@@ -122,15 +93,6 @@ fn known_as(state: &State, server: &Remote) -> Result<String, Failed> {
         };
     let named = state.pds().filter(|_| is);
     Ok(named.map(address).unwrap_or_default())
-}
-
-/// Whether this store has the key that a DID's state names for the account's repo.
-fn has_its_key(store: &Store, account: &Account, state: &State) -> Result<bool, String> {
-    let key = store
-        .signing_key_public(account)
-        .map_err(|e| e.to_string())?
-        .map(|key| key.to_did_key());
-    Ok(key.is_some() && key.as_deref() == state.signing_key())
 }
 
 /// Whether a DID's state names another server than the document that is kept here,
@@ -238,147 +200,6 @@ fn taken_out(store: &Store, space: SpaceRef<'_>) -> Result<Vec<String>, String> 
     Ok(out)
 }
 
-/// How long is waited before the directory is asked for a DID once more, each time
-/// that it does not show what was sent.
-pub(crate) const PAUSES: [Duration; 4] = [
-    Duration::from_millis(500),
-    Duration::from_secs(1),
-    Duration::from_secs(2),
-    Duration::from_secs(4),
-];
-
-/// What the directory has for a DID after an operation was sent that makes it `wanted`. It
-/// can be a little late to show it, so it is asked until it does, at once and then after
-/// each of [`PAUSES`], which `pause` waits out. What it said last is given. `ask` asks it
-/// once, and how long an answer may take is up to that.
-pub(crate) fn read_back(
-    ask: &dyn Fn() -> Result<Option<State>, String>,
-    did: &str,
-    wanted: &State,
-    pause: &dyn Fn(Duration),
-) -> Result<Option<State>, String> {
-    let wanted = canonical(wanted);
-    let mut found = ask();
-    for (n, wait) in PAUSES.into_iter().enumerate() {
-        if matches!(&found, Ok(Some(state)) if canonical(state) == wanted) {
-            break;
-        }
-        if n == 0 {
-            println!("waiting for the PLC directory to show what was sent for {did}");
-        }
-        pause(wait);
-        found = ask();
-    }
-    found
-}
-
-/// Sends an operation that follows `log` to the directory, after checking
-/// that it does, and that it makes the DID `wanted`; then checks that the
-/// directory gives it back so. A refusal is not believed before that:
-/// something in between may have sent it twice, and pass on what came of the
-/// second.
-fn send_operation(
-    directory: &str,
-    did: &str,
-    log: &[Value],
-    op: Value,
-    wanted: &State,
-) -> Result<State, Stop> {
-    let mut chain = log.to_vec();
-    chain.push(op.clone());
-    let made = plc::check_log(did, &chain)
-        .map_err(|e| format!("the operation for {did} does not follow its chain: {e}"))?;
-    if made.as_ref().map(canonical) != Some(canonical(wanted)) {
-        return Err(format!("the operation for {did} does not say what was asked of it").into());
-    }
-    let refused = match plc_directory::submit(directory, did, &op) {
-        Ok(()) => None,
-        Err(SubmitError::Refused(why)) => Some(why),
-        Err(SubmitError::NotSent(why)) => return Err(why.into()),
-        Err(SubmitError::Unknown(why)) => {
-            return Err(Stop {
-                why,
-                sent: Sent::Maybe,
-            });
-        }
-    };
-    // As patiently as a move asks for the rest, since it cannot go back from here.
-    // One that has only the operations from before, or not even all of those, is late. What
-    // it says is not taken for an answer: an account that goes back to where it was before
-    // has had the very state that is wanted now.
-    let is_late = Cell::new(false);
-    let ask = || {
-        let (state, ops) = plc_directory::state(directory, did)?;
-        is_late.set(log.starts_with(&ops));
-        Ok(state.filter(|_| !is_late.get()))
-    };
-    let found = read_back(&ask, did, wanted, &std::thread::sleep);
-    let (sent, why) = match (found, refused) {
-        (Ok(Some(kept)), _) if canonical(&kept) == canonical(wanted) => return Ok(kept),
-        (Ok(_), Some(why)) => (Sent::No, why),
-        (Err(e), Some(why)) => (Sent::Maybe, format!("{}. And {e}", unended(&why))),
-        (Err(e), None) => (Sent::Yes, e),
-        (Ok(_), None) if is_late.get() => (
-            Sent::Yes,
-            format!("the PLC directory took {did}'s operation, and does not show it yet"),
-        ),
-        (Ok(other), None) => (
-            Sent::Changed,
-            format!(
-                "the PLC directory took {did}'s operation, and gives back something else: it was \
-                 changed since, or the directory is late. It names {}",
-                other.as_ref().and_then(State::pds).unwrap_or("no server")
-            ),
-        ),
-    };
-    Err(Stop { why, sent })
-}
-
-/// Whether the PLC directory may have taken an operation, when sending it
-/// stopped.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Sent {
-    /// It did not: the operation never reached it, or it said no and does not show it.
-    No,
-    /// It may have: there was no answer to say, or a no that could not be made sure of.
-    Maybe,
-    /// It did, and does not show it yet or cannot be asked.
-    Yes,
-    /// It did, and the DID is something else since.
-    Changed,
-}
-
-/// Why a move stopped, and whether the directory may have taken its
-/// operation by then.
-#[derive(Debug)]
-struct Stop {
-    why: String,
-    sent: Sent,
-}
-
-/// A failure before the operation is sent: only for those, since it says
-/// the directory cannot have taken it.
-impl From<String> for Stop {
-    fn from(why: String) -> Stop {
-        Stop {
-            why,
-            sent: Sent::No,
-        }
-    }
-}
-
-impl From<&str> for Stop {
-    fn from(why: &str) -> Stop {
-        why.to_owned().into()
-    }
-}
-
-impl From<Stop> for String {
-    fn from(stop: Stop) -> String {
-        stop.why
-    }
-}
-
 /// A password given as `-`: the first line of standard input, so that it
 /// is not left in the shell's history or shown to other users in the list
 /// of processes.
@@ -432,13 +253,4 @@ fn keep_identity(store: &Store, did: &str, state: &State) -> Result<(), String> 
     store
         .set_identity(did, state.handle(), &document(did, state)?, now_micros()?)
         .map_err(|e| e.to_string())
-}
-
-/// A DID's document as the store keeps it.
-pub(crate) fn document(did: &str, state: &State) -> Result<Vec<u8>, String> {
-    let mut doc = Vec::new();
-    if !plc::document(did, state).encode(&mut doc) {
-        return Err("the DID document could not be written".into());
-    }
-    Ok(doc)
 }
