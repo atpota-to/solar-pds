@@ -97,8 +97,15 @@ riscv32_with_http_flash_bytes = 183000
 # another server are replaced, `bring-posts`, which fetches them, and who was
 # taken off a space's list going along with it added 67,200, with no crate
 # added: a move now holds the whole repo there against the one here, record by
-# record, and says what it found. Measured: 3,259,080.
-aarch64_static_bytes = 3290000
+# record, and says what it found. Measured: 3,259,080. What a first real run
+# needed added 61,824, with no crate added: events numbered by the clock, a relay
+# that is asked until it says yes, a new account whose keys are kept before
+# anything of it is public, the owner's age, and the reason why a store cannot be
+# opened. By symbol 44,308 of it is code: 21,840 the command line's, 10,640 of
+# that `create-account`, 5,684 the store's, 5,452 the server's and 3,212 what
+# asks other servers. The rest is mostly text and tables.
+# Measured: 3,320,904.
+aarch64_static_bytes = 3350000
 
 [walk]
 # A full strict check of a 20,001-record repo. The peak must stay a matter of
@@ -189,11 +196,16 @@ import_written_per_file_byte = 5.5
 # measured with it. Side by side with it, the program as it was just before
 # spaces has 2,956 to 2,980. The ceilings of the totals came down with this,
 # and still leave some 300 KiB for the layout.
-settled_kib = 3500
+# At 7710da9, 3,584 to 3,596, and 3,372 to 3,388 for 499d901 beside it. The server's
+# own memory was some 8 KiB more, and the rest is more of the program's pages:
+# the file is 74,880 bytes larger. Which pages those are was not looked into. The
+# ceilings of the totals went up so as to leave the same 300 KiB.
+settled_kib = 3900
 # The same moment, the server's own memory alone: RssAnon, what it
 # allocated, without the program's pages. Measured: 344 at 5799f60, 356 to 368
 # just before spaces, 372 at 5e56bf4, 356 to 384 at f91b9e4, where the program
-# from just before spaces had 356 to 380 beside it.
+# from just before spaces had 356 to 380 beside it, and 364 to 376 at 7710da9,
+# where 499d901 had 352 to 368.
 settled_anon_kib = 400
 # With 16 connections open and idle, after each has taken a page of 100
 # records and a whole export. Each has a thread, and a thread that is
@@ -207,9 +219,11 @@ settled_anon_kib = 400
 # 5799f60, the difference the program's pages, as above; 5,976 at 9bce856;
 # 6,224 at 5e56bf4, with spaces. With none of the program in memory at the
 # start, 5,864 to 5,896 at f91b9e4, and 5,584 to 5,608 just before spaces.
-held_16_kib = 6200
+# 6,260 to 6,272 at 7710da9, and 6,048 to 6,068 for 499d901 beside it.
+held_16_kib = 6550
 # The same moment, the server's own memory alone. Measured: 2,880 at
-# 5799f60; 2,956 to 2,980 just before spaces, and 2,948 to 2,980 at f91b9e4.
+# 5799f60; 2,956 to 2,980 just before spaces, and 2,948 to 2,980 at f91b9e4;
+# 2,972 to 2,984 at 7710da9.
 held_16_anon_kib = 3100
 # Times any thread of the process was run during 20 seconds with those 16
 # connections open and nothing asked of them. A timer or a poll anywhere in
@@ -224,8 +238,9 @@ idle_switches = 0
 # 6,116 measured again, against 5,772 for 7669e03, the program's pages as
 # above with 128 KiB from one run to the next; 6,320 at 5e56bf4. With none of
 # the program in memory at the start, 5,740 to 6,028 at f91b9e4, and 5,508 to
-# 5,664 just before spaces.
-peak_kib = 6350
+# 5,664 just before spaces. 6,156 to 6,440 at 7710da9, and 5,884 to 6,040 for
+# 499d901 beside it.
+peak_kib = 6750
 # How much the server's own memory grew between the fifth round of exports
 # and the twenty-fifth. This is here because of a real failure: built with
 # another C library's allocator, the same server grew by megabytes a round
@@ -246,13 +261,15 @@ export_growth_kib = 128
 # Reading one record. Nearly all of it is what SQLite sets up when it opens
 # a database, before any question is asked. Spaces took it from 206,320 to
 # 211,344, and leaving out what SQLite is not asked for took off more than
-# that. Measured: 205,368.
+# that. Numbering events by the clock took it to 380,216 for a while: a question
+# at every opening had a DISTINCT in it, for which SQLite makes a table in memory
+# with a cache of its own. Without that, measured: 208,968.
 read_bytes = 215000
-# Exporting the 20,001-record repo. Measured: 205,280.
+# Exporting the 20,001-record repo. Measured: 208,800.
 export_bytes = 215000
-# Importing it. Measured: 492,144.
+# Importing it. Measured: 496,096.
 import_bytes = 520000
 # The deepest the stack got in any of them, signature checks included.
 # Import now reads each record a second time to find the blobs it refers
-# to, which goes as deep as the record nests. Measured: 8,480.
+# to, which goes as deep as the record nests. Measured: 9,568.
 stack_bytes = 12000

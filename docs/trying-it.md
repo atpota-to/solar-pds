@@ -494,9 +494,10 @@ reference's OAuth client signed in by way of Chromium.
 
 After the last changes the whole page was followed again, once with the program
 built for that machine and once with the single static file, which was also signed
-in to with the OAuth client. What can go wrong was brought about again as well,
-and a store on a disk that may not be written on. Not tried again since: waiting,
-after `idle`, for the time that the log names.
+in to with the OAuth client. Then a copy was put back, and the relay had the next
+post. What can go wrong was brought about again a few small changes earlier, and a
+store on a disk that may not be written on as well. Not tried again since the first
+time: waiting, after `idle`, for the time that the log names.
 
 Not tried there: the relay's `throttled` and `banned`, which are read from its
 code.

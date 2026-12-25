@@ -634,18 +634,18 @@ library checks the data, not the manners.
 Measured by [`tools/measure-server.py`](../tools/measure-server.py) on the
 static x86-64 build, with the made-up 20,001-record repo, and held to
 ceilings in [`budgets.toml`](../budgets.toml), which has the story of each
-number. Last measured on 24 December 2026, at f91b9e4, five times: a figure here
+number. Last measured on 25 December 2026, at 7710da9, five times: a figure here
 is the highest of the five. This is a server nobody uses spaces on: what they
 cost one that does is in [spaces.md](spaces.md).
 
 | | measured | the plan's target |
 | --- | --- | --- |
-| resident after 200 requests, nothing connected | 3.1 MiB (3,176 KiB), of which 384 KiB is what the server allocated | 8 MiB idle |
-| resident with 16 connections open, after each has taken a listing and a whole export | 5.8 MiB (5,896 KiB), of which 2,980 KiB is what the server allocated, and about 2 MiB of that SQLite's cache | |
+| resident after 200 requests, nothing connected | 3.5 MiB (3,596 KiB), of which 376 KiB is what the server allocated | 8 MiB idle |
+| resident with 16 connections open, after each has taken a listing and a whole export | 6.1 MiB (6,272 KiB), of which 2,984 KiB is what the server allocated, and about 2 MiB of that SQLite's cache | |
 | times any thread ran in 20 s idle, 16 connections and a firehose subscriber open | 0 | none |
-| most ever resident, after 50 whole-repo exports | 5.9 MiB (6,028 KiB) | 64 MiB peak |
+| most ever resident, after 50 whole-repo exports | 6.3 MiB (6,440 KiB) | 64 MiB peak |
 | growth in memory from the 5th round of exports to the 25th | 4 KiB | |
-| the static binary for 64-bit ARM, with what was changed in moving since | 3,259,080 bytes | 6 MB |
+| the static binary for 64-bit ARM | 3,320,904 bytes | 6 MB |
 
 The rest of what is resident is pages of the program's own file, which the
 kernel can drop and read again. How many of them it has mapped depends on how
@@ -1731,3 +1731,13 @@ opening the store always does, which is no longer so (fixed); and the
 account kept after publishing is still made in two transactions, so a
 handle taken between them leaves it without its handle or document until
 `solarpds identity` is run, as before.
+
+## what the reviews of what a first real run needs found
+
+Events numbered by the clock, relays that are asked until they say yes, keys that are
+kept before a new account is public, the owner's age, and the guide for trying it were
+read by thirteen reviewers, in three rounds and a last look, all of them AI agents, as
+the authors were. They found 42 things: none of high weight, seven of medium weight and
+the rest low or a matter of words. The relays were tried with the code of Bluesky's own, in a closed
+network. What was found, what held and what nobody has tried is in
+[`research/reviews/2026-12-25-499d901`](../research/reviews/2026-12-25-499d901).
