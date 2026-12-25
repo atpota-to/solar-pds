@@ -679,6 +679,9 @@ fn clear(office: Office<'_>, caller: &Caller, given: Given<'_>) -> Result<Respon
 
     writer.owns(repo)?;
     let auth = writer.auth;
+    // One that may take nothing out there is told so before anybody looks. What
+    // it is told would say else whether the person has written there, and where.
+    auth.may_space(space, SpaceNeed::SomeRecords(Action::Delete))?;
     let may = |collection: &str| {
         let need = SpaceNeed::Record(Action::Delete, collection);
         auth.may_space(space, need)

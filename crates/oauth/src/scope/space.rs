@@ -130,6 +130,10 @@ pub enum SpaceNeed<'a> {
     /// Do this to a record of the account's in this collection, or in any,
     /// which is `*`.
     Record(Action, &'a str),
+    /// Do this to records of the account's in at least one collection, whichever
+    /// that is: what an app has to be let do before it is told anything of which
+    /// records there are.
+    SomeRecords(Action),
     /// Do this with the space itself.
     Manage(ManageOp),
 }
@@ -253,6 +257,9 @@ impl<'a> SpaceScope<'a> {
                 SpaceNeed::Record(action, collection) => {
                     self.writes.has(action) && self.collections.cover(collection)
                 }
+                SpaceNeed::SomeRecords(action) => {
+                    self.writes.has(action) && self.collections.iter().next().is_some()
+                }
                 SpaceNeed::Manage(op) => self.manages.has(op),
             }
     }
@@ -291,7 +298,8 @@ fn is_key(text: &str) -> bool {
 /// The scope that would have allowed this. Like the reference's it is the
 /// narrowest: one that is only needed to manage a space also lets an app read
 /// what the account put there, since a scope cannot say that it lets an app
-/// read nothing.
+/// read nothing. Where any collection would do it is the one for all of them,
+/// which is also enough for whatever there turns out to be.
 pub fn needed_space<'a>(space: impl Into<SpaceTarget<'a>>, need: SpaceNeed<'_>) -> String {
     let space = space.into();
     let mut scope = SpaceScope {
@@ -315,6 +323,10 @@ pub fn needed_space<'a>(space: impl Into<SpaceTarget<'a>>, need: SpaceNeed<'_>) 
         SpaceNeed::Record(action, collection) => {
             scope.writes = Actions::only(action);
             collections.push(Cow::Borrowed(collection));
+        }
+        SpaceNeed::SomeRecords(action) => {
+            scope.writes = Actions::only(action);
+            collections.push(Cow::Borrowed("*"));
         }
         SpaceNeed::Manage(op) => {
             scope.reads_own = true;
