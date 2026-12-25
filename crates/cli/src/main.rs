@@ -358,12 +358,36 @@ const CLOCK_LEEWAY_MICROS: u64 = 5 * 60 * 1_000_000;
 /// taken from the environment.
 fn open(path: &str, create: bool) -> Result<Store, String> {
     let path = Path::new(path);
-    let mut store = if create {
+    with_cache(if create {
         Store::open(path)
     } else {
         Store::open_existing(path)
+    })
+}
+
+/// Opens the store for a command that ends or takes something away. On a full disk it
+/// may use the room that the server has kept for that: see [`ended`].
+fn open_to_end(path: &str) -> Result<Store, String> {
+    with_cache(Store::open_to_end(Path::new(path)))
+}
+
+/// Says what is to be done if a command had to use the room that is kept for a full
+/// disk. There is none for the next.
+fn ended(store: &Store) {
+    if store.spare_given_up() {
+        println!(
+            "the disk is full: the {} MiB that were kept free for this in {}.spare are given up. \
+             See what fills it and make room. The server keeps as much again when it is next \
+             started",
+            solarpds_store::SPARE_BYTES >> 20,
+            store.path().display()
+        );
     }
-    .map_err(|e| e.to_string())?;
+}
+
+/// A store that has just been opened, with the cache that was asked for.
+fn with_cache(opened: Result<Store, solarpds_store::Error>) -> Result<Store, String> {
+    let mut store = opened.map_err(|e| e.to_string())?;
     if let Some(value) = std::env::var_os("SOLARPDS_CACHE_KIB") {
         let kib = value
             .to_str()
@@ -973,7 +997,11 @@ fn set_active(args: &[String], active: bool) -> Result<(), String> {
     let [path, did] = args else {
         return Err(USAGE.into());
     };
-    let store = open(path, false)?;
+    let store = if active {
+        open(path, false)?
+    } else {
+        open_to_end(path)?
+    };
     let account = store
         .account(did)
         .map_err(|e| e.to_string())?
@@ -1012,6 +1040,7 @@ fn set_active(args: &[String], active: bool) -> Result<(), String> {
             .deactivate(did, now_micros()?)
             .map_err(|e| e.to_string())?;
         println!("{did} is deactivated: its repo stays, and takes no writes");
+        ended(&store);
     }
     Ok(())
 }
@@ -1184,7 +1213,10 @@ fn app_password(args: &[String]) -> Result<(), String> {
         [store, did, rest @ ..] => (*store, *did, rest),
         _ => return Err(USAGE.into()),
     };
-    let store = open(store, false)?;
+    let store = match rest {
+        ["revoke", _] => open_to_end(store)?,
+        _ => open(store, false)?,
+    };
     let account = store
         .account(did)
         .map_err(|e| e.to_string())?
@@ -1217,6 +1249,7 @@ fn app_password(args: &[String]) -> Result<(), String> {
                 return Err(format!("{did} has no app password named {name:?}"));
             }
             println!("revoked {name:?}; its sessions are signed out");
+            ended(&store);
         }
         _ => return Err(USAGE.into()),
     }
@@ -1241,7 +1274,7 @@ fn password(args: &[String]) -> Result<(), String> {
         .collect();
     match plain.as_slice() {
         [store, did] => {
-            let store = open(store, false)?;
+            let store = open_to_end(store)?;
             let account = account_of(&store, did)?;
             let password = store
                 .set_account_password(&account, keep_sessions, now_micros()?)
@@ -1256,9 +1289,10 @@ fn password(args: &[String]) -> Result<(), String> {
             } else {
                 println!("apps approved before are signed out");
             }
+            ended(&store);
         }
         [store, did, "remove"] if !keep_sessions => {
-            let store = open(store, false)?;
+            let store = open_to_end(store)?;
             let account = account_of(&store, did)?;
             if !store
                 .remove_account_password(&account)
@@ -1267,6 +1301,7 @@ fn password(args: &[String]) -> Result<(), String> {
                 return Err(format!("{did} has no account password"));
             }
             println!("removed; no app can be approved, and those approved before are signed out");
+            ended(&store);
         }
         _ => return Err(USAGE.into()),
     }
@@ -1308,7 +1343,7 @@ fn sessions(args: &[String]) -> Result<(), String> {
             let named = from_base64url(id)
                 .and_then(|bytes| SessionId::try_from(bytes).ok())
                 .ok_or_else(|| format!("{id:?} is not a session's id: `list` gives them"))?;
-            let store = open(store, false)?;
+            let store = open_to_end(store)?;
             let account = account_of(&store, did)?;
             if !store
                 .end_oauth_session(&account, &named)
@@ -1317,14 +1352,16 @@ fn sessions(args: &[String]) -> Result<(), String> {
                 return Err(format!("{did} has no session {id}"));
             }
             println!("signed out {id}");
+            ended(&store);
         }
         ["revoke-all"] => {
-            let store = open(store, false)?;
+            let store = open_to_end(store)?;
             let account = account_of(&store, did)?;
             store
                 .end_oauth_sessions(&account)
                 .map_err(|e| e.to_string())?;
             println!("every app approved for {did} is signed out");
+            ended(&store);
         }
         _ => return Err(USAGE.into()),
     }
@@ -1409,6 +1446,19 @@ fn serve(args: &[String]) -> Result<(), String> {
         return Err(USAGE.into());
     };
     let store = open(path, false)?.writable().map_err(|e| e.to_string())?;
+    // Room for whoever has to end something when the disk is full. A server without it
+    // is one all the same.
+    match store.keep_spare() {
+        Ok(true) => {}
+        Ok(false) => note(format_args!(
+            "{path}.spare is not a file of this program's, and is left as it is: on a full disk \
+             nothing will be kept free for signing an app out"
+        )),
+        Err(e) => note(format_args!(
+            "nothing is kept free in {path}.spare for signing an app out when the disk is \
+             full: {e}"
+        )),
+    }
     // On a box with a supervisor, writes stay closed until the wake
     // checklist passes, however the server last stopped: a battery that
     // ran out leaves the store saying awake. A server started again since

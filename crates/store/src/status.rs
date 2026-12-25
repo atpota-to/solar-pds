@@ -28,29 +28,30 @@ impl Store {
     /// relays are told it is not active. Nothing happens to one already
     /// deactivated.
     pub fn deactivate(&self, did: &str, now_micros: u64) -> Result<(), Error> {
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        crate::power::open_for_writes(&tx)?;
-        let Some((id, status)) = status_of(&tx, did)? else {
-            return Err(Error::NoSuchAccount);
-        };
-        if status.as_deref() == Some(DEACTIVATED) {
-            return Ok(());
-        }
-        tx.execute(
-            "UPDATE account SET status = ?2 WHERE id = ?1",
-            (id, DEACTIVATED),
-        )?;
-        append_event(
-            &tx,
-            id,
-            now_micros,
-            &Event::Account {
-                did,
-                active: false,
-                status: Some(DEACTIVATED),
-            },
-        )?;
-        tx.commit()?;
+        self.ending(|tx| {
+            crate::power::open_for_writes(tx)?;
+            let Some((id, status)) = status_of(tx, did)? else {
+                return Err(Error::NoSuchAccount);
+            };
+            if status.as_deref() == Some(DEACTIVATED) {
+                return Ok(());
+            }
+            tx.execute(
+                "UPDATE account SET status = ?2 WHERE id = ?1",
+                (id, DEACTIVATED),
+            )?;
+            append_event(
+                tx,
+                id,
+                now_micros,
+                &Event::Account {
+                    did,
+                    active: false,
+                    status: Some(DEACTIVATED),
+                },
+            )?;
+            Ok(())
+        })?;
         self.announce();
         Ok(())
     }

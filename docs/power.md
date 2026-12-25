@@ -188,6 +188,9 @@ Nothing in a copy is encrypted. It has what everybody here wrote in spaces, the
 keys that sign for the accounts here, and the key that can change their
 identities, so keep it where nobody else can read it.
 
+`store.db.spare` need not be in a copy: it is [room for a full
+disk](store.md#what-is-there), and the server makes another.
+
 Make a new one after every `create-account` and every `move-in`: the account is
 in none from before, and neither is the key that signs for it.
 

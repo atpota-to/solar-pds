@@ -350,6 +350,13 @@ opens as little as can be.
 - **Other options**, such as a second `--crawl`: change the line in
   `/etc/systemd/system/solarpds.service`, then `sudo systemctl daemon-reload`
   and `sudo systemctl restart solarpds`.
+- **A full disk** stops all writing, and signing in. Apps are told so, and the
+  log says `database or disk is full`. Find what fills it, with `df -h` and `sudo
+  du -xh / | sort -h | tail`. If it is an app, sign it out: `sudo -u solarpds
+  solarpds app-password /var/lib/solarpds/store.db "$did" revoke phone`. The server
+  [keeps a little room](store.md#what-is-there) for commands that end something;
+  the account's page has no use of it. Once there is room again, start the server
+  again, so that it keeps as much for the next time.
 - **An update** is another program in the place of the old one. The first
   command of a newer one, even one that only shows something, may change the store
   so that the older one refuses it from then on. So keep both the program and the

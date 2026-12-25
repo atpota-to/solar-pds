@@ -3,7 +3,7 @@
 //! before the power is cut, and `wake` when it comes back. See
 //! docs/power.md.
 
-use crate::{USAGE, check_hostname, now_micros, open, request_crawl};
+use crate::{USAGE, check_hostname, ended, now_micros, open, open_to_end, request_crawl};
 use solarpds_store::{PowerState, Store};
 
 /// The `power` command: shows the state, or sets it to awake or thrifty,
@@ -105,7 +105,7 @@ pub fn wind_down(args: &[String]) -> Result<(), String> {
     let [store] = plain.as_slice() else {
         return Err(USAGE.into());
     };
-    let store = open(store, false)?;
+    let store = open_to_end(store)?;
     // Held until this run ends: `wake` does not open from an asleep set by
     // a wind-down that is still emptying the log. A second wind-down waits.
     let held = wind_down_lock(&store)?;
@@ -155,6 +155,7 @@ pub fn wind_down(args: &[String]) -> Result<(), String> {
             "the log was not emptied of the last writes ({e}), which are safe in it: the power can go"
         ),
     }
+    ended(&store);
     Ok(())
 }
 

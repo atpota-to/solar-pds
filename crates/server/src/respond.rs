@@ -6,7 +6,7 @@ pub(crate) mod procedure;
 mod proxy;
 
 pub(crate) use auth::{Auth, Credentials, Grant, Needs, Proved, auth_failure, missing};
-pub(crate) use procedure::{Call, Takes, begin_upload, body_refused, finish_upload};
+pub(crate) use procedure::{Call, Takes, begin_upload, body_refused, finish_upload, upload_failed};
 pub(crate) use proxy::{
     FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Prepared, ProxyCall, feed_generator,
     not_passed_back, passed_back, proxy_call, service_token,
@@ -458,6 +458,18 @@ impl From<solarpds_store::Error> for Failure {
                 message: e.to_string().into(),
                 wait: None,
             },
+            // Not that something is wrong with the server or what it was sent: there is
+            // no room, and the owner can make some. A client of the reference knows this
+            // status by this name.
+            e if e.is_full() => {
+                log(format_args!("{e}"));
+                Failure {
+                    status: 503,
+                    error: "NotEnoughResources",
+                    message: "This server has no room left on its disk.".into(),
+                    wait: None,
+                }
+            }
             e => internal(e),
         }
     }

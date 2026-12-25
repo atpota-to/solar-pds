@@ -91,7 +91,13 @@ impl Error {
             Error::Io(e) | Error::NotOpened { why: e, .. } => {
                 matches!(e.kind(), StorageFull | QuotaExceeded | FileTooLarge)
             }
-            Error::Sqlite(e) => e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull),
+            // The second is all that SQLite says where the `-shm` file cannot be made as
+            // long as it has to be.
+            Error::Sqlite(e) => {
+                e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull)
+                    || e.sqlite_error().map(|e| e.extended_code)
+                        == Some(rusqlite::ffi::SQLITE_IOERR_SHMSIZE)
+            }
             _ => false,
         }
     }

@@ -32,6 +32,7 @@ impl Store {
             cache_kib: schema::CACHE_KIB,
             listening: super::Listening::default(),
             revoked: super::Revoked::default(),
+            spare: std::cell::Cell::default(),
         })
     }
 

@@ -72,7 +72,7 @@ fn with_no_room() {
 
     // There is no room for all of it as it comes.
     let refused = bring(&session, REPO, &of("small", room + room / 8));
-    assert_eq!(named(&refused), (500, "InternalServerError".into()));
+    assert_eq!(named(&refused), (503, "NotEnoughResources".into()));
     assert!(
         refused.text().contains("no room left"),
         "{}",
@@ -91,7 +91,11 @@ fn with_no_room() {
     });
     let (name, refused) = refused.expect("there is no end to the room");
     println!("{name} of {room}: {}", refused.text());
-    assert_eq!(named(&refused), (500, "InternalServerError".into()));
+    // SQLite calls a limit on the size of files a fault of the disk, and only a disk
+    // without room a full one.
+    let refused = named(&refused);
+    let is_said = refused == (503, "NotEnoughResources".into());
+    assert!(is_said || refused == (500, "InternalServerError".into()));
     assert_eq!(beside(&server), ["s.db"]);
     assert_eq!(records(&server, &ann, &space(&name)), None);
     // Everything that was there is, and is given.

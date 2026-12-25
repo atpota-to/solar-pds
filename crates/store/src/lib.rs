@@ -19,6 +19,7 @@ mod power;
 mod schema;
 mod session;
 pub mod space;
+mod spare;
 mod status;
 mod write;
 
@@ -34,6 +35,7 @@ pub use oauth::{
 };
 pub use power::{Power, PowerState};
 pub use session::{AppPassword, Refreshed, random};
+pub use spare::SPARE_BYTES;
 pub use status::DEACTIVATED;
 pub use write::{
     BlobDifference, Committed, Expect, MAX_EVENTS_KEPT, MAX_LOG_BYTES, NUMBERS_PAST, NextEvents,
@@ -84,6 +86,8 @@ pub struct Store {
     cache_kib: u32,
     listening: space::Listening,
     revoked: space::Revoked,
+    /// Whether what ends something may use the room that is kept for a full disk.
+    spare: std::cell::Cell<spare::Spare>,
 }
 
 /// Reads a CID out of a column.
@@ -255,6 +259,7 @@ impl Store {
             cache_kib: schema::CACHE_KIB,
             listening: space::Listening::default(),
             revoked: space::Revoked::default(),
+            spare: std::cell::Cell::default(),
         };
         blob::clear_stale(&store.blob_root(), &store.path);
         // Blobs no record took up. This is tidying: if another process holds

@@ -249,14 +249,16 @@ impl Store {
     /// Takes an app password away, and every session opened with it.
     /// Returns whether there was one.
     pub fn revoke_app_password(&self, account: &Account, name: &str) -> Result<bool, Error> {
-        let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        let gone = tx
-            .prepare_cached("DELETE FROM app_password WHERE account = ?1 AND name = ?2")?
+        self.ending(|tx| {
+            let gone = tx
+                .prepare_cached("DELETE FROM app_password WHERE account = ?1 AND name = ?2")?
+                .execute((account.id, name))?;
+            tx.prepare_cached(
+                "DELETE FROM refresh_token WHERE account = ?1 AND app_password = ?2",
+            )?
             .execute((account.id, name))?;
-        tx.prepare_cached("DELETE FROM refresh_token WHERE account = ?1 AND app_password = ?2")?
-            .execute((account.id, name))?;
-        tx.commit()?;
-        Ok(gone > 0)
+            Ok(gone > 0)
+        })
     }
 
     /// Keeps a refresh token that has been given out, and clears away the

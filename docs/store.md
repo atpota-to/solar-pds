@@ -176,6 +176,30 @@ index can be added to them without a new one: a store that lacks it is given it
 when it is opened, and an older program that does not know it opens the store
 all the same.
 
+Beside the store is one more file, `<store>.spare`, 16 MiB of nothing in
+particular. It is room for a full disk. SQLite cannot take anything out of a
+store without writing first, so an app that had filled the disk could not be
+signed out: nor could anything else be ended until somebody had found something
+to delete. `serve` makes the file when it starts, if there is room and it is not
+there. Whoever runs one of the commands that end or take away something
+(`app-password revoke`, `password`, `sessions revoke`, `deactivate`,
+`wind-down`) on a full disk has it deleted by that command, which then goes on,
+and says so. The room goes to that command: the store is held meanwhile, so an
+app that goes on writing does not get it first. Nothing that an app or somebody
+at the door can ask for deletes it. It is made again at the next start of the
+server and not before. `wind-down` needs the most, since what is in the
+write-ahead log goes into the store's own file: with the log as large as it was
+after posts of between 100 bytes and 900 KB, 16 MiB were enough with at least 12
+to spare. A file by that name that does not begin as this one does is somebody's
+own, and is never written to or deleted.
+
+What an app asks to be written on a full disk is refused with 503 and
+`NotEnoughResources`, "This server has no room left on its disk.", and the log
+says so too. The store is whole after that, and what was written before is still
+served. Signing in is refused as well, since a session is written down. All this
+was tried on disks of 40 to 80 MB in memory. How a real one behaves that is
+full, such as an SD card, was not.
+
 ## apps signed in with OAuth
 
 What an app may do and how its tokens work is in [oauth.md](oauth.md). What

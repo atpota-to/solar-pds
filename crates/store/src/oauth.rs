@@ -369,28 +369,30 @@ impl Store {
         // 104 random bits, of which twenty letters take 100.
         let password = base32_groups(&random::<13>()?, 5);
         let hash = password_hash(&account.did, &password);
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        tx.prepare_cached(
-            "INSERT OR REPLACE INTO account_password (account, hash, made) VALUES (?1, ?2, ?3)",
-        )?
-        .execute((account.id, hash.as_slice(), micros(now_micros)?))?;
-        if !keep_sessions {
-            end_all(&tx, account)?;
-        }
-        tx.commit()?;
+        self.ending(|tx| {
+            tx.prepare_cached(
+                "INSERT OR REPLACE INTO account_password (account, hash, made)
+                 VALUES (?1, ?2, ?3)",
+            )?
+            .execute((account.id, hash.as_slice(), micros(now_micros)?))?;
+            if !keep_sessions {
+                end_all(tx, account)?;
+            }
+            Ok(())
+        })?;
         Ok(password)
     }
 
     /// Takes the account's password away, so that no app can be approved,
     /// and signs out every app that was. Returns whether there was one.
     pub fn remove_account_password(&self, account: &Account) -> Result<bool, Error> {
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        let gone = tx
-            .prepare_cached("DELETE FROM account_password WHERE account = ?1")?
-            .execute([account.id])?;
-        end_all(&tx, account)?;
-        tx.commit()?;
-        Ok(gone > 0)
+        self.ending(|tx| {
+            let gone = tx
+                .prepare_cached("DELETE FROM account_password WHERE account = ?1")?
+                .execute([account.id])?;
+            end_all(tx, account)?;
+            Ok(gone > 0)
+        })
     }
 
     /// What is kept of the account's password, if it has one: a hash that is
@@ -644,16 +646,17 @@ impl Store {
     /// Ends one of the account's sessions. Returns whether the account had
     /// one of that id: another account's is left alone.
     pub fn end_oauth_session(&self, account: &Account, id: &SessionId) -> Result<bool, Error> {
-        let gone = self
-            .conn
-            .prepare_cached("DELETE FROM oauth_session WHERE id = ?1 AND account = ?2")?
-            .execute((id.as_slice(), account.id))?;
-        Ok(gone > 0)
+        self.ending(|tx| {
+            let gone = tx
+                .prepare_cached("DELETE FROM oauth_session WHERE id = ?1 AND account = ?2")?
+                .execute((id.as_slice(), account.id))?;
+            Ok(gone > 0)
+        })
     }
 
     /// Ends all of the account's sessions, codes not yet brought among them,
     /// and returns the ids they had, for whoever keeps something by them.
     pub fn end_oauth_sessions(&self, account: &Account) -> Result<Vec<SessionId>, Error> {
-        end_all(&self.conn, account)
+        self.ending(|tx| end_all(tx, account))
     }
 }

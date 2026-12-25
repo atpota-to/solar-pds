@@ -18,8 +18,8 @@ use crate::respond::{
     App, Auth, Body, Call, FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Needs, ProxyCall,
     Response, Takes, answer_procedure, authenticate_call, begin_upload, body_refused,
     feed_generator, finish_upload, forwarded_for, log, not_passed_back, passed_back, prepare_proxy,
-    procedure_call, proxy_call, refusal, respond_with, sign_proxy, write_response_head,
-    write_whole_response, writes_closed,
+    procedure_call, proxy_call, refusal, respond_with, sign_proxy, upload_failed,
+    write_response_head, write_whole_response, writes_closed,
 };
 use crate::space::{self, Notifier};
 use solarpds_http::{Length, begin_chunk, end_chunk, parse, websocket, write_last_chunk};
@@ -2173,13 +2173,7 @@ fn run_procedure(
                 }
                 Err(solarpds_store::BlobError::Input(e)) => return Err(e),
                 // The disk's fault, as where it is full.
-                Err(e) => {
-                    log(format_args!("taking an upload in: {e}"));
-                    return Ok((
-                        refusal(500, "InternalServerError", "Internal Server Error"),
-                        false,
-                    ));
-                }
+                Err(e) => return Ok((upload_failed(e), false)),
             }
             if gives_way && !place.busy() {
                 return Err(body_error("the place was taken"));

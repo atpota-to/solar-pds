@@ -516,8 +516,7 @@ fn too_many(bound: Bound) -> String {
     }
 }
 
-/// The answer when the store fails. A disk that is full is said to be: whoever
-/// moves in can go elsewhere, or have room made.
+/// The answer when the store fails.
 fn store_failed(e: Error) -> Failure {
     if e.is_busy() {
         return Failure::new(
@@ -526,12 +525,7 @@ fn store_failed(e: Error) -> Failure {
             "Something else has had this server's store for too long. Try again shortly.",
         );
     }
-    let full = e.is_full();
-    let mut failure = Failure::from(e);
-    if full {
-        failure.message = "This server has no room left on its disk.".into();
-    }
-    failure
+    e.into()
 }
 
 #[cfg(test)]

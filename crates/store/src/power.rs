@@ -10,7 +10,7 @@
 //! has.
 
 use crate::{Error, Store, rev_column};
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension};
 
 /// Refuses a change to the repo while writes are closed. Looked at inside
 /// the caller's own transaction, under the write lock, so that a change
@@ -159,7 +159,7 @@ impl Store {
         retry_after: Option<u32>,
         now_micros: u64,
     ) -> Result<(), Error> {
-        self.put_power(state, retry_after, now_micros)?;
+        self.ending(|_| self.put_power(state, retry_after, now_micros))?;
         // A server running on the store may have something to send now, or
         // has to stop sending.
         self.announce();
@@ -196,14 +196,17 @@ impl Store {
         retry_after: Option<u32>,
         now_micros: u64,
     ) -> Result<bool, Error> {
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        if !when(&self.power()?) {
-            return Ok(false);
+        let set = self.ending(|_| {
+            let is_so = when(&self.power()?);
+            if is_so {
+                self.put_power(state, retry_after, now_micros)?;
+            }
+            Ok(is_so)
+        })?;
+        if set {
+            self.announce();
         }
-        self.put_power(state, retry_after, now_micros)?;
-        tx.commit()?;
-        self.announce();
-        Ok(true)
+        Ok(set)
     }
 
     /// Gives uploads that no record has taken up a fresh hour, from now, as
@@ -273,8 +276,20 @@ impl Store {
     /// Moves everything in the write-ahead log into the database file and
     /// empties the log, so that the file alone holds the store when the
     /// power goes. [`Error::Busy`] if a write or a reader held it for more
-    /// than a tenth of a second.
+    /// than a tenth of a second. On a full disk, the room that is kept for that is given
+    /// up as [`Store::open_to_end`] says.
     pub fn checkpoint(&self) -> Result<(), Error> {
+        match self.checkpoint_once() {
+            Err(e) if self.may_spare(&e) => {
+                self.use_spare();
+                self.checkpoint_once()
+            }
+            done => done,
+        }
+    }
+
+    /// The same, as far as the disk has room for it.
+    fn checkpoint_once(&self) -> Result<(), Error> {
         // A tenth of a second at most behind a writer or a reader, not the
         // five seconds other work waits: while the checkpoint waits it holds
         // the write lock, and every sign-in would wait with it. The caller
