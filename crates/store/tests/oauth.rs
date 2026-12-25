@@ -1366,8 +1366,9 @@ fn a_store_from_version_10_is_upgraded_with_its_data_intact() {
                 let values: Vec<rusqlite::types::Value> =
                     (0..columns).map(|i| row.get(i).unwrap()).collect();
                 let row = format!("{table} {values:?}");
-                // The two numbers that version 13 notes about the events.
-                if !row.contains("event_trimmed") && !row.contains("event_kept") {
+                // The three numbers that later versions note about the events.
+                let notes = ["event_trimmed", "event_kept", "event_bytes"];
+                if !notes.iter().any(|name| row.contains(name)) {
                     all.push(row);
                 }
             }
@@ -1384,7 +1385,7 @@ fn a_store_from_version_10_is_upgraded_with_its_data_intact() {
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 13);
+    assert_eq!(version, 14);
     drop(conn);
     assert_eq!(store.secret("session").unwrap(), secret);
     // What is new is there, empty, and works.

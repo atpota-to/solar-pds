@@ -2,8 +2,14 @@
 //! testing upgrades. One step for each version, newest first; a new version
 //! of the schema adds its own step here.
 
-/// What each version added, undone: the first entry takes version 13 to 12.
-const STEPS: [(i64, &str); 12] = [
+/// What each version added, undone: the first entry takes version 14 to 13.
+const STEPS: [(i64, &str); 13] = [
+    (
+        14,
+        "DROP TRIGGER event_bytes_come; DROP TRIGGER event_bytes_go;
+         DROP TRIGGER event_bytes_change;
+         DELETE FROM sqlite_sequence WHERE name = 'event_bytes';",
+    ),
     (
         13,
         "DROP TRIGGER event_comes; DROP TRIGGER event_goes;

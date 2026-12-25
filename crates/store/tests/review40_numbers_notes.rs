@@ -67,7 +67,7 @@ fn post(store: &Store, now: u64) -> i64 {
     store.write(DID, &[create], now).unwrap().seq.unwrap()
 }
 
-/// The numbers of the events there are, and the two notes: how many, and the
+/// The numbers of the events there are, and two of the notes: how many, and the
 /// newest that is gone.
 fn log(conn: &Connection) -> (Vec<i64>, Vec<i64>, Vec<i64>) {
     let list = |sql: &str| -> Vec<i64> {
@@ -90,6 +90,15 @@ fn is_right(conn: &Connection, trimmed: i64, what: &str) {
     let (events, kept, gone) = log(conn);
     assert_eq!(kept, [at(events.len() as u64)], "{what}");
     assert_eq!(gone, [trimmed], "{what}");
+    let bytes: (i64, i64) = conn
+        .query_row(
+            "SELECT (SELECT seq FROM sqlite_sequence WHERE name = 'event_bytes'),
+                (SELECT coalesce(sum(length(frame)), 0) FROM event)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(bytes.0, bytes.1, "{what}");
 }
 
 /// Holds. From every version there was, with several programs opening the store

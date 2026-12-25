@@ -151,25 +151,25 @@ file is gone; such a row counts as a blob that is not here, so no record can
 take it up, and it goes at the next opening.
 
 The schema has a version, and a store made by older code is brought up to date
-when it is opened, a step at a time, each in a transaction of its own. Version
-2 added the indexes on revision; version 3 the handle, the DID document and
-the two blob tables, and its upgrade reads every record once to find the blobs
-it refers to; version 4 the signing key and the event log; version 5 when each
-blob came; version 6 what signing in needs; version 7 the key each app
-password's access tokens carry; version 8 whether an account is active;
-version 9 which session a refresh token belongs to; version 10 the power
-state; version 11 what [OAuth](oauth.md) needs, which is three tables and
-nothing in the others; version 12 the last three in the table, which is all
-that spaces need of the rest of the store; version 13 two notes about the event
-log, now that [its numbers have gaps](#the-numbers-of-events). A store of a newer
-version, or with the tables of a part this program does not know, is refused. An
-older program that has the store open while a newer one brings it up to date goes
-on as it was, and a trigger on `blob` sees to it that it removes no blob a space
-needs. Two on `event` keep the notes about the log right. A program of version 12
-still takes a gap between two numbers for events that were trimmed, so a server
-left running tells its readers that they missed something when they have not, and
-trims events that are not three days old yet. Start the server anew once the
-program was replaced.
+when it is opened, a step at a time, each in a transaction of its own. Version 2
+added the indexes on revision; version 3 the handle, the DID document and the
+two blob tables, and its upgrade reads every record once to find the blobs it
+refers to; version 4 the signing key and the event log; version 5 when each blob
+came; version 6 what signing in needs; version 7 the key each app password's
+access tokens carry; version 8 whether an account is active; version 9 which
+session a refresh token belongs to; version 10 the power state; version 11 what
+[OAuth](oauth.md) needs, which is three tables and nothing in the others;
+version 12 the last three in the table, which is all that spaces need of the
+rest of the store; version 13 two notes about the event log, now that [its
+numbers have gaps](#the-numbers-of-events); version 14 a third, how many bytes
+it has. A store of a newer version, or with the tables of a part this program
+does not know, is refused. An older program that has the store open while a
+newer one brings it up to date goes on as it was, and a trigger on `blob` sees
+to it that it removes no blob a space needs. Five on `event` keep the notes
+about the log right. A program of version 12 still takes a gap between two
+numbers for events that were trimmed, so a server left running tells its readers
+that they missed something when they have not, and trims events that are not
+three days old yet. Start the server anew once the program was replaced.
 
 The tables for spaces have a version of their own, which is 1. A table or an
 index can be added to them without a new one: a store that lacks it is given it
@@ -251,6 +251,17 @@ keeps at most 20,000 events whatever their times say, a few times what
 three days of a busy account makes. How many there are is written down too, so
 no commit has to count them.
 
+And it keeps at most 256 MiB of them, which is counted in the same way. An event
+is 5 KB as a rule, so this is more than twice what 20,000 of them have, and ten
+times what 700 posts, likes and deletes a day come to in a week: a relay that was
+away for three days finds what it missed. But one event may be 2 MB, and before there
+was this bound an app that is let write could have the log keep 20,000 of those,
+40 GB, though it deleted each record again. Such an app now pushes out what
+others wrote, and a relay that was away meanwhile is told that it missed
+something. One commit clears out up to 4 MiB for this, which is more than it can
+add, and at most 1,024 events. The file does not get smaller for it: what is
+free in it is used again.
+
 After a commit, a server running on the same store is told through its
 socket, `<store>.poke` ([server](server.md#the-firehose)).
 
@@ -304,20 +315,23 @@ takes nothing from here until the newer one is back.
 
 There are gaps between the numbers, then, and a gap says nothing. Two things
 that used to be told from the numbers are written down: the number of the newest
-event trimmed away, and how many events are kept. They are two rows in
+event trimmed away, and how many events are kept. So is how many bytes these have.
+They are three rows in
 `sqlite_sequence`, where SQLite keeps the last number it gave out. Every new
-event writes that page as it is, so they add none to a commit. Two triggers keep
+event writes that page as it is, so they add none to a commit. Triggers keep
 them, and `newest_event`, `next_events` and trimming read them. If the page is
 damaged, the `.recover` of SQLite's own shell leaves them out. Opening the store
-works out whichever of the three rows is missing from the events there are, and
+works out whichever of the four rows is missing from the events there are, and
 writes nothing if none is.
 
 It costs a commit no more to write. One new post in a repo of 20,000 wrote
 164,794 bytes before and 161,835 after, and with an event trimmed as well
 177,435 and 177,024: the mean of 2,000 commits on x86-64, with the write-ahead
-log and what is folded back from it. It is a little less because an event's row
-used to go in empty and get its frame after, and goes in once now. Nothing holds
-these numbers; they were measured once.
+log and what is folded back from it. The note of the bytes, which came later,
+added nothing: 166,914 bytes with it and 166,916 without, of posts of another
+size. It is a little less because an event's row used to go in empty and get its
+frame after, and goes in once now. Nothing holds these numbers; they were
+measured once.
 
 What the server does with a cursor from another store is in
 [server](server.md#the-firehose). Five things still go wrong. What Bluesky's relay
@@ -594,9 +608,9 @@ there. And a record without a `$type` is accepted, for the reason given above.
   that does no harm, since an open file stays usable. It would on Windows.
 - **The sequence floor.** The plan asks that event numbers never go back, even
   after a restore from backup, and has a command raise them. [The clock does
-  it](#the-numbers-of-events), and the command there is, `number-past`, is only for
-  a clock that was once ahead. Revisions of the
-  public repo go by the clock as well, and those of repos in spaces have [a
+  it](#the-numbers-of-events), and the command there is, `number-past`, is only
+  for a clock that was once ahead. Revisions of the public repo go by the clock
+  as well, and those of repos in spaces have [a
   command](spaces.md#after-a-copy-was-put-back). Bluesky's relay code, tried in
   [a closed network](trying-it.md#what-was-tried-and-what-was-not) with an
   account put back from a copy, takes the first commit, and writes a warning in
@@ -605,9 +619,9 @@ there. And a record without a `$type` is accepted, for the reason given above.
   later of the clock and the newest commit or event. One made with the clock
   a year ahead ends every session approved before it, and those apps have to
   sign in again.
-- **Not read by a person.** Every review was by an AI agent, and the counts
-  in their reports are their own claims. The review of writes and the
-  firehose is in [server.md](server.md#what-a-review-of-writes-and-the-firehose-found).
+- **Not read by a person.** Every review was by an AI agent, and the counts in
+  their reports are their own claims. The review of writes and the firehose is
+  in [server.md](server.md#what-a-review-of-writes-and-the-firehose-found).
 
 ## running it
 

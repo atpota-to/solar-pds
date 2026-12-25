@@ -36,8 +36,8 @@ pub use power::{Power, PowerState};
 pub use session::{AppPassword, Refreshed};
 pub use status::DEACTIVATED;
 pub use write::{
-    BlobDifference, Committed, Expect, MAX_EVENTS_KEPT, NUMBERS_PAST, NextEvents, RecordWrite,
-    WriteError,
+    BlobDifference, Committed, Expect, MAX_EVENTS_KEPT, MAX_LOG_BYTES, NUMBERS_PAST, NextEvents,
+    RecordWrite, WriteError,
 };
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};

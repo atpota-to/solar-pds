@@ -7,7 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 const APPLICATION_ID: i64 = 0x7350_4453;
 
 /// The newest schema this code understands.
-const VERSION: i64 = 13;
+const VERSION: i64 = 14;
 
 /// The modules this code knows, and the newest version of each one's tables
 /// it understands. A module's tables have a version of their own, in the
@@ -65,7 +65,7 @@ struct Migration {
 /// What takes a store from each version to the next: the first entry from 1
 /// to 2, and so on. A new store is made at version 1 and brought up through
 /// all of them, so there is one path to the newest schema, not two.
-const MIGRATIONS: [Migration; 12] = [
+const MIGRATIONS: [Migration; 13] = [
     // An export of what is new since a revision reads these, so its cost
     // follows the size of the difference and not of the repo. Each also
     // holds the table's own key, which is the order a piece resumes in.
@@ -374,18 +374,39 @@ END;
 ",
         then: Some(note_events),
     },
+    // How many bytes the log has, so that it can be bounded by them.
+    Migration {
+        sql: "
+CREATE TRIGGER event_bytes_come AFTER INSERT ON event
+BEGIN
+    UPDATE sqlite_sequence SET seq = seq + length(NEW.frame) WHERE name = 'event_bytes';
+END;
+CREATE TRIGGER event_bytes_go AFTER DELETE ON event
+BEGIN
+    UPDATE sqlite_sequence SET seq = seq - length(OLD.frame) WHERE name = 'event_bytes';
+END;
+-- A program of version 12 puts an event in empty and fills it after.
+CREATE TRIGGER event_bytes_change AFTER UPDATE OF frame ON event
+BEGIN
+    UPDATE sqlite_sequence SET seq = seq + length(NEW.frame) - length(OLD.frame)
+    WHERE name = 'event_bytes';
+END;
+",
+        then: Some(note_events),
+    },
 ];
 
-/// Makes whichever is missing of the three numbers about the event log, from
+/// Makes whichever is missing of the four numbers about the event log, from
 /// the events there are.
 ///
 /// They are rows of the table where SQLite keeps the last number it gave out
 /// for each table: `event` is that, `event_trimmed` is the number of the newest
-/// event trimmed away, 0 if none was, and `event_kept` how many events there
-/// are. The last two are in there because every new event writes that page as
-/// it is. A table of their own would be one page more in every commit.
+/// event trimmed away, 0 if none was, `event_kept` how many events there are, and
+/// `event_bytes` how many bytes their frames have. The last three are in there
+/// because every new event writes that page as it is. A table of their own would
+/// be one page more in every commit.
 ///
-/// Version 13 brought them. They can be missing later as well: `.recover`
+/// Version 13 brought them, and version 14 the bytes. They can be missing later as well: `.recover`
 /// leaves them out if that page was damaged. Nothing else would make them again,
 /// and without them no reader is told that it missed something, the log has no
 /// bound, and a number could be given that is lower than those there are. Where
@@ -405,6 +426,9 @@ WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'event_trimmed');
 INSERT INTO sqlite_sequence (name, seq)
 SELECT 'event_kept', (SELECT count(*) FROM event)
 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'event_kept');
+INSERT INTO sqlite_sequence (name, seq)
+SELECT 'event_bytes', (SELECT coalesce(sum(length(frame)), 0) FROM event)
+WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'event_bytes');
 ",
     )?)
 }
@@ -423,7 +447,7 @@ struct Identity {
     modules: Option<String>,
     /// How many of the tables and indexes are those for spaces.
     of_spaces: i64,
-    /// How many of the three numbers about the event log are there: see
+    /// How many of the four numbers about the event log are there: see
     /// [`note_events`].
     notes: i64,
 }
@@ -441,7 +465,7 @@ fn read_identity(conn: &Connection) -> Result<Identity, Error> {
         "SELECT count(*), (SELECT group_concat(name || ' ' || version, char(10)) FROM module),
            count(CASE WHEN name GLOB 'space*' AND sql IS NOT NULL THEN 1 END),
            (SELECT coalesce(max(name = 'event') + max(name = 'event_trimmed')
-              + max(name = 'event_kept'), 0) FROM sqlite_sequence)
+              + max(name = 'event_kept') + max(name = 'event_bytes'), 0) FROM sqlite_sequence)
          FROM sqlite_schema"
     } else {
         "SELECT count(*), NULL, 0, 0 FROM sqlite_schema"
@@ -560,7 +584,7 @@ pub(crate) fn prepare(conn: &Connection, create: bool) -> Result<bool, Error> {
         rusqlite::config::DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG,
         true,
     )?;
-    if file.notes < 3 {
+    if file.notes < 4 {
         patiently(conn, |conn| {
             // Another process may be at it as well: each looks for itself what
             // is missing, once it has the write lock.

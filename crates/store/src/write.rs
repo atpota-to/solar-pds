@@ -35,6 +35,21 @@ const TRIM_PER_COMMIT: i64 = 64;
 /// old.
 pub const MAX_EVENTS_KEPT: i64 = 20_000;
 
+/// The most bytes that the frames of the log's events have together, but for
+/// what the next commits still have to clear out: 256 MiB. An event is 5 KB as a
+/// rule, so that [`MAX_EVENTS_KEPT`] of them are 100 MB, and 700 a day are 26 MB
+/// in a week. But one event may be 2 MB, and an app that is let write can make as
+/// many of those as it likes: 20,000 of them are more than most cards hold.
+pub const MAX_LOG_BYTES: i64 = 256 * 1024 * 1024;
+
+/// The most bytes that one commit clears out for that, and the most events. It
+/// is more than one event can have, so that the log does not grow while it is
+/// full, whatever is written.
+const TRIM_BYTES: i64 = 4 * 1024 * 1024;
+
+/// See [`TRIM_BYTES`].
+const TRIM_EVENTS: i64 = 1024;
+
 /// How many events past the start of a run stamped far ahead trimming looks
 /// for its end. Each is a few kilobytes read inside the commit.
 const RUN_LOOK: i64 = 1024;
@@ -385,7 +400,8 @@ pub(crate) fn append_event(
 
 /// One of the numbers written down about the log, 0 if it is not there:
 /// `event`, the last number given out; `event_trimmed`, that of the newest
-/// event trimmed away; `event_kept`, how many events there are.
+/// event trimmed away; `event_kept`, how many events there are; `event_bytes`,
+/// how many bytes their frames have.
 fn noted(conn: &Connection, name: &str) -> Result<i64, Error> {
     let number = conn
         .prepare_cached("SELECT seq FROM sqlite_sequence WHERE name = ?1")?
@@ -410,7 +426,7 @@ fn noted(conn: &Connection, name: &str) -> Result<i64, Error> {
 /// was once ahead, that is three days after it was put right; if the clock
 /// is behind now, it is after the clock has run three days on its own,
 /// when the run really is that old. Whatever the stamps, the log holds at
-/// most [`MAX_EVENTS_KEPT`].
+/// most [`MAX_EVENTS_KEPT`], and [`MAX_LOG_BYTES`].
 fn trim_events(tx: &Transaction<'_>, micros: u64) -> Result<(), Error> {
     let cutoff = i64::try_from(micros.saturating_sub(KEEP_EVENTS_MICROS)).unwrap_or(i64::MAX);
     let ahead = i64::try_from(micros.saturating_add(KEEP_EVENTS_MICROS)).unwrap_or(i64::MAX);
@@ -438,11 +454,33 @@ fn trim_events(tx: &Transaction<'_>, micros: u64) -> Result<(), Error> {
     }
     let over = noted(tx, "event_kept")?.saturating_sub(MAX_EVENTS_KEPT);
     let over = usize::try_from(over).unwrap_or(0).min(front.len());
-    if let Some(&(last, _)) = old.max(over).checked_sub(1).and_then(|i| front.get(i)) {
+    let last = old.max(over).checked_sub(1).and_then(|i| front.get(i));
+    let last = last.map(|(seq, _)| *seq).max(over_bytes(tx)?);
+    if let Some(last) = last {
         tx.prepare_cached("DELETE FROM event WHERE seq <= ?1")?
             .execute([last])?;
     }
     Ok(())
+}
+
+/// The last of the events at the front that have to go for the log to be within
+/// [`MAX_LOG_BYTES`], or as far towards it as one commit goes.
+fn over_bytes(tx: &Transaction<'_>) -> Result<Option<i64>, Error> {
+    let over = noted(tx, "event_bytes")?.saturating_sub(MAX_LOG_BYTES);
+    let mut last = None;
+    if over > 0 {
+        let mut stmt =
+            tx.prepare_cached("SELECT seq, length(frame) FROM event ORDER BY seq LIMIT ?1")?;
+        let mut rows = stmt.query([TRIM_EVENTS])?;
+        let mut going = 0;
+        while going < over.min(TRIM_BYTES)
+            && let Some(row) = rows.next()?
+        {
+            last = Some(row.get(0)?);
+            going += row.get::<_, i64>(1)?;
+        }
+    }
+    Ok(last)
 }
 
 /// The first event after the one numbered `seq` whose time is no later than

@@ -240,11 +240,11 @@ fn a_store_without_events_can_be_numbered_past_one_too() {
     assert_eq!(next(&store, read), (false, read + 1));
 }
 
-/// Whichever of the three rows is missing, two programs open the store at the
+/// Whichever of the four rows is missing, two programs open the store at the
 /// same moment, and each number is there once and is right.
 #[test]
 fn a_number_that_is_missing_is_worked_out_again_and_the_others_are_left() {
-    const NAMES: [&str; 3] = ["event", "event_trimmed", "event_kept"];
+    const NAMES: [&str; 4] = ["event", "event_trimmed", "event_kept", "event_bytes"];
     let dir = TempDir::new("numbers-missing");
     let store = made(&dir);
     // The first three are trimmed four days on.
@@ -260,10 +260,16 @@ fn a_number_that_is_missing_is_worked_out_again_and_the_others_are_left() {
             .collect::<Result<_, _>>()
             .unwrap()
     };
-    for missing in 1..8 {
+    let bytes = noted(&conn, "event_bytes");
+    for missing in 1..16 {
         // Numbers that are there are not worked out again: these say more than
         // the events do.
-        for (name, seq) in [("event", last + 9), ("event_trimmed", 7), ("event_kept", 2)] {
+        for (name, seq) in [
+            ("event", last + 9),
+            ("event_trimmed", 7),
+            ("event_kept", 2),
+            ("event_bytes", 5),
+        ] {
             conn.execute(
                 "UPDATE sqlite_sequence SET seq = ?2 WHERE name = ?1",
                 (name, seq),
@@ -282,6 +288,7 @@ fn a_number_that_is_missing_is_worked_out_again_and_the_others_are_left() {
         });
         let expected = [
             ("event", if gone(0) { last } else { last + 9 }),
+            ("event_bytes", if gone(3) { bytes } else { 5 }),
             ("event_kept", 2),
             ("event_trimmed", if gone(1) { first - 1 } else { 7 }),
         ];
