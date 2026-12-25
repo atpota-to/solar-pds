@@ -319,7 +319,7 @@ fn a_lapsed_registration_passes_on_only_to_who_has_room_for_it() {
     assert_eq!(answers(&w, app), CAROL);
     let hosted = w.hosted(&own);
     w.store
-        .space_unlisten(&hosted, "https://u0.test/", "secret")
+        .space_unlisten(&hosted, "https://u0.test/", "secret", "203.0.113.0")
         .unwrap();
     ask("198.51.100.1").unwrap();
     assert_eq!(answers(&w, app), "198.51.100.1");
@@ -723,7 +723,9 @@ fn a_deleted_space_owes_word_to_all_who_ever_registered() {
         // Coming back does not help, nor does being refused a credential.
         let again = w.listen(&own, (name, CAROL), START + HOUR, START + 4);
         assert!(matches!(again, Err(SpaceError::Deleted)), "{again:?}");
-        w.store.space_unlisten(&hosted, name, "secret").unwrap();
+        w.store
+            .space_unlisten(&hosted, name, "secret", CAROL)
+            .unwrap();
     }
     let new = w.listen(&own, ("https://d.test/", CAROL), START + HOUR, START + 4);
     assert!(matches!(new, Err(SpaceError::Deleted)));
@@ -748,7 +750,9 @@ fn a_service_that_is_refused_a_credential_is_dropped() {
     let service = ("https://a.test/", CAROL);
     let hosted = w.hosted(&own);
     let drop = |token: &str| {
-        w.store.space_unlisten(&hosted, service.0, token).unwrap();
+        w.store
+            .space_unlisten(&hosted, service.0, token, CAROL)
+            .unwrap();
     };
     drop("secret");
     w.listen(&own, service, START + MINUTE, START).unwrap();
@@ -761,6 +765,42 @@ fn a_service_that_is_refused_a_credential_is_dropped() {
     w.listen(&own, ("https://b.test/", CAROL), START + MINUTE, START)
         .unwrap();
     assert_eq!(w.told(&own, START + MINUTE), [""; 0]);
+}
+
+/// An app has one registration for all of its people, and any of them may be
+/// refused while it has another's.
+#[test]
+fn a_registration_is_dropped_for_whoever_it_was_made_for_and_for_nobody_else() {
+    let (w, own) = room("listeners-whose");
+    let hosted = w.hosted(&own);
+    let at = "https://a.test/";
+    let (here, elsewhere) = ("203.0.113.0", "2001:db8:1::");
+    for (made_for, refused, goes) in [
+        (CAROL, CAROL, true),
+        (CAROL, BOB, false),
+        (CAROL, here, false),
+        (CAROL, "https://a.test", false),
+        (here, CAROL, false),
+        // A network is nobody in particular.
+        (here, here, true),
+        (here, elsewhere, true),
+        ("https://a.test", here, true),
+    ] {
+        w.listen(&own, (at, made_for), START + HOUR, START).unwrap();
+        // It stays theirs when it is renewed for somebody else.
+        w.listen(&own, (at, BOB), START + 2 * HOUR, START).unwrap();
+        w.store
+            .space_unlisten(&hosted, at, "secret", refused)
+            .unwrap();
+        let left: &[&str] = if goes { &[] } else { &[at] };
+        assert_eq!(w.told(&own, START), left, "{made_for} {refused}");
+        // Nor is it forgotten that it was renewed.
+        assert_eq!(w.told(&own, START + HOUR), left, "{made_for} {refused}");
+        w.store
+            .space_unlisten(&hosted, at, "secret", made_for)
+            .unwrap();
+        assert_eq!(w.count("space_listener"), 0);
+    }
 }
 
 /// While the server winds down, or before its clock is known to be right.
@@ -796,7 +836,7 @@ fn while_writes_are_closed_renewals_are_remembered_and_nobody_new_is_taken() {
     w.listen(&own, (names[2], CAROL), START + HOUR, START + 2)
         .unwrap();
     w.store
-        .space_unlisten(&w.hosted(&own), names[2], "secret")
+        .space_unlisten(&w.hosted(&own), names[2], "secret", CAROL)
         .unwrap();
     assert_eq!(w.told(&own, START + 3), [names[0]]);
 

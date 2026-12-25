@@ -564,9 +564,12 @@ fn history(seed: u64, steps: usize) -> BTreeMap<&'static str, usize> {
             }
             88..=90 if !crowded || rng.below(8) == 0 => {
                 let rows = h.rows();
-                if let Some(at) = rows.keys().nth(rng.below(64) as usize) {
+                if let Some((at, seen)) = rows.iter().nth(rng.below(64) as usize) {
                     let hosted = h.w.hosted(&h.own);
-                    h.w.store.space_unlisten(&hosted, at, "secret").unwrap();
+                    let store = &h.w.store;
+                    store
+                        .space_unlisten(&hosted, at, "secret", &seen.who)
+                        .unwrap();
                     h.promised.remove(at);
                     h.note("dropped");
                 }

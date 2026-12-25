@@ -547,13 +547,30 @@ impl Store {
     }
 
     /// Drops a registration, as when its service asks for a credential again
-    /// and is refused one. Nothing happens if there is none.
+    /// for `who`, by the name [`Listener::who`] has, and is refused one. Nothing
+    /// happens if there is none.
+    ///
+    /// An app has one for all of its people, and so whoever is refused may ask
+    /// with one that is somebody else's. That stays: they answer for it, and it
+    /// lapses if the app does not ask for them again. Those who did not say who
+    /// they are cannot be told apart, since a network is not a person.
     ///
     /// While writes are closed it is only no longer renewed, and so lapses.
-    pub fn space_unlisten(&self, space: &Hosted, endpoint: &str, token: &str) -> Result<(), Error> {
+    pub fn space_unlisten(
+        &self,
+        space: &Hosted,
+        endpoint: &str,
+        token: &str,
+        who: &str,
+    ) -> Result<(), Error> {
         let Some((id, _, _)) = known(&self.conn, space.id, endpoint, token)? else {
             return Ok(());
         };
+        let rows = self.registrations(&self.conn, space.id)?;
+        let is_theirs = |row: &Row| row.who == who || row.is_unnamed() && is_unnamed(who);
+        if !rows.iter().any(|row| row.id == id && is_theirs(row)) {
+            return Ok(());
+        }
         self.listening.forget(id);
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         match crate::power::open_for_writes(&tx) {

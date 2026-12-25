@@ -534,7 +534,11 @@ happens when there is too much of something:
   stranger it may have to make way though members use the app too. The app has a
   listener again when it next asks for a member, ten minutes later at the most
   while a member uses it. One that has lapsed passes to the next person the app
-  asks for, if whoever it was made for has four others.
+  asks for, if whoever it was made for has four others. Somebody who is not let in
+  takes away only the listener that was made for them. If that was made for
+  another of the app's people it stays, and ends when the app stops asking for
+  them. Listeners made for those who did not say who they are cannot be told
+  apart, and any of them who is refused takes away the one they ask with.
 - **Credentials taken back** for spaces nobody here has a repo in. When 1,000 are
   remembered and another authority takes one back, the oldest is forgotten of
   whichever authority has the most.
