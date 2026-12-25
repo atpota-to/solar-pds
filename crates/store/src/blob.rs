@@ -66,6 +66,8 @@ pub enum BlobAdded {
 pub enum BlobError {
     /// The store failed, or the file could not be written.
     Store(Error),
+    /// What was offered could not be read to its end.
+    Input(std::io::Error),
     /// No record in the account refers to a blob with these bytes.
     NotReferenced(Cid),
     /// A public record gives the blob a different size from the bytes offered.
@@ -85,6 +87,7 @@ impl fmt::Display for BlobError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             BlobError::Store(e) => write!(f, "{e}"),
+            BlobError::Input(e) => write!(f, "file: {e}"),
             BlobError::NotReferenced(cid) => write!(
                 f,
                 "no record in the repo refers to {cid}, and no MIME type was given to keep it for one"
@@ -347,7 +350,7 @@ impl Intake {
                 Ok(0) => return Ok(()),
                 Ok(n) => n,
                 Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                Err(e) => return Err(Error::from(e).into()),
+                Err(e) => return Err(BlobError::Input(e)),
             };
             let piece = chunk.get(..n).unwrap_or_default();
             self.size += n as u64;

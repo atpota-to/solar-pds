@@ -2171,9 +2171,8 @@ fn run_procedure(
                 Err(solarpds_store::BlobError::TooLarge) => {
                     return Ok((body_refused("the blob is too large"), false));
                 }
-                Err(solarpds_store::BlobError::Store(solarpds_store::Error::Io(e))) => {
-                    return Err(e);
-                }
+                Err(solarpds_store::BlobError::Input(e)) => return Err(e),
+                // The disk's fault, as where it is full.
                 Err(e) => {
                     log(format_args!("taking an upload in: {e}"));
                     return Ok((

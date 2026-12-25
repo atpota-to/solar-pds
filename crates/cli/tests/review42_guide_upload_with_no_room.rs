@@ -1,12 +1,10 @@
 //! Review 42, the guide: a picture that comes to a server whose disk is full.
 //!
-//! Its bytes go to a scratch file as they come. If there is no room for them,
-//! `serve.rs` takes the error for one of the connection, as when the app has gone away:
-//! it closes the connection without an answer, and says nothing in the log. Behind Caddy
-//! that is a 502, as if the server were not running. Whoever posts or signs in on the
-//! same full disk is told 500, and the log has the reason.
-//!
-//! It was so before the last round.
+//! Its bytes go to a scratch file as they come. If there was no room for them, `serve.rs`
+//! took the error for one of the connection, as when the app has gone away: it closed the
+//! connection without an answer, and said nothing in the log. Behind Caddy that is a 502,
+//! as if the server were not running. Whoever posted or signed in on the same full disk
+//! was told 500, and the log had the reason. Now both have both.
 
 #![cfg(unix)]
 #![allow(clippy::unwrap_used)]

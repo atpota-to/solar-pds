@@ -211,17 +211,28 @@ impl Store {
         })
     }
 
-    /// The store, if it can be written in, for a server. Where it cannot be, and there
-    /// are `-wal` and `-shm` files beside it, SQLite opens it to be read and says
+    /// The store, if it can be written in, for a server. Where it cannot be, or one of
+    /// the `-wal` and `-shm` files beside it, SQLite opens it to be read and says
     /// nothing. That is enough for a command that only reads.
     pub fn writable(self) -> Result<Store, Error> {
-        if !self.conn.is_readonly(rusqlite::MAIN_DB)? {
+        if !self.conn.is_readonly(rusqlite::MAIN_DB)? && !self.is_closed_beside()? {
             return Ok(self);
         }
         let path = self.path.clone();
         drop(self);
         let otherwise = std::io::Error::other("it can only be read");
         Err(not_opened(path, otherwise))
+    }
+
+    /// Whether one of the files beside the store can only be read. SQLite finds that
+    /// out as it begins a write, before it asks for the lock. So nothing is waited for
+    /// here, and that somebody else is writing says nothing.
+    fn is_closed_beside(&self) -> Result<bool, Error> {
+        self.conn.busy_timeout(std::time::Duration::ZERO)?;
+        let begun = self.conn.execute_batch("BEGIN IMMEDIATE; ROLLBACK");
+        self.conn.busy_timeout(schema::WAIT)?;
+        let code = begun.err().and_then(|e| e.sqlite_error_code());
+        Ok(code == Some(rusqlite::ErrorCode::ReadOnly))
     }
 
     /// Opens the store at a path that is absolute and UTF-8.

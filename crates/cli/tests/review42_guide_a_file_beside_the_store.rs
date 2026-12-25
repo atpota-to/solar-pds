@@ -1,13 +1,14 @@
 //! Review 42, the guide: `serve` where the store can be written in, and one of the two
 //! files beside it only read.
 //!
-//! `Store::writable` asks SQLite whether the store is open for reading only, and only
-//! then are the files looked at. SQLite says so of the store's own file alone. If it is
+//! `Store::writable` asked SQLite whether the store is open for reading only, and only
+//! then were the files looked at. SQLite says so of the store's own file alone. If it is
 //! the `-wal` or the `-shm` that may not be written in, SQLite opens that one for
-//! reading, and says that the store can be written in. So `serve` starts, asks the
-//! relay to come, answers `_health` and all that is read, and gives everybody who signs
-//! in or posts a 500, which is what a server on a disk that is read-only did before
-//! review 41. A file that may not even be read is told of at the start.
+//! reading, and says that the store can be written in. So `serve` started, asked the
+//! relay to come, answered `_health` and all that is read, and gave everybody who signed
+//! in or posted a 500, which is what a server on a disk that is read-only did before
+//! review 41. Now it begins a write, and ends at the start if it may not. A file that may
+//! not even be read was told of at the start already.
 //!
 //! It is rare: SQLite gives both files the mode and the owner of the store. It takes
 //! somebody who has copied all three by way of a disk that keeps neither, and has put
@@ -21,6 +22,7 @@
 mod common;
 
 use common::TempDir;
+use solarpds_store::Store;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -36,6 +38,21 @@ fn a_server_does_not_start_on_a_wal_that_it_may_only_read() {
 #[test]
 fn nor_on_a_shm_that_it_may_only_read() {
     it_does_not_start("s.db-shm");
+}
+
+/// To find out, a write is begun. An import can have the lock for minutes, and a server
+/// that is started again meanwhile does not wait for it.
+#[test]
+fn whoever_is_writing_keeps_no_server_waiting() {
+    let dir = TempDir::new("review42-somebody-writes");
+    let path = dir.file("s.db");
+    drop(Store::open(&path).unwrap());
+    let other = rusqlite::Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let store = Store::open_existing(&path).unwrap();
+    let began = Instant::now();
+    assert!(store.writable().is_ok());
+    assert!(began.elapsed() < Duration::from_secs(1));
 }
 
 fn it_does_not_start(beside: &str) {
