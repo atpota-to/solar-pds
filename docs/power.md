@@ -79,9 +79,11 @@ solarpds serve <store> --hostname <name> --waking ...
 `serve --waking` starts the server with writes closed, in the waking
 state, until `wake` passes; unless writes were opened since the machine
 last booted, as when the server is started again after a crash or an
-upgrade, when it leaves them open. The boot is told by the name the kernel
-gives it (`/proc/sys/kernel/random/boot_id`), kept with the state; where
-there is none, every start closes writes.
+upgrade, when it leaves them open. It closes them under the lock that it
+looks under, so what a `wake` at the same moment has opened stays open. The
+boot is told by the name the kernel gives it
+(`/proc/sys/kernel/random/boot_id`), kept with the state; where there is none,
+every start closes writes.
 
 `power` shows the state, keeps a reading of the battery, and moves between
 awake and thrifty, where writes are open. It does not open writes that are

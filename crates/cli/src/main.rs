@@ -416,7 +416,7 @@ fn import(args: &[String]) -> Result<(), String> {
                 "{e}. The repo's revision is ahead of this machine's clock; \
              check the clock, or pass --any-revision"
             ),
-            other => other.to_string(),
+            other => format!("{car}: {other}"),
         })?;
     println!(
         "imported {}: {} records, {} tree nodes, revision {}",
@@ -466,7 +466,7 @@ fn export(args: &[String]) -> Result<(), String> {
         Ok(report) => report,
         Err(e) => {
             let _ = std::fs::remove_file(&partial);
-            return Err(e);
+            return Err(format!("{out}: {e}"));
         }
     };
     if let Err(e) = std::fs::rename(&partial, &target) {
@@ -1406,14 +1406,19 @@ fn serve(args: &[String]) -> Result<(), String> {
     // checklist passes, however the server last stopped: a battery that
     // ran out leaves the store saying awake. A server started again since
     // the checklist passed, in the same boot of the machine, as after a
-    // crash or an upgrade, leaves writes as they are.
-    if waking {
-        let power = store.power().map_err(|e| e.to_string())?;
-        if !(power.state.writes_open() && power.set_this_boot) {
-            store
-                .set_power(solarpds_store::PowerState::Waking, None, now_micros()?)
-                .map_err(|e| e.to_string())?;
-        }
+    // crash or an upgrade, leaves writes as they are. That is looked at first,
+    // since the write lock may be somebody else's for a while, and again under
+    // the lock, since `wake` may open writes between the two.
+    let closed = |p: &solarpds_store::Power| !(p.state.writes_open() && p.set_this_boot);
+    if waking && closed(&store.power().map_err(|e| e.to_string())?) {
+        store
+            .set_power_when(
+                closed,
+                solarpds_store::PowerState::Waking,
+                None,
+                now_micros()?,
+            )
+            .map_err(|e| e.to_string())?;
     }
     let off = spaces_off(&store, path);
     let mut app = App::new(

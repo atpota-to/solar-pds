@@ -250,6 +250,37 @@ fn a_failed_export_does_not_touch_what_was_there() {
     assert!(CarReader::new(&std::fs::read(dir.file("precious.car")).unwrap()).is_ok());
 }
 
+/// What goes wrong only once a file is open says which file it is as well.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_that_fails_half_way_is_named() {
+    let dir = TempDir::new("half-way");
+    std::fs::write(dir.file("repo.car"), Repo::build(DID, 1000, 1).car()).unwrap();
+    let done = solarpds(&dir, &["import", "s.db", "repo.car"]);
+    assert!(done.status.success(), "{}", text(&done));
+    std::fs::create_dir(dir.file("folder")).unwrap();
+    let done = solarpds(&dir, &["import", "s.db", "folder"]);
+    assert_eq!(
+        text(&done),
+        "solarpds: folder: file: Is a directory (os error 21)\n"
+    );
+
+    // A file may not pass 64 KiB here, and the repo does: it stands in for a full disk.
+    let done = Command::new("sh")
+        .current_dir(&dir.0)
+        .args(["-c", "trap '' XFSZ; ulimit -f 128; exec \"$@\"", "sh"])
+        .args(solarpds_testkit::run::words(env!("CARGO_BIN_EXE_solarpds")))
+        .args(["export", "s.db", DID, "out.car"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        text(&done),
+        "solarpds: out.car: file: File too large (os error 27)\n"
+    );
+    assert_eq!(done.status.code(), Some(1));
+    assert_eq!(files(&dir), ["folder", "repo.car", "s.db"]);
+}
+
 #[test]
 fn only_import_creates_a_store() {
     let dir = TempDir::new("create");

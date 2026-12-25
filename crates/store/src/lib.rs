@@ -141,6 +141,33 @@ fn create_private(path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// Why SQLite cannot open the store at `path`. It has the same words for every
+/// reason, so the store and the files beside it are opened here as well, and what
+/// the system says of the first that cannot be is the reason; there is none if all
+/// can. None is made. Each stays open until the last has been tried, or it would
+/// not show that no more may be open.
+///
+/// Closing them lets go of every lock that another connection in this process has
+/// on the same files, as POSIX has it. The program never has a store open twice.
+fn not_opened(path: &Path) -> Option<Error> {
+    let mut open = Vec::new();
+    for beside in ["", "-journal", "-wal", "-shm"] {
+        let mut name = path.as_os_str().to_owned();
+        name.push(beside);
+        let mut options = std::fs::File::options();
+        match options.read(true).write(true).open(&name) {
+            Ok(file) => open.push(file),
+            // SQLite makes those beside it as it needs them.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !beside.is_empty() => {}
+            Err(why) => {
+                let path = name.into();
+                return Some(Error::NotOpened { path, why });
+            }
+        }
+    }
+    None
+}
+
 impl Store {
     /// Opens the store at `path`, creating it if it is not there. A new
     /// store is made readable by its owner alone.
@@ -165,17 +192,14 @@ impl Store {
         if path.to_str().is_none() {
             return Err(Error::Path);
         }
-        Self::open_at(path.clone(), create).map_err(|e| {
-            let why = match e {
-                Error::Io(why) if why.kind() == std::io::ErrorKind::PermissionDenied => Some(why),
-                Error::Sqlite(ref why)
-                    if why.sqlite_error_code() == Some(rusqlite::ErrorCode::CannotOpen) =>
-                {
-                    None
-                }
-                e => return e,
-            };
-            Error::NotOpened { path, why }
+        Self::open_at(path.clone(), create).map_err(|e| match e {
+            Error::Io(why) => Error::NotOpened { path, why },
+            Error::Sqlite(ref why)
+                if why.sqlite_error_code() == Some(rusqlite::ErrorCode::CannotOpen) =>
+            {
+                not_opened(&path).unwrap_or(e)
+            }
+            e => e,
         })
     }
 

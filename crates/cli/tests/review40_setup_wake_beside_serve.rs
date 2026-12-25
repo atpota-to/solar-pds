@@ -3,14 +3,15 @@
 //! `solarpds-wake.service` comes after `solarpds.service`, which counts as started
 //! once the program is running, long before it has looked at the store. So
 //! `serve --waking` and `wake` go on side by side at every boot. `serve` reads the
-//! power state, and if writes were not opened in this boot it closes them, in two
-//! steps with nothing between them held. If `wake` opens writes in between, `serve`
-//! closes them after it. `wake` has said "writes are open" and ended well, and is not
-//! run again in this boot: nobody can write until somebody notices.
+//! power state, and if writes were not opened in this boot it closes them. Those were
+//! two steps with nothing between them held: if `wake` opened writes in between, `serve`
+//! closed them after it. `wake` had said "writes are open" and ended well, and is not
+//! run again in that boot: nobody could write until somebody noticed.
 //!
-//! It is rare. With both started by hand in the same instant, writes were left closed
+//! It was rare. With both started by hand in the same instant, writes were left closed
 //! up to 9 times in 100. Started 450 times by systemd, which gives `serve` a
-//! millisecond or so ahead, it was never seen, with syncs of 40 ms neither.
+//! millisecond or so ahead, it was never seen, with syncs of 40 ms neither. `serve` now
+//! looks once more under the lock that it closes them under.
 
 #![allow(
     clippy::unwrap_used,
@@ -89,7 +90,7 @@ fn writes_that_wake_has_opened_stay_open() {
     );
 }
 
-/// This one holds. The other order: `wake` is done before the server looks.
+/// This one held before too. The other order: `wake` is done before the server looks.
 #[test]
 fn a_server_that_starts_after_wake_leaves_writes_open() {
     let dir = TempDir::new("review40-serve-after-wake");

@@ -16,13 +16,12 @@ pub enum Error {
     /// There is no store at that path, and the caller did not ask for one to
     /// be created.
     NoSuchStore,
-    /// The store at that path, or a file beside it, may not be opened, or its
-    /// folder not looked into: as a rule it is another user's.
+    /// The store, or a file beside it, cannot be opened or made.
     NotOpened {
-        /// Where it is.
+        /// Which file it is.
         path: std::path::PathBuf,
-        /// What the system says, where that is known. SQLite does not pass it on.
-        why: Option<std::io::Error>,
+        /// What the system says, which SQLite does not pass on.
+        why: std::io::Error,
     },
     /// The path cannot be used: it is not valid UTF-8, or cannot be made
     /// absolute.
@@ -86,7 +85,9 @@ impl Error {
     pub fn is_full(&self) -> bool {
         use std::io::ErrorKind::{FileTooLarge, QuotaExceeded, StorageFull};
         match self {
-            Error::Io(e) => matches!(e.kind(), StorageFull | QuotaExceeded | FileTooLarge),
+            Error::Io(e) | Error::NotOpened { why: e, .. } => {
+                matches!(e.kind(), StorageFull | QuotaExceeded | FileTooLarge)
+            }
             Error::Sqlite(e) => e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull),
             _ => false,
         }
@@ -101,14 +102,14 @@ impl fmt::Display for Error {
             Error::NotAStore => f.write_str("the file is a database, but not one of ours"),
             Error::NoSuchStore => f.write_str("there is no store at that path"),
             Error::NotOpened { path, why } => {
-                write!(f, "{} cannot be opened", path.display())?;
-                if let Some(why) = why {
-                    write!(f, ": {why}")?;
+                write!(f, "{} cannot be opened: {why}", path.display())?;
+                if why.kind() == std::io::ErrorKind::PermissionDenied {
+                    f.write_str(
+                        ". A store is its owner's alone: run this as the user whose it is, and \
+                         see that its folder and every file beside it are that user's",
+                    )?;
                 }
-                f.write_str(
-                    ". A store is its owner's alone: run this as the user whose it is, and see \
-                     that its folder and every file beside it are that user's",
-                )
+                Ok(())
             }
             Error::Path => f.write_str("the store's path must be valid UTF-8"),
             Error::NewerSchema {

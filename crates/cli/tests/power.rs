@@ -314,3 +314,42 @@ fn serve_waking_closes_writes_before_it_listens() {
     server.kill().unwrap();
     let _ = server.wait();
 }
+
+/// Started again in the boot that writes were opened in, as after a crash, it has
+/// nothing to close and waits for nobody: an import may have the store for a while.
+#[test]
+fn serve_waking_with_writes_open_starts_beside_another_write() {
+    let dir = TempDir::new("cli-power-serve-beside-a-write");
+    store_with_account(&dir, now_micros());
+    let first_line = || {
+        let mut server = program()
+            .current_dir(&dir.0)
+            .args(["serve", "s.db", "--hostname", "pds.test"])
+            .args(["--listen", "127.0.0.1:0", "--waking"])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        let mut out = std::io::BufReader::new(server.stdout.take().unwrap());
+        std::io::BufRead::read_line(&mut out, &mut line).unwrap();
+        server.kill().unwrap();
+        let _ = server.wait();
+        line.starts_with("listening on ")
+    };
+    assert!(first_line());
+    let woken = solarpds(&dir, &["wake", "s.db"]);
+    assert!(woken.status.success(), "{}", text(&woken));
+
+    // Its look at the power is under the write lock, and takes as long as the server.
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    let started = std::cell::Cell::new(false);
+    let look = |_: &solarpds_store::Power| {
+        started.set(first_line());
+        false
+    };
+    store
+        .set_power_when(look, PowerState::Awake, None, now_micros())
+        .unwrap();
+    assert!(started.get());
+    assert_eq!(store.power().unwrap().state, PowerState::Awake);
+}

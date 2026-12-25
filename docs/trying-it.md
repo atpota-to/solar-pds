@@ -378,7 +378,8 @@ opens as little as can be.
   to a folder there. The service may write in its own folder only, so the other
   has to be named: `sudo systemctl edit solarpds`, and under `[Service]`
   `ReadWritePaths=` with where the link leads. The same goes for the store itself:
-  without that line the server says that it cannot be opened, whoever owns it.
+  without that line the server says that it cannot be opened, and
+  `Read-only file system`.
 - **A box that runs from a battery** has [more to it](power.md#with-systemd).
 - **To end it**, while the server runs: `sudo -u solarpds solarpds deactivate
   /var/lib/solarpds/store.db "$did"`, which relays hear of, and a little later

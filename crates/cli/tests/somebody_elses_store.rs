@@ -70,30 +70,41 @@ fn it_says_which_file_and_that_it_is_somebody_elses() {
     let at = home.join("s.db");
     let store = at.to_str().unwrap();
     let did = "did:web:a.example.com";
-    let refused = |who, args: &[&str], why: &str| {
+    let refused_for = |file: &str, who, args: &[&str]| {
         let (ok, said) = solarpds(&dir, who, args);
         assert!(!ok, "{args:?} as {who}: {said}");
+        let denied = "Permission denied (os error 13)";
         assert_eq!(
             said,
-            format!("solarpds: {store} cannot be opened{why}. {WHAT_TO_DO}\n")
+            format!("solarpds: {file} cannot be opened: {denied}. {WHAT_TO_DO}\n")
         );
     };
-    let denied = ": Permission denied (os error 13)";
+    let refused = |who, args: &[&str]| refused_for(store, who, args);
 
     // Not there yet, and not to be made there either.
-    refused(PERSON, &["create-account", store, did], denied);
+    refused(PERSON, &["create-account", store, did]);
     let (_, said) = solarpds(&dir, SERVER, &["accounts", store]);
     assert_eq!(said, "solarpds: there is no store at that path\n");
 
     // There, in a folder that only the server may look into.
     let (ok, said) = solarpds(&dir, SERVER, &["create-account", store, did]);
     assert!(ok, "{said}");
-    refused(PERSON, &["accounts", store], denied);
+    refused(PERSON, &["accounts", store]);
     let (ok, said) = solarpds(&dir, SERVER, &["accounts", store]);
     assert!(ok && said.contains(did), "{said}");
 
     // Root's, in the server's folder: SQLite says no more than that it cannot.
     chown(&at, Some(0), Some(0)).unwrap();
-    refused(SERVER, &["accounts", store], "");
-    refused(SERVER, &["serve", store, "--hostname", "a.example.com"], "");
+    refused(SERVER, &["accounts", store]);
+    refused(SERVER, &["serve", store, "--hostname", "a.example.com"]);
+
+    // Only a file beside it is root's, and that is the one that is named.
+    chown(&at, Some(SERVER), Some(SERVER)).unwrap();
+    for beside in ["s.db-journal", "s.db-wal"] {
+        let beside = home.join(beside);
+        fs::write(&beside, "something").unwrap();
+        fs::set_permissions(&beside, Permissions::from_mode(0o600)).unwrap();
+        refused_for(beside.to_str().unwrap(), SERVER, &["accounts", store]);
+        fs::remove_file(&beside).unwrap();
+    }
 }
