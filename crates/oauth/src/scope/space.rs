@@ -193,10 +193,12 @@ impl<'a> SpaceScope<'a> {
     /// Whether it gives an app anything. One that lets it write, and names no
     /// collection to write to, does not.
     pub fn gives(&self) -> bool {
-        self.reads
-            || self.reads_own
-            || self.manages != Actions::NONE
-            || (self.writes != Actions::NONE && self.collections.iter().next().is_some())
+        self.reads || self.reads_own || self.manages != Actions::NONE || self.gives_writing()
+    }
+
+    /// Whether it lets an app write anything.
+    pub(super) fn gives_writing(&self) -> bool {
+        self.writes != Actions::NONE && self.collections.iter().next().is_some()
     }
 
     /// The scope in its normal form with these collections and no others.

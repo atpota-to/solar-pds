@@ -10,6 +10,7 @@
 //! [`super::auth`].
 
 use super::auth::{Auth, Credentials, Grant, Needs, OAUTH_SESSION, auth_failure, blob_type};
+use super::budget::{To, repo_points};
 use super::{App, Failure, Handled, JSON, Params, Response, field, internal, invalid, named, with};
 use crate::age::{self, DECLARED_AGE, Day, PERSONAL_DETAILS};
 use crate::oauth::{random, unix_micros, unix_secs};
@@ -22,6 +23,7 @@ use solarpds_store::{
     password_shape,
 };
 use solarpds_syntax::{AtIdentifier, Nsid, RecordKey, Tid};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// How long an access token lasts: two hours.
 const ACCESS_SECS: u64 = 2 * 60 * 60;
@@ -258,16 +260,40 @@ pub(crate) fn json_body(body: &[u8]) -> Result<Value, Failure> {
     Ok(value)
 }
 
+/// Held by whoever has a body that was read: see [`read_then`].
+static READING: Mutex<()> = Mutex::new(());
+
+/// Reads a body that has to be a JSON object, and then takes the store by
+/// `take`.
+///
+/// With the store free, since two megabytes of JSON take a small board a second
+/// or more, and whoever only reads has no need to wait for that. But one body at
+/// a time: in lists in lists it takes some fifty times its size in memory until
+/// it is written. So whoever gets a turn here keeps it until they have let go of
+/// the body, and of the store before that.
+pub(crate) fn read_then<S>(
+    body: &[u8],
+    take: impl FnOnce() -> S,
+) -> (MutexGuard<'static, ()>, Result<Value, Failure>, S) {
+    let turn = READING.lock().unwrap_or_else(PoisonError::into_inner);
+    let body = json_body(body);
+    (turn, body, take())
+}
+
+/// A body that has been read, and how long it was.
+pub(crate) type Sent<'b> = (&'b Result<Value, Failure>, usize);
+
 /// Answers a procedure whose body is JSON.
-pub(crate) fn answer_json(app: &App, call: &Call, auth: Option<&Auth>, body: &[u8]) -> Response {
+pub(crate) fn answer_json(app: &App, call: &Call, auth: Option<&Auth>, sent: Sent<'_>) -> Response {
+    let body = || sent.0.as_ref().map_err(Failure::clone);
     // The store was let go of while the body came in.
     let there = auth.map_or(Ok(()), |auth| auth.still_there(app));
     let answered = there.and_then(|()| match (call.nsid.as_str(), auth) {
-        ("com.atproto.server.createSession", _) => create_session(app, body),
+        ("com.atproto.server.createSession", _) => create_session(app, body()?),
         ("com.atproto.server.refreshSession", Some(auth)) => refresh_session(app, auth),
         ("com.atproto.server.deleteSession", Some(auth)) => delete_session(app, auth),
-        (PUT_PREFERENCES, Some(auth)) => put_preferences(app, auth, body),
-        (_, Some(auth)) => write(app, call, auth, body),
+        (PUT_PREFERENCES, Some(auth)) => put_preferences(app, auth, body()?),
+        (_, Some(auth)) => counted(app, call, auth, body()?, sent.1),
         _ => Err(auth_failure(401, "AuthMissing", "Authentication Required")),
     });
     answered.unwrap_or_else(|failure| {
@@ -282,10 +308,9 @@ pub(crate) fn answer_json(app: &App, call: &Call, auth: Option<&Auth>, body: &[u
     })
 }
 
-fn create_session(app: &App, body: &[u8]) -> Handled {
-    let body = json_body(body)?;
-    let identifier = text(&body, "identifier").ok_or_else(|| invalid("identifier is required"))?;
-    let password = text(&body, "password").ok_or_else(|| invalid("password is required"))?;
+fn create_session(app: &App, body: &Value) -> Handled {
+    let identifier = text(body, "identifier").ok_or_else(|| invalid("identifier is required"))?;
+    let password = text(body, "password").ok_or_else(|| invalid("password is required"))?;
     // The account password is for this server's own page. Someone who gives
     // it to an app is told so by its shape, before it is looked at: the
     // answer is the same whether it is right or not, and whoever it is for.
@@ -556,8 +581,7 @@ fn get_service_auth(app: &App, auth: &Auth, params: &Params<'_>) -> Handled {
     Ok(with(200, JSON, body))
 }
 
-fn put_preferences(app: &App, auth: &Auth, body: &[u8]) -> Handled {
-    let body = json_body(body)?;
+fn put_preferences(app: &App, auth: &Auth, body: &Value) -> Handled {
     let Some(Value::Array(items)) = body.get("preferences") else {
         return Err(invalid("preferences must be an array"));
     };
@@ -793,26 +817,34 @@ pub(crate) fn deactivated() -> Failure {
     Failure::new(401, "AccountDeactivated", "Account is deactivated")
 }
 
-fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
-    let body = json_body(body)?;
-    writing_to(auth, &body)?;
+/// Writes to the account's public repo, and takes what that costs, `bytes` long
+/// as it was sent, off what the account may write in an hour. The answer says
+/// what is left, whatever else it says.
+fn counted(app: &App, call: &Call, auth: &Auth, body: &Value, bytes: usize) -> Handled {
+    let points = repo_points(&call.nsid, body);
+    let left = app.budget.spend(&auth.account, To::Repo, points, bytes)?;
+    left.on(write(app, call, auth, body))
+}
+
+fn write(app: &App, call: &Call, auth: &Auth, body: &Value) -> Handled {
+    writing_to(auth, body)?;
     if app.store.account_status(&auth.account)?.is_some() {
         return Err(deactivated());
     }
     let mut expect = Expect {
-        commit: cid_field(&body, "swapCommit")?,
+        commit: cid_field(body, "swapCommit")?,
         records: Vec::new(),
     };
-    let validate = validate_field(&body)?;
+    let validate = validate_field(body)?;
     let mut asked = Vec::new();
     let single = call.nsid != "com.atproto.repo.applyWrites";
     match call.nsid.as_str() {
         "com.atproto.repo.createRecord" => {
-            let collection = collection_field(&body)?;
+            let collection = collection_field(body)?;
             auth.may_write(Action::Create, &collection)?;
-            let rkey = rkey_field(&body, false)?.unwrap_or_else(next_rkey);
+            let rkey = rkey_field(body, false)?.unwrap_or_else(next_rkey);
             let (record, status) =
-                record_field(app, &body, "record", (&collection, &rkey), validate)?;
+                record_field(app, body, "record", (&collection, &rkey), validate)?;
             asked.push(Asked {
                 action: "create",
                 collection,
@@ -822,21 +854,21 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
             });
         }
         "com.atproto.repo.putRecord" => {
-            let collection = collection_field(&body)?;
+            let collection = collection_field(body)?;
             // Both, whichever it turns out to be, as the reference has it.
             auth.may_write(Action::Create, &collection)?;
             auth.may_write(Action::Update, &collection)?;
-            let rkey = rkey_field(&body, true)?.unwrap_or_default();
+            let rkey = rkey_field(body, true)?.unwrap_or_default();
             // Whether it creates or replaces depends on what is there now.
             let exists = app
                 .store
                 .record(&auth.account, &collection, &rkey)?
                 .is_some();
             if body.get("swapRecord").is_some() {
-                expect.records.push((0, cid_field(&body, "swapRecord")?));
+                expect.records.push((0, cid_field(body, "swapRecord")?));
             }
             let (record, status) =
-                record_field(app, &body, "record", (&collection, &rkey), validate)?;
+                record_field(app, body, "record", (&collection, &rkey), validate)?;
             asked.push(Asked {
                 action: if exists { "update" } else { "create" },
                 collection,
@@ -846,10 +878,10 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &[u8]) -> Handled {
             });
         }
         "com.atproto.repo.deleteRecord" => {
-            let collection = collection_field(&body)?;
+            let collection = collection_field(body)?;
             auth.may_write(Action::Delete, &collection)?;
-            let rkey = rkey_field(&body, true)?.unwrap_or_default();
-            if let Some(cid) = cid_field(&body, "swapRecord")? {
+            let rkey = rkey_field(body, true)?.unwrap_or_default();
+            if let Some(cid) = cid_field(body, "swapRecord")? {
                 expect.records.push((0, Some(cid)));
             }
             // Deleting what is not there changes nothing, as the reference
@@ -1159,4 +1191,29 @@ pub(crate) fn finish_upload(app: &App, call: &Call, auth: &Auth, intake: Intake)
 /// A request without a body that a procedure needs, or with one too large.
 pub(crate) fn body_refused(why: &str) -> Response {
     super::refusal(400, "InvalidRequest", why)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_then;
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    /// What was read of one body is let go of before the next is read, and not
+    /// only the store.
+    #[test]
+    fn there_is_one_body_in_memory_at_a_time() {
+        let store = Mutex::new(());
+        let take = || store.lock().unwrap();
+        let (turn, body, held) = read_then(b"{}", take);
+        std::thread::scope(|scope| {
+            let next = scope.spawn(|| read_then(b"{}", take).1.is_ok());
+            drop(held);
+            std::thread::sleep(Duration::from_millis(200));
+            assert!(!next.is_finished());
+            drop(body);
+            drop(turn);
+            assert!(next.join().unwrap());
+        });
+    }
 }

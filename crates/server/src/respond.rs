@@ -1,11 +1,13 @@
 //! One request in, one response out.
 
 pub(crate) mod auth;
+pub(crate) mod budget;
 mod own;
 pub(crate) mod procedure;
 mod proxy;
 
 pub(crate) use auth::{Auth, Credentials, Grant, Needs, Proved, auth_failure, missing};
+use budget::{Budget, Left};
 pub(crate) use procedure::{Call, Takes, begin_upload, body_refused, finish_upload};
 pub(crate) use proxy::{
     FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Prepared, ProxyCall, feed_generator,
@@ -55,6 +57,8 @@ pub struct App {
     /// What signing in with OAuth keeps in memory, which connections use
     /// with the store free.
     oauth: Arc<Memory>,
+    /// What each account has written of what it may in an hour and a day.
+    budget: Budget,
     /// The relays to ask to read this server, until it starts and does.
     crawl: Option<Crawl>,
     /// Until when one of them may be on its way: see
@@ -147,6 +151,7 @@ impl App {
             cleared: std::cell::Cell::new(std::time::Instant::now()),
             catalog: std::cell::OnceCell::new(),
             oauth: Arc::new(oauth),
+            budget: Budget::default(),
             crawl: None,
             expected_until: Duration::ZERO,
         })
@@ -216,6 +221,11 @@ impl App {
     /// The store.
     pub fn store(&self) -> &Store {
         &self.store
+    }
+
+    /// What each account may still write.
+    pub(crate) fn budget(&self) -> &Budget {
+        &self.budget
     }
 
     /// Where firehose subscribers wait.
@@ -351,6 +361,8 @@ pub(crate) struct Failure {
     pub message: Cow<'static, str>,
     /// In how many seconds to come back, where that is known.
     wait: Option<u64>,
+    /// What the account has left to write, where that is counted.
+    left: Option<Left>,
 }
 
 impl Failure {
@@ -365,6 +377,7 @@ impl Failure {
             error,
             message: message.into(),
             wait: None,
+            left: None,
         }
     }
 
@@ -375,28 +388,27 @@ impl Failure {
             ..self
         }
     }
+
+    /// The same, saying what the account has left to write.
+    pub(crate) fn having(self, left: Left) -> Failure {
+        Failure {
+            left: Some(left),
+            ..self
+        }
+    }
 }
 
-type Handled = Result<Response, Failure>;
+/// What comes of a request.
+pub(crate) type Handled = Result<Response, Failure>;
 
 /// A request that is not one this can make anything of.
 pub(crate) fn invalid(message: impl Into<Cow<'static, str>>) -> Failure {
-    Failure {
-        status: 400,
-        error: "InvalidRequest",
-        message: message.into(),
-        wait: None,
-    }
+    Failure::new(400, "InvalidRequest", message)
 }
 
 /// A refusal the method's lexicon has a name for.
 pub(crate) fn named(error: &'static str, message: String) -> Failure {
-    Failure {
-        status: 400,
-        error,
-        message: message.into(),
-        wait: None,
-    }
+    Failure::new(400, error, message)
 }
 
 /// Writes a line to the log, which is standard error.
@@ -431,6 +443,9 @@ pub(crate) fn failed(failure: &Failure) -> Response {
         let wait = wait.to_string().into();
         response.headers.push(("retry-after", wait));
     }
+    if let Some(left) = failure.left {
+        left.say(&mut response);
+    }
     response
 }
 
@@ -438,12 +453,7 @@ pub(crate) fn failed(failure: &Failure) -> Response {
 /// the client.
 pub(crate) fn internal(what: impl std::fmt::Display) -> Failure {
     log(format_args!("{what}"));
-    Failure {
-        status: 500,
-        error: "InternalServerError",
-        message: "Internal Server Error".into(),
-        wait: None,
-    }
+    Failure::new(500, "InternalServerError", "Internal Server Error")
 }
 
 impl From<solarpds_store::Error> for Failure {
@@ -452,12 +462,9 @@ impl From<solarpds_store::Error> for Failure {
             // A write that met writes closed after it passed the gate at
             // its head, as one whose body was still coming when the server
             // began to wind down.
-            solarpds_store::Error::WritesClosed => Failure {
-                status: 503,
-                error: "ServiceUnavailable",
-                message: e.to_string().into(),
-                wait: None,
-            },
+            solarpds_store::Error::WritesClosed => {
+                Failure::new(503, "ServiceUnavailable", e.to_string())
+            }
             e => internal(e),
         }
     }
@@ -1411,14 +1418,21 @@ pub(crate) fn sign_proxy(app: &App, prepared: &mut Prepared) -> Result<(), Box<R
     proxy::sign(app, prepared).map_err(|failure| Box::new(failed(&failure)))
 }
 
-/// Answers a procedure whose body is JSON, read whole.
-pub(crate) fn answer_procedure(
-    app: &App,
+/// Answers a procedure whose body is JSON, read whole. `app` takes the store.
+pub(crate) fn answer_procedure<'a>(
+    app: impl FnOnce() -> MutexGuard<'a, App>,
     call: &Call,
     auth: Option<&Auth>,
     body: &[u8],
 ) -> Response {
-    procedure::answer_json(app, call, auth, body)
+    let (turn, read, app) = procedure::read_then(body, app);
+    let response = procedure::answer_json(&app, call, auth, (&read, body.len()));
+    // What was read goes after the store does: to let go of all its pieces
+    // takes as long as to make them. Only then may the next be read.
+    drop(app);
+    drop(read);
+    drop(turn);
+    response
 }
 
 /// Answers one request that has no body to read: a query, a refusal, or

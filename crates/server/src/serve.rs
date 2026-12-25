@@ -2126,7 +2126,7 @@ fn run_procedure(
                 Ok(bytes) => bytes,
                 Err(refused) => return Ok((*refused, false)),
             };
-            let answer = answer_procedure(&shared.app(), call, auth.as_ref(), &bytes);
+            let answer = answer_procedure(|| shared.app(), call, auth.as_ref(), &bytes);
             Ok((answer, true))
         }
         Takes::Blob => {

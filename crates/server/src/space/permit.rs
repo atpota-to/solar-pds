@@ -18,6 +18,12 @@ impl Auth {
         }
     }
 
+    /// Whether the person agreed to this app writing anything in any space.
+    /// One that may not is refused whatever it asks for.
+    pub(crate) fn may_write_in_spaces(&self) -> bool {
+        matches!(&self.grant, Grant::Oauth { scopes, .. } if scopes.any_space_writing())
+    }
+
     /// Checks that the person agreed to this app doing `need` in `space`. The
     /// refusal names the least they would have had to agree to.
     ///

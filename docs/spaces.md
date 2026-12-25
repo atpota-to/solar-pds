@@ -542,8 +542,12 @@ happens when there is too much of something:
   oldest of strangers' are forgotten first, and one of those could be used again
   until it ends.
 
-How much an account's own apps write is not bounded, and the disk is the
-end of it, as for public posts.
+How much an account's own apps write is bounded [by the hour and the
+day](server.md#how-much-may-be-written), as for public posts. A record in a space
+takes as many points and bytes as a public one, from as many again that are for
+spaces alone. `clearRecords` and `removeWriter` take one point, `putMembers` two
+for each person and `removeMembers` one for each, as at the reference. Making,
+changing and deleting a space is counted neither there nor here.
 
 ## where it differs from the reference
 

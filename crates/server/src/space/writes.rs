@@ -17,9 +17,11 @@ use super::host::spaces_off;
 use super::notifier::News;
 use super::{Call, Caller, Given, Office};
 use crate::oauth::unix_micros;
-use crate::respond::procedure::{deactivated, json_body, next_rkey, record_field, validate_field};
+use crate::respond::budget::{CREATE, DELETE, To, UPDATE, batch_points};
+use crate::respond::procedure::{deactivated, next_rkey, read_then, record_field, validate_field};
 use crate::respond::{
-    App, Auth, Failure, JSON, Response, field, internal, invalid, named, with, writes_closed,
+    App, Auth, Failure, JSON, Response, failed, field, internal, invalid, named, with,
+    writes_closed,
 };
 use solarpds_drisl::{Cid, Value};
 use solarpds_oauth::scope::{Action, SpaceNeed};
@@ -38,6 +40,10 @@ use std::time::Duration;
 /// were still on its way.
 const FIRST_WAITS: Duration = Duration::from_secs(3);
 
+/// What taking everything out costs, as at the reference: it is one commit,
+/// whatever there was.
+const CLEAR: u64 = 1;
+
 /// What the kinds of write in a batch are called, up to their last word.
 const BATCH: &str = "com.atproto.space.applyWrites#";
 
@@ -48,7 +54,7 @@ pub(super) fn create_record(
     caller: &Caller,
     given: Given<'_>,
 ) -> Result<Response, Failure> {
-    while_open(office, call, create(office, caller, given))
+    counted((office, call), caller, given, |_| CREATE, create)
 }
 
 /// Writes a record, in the place of the one that is there if there is one.
@@ -58,7 +64,7 @@ pub(super) fn put_record(
     caller: &Caller,
     given: Given<'_>,
 ) -> Result<Response, Failure> {
-    while_open(office, call, put(office, caller, given))
+    counted((office, call), caller, given, |_| UPDATE, put)
 }
 
 /// Takes a record out. One that is not there is out already: nothing is
@@ -69,7 +75,7 @@ pub(super) fn delete_record(
     caller: &Caller,
     given: Given<'_>,
 ) -> Result<Response, Failure> {
-    while_open(office, call, delete(office, caller, given))
+    counted((office, call), caller, given, |_| DELETE, delete)
 }
 
 /// Makes several changes at once, or none of them.
@@ -79,7 +85,7 @@ pub(super) fn apply_writes(
     caller: &Caller,
     given: Given<'_>,
 ) -> Result<Response, Failure> {
-    while_open(office, call, apply(office, caller, given))
+    counted((office, call), caller, given, batch_points, apply)
 }
 
 /// Takes every record out that people wrote. In a repo of a space's own
@@ -90,24 +96,56 @@ pub(super) fn clear_records(
     caller: &Caller,
     given: Given<'_>,
 ) -> Result<Response, Failure> {
-    while_open(office, call, clear(office, caller, given))
+    counted((office, call), caller, given, |_| CLEAR, clear)
 }
 
-/// An answer to a write, or the refusal that says when to come back if writes
-/// were closed after this one was let in: its body was still on its way when
-/// the server began to wind down.
-fn while_open(
-    office: Office<'_>,
-    call: &Call,
-    answer: Result<Response, Failure>,
+/// Reads what is asked, takes what it costs by `points` off what the account
+/// may write in an hour, and has `change` make it. The answer says what is left,
+/// whatever else it says; or, if writes were closed after this one was let in,
+/// when to come back: its body was still on its way when the server began to
+/// wind down.
+fn counted(
+    (office, call): (Office<'_>, &Call),
+    caller: &Caller,
+    given: Given<'_>,
+    points: impl FnOnce(&Value) -> u64,
+    change: impl FnOnce(Writer<'_, '_>, &Value) -> Changed,
 ) -> Result<Response, Failure> {
-    match answer {
-        Err(failure) if failure.status == 503 => {
+    let Given::Json(sent) = given else {
+        return Err(internal("a write in a space came with no JSON"));
+    };
+    let (turn, body, writer) = read_then(sent, || begin(office, caller));
+    let (writer, body) = (writer?, body?);
+    // An app that may write in no space is told by `change` what it lacks, in
+    // the words the reference has, and uses up nothing of what there is.
+    let left = if writer.auth.may_write_in_spaces() {
+        let (account, points) = (&writer.auth.account, points(&body));
+        let budget = writer.app.budget();
+        Some(budget.spend(account, To::Space, points, sent.len())?)
+    } else {
+        None
+    };
+    let changed = change(writer, &body);
+    // Whoever writes next need not wait for another server.
+    drop(body);
+    drop(turn);
+    let answered = changed.map(|(response, first)| {
+        if let Some(repo) = first {
+            office.notifier.poke_and_wait(repo, FIRST_WAITS);
+        }
+        response
+    });
+    match (answered, left) {
+        (Err(failure), _) if failure.status == 503 => {
             writes_closed(&office.app(), call.name).ok_or(failure)
         }
-        other => other,
+        (answered, Some(left)) => left.on(answered),
+        (answered, None) => answered,
     }
 }
+
+/// What came of a write: the answer, and what [`Writer::tell`] returned.
+type Changed = Result<(Response, Option<i64>), Failure>;
 
 /// Someone who writes, with the store in hand.
 struct Writer<'o, 'c> {
@@ -120,28 +158,19 @@ struct Writer<'o, 'c> {
     app: MutexGuard<'o, App>,
 }
 
-/// Reads the body and takes the store. The session may have been ended while
-/// the body was coming, and the account put to sleep: either is said before
-/// anything that is wrong with the body.
-fn begin<'o, 'c>(
-    office: Office<'o>,
-    caller: &'c Caller,
-    given: Given<'_>,
-) -> Result<(Writer<'o, 'c>, Value), Failure> {
+/// Takes the store and sees who asks. The session may have been ended while the
+/// body was coming, and the account put to sleep: either is said before anything
+/// that is wrong with the body.
+fn begin<'o, 'c>(office: Office<'o>, caller: &'c Caller) -> Result<Writer<'o, 'c>, Failure> {
     let Caller::Account(auth) = caller else {
         return Err(internal("a stranger was let in to write in a space"));
-    };
-    // With the store free: two megabytes of JSON take a small board a while.
-    let body = match given {
-        Given::Json(bytes) => json_body(bytes),
-        Given::Nothing | Given::Body(_) => Err(internal("a write in a space came with no JSON")),
     };
     let app = office.app();
     auth.still_there(&app)?;
     if app.store().account_status(&auth.account)?.is_some() {
         return Err(deactivated());
     }
-    Ok((Writer { office, auth, app }, body?))
+    Ok(Writer { office, auth, app })
 }
 
 impl Writer<'_, '_> {
@@ -233,16 +262,16 @@ impl Writer<'_, '_> {
     }
 
     /// Lets the store go, and has those who are to hear of a commit told of
-    /// it. It is on the disk by then.
+    /// it. It is on the disk by then. Returns the repo's number if word of it
+    /// is to be waited for, up to [`FIRST_WAITS`], before the write is
+    /// answered.
     ///
     /// Who listens to a space of an account here is told with the store in
     /// hand, so that of two writes at the same moment the first step is told
     /// of first.
-    fn tell(self, space: SpaceRef<'_>, done: Option<&SpaceCommitted>) {
+    fn tell(self, space: SpaceRef<'_>, done: Option<&SpaceCommitted>) -> Option<i64> {
         let Writer { office, auth, app } = self;
-        let Some(done) = done else {
-            return;
-        };
+        let done = done?;
         if let Some(step) = done.step {
             let news = News::Wrote {
                 did: auth.account.did.clone(),
@@ -252,16 +281,12 @@ impl Writer<'_, '_> {
             office.notifier.changed(space.as_str(), news, step);
         }
         drop(app);
-        if done.told {
-            return;
-        }
         // Someone elsewhere has yet to hear: the space's host or, for a space
         // of an account here that leaves it to an app who may write, that app.
-        if done.first {
-            office.notifier.poke_and_wait(done.repo, FIRST_WAITS);
-        } else {
+        if !done.told && !done.first {
             office.notifier.poke();
         }
+        (!done.told && done.first).then_some(done.repo)
     }
 }
 
@@ -412,6 +437,12 @@ fn written(
     Ok(())
 }
 
+/// The answer to a write that was made, unless something could not be said of
+/// it. Word of it goes out all the same, so that is no error to stop at.
+fn answer(said: Result<(), Failure>, out: Vec<u8>) -> Response {
+    said.map_or_else(|why| failed(&why), |()| with(200, JSON, out))
+}
+
 /// The answer to a write of one record.
 fn one_written(
     writer: Writer<'_, '_>,
@@ -419,15 +450,14 @@ fn one_written(
     path: &str,
     status: Option<&str>,
     done: Option<&SpaceCommitted>,
-) -> Result<Response, Failure> {
+) -> Changed {
     let cid = done.and_then(|done| done.cids.first()?.as_ref());
     let mut out = b"{".to_vec();
     let did = &writer.auth.account.did;
     let said = written(&mut out, (space, did, path), cid, status);
     out.push(b'}');
-    writer.tell(space, done);
-    said?;
-    Ok(with(200, JSON, out))
+    let first = writer.tell(space, done);
+    Ok((answer(said, out), first))
 }
 
 /// The answer to a write that has nothing to say, which is an empty object
@@ -436,19 +466,18 @@ fn done() -> Response {
     with(200, JSON, b"{}".to_vec())
 }
 
-/// [`create_record`], but for what is said if writes are closed.
-fn create(office: Office<'_>, caller: &Caller, given: Given<'_>) -> Result<Response, Failure> {
-    let (writer, body) = begin(office, caller, given)?;
-    let (space, repo) = target(&body)?;
-    let collection = collection(&body)?;
-    let rkey = rkey(&body)?.map_or_else(next_rkey, str::to_owned);
-    let validate = validate_field(&body)?;
-    has_record(&body, "record")?;
+/// [`create_record`], but for what it costs.
+fn create(writer: Writer<'_, '_>, body: &Value) -> Changed {
+    let (space, repo) = target(body)?;
+    let collection = collection(body)?;
+    let rkey = rkey(body)?.map_or_else(next_rkey, str::to_owned);
+    let validate = validate_field(body)?;
+    has_record(body, "record")?;
 
     writer.owns(repo)?;
     writer.may(space, Action::Create, collection)?;
     let at = (collection, rkey.as_str());
-    let record = Record::of(&writer.app, &body, "record", at, validate)?;
+    let record = Record::of(&writer.app, body, "record", at, validate)?;
     let path = format!("{collection}/{rkey}");
     let writes = [SpaceWrite::Create {
         path: path_of(&path)?,
@@ -460,14 +489,13 @@ fn create(office: Office<'_>, caller: &Caller, given: Given<'_>) -> Result<Respo
     one_written(writer, space, &path, record.status, done.as_ref())
 }
 
-/// [`put_record`], but for what is said if writes are closed.
-fn put(office: Office<'_>, caller: &Caller, given: Given<'_>) -> Result<Response, Failure> {
-    let (writer, body) = begin(office, caller, given)?;
-    let (space, repo) = target(&body)?;
-    let collection = collection(&body)?;
-    let rkey = rkey_there(&body)?;
-    let validate = validate_field(&body)?;
-    has_record(&body, "record")?;
+/// [`put_record`], but for what it costs.
+fn put(writer: Writer<'_, '_>, body: &Value) -> Changed {
+    let (space, repo) = target(body)?;
+    let collection = collection(body)?;
+    let rkey = rkey_there(body)?;
+    let validate = validate_field(body)?;
+    has_record(body, "record")?;
 
     writer.owns(repo)?;
     written_by_people(collection)?;
@@ -484,7 +512,7 @@ fn put(office: Office<'_>, caller: &Caller, given: Given<'_>) -> Result<Response
             Action::Create
         };
         writer.may(space, action, collection)?;
-        let record = Record::of(&writer.app, &body, "record", (collection, rkey), validate)?;
+        let record = Record::of(&writer.app, body, "record", (collection, rkey), validate)?;
         let bytes = &record.bytes;
         let writes = [if there {
             SpaceWrite::Update {
@@ -507,12 +535,11 @@ fn put(office: Office<'_>, caller: &Caller, given: Given<'_>) -> Result<Response
     }
 }
 
-/// [`delete_record`], but for what is said if writes are closed.
-fn delete(office: Office<'_>, caller: &Caller, given: Given<'_>) -> Result<Response, Failure> {
-    let (writer, body) = begin(office, caller, given)?;
-    let (space, repo) = target(&body)?;
-    let collection = collection(&body)?;
-    let rkey = rkey_there(&body)?;
+/// [`delete_record`], but for what it costs.
+fn delete(writer: Writer<'_, '_>, body: &Value) -> Changed {
+    let (space, repo) = target(body)?;
+    let collection = collection(body)?;
+    let rkey = rkey_there(body)?;
 
     writer.owns(repo)?;
     writer.may(space, Action::Delete, collection)?;
@@ -521,13 +548,13 @@ fn delete(office: Office<'_>, caller: &Caller, given: Given<'_>) -> Result<Respo
         path: path_of(&path)?,
         or_nothing: true,
     }];
-    match writer.write(space, &writes) {
+    let first = match writer.write(space, &writes) {
         Ok(done) => writer.tell(space, done.as_ref()),
         // No space, and so no record in it.
-        Err(SpaceError::NoSpace) => {}
+        Err(SpaceError::NoSpace) => None,
         Err(why) => return Err(writer.refused(&writes, why)),
-    }
-    Ok(done())
+    };
+    Ok((done(), first))
 }
 
 /// One write of a batch as it was asked for.
@@ -584,11 +611,10 @@ impl<'v> Asked<'v> {
     }
 }
 
-/// [`apply_writes`], but for what is said if writes are closed.
-fn apply(office: Office<'_>, caller: &Caller, given: Given<'_>) -> Result<Response, Failure> {
-    let (writer, body) = begin(office, caller, given)?;
-    let (space, repo) = target(&body)?;
-    let validate = validate_field(&body)?;
+/// [`apply_writes`], but for what it costs.
+fn apply(writer: Writer<'_, '_>, body: &Value) -> Changed {
+    let (space, repo) = target(body)?;
+    let validate = validate_field(body)?;
     let asked = match body.get("writes") {
         Some(Value::Array(writes)) => writes
             .iter()
@@ -667,15 +693,13 @@ fn apply(office: Office<'_>, caller: &Caller, given: Given<'_>) -> Result<Respon
     }
     out.extend_from_slice(b"]}");
     // The commit is made, so whoever is to hear of it does whatever else.
-    writer.tell(space, done.as_ref());
-    said?;
-    Ok(with(200, JSON, out))
+    let first = writer.tell(space, done.as_ref());
+    Ok((answer(said, out), first))
 }
 
-/// [`clear_records`], but for what is said if writes are closed.
-fn clear(office: Office<'_>, caller: &Caller, given: Given<'_>) -> Result<Response, Failure> {
-    let (writer, body) = begin(office, caller, given)?;
-    let (space, repo) = target(&body)?;
+/// [`clear_records`], but for what it costs.
+fn clear(writer: Writer<'_, '_>, body: &Value) -> Changed {
+    let (space, repo) = target(body)?;
 
     writer.owns(repo)?;
     let auth = writer.auth;
@@ -689,16 +713,16 @@ fn clear(office: Office<'_>, caller: &Caller, given: Given<'_>) -> Result<Respon
         &|collection| may(collection.as_str()).is_ok(),
         unix_micros(),
     );
-    match cleared {
+    let first = match cleared {
         Ok(cleared) => writer.tell(space, cleared.as_ref()),
-        Err(SpaceError::NoSpace) => {}
+        Err(SpaceError::NoSpace) => None,
         Err(SpaceError::NotAllowed(collection)) => {
             may(&collection)?;
             return Err(internal("a collection may be cleared and may not"));
         }
         Err(why) => return Err(writer.refused(&[], why)),
-    }
-    Ok(done())
+    };
+    Ok((done(), first))
 }
 
 #[cfg(test)]

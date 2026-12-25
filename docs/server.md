@@ -117,8 +117,14 @@ A procedure's token is checked from the head of the request, before its
 body is read, so a request without one is refused unread. The body is then
 read with the store not taken, at the rate a response must be taken at,
 each 64 KiB within 30 s, fixed-length or in chunks, after `100 Continue` if
-asked. A write's JSON may be 2 MiB, anything else's 64 KiB. A body read to
-its end leaves the connection open for the next request.
+asked. A write's JSON may be 2 MiB, anything else's 64 KiB. The JSON is made
+sense of before the store is taken, so that whoever only reads need not wait for
+that: two megabytes of it can take a small board a second and more. But the next
+body waits until the one before it is written and gone from memory, where it can
+take some fifty times its size. The worst found was lists in lists: 2 MB of them
+had the server at 106 MB for a moment, and eight clients at once at 120 (the
+static build, on x86-64). A body read to its end leaves the connection open for
+the next request.
 
 Checked by [`crates/server/tests/signed_in.rs`](../crates/server/tests/signed_in.rs)
 over real connections, and by the reference's own client library,
@@ -215,6 +221,51 @@ from compiled code. Integers are held, as the reference holds them in records,
 to what a JavaScript number keeps exactly; `$type` inside a record is taken as
 the reference takes it, both where a field names an object and in a union; and
 `applyWrites` takes 200 writes at most.
+
+### how much may be written
+
+What an account writes over the network is counted as the reference counts it.
+It has 5,000 points for an hour and 35,000 for a day: a new record takes three,
+one written over another two, one taken out one, and `applyWrites` what its
+writes would take one by one. That is 1,666 posts in an hour. What is written in
+[spaces](spaces.md) has as many points of its own. Every session of an account
+draws on the same ones, so an app that somebody let write can use up all there
+is for the hour, as at the reference. Ending that app then stops it and gives
+nothing back. An app that was let into spaces alone can use up only what there
+is for those, and one that may write nothing uses nothing up.
+
+An answer to a write says how it stands, in the reference's headers:
+`RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, which is a time in
+seconds since 1970, and `RateLimit-Policy`. A write that there is no room for is
+a 429 `RateLimitExceeded` with a `Retry-After`, and changes nothing. An hour
+begins with the first write that is counted and ends an hour later, and a day
+likewise.
+
+Two things differ from the reference:
+
+- **Bytes are counted too.** An account may send 64 MiB of writes in an hour and
+  256 MiB in a day, and as much again to spaces. The reference has no such bound,
+  and 1,666 records of 2 MB are 3.3 GB, which fills a small card in an afternoon.
+  Whoever writes records of up to 15 KB runs out of points first, as they would
+  at the reference. With longer ones, such as long articles, it depends: new
+  ones of up to 40 KB run out of points first in any one hour, but a tool that
+  brings them all day comes to the bytes for a day sooner. The refusal says that
+  it was the bytes, and its headers count bytes. An answer that is no refusal
+  always counts points.
+- **What there is no room for is not itself counted.** A batch that is too large
+  leaves the points where they were, and a smaller one goes through.
+
+A write refused for something else, such as a record that does not keep to its
+lexicon, has taken its points, as at the reference.
+
+The counts are in memory, so they begin anew when the server is started, which
+is also the way out when an app has used up a day. Not counted are the
+preferences, which take the place of those there were, and whatever does not
+come in as one of these calls: what the commands write, and a repo that is
+brought in by a move. Uploads are not counted either. Those that no record
+refers to may come to 1 GiB for an account, but an app that writes the records
+as well can still fill the disk with what they refer to. The reference takes
+1,000 uploads from an account in a day, whatever their size.
 
 ## passing requests on
 

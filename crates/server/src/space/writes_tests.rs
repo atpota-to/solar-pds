@@ -129,7 +129,9 @@ impl Here {
             .collect();
         let done = writer.write(space, &writes).unwrap().unwrap();
         let began = Instant::now();
-        writer.tell(space, Some(&done));
+        if let Some(repo) = writer.tell(space, Some(&done)) {
+            self.notifier.poke_and_wait(repo, FIRST_WAITS);
+        }
         (began.elapsed(), done)
     }
 

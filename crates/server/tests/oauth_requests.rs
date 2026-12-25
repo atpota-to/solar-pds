@@ -310,10 +310,7 @@ fn missing(reply: &Reply, scope: &str, what: &str) {
 fn marked(reply: &Reply, what: &str) {
     for (name, value) in [
         ("dpop-nonce", None),
-        (
-            "access-control-expose-headers",
-            Some("DPoP-Nonce, Retry-After, WWW-Authenticate"),
-        ),
+        ("access-control-expose-headers", None),
         ("access-control-allow-origin", Some("*")),
         ("cache-control", Some("private")),
         ("vary", Some("Authorization")),
@@ -330,6 +327,16 @@ fn marked(reply: &Reply, what: &str) {
         }
     }
     assert_ne!(reply.header("dpop-nonce"), Some("theirs"), "{what}");
+    // An answer to a write has more of them, which say what is left to write.
+    let exposed = reply.header("access-control-expose-headers").unwrap();
+    let mut exposed: Vec<&str> = exposed.split(", ").collect();
+    for name in ["DPoP-Nonce", "Retry-After", "WWW-Authenticate"] {
+        assert!(exposed.contains(&name), "{what}: {exposed:?}");
+    }
+    let all = exposed.len();
+    exposed.sort_unstable();
+    exposed.dedup();
+    assert_eq!(exposed.len(), all, "{what}: one of them twice");
 }
 
 /// An access token of an app password's session.
