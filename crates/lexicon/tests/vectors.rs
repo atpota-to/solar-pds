@@ -53,6 +53,28 @@ fn datetimes() {
 }
 
 #[test]
+fn a_language_tag_has_no_variant_twice_wherever_they_stand() {
+    // Whatever their case, and not only one after the other.
+    for tag in [
+        "de-1996-1996",
+        "de-1996-1901-1996",
+        "sl-rozaj-biske-1994-ROZAJ",
+        "sl-ROZAJ-biske-rozaj",
+    ] {
+        assert!(!formats::language(tag), "{tag}");
+    }
+    // One that begins like another is not the other.
+    for tag in [
+        "de-1996-19960",
+        "de-19960-1996",
+        "sl-rozaj-biske-1994",
+        "en-abcdefgh-abcdefg-abcdef-abcde",
+    ] {
+        assert!(formats::language(tag), "{tag}");
+    }
+}
+
+#[test]
 fn language_tags() {
     agree(
         formats::language,
