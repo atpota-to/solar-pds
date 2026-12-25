@@ -258,8 +258,20 @@ Then:
 On a store nobody has used spaces on, the second looks at 0 repos, the fourth
 says that there is nothing to renew, and there is nothing for the sixth to look
 at. Why the fourth is needed is in
-[spaces](spaces.md#after-a-copy-was-put-back). There is no such step for the
-public repo: see [the sequence floor](store.md#what-is-not-done-and-what-is-not-known).
+[spaces](spaces.md#after-a-copy-was-put-back).
+
+The public repo needs no such step. Its events are [numbered by the
+clock](store.md#the-numbers-of-events), so a relay takes what is written from now
+on, if the machine had the right time at the first step. There is one case in
+which it does not: the clock was once far ahead, a relay read what was written
+then, and the copy is from before. When that relay asks, the server's log has a
+line with `FutureCursor`, which names the day from which it can be asked again,
+with `solarpds request-crawl`. Until then it takes nothing from here, and there is
+no command that changes that.
+
+What was posted in public after the copy was made is lost here, and others go on
+showing it. It cannot be deleted from here, since this server no longer has it. A
+post that was deleted since is back here and stays gone elsewhere.
 
 ## spaces while a box sleeps
 
@@ -329,7 +341,10 @@ the Pi that talks to it, runs:
   not there.
 - `a_copy_of_the_store_comes_through_whole_and_passes_what_was_lost` in
   [`crates/cli/tests/spaces_store.rs`](../crates/cli/tests/spaces_store.rs): a
-  copy taken after `wind-down`, put back in the order above; and the tests of
+  copy taken after `wind-down`, put back in the order above;
+  [`crates/cli/tests/relay_after_a_copy.rs`](../crates/cli/tests/relay_after_a_copy.rs):
+  a reader of the firehose that comes back after a copy was put back, with a
+  cursor from before and with one from a clock a year ahead; and the tests of
   sleep in
   [`round_tests.rs`](../crates/server/src/space/notifier/round_tests.rs), of
   both servers in turn.

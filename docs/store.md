@@ -27,7 +27,7 @@ something is written in a space:
 | `node` | each tree node | account, CID |
 | `record_blob` | which records refer to which blobs, with the type and size each gives | account, blob CID, collection, record key |
 | `blob` | the blobs whose bytes are here, and when each came | account, CID |
-| `event` | each firehose event, as the frame that is sent | a number that only goes up and is never used twice, even after old events are trimmed |
+| `event` | each firehose event, as the frame that is sent | [a number by the clock](#the-numbers-of-events) that only goes up and is never used twice, even after old events are trimmed |
 | `app_password` | each account's app passwords, as a SHA-256 of the DID and the password, whether privileged, when made, and the random key its sessions' access tokens carry | account, name |
 | `refresh_token` | the refresh tokens given out and not used up, and the token each used one was replaced by | the token's id |
 | `secret` | secrets only this server knows, such as what session tokens are signed with | name |
@@ -160,10 +160,16 @@ password's access tokens carry; version 8 whether an account is active;
 version 9 which session a refresh token belongs to; version 10 the power
 state; version 11 what [OAuth](oauth.md) needs, which is three tables and
 nothing in the others; version 12 the last three in the table, which is all
-that spaces need of the rest of the store. A store of a newer version, or with
-the tables of a part this program does not know, is refused. An older program
-that has the store open while a newer one brings it up to date goes on as it
-was, and a trigger on `blob` sees to it that it removes no blob a space needs.
+that spaces need of the rest of the store; version 13 two notes about the event
+log, now that [its numbers have gaps](#the-numbers-of-events). A store of a newer
+version, or with the tables of a part this program does not know, is refused. An
+older program that has the store open while a newer one brings it up to date goes
+on as it was, and a trigger on `blob` sees to it that it removes no blob a space
+needs. Two on `event` keep the notes about the log right. A program of version 12
+still takes a gap between two numbers for events that were trimmed, so a server
+left running tells its readers that they missed something when they have not, and
+trims events that are not three days old yet. Start the server anew once the
+program was replaced.
 
 The tables for spaces have a version of their own, which is 1. A table or an
 index can be added to them without a new one: a store that lacks it is given it
@@ -225,10 +231,11 @@ would refuse the commit.
 Up to 64 events older than three days are trimmed by each commit, so a
 commit's cost stays bounded however long the log was left. Trimming takes
 from the front only and stops at the first event young enough to keep, so
-there is never a gap a reader's cursor could fall into, and a reader that
-trimming overtakes is told. A board with no clock of its own starts from
-the time it last saved, which can be days behind; events written then used
-to look days old and were trimmed from the middle of the log.
+one number says all that is gone: that of the newest event trimmed. A reader
+that had not come as far as that is told that it missed something, and nobody
+else is. A board with no clock of its own starts from the time it last saved,
+which can be days behind; events written then used to look days old and were
+trimmed from the middle of the log.
 
 Which clock was wrong, the one that stamped an event or the one reading it
 now, cannot be told from the stamps alone. A run of events far ahead of
@@ -241,7 +248,8 @@ that clock has run three days on its own, when the run really is that old.
 The look for the end of such a run stops after 1,024 events, so that a
 commit's cost stays bounded, and a longer run is left to the count. The log
 keeps at most 20,000 events whatever their times say, a few times what
-three days of a busy account makes.
+three days of a busy account makes. How many there are is written down too, so
+no commit has to count them.
 
 After a commit, a server running on the same store is told through its
 socket, `<store>.poke` ([server](server.md#the-firehose)).
@@ -264,15 +272,64 @@ updates to what is already there, against a plain map, every event decoded
 and checked as a relay checks it with only the blocks it carries, and then
 everything deleted down to the empty tree; refused writes leaving the
 account and the log as they were; a diff after real writes; trimming, and
-numbers not used again even when the newest event is gone; and the
-command-line
-`write` killed with SIGKILL at a random moment 120 times, each time leaving
-a whole repo, the tree's nodes and records and nothing else, and a log
-whose commits chain to the head. Which of those kills landed inside the
+numbers not used again even when the newest event is gone; the log against a
+plain list over some 2,000 events, with a clock that stands still, goes back,
+is at 1970, a year ahead or past what a number can be, and with the log full;
+and the command-line `write` killed with SIGKILL at a random moment 120 times,
+each time leaving a whole repo, the tree's nodes and records and nothing else,
+and a log whose commits chain to the head. Which of those kills landed inside the
 transaction is not known; both outcomes, written and not written, happened
 often. A killed process is not a power cut, which can also lose what the
 disk had not yet written. That is left to SQLite's own testing until there
 is hardware to cut the power of.
+
+## the numbers of events
+
+A relay remembers the number of the last event it read, and asks for what came
+after it when it comes back. It remembers that for a host name, and knows
+nothing of which store is behind the name. If each store counted from 1, the
+events of a new one, or of a copy that was put back, would have numbers that the
+relay has read already, and it would take nothing until they had caught up.
+
+So an event's number is the time by the machine's clock, in microseconds since
+1970, or one more than the last number if the clock is not past that. What is
+written after a copy was put back has a higher number than anything from before,
+as long as the clock is right. Numbers never go back in one store, whatever the
+clock does. A clock past 2^53 - 1 microseconds, which is in the year 2255, is
+not followed: JavaScript cannot tell larger numbers apart. A store from before
+version 13 keeps the numbers it has, and the next event is numbered by the clock.
+
+There are gaps between the numbers, then, and a gap says nothing. Two things
+that used to be told from the numbers are written down: the number of the newest
+event trimmed away, and how many events are kept. They are two rows in
+`sqlite_sequence`, where SQLite keeps the last number it gave out. Every new
+event writes that page as it is, so they add none to a commit. Two triggers keep
+them, and `newest_event`, `next_events` and trimming read them.
+
+It costs a commit no more to write. One new post in a repo of 20,000 wrote
+164,794 bytes before and 161,835 after, and with an event trimmed as well
+177,435 and 177,024: the mean of 2,000 commits on x86-64, with the write-ahead
+log and what is folded back from it. It is a little less because an event's row
+used to go in empty and get its frame after, and goes in once now. Nothing holds
+these numbers; they were measured once.
+
+What the server does with a cursor from another store is in
+[server](server.md#the-firehose). Three things still go wrong:
+
+- **A clock that was once far ahead**, and then a copy from before that, or a new
+  store. The relay has read a number from the time the clock said, and nothing
+  written here comes after it until it is that time. It is turned away with
+  `FutureCursor`, and a line in the log says so, with the time. In the store it
+  happened in there is no such trouble: the numbers go on from the highest.
+- **What was written after the copy was made is gone here and stays elsewhere.**
+  A post from then is still shown by whoever had read it, and can be deleted
+  neither there nor from here. A record deleted since is back here and stays
+  gone there. Nothing here notices, and nothing puts it right.
+- **A clock that is behind when the first events are written** after a copy was
+  put back gives them numbers that a relay may have read already, and it does not
+  get those. `wake` refuses a clock that is behind the newest thing in the store,
+  which in a copy is as old as the copy, so it does not notice. A relay that asks
+  while the clock is still behind is turned away as above. See to the time first.
 
 ## how an import works
 
@@ -499,11 +556,13 @@ there. And a record without a `$type` is accepted, for the reason given above.
   importing at that moment, its scratch file loses its name too. On Linux
   that does no harm, since an open file stays usable. It would on Windows.
 - **The sequence floor.** The plan asks that event numbers never go back,
-  even after a restore from backup. They never go back in one store; a
-  restored copy carries on from wherever the copy was taken. Repos in spaces
-  have [a command](spaces.md#after-a-copy-was-put-back) that takes them past
-  what was lost, and the public repo and its events have none. What a relay
-  makes of an account put back from a copy has not been tried.
+  even after a restore from backup, and has a command raise them. There is no
+  command, since [the clock does it](#the-numbers-of-events). Revisions of the
+  public repo go by the clock as well, and those of repos in spaces have [a
+  command](spaces.md#after-a-copy-was-put-back). What a relay makes of an account
+  put back from a copy has been read in the code of Bluesky's, and not tried
+  with it: it takes the first commit, and writes a warning in its log that it
+  does not follow the last one it had.
 - **A clock once far ahead makes OAuth's time jump.** Ages are judged by the
   later of the clock and the newest commit or event. One made with the clock
   a year ahead ends every session approved before it, and those apps have to

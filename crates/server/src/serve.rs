@@ -11,6 +11,7 @@
 //! connection that is only waiting for its next request does not keep its
 //! place when someone new needs it.
 
+use crate::cursor::{self, Reader, Start};
 use crate::oauth::{self, Memory};
 use crate::respond::{
     App, Auth, Body, Call, FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Needs, ProxyCall,
@@ -19,7 +20,7 @@ use crate::respond::{
     procedure_call, proxy_call, refusal, respond_with, sign_proxy, write_response_head,
     write_whole_response, writes_closed,
 };
-use crate::space::{self, Notifier};
+use crate::space::{self, Lines, Notifier};
 use solarpds_http::{Length, begin_chunk, end_chunk, parse, websocket, write_last_chunk};
 use solarpds_repo::{encode_error, encode_info};
 use solarpds_store::PowerState;
@@ -236,6 +237,9 @@ struct Shared {
     limits: Limits,
     places: Mutex<Places>,
     subscribers: Mutex<Subscribers>,
+    /// The lines that went to the log lately about readers of the firehose
+    /// that were turned away.
+    turned_away: Mutex<Lines>,
     /// The store's `data_version` when it was last looked at for news.
     version: Mutex<Option<i64>>,
     /// Requests being passed on to another service, and where those waiting
@@ -839,6 +843,7 @@ fn serve_with(
         limits,
         places: Mutex::new(Places::default()),
         subscribers: Mutex::new(Subscribers::default()),
+        turned_away: Mutex::new(Lines::default()),
         version: Mutex::new(None),
         proxying: Mutex::new(0),
         proxy_turn: Condvar::new(),
@@ -1590,6 +1595,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
             Body::Subscribe {
                 cursor,
                 forwarded_for,
+                user_agent,
             } => {
                 let client = client_key(
                     stream.peer_addr().ok().map(|a| a.ip()),
@@ -1626,11 +1632,16 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                                     .with_retries(4),
                             );
                             head(&mut out, &response, Length::Absent, true)?;
+                            let reader = Reader {
+                                cursor: *cursor,
+                                address: client.map(|client| client.address),
+                                agent: user_agent.as_deref(),
+                            };
                             let result = subscription(
                                 stream,
                                 &out,
                                 std::mem::take(&mut buf),
-                                *cursor,
+                                reader,
                                 place,
                                 &held,
                             );
@@ -1892,46 +1903,40 @@ fn subscription(
     mut stream: TcpStream,
     upgraded: &[u8],
     mut buf: Vec<u8>,
-    cursor: Option<i64>,
+    reader: Reader<'_>,
     place: &Place,
     held: &SubscriberPlace,
 ) -> io::Result<()> {
     let shared = place.shared.clone();
     let limits = shared.limits;
     let writer = Arc::new(Mutex::new(stream.try_clone()?));
-    let (events, range) = {
+    let (events, newest) = {
         let app = shared.app();
-        (app.events().clone(), app.store().event_range())
+        (app.events().clone(), app.store().newest_event())
     };
-    let range = range.map_err(io::Error::other)?;
-    let newest = range.map_or(0, |(_, high)| high);
+    let newest = newest.map_err(io::Error::other)?;
     // Only once it is settled where now is. A subscriber that has been told
     // it is one hears of everything written from then on.
     send(&mut stream, upgraded, &limits)?;
     let mut out = Vec::new();
-    // Where to start: from now on with no cursor; after the cursor with one,
-    // or from the oldest event kept if the cursor is older than that.
-    let after = match (cursor, range) {
-        (None, _) => newest,
-        (Some(cursor), _) if cursor > newest => {
+    let after = match cursor::start(reader.cursor, newest, oauth::unix_micros()) {
+        Start::After(after) => after,
+        Start::Future => {
+            let line = cursor::turned_away(
+                &mut oauth::hold(&shared.turned_away),
+                shared.oauth.now_ms(),
+                &reader,
+                newest,
+            );
+            if let Some(line) = line {
+                log(format_args!("{line}"));
+            }
             encode_error_frame(&mut out, "FutureCursor", "Cursor in the future.");
             websocket::write_close(&mut out, 1000, "FutureCursor");
             let _ = send(&mut lock(&writer), &out, &limits);
             close_gently(&mut stream, place);
             return Ok(());
         }
-        (Some(cursor), Some((oldest, _))) if cursor < oldest - 1 => {
-            let mut info = Vec::new();
-            encode_info(
-                "OutdatedCursor",
-                "Requested cursor exceeded limit. Possibly missing events",
-                &mut info,
-            );
-            websocket::write_frame(&mut out, websocket::BINARY, &info);
-            send(&mut lock(&writer), &out, &limits)?;
-            oldest - 1
-        }
-        (Some(cursor), _) => cursor,
     };
 
     let stop = Arc::new(AtomicBool::new(false));
@@ -1948,25 +1953,25 @@ fn subscription(
                     // Read the count before asking the store, so that news
                     // that arrives in between is not missed.
                     let seen = events.count();
-                    let batch = shared.app().store().next_events(after, 1 << 20);
-                    let batch = match batch {
-                        Ok(batch) => batch,
+                    let next = shared.app().store().next_events(after, 1 << 20);
+                    let mut next = match next {
+                        Ok(next) => next,
                         Err(e) => {
                             log(format_args!("reading events: {e}"));
                             break;
                         }
                     };
-                    if batch.is_empty() {
+                    if next.events.is_empty() {
                         events.wait(seen, &stop);
                         continue;
                     }
-                    for (seq, frame) in batch {
+                    for (seq, frame) in next.events {
                         out.clear();
-                        // Numbers have no gaps but those trimming leaves at
-                        // the front, so a jump means events this reader had
-                        // yet to reach have been trimmed: say so, as for a
-                        // cursor that was too old to begin with.
-                        if seq > after + 1 {
+                        // Events this reader had yet to reach are trimmed
+                        // already, whether its cursor was too old to begin
+                        // with or trimming has overtaken it: it is told
+                        // before the first that is left.
+                        if std::mem::take(&mut next.missed) {
                             let mut info = Vec::new();
                             encode_info(
                                 "OutdatedCursor",

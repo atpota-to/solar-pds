@@ -33,7 +33,9 @@ pub use oauth::{
 pub use power::{Power, PowerState};
 pub use session::{AppPassword, Refreshed};
 pub use status::DEACTIVATED;
-pub use write::{BlobDifference, Committed, Expect, MAX_EVENTS_KEPT, RecordWrite, WriteError};
+pub use write::{
+    BlobDifference, Committed, Expect, MAX_EVENTS_KEPT, NextEvents, RecordWrite, WriteError,
+};
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use solarpds_drisl::Cid;

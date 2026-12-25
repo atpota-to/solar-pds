@@ -570,6 +570,12 @@ fn a_commit_that_another_server_signed_is_signed_anew_when_the_account_is_activa
     }
 }
 
+/// The numbers of all events that are kept, oldest first.
+fn numbers(store: &Store) -> Vec<i64> {
+    let events = store.events_after(0, 100_000).unwrap();
+    events.into_iter().map(|(seq, _)| seq).collect()
+}
+
 /// Old events are trimmed a few at a time, and a number is never used
 /// twice.
 #[test]
@@ -594,8 +600,11 @@ fn old_events_are_trimmed_and_numbers_never_reused() {
             .unwrap();
         seqs.push(done.seq.unwrap());
     }
+    // Three for the account and one for each write.
+    let first = store.events_after(0, 1).unwrap()[0].0;
     let (low, high) = store.event_range().unwrap().unwrap();
-    assert_eq!((low, high), (1, *seqs.last().unwrap()));
+    assert_eq!((low, high), (first, *seqs.last().unwrap()));
+    assert_eq!(numbers(&store).len(), 203);
     // Four days later, each commit clears out a few of the old ones.
     let later = START + 4 * 24 * 3600 * 1_000_000;
     for n in 0..3u64 {
@@ -612,9 +621,12 @@ fn old_events_are_trimmed_and_numbers_never_reused() {
             )
             .unwrap();
     }
-    let (low, new_high) = store.event_range().unwrap().unwrap();
-    assert_eq!(low, 1 + 3 * 64);
-    assert_eq!(new_high, high + 3);
+    let kept = numbers(&store);
+    assert_eq!(kept.len(), 203 + 3 - 3 * 64);
+    // The front is where they go from.
+    assert_eq!(kept[0], seqs[3 * 64 - 3]);
+    let later_number = i64::try_from(later).unwrap();
+    assert_eq!(kept[11..], [0, 1, 2].map(|n| later_number + n));
     // Every old one gone, and the numbers carry on from where they were.
     for n in 0..3u64 {
         let rkey = format!("more{n}");
@@ -630,8 +642,9 @@ fn old_events_are_trimmed_and_numbers_never_reused() {
             )
             .unwrap();
     }
-    let (low, high) = store.event_range().unwrap().unwrap();
-    assert_eq!((low, high), (new_high - 2, new_high + 3));
+    let kept = numbers(&store);
+    assert_eq!(kept, [0, 1, 2, 10, 11, 12].map(|n| later_number + n));
+    let high = kept[5];
     // A number is not used again even when the newest event is gone, which
     // trimming never does, but nothing else should depend on: SQLite gives a
     // plain table's next row the largest number there plus one.
@@ -647,7 +660,7 @@ fn old_events_are_trimmed_and_numbers_never_reused() {
                 rkey: "after-emptying",
                 record: &record,
             }],
-            later + 100,
+            later,
         )
         .unwrap();
     assert_eq!(done.seq, Some(high + 1));
@@ -865,7 +878,7 @@ fn events_never_go_back_in_time() {
 
 /// Whatever the events' times say, the log keeps at most a set number: here
 /// twenty thousand young ones and a hundred more, and each commit trims 64
-/// from the front.
+/// from the front. Their numbers have gaps, and it goes by how many there are.
 #[test]
 fn the_log_has_a_ceiling() {
     use solarpds_store::MAX_EVENTS_KEPT;
@@ -876,16 +889,18 @@ fn the_log_has_a_ceiling() {
         let mut conn = rusqlite::Connection::open(dir.file("s.db")).unwrap();
         let tx = conn.transaction().unwrap();
         let mut insert = tx
-            .prepare("INSERT INTO event (account, time, frame) VALUES (1, ?1, x'')")
+            .prepare("INSERT INTO event (seq, account, time, frame) VALUES (?1, 1, ?2, x'')")
             .unwrap();
-        for _ in 0..MAX_EVENTS_KEPT + 100 {
-            insert.execute([START as i64]).unwrap();
+        for n in 1..=MAX_EVENTS_KEPT + 100 {
+            let start = START as i64;
+            insert.execute([start + 1_000 * n, start]).unwrap();
         }
         drop(insert);
         tx.commit().unwrap();
     }
-    let (low, high) = store.event_range().unwrap().unwrap();
-    assert_eq!(high - low + 1, MAX_EVENTS_KEPT + 103);
+    let most = usize::try_from(MAX_EVENTS_KEPT).unwrap();
+    let before = numbers(&store);
+    assert_eq!(before.len(), most + 103);
     let record = post("app.bsky.feed.post", "x");
     for n in 0..3u64 {
         let rkey = format!("k{n}");
@@ -901,10 +916,10 @@ fn the_log_has_a_ceiling() {
             )
             .unwrap();
     }
-    let (low, high) = store.event_range().unwrap().unwrap();
     // Each commit adds its own event first: 104 over, then 41, then 1.
-    assert_eq!(high - low + 1, MAX_EVENTS_KEPT);
-    assert_eq!(low, 1 + 64 + 41 + 1);
+    let after = numbers(&store);
+    assert_eq!(after.len(), most);
+    assert_eq!(after[0], before[64 + 41 + 1]);
 }
 
 /// An account deactivated, as one moved away is, takes no writes, and

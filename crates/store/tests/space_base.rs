@@ -443,7 +443,7 @@ fn a_store_of_version_11_is_opened_and_its_blobs_and_accounts_are_as_they_were()
         )
         .unwrap(),
     );
-    assert_eq!((version, triggers), (12, 1));
+    assert_eq!((version, triggers), (13, 1));
 }
 
 /// An operation in the PLC directory cannot be taken back, so both keys it

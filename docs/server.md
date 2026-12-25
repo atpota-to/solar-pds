@@ -294,9 +294,28 @@ taken, which goes out before anything has been read.
 Each commit's event is written in the same transaction as the commit, as
 the frame the firehose sends, so the log and the repo cannot disagree and
 serving the firehose is reading frames back. A subscriber gets every event
-after its cursor, then each new one. A cursor ahead of the newest event gets
-`FutureCursor` and the close; one older than the oldest kept, `OutdatedCursor`
-and everything from the oldest on. Events are kept for three days.
+after its cursor, then each new one. Events are kept for three days. If one after
+the cursor has been trimmed, at the start or because trimming overtook a slow
+reader, it gets `OutdatedCursor` before the first that is left. A gap between two
+numbers is no reason: [they go by the clock](store.md#the-numbers-of-events).
+
+A cursor past the newest event is one from another store, as when a copy was put
+back or a new store is behind the name. Up to five minutes past the clock it is
+answered with every event from now on, whatever its number. If it is further
+ahead than that, the subscriber gets `FutureCursor` and the close, and the log a
+line: who it was, its cursor, the newest number here, the time its cursor is from
+and what that means. Anybody can ask with any cursor, so no more than ten lines
+are written in five minutes.
+
+What Bluesky's relay does with this was read in its code (indigo's `cmd/relay`),
+and not tried. It keeps the last number it read, a lower one too, and only
+notes in its log that the numbers went back. While it runs, it comes back after a
+lost connection with the highest number that it has read. So if the clock was up
+to five minutes behind that number, and the connection is lost before the numbers
+here have passed it, the relay does not get what was written while it was gone.
+After `FutureCursor` it does not come back by itself. It does once it is asked to
+crawl this host, with the same cursor, and is turned away again until that time
+has come. It passes over `OutdatedCursor`.
 
 A subscription is two threads. One reads what the client sends: it answers
 pings and honours the close. The other sends events, and when there are
@@ -446,7 +465,9 @@ connects.
   with a WebSocket client written for the test: replay from a cursor, a
   commit from another connection arriving at once through the socket, one
   whose word was lost found on the client's ping, which is answered, the
-  close, both kinds of cursor out of range and a negative one, the cap on
+  close, both kinds of cursor out of range and a negative one, a cursor from the
+  store before this one, `OutdatedCursor` for what was trimmed and never for a
+  gap, at the start and on the way, the cap on
   subscribers and a quiet subscriber giving up its place, refused
   handshakes, and a frame a client may not send ending the subscription.
 - **The reference's firehose consumer and a relay's own check**

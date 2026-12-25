@@ -128,7 +128,7 @@ struct State {
 
 /// How many lines have gone to the log lately.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Lines {
+pub(crate) struct Lines {
     /// When the count began, by the memory's clock.
     began_ms: u64,
     /// How many since, those not written included.
@@ -137,7 +137,7 @@ struct Lines {
 
 /// What becomes of a line for the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Room {
+pub(crate) enum Room {
     /// It is written.
     Yes,
     /// It is the first that is not. That is written instead.
@@ -148,7 +148,7 @@ enum Room {
 
 impl Lines {
     /// Counts one more, and says what becomes of it.
-    fn count(&mut self, now_ms: u64) -> Room {
+    pub(crate) fn count(&mut self, now_ms: u64) -> Room {
         if now_ms.saturating_sub(self.began_ms) >= LINES_MS {
             *self = Lines {
                 began_ms: now_ms,

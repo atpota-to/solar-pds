@@ -478,7 +478,13 @@ fn an_account_is_made_and_written_to() {
         ],
     );
     assert!(created.status.success(), "{}", text(&created));
-    assert!(text(&created).contains("event 4"), "{}", text(&created));
+    // Events are numbered by the clock, and only ever upwards.
+    let event = |said: &str| -> i64 {
+        let number = said.trim().rsplit_once("event ").unwrap().1;
+        number.parse().unwrap()
+    };
+    let first = event(&text(&created));
+    assert!(first > 1_700_000_000_000_000, "{}", text(&created));
     // With no record key, one is made from the clock.
     let keyless = solarpds(
         &dir,
@@ -538,7 +544,8 @@ fn an_account_is_made_and_written_to() {
             "edited.json",
         ],
     );
-    assert!(text(&edited).contains("event 6"), "{}", text(&edited));
+    assert!(event(&text(&edited)) > event(&text(&keyless)));
+    assert!(event(&text(&keyless)) > first);
     let deleted = solarpds(
         &dir,
         &[

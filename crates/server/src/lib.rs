@@ -23,6 +23,7 @@ mod space_support;
 #[cfg(test)]
 use space_support::oauth as oauth_support;
 
+mod cursor;
 mod oauth;
 pub mod plc_directory;
 mod respond;

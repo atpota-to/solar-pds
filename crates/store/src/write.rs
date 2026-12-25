@@ -9,7 +9,7 @@
 
 use crate::blob::{INSERT_REFERENCE, note_references};
 use crate::{Account, Error, Store, account_row, rev_column, rev_value};
-use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_drisl::{Cid, Value};
 use solarpds_mst::BlockStore;
 use solarpds_repo::{
@@ -42,6 +42,12 @@ const RUN_LOOK: i64 = 1024;
 /// How far ahead of the clock the newest event's time may be and still be
 /// carried forward to the next event, in microseconds: five minutes.
 const CARRY_MICROS: u64 = 5 * 60 * 1_000_000;
+
+/// The largest event number the clock is followed to: 2^53 - 1, the largest
+/// whole number that JavaScript, which most readers of a firehose are written
+/// in, keeps exactly. A clock gets there in the year 2255, and one that says
+/// it has is wrong.
+const MAX_CLOCK_NUMBER: i64 = (1 << 53) - 1;
 
 /// The clock identifier in the revisions this server makes.
 const CLOCK_ID: u16 = 0;
@@ -114,6 +120,17 @@ pub struct Committed {
     /// The CID of each record written, in the order of the writes; `None`
     /// for a delete.
     pub records: Vec<Option<Cid>>,
+}
+
+/// What there is for a reader of the firehose after the event it stands at.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NextEvents {
+    /// Each event's number and frame, oldest first.
+    pub events: Vec<(i64, Vec<u8>)>,
+    /// Whether an event after the one it stands at was trimmed away before
+    /// these: it has missed something, and has to be told. That a number is
+    /// not the one after the last says nothing of the kind.
+    pub missed: bool,
 }
 
 /// What a commit is made on condition of, checked inside its transaction:
@@ -299,14 +316,33 @@ pub(crate) fn sign_head(tx: &Transaction<'_>, id: i64, now_micros: u64) -> Resul
     Ok(())
 }
 
-/// Appends an event and returns its number. The number is part of the
-/// frame, so the row goes in first to learn it.
+/// The number of the event after `last`, which is the last ever given out in
+/// this store: the clock's time, in microseconds since 1970, or one more than
+/// `last` if the clock is not past it.
+///
+/// A relay remembers the last number it read under a host name, not in a
+/// store. Counted from 1 in each store, the numbers of a new one, or of a copy
+/// put back, would be ones it has read already, and it would take nothing
+/// until they had caught up. By the clock they go on from there, whichever
+/// store is behind the name. So there are gaps between them, and a gap says
+/// nothing: what was trimmed is written down (`event_trimmed` in the schema).
+fn next_number(last: i64, now_micros: u64) -> Option<i64> {
+    let next = last.checked_add(1)?;
+    Some(match i64::try_from(now_micros) {
+        Ok(now) if now <= MAX_CLOCK_NUMBER => next.max(now),
+        _ => next,
+    })
+}
+
+/// Appends an event and returns its number: see [`next_number`].
 ///
 /// Its time is the clock's, or the newest event's if that is a little later,
 /// up to [`CARRY_MICROS`], so that a clock set back a little does not put
 /// events out of order. Beyond that the clock's time is taken as it is: a
 /// time carried forward from a clock that was once far ahead would stamp
-/// every later event with it.
+/// every later event with it. The number cannot be put right like that, since
+/// it must only go up, and goes on from the last one until the clock is past
+/// it.
 pub(crate) fn append_event(
     tx: &Transaction<'_>,
     account: i64,
@@ -322,21 +358,31 @@ pub(crate) fn append_event(
         _ => now_micros,
     };
     let time = i64::try_from(micros).map_err(|_| Error::Corrupt("a time out of range"))?;
-    tx.prepare_cached("INSERT INTO event (account, time, frame) VALUES (?1, ?2, x'')")?
-        .execute((account, time))?;
-    let seq = tx.last_insert_rowid();
+    let seq = next_number(noted(tx, "event")?, now_micros)
+        .ok_or(Error::Corrupt("no later event number can be given"))?;
     let mut frame = Vec::new();
     encode_event(seq, micros, event, &mut frame);
-    tx.prepare_cached("UPDATE event SET frame = ?2 WHERE seq = ?1")?
-        .execute((seq, frame))?;
+    tx.prepare_cached("INSERT INTO event (seq, account, time, frame) VALUES (?1, ?2, ?3, ?4)")?
+        .execute((seq, account, time, frame))?;
     Ok(seq)
+}
+
+/// One of the numbers written down about the log, 0 if it is not there:
+/// `event`, the last number given out; `event_trimmed`, that of the newest
+/// event trimmed away; `event_kept`, how many events there are.
+fn noted(conn: &Connection, name: &str) -> Result<i64, Error> {
+    let number = conn
+        .prepare_cached("SELECT seq FROM sqlite_sequence WHERE name = ?1")?
+        .query_row([name], |row| row.get(0))
+        .optional()?;
+    Ok(number.unwrap_or(0))
 }
 
 /// Removes a few of the oldest events, if they are older than the log
 /// keeps. Only from the front: it stops at the first event young enough to
-/// keep, so the log never has a gap that a reader's cursor could fall into,
-/// even in a store whose events were stamped out of order. A reader that
-/// trimming overtakes is told so (`OutdatedCursor`).
+/// keep, so that one number says what is gone, even in a store whose events
+/// were stamped out of order. A reader that trimming overtakes is told so
+/// (`OutdatedCursor`).
 ///
 /// Which clock was wrong, the one that stamped an event or the one reading
 /// it now, cannot be told from the stamps alone. A run of events stamped
@@ -352,61 +398,51 @@ pub(crate) fn append_event(
 fn trim_events(tx: &Transaction<'_>, micros: u64) -> Result<(), Error> {
     let cutoff = i64::try_from(micros.saturating_sub(KEEP_EVENTS_MICROS)).unwrap_or(i64::MAX);
     let ahead = i64::try_from(micros.saturating_add(KEEP_EVENTS_MICROS)).unwrap_or(i64::MAX);
+    // At most this many go in each commit.
     let front: Vec<(i64, i64)> = tx
         .prepare_cached("SELECT seq, time FROM event ORDER BY seq LIMIT ?1")?
         .query_map([TRIM_PER_COMMIT], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    let Some(&(first, _)) = front.first() else {
-        return Ok(());
-    };
-    // At most this many from the front, each commit.
-    let limit = first + TRIM_PER_COMMIT - 1;
-    let mut last_old = None;
-    let mut at = first;
-    while at <= limit {
-        let Some(&(seq, time)) = front.iter().find(|(seq, _)| *seq >= at) else {
-            break;
-        };
+    // How many of them are to go.
+    let mut old = 0;
+    while let Some(&(seq, time)) = front.get(old) {
         if time < cutoff {
-            last_old = Some(seq);
-            at = seq + 1;
-            continue;
-        }
-        if time <= ahead {
+            old += 1;
+        } else if time <= ahead {
             break;
-        }
-        // A run far ahead: the first event after it, within a bounded
-        // look, so that a commit's cost stays bounded too. A longer run is
-        // left to the count of events kept.
-        let after: Option<(i64, i64)> = tx
-            .prepare_cached(
-                "SELECT seq, time FROM event WHERE seq > ?1 AND seq <= ?1 + ?3 AND time <= ?2
-                 ORDER BY seq LIMIT 1",
-            )?
-            .query_row((seq, ahead, RUN_LOOK), |row| Ok((row.get(0)?, row.get(1)?)))
-            .optional()?;
-        match after {
-            Some((after, time)) if time < cutoff => {
-                last_old = Some((after - 1).min(limit));
-                at = after;
+        } else {
+            // A run far ahead: it goes by the first event after it.
+            match after_run(tx, seq, ahead)? {
+                Some((after, time)) if time < cutoff => {
+                    old = front.iter().take_while(|(seq, _)| *seq < after).count();
+                }
+                _ => break,
             }
-            _ => break,
         }
     }
-    // Event numbers have no gaps, so the count is the span.
-    let newest: i64 = tx
-        .prepare_cached("SELECT max(seq) FROM event")?
-        .query_row([], |row| row.get(0))?;
-    let over = newest - first + 1 - MAX_EVENTS_KEPT;
-    if over > 0 {
-        let last = first + over.min(TRIM_PER_COMMIT) - 1;
-        last_old = Some(last_old.map_or(last, |old: i64| old.max(last)));
-    }
-    if let Some(last) = last_old {
+    let over = noted(tx, "event_kept")?.saturating_sub(MAX_EVENTS_KEPT);
+    let over = usize::try_from(over).unwrap_or(0).min(front.len());
+    if let Some(&(last, _)) = old.max(over).checked_sub(1).and_then(|i| front.get(i)) {
         tx.prepare_cached("DELETE FROM event WHERE seq <= ?1")?
             .execute([last])?;
     }
     Ok(())
+}
+
+/// The first event after the one numbered `seq` whose time is no later than
+/// `ahead`, by its number and time, within a bounded look, so that a commit's
+/// cost stays bounded too. A longer run is left to the count of events kept.
+fn after_run(tx: &Transaction<'_>, seq: i64, ahead: i64) -> Result<Option<(i64, i64)>, Error> {
+    let mut stmt =
+        tx.prepare_cached("SELECT seq, time FROM event WHERE seq > ?1 ORDER BY seq LIMIT ?2")?;
+    let mut rows = stmt.query((seq, RUN_LOOK))?;
+    while let Some(row) = rows.next()? {
+        let found: (i64, i64) = (row.get(0)?, row.get(1)?);
+        if found.1 <= ahead {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
 }
 
 impl Store {
@@ -984,25 +1020,36 @@ impl Store {
 
     /// The events after `after`, oldest first, up to 64 of them and about
     /// `max_bytes` of frames: at least one if there is one, however large.
-    pub fn next_events(&self, after: i64, max_bytes: usize) -> Result<Vec<(i64, Vec<u8>)>, Error> {
-        let mut stmt = self
-            .conn
-            .prepare_cached("SELECT seq, frame FROM event WHERE seq > ?1 ORDER BY seq LIMIT 64")?;
+    /// With them, whether others after it are gone already. Both are of one
+    /// moment, since another process may be trimming.
+    pub fn next_events(&self, after: i64, max_bytes: usize) -> Result<NextEvents, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT seq, frame,
+                (SELECT seq FROM sqlite_sequence WHERE name = 'event_trimmed') > max(?1, 0)
+             FROM event WHERE seq > ?1 ORDER BY seq LIMIT 64",
+        )?;
         let mut rows = stmt.query([after])?;
-        let mut out = Vec::new();
+        let mut next = NextEvents::default();
         let mut bytes = 0usize;
         while let Some(row) = rows.next()? {
-            if !out.is_empty() && bytes >= max_bytes {
+            if !next.events.is_empty() && bytes >= max_bytes {
                 break;
             }
             let frame: Vec<u8> = row.get(1)?;
             bytes += frame.len();
-            out.push((row.get(0)?, frame));
+            next.events.push((row.get(0)?, frame));
+            next.missed = row.get::<_, Option<bool>>(2)?.unwrap_or(false);
         }
-        Ok(out)
+        Ok(next)
     }
 
-    /// The numbers of the oldest and newest events kept, if there are any.
+    /// The number of the newest event there has been, or 0 if there was none.
+    pub fn newest_event(&self) -> Result<i64, Error> {
+        noted(&self.conn, "event")
+    }
+
+    /// The numbers of the oldest and newest events kept, if there are any. How
+    /// many are kept cannot be told from them, since numbers have gaps.
     pub fn event_range(&self) -> Result<Option<(i64, i64)>, Error> {
         let (low, high): (Option<i64>, Option<i64>) =
             self.conn

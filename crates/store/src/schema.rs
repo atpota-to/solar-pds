@@ -7,7 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 const APPLICATION_ID: i64 = 0x7350_4453;
 
 /// The newest schema this code understands.
-const VERSION: i64 = 12;
+const VERSION: i64 = 13;
 
 /// The modules this code knows, and the newest version of each one's tables
 /// it understands. A module's tables have a version of their own, in the
@@ -65,7 +65,7 @@ struct Migration {
 /// What takes a store from each version to the next: the first entry from 1
 /// to 2, and so on. A new store is made at version 1 and brought up through
 /// all of them, so there is one path to the newest schema, not two.
-const MIGRATIONS: [Migration; 11] = [
+const MIGRATIONS: [Migration; 12] = [
     // An export of what is new since a revision reads these, so its cost
     // follows the size of the difference and not of the repo. Each also
     // holds the table's own key, which is the order a piece resumes in.
@@ -353,6 +353,36 @@ CREATE TABLE account_key (
     key     BLOB NOT NULL,
     PRIMARY KEY (account, name)
 ) STRICT, WITHOUT ROWID;
+",
+        then: None,
+    },
+    // Event numbers with gaps: what could be told from the numbers alone
+    // while they had none.
+    Migration {
+        sql: "
+-- Two more numbers in the table where SQLite keeps the last one it gave out
+-- for each table: that of the newest event trimmed away, 0 if none was, and
+-- how many events there are. They are in there because every new event writes
+-- that page as it is. A table of their own would be one page more in every
+-- commit.
+INSERT INTO sqlite_sequence (name, seq) VALUES
+    ('event_trimmed', coalesce(
+        (SELECT min(seq) - 1 FROM event),
+        (SELECT seq FROM sqlite_sequence WHERE name = 'event'),
+        0)),
+    ('event_kept', (SELECT count(*) FROM event));
+
+-- Kept right by the table itself, whoever writes: a program of version 12 may
+-- still be running on this file.
+CREATE TRIGGER event_comes AFTER INSERT ON event
+BEGIN
+    UPDATE sqlite_sequence SET seq = seq + 1 WHERE name = 'event_kept';
+END;
+CREATE TRIGGER event_goes AFTER DELETE ON event
+BEGIN
+    UPDATE sqlite_sequence SET seq = seq - 1 WHERE name = 'event_kept';
+    UPDATE sqlite_sequence SET seq = max(seq, OLD.seq) WHERE name = 'event_trimmed';
+END;
 ",
         then: None,
     },

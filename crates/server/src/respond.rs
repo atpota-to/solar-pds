@@ -209,6 +209,8 @@ pub enum Body {
         /// Every `X-Forwarded-For` header, joined in order with commas:
         /// the addresses the proxies in front give, the nearest last.
         forwarded_for: Option<String>,
+        /// What the client calls itself, for the log.
+        user_agent: Option<String>,
     },
 }
 
@@ -1300,6 +1302,7 @@ fn subscribe(_: &App, request: &Request<'_>) -> Handled {
         body: Body::Subscribe {
             cursor,
             forwarded_for: forwarded_for(request),
+            user_agent: request.header("user-agent").map(str::to_owned),
         },
     })
 }

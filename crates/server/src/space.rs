@@ -48,7 +48,7 @@ mod whole;
 mod writes;
 
 pub(crate) use memory::SpaceMemory;
-pub(crate) use notifier::Notifier;
+pub(crate) use notifier::{Lines, Notifier, Room};
 
 use crate::oauth::{EXPOSED, Errand, Memory, Missing, NoTurn, Trouble, add, hold};
 use crate::respond::auth::{auth_failure, authenticate};

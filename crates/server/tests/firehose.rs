@@ -20,10 +20,12 @@ use solarpds_syntax::Tid;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DID: &str = "did:plc:ffffffffffffffffffffffff";
 const START: u64 = 1_800_000_000_000_000;
+const MINUTE: u64 = 60 * 1_000_000;
+const HOUR: u64 = 60 * MINUTE;
 
 struct Server {
     address: SocketAddr,
@@ -42,11 +44,27 @@ fn key() -> SigningKey {
     SigningKey::from_bytes(Curve::K256, &[0x31; 32]).unwrap()
 }
 
+/// The machine's clock, in microseconds since 1970: what the server goes by.
+fn clock() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    u64::try_from(since.as_micros()).unwrap()
+}
+
+/// The number of an event at a time.
+fn at(micros: u64) -> i64 {
+    i64::try_from(micros).unwrap()
+}
+
 fn start(name: &str, limits: Limits) -> Server {
+    start_made(name, limits, START)
+}
+
+/// A server whose store was made, with its account, at `made`.
+fn start_made(name: &str, limits: Limits, made: u64) -> Server {
     let dir = TempDir::new(name);
     let path = dir.file("s.db");
     let store = Store::open(&path).unwrap();
-    store.create_account(DID, &key(), START).unwrap();
+    store.create_account(DID, &key(), made).unwrap();
     let app = App::new(
         store,
         Config {
@@ -67,32 +85,37 @@ fn start(name: &str, limits: Limits) -> Server {
 /// Writes `count` posts through a second connection to the store, as another
 /// process would. Returns the last event's number.
 fn write_posts(server: &Server, from: u64, count: u64) -> i64 {
-    let store = Store::open_existing(&server.path).unwrap();
     let mut last = 0;
     for n in from..from + count {
-        let mut record = Vec::new();
-        Encoder::new(&mut record)
-            .map(2)
-            .text("text")
-            .text(&format!("post {n}"))
-            .text("$type")
-            .text("app.bsky.feed.post");
-        let rkey = Tid::from_parts(START + n, 0).unwrap().to_string();
-        last = store
-            .write(
-                DID,
-                &[RecordWrite::Create {
-                    collection: "app.bsky.feed.post",
-                    rkey: &rkey,
-                    record: &record,
-                }],
-                START + 1000 * n,
-            )
-            .unwrap()
-            .seq
-            .unwrap();
+        last = write_post(server, n, START + 1000 * n);
     }
     last
+}
+
+/// The same for one post, written at `now`.
+fn write_post(server: &Server, n: u64, now: u64) -> i64 {
+    let store = Store::open_existing(&server.path).unwrap();
+    let mut record = Vec::new();
+    Encoder::new(&mut record)
+        .map(2)
+        .text("text")
+        .text(&format!("post {n}"))
+        .text("$type")
+        .text("app.bsky.feed.post");
+    let rkey = Tid::from_parts(START + n, 0).unwrap().to_string();
+    let create = RecordWrite::Create {
+        collection: "app.bsky.feed.post",
+        rkey: &rkey,
+        record: &record,
+    };
+    store.write(DID, &[create], now).unwrap().seq.unwrap()
+}
+
+/// The numbers of all events that are kept.
+fn kept(server: &Server) -> Vec<i64> {
+    let store = Store::open_existing(&server.path).unwrap();
+    let events = store.events_after(0, 1000).unwrap();
+    events.into_iter().map(|(seq, _)| seq).collect()
 }
 
 #[derive(Debug)]
@@ -226,6 +249,23 @@ impl Client {
         )
     }
 
+    /// The next message is the one that says some events are missing.
+    fn is_told(&mut self) {
+        let (header, body) = self.message();
+        assert_eq!(kind(&header), "#info", "{body:?}");
+        let name = Value::Text("OutdatedCursor".into());
+        assert_eq!(body.get("name"), Some(&name));
+    }
+
+    /// The next message is that the cursor is in the future, and the last.
+    fn is_turned_away(&mut self) {
+        let (header, body) = self.message();
+        assert_eq!(header.get("op"), Some(&Value::Int(-1)));
+        assert_eq!(body.get("error"), Some(&Value::Text("FutureCursor".into())));
+        let (opcode, _) = self.frame().unwrap();
+        assert_eq!(opcode, 0x8);
+    }
+
     fn send(&mut self, opcode: u8, payload: &[u8]) {
         let mask = [7, 1, 3, 9];
         let mut out = vec![0x80 | opcode, 0x80 | payload.len() as u8];
@@ -268,7 +308,8 @@ fn a_cursor_replays_and_then_events_arrive_as_they_happen() {
         }
         seen.push(seq(&body));
     }
-    assert_eq!(seen, (1..=last).collect::<Vec<_>>());
+    assert_eq!(seen, kept(&server));
+    assert_eq!(seen.len(), 33);
     // A write by another connection, as by another process, reaches the
     // subscriber at once: the store tells the server through its socket.
     let next = write_posts(&server, 30, 1);
@@ -276,7 +317,8 @@ fn a_cursor_replays_and_then_events_arrive_as_they_happen() {
     // Without the socket, a write is found when the client next says
     // anything: here, a ping, which is answered.
     std::fs::remove_file(path_with(&server.path, ".poke")).unwrap();
-    let after = write_posts(&server, 31, 2);
+    let last_but_one = write_posts(&server, 31, 1);
+    let after = write_posts(&server, 32, 1);
     client
         .stream
         .set_read_timeout(Some(Duration::from_millis(300)))
@@ -306,7 +348,7 @@ fn a_cursor_replays_and_then_events_arrive_as_they_happen() {
         }
     }
     assert!(pong);
-    assert_eq!(got, vec![after - 1, after]);
+    assert_eq!(got, [last_but_one, after]);
     // The client says goodbye; the server answers and closes.
     client.send(0x8, &1000u16.to_be_bytes());
     let (opcode, _) = client.frame().unwrap();
@@ -409,37 +451,107 @@ fn a_negative_cursor_replays_from_the_start() {
     let server = start("firehose-negative", Limits::default());
     write_posts(&server, 0, 2);
     let mut client = subscribe(&server, "?cursor=-5").unwrap();
-    assert_eq!(seq(&client.message().1), 1);
+    assert_eq!(seq(&client.message().1), kept(&server)[0]);
 }
 
 #[test]
 fn cursors_from_the_future_and_the_past() {
     let server = start("firehose-cursors", Limits::default());
     let last = write_posts(&server, 0, 10);
-    // Ahead of every event: an error, and the end.
-    let mut client = subscribe(&server, &format!("?cursor={}", last + 1)).unwrap();
-    let (header, body) = client.message();
-    assert_eq!(header.get("op"), Some(&Value::Int(-1)));
-    assert_eq!(body.get("error"), Some(&Value::Text("FutureCursor".into())));
-    let (opcode, _) = client.frame().unwrap();
-    assert_eq!(opcode, 0x8);
+    // Ahead of every event and of the clock: an error, and the end.
+    let ahead = at(clock() + HOUR).max(last + 1);
+    let mut client = subscribe(&server, &format!("?cursor={ahead}")).unwrap();
+    client.is_turned_away();
     // Behind the oldest kept: told so, then everything that is kept.
+    let before = kept(&server);
     let conn = rusqlite::Connection::open(&server.path).unwrap();
-    conn.execute("DELETE FROM event WHERE seq <= 5", [])
+    conn.execute("DELETE FROM event WHERE seq <= ?1", [before[4]])
         .unwrap();
     drop(conn);
-    let mut client = subscribe(&server, "?cursor=2").unwrap();
-    let (header, body) = client.message();
-    assert_eq!(kind(&header), "#info");
-    assert_eq!(
-        body.get("name"),
-        Some(&Value::Text("OutdatedCursor".into()))
-    );
-    assert_eq!(seq(&client.message().1), 6);
+    let mut client = subscribe(&server, &format!("?cursor={}", before[1])).unwrap();
+    client.is_told();
+    assert_eq!(seq(&client.message().1), before[5]);
     // At the newest: nothing until there is something.
     let mut client = subscribe(&server, &format!("?cursor={last}")).unwrap();
     let next = write_posts(&server, 10, 1);
     assert_eq!(seq(&client.message().1), next);
+}
+
+/// A relay goes on from the last number it read under this name. With a new
+/// store behind the name, or a copy put back, that is past every event here,
+/// and it hears of everything that is written from then on.
+#[test]
+fn a_cursor_from_the_store_before_this_one_hears_what_is_written_from_now_on() {
+    let now = clock();
+    let server = start_made("firehose-new-store", Limits::default(), now - HOUR);
+    let mut reads = Vec::new();
+    // The last, by a clock a little ahead of this one: the number of what is
+    // written next may be lower than the cursor, and it is sent as well.
+    for cursor in [now - 30 * MINUTE, now, now + 2 * MINUTE] {
+        reads.push(subscribe(&server, &format!("?cursor={cursor}")).unwrap());
+    }
+    let next = write_post(&server, 0, now);
+    assert_eq!(next, at(now));
+    let after = write_post(&server, 1, now + 1);
+    for mut client in reads {
+        assert_eq!(seq(&client.message().1), next);
+        assert_eq!(seq(&client.message().1), after);
+    }
+    // One from a store that counted from 1 has seen none of these.
+    let mut client = subscribe(&server, "?cursor=4711").unwrap();
+    assert_eq!(seq(&client.message().1), at(now - HOUR));
+    // Only a clock that is wrong gives a number an hour from now.
+    let mut client = subscribe(&server, &format!("?cursor={}", now + HOUR)).unwrap();
+    client.is_turned_away();
+}
+
+/// Numbers have gaps, and a reader is told that it has missed something only if
+/// an event after its cursor was trimmed: at the start, and on the way.
+#[test]
+fn a_reader_is_told_of_what_was_trimmed_and_not_of_a_gap() {
+    let server = start("firehose-outdated", Limits::default());
+    write_posts(&server, 0, 3);
+    let all = kept(&server);
+    let conn = rusqlite::Connection::open(&server.path).unwrap();
+    conn.execute("DELETE FROM event WHERE seq <= ?1", [all[3]])
+        .unwrap();
+    assert!(all[4] > all[3] + 1);
+    let from = |cursor: i64| subscribe(&server, &format!("?cursor={cursor}")).unwrap();
+    for cursor in [0, all[0], all[3] - 1] {
+        let mut client = from(cursor);
+        client.is_told();
+        assert_eq!(seq(&client.message().1), all[4]);
+        // Once is enough.
+        assert_eq!(seq(&client.message().1), all[5]);
+    }
+    // The first has read the last of the trimmed ones, and the next begins
+    // inside the gap.
+    let mut clients = [from(all[3]), from(all[3] + 1)];
+    for client in &mut clients {
+        assert_eq!(seq(&client.message().1), all[4]);
+        assert_eq!(seq(&client.message().1), all[5]);
+    }
+    // All that it has read goes, and nothing that it has not.
+    conn.execute("DELETE FROM event", []).unwrap();
+    let next = write_posts(&server, 9, 1);
+    for client in &mut clients {
+        assert_eq!(seq(&client.message().1), next);
+    }
+    // Two come, and the first is gone before anybody was told of it.
+    conn.execute_batch(
+        "BEGIN;
+         INSERT INTO event (account, time, frame) VALUES (1, 1, x'');
+         DELETE FROM event WHERE seq = last_insert_rowid();
+         COMMIT;",
+    )
+    .unwrap();
+    let next = write_posts(&server, 10, 1);
+    let after = write_posts(&server, 11, 1);
+    for client in &mut clients {
+        client.is_told();
+        assert_eq!(seq(&client.message().1), next);
+        assert_eq!(seq(&client.message().1), after);
+    }
 }
 
 #[test]
