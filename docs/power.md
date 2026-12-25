@@ -314,6 +314,55 @@ the Pi that talks to it, runs:
 - once the Pi has the time: `solarpds wake store.db --crawl bsky.network
   --hostname pds.example.com`.
 
+### with systemd
+
+The last two are systemd's to do.
+[`deploy/solarpds.service`](../deploy/solarpds.service) starts the server at
+boot, and [trying it](trying-it.md) has the steps for putting it there. A box
+with no supervisor needs no more than that: its store says awake, and writes are
+open from the start.
+
+On a box with one, the server is started with `--waking`. `sudo systemctl edit
+solarpds` opens a file for what is to be different, which gets these lines. The
+empty one takes the line of the service file away:
+
+```text
+[Service]
+ExecStart=
+ExecStart=/usr/local/bin/solarpds serve /var/lib/solarpds/store.db --hostname pds.example.com --waking
+```
+
+The checklist is a service of its own, `/etc/systemd/system/solarpds-wake.service`,
+which runs once in each boot. `sudo systemctl enable solarpds-wake` sees to that:
+
+```text
+[Unit]
+Description=The wake checklist of Solar PDS
+After=solarpds.service time-sync.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=solarpds
+ExecStart=/usr/local/bin/solarpds wake /var/lib/solarpds/store.db --crawl bsky.network --hostname pds.example.com
+
+[Install]
+WantedBy=multi-user.target
+```
+
+If a check fails, writes stay closed, `sudo systemctl status solarpds-wake` says
+which it was, and `sudo systemctl restart solarpds-wake` runs them again. Both
+services come after `time-sync.target`, which waits for the clock only where
+[something is told to](trying-it.md#the-program-its-user-and-the-clock). There
+the server waits for it too, and nothing can be read until the time is known.
+
+Whatever the supervisor runs, it runs as the user that has the store, as in
+`sudo -u solarpds solarpds wind-down /var/lib/solarpds/store.db`.
+
+Both files were tried on the machine that [trying it](trying-it.md) tells of: with
+the plug pulled after a wind-down and without one, and with a store whose newest
+event was a minute ahead of the clock. No box with a supervisor has run them.
+
 ## what is not done
 
 - The supervisor, the e-ink screen and halting the Pi.

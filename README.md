@@ -27,8 +27,9 @@ cuts out.
 > [`docs/identity.md`](docs/identity.md) say what is built, how it is checked
 > and what it costs; [`docs/targets.md`](docs/targets.md) says where it builds
 > and how far it is from fitting an ESP32-S3.
-> [`docs/trying-it.md`](docs/trying-it.md) has the steps for trying it with
-> the Bluesky app, not yet run end to end.
+> [`docs/trying-it.md`](docs/trying-it.md) has the steps for putting it on a
+> machine and trying it with the Bluesky app, followed so far in a closed
+> network and not on the internet.
 
 The name comes from the first setup we're tuning for: a Raspberry Pi Zero 2 W on
 a 10–20 W solar panel and a ~75 Wh battery. The software shouldn't depend on
@@ -49,8 +50,9 @@ the only thing that changes between them is how it learns about its power.
 | [`docs/oauth.md`](docs/oauth.md) | Signing in to apps with OAuth: how to use it, what the page shows, how a session works, where it differs from the reference and why, and what is not done |
 | [`docs/spaces.md`](docs/spaces.md) | Spaces, atproto's permissioned data: who can read what is written in one, how to turn them on, the two parts this server plays, where it differs from the reference, what they cost, and what is not done |
 | [`docs/identity.md`](docs/identity.md) | An account's DID and keys: making one, the key for spaces, and moving an account in from another PDS and out again |
-| [`docs/trying-it.md`](docs/trying-it.md) | The steps for trying it with the Bluesky app and with an app that uses OAuth |
+| [`docs/trying-it.md`](docs/trying-it.md) | The steps from an empty machine to an account in the Bluesky app and in an app that uses OAuth: the name and the certificate, the account, the service, the relay, and how to keep it running |
 | [`docs/targets.md`](docs/targets.md) | Where it builds and what was checked there: ARM under emulation, the static binaries and their size, the heap and stack the store needs at small cache sizes, and what the measurements say about an ESP32-S3 |
+| [`deploy/solarpds.service`](deploy/solarpds.service) | The systemd service that starts the server at boot and keeps it running |
 | [`crates/`](crates) | The core, in four crates that need no operating system: `syntax`, `drisl`, `mst` and `repo`. `http`, which reads requests and writes responses, `lexicon`, which checks records, `oauth`, the rules of signing in to apps, and `space`, those of spaces, need none either. Then `store`, which puts repos in a SQLite file, `fetch`, which asks other servers, `server`, which answers requests, and `cli`, the `solarpds` command |
 | [`tools/`](tools), [`probes/`](probes), [`budgets.toml`](budgets.toml) | `repocheck` verifies and measures real repo exports; the footprint probe and the budget script keep size, memory and idle wake-ups from creeping up, and CI fails a change that pushes one over |
 | [`tests/vectors`](tests/vectors) | A pinned copy of the official atproto interop test files, and what the reference answers about OAuth and spaces |
@@ -74,7 +76,8 @@ is the option of a smaller board, and better use of the power it has:
 - **Small enough for small boards.** A Pi Zero 2 W has 512 MB of memory and
   idles at about 0.6 W. The longer-term dare is an ESP32-S3 with 8 MB of PSRAM,
   at an estimated third of that.
-- **One binary, one SQLite file, blobs on disk.** An update is a file copy, and a
+- **One binary, one SQLite file, blobs on disk.** An
+  [update](docs/trying-it.md#keeping-it-running) is a file copy, and a
   [backup](docs/power.md#making-a-copy) is a copy of the store and of the folder
   its blobs are in.
 - **Heavy work waits for spare power.** Backups, repo exports and other big jobs

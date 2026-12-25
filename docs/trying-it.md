@@ -4,25 +4,128 @@ Step 4 of the [build plan](build-plan.md) is done when a post with an
 image, a video, a custom feed and a direct message all work from the
 official app. That check needs a phone, a public host name and an account
 in the PLC directory, none of which the work so far has had. These are the
-steps for running it. **Nobody has run them end to end yet**: each command
-is tested on its own, against stand-ins, as [server](server.md) and
-[identity](identity.md) say, and the first real run will find what that
+steps for running it, from an empty machine to a server that comes back by
+itself after a power cut.
+
+**Nobody has run them on the internet yet.** On 25 December 2026 they were
+followed word for word on a fresh Ubuntu 24.04, in a closed network with
+stand-ins for what is out there; [below](#what-was-tried-and-what-was-not) is
+what that shows and what it does not. The first real run will find what it
 missed. Use a throwaway account.
+
+The order matters. Making the account publishes its DID for good, so
+whatever can be looked at before that is looked at before: the name, the
+ports, the certificate and the clock.
+
+Wherever `pds.example.com` stands, write the server's own name.
 
 ## what it needs
 
-- A machine the internet can reach on port 443, a Pi or anything else
-  running Linux.
-- A host name for it, say `pds.example.com`, with its DNS pointing there.
-- [Caddy](https://caddyserver.com), or another proxy that gets a TLS
-  certificate and passes requests on with an `X-Forwarded-For` header. The
-  server speaks plain HTTP and expects to be reached only through one.
-- `jq`, for one step.
-- The program, built for the machine: `cargo build --release`, which leaves
-  it in `target/release/solarpds`, or `tools/build-static.sh aarch64` for a
-  Pi, which puts a single static file in
-  `target/aarch64-unknown-linux-musl/release/solarpds`. The commands below
-  call it `solarpds`, so copy it to where the shell looks for programs.
+- A machine that stays on and runs Linux with systemd: a small rented one,
+  a Pi or anything else. The internet has to reach it on ports 443 and 80.
+  At home that means having the router pass both on to it, and a line with
+  an address of its own, which not every home line has.
+- A host name for it, say `pds.example.com`, with its DNS pointing there: an
+  A record for IPv4, and an AAAA record only if IPv6 gets through as well.
+- [Caddy](https://caddyserver.com), which gets a TLS certificate and passes
+  requests on. The server speaks plain HTTP and expects to be reached only
+  through a proxy. [Another one](#another-proxy) has more to be told.
+- `curl` and `jq`.
+- A phone with the Bluesky app, and a second, ordinary Bluesky account: to
+  see from elsewhere what the first one posts, and to write messages to.
+- The program, built for the machine, and `deploy/solarpds.service` from this
+  repository. `cargo build --release` leaves the program in
+  `target/release/solarpds`; it takes Rust, of which `rustup` installs the
+  right version by itself, and a C compiler (`sudo apt install
+  build-essential`). A Pi is given one that was built elsewhere:
+  `tools/build-static.sh aarch64` puts a single static file in
+  `target/aarch64-unknown-linux-musl/release/solarpds`. That needs Zig too;
+  the head of the script says how to get it. With `x86_64` the script makes one
+  for a rented machine too small to build on. There is nothing ready to
+  download.
+
+## the name, the ports and the certificate
+
+Caddy comes first, with nothing behind it yet. Its site says how to install
+it; on Ubuntu 24.04 `sudo apt install caddy` does, and has it start at boot.
+Then, on the machine:
+
+```sh
+sudo tee /etc/caddy/Caddyfile <<'end'
+pds.example.com {
+	reverse_proxy 127.0.0.1:2583
+}
+end
+sudo systemctl reload caddy
+```
+
+Now look at it from outside: from a computer somewhere else, since from the
+same machine or the same home it can seem to work when it does not.
+
+```sh
+curl -i https://pds.example.com/
+```
+
+This has to say `HTTP/2 502` and `server: Caddy`. The 502 is what is wanted.
+The name led here, the port is open, the certificate is good, and there is
+nothing behind Caddy yet. With no computer elsewhere, open the address on a
+phone that is not on the Wi-Fi: an empty page or one about an error 502, and no
+warning about the connection. Anything else has to be put right before going
+on:
+
+| what `curl` says | what to look at |
+| --- | --- |
+| `Could not resolve host` | the DNS record: it is not there, or not to be seen yet |
+| `Failed to connect`, or nothing for a long time | port 443: the router, a firewall, the address in the record; or Caddy is not running |
+| `tlsv1 alert internal error` | Caddy has no certificate yet. It has to be reached from outside to get one. It tries again by itself, a minute later the first time, and `sudo journalctl -u caddy` says why it failed |
+| another answer, or another `server:` | the name leads to somebody else, or Caddy has not taken the new file |
+
+## the program, its user and the clock
+
+Copy the two files, `solarpds` and `solarpds.service`, to the machine. There:
+
+```sh
+sudo install -m 755 solarpds /usr/local/bin/
+sudo useradd --system --home-dir /var/lib/solarpds --shell /usr/sbin/nologin solarpds
+sudo install -d -m 700 -o solarpds -g solarpds /var/lib/solarpds
+```
+
+The server runs as a user of its own, `solarpds`, whose folder nobody else
+can look into. **Every command on the store is run as that user**, with
+`sudo -u solarpds` in front. Without it the program says that there is no store
+at that path, as it may not look. With `sudo` alone a new store belongs to root,
+and the server cannot open it. If that has happened, this puts it right:
+
+```sh
+sudo chown -R solarpds: /var/lib/solarpds
+```
+
+The other documents write `solarpds accounts store.db` for what is `sudo -u
+solarpds solarpds accounts /var/lib/solarpds/store.db` here.
+
+Then the clock:
+
+```sh
+timedatectl
+```
+
+It has to show the right time and say `System clock synchronized: yes`. What is
+written here is dated and numbered by the clock, starting with the account
+itself, and cannot be dated again. Bluesky's relay refuses what is more than five
+minutes ahead of its own clock, so an account made while this one was far ahead
+stays unseen until that day.
+
+A machine that does not keep the time while it is off, as most Pis do not,
+starts with an old one and gets the right one from the network a little later.
+Have the server wait for that:
+
+```sh
+sudo systemctl enable systemd-time-wait-sync.service
+```
+
+That is for a clock which systemd sets, as on Ubuntu 24.04. Where chrony does,
+the service is `chrony-wait.service`. Leave it out on a machine that is never
+given the time by the network: systemd's would keep the server waiting for ever.
 
 ## the account
 
@@ -34,7 +137,7 @@ and a mistake can be corrected by a later operation, not taken back.
 
 Whoever holds the store can move the account anywhere. A recovery key of
 your own, listed first, lets you take it back without the store. One way to
-make one, kept somewhere other than the machine:
+make one:
 
 ```sh
 head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > recovery.key
@@ -43,47 +146,126 @@ chmod 600 recovery.key
 # made only to print it, and sent nowhere.
 recovery="$(solarpds plc genesis recovery.key --handle x.invalid --pds x.invalid \
   | jq -r '.operation.rotationKeys[0]')"
+echo "$recovery"
 ```
+
+The last line has to print something that begins with `did:key:`. That the
+operation names no key for spaces, as it says as well, does not matter: this DID
+is thrown away. Keep `recovery.key` somewhere other than the machine, and
+delete it there. No command here uses it yet. The reference's own library does,
+and in a closed network it pointed the DID at another server with that key alone.
 
 Then the account, with the handle the host name itself, which the server
-can vouch for without any DNS record of its own, and app passwords: an
-ordinary one, and a privileged one, which direct messages need.
+can vouch for without any DNS record of its own:
 
 ```sh
-solarpds create-account store.db --handle pds.example.com \
-  --hostname pds.example.com --recovery-key "$recovery"
-did="$(solarpds accounts store.db | awk '{print $1}')"
-solarpds app-password store.db "$did" create phone
-solarpds app-password store.db "$did" create phone-messages --privileged
+sudo -u solarpds solarpds create-account /var/lib/solarpds/store.db \
+  --handle pds.example.com --hostname pds.example.com --recovery-key "$recovery"
 ```
 
-Each app password is printed once. Without `--recovery-key` the store's key
-is the only one. The store is then all there is to have the account by, so
-[make a copy](power.md#making-a-copy) of it once the account is made, and keep
-that somewhere safe as well.
+It says which DID it made. Whatever else it says, or if it was cut off, the very
+same command again goes on with the DID it has begun, and never makes a second
+one. If the handle leads to another DID already, it stops before anything is
+sent.
+
+Without `--recovery-key` the store's key is the only one, and the store is then
+all there is to have the account by.
+
+Then what the app will need: app passwords, an ordinary one and a privileged
+one, which direct messages take, and the date of birth, in the last line. Each
+password is printed once.
+
+```sh
+did="$(sudo -u solarpds solarpds accounts /var/lib/solarpds/store.db \
+  | awk '$2 == "pds.example.com" { print $1 }')"
+sudo -u solarpds solarpds app-password /var/lib/solarpds/store.db "$did" create phone
+sudo -u solarpds solarpds app-password /var/lib/solarpds/store.db "$did" \
+  create phone-messages --privileged
+sudo -u solarpds solarpds birth-date /var/lib/solarpds/store.db "$did" 1990-01-31
+```
+
+An app that signs in with an app password may neither see the date of birth nor
+set it, here as in the reference, so if the app asks for it, it cannot keep the
+answer. The command can. Apps are told only whether the person is over 13, 16
+and 18.
+
+Make a copy now, while nothing has the store open and its folder can simply be
+packed up:
+
+```sh
+(umask 077; sudo tar -C /var/lib -c solarpds > solarpds-copy.tar)
+```
+
+It has every key in it, and nothing in it is encrypted. Take it off the machine,
+to where nobody else can read it. Once the server runs, a copy takes [a little
+more](power.md#making-a-copy).
 
 ## the server
 
 ```sh
-solarpds serve store.db --hostname pds.example.com --crawl bsky.network
+sudo cp solarpds.service /etc/systemd/system/
+sudo sed -i 's/--hostname [^ ]*/--hostname pds.example.com/' /etc/systemd/system/solarpds.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now solarpds
+sudo systemctl status solarpds
 ```
 
-It listens on `127.0.0.1:2583` and has the terminal until it is stopped, so
-the commands further down go in another one. A Caddyfile for the proxy in
-front:
+It should say `active (running)`, with `listening on 127.0.0.1:2583` among the
+last lines. From now on it starts at boot, and again five seconds after it ends
+for whatever reason. If it does not run,
+[the log](#keeping-it-running) says why. From outside:
 
-```text
-pds.example.com {
-	reverse_proxy 127.0.0.1:2583
-}
+```sh
+curl https://pds.example.com/xrpc/_health
+curl https://pds.example.com/.well-known/atproto-did
 ```
 
-Caddy passes WebSocket connections on as they are, which the firehose
-needs, and writes `X-Forwarded-For`, which the firehose's limits for each
-address use. `--crawl bsky.network` asks Bluesky's relay to read the
-firehose once the server is listening; until a relay reads it, nothing
-written here reaches the AppView, and the app shows posts made here only on
-this server.
+The first prints a version, the second the DID, which is how others find out
+whose handle `pds.example.com` is.
+
+The service does nothing that a terminal could not: `sudo -u solarpds solarpds
+serve /var/lib/solarpds/store.db --hostname pds.example.com --crawl bsky.network`
+is the same server until the terminal is closed.
+
+## the relay
+
+Nothing written here reaches Bluesky's AppView, and so anybody's app, until a
+relay reads the server's firehose. `--crawl bsky.network`, in the service file,
+has the server ask Bluesky's relay to do that when it starts, and
+[again](server.md#asking-relays) after something has been written. Ask the relay
+what it has made of it:
+
+```sh
+curl "https://bsky.network/xrpc/com.atproto.sync.getHostStatus?hostname=pds.example.com"
+```
+
+| `status` | what it means |
+| --- | --- |
+| `active` | It reads this server, or has begun to try. `seq` is the number of the last event it has read, and -1 until there is one |
+| `offline` | It could not reach the server for about five minutes and has given up. It comes back once it is asked, and says `active` again a few seconds later |
+| `idle` | It has read an event with a later number than any here, as when this server's clock was once far ahead, and has stopped reading. The server's log says so too |
+| `throttled`, `banned` | Whoever runs the relay has decided so |
+| no status, but `HostNotFound` | It was never asked, or could not reach the server when it was. The server's log has its answer |
+
+To ask by hand, which does no harm:
+
+```sh
+solarpds request-crawl bsky.network --hostname pds.example.com
+```
+
+What the relay has of the account is another question, and has no answer yet:
+
+```sh
+curl "https://bsky.network/xrpc/com.atproto.sync.getRepoStatus?did=$did"
+```
+
+Until the first post this says `RepoNotFound`, `account not found`, and all is
+well: the relay hears only of what is written after it has begun to read. After
+the first post it says `"active":true` and a `rev`, which is the `revision` that
+`solarpds accounts` shows.
+
+These are the answers of Bluesky's relay code. Whether `bsky.network` itself
+gives them has not been checked.
 
 ## the app
 
@@ -94,7 +276,22 @@ password. With the privileged one, direct messages should work too.
 What to try, in the order the build plan names them: a post with an image;
 a video (the app hands it to Bluesky's video service, which uploads it here
 with a token this server signed); a custom feed; a direct message. Then the
-timeline, notifications and a profile edit.
+timeline, notifications and a profile edit. Look at the posts with the second
+account as well: only that shows that they got out.
+
+A new post may be missing at first, from the account's own profile too, and a
+changed name or picture may be the old one still. The app shows what Bluesky's
+AppView has, and a post gets there by way of the relay; the reference fills the
+gap with what it knows itself, and this server does not. It should be a matter of
+seconds, though nobody has measured it. If it is still missing after a few
+minutes, ask the relay the two questions above:
+
+- `getHostStatus` does not say `active`: the relay is not reading. Ask it to.
+- `getRepoStatus` says `RepoNotFound`, or an older `rev` than `solarpds accounts`:
+  the relay reads the server but has not taken the post. Look at the clock, and
+  at the server's log.
+- Both are as they should be: the post is out, and what is missing is on the way
+  from the relay to the AppView, where nothing here can help.
 
 ## an app that uses OAuth
 
@@ -103,8 +300,7 @@ this server to ask whether they may come in. That takes the account's own
 password, which is not an app password:
 
 ```sh
-did="$(solarpds accounts store.db | awk '{print $1}')"
-solarpds password store.db "$did"
+sudo -u solarpds solarpds password /var/lib/solarpds/store.db "$did"
 ```
 
 Give the app the handle. It should open a page at
@@ -116,37 +312,134 @@ it asks for; the password and Allow bring the browser back to the app.
 If the app keeps things in [spaces](spaces.md), such as an album for a few or
 a room for members, the same page says which and what it may do there. An
 account made as above has what that takes. One from before this server had
-spaces does not: `serve` says so when it starts, and
-`solarpds spaces on store.db "$did"` sees to it. An app that somebody signed in
-to before that has to be signed in to again. To see what is there afterwards:
+spaces does not: `serve` says so when it starts, and `solarpds spaces on` sees
+to it. An app that somebody signed in to before that has to be signed in to
+again. To see what is there afterwards:
 
 ```sh
-solarpds spaces list store.db "$did"
+sudo -u solarpds solarpds spaces list /var/lib/solarpds/store.db "$did"
 ```
+
+## keeping it running
+
+The comments in [`deploy/solarpds.service`](../deploy/solarpds.service) say what
+each line is for, among them what is closed to the server so that a fault in it
+opens as little as can be.
+
+- **The log** is systemd's journal: `sudo journalctl -u solarpds`, with `-f` to
+  watch it and `-b` for what there is since the machine started. The server
+  writes there what it could not do, and little else. Where there is no folder
+  `/var/log/journal`, the journal is gone after a restart.
+- **After a restart** of the machine the server is there without anybody
+  signing in. Try it once, with `sudo reboot`, and look from outside.
+- **Other options**, such as a second `--crawl`: change the line in
+  `/etc/systemd/system/solarpds.service`, then `sudo systemctl daemon-reload`
+  and `sudo systemctl restart solarpds`.
+- **An update** is another program in the place of the old one. The first
+  command of a newer one may change the store so that the older one refuses it
+  from then on, so keep the folder as it was until the new one has shown that it
+  works. The copy has every key in it, and is closed to others as the folder is.
+
+  ```sh
+  sudo systemctl stop solarpds
+  sudo cp -a /var/lib/solarpds /var/lib/solarpds.before
+  sudo install -m 755 solarpds /usr/local/bin/
+  sudo systemctl start solarpds
+  ```
+
+  To go back, stop the server, put the older program and the older folder in
+  their places, and do what there is to do [after a copy is put
+  back](power.md#after-a-copy-is-put-back).
+- **Pictures on another disk.** `/var/lib/solarpds/store.db.blobs` can be a link
+  to a folder there. The service may write in its own folder only, so the other
+  has to be named: `sudo systemctl edit solarpds`, and under `[Service]`
+  `ReadWritePaths=` with where the link leads.
+- **A box that runs from a battery** has [more to it](power.md#with-systemd).
+
+## another proxy
+
+Only Caddy has been tried in front. Another one has to:
+
+- get the certificate for the name, and renew it;
+- leave the `Host` header as the client wrote it, or the server does not know
+  its own name and answers 404 when others look up the handle;
+- pass WebSocket connections on, which the firehose is;
+- write the client's address into `X-Forwarded-For`, by which the firehose and
+  signing in tell one stranger from another;
+- speak HTTP/1.1 to the server, since a repo is not sent over 1.0;
+- take uploads of up to 128 MiB, and request lines of up to
+  [8,020 bytes](oauth.md#using-it).
+
+Look at each of them: a proxy may do none of this unless it is told to.
 
 ## what is most likely to go wrong
 
+- **The way in.** A home line, a router and a firewall each have a way to keep
+  the port closed. That is why the look from outside comes first.
+- **The relay.** It has to reach this server over the internet, and drops one
+  that it cannot reach for about five minutes. Nothing here has been read by a
+  relay on the internet.
+- **The clock.** Tokens, revisions and record keys come from it. See
+  [above](#the-program-its-user-and-the-clock).
+- **The AppView, the chat service and feed generators.** Each checks the
+  service tokens this server signs by looking up the account's DID. The
+  tokens pass the reference's own verifier; the real services have not
+  seen one. A refusal only in the first minutes may mean that a service has yet
+  to hear of the DID.
+- **Video.** The video service may refuse an account that is very new, or that
+  has no confirmed email address, which none here has. That is a guess, and would
+  say nothing about this server.
 - **OAuth.** No app on the internet has signed in here. The server has to
   fetch what the app says about itself, over TLS 1.3 only, and an app whose
   host speaks nothing newer than 1.2 cannot be let in.
 - **Spaces.** No app that people use has kept anything in one here. Where
   others are in the space, this server and theirs have to reach each other over
   the internet, and that has been done only on one machine.
-- **The relay.** Nothing here has been read by a running relay, only by
-  Bluesky's relay code run as a program. If posts do not reach the AppView,
-  the relay may say why: try
-  `curl "https://bsky.network/xrpc/com.atproto.sync.getRepoStatus?did=$did"`,
-  though whether the relay answers that call has not been checked.
-- **The AppView, the chat service and feed generators.** Each checks the
-  service tokens this server signs by looking up the account's DID. The
-  tokens pass the reference's own verifier; the real services have not
-  seen one.
-- **The clock.** Tokens and record keys come from the machine's clock. A
-  Pi without a real-time clock must have the time set before the server
-  starts.
-- **Preferences.** The birth date is never shown to, or taken from, an app
-  password's session, as in the reference, so the app may ask for it and
-  fail to keep it.
+- **What the app offers and this server does not do.** Changing the handle, the
+  password or the email address, and deleting the account, are not things an app
+  can do here.
 
 Anything that goes wrong is worth writing down with the commands that led
-to it. The server writes what it could not do to standard error.
+to it, and with what the log had to say.
+
+## what was tried and what was not
+
+All of it on one machine, on 25 December 2026:
+
+- **The machine** was a fresh Ubuntu 24.04 in namespaces of its own: its own
+  systemd as the first process, its own Caddy (2.6.2), and somebody who may use
+  `sudo`.
+- **The internet** was a second network at the other end of one wire. The names
+  on this page led there to an authority that gives out certificates as Let's
+  Encrypt does, and looks at port 80 first; to the reference's PLC directory; to
+  Bluesky's relay code of 30 November 2026, in a small program around it; and to
+  stand-ins for the AppView, the chat and video services and a feed's maker,
+  which check the service tokens with the reference's own verifier.
+- **The program** was a release build that trusted the authority of that network
+  as well, once as `cargo build --release` makes it and once as the single static
+  file.
+
+Every block of commands on this page was run, in this order, by a script that
+reads them from the page; the two which are not for everybody, putting the owner
+right and an update, by hand.
+
+What can go wrong was brought about: a name that is not there, a closed port, an
+authority out of reach, a server that was off the network until the relay gave
+it up, after four and a half minutes, and a store made by root. A post with an
+image, a video, the timeline, a feed and the list of conversations were asked
+for with `curl`, as the app asks for them, and the reference's OAuth client
+signed in by way of Chromium. Then the plug was pulled, and another time `sudo
+reboot` was typed, and the server was there again; it was killed, and was back
+after five seconds; the program was exchanged, and the older folder put back;
+the copy was unpacked and read; the pictures were put in a folder elsewhere; and
+the clock was made to come late, with a stand-in for what sets it.
+
+Not tried there: `birth-date`, a second run of `create-account`, a handle that
+leads to somebody else, and the relay being asked again after a write. The program
+was one from just before it had those. Nor were the relay's `idle`, `throttled` and
+`banned`, which are read from its code.
+
+Not tried at all: a phone, the Bluesky app, a real name server, Let's Encrypt,
+`plc.directory`, `bsky.network` and the services behind it, a home line, a Pi, and
+any Linux but this one. The service file passes the check of systemd 257 as well
+as 255.
