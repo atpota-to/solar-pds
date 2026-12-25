@@ -1,0 +1,171 @@
+//! What is asked about an account or the server it is on, and so of nobody
+//! else.
+//!
+//! A method this server does not know is passed on, to the AppView if the
+//! request names no service. That must not happen to one that is about an
+//! account: the body of a `deleteAccount` holds the account's password. The
+//! reference answers all of those itself, so nothing of the kind leaves it.
+//! Here there are fewer, since much of it is done by commands. So the rule goes
+//! by the first part of a name, and holds for a method that nobody has thought
+//! of yet: what begins with one of [`OURS`] stays, but for the few look-ups in
+//! [`LOOKED_UP`].
+//!
+//! What stays and is not answered here is refused before its body is read, with
+//! what to do instead where there is something: this is what an app shows
+//! whoever pressed the button.
+
+use super::Failure;
+use super::auth::{Credentials, not_for_oauth};
+use super::procedure::protected_method;
+
+/// What the names begin with of what is asked of an account's own server.
+const OURS: [&str; 5] = [
+    "com.atproto.admin.",
+    "com.atproto.identity.",
+    "com.atproto.repo.",
+    "com.atproto.server.",
+    "com.atproto.sync.",
+];
+
+/// Resolving a handle: answered here for a handle hosted here, and passed on
+/// for anyone else's.
+pub(super) const RESOLVE_HANDLE: &str = "com.atproto.identity.resolveHandle";
+/// A record: answered here from a repo hosted here, and passed on for any
+/// other, as the reference passes it on.
+pub(super) const GET_RECORD: &str = "com.atproto.repo.getRecord";
+
+/// Those that are passed on all the same, as the reference passes them on. Each
+/// looks up what is public, of accounts and servers elsewhere, and none has
+/// anything secret in it. The reference passes on four more, which it has no
+/// answer for itself: two for admins, and two a server tells a relay, which this
+/// one says itself.
+const LOOKED_UP: [&str; 8] = [
+    RESOLVE_HANDLE,
+    GET_RECORD,
+    "com.atproto.identity.refreshIdentity",
+    "com.atproto.identity.resolveDid",
+    "com.atproto.identity.resolveIdentity",
+    "com.atproto.sync.getHostStatus",
+    "com.atproto.sync.listHosts",
+    "com.atproto.sync.listReposByCollection",
+];
+
+/// Whether a method is never passed on, whatever service a request for it
+/// names. The part of a name that is a domain name means the same in capitals,
+/// and a service may read the rest so too: only the names in [`LOOKED_UP`],
+/// exactly as they are written there, get by. What one server tells another of
+/// a space, in an account's name, is among those no token is made for, and
+/// stays as well.
+pub(super) fn stays_here(nsid: &str) -> bool {
+    let ours = OURS.iter().any(|start| {
+        nsid.get(..start.len())
+            .is_some_and(|begins| begins.eq_ignore_ascii_case(start))
+    });
+    (ours && !LOOKED_UP.contains(&nsid)) || protected_method(nsid)
+}
+
+/// The refusal of a method that [`stays_here`] and is not answered here.
+///
+/// 501 and `MethodNotImplemented`, as for any other method that a server has
+/// not. The reference says 400 and "Bad token method" to an app password that
+/// asks for one of these. The Bluesky app, as we remember it, takes that to mean
+/// that the account's main password is wanted, and there is none that would do it
+/// here. Never 401: the reference's client would refresh its session and ask
+/// again.
+pub(super) fn not_here(nsid: &str, credentials: &Credentials) -> Failure {
+    if protected_method(nsid) {
+        match credentials {
+            // As the reference refuses them to any app that uses OAuth.
+            Credentials::Proved(_) => return not_for_oauth(),
+            Credentials::Refused(why) => return why.clone(),
+            Credentials::None | Credentials::Header(_) => {}
+        }
+    }
+    let message = match instead(&nsid.to_ascii_lowercase()) {
+        Some(instead) => instead.to_owned(),
+        None => format!(
+            "This server has no method {nsid}, and asks no other: it is about an account or \
+             the server it is on"
+        ),
+    };
+    Failure::new(501, "MethodNotImplemented", message)
+}
+
+/// What to say of a method whose work is done another way here, or not at all.
+/// Its name is in lowercase.
+fn instead(nsid: &str) -> Option<&'static str> {
+    Some(match nsid {
+        "com.atproto.server.createapppassword"
+        | "com.atproto.server.listapppasswords"
+        | "com.atproto.server.revokeapppassword" => {
+            "App passwords are made, listed and revoked on the machine this server runs on, \
+             with `solarpds app-password`"
+        }
+        "com.atproto.server.requestpasswordreset"
+        | "com.atproto.server.resetpassword"
+        | "com.atproto.admin.updateaccountpassword" => {
+            "Passwords are made on the machine this server runs on: an app password with \
+             `solarpds app-password`, and the account password that approves apps with \
+             `solarpds password`"
+        }
+        "com.atproto.server.activateaccount"
+        | "com.atproto.server.deactivateaccount"
+        | "com.atproto.admin.updatesubjectstatus" => {
+            "Accounts are activated and deactivated on the machine this server runs on, with \
+             `solarpds activate` and `solarpds deactivate`"
+        }
+        "com.atproto.server.requestaccountdelete"
+        | "com.atproto.server.deleteaccount"
+        | "com.atproto.admin.deleteaccount" => {
+            "This server cannot delete an account. `solarpds deactivate`, on the machine it \
+             runs on, stops it from being served"
+        }
+        "com.atproto.identity.updatehandle" | "com.atproto.admin.updateaccounthandle" => {
+            "This server cannot change a handle. One that has been changed in the account's DID \
+             document is taken over with `solarpds identity`, on the machine it runs on"
+        }
+        "com.atproto.server.createaccount" => {
+            "Accounts are made on the machine this server runs on, with `solarpds \
+             create-account`, or brought from another server with `solarpds move-in`"
+        }
+        "com.atproto.identity.getrecommendeddidcredentials"
+        | "com.atproto.identity.requestplcoperationsignature"
+        | "com.atproto.identity.signplcoperation"
+        | "com.atproto.identity.submitplcoperation"
+        | "com.atproto.repo.importrepo"
+        | "com.atproto.repo.listmissingblobs"
+        | "com.atproto.server.checkaccountstatus"
+        | "com.atproto.server.reservekemkey"
+        | "com.atproto.server.reservesigningkey" => {
+            "Accounts are moved on the machine this server runs on, here with `solarpds \
+             move-in` and away with `solarpds move-out`"
+        }
+        "com.atproto.server.confirmemail"
+        | "com.atproto.server.requestemailconfirmation"
+        | "com.atproto.server.requestemailupdate"
+        | "com.atproto.server.updateemail"
+        | "com.atproto.admin.sendemail"
+        | "com.atproto.admin.updateaccountemail" => {
+            "This server keeps no email address and sends no email"
+        }
+        "com.atproto.server.createinvitecode"
+        | "com.atproto.server.createinvitecodes"
+        | "com.atproto.server.getaccountinvitecodes"
+        | "com.atproto.admin.disableaccountinvites"
+        | "com.atproto.admin.disableinvitecodes"
+        | "com.atproto.admin.enableaccountinvites"
+        | "com.atproto.admin.getinvitecodes" => {
+            "This server has no invite codes: accounts are made on the machine it runs on, with \
+             `solarpds create-account`"
+        }
+        "com.atproto.sync.notifyofupdate" | "com.atproto.sync.requestcrawl" => {
+            "This server asks relays to read it itself: with `solarpds serve --crawl`, or once \
+             with `solarpds request-crawl`, on the machine it runs on"
+        }
+        _ if nsid.starts_with("com.atproto.admin.") => {
+            "This server answers no admin methods: whoever runs it uses the `solarpds` command \
+             on its machine"
+        }
+        _ => return None,
+    })
+}

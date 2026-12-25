@@ -15,6 +15,7 @@
 //! done here yet, and such a request is refused with a reason.
 
 use super::auth::{self, Auth, Credentials, Needs};
+use super::own::{self, GET_RECORD, RESOLVE_HANDLE};
 use super::procedure::{self, GET_PREFERENCES, PUT_PREFERENCES};
 use super::{App, Failure, Response, field, internal, invalid};
 use crate::oauth::unix_secs;
@@ -125,12 +126,6 @@ fn printable(value: &str) -> bool {
         .all(|b| b == b'\t' || (b' '..=b'~').contains(&b))
 }
 
-/// Resolving a handle: answered here for a handle hosted here, and passed on
-/// for anyone else's.
-const RESOLVE_HANDLE: &str = "com.atproto.identity.resolveHandle";
-/// A record: answered here from a repo hosted here, and passed on for any
-/// other, as the reference passes it on.
-const GET_RECORD: &str = "com.atproto.repo.getRecord";
 /// A custom feed: the token goes to its feed generator, through the AppView.
 const GET_FEED: &str = "app.bsky.feed.getFeed";
 
@@ -161,7 +156,8 @@ fn proxy_named<'r>(request: &Request<'r>) -> Option<&'r str> {
 /// Whether a request is for another service: an XRPC method this server
 /// does not answer itself, or [`preferences_elsewhere`]. As in the
 /// reference, every such method goes to a service, the one an
-/// `atproto-proxy` header names or else the AppView.
+/// `atproto-proxy` header names or else the AppView, but for those about an
+/// account or its server, which are nobody else's to hear: see [`own`].
 /// `hosted` says whether an account, by DID or handle, is hosted here:
 /// `resolveHandle` and `getRecord` are answered here for those, and for a
 /// client with no token.
@@ -188,7 +184,9 @@ pub(crate) fn proxy_call(
         if ours || matches!(credentials, Credentials::None) {
             return None;
         }
-    } else if super::answered_here(nsid) && !preferences_elsewhere(request, credentials, nsid) {
+    } else if own::stays_here(nsid)
+        || (super::answered_here(nsid) && !preferences_elsewhere(request, credentials, nsid))
+    {
         return None;
     }
     let mut headers = Vec::new();
@@ -237,10 +235,6 @@ fn named_service(proxy_to: &str) -> Result<(&str, &str), Failure> {
     Ok((did, service))
 }
 
-fn bad_token_method() -> Failure {
-    Failure::new(400, "InvalidToken", "Bad token method")
-}
-
 /// Checks a request for another service and makes what it is sent with,
 /// short of the service token, which [`sign`] adds.
 pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> {
@@ -250,14 +244,6 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
         _ => return Err(invalid("XRPC requests only supports GET and POST")),
     };
     let lxm = call.nsid.as_str();
-    if procedure::protected_method(lxm) {
-        // The reference has most of these, and refuses them to OAuth.
-        return Err(match &call.credentials {
-            Credentials::Proved(_) => auth::not_for_oauth(),
-            Credentials::Refused(why) => why.clone(),
-            _ => bad_token_method(),
-        });
-    }
     let target: Cow<'_, str> = match &call.proxy_to {
         Some(named) => named.trim().into(),
         None if lxm.starts_with("tools.ozone.") => {
@@ -270,7 +256,9 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
     let auth = auth::authenticate(app, &call.credentials, Needs::Access)?
         .ok_or_else(|| internal("a token was checked and gave no one"))?;
     if auth.lacks_privilege(lxm) {
-        return Err(bad_token_method());
+        // The reference's own words. The Bluesky app, as we remember it, goes
+        // by them, and tells the owner that this is not for an app password.
+        return Err(Failure::new(400, "InvalidToken", "Bad token method"));
     }
     // Another account's record or handle is anyone's to read. An OAuth app
     // may ask without a scope for it, and then goes as nobody.

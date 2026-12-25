@@ -8,7 +8,7 @@
 //! on this server's own page is the account password, in `oauth.rs`.
 
 use crate::{Account, Error, Store, account_row};
-use rusqlite::{OptionalExtension, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use solarpds_drisl::sha256;
 use solarpds_repo::{Curve, SigningKey};
 use std::io::Read;
@@ -421,7 +421,26 @@ impl Store {
         self.put_preferences(account, bytes, false)
     }
 
-    /// The same with those that another server has, for an account that is brought from
+    /// Changes the account's preferences for the app. `change` is given those
+    /// that are kept, as canonical DRISL, or nothing where none are, and says
+    /// what is kept in their place. Nobody else changes them in between: an app
+    /// that saves its settings and the command that sets a birth date each leave
+    /// what the other wrote. It is not asked while writes are closed.
+    pub fn change_preferences<E: From<Error>>(
+        &self,
+        account: &Account,
+        change: impl FnOnce(Option<&[u8]>) -> Result<Vec<u8>, E>,
+    ) -> Result<(), E> {
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)
+            .map_err(Error::from)?;
+        crate::power::open_for_writes(&tx)?;
+        let kept = self.preferences(account)?;
+        write_preferences(&tx, account.id, &change(kept.as_deref())?)?;
+        tx.commit().map_err(Error::from)?;
+        Ok(())
+    }
+
+    /// Saves the preferences that another server has, for an account that is brought from
     /// there. That there is a server which has them is kept: see
     /// [`Elsewhere::given`](crate::Elsewhere::given).
     pub fn bring_preferences(&self, account: &Account, bytes: &[u8]) -> Result<(), Error> {
@@ -436,12 +455,18 @@ impl Store {
     ) -> Result<(), Error> {
         let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         crate::power::open_for_writes(&tx)?;
-        tx.prepare_cached("INSERT OR REPLACE INTO preference (account, bytes) VALUES (?1, ?2)")?
-            .execute((account.id, bytes))?;
+        write_preferences(&tx, account.id, bytes)?;
         if are_brought {
             crate::elsewhere::given_preferences(&tx, account.id, bytes)?;
         }
         tx.commit()?;
         Ok(())
     }
+}
+
+/// Puts `bytes` in the place of the preferences an account has.
+fn write_preferences(conn: &Connection, account: i64, bytes: &[u8]) -> Result<(), Error> {
+    conn.prepare_cached("INSERT OR REPLACE INTO preference (account, bytes) VALUES (?1, ?2)")?
+        .execute((account, bytes))?;
+    Ok(())
 }

@@ -693,11 +693,12 @@ fn what_is_refused_before_anything_is_sent() {
             "Authorization: Bearer nonsense\r\n".into(),
             (400, "InvalidToken"),
         ),
-        // A method no service token may be made for.
+        // A method about an account, which is nobody else's to hear. Said
+        // with what does the work here: `own_methods.rs` has the rest.
         (
             "com.atproto.server.createAppPassword",
             format!("{auth}atproto-proxy: {APPVIEW}\r\n"),
-            (400, "InvalidToken"),
+            (501, "MethodNotImplemented"),
         ),
         // Service names of the wrong shape.
         (

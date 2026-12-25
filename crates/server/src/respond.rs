@@ -1,6 +1,7 @@
 //! One request in, one response out.
 
 pub(crate) mod auth;
+mod own;
 pub(crate) mod procedure;
 mod proxy;
 
@@ -1215,7 +1216,13 @@ fn route(app: &App, request: &Request<'_>, credentials: &Credentials) -> Handled
         }
         // An unknown name is answered before the method is looked at, so
         // that a client learns the call is not here whichever way it asks.
-        let handler = handler(nsid).ok_or_else(not_implemented)?;
+        let handler = handler(nsid).ok_or_else(|| {
+            if Nsid::new(nsid).is_ok() && own::stays_here(nsid) {
+                own::not_here(nsid, credentials)
+            } else {
+                not_implemented()
+            }
+        })?;
         if !reading {
             return Err(invalid(format!(
                 "Incorrect HTTP method ({}) expected GET",

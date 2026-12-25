@@ -473,7 +473,8 @@ does so too if that server does not say, asked three times, what it has. An acco
 that the run has just made there has none that anybody set, so it is sent those
 from here whatever that server says. `bring-posts` leaves them alone.
 A server that adds how old somebody is to what it gives out has not changed them
-by that.
+by that, and nor has a birthday. A birth date that was given here with `solarpds
+birth-date`, or taken out, is a change like any other, and goes along.
 
 ### a space that both servers have something of
 

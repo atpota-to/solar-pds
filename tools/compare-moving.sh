@@ -5,7 +5,7 @@
 #   tools/compare-moving.sh
 #
 # The reference PDS makes an account and writes to it: two posts, one with
-# an image, and preferences. `solarpds move-in` copies it here, has the
+# an image, and preferences, a birth date among them. `solarpds move-in` copies it here, has the
 # reference sign the operation that names this server with the code it
 # would have emailed (read from its database), and finishes the move. A
 # post is written here. `solarpds move-out` moves it back. Then a post is
@@ -86,7 +86,9 @@ image = bytes((i * 31 + 7) % 251 for i in range(70_000))
 blob = xrpc("POST", "com.atproto.repo.uploadBlob", image, token, kind="image/png")["blob"]
 post("with an image", {"$type": "app.bsky.embed.images", "images": [{"alt": "a pattern", "image": blob}]})
 xrpc("POST", "app.bsky.actor.putPreferences",
-     {"preferences": [{"$type": "app.bsky.actor.defs#adultContentPref", "enabled": False}]}, token)
+     {"preferences": [{"$type": "app.bsky.actor.defs#adultContentPref", "enabled": False},
+                      {"$type": "app.bsky.actor.defs#personalDetailsPref", "birthDate": "1990-05-17T00:00:00.000Z"}]},
+     token)
 latest = xrpc("GET", "com.atproto.sync.getLatestCommit", query=f"?did={did}")
 before = plc_data(did)
 
@@ -180,6 +182,11 @@ print("its two spaces came with it, with the digests they had there, the members
 print(f"moved in: {did} names https://pds.solar.test, is active here and deactivated on the reference, "
       f"with the tree of its commit {latest['cid']}, signed anew, and its image")
 
+# So is the birth date. One that is given here goes along when the account
+# leaves, and nothing is asked, since nothing of the kind was changed there.
+assert f"birth date of {did}: 1990-05-17\n" in solarpds("birth-date", store, did)
+solarpds("birth-date", store, did, "2012-01-01")
+
 # Written to here, then out again.
 with open(f"{work}/post.json", "w") as f:
     json.dump({"$type": "app.bsky.feed.post", "text": "written on solar", "createdAt": "2026-12-01T01:00:00.000Z"}, f)
@@ -194,6 +201,10 @@ texts = sorted(r["value"]["text"] for r in xrpc(
 assert texts == ["first, on the reference", "with an image", "written on solar"], texts
 mover["accessJwt"] = xrpc("POST", "com.atproto.server.createSession",
                           {"identifier": "mover.test", "password": "mover-pass"})["accessJwt"]
+kinds = {p["$type"].split("#")[1]: p for p in xrpc(
+    "GET", "app.bsky.actor.getPreferences", token=mover["accessJwt"])["preferences"]}
+assert kinds["personalDetailsPref"]["birthDate"] == "2012-01-01T00:00:00.000Z", kinds
+assert kinds["declaredAgePref"]["isOverAge13"] is True and kinds["declaredAgePref"]["isOverAge18"] is False, kinds
 assert notes(mover, own) == ["in my own room"] and notes(mover, theirs) == ["in a friend's room"]
 assert friend["did"] in members(mover, own), members(mover, own)
 # The digests are the same, and the revisions later than those anybody has seen.

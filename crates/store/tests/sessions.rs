@@ -12,7 +12,7 @@ mod common;
 
 use common::TempDir;
 use solarpds_repo::{Curve, SigningKey};
-use solarpds_store::{Error, Store};
+use solarpds_store::{Error, PowerState, Store};
 
 const DID: &str = "did:plc:ssssssssssssssssssssssss";
 const NOW: u64 = 1_800_000_000_000_000;
@@ -261,4 +261,47 @@ fn the_plc_rotation_key_is_made_once_and_kept() {
 
 fn store_again(dir: &TempDir) -> Store {
     Store::open(&dir.file("s.db")).unwrap()
+}
+
+#[test]
+fn preferences_are_changed_with_nobody_in_between() {
+    let dir = TempDir::new("session-preferences-change");
+    let store = store(&dir);
+    let account = store.account(DID).unwrap().unwrap();
+    let change = |next: &[u8]| {
+        store.change_preferences::<Error>(&account, |kept| {
+            Ok([kept.unwrap_or(b"nothing"), next].concat())
+        })
+    };
+    change(b", one").unwrap();
+    change(b", two").unwrap();
+    let kept = || store.preferences(&account).unwrap().unwrap();
+    assert_eq!(kept(), b"nothing, one, two");
+    // Another process cannot write what the change would then undo.
+    let other = rusqlite::Connection::open(dir.file("s.db")).unwrap();
+    other.busy_timeout(std::time::Duration::ZERO).unwrap();
+    let write = "UPDATE preference SET bytes = x'00'";
+    store
+        .change_preferences::<Error>(&account, |kept| {
+            assert!(other.execute(write, []).is_err());
+            Ok(kept.unwrap().to_vec())
+        })
+        .unwrap();
+    assert_eq!(kept(), b"nothing, one, two");
+    // A change that is given up leaves them as they were, and the store free.
+    let given_up = store.change_preferences(&account, |_| Err(Error::WritesClosed));
+    assert!(matches!(given_up, Err(Error::WritesClosed)), "{given_up:?}");
+    assert_eq!(kept(), b"nothing, one, two");
+    assert_eq!(other.execute(write, []).unwrap(), 1);
+}
+
+#[test]
+fn preferences_are_not_changed_while_writes_are_closed() {
+    let dir = TempDir::new("session-preferences-closed");
+    let store = store(&dir);
+    let account = store.account(DID).unwrap().unwrap();
+    store.set_power(PowerState::Asleep, None, NOW).unwrap();
+    let refused = store.change_preferences::<Error>(&account, |_| panic!("it was asked"));
+    assert!(matches!(refused, Err(Error::WritesClosed)), "{refused:?}");
+    assert_eq!(store.preferences(&account).unwrap(), None);
 }

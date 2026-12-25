@@ -35,8 +35,10 @@ running server and use it as the Bluesky app does
 the chat service goes through the server to a stand-in on the same machine
 (`reference-ts/appview-standin.mjs`), which checks each service token the
 server makes with the reference's own verifier from
-`@atproto/xrpc-server`. The relay's check then reads every commit the
-client's writes made.
+`@atproto/xrpc-server`. It asks for every method that the source of the
+reference PDS, in `reference-pds`, says it answers itself about accounts and
+servers, and none may reach that stand-in. The relay's check then reads every
+commit the client's writes made.
 
 `tools/compare-plc.sh` has the reference's `did:plc` library make chains of
 operations, some tampered with, and `solarpds plc check` must come to the
@@ -48,11 +50,13 @@ from the same key.
 (`reference-pds/run.mjs`) and moves an account, with a space it keeps and one
 it only writes in, from the reference PDS to Solar PDS and back with `solarpds
 move-in` and `move-out`, checking the directory, both servers' view of the
-account, and what each holds.
+account, and what each holds, a birth date among it.
 
 `tools/compare-validation.sh` runs the same reference PDS and writes the
 same records to it and to Solar PDS, valid and invalid, and compares the
-status, the error and what each says its lexicon check found.
+status, the error and what each says its lexicon check found. Then it gives
+the account on each the same birth dates and compares what an app is told of
+the owner's age.
 
 `tools/compare-oauth.sh` has three OAuth clients sign in to a running Solar
 PDS, use what they are given and sign out: the reference's for Node

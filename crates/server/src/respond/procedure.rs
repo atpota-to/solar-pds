@@ -11,7 +11,8 @@
 
 use super::auth::{Auth, Credentials, Grant, Needs, OAUTH_SESSION, auth_failure, blob_type};
 use super::{App, Failure, Handled, JSON, Params, Response, field, internal, invalid, named, with};
-use crate::oauth::{random, unix_secs};
+use crate::age::{self, DECLARED_AGE, Day, PERSONAL_DETAILS};
+use crate::oauth::{random, unix_micros, unix_secs};
 use solarpds_drisl::{Cid, Key, Value, from_json, json_string, to_json};
 use solarpds_lexicon::Checked;
 use solarpds_oauth::scope::Action;
@@ -363,36 +364,40 @@ fn get_session(app: &App, auth: &Auth, _: &Params<'_>) -> Handled {
     session_answer(app, &auth.account, None)
 }
 
-/// The kind of preference that holds the birth date. The reference shows it
-/// only to a session opened with the account's password, never to an app
-/// password's or an OAuth one, and every session here is one of those two.
-const PERSONAL_DETAILS: &str = "app.bsky.actor.defs#personalDetailsPref";
-/// A kind the reference works out from the birth date when it is read, and
-/// never keeps.
-const DECLARED_AGE: &str = "app.bsky.actor.defs#declaredAgePref";
-
 /// Whether a preference's kind is the app's, as the reference has it:
 /// `app.bsky` or under it.
 fn app_preference(kind: &str) -> bool {
     kind == "app.bsky" || kind.starts_with("app.bsky.")
 }
 
+/// Whether a preference is of a kind that no session here may set: the birth
+/// date, and the age that is worked out from it.
+fn not_for_a_session(kind: &str) -> bool {
+    kind == PERSONAL_DETAILS || kind == DECLARED_AGE
+}
+
 /// The preferences kept, as a list.
-fn stored_preferences(app: &App, auth: &Auth) -> Result<Vec<Value>, Failure> {
-    let Some(bytes) = app.store.preferences(&auth.account)? else {
+fn preference_list(kept: Option<&[u8]>) -> Result<Vec<Value>, Failure> {
+    let Some(bytes) = kept else {
         return Ok(Vec::new());
     };
-    match Value::decode(&bytes).map_err(internal)? {
+    match Value::decode(bytes).map_err(internal)? {
         Value::Array(items) => Ok(items),
         _ => Err(internal("the preferences kept are not a list")),
     }
 }
 
 fn get_preferences(app: &App, auth: &Auth, _: &Params<'_>) -> Handled {
+    let kept = preference_list(app.store.preferences(&auth.account)?.as_deref())?;
+    // How old they are today, by this machine's clock as in the reference. The
+    // store's own time never goes back, and after a clock that was once far
+    // ahead a child would be over 18 for good.
+    let declared = age::declared(&kept, Day::at(unix_micros()));
     // The app's own, short of the birth date.
-    let shown: Vec<Value> = stored_preferences(app, auth)?
+    let shown = kept
         .into_iter()
-        .filter(|p| text(p, "$type").is_some_and(|t| app_preference(t) && t != PERSONAL_DETAILS))
+        .filter(|p| text(p, "$type").is_some_and(|t| app_preference(t) && !not_for_a_session(t)))
+        .chain(declared)
         .collect();
     let mut bytes = Vec::new();
     if !Value::Array(shown).encode(&mut bytes) {
@@ -577,25 +582,29 @@ fn put_preferences(app: &App, auth: &Auth, body: &[u8]) -> Handled {
         )));
     }
     // The new list replaces what a session here may set. What it may not,
-    // the birth date and anything kept from before that is not the app's,
-    // stays as it was. The declared age is worked out, never kept.
-    let mut kept: Vec<Value> = stored_preferences(app, auth)?
-        .into_iter()
-        .filter(|p| text(p, "$type").is_none_or(|t| !app_preference(t) || t == PERSONAL_DETAILS))
-        .collect();
-    kept.extend(
-        items
-            .iter()
-            .filter(|p| text(p, "$type") != Some(DECLARED_AGE))
-            .cloned(),
-    );
-    let mut bytes = Vec::new();
-    if !Value::Array(kept).encode(&mut bytes) {
-        return Err(invalid("a preference holds a link that is not a CID"));
-    }
+    // the birth date, an age that came from another server and anything kept
+    // from before that is not the app's, stays as it was. An app gives back
+    // the age it was given, which is not kept.
+    //
     // The command line may have ended the session since, as in [`write`].
     auth.still_there(app)?;
-    app.store.set_preferences(&auth.account, &bytes)?;
+    app.store.change_preferences(&auth.account, |kept| {
+        let mut kept = preference_list(kept)?;
+        kept.retain(|p| {
+            text(p, "$type").is_none_or(|t| !app_preference(t) || not_for_a_session(t))
+        });
+        kept.extend(
+            items
+                .iter()
+                .filter(|p| text(p, "$type") != Some(DECLARED_AGE))
+                .cloned(),
+        );
+        let mut bytes = Vec::new();
+        if !Value::Array(kept).encode(&mut bytes) {
+            return Err(invalid("a preference holds a link that is not a CID"));
+        }
+        Ok(bytes)
+    })?;
     Ok(nothing())
 }
 

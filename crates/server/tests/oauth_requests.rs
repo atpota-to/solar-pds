@@ -793,17 +793,21 @@ fn a_method_by_another_name_is_not_answered_here() {
         );
         marked(&reply, name);
     }
-    // In capitals it is another service's method, or no one's.
-    let reply = app.post("COM.atproto.repo.createRecord", &write_of(POST));
-    assert_eq!(reply.error(), (400, "InvalidRequest".into()));
+    // In capitals it is no one's method, and is not passed on, though the app
+    // may ask the AppView anything.
+    for name in [
+        "COM.atproto.repo.createRecord",
+        "com.atproto.repo.CreateRecord",
+    ] {
+        let reply = app.post(name, &write_of(POST));
+        assert_eq!(
+            reply.error(),
+            (501, "MethodNotImplemented".into()),
+            "{name}"
+        );
+        marked(&reply, name);
+    }
     assert_eq!(stand.seen().len(), 0);
-    let narrow = App::new(&server, "atproto repo:*");
-    let reply = narrow.post("com.atproto.repo.CreateRecord", &write_of(POST));
-    missing(
-        &reply,
-        &rpc("com.atproto.repo.CreateRecord", APPVIEW),
-        "a method in capitals",
-    );
     assert_eq!(records(&server, POST), 0);
 }
 
@@ -1049,10 +1053,15 @@ fn preferences_are_short_of_the_birth_date() {
     store.set_preferences(&account, &bytes).unwrap();
     let app = App::new(&server, "atproto transition:generic");
     let shown = app.get("app.bsky.actor.getPreferences");
+    // The app is told how old they are, as in the reference: `declared_age.rs`.
     assert_eq!(
         shown.json(),
         json!({"preferences": [
             {"$type": "app.bsky.actor.defs#adultContentPref", "enabled": true},
+            {
+                "$type": "app.bsky.actor.defs#declaredAgePref",
+                "isOverAge13": true, "isOverAge16": true, "isOverAge18": true,
+            },
         ]})
     );
     let put = |list: Value| {

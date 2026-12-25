@@ -1,9 +1,11 @@
 #!/bin/sh
 # Has the reference's own client library, which the Bluesky app is built
 # on, sign in to a new server and do what the app does with it: post,
-# upload and post an image, edit the profile, like, keep preferences,
-# read the timeline and direct messages through the server from a stand-in
-# AppView and chat service, refresh and sign out.
+# upload and post an image, edit the profile, like, keep preferences, ask
+# how old the owner is, read the timeline and direct messages through the
+# server from a stand-in AppView and chat service, refresh and sign out.
+# Everything that the reference PDS answers itself about accounts is asked for
+# too, and none of it may reach the AppView.
 #
 #   tools/compare-client.sh
 #
@@ -16,7 +18,7 @@ set -eu
 cd "$(dirname "$0")/.."
 built="${CARGO_TARGET_DIR:-$PWD/target}/release"
 oracle=tests/oracles/reference-ts
-tools/oracle-packages.sh reference-ts
+tools/oracle-packages.sh reference-ts reference-pds
 cargo build --release --locked -p solarpds
 bin="$built/solarpds"
 work="$(mktemp -d)"
@@ -33,6 +35,7 @@ cat > "$work/doc.json" <<EOF
    "publicKeyMultibase":"${key#did:key:}"}]}
 EOF
 "$bin" identity "$work/store.db" "$work/doc.json" > /dev/null
+"$bin" birth-date "$work/store.db" "$did" 1990-05-17 > /dev/null
 password="$("$bin" app-password "$work/store.db" "$did" create oracle | awk -F': ' '/^app password/{print $2}')"
 owner="$("$bin" app-password "$work/store.db" "$did" create owner --privileged | awk -F': ' '/^privileged app password/{print $2}')"
 

@@ -4,6 +4,10 @@
 # found. Where the reference's message is plain and fixed, such as for a
 # `$type` that is not the collection's, the message is compared too.
 #
+# Then gives the account on each the same birth dates, some a day before and a
+# day after the birthdays that count, and compares what an app that is signed
+# in with an app password is told of its preferences.
+#
 #   tools/compare-validation.sh
 #
 # Needs Node and Python 3. Fetches the reference packages from npm the first
@@ -21,7 +25,8 @@ server=
 trap '[ -z "$runner" ] || kill "$runner" 2>/dev/null; [ -z "$server" ] || kill "$server" 2>/dev/null; rm -rf "$work"' EXIT
 
 mkfifo "$work/ready"
-node "$oracle/run.mjs" "$work/reference" > "$work/ready" &
+# In UTC: the reference goes by the day where it runs, and this server by that.
+TZ=UTC node "$oracle/run.mjs" "$work/reference" > "$work/ready" &
 runner=$!
 read -r _ _ _ reference < "$work/ready"
 
@@ -33,13 +38,14 @@ mkfifo "$work/out"
 server=$!
 read -r _ _ address < "$work/out"
 
-python3 -I - "$reference" "http://$address" "$did" "$password" <<'PY'
-import json, sys, urllib.error, urllib.request
+python3 -I - "$reference" "http://$address" "$did" "$password" "$bin" "$work/store.db" <<'PY'
+import datetime, json, subprocess, sys, urllib.error, urllib.request
 
-reference, solar, solar_did, solar_password = sys.argv[1:5]
+reference, solar, solar_did, solar_password, solar_bin, solar_store = sys.argv[1:7]
 
-def xrpc(base, nsid, body, token=None):
-    request = urllib.request.Request(f"{base}/xrpc/{nsid}", data=json.dumps(body).encode(), method="POST")
+def xrpc(base, nsid, body, token=None, method="POST"):
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(f"{base}/xrpc/{nsid}", data=data, method=method)
     request.add_header("content-type", "application/json")
     if token:
         request.add_header("authorization", f"Bearer {token}")
@@ -200,6 +206,44 @@ for name, writes in [
     if not same:
         differ += 1
         print(f"            solar: {got['solar']}")
+
+# Birth dates: given to the reference by whoever has the account's password, and
+# to this server by its command. An app with an app password is told an age,
+# worked out as it asks, before and after it has saved a setting.
+app_password = xrpc(reference, "com.atproto.server.createAppPassword", {"name": "oracle"}, made["accessJwt"])[1]["password"]
+apps = {"solar": (solar, servers["solar"][2]),
+        "reference": (reference, xrpc(reference, "com.atproto.server.createSession",
+                                      {"identifier": "checker.test", "password": app_password})[1]["accessJwt"])}
+today = datetime.datetime.now(datetime.timezone.utc).date()
+def years_ago(years):
+    try:
+        return today.replace(year=today.year - years)
+    except ValueError:
+        return today.replace(year=today.year - years, day=28)
+day = datetime.timedelta(days=1)
+births = [years_ago(years) + days for years in (13, 16, 18) for days in (-day, 0 * day, day)]
+births += [today, datetime.date(1990, 5, 17), datetime.date(2008, 2, 29), datetime.date(1899, 12, 31)]
+setting = {"$type": "app.bsky.actor.defs#adultContentPref", "enabled": False}
+for born in births:
+    xrpc(reference, "app.bsky.actor.putPreferences", {"preferences": [
+        {"$type": "app.bsky.actor.defs#personalDetailsPref", "birthDate": f"{born}T00:00:00.000Z"}]}, made["accessJwt"])
+    subprocess.run([solar_bin, "birth-date", solar_store, solar_did, str(born)], check=True, stdout=subprocess.DEVNULL)
+    got = {}
+    for server, (base, token) in apps.items():
+        read = lambda: xrpc(base, "app.bsky.actor.getPreferences", None, token, "GET")
+        first = read()
+        saved = xrpc(base, "app.bsky.actor.putPreferences",
+                     {"preferences": (first[1] or {}).get("preferences", []) + [setting]}, token)
+        got[server] = (first, saved[0], read())
+        xrpc(base, "app.bsky.actor.putPreferences", {"preferences": []}, token)
+    same = got["reference"] == got["solar"]
+    ages = [p for p in got["reference"][0][1]["preferences"] if p["$type"].endswith("#declaredAgePref")]
+    over = [years for years in (13, 16, 18) if ages and ages[0][f"isOverAge{years}"]]
+    print(f"{'same' if same else 'DIFFERENT':9} born {born}, asked on {today}: over {over or 'none of them'}")
+    if not same:
+        differ += 1
+        for server in got:
+            print(f"            {server}: {json.dumps(got[server])[:400]}")
 
 print(f"{differ} different, {len(EXPECTED)} known to be")
 sys.exit(1 if differ else 0)

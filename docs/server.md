@@ -58,7 +58,7 @@ command gives it one. Everything else it has to say goes to standard error.
 | `com.atproto.space.…`, `com.atproto.memberspace.…` | what apps keep for members only; see [spaces](spaces.md) |
 | `/xrpc/_status` | the power state, whether writes are taken, the battery's charge if given; see [power](power.md) |
 | `OPTIONS` anything | permission for a web page to ask |
-| any other `/xrpc/` name | [passed on](#passing-requests-on) to another service, for somebody who is signed in. What is no method's name at all is a 501 `MethodNotImplemented` |
+| any other `/xrpc/` name | [passed on](#passing-requests-on) to another service, for somebody who is signed in, unless it is [about an account or its server](#what-is-never-passed-on). That, and what is no method's name at all, is a 501 `MethodNotImplemented` |
 
 Errors are JSON in the shape XRPC uses, with the names the lexicons give:
 `RepoNotFound`, `RecordNotFound`, `BlobNotFound`, `InvalidRequest`. The
@@ -103,7 +103,7 @@ either.
 | `com.atproto.server.getSession`, `deleteSession` | who is signed in; signing out, which ends the refresh token |
 | `com.atproto.repo.createRecord`, `putRecord`, `deleteRecord`, `applyWrites` | one commit each, as the command line makes them, with `swapCommit` and `swapRecord` checked inside the commit's transaction. A record must keep to the data model, and its `$type`, if it has one, must be its collection; one without is given it. Then it is checked against its lexicon, as [below](#records-and-their-lexicons) says |
 | `com.atproto.repo.uploadBlob` | the bytes, streamed to a file as they arrive, kept for an hour for the record about to refer to them. Also taken with a service token in place of a session, as Bluesky's video service uploads a video: one the account signed (see `getServiceAuth`) for this server and this method, not expired, checked against the key the account's DID document names, as the reference checks it |
-| `app.bsky.actor.getPreferences`, `putPreferences` | the app's preferences, kept as given. Each must name its kind; unlike the reference, they are not checked against the lexicon |
+| `app.bsky.actor.getPreferences`, `putPreferences` | the app's preferences, kept as given, but for the birth date and [how old somebody is](#how-old-somebody-is). Each must name its kind; unlike the reference, they are not checked against the lexicon |
 | `com.atproto.server.getServiceAuth` | a token for another service to accept as the account, such as the video service before an upload: a JWT signed with the account's own key, which never leaves the store, with the reference's rules. A minute by default, an hour at most, a minute without a method; never for account management, nor for what one server tells another of a space; for direct messages, only with a privileged app password |
 
 Revoking an app password ends every session it opened at once, access
@@ -126,13 +126,57 @@ over real connections, and by the reference's own client library,
 ([`tools/compare-client.sh`](../tools/compare-client.sh)): it signed in,
 posted, uploaded an image and posted it, edited the profile twice as the
 app does, liked and unliked, deleted a post, kept preferences through its
-own helpers, asked for a service token, which the reference's own
+own helpers, was told how old the account's owner is and not their birth
+date, asked for a service token, which the reference's own
 verifier accepted, read its timeline and its direct messages through the
-server (see [passing requests on](#passing-requests-on)), uploaded a video
+server (see [passing requests on](#passing-requests-on)), was refused what
+is about the account with the command that does it, uploaded a video
 with a service token and no session, as the video service does, and
-posted it, refreshed and signed out, fifteen checks in all; then Bluesky's
+posted it, refreshed and signed out, eighteen checks in all; then Bluesky's
 relay code read every commit it made, with no failures. The video service
 itself has not been asked: it would look up the account's DID.
+
+### how old somebody is
+
+The Bluesky app keeps the owner's birth date with the preferences
+(`app.bsky.actor.defs#personalDetailsPref`), and other apps go by what a server
+makes of it: whether they are 13, 16 and 18 or older
+(`#declaredAgePref`). As in the reference, that is worked out each time the
+preferences are read, so it is right from each birthday on, and the date itself
+is neither shown to nor taken from a session of an app password or of OAuth.
+Here every session is one of those, so a command does what the app cannot:
+
+- `solarpds birth-date <store> <did> 1990-05-17` keeps the date, as the app
+  writes it: midnight in UTC;
+- `solarpds birth-date <store> <did> remove` takes it out;
+- `solarpds birth-date <store> <did>` shows it, and what apps are told.
+
+What is no day, what has not come yet by this machine's clock and what is more
+than 130 years ago is refused, and so is any change while
+[writes are closed](power.md). A running server goes by the new date the next
+time an app asks. If the Bluesky app itself asks for a birth date, it cannot
+keep one here: a save with one in it is refused whole, as by the reference.
+
+The day is the one in UTC, by the machine's clock. If that is before the birth
+date, as on a machine that has started in 1970, nothing is said of an age, since
+"not yet 13" would be a guess. The reference goes by the day where it runs, and
+by the time of day in a date that has one; here the day counts as it is written.
+
+An account can come from a server that sent what it made of a birth date and not
+the date. That copy is given out as it came, and stays when an app saves its
+settings: an app that is told nothing may take a child for somebody who was
+never asked. It grows no older, which can only have it say too little of
+somebody who has. As soon as there is a birth date the copy counts no more, and
+giving one here, or `remove`, takes it out. The reference sends both, so nothing
+that comes from there is left with a copy alone.
+
+Checked by [`crates/server/src/age.rs`](../crates/server/src/age.rs) with days
+given to it, [`crates/server/tests/declared_age.rs`](../crates/server/tests/declared_age.rs)
+and [`crates/cli/tests/birth_date.rs`](../crates/cli/tests/birth_date.rs). The
+reference PDS is given the same birth dates by
+[`tools/compare-validation.sh`](../tools/compare-validation.sh), those a day
+before and after the birthdays that count among them, and an app password's
+session has to be told the same by both, before and after it saves something.
 
 ### records and their lexicons
 
@@ -170,10 +214,11 @@ the reference takes it, both where a field names an object and in a union; and
 
 Most of what the Bluesky app shows comes from the AppView, and it asks for
 it through the account's own server, which passes the request on as the
-account. Solar PDS does this as the reference does: every request for a
+account. Solar PDS does this as the reference does: a request for a
 method this server does not answer itself is passed on, to the service an
 `atproto-proxy` header names, as `did#service`, or to the AppView if there is
-no such header or nothing in it. `com.atproto.moderation.createReport` then
+no such header or nothing in it. What is about an account or its server is
+[not](#what-is-never-passed-on). `com.atproto.moderation.createReport` then
 goes to Bluesky's moderation service, and `tools.ozone.*` nowhere, since no
 moderation service of one's own is configured. A method this server does
 answer, such as
@@ -189,9 +234,9 @@ passes on the second without a token too. A browser's preflight is answered
 here, whatever it is for.
 
 Before anything is sent, the access token is checked as for any signed-in
-request, the account-management methods no service token may be made for
-are refused, and `chat.bsky.*` needs a privileged app password. Both lists
-are compared without regard to case, as the reference compares them, and a
+request, and `chat.bsky.*` needs a privileged app password; without one the
+answer is the reference's, 400 `InvalidToken`.
+That is compared without regard to case, as the reference compares it, and a
 method's name is passed on only in its normal form, lowercase but for its
 last part: a service built on the reference's code reads
 `CHAT.bsky.convo.sendMessage` as `chat.bsky.convo.sendMessage`. The
@@ -252,6 +297,51 @@ client library through [`tools/compare-client.sh`](../tools/compare-client.sh),
 with a stand-in AppView that checks the tokens with the reference's own
 verifier. The real AppView has not been asked: it would look up the
 account's DID, and the test accounts here are not in the PLC directory.
+
+### what is never passed on
+
+A call to delete an account has its password in it. The reference answers every
+such method itself; this server has fewer of them, since much of it is done by
+commands, and must not hand the rest to the AppView. So whatever begins with
+`com.atproto.server.`, `.admin.`, `.repo.`, `.sync.` or `.identity.` stays here,
+also a method that nobody has thought of yet, in whatever capitals it is
+written, and whichever service the request names. The body is not read. What
+goes on all the same looks up something public, as in the reference:
+`resolveHandle` and `getRecord` as above, `identity.resolveDid`,
+`resolveIdentity` and `refreshIdentity`, and `sync.getHostStatus`, `listHosts`
+and `listReposByCollection`. Four more that the reference would pass on, having
+no answer either, stay here: `admin.searchAccounts`,
+`admin.updateAccountSigningKey`, `sync.notifyOfUpdate` and `sync.requestCrawl`.
+
+What stays and is not answered here is a 501 `MethodNotImplemented`, with or
+without a token, and the message says what to do instead, for an app to show:
+
+| what is asked for | what the message names |
+| --- | --- |
+| making, listing or revoking an app password | `solarpds app-password` |
+| a new password | `solarpds app-password`, `solarpds password` |
+| activating or deactivating the account | `solarpds activate`, `solarpds deactivate` |
+| a new account | `solarpds create-account`, `solarpds move-in` |
+| moving, and signing what the directory is told | `solarpds move-in`, `solarpds move-out` |
+| another handle | that it cannot be changed here, and `solarpds identity` once it is changed |
+| deleting the account | that this server cannot, and `solarpds deactivate` |
+| an email address, or anything sent by email | that there is none |
+| invite codes | that there are none, and `solarpds create-account` |
+| a relay's visit | `solarpds serve --crawl`, `solarpds request-crawl` |
+| anything of an admin | that whoever runs the server uses its commands |
+
+The reference tells an app password's session 400 `InvalidToken` for many of
+these. The Bluesky app, as we remember it, turns that into advice to sign in
+with the main password, which would not help here; its source was not at hand to
+check, and nor has the app been seen to show the words above. A session opened with OAuth is told
+403 `Forbidden` for the sixteen that no service token may be made for, as the
+reference tells it.
+
+Checked by [`crates/server/tests/own_methods.rs`](../crates/server/tests/own_methods.rs)
+with stand-ins for every service there is, which must not hear of any of it, and
+by [`tools/compare-client.sh`](../tools/compare-client.sh), which reads in the
+reference's own source which methods it answers itself, asks for each, and
+fails if one arrives at the AppView.
 
 ## what it refuses
 
@@ -674,7 +764,9 @@ release of the program.
   seconds later, a minute after the last try, and the one written during the
   break came with it. Whether bsky.network runs that code, and how often it
   lets itself be asked, is not known.
-- **Preferences and their lexicons.** They are kept as given.
+- **Preferences and their lexicons.** They are kept as given. No app can set
+  the birth date, not even the Bluesky app: that takes a sign-in with the
+  account's main password, which there is not.
 - **Passing requests on, more fully.** Services are reached only at
   addresses this server was given; the reference looks up any DID a client
   names. The check that needs, that the address found is not on this
@@ -1080,9 +1172,10 @@ Thirteen findings, all dealt with:
    (`personalDetailsPref`) is neither shown to nor taken from an app
    password's session, privileged or not, as the reference does; one kept
    from before stays as it is. Since every session here is an app
-   password's, nothing can set it yet. The declared age, which the
-   reference works out from the birth date when preferences are read, is
-   not worked out here, and is dropped when given.
+   password's, nothing could set it then. The declared age, which the
+   reference works out from the birth date when preferences are read, was
+   not worked out here, and was dropped when given. A command sets the date
+   now, and [the age](#how-old-somebody-is) is worked out.
 9. **A write naming its repo by the handle in capitals was refused** as
    another account's. Handles are now compared without case.
 10. **Signing out with an expired refresh token was refused.** It is
@@ -1132,7 +1225,8 @@ Six findings, all dealt with:
    `resolveHandle` of someone else's handle works, which the client
    library asks for each mention in a post. A request with no token for a
    method this server does not answer is now 401 rather than 501, as in
-   the reference.
+   the reference. What is about an account or its server has since become 501
+   again, and [is not passed on](#what-is-never-passed-on).
 6. **A service's address was checked less than its comment said.**
    `http://` is now taken only for this machine, and a port must be one.
 
@@ -1180,8 +1274,9 @@ slow app holding the proxy's memory, as above; the hourly clearing of
 unused uploads, which removes each file with the store held and so takes
 longer the more small uploads there are (up to 1 GiB of them); the birth
 date, which no session here can set; account-management methods this
-server does not have, such as `listAppPasswords`, which are answered 400
-`InvalidToken` where they were 501; and a service token that expires in
+server does not have, such as `listAppPasswords`, which were answered 400
+`InvalidToken` where they were 501 before, and are [501 again
+now](#what-is-never-passed-on), with what to do instead; and a service token that expires in
 the very second it is checked, refused here and taken by the reference.
 
 A test of the listener's, `a_connection_waiting_for_nothing_gives_up_its_place`,

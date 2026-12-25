@@ -26,6 +26,7 @@
 //! solarpds sessions <store> <did> list
 //! solarpds sessions <store> <did> revoke <id>
 //! solarpds sessions <store> <did> revoke-all
+//! solarpds birth-date <store> <did> [<yyyy-mm-dd>|remove]
 //! solarpds activate <store> <did>
 //! solarpds deactivate <store> <did>
 //! solarpds power <store> [awake|thrifty] [--battery <percent>]
@@ -222,6 +223,12 @@
 //! from both. After putting back an older copy of a store, make a new
 //! password: the copy has the one from then, and the apps signed in then.
 //!
+//! `birth-date` keeps the birth date of whoever has the account, or takes it
+//! out with `remove`, and shows what is kept if it is given neither. No app can
+//! set it here, since none is signed in with the account's main password. Apps
+//! are told only whether they are 13, 16 and 18 or older, which the server works
+//! out each time.
+//!
 //! `request-crawl` asks a relay, by its host name, to read this server's
 //! firehose: one HTTPS request, after which the relay keeps coming back of
 //! its own accord. `--hostname` is this server's name, as with `serve`.
@@ -254,6 +261,7 @@
 //! pages, in KiB. The default is 2048. It is here for measuring how small
 //! the store can run; it will move into the server's settings.
 
+mod birth_date;
 mod creating;
 mod moving;
 mod power;
@@ -298,6 +306,7 @@ const USAGE: &str = "usage:
   solarpds sessions <store> <did> list
   solarpds sessions <store> <did> revoke <id>
   solarpds sessions <store> <did> revoke-all
+  solarpds birth-date <store> <did> [<yyyy-mm-dd>|remove]
   solarpds activate <store> <did>
   solarpds deactivate <store> <did>
   solarpds power <store> [awake|thrifty] [--battery <percent>]
@@ -1499,6 +1508,7 @@ fn run() -> ExitCode {
             "app-password" => app_password(rest),
             "password" => password(rest),
             "sessions" => sessions(rest),
+            "birth-date" => birth_date::birth_date(rest),
             "plc" => plc(rest),
             "spaces" => match spaces::spaces(rest) {
                 Ok(code) => return code,
