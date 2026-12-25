@@ -164,7 +164,7 @@ check('an account call refused with the command that does it')
 // the AppView. Two of them look up what may be anybody's, and are left out.
 const source = new URL('../reference-pds/node_modules/@atproto/pds/dist/api/com/atproto/', import.meta.url)
 const registered = new Set()
-for (const group of ['admin', 'identity', 'repo', 'server', 'sync']) {
+for (const group of ['admin', 'identity', 'repo', 'server', 'sync', 'temp']) {
   for (const file of fs.readdirSync(new URL(group, source)).filter((name) => name.endsWith('.js'))) {
     const code = fs.readFileSync(new URL(`${group}/${file}`, source), 'utf8').split('\n//# source')[0]
     for (const [, name] of code.matchAll(/server\.add\((com\.atproto\.\w+\.\w+)/g)) registered.add(name)

@@ -179,7 +179,7 @@ const signIn = async (client, scope, input = handle) => {
     return true
   })
   await assert.rejects(agent.uploadBlob(new Uint8Array(10), { encoding: 'video/mp4' }), { status: 403 })
-  await assert.rejects(agent.com.atproto.server.createAppPassword({ name: 'more' }), { status: 403 })
+  await assert.rejects(agent.com.atproto.server.createAppPassword({ name: 'more' }), { status: 501 })
   check('is refused what was not agreed to, and is told which scope it lacks')
 
   // Many at once, as an app opening a page does.

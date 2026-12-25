@@ -131,7 +131,7 @@ pub(crate) fn missing(scope: &str) -> Failure {
 }
 
 /// The refusal of a method no OAuth session may ask.
-pub(super) fn not_for_oauth() -> Failure {
+fn not_for_oauth() -> Failure {
     auth_failure(
         403,
         "Forbidden",

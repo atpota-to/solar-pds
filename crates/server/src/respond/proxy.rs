@@ -3,9 +3,10 @@
 //! service for reports.
 //!
 //! As the reference implementation does it: a client signed in here asks
-//! this server for any method it does not answer itself, naming the service
-//! in an `atproto-proxy` header as `did#service` (or not, and the AppView is
-//! meant, or Bluesky's moderation service for a report). This server checks the
+//! this server for any method it does not answer itself, but for those about an
+//! account or its server (see [`own`]), naming the service in an `atproto-proxy`
+//! header as `did#service` (or not, and the AppView is meant, or Bluesky's
+//! moderation service for a report). This server checks the
 //! access token, signs a service token with the account's own key for that
 //! service and that one method, valid for a minute, and sends the request
 //! on with it. The answer comes back as it was given.

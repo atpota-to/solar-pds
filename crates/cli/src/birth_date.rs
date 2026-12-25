@@ -80,6 +80,11 @@ fn show(did: &str, kept: &[Value], today: Day) {
     let born = age::birth_date(kept);
     match born {
         Some(born) => println!("birth date of {did}: {born}"),
+        // Another server may have taken what is no day, and may read it as one.
+        None if !age::dated(kept).is_empty() => println!(
+            "a birth date is kept for {did} that cannot be read, and goes along with a move as it \
+             is: give the right one as yyyy-mm-dd, or remove to take it out"
+        ),
         None => println!("no birth date is kept for {did}"),
     }
     let Some(declared) = age::declared(kept, Some(today)) else {

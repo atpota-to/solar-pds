@@ -13,6 +13,7 @@ use solarpds_drisl::{Cid, Value};
 use solarpds_fetch::Opened;
 use solarpds_repo::blob_refs;
 use solarpds_repo::plc::State;
+use solarpds_server::age;
 use solarpds_store::{
     Account, Compared, Difference, Differs, Elsewhere, Expect, ImportError, RecordWrite, Since,
     Stand, Store, WriteError, preferences_digest,
@@ -316,27 +317,44 @@ impl<'a> Posts<'a> {
     /// Puts the preferences that are there in the place of those here, for an account that
     /// is on its way here. If it is not the first time in this move, only where those here
     /// are not known to have been changed here since. The inner error is that server's.
+    ///
+    /// A birth date that is kept here stays if none comes, and that is said: it may have
+    /// been given here, and the reference shows its own to a session of the main password
+    /// only.
     pub(super) fn bring_preferences(&self, again: bool) -> Result<Result<(), String>, String> {
         let fault = |e: solarpds_store::Error| e.to_string();
         let there = match self.theirs() {
             Ok(there) => there,
             Err(e) => return Ok(Err(e.words)),
         };
-        let Some(all @ Value::Array(list)) = there.get("preferences") else {
+        let Some(Value::Array(list)) = there.get("preferences") else {
             return Ok(Ok(()));
         };
-        let digest = preferences_digest(list);
+        let here = self.store.preferences(self.account).map_err(fault)?;
+        let here = match here.as_deref().map(Value::decode) {
+            Some(Ok(Value::Array(here))) => here,
+            _ => Vec::new(),
+        };
+        let (did, at) = (&self.account.did, &self.at.base);
+        let (dates, theirs) = (age::dated(&here), age::dated(list));
+        let is_replaced = !dates.is_empty() && !theirs.is_empty() && dates != theirs;
+        let mut all = Vec::new();
+        if theirs.is_empty() && !dates.is_empty() {
+            println!(
+                "the birth date kept here for {did} stays: none came from {at}, which may not show \
+                 it to an app password"
+            );
+            all = dates;
+        }
+        all.extend_from_slice(list);
+        let (digest, whole) = (preferences_digest(list), preferences_digest(&all));
+        let here = preferences_digest(&here);
+        let (last, given) = self.last_preferences()?;
+        let copied = given.or(last);
         if again {
-            let here = self.store.preferences(self.account).map_err(fault)?;
-            let here = here.and_then(|bytes| match Value::decode(&bytes) {
-                Ok(Value::Array(list)) => preferences_digest(&list),
-                _ => None,
-            });
-            let (last, given) = self.last_preferences()?;
-            let copied = given.or(last);
             // If it is not known what was copied, nothing may have been, and the account was
             // in use there. That there are none there is no reason to lose any then.
-            if here == digest || (copied.is_none() && digest.is_none()) {
+            if here == whole || (copied.is_none() && digest.is_none()) {
                 return Ok(Ok(()));
             }
             if copied.is_some() && here != copied {
@@ -348,11 +366,20 @@ impl<'a> Posts<'a> {
             }
         }
         let mut bytes = Vec::new();
-        if all.encode(&mut bytes) {
+        if Value::Array(all).encode(&mut bytes) {
             self.store
                 .bring_preferences(self.account, &bytes)
                 .map_err(fault)?;
-            self.same_preferences(digest)?;
+            // If that server had just what is here, it had the birth date too.
+            self.same_preferences(if here == last { whole } else { digest })?;
+            if is_replaced {
+                println!(
+                    "the birth date kept here for {did} was replaced by the one from {at}: \
+                     `solarpds birth-date {} {did}` shows it, and sets another with yyyy-mm-dd \
+                     after it",
+                    typed(self.path)
+                );
+            }
         }
         Ok(Ok(()))
     }

@@ -167,8 +167,14 @@ the date. That copy is given out as it came, and stays when an app saves its
 settings: an app that is told nothing may take a child for somebody who was
 never asked. It grows no older, which can only have it say too little of
 somebody who has. As soon as there is a birth date the copy counts no more, and
-giving one here, or `remove`, takes it out. The reference sends both, so nothing
-that comes from there is left with a copy alone.
+giving one here, or `remove`, takes it out. The reference sends both to a session
+of the main password and the copy alone to one of an app password, so `move-in`
+[keeps a date that is here](identity.md#moving-in-and-out) if none comes.
+
+The reference also takes a day that there is not, such as 30 February, and makes
+one in March of it. Here such a date is kept as it came and goes along with a
+move. It counts as none, and `solarpds birth-date` says that one is kept that it
+cannot read.
 
 Checked by [`crates/server/src/age.rs`](../crates/server/src/age.rs) with days
 given to it, [`crates/server/tests/declared_age.rs`](../crates/server/tests/declared_age.rs)
@@ -303,15 +309,21 @@ account's DID, and the test accounts here are not in the PLC directory.
 A call to delete an account has its password in it. The reference answers every
 such method itself; this server has fewer of them, since much of it is done by
 commands, and must not hand the rest to the AppView. So whatever begins with
-`com.atproto.server.`, `.admin.`, `.repo.`, `.sync.` or `.identity.` stays here,
-also a method that nobody has thought of yet, in whatever capitals it is
-written, and whichever service the request names. The body is not read. What
+`com.atproto.server.`, `.admin.`, `.repo.`, `.sync.`, `.identity.` or `.temp.`
+stays here, also a method that nobody has thought of yet, in whatever capitals it
+is written, and whichever service the request names. The body is not read. What
 goes on all the same looks up something public, as in the reference:
 `resolveHandle` and `getRecord` as above, `identity.resolveDid`,
-`resolveIdentity` and `refreshIdentity`, and `sync.getHostStatus`, `listHosts`
-and `listReposByCollection`. Four more that the reference would pass on, having
-no answer either, stay here: `admin.searchAccounts`,
-`admin.updateAccountSigningKey`, `sync.notifyOfUpdate` and `sync.requestCrawl`.
+`resolveIdentity` and `refreshIdentity`, `sync.getHostStatus`, `listHosts` and
+`listReposByCollection`, and `temp.fetchLabels` and `dereferenceScope`. Some that
+the reference would pass on, having no answer either, stay here:
+`admin.searchAccounts`, `admin.updateAccountSigningKey`, `sync.notifyOfUpdate`,
+`sync.requestCrawl`, and of those under `com.atproto.temp.` every other but
+`checkSignupQueue`, which it answers. They can carry an email address, a birth
+date or a telephone number. One of them, `checkHandleAvailability`, is asked while
+somebody signs up, so without a token. Nothing is passed on without one, and it
+is refused like the rest. What one server tells another of a space is passed on
+for no app either.
 
 What stays and is not answered here is a 501 `MethodNotImplemented`, with or
 without a token, and the message says what to do instead, for an app to show:
@@ -322,20 +334,21 @@ without a token, and the message says what to do instead, for an app to show:
 | a new password | `solarpds app-password`, `solarpds password` |
 | activating or deactivating the account | `solarpds activate`, `solarpds deactivate` |
 | a new account | `solarpds create-account`, `solarpds move-in` |
-| moving, and signing what the directory is told | `solarpds move-in`, `solarpds move-out` |
+| moving, and signing what the directory is told | `solarpds move-in`, `solarpds move-out`, and that an account cannot yet go [from one Solar PDS to another](identity.md#not-done) |
 | another handle | that it cannot be changed here, and `solarpds identity` once it is changed |
 | deleting the account | that this server cannot, and `solarpds deactivate` |
 | an email address, or anything sent by email | that there is none |
 | invite codes | that there are none, and `solarpds create-account` |
 | a relay's visit | `solarpds serve --crawl`, `solarpds request-crawl` |
+| telling another server of a space | that this server does so itself |
 | anything of an admin | that whoever runs the server uses its commands |
 
 The reference tells an app password's session 400 `InvalidToken` for many of
 these. The Bluesky app, as we remember it, turns that into advice to sign in
 with the main password, which would not help here; its source was not at hand to
-check, and nor has the app been seen to show the words above. A session opened with OAuth is told
-403 `Forbidden` for the sixteen that no service token may be made for, as the
-reference tells it.
+check, and nor has the app been seen to show the words above. An app that uses
+OAuth is given the same 501 with the same words. Only a token or a proof that is
+no good is a 401 first, as anywhere, for the app to ask again with a good one.
 
 Checked by [`crates/server/tests/own_methods.rs`](../crates/server/tests/own_methods.rs)
 with stand-ins for every service there is, which must not hear of any of it, and

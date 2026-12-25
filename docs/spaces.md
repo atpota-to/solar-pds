@@ -425,7 +425,10 @@ they say is what the reference says, but for
   the one it needed, as [with every other method](oauth.md#how-a-session-works).
 - A name under `com.atproto.space.`, `memberspace.`, `managedspace.` or
   `personalspace.` that is not served is a 501 `MethodNotImplemented`, and is
-  passed on only if `atproto-proxy` names a service this server knows.
+  passed on only if `atproto-proxy` names a service this server knows. What one
+  server tells another of a space, `notifyRepoUpdate`, `notifySpaceUpdate` and
+  `notifyCredentialsRevoked`, is never passed on, in whatever capitals: whoever is
+  told would take it for this server's word.
 - 503 means that the same request may be good later: this server is waking,
   has its writes closed or is busy, a DID could not be looked up just now, or
   one server that had to be asked took so long that the next had no time left.

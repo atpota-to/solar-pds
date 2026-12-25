@@ -4,27 +4,31 @@
 //! A method this server does not know is passed on, to the AppView if the
 //! request names no service. That must not happen to one that is about an
 //! account: the body of a `deleteAccount` holds the account's password. The
-//! reference answers all of those itself, so nothing of the kind leaves it.
-//! Here there are fewer, since much of it is done by commands. So the rule goes
-//! by the first part of a name, and holds for a method that nobody has thought
-//! of yet: what begins with one of [`OURS`] stays, but for the few look-ups in
-//! [`LOOKED_UP`].
+//! reference answers nearly all of those itself. Here there are fewer, since
+//! much of it is done by commands. So the rule goes by the first part of a name,
+//! and holds for a method that nobody has thought of yet: what begins with one
+//! of [`OURS`] stays, but for the few look-ups in [`LOOKED_UP`].
 //!
 //! What stays and is not answered here is refused before its body is read, with
 //! what to do instead where there is something: this is what an app shows
 //! whoever pressed the button.
 
 use super::Failure;
-use super::auth::{Credentials, not_for_oauth};
+use super::auth::Credentials;
 use super::procedure::protected_method;
 
 /// What the names begin with of what is asked of an account's own server.
-const OURS: [&str; 5] = [
+///
+/// The methods under `com.atproto.temp.` are about signing up, for the most
+/// part: `checkHandleAvailability` has an email address and a birth date in its
+/// query, and `requestPhoneVerification` a telephone number in its body.
+const OURS: [&str; 6] = [
     "com.atproto.admin.",
     "com.atproto.identity.",
     "com.atproto.repo.",
     "com.atproto.server.",
     "com.atproto.sync.",
+    "com.atproto.temp.",
 ];
 
 /// Resolving a handle: answered here for a handle hosted here, and passed on
@@ -36,10 +40,10 @@ pub(super) const GET_RECORD: &str = "com.atproto.repo.getRecord";
 
 /// Those that are passed on all the same, as the reference passes them on. Each
 /// looks up what is public, of accounts and servers elsewhere, and none has
-/// anything secret in it. The reference passes on four more, which it has no
-/// answer for itself: two for admins, and two a server tells a relay, which this
-/// one says itself.
-const LOOKED_UP: [&str; 8] = [
+/// anything secret in it. The reference passes on more, which it has no answer
+/// for itself: two for admins, two a server tells a relay, which this one says
+/// itself, and all that is under `com.atproto.temp.` but `checkSignupQueue`.
+const LOOKED_UP: [&str; 10] = [
     RESOLVE_HANDLE,
     GET_RECORD,
     "com.atproto.identity.refreshIdentity",
@@ -48,6 +52,8 @@ const LOOKED_UP: [&str; 8] = [
     "com.atproto.sync.getHostStatus",
     "com.atproto.sync.listHosts",
     "com.atproto.sync.listReposByCollection",
+    "com.atproto.temp.dereferenceScope",
+    "com.atproto.temp.fetchLabels",
 ];
 
 /// Whether a method is never passed on, whatever service a request for it
@@ -70,16 +76,15 @@ pub(super) fn stays_here(nsid: &str) -> bool {
 /// not. The reference says 400 and "Bad token method" to an app password that
 /// asks for one of these. The Bluesky app, as we remember it, takes that to mean
 /// that the account's main password is wanted, and there is none that would do it
-/// here. Never 401: the reference's client would refresh its session and ask
-/// again.
+/// here. Never 401 for that: the reference's client would refresh its session and
+/// ask again.
+///
+/// An app that uses OAuth is told the same: nor is there another way to sign in
+/// that would do it. But it hears first of a token or a proof that is no good,
+/// and asks again with a good one.
 pub(super) fn not_here(nsid: &str, credentials: &Credentials) -> Failure {
-    if protected_method(nsid) {
-        match credentials {
-            // As the reference refuses them to any app that uses OAuth.
-            Credentials::Proved(_) => return not_for_oauth(),
-            Credentials::Refused(why) => return why.clone(),
-            Credentials::None | Credentials::Header(_) => {}
-        }
+    if let Credentials::Refused(why) = credentials {
+        return why.clone();
     }
     let message = match instead(&nsid.to_ascii_lowercase()) {
         Some(instead) => instead.to_owned(),
@@ -126,7 +131,8 @@ fn instead(nsid: &str) -> Option<&'static str> {
         }
         "com.atproto.server.createaccount" => {
             "Accounts are made on the machine this server runs on, with `solarpds \
-             create-account`, or brought from another server with `solarpds move-in`"
+             create-account`, or brought from another server with `solarpds move-in`. An \
+             account cannot yet go from one Solar PDS to another"
         }
         "com.atproto.identity.getrecommendeddidcredentials"
         | "com.atproto.identity.requestplcoperationsignature"
@@ -138,7 +144,8 @@ fn instead(nsid: &str) -> Option<&'static str> {
         | "com.atproto.server.reservekemkey"
         | "com.atproto.server.reservesigningkey" => {
             "Accounts are moved on the machine this server runs on, here with `solarpds \
-             move-in` and away with `solarpds move-out`"
+             move-in` and away with `solarpds move-out`. An account cannot yet go from one \
+             Solar PDS to another"
         }
         "com.atproto.server.confirmemail"
         | "com.atproto.server.requestemailconfirmation"
@@ -161,6 +168,12 @@ fn instead(nsid: &str) -> Option<&'static str> {
         "com.atproto.sync.notifyofupdate" | "com.atproto.sync.requestcrawl" => {
             "This server asks relays to read it itself: with `solarpds serve --crawl`, or once \
              with `solarpds request-crawl`, on the machine it runs on"
+        }
+        "com.atproto.space.notifycredentialsrevoked"
+        | "com.atproto.space.notifyrepoupdate"
+        | "com.atproto.space.notifyspaceupdate" => {
+            "This server tells other servers itself what happens in a space, and passes this on \
+             for nobody"
         }
         _ if nsid.starts_with("com.atproto.admin.") => {
             "This server answers no admin methods: whoever runs it uses the `solarpds` command \

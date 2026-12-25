@@ -1,15 +1,14 @@
-//! Review of two things that `respond/own.rs` says of itself, and that are not so. Both
-//! tests here fail.
+//! Review of two things that `respond/own.rs` says of itself, and that were not so. Both
+//! tests here failed for that until they were mended.
 //!
-//! It says that what is asked about an account is passed on to nobody, since the
-//! reference answers all of that itself. The names under `com.atproto.temp.` are left out
-//! of its list. `checkHandleAvailability` has an email address and a birth date in its
-//! query, `requestPhoneVerification` a telephone number in its body, and both go to the
-//! AppView, or to any service that is named. (So they do from the reference, which
-//! answers `checkSignupQueue` itself and not these.) Before these fixes it was no better.
+//! It says that what is asked about an account is passed on to nobody. The names under
+//! `com.atproto.temp.` were left out of its list. `checkHandleAvailability` has an email
+//! address and a birth date in its query, `requestPhoneVerification` a telephone number
+//! in its body, and both went to the AppView, or to any service that was named. (So they
+//! do from the reference, which answers `checkSignupQueue` itself and not these.)
 //!
 //! It says that the message is what an app shows whoever pressed the button, and tells
-//! them what to do instead. An app that somebody signed in to with OAuth gets no such
+//! them what to do instead. An app that somebody signed in to with OAuth got no such
 //! message for fifteen methods, but "OAuth credentials are not supported for this
 //! endpoint": as if another way to sign in would help, which is what the comment on
 //! `not_here` sets out to avoid for app passwords.

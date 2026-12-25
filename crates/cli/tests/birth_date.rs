@@ -215,6 +215,33 @@ fn a_birth_date_puts_an_end_to_what_another_server_said() {
     assert_eq!(kept(&store), json!([setting()]));
 }
 
+/// The reference takes 30 February, and reads the second of March in it.
+#[test]
+fn a_birth_date_that_cannot_be_read_is_said_to_be_kept() {
+    let dir = TempDir::new("birth-date-unread");
+    let before = json!([born("1990-02-30"), setting()]);
+    let store = store(&dir, &before);
+    assert_eq!(
+        done(&dir, &[]),
+        format!(
+            "a birth date is kept for {DID} that cannot be read, and goes along with a move as it \
+             is: give the right one as yyyy-mm-dd, or remove to take it out\n\
+             apps are told nothing of an age\n"
+        )
+    );
+    assert_eq!(kept(&store), before);
+    assert!(done(&dir, &["1990-03-02"]).contains(": 1990-03-02\n"));
+    assert_eq!(kept(&store), json!([setting(), born("1990-03-02")]));
+    // One without a date in it is none.
+    let account = store.account(DID).unwrap().unwrap();
+    let mut empty = Vec::new();
+    let list = json!([{"$type": "app.bsky.actor.defs#personalDetailsPref"}]);
+    let list = solarpds_drisl::from_json(list.to_string().as_bytes()).unwrap();
+    assert!(list.encode(&mut empty));
+    store.set_preferences(&account, &empty).unwrap();
+    assert!(done(&dir, &[]).starts_with("no birth date is kept"));
+}
+
 #[test]
 fn a_birth_date_is_not_changed_while_writes_are_closed() {
     let dir = TempDir::new("birth-date-closed");

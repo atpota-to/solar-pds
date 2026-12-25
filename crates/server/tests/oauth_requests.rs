@@ -1309,11 +1309,15 @@ fn an_app_cannot_reach_what_an_app_passwords_session_is_made_with() {
         "com.atproto.server.CreateAppPassword",
     ] {
         let reply = app.post(nsid, &json!({"name": "mine"}));
-        assert_eq!(reply.error(), (403, "Forbidden".into()), "{nsid}");
+        assert_eq!(
+            reply.error(),
+            (501, "MethodNotImplemented".into()),
+            "{nsid}"
+        );
         marked(&reply, nsid);
     }
     let reply = app.get("com.atproto.server.listAppPasswords");
-    assert_eq!(reply.error(), (403, "Forbidden".into()));
+    assert_eq!(reply.error(), (501, "MethodNotImplemented".into()));
     assert_eq!(stand.seen().len(), 0);
     // Signing in needs no token, and is not helped by one.
     let sign_in = |password: &str| {

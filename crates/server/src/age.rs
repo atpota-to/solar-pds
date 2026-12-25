@@ -126,6 +126,16 @@ pub fn birth_date(preferences: &[Value]) -> Option<Day> {
         })
 }
 
+/// All in a list of preferences that has a birth date in it, whether or not that
+/// can be read.
+pub fn dated(preferences: &[Value]) -> Vec<Value> {
+    preferences
+        .iter()
+        .filter(|p| is(p, PERSONAL_DETAILS) && p.get(BIRTH_DATE).is_some())
+        .cloned()
+        .collect()
+}
+
 /// How old whoever these preferences are of is said to be, as an app is told it
 /// on a day; `today` is `None` where the clock does not say.
 ///

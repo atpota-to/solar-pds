@@ -454,6 +454,7 @@ const differs = {
   'the same refresh token twice at once': 'both get the same answer; the reference fails at one of them',
   'the access token from before a refresh': 'good until it expires, or its session ends',
   'signing out with no proof': 'the token is enough to end the session; the reference says yes and does not',
+  'an app password': 'made with a command here, whoever asks, and the answer says so; the reference says no to OAuth',
 }
 
 const reference = await Reference.start()

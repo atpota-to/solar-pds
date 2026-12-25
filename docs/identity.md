@@ -260,7 +260,10 @@ checked whole and against the key the DID names, or one of the last sixteen it
 named before, since a server that takes a repo in need not sign it before
 something is written; then each blob the records name, asked for by its CID and
 taken in as it comes; then what the account has in spaces, with the blobs those
-records name; then the preferences, the birth date included. The repo in a space
+records name; then the preferences, the birth date included. A birth date that is
+here already stays if none comes, as where `solarpds birth-date` was given one
+between two runs or where the reference is asked with an app password; one that
+comes takes its place. The run says either, and never a date. The repo in a space
 of the account's own is in a file beside the store, whole and checked, before
 the policy and the members are taken in: a space whose repo cannot be had is
 left here as it was. That takes room for the repo twice for a while. If there is
@@ -746,7 +749,11 @@ its own domain's document.
   token, `importRepo`, `getRecommendedDidCredentials`, `signPlcOperation`,
   `activateAccount`, `deactivateAccount`); this server does not answer
   those yet, so only its own command line can move an account in or out. For
-  the same reason an account cannot move from one Solar PDS to another.
+  the same reason an account cannot move from one Solar PDS to another. Both
+  commands stop with the other server's words for it: `move-out` before it changes
+  anything, and `move-in` where it asks for the code, with a copy here that is not
+  active. Without `--without-spaces` a `move-in` stops earlier, where it asks for
+  the spaces, with "Bad token scope", which does not say why.
 - **Following a repo that went back.** `move-in --replace-posts` can put an older
   repo in the place of a newer one. Its records keep the older revision, so
   whoever then asks `getRepo` for what is new since the newer one is not given

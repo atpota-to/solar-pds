@@ -2,18 +2,18 @@
 //!
 //! The reference shows a birth date to a session of the main password only. To one of an
 //! app password it gives the same preferences without it, with the age that it worked out.
-//! `move-in` takes whichever it is given: `bring_preferences` in
-//! `crates/cli/src/moving/posts.rs` puts the list there in the place of the one here as
-//! long as that is as it came. So where the first run, with the main password, brought
-//! the date, and the run that ends the move is made with an app password, the date is
-//! taken out here again. Nothing says so, and the age stands still from then on. A first
-//! run that is made again does not even look whether what is here was changed: a date that
-//! `birth-date` was given in between goes too.
+//! `move-in` took whichever it was given: `bring_preferences` in
+//! `crates/cli/src/moving/posts.rs` put the list there in the place of the one here. So
+//! where the first run, with the main password, brought the date, and the run that ends the
+//! move is made with an app password, the date was taken out here again, and nothing said
+//! so. A first run that is made again took out a date that `birth-date` was given in
+//! between.
 //!
-//! And `birth-date` says that none is kept where one is that it cannot read. It goes along
+//! And `birth-date` said that none is kept where one is that it cannot read. It goes along
 //! with the next move all the same, and an app may have been told another age for it.
 //!
-//! The first three tests fail for that. The last holds.
+//! The first three tests failed for that until it was mended. What is after them holds:
+//! the last tests came with the mend, for what is said of a date that stays or is replaced.
 
 #![allow(
     clippy::unwrap_used,
@@ -160,4 +160,132 @@ fn a_birth_date_comes_as_soon_as_it_is_shown_and_one_given_here_stays_at_the_end
         let given = Some("2001-02-03T00:00:00.000Z");
         assert_eq!(kept(&scene.here(), &scene.did).as_deref(), given);
     }
+}
+
+fn muted() -> Json {
+    json!({"$type": "app.bsky.actor.defs#mutedWordsPref", "items": []})
+}
+
+/// Has the old server show another setting besides the one that it had.
+fn sets_something(scene: &Scene, date: Option<&str>) {
+    let mut list = vec![setting(), muted()];
+    list.extend(date.map(born));
+    scene.other.twist(move |req| {
+        (req.nsid == "app.bsky.actor.getPreferences")
+            .then(|| Reply::json(&json!({ "preferences": list })))
+    });
+}
+
+/// Which kinds of preferences are kept here.
+fn kinds(scene: &Scene) -> Vec<String> {
+    let store = scene.here();
+    let who = store.account(&scene.did).unwrap().unwrap();
+    let mut out = Vec::new();
+    solarpds_drisl::to_json(&store.preferences(&who).unwrap().unwrap(), &mut out).unwrap();
+    let list: Json = serde_json::from_slice(&out).unwrap();
+    let kind = |one: &Json| one["$type"].as_str().unwrap().to_owned();
+    list.as_array().unwrap().iter().map(kind).collect()
+}
+
+/// The two settings, and the birth date.
+fn all_three(scene: &Scene) {
+    let mut kinds = kinds(scene);
+    kinds.sort();
+    let all = [setting(), muted(), born("")];
+    let mut all = all.map(|one| one["$type"].as_str().unwrap().to_owned());
+    all.sort();
+    assert_eq!(kinds, all);
+}
+
+const STAYS: &str = "the birth date kept here for ";
+const REPLACED: &str = "`solarpds birth-date here.db ";
+
+#[test]
+fn it_is_said_that_a_birth_date_stays_or_is_replaced_and_not_which() {
+    let scene = Scene::coming("r40-said-date");
+    keep(&scene.other.store(), &scene.did, &json!([setting()]));
+    let said = scene.copy().done();
+    assert!(!said.contains("birth date"), "there is none:\n{said}");
+    let args = vec!["birth-date", "here.db", scene.did.as_str(), "2001-02-03"];
+    scene.run(args, &[]).done();
+    let given = Some("2001-02-03T00:00:00.000Z");
+
+    // There is none there: the one here stays, beside whatever else comes.
+    sets_something(&scene, None);
+    let said = scene.copy().done();
+    assert!(said.contains(STAYS) && !said.contains(REPLACED), "{said}");
+    assert!(!said.contains("2001"), "{said}");
+    assert_eq!(kept(&scene.here(), &scene.did).as_deref(), given);
+    all_three(&scene);
+
+    // The same one there is nothing to speak of.
+    sets_something(&scene, given);
+    let said = scene.copy().done();
+    assert!(!said.contains("birth date"), "it is the same:\n{said}");
+
+    // Another one there takes its place, and how to set it again is said.
+    sets_something(&scene, Some("1990-05-17T00:00:00.000Z"));
+    let said = scene.copy().done();
+    assert!(said.contains(REPLACED), "{said}");
+    assert!(!said.contains("2001") && !said.contains("1990"), "{said}");
+    let theirs = Some("1990-05-17T00:00:00.000Z");
+    assert_eq!(kept(&scene.here(), &scene.did).as_deref(), theirs);
+    all_three(&scene);
+}
+
+/// The date came from there and is only not shown any more. So what is here is still what
+/// that server had, and what it changes after that is brought at the end.
+#[test]
+fn a_date_that_is_not_shown_any_more_keeps_no_other_setting_away() {
+    let scene = Scene::going("r40-hidden-twice");
+    let at = "1990-05-17T00:00:00.000Z";
+    keep(&scene.here(), &scene.did, &json!([setting(), born(at)]));
+    scene.leave(&[]).done();
+    scene.copy().done();
+    hides_the_date(&scene);
+    scene.copy().done();
+    sets_something(&scene, None);
+    let said = scene.finish().done();
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
+    assert!(said.contains(STAYS), "{said}");
+    assert_eq!(kept(&scene.here(), &scene.did).as_deref(), Some(at));
+    assert!(!said.contains("not brought"), "{said}");
+    all_three(&scene);
+}
+
+/// The same setting made at both, beside a date given here: nothing is left to bring, and
+/// nobody is told that something was not brought.
+#[test]
+fn two_that_are_the_same_but_for_the_date_are_the_same() {
+    let scene = Scene::going("r40-same-but-for-it");
+    keep(&scene.here(), &scene.did, &json!([setting()]));
+    scene.leave(&[]).done();
+    scene.copy().done();
+    let given = "2001-02-03T00:00:00.000Z";
+    let list = json!([setting(), muted(), born(given)]);
+    keep(&scene.here(), &scene.did, &list);
+    sets_something(&scene, None);
+    let said = scene.finish().done();
+    assert!(said.contains(STAYS), "{said}");
+    assert!(!said.contains("not brought"), "{said}");
+    assert_eq!(kept(&scene.here(), &scene.did).as_deref(), Some(given));
+}
+
+/// What was given here on the way home is not there, and goes along when the account goes
+/// back, without a question.
+#[test]
+fn a_birth_date_given_here_on_the_way_goes_back_with_the_account() {
+    let scene = Scene::going("r40-given-goes-back");
+    keep(&scene.here(), &scene.did, &json!([setting()]));
+    scene.leave(&[]).done();
+    scene.copy().done();
+    let args = vec!["birth-date", "here.db", scene.did.as_str(), "2001-02-03"];
+    scene.run(args, &[]).done();
+    scene.copy().done();
+    scene.finish().done();
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
+    let said = scene.leave(&[]).done();
+    let there = kept(&scene.other.store(), &scene.did);
+    let given = Some("2001-02-03T00:00:00.000Z");
+    assert_eq!(there.as_deref(), given, "{said}");
 }

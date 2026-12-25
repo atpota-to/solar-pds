@@ -36,7 +36,7 @@ const SECRET: &str = "the-password-itself";
 
 /// What the reference registers under these names, in its `dist/api`, and this
 /// server does not answer.
-const REFERENCE_HAS: [&str; 48] = [
+const REFERENCE_HAS: [&str; 49] = [
     "com.atproto.admin.deleteAccount",
     "com.atproto.admin.disableAccountInvites",
     "com.atproto.admin.disableInviteCodes",
@@ -80,6 +80,7 @@ const REFERENCE_HAS: [&str; 48] = [
     "com.atproto.sync.getBlocks",
     "com.atproto.sync.getCheckout",
     "com.atproto.sync.getHead",
+    "com.atproto.temp.checkSignupQueue",
     // The reference has no answer to these either, and passes them on. They
     // are an admin's, or what a server tells a relay.
     "com.atproto.admin.searchAccounts",
@@ -92,7 +93,15 @@ const REFERENCE_HAS: [&str; 48] = [
 
 /// Names that nobody has given a method yet, and the names of some that there
 /// are, in capitals.
-const OTHERS: [&str; 12] = [
+const OTHERS: [&str; 18] = [
+    // The reference passes these on, with an email address, a birth date and a
+    // telephone number in two of them.
+    "com.atproto.temp.checkHandleAvailability",
+    "com.atproto.temp.requestPhoneVerification",
+    "com.atproto.temp.addReservedHandle",
+    "com.atproto.temp.revokeAccountCredentials",
+    "com.atproto.temp.somethingNew",
+    "COM.ATPROTO.TEMP.fetchLabels",
     "com.atproto.server.changePasswordToday",
     "com.atproto.admin.somethingNew",
     "com.atproto.repo.renameAll",
@@ -200,12 +209,20 @@ fn an_app_with_leave_to_ask_anything_cannot_have_them_passed_on_either() {
         for service in [APPVIEW, OWN] {
             let headers = format!("atproto-proxy: {service}\r\n{JSON}");
             let reply = client.call(&server, &access, "POST", name, &headers, "{}");
-            // The reference tells apps that use OAuth so of some of them.
-            if reply.status == 403 {
-                assert_eq!(reply.error().1, "Forbidden", "{name}");
-                continue;
-            }
             not_here(&reply, name);
+        }
+    }
+    // A token or a proof that is no good is said to be so first, as anywhere:
+    // the app then asks again with a good one.
+    for (sent, error) in [
+        (access.as_str(), "invalid_dpop_proof"),
+        ("nonsense", "invalid_token"),
+    ] {
+        let headers = format!("Authorization: DPoP {sent}\r\n{JSON}");
+        for name in ["server.deleteAccount", "repo.importRepo"] {
+            let path = format!("/xrpc/com.atproto.{name}");
+            let reply = request(&server, "POST", &path, &headers, "{}");
+            assert_eq!(reply.error(), (401, error.into()), "{name}");
         }
     }
     assert_eq!(heard.try_iter().collect::<Vec<_>>(), [""; 0]);
@@ -221,11 +238,15 @@ fn what_servers_tell_each_other_of_a_space_goes_out_for_no_app() {
         "com.atproto.space.NotifyRepoUpdate",
         "COM.ATPROTO.space.notifySpaceUpdate",
         "com.atproto.space.NOTIFYCREDENTIALSREVOKED",
+        // This server takes no such word itself, and has no use for it.
+        "com.atproto.space.notifySpaceUpdate",
     ] {
         for service in [APPVIEW, OWN] {
             let headers = format!("atproto-proxy: {service}\r\n{token}{JSON}");
             let path = format!("/xrpc/{name}");
-            not_here(&request(&server, "POST", &path, &headers, "{}"), name);
+            let reply = request(&server, "POST", &path, &headers, "{}");
+            not_here(&reply, name);
+            assert!(reply.text().contains("itself what happens in a space"));
         }
     }
     assert_eq!(heard.try_iter().collect::<Vec<_>>(), [""; 0]);
@@ -286,7 +307,11 @@ fn what_looks_up_something_public_goes_on_as_before() {
             "GET",
             "com.atproto.label.queryLabels?uriPatterns=x".to_owned(),
         ),
-        ("GET", "com.atproto.temp.checkSignupQueue".to_owned()),
+        ("GET", "com.atproto.temp.fetchLabels?since=1".to_owned()),
+        (
+            "GET",
+            "com.atproto.temp.dereferenceScope?scope=ref:example".to_owned(),
+        ),
         // Not under any of these names, though it looks like it.
         ("GET", "com.atproto.servers.listAll".to_owned()),
     ] {
@@ -324,6 +349,8 @@ fn a_refusal_says_what_does_the_work_here_if_anything_does() {
         ("identity.signPlcOperation", "`solarpds move-out`"),
         ("identity.updateHandle", "`solarpds identity`"),
         ("repo.importRepo", "`solarpds move-in`"),
+        ("server.createAccount", "from one Solar PDS to another"),
+        ("identity.signPlcOperation", "from one Solar PDS to another"),
         ("sync.requestCrawl", "`solarpds request-crawl`"),
         ("admin.getAccountInfo", "no admin methods"),
         (
@@ -333,6 +360,8 @@ fn a_refusal_says_what_does_the_work_here_if_anything_does() {
     ] {
         let said = says(&format!("com.atproto.{name}"));
         assert!(said.contains(words), "{name}: {said}");
+        // `move-in` and `move-out` show no more than this of what they are told.
+        assert!(said.len() <= 300, "{name}: {said}");
     }
     // Capitals make no other words of it.
     assert_eq!(
