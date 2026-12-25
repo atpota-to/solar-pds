@@ -431,15 +431,17 @@ struct Identity {
 /// Three separate questions, so they have to be asked inside one transaction
 /// to get one consistent answer. The modules and the numbers about the event log
 /// come with the third: a question of their own at every opening would cost
-/// memory for as long as the store is open.
+/// memory for as long as the store is open. The numbers are looked for one by
+/// one, since for a `DISTINCT` or an `IN` SQLite makes a table in memory, with
+/// a cache of its own of 170 KB.
 fn read_identity(conn: &Connection) -> Result<Identity, Error> {
     let application: i64 = conn.query_row("PRAGMA application_id", [], |row| row.get(0))?;
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let third = if (application, version) == (APPLICATION_ID, VERSION) {
         "SELECT count(*), (SELECT group_concat(name || ' ' || version, char(10)) FROM module),
            count(CASE WHEN name GLOB 'space*' AND sql IS NOT NULL THEN 1 END),
-           (SELECT count(DISTINCT name) FROM sqlite_sequence
-            WHERE name IN ('event', 'event_trimmed', 'event_kept'))
+           (SELECT coalesce(max(name = 'event') + max(name = 'event_trimmed')
+              + max(name = 'event_kept'), 0) FROM sqlite_sequence)
          FROM sqlite_schema"
     } else {
         "SELECT count(*), NULL, 0, 0 FROM sqlite_schema"
