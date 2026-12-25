@@ -282,3 +282,19 @@ pub(crate) fn start(app: Arc<Mutex<App>>, mut crawl: Crawl) {
 #[cfg(test)]
 #[path = "crawl_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "crawl/review40_asking_model.rs"]
+mod review40_asking_model;
+
+#[cfg(test)]
+#[path = "crawl/review40_asking_gives_up.rs"]
+mod review40_asking_gives_up;
+
+#[cfg(test)]
+#[path = "crawl/review40_asking_turned_away.rs"]
+mod review40_asking_turned_away;
+
+#[cfg(test)]
+#[path = "crawl/review40_asking_words.rs"]
+mod review40_asking_words;
