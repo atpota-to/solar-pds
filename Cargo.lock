@@ -541,6 +541,7 @@ dependencies = [
 name = "solarpds-fetch"
 version = "0.0.0"
 dependencies = [
+ "getrandom",
  "httparse",
  "rustls",
  "socket2",
@@ -654,6 +655,7 @@ dependencies = [
 name = "solarpds-store"
 version = "0.0.0"
 dependencies = [
+ "getrandom",
  "rusqlite",
  "solarpds-drisl",
  "solarpds-mst",

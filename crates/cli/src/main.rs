@@ -710,14 +710,8 @@ fn now_micros() -> Result<u64, String> {
 /// a value that is not a valid key is drawn again.
 fn draw_key<T>(key: impl Fn(&[u8; 32]) -> Option<T>) -> Result<T, String> {
     (0..8)
-        .find_map(|_| {
-            let mut secret = [0u8; 32];
-            File::open("/dev/urandom")
-                .and_then(|mut f| f.read_exact(&mut secret))
-                .ok()?;
-            key(&secret)
-        })
-        .ok_or_else(|| "no key could be made: /dev/urandom could not be read".into())
+        .find_map(|_| key(&solarpds_store::random().ok()?))
+        .ok_or_else(|| "no key could be made: the system gives no random bytes".into())
 }
 
 /// A new secp256k1 key to sign a repo with.

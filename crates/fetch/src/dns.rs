@@ -177,7 +177,7 @@ fn question(name: &str) -> Option<Vec<u8>> {
 /// A whole packet asking `question`, under a number nobody could guess.
 fn packet(question: &[u8], long: bool) -> io::Result<Vec<u8>> {
     let mut number = [0u8; 2];
-    File::open("/dev/urandom")?.read_exact(&mut number)?;
+    getrandom::getrandom(&mut number)?;
     let mut out = Vec::with_capacity(HEADER + question.len() + 11);
     out.extend_from_slice(&number);
     // A question, to be followed up until there is an answer; one of them,

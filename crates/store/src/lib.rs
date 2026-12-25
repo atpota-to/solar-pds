@@ -33,7 +33,7 @@ pub use oauth::{
     OauthSession, PasswordShape, SessionId, password_shape,
 };
 pub use power::{Power, PowerState};
-pub use session::{AppPassword, Refreshed};
+pub use session::{AppPassword, Refreshed, random};
 pub use status::DEACTIVATED;
 pub use write::{
     BlobDifference, Committed, Expect, MAX_EVENTS_KEPT, MAX_LOG_BYTES, NUMBERS_PAST, NextEvents,

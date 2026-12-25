@@ -42,7 +42,6 @@ use solarpds_oauth::metadata;
 use solarpds_oauth::params::OAuthError;
 use solarpds_oauth::session;
 use std::borrow::Cow;
-use std::io::Read;
 use std::net::IpAddr;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -74,11 +73,7 @@ pub(crate) fn unix_micros() -> u64 {
 
 /// Random bytes from the system.
 pub(crate) fn random<const N: usize>() -> Result<[u8; N], String> {
-    let mut bytes = [0u8; N];
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut bytes))
-        .map_err(|e| format!("random bytes from the system: {e}"))?;
-    Ok(bytes)
+    solarpds_store::random().map_err(|e| format!("random bytes from the system: {e}"))
 }
 
 /// Locks a part of the memory. One whose holder panicked is taken all the

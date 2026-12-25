@@ -763,10 +763,8 @@ static LAST_RKEY: std::sync::Mutex<Option<Tid>> = std::sync::Mutex::new(None);
 fn clock_id() -> u16 {
     static CLOCK_ID: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
     *CLOCK_ID.get_or_init(|| {
-        let mut bytes = [0u8; 2];
-        use std::io::Read;
-        let _ = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes));
-        u16::from_le_bytes(bytes) & 0x3ff
+        // Without any it is 0, as it is for whoever asks for no other.
+        u16::from_le_bytes(random().unwrap_or_default()) & 0x3ff
     })
 }
 

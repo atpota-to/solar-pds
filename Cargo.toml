@@ -63,6 +63,10 @@ webpki-roots = "1"
 # p256 does.
 ring = { version = "0.17", default-features = false }
 
+# Random bytes, by the system's own call: for keys, passwords and tokens. ring
+# has it in the program already.
+getrandom = { version = "0.2", default-features = false, features = ["std"] }
+
 # Test-only. Never part of a shipped build.
 serde_json = "1"
 

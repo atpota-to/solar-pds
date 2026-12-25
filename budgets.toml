@@ -15,7 +15,8 @@
 # is everything under crates/. Measured: 27.
 core_crates = 30
 
-# The same, with storage: the core plus SQLite. Measured: 36.
+# The same, with storage: the core plus SQLite, and random bytes for the keys it
+# makes. Measured: 37.
 store_crates = 38
 
 # Everything in the `solarpds` program, server included. The server added

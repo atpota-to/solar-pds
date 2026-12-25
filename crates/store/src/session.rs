@@ -11,17 +11,19 @@ use crate::{Account, Error, Store, account_row};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use solarpds_drisl::sha256;
 use solarpds_repo::{Curve, SigningKey};
-use std::io::Read;
 
 /// How app passwords are written: lowercase base32, as the reference's are.
 const BASE32: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 
-/// Random bytes from the operating system.
-pub(crate) fn random<const N: usize>() -> Result<[u8; N], Error> {
+/// Random bytes from the operating system, for whatever nobody may guess: every key,
+/// password and token that is made here or in the server.
+///
+/// By the system's call and not from `/dev/urandom`: just after the machine has
+/// started, an older kernel gives bytes from that file before it has gathered anything
+/// to make them of, where the call waits for it.
+pub fn random<const N: usize>() -> Result<[u8; N], Error> {
     let mut out = [0u8; N];
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut out))
-        .map_err(Error::from)?;
+    getrandom::getrandom(&mut out).map_err(std::io::Error::from)?;
     Ok(out)
 }
 
