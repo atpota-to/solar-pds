@@ -27,6 +27,7 @@ use solarpds_store::space::{SpaceHead, SpaceOp};
 use solarpds_syntax::{Did, Nsid, RecordKey, RepoPath, SpaceRef, Tid};
 use std::borrow::Cow;
 use std::fs::File;
+use std::sync::Arc;
 
 /// The space and the repo that a question names.
 pub(super) struct Named<'q> {
@@ -495,6 +496,6 @@ pub(super) fn get_blob(
                 "default-src 'none'; sandbox".into(),
             ),
         ],
-        body: Body::File(file, blob.size),
+        body: Body::File(Arc::new(file), blob.size),
     })
 }

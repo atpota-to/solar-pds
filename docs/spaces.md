@@ -475,6 +475,7 @@ says otherwise. The times in which things are told are
 | listeners of a space; those who did not say who they are; those of one account or network | 64; 48; 4 | `MAX_LISTENERS`, `MAX_LISTENERS_UNNAMED`, `MAX_LISTENERS_EACH`, [`store/src/space/listeners.rs`](../crates/store/src/space/listeners.rs) |
 | changes to a repo that a reader can catch up on without reading all of it | 4,096, or 30 days | `KEEP_OPS`, `KEEP_OPS_MICROS`, [`store/src/space/oplog.rs`](../crates/store/src/space/oplog.rs) |
 | a page of a list, which then says where the next begins | about 256 KiB, or one record if that is longer | `PAGE_BYTES`, [`server/src/space/page.rs`](../crates/server/src/space/page.rs) |
+| repos of more than 1 MiB asked for whole with a credential, together, in an hour, from one network | 1 GiB, and those that are being made when that is reached | `ARCHIVES_HOUR`, [`server/src/space/memory.rs`](../crates/server/src/space/memory.rs) |
 | an archive of a repo taken in; of a space's rule and people | 128 MiB; 4 MiB | `MAX_REPO`, `MAX_META`, [`server/src/space.rs`](../crates/server/src/space.rs) |
 | archives taken in at once; for one account | 4; 2 | `MOST`, `MOST_EACH`, [`server/src/space/moving.rs`](../crates/server/src/space/moving.rs) |
 | a token that asks to be let in: how long it may last | 10 minutes | `MAX_DELEGATION_SECS`, [`space/src/tokens.rs`](../crates/space/src/tokens.rs) |
@@ -541,6 +542,18 @@ happens when there is too much of something:
   and not when they are refused. When more are used than are remembered, the
   oldest of strangers' are forgotten first, and one of those could be used again
   until it ends.
+
+- **Large repos.** One of more than 1 MiB of records that is asked for whole is
+  put in a file beside the store before it is sent, and shares the few places for
+  long answers. In a space that anybody may read, anybody may ask. So all who ask
+  for the same repo while somebody is being sent it get the same file, which is
+  gone with the last of them, and a `HEAD` makes none. The bound in the table is
+  on what is written for one network, since a credential does not say who has it.
+  Whoever is over it is told 429 and when to come back. Until then they can have
+  what is new from `listRepoOps`, or every record page by page. Somebody with
+  many networks has as much for each. All those of whom this server cannot tell
+  where they ask from, because a proxy in front does not say or they are in its
+  own network, are one network. An account's own apps are not counted.
 
 How much an account's own apps write is not bounded, and the disk is the
 end of it, as for public posts.

@@ -21,10 +21,12 @@ fn an_archive_on_its_way_out_is_in_memory_only_while_it_is_small() {
         held.write_all(&piece).unwrap();
         assert!(held.bytes.len() <= IN_MEMORY);
     }
-    let Ok(Body::File(mut file, 1_000_000)) = held.body() else {
+    let Ok(Body::File(file, 1_000_000)) = held.body() else {
         panic!("it is not in a file, or not whole");
     };
     let mut all = Vec::new();
+    let mut file = &*file;
+    file.rewind().unwrap();
     file.read_to_end(&mut all).unwrap();
     assert_eq!(all, [7u8; 1_000_000]);
 }

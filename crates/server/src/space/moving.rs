@@ -29,7 +29,7 @@ use solarpds_store::{Account, Error, Store};
 use solarpds_syntax::SpaceRef;
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Seek, Write};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// How many archives are taken in at once. Each can have as much of the disk
 /// as the largest may, for as long as whoever sends it takes.
@@ -437,10 +437,7 @@ impl Held<'_> {
     fn body(self) -> Result<Body, Failure> {
         match self.file {
             None => Ok(Body::Bytes(self.bytes)),
-            Some(mut file) => {
-                rewind(&mut file)?;
-                Ok(Body::File(file, self.len))
-            }
+            Some(file) => Ok(Body::File(Arc::new(file), self.len)),
         }
     }
 }

@@ -73,6 +73,7 @@ fn whoever_tells_others_looks_after_an_archive_was_taken_in_and_only_then() {
         let call = Call {
             name,
             method,
+            head_only: false,
             query: None,
             credentials: crate::respond::Credentials::None,
             headers: SpaceHeaders::default(),
