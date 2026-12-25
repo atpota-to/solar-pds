@@ -45,6 +45,7 @@ use solarpds_repo::plc::{self, PDS_SERVICE, State};
 use solarpds_server::plc_directory::{self, SubmitError};
 use solarpds_store::{Account, Store};
 use solarpds_syntax::SpaceRef;
+use std::cell::RefCell;
 use std::fmt;
 use std::time::Duration;
 
@@ -302,15 +303,21 @@ fn send_operation(
         }
     };
     // As patiently as a move asks for the rest, since it cannot go back from here.
-    let ask = || plc_directory::state(directory, did).map(|(state, _)| state);
+    let shown = RefCell::default();
+    let ask = || {
+        let (state, ops) = plc_directory::state(directory, did)?;
+        shown.replace(ops);
+        Ok(state)
+    };
     let found = read_back(&ask, did, wanted, &std::thread::sleep);
-    let before = log.last().and_then(|op| plc::state_of(op).ok());
+    // One that is late has the operations from before, or not yet the last of those.
+    let is_late = log.starts_with(&shown.borrow());
     let (sent, why) = match (found, refused) {
         (Ok(Some(kept)), _) if canonical(&kept) == canonical(wanted) => return Ok(kept),
         (Ok(_), Some(why)) => (Sent::No, why),
         (Err(e), Some(why)) => (Sent::Maybe, format!("{}. And {e}", unended(&why))),
         (Err(e), None) => (Sent::Yes, e),
-        (Ok(Some(kept)), None) if Some(&kept) == before.as_ref() => (
+        (Ok(_), None) if is_late => (
             Sent::Yes,
             format!("the PLC directory took {did}'s operation, and does not show it yet"),
         ),

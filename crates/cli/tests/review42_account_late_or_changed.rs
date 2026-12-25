@@ -3,20 +3,22 @@
 //! that was changed since, and what `move-in` says after the second (`Sent::Changed` in
 //! crates/cli/src/moving/into.rs).
 //!
-//! It goes by whether what the directory shows is the state of the last operation in the log
-//! that the run began with, as `plc::state_of` reads that. Two of these are late and are
-//! called changed, with where the account was as what somebody made of it:
+//! It went by whether what the directory showed was the state of the last operation in the
+//! log that the run began with, as `plc::state_of` reads that. Two that were only late were
+//! called changed, with where the account was as what somebody had made of it:
 //!
 //! - A DID whose only operation is the first, in the old `create` form. `check_log` reads
-//!   that form and `state_of` does not, so there is no state from before to compare with.
+//!   that form and `state_of` does not, so there was no state from before to compare with.
 //! - A copy of the directory that is one operation further back, as where the DID was
 //!   changed a moment before the move.
 //!
-//! What there is to do goes unsaid with that: `move-in` says nothing after `Sent::Changed`,
+//! What there is to do went unsaid with that: `move-in` said nothing after `Sent::Changed`,
 //! not to wait, and not to run the same command again, which finishes the move. The last
 //! test has the same for a DID that was changed since and names this server all the same.
 //!
-//! All four hold with the program from ad03fd7, which said each time to run it again.
+//! Now it goes by the operations that the directory gives back: it is late if they are those
+//! that the run began with, or the first few of them. And `move-in` says how to go on after
+//! a change too.
 
 #![allow(
     clippy::unwrap_used,

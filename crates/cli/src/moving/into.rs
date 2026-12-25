@@ -1047,15 +1047,20 @@ impl MoveIn<'_> {
             .find(|(name, _)| name == PDS_SERVICE)
             .map_or_else(|| self.from.to_owned(), |(_, s)| s.endpoint.clone());
         let now = send_operation(self.directory, &did, &log, op, &wanted).map_err(|stop| {
-            if matches!(stop.sent, Sent::Maybe | Sent::Yes) {
-                println!(
+            match stop.sent {
+                Sent::No => {}
+                Sent::Maybe | Sent::Yes => println!(
                     "the PLC directory may have taken the operation that names this server for \
                      {did}, and can be late to show it. Wait a few minutes and run this same command \
                      again: once the directory names https://{}, that finishes the move. If it still \
                      names {before} after an hour, nothing has moved, and the code may be spent, so \
                      run move-in without --token for a new one first",
                     self.hostname
-                );
+                ),
+                Sent::Changed => println!(
+                    "the PLC directory took the operation that names this server for {did}. To go on, \
+                     run this same command again: it goes by what the directory names by now"
+                ),
             }
             stop.why
         })?;
