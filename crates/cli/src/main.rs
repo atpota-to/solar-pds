@@ -217,9 +217,14 @@
 //! `request-crawl` asks a relay, by its host name, to read this server's
 //! firehose: one HTTPS request, after which the relay keeps coming back of
 //! its own accord. `--hostname` is this server's name, as with `serve`.
-//! `serve --crawl <relay>` asks each relay named once it is listening, and
-//! twice more, a minute and ten minutes later, if the first try fails, as
-//! when the network is not up yet at boot.
+//! After a longer break it does not, and has to be asked again. `serve
+//! --crawl <relay>` sees to that: it asks each relay named once it is
+//! listening, and again when something has been written, though not within
+//! twenty minutes of an ask that went well. One that cannot be asked or says
+//! no is asked again after a minute, then ten, then every hour until it says
+//! yes, and when something is written. While writes are closed nothing is
+//! asked. It says on standard error when a relay was asked the first time or
+//! after a failure, and the failures, though not each time the same.
 //!
 //! `serve` answers HTTP requests for what is in the store until it is
 //! stopped. It speaks plain HTTP and expects something in front of it to
@@ -248,7 +253,7 @@ mod spaces;
 use solarpds_drisl::{Value, from_json};
 use solarpds_repo::token::{base64url, from_base64url};
 use solarpds_repo::{Commit, Curve, PublicKey, SigningKey, atproto_key, check_data, plc};
-use solarpds_server::{App, Config, Limits, plc_directory};
+use solarpds_server::{App, Config, Crawl, Limits, plc_directory};
 use solarpds_store::{Account, BlobAdded, ImportOptions, RecordWrite, SessionId, Store};
 use solarpds_syntax::{Handle, Tid};
 use std::fs::File;
@@ -256,7 +261,7 @@ use std::io::{BufWriter, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const USAGE: &str = "usage:
   solarpds import <store> <repo.car> [--did <did>] [--key <multikey>] [--any-revision]
@@ -1199,6 +1204,15 @@ fn write(args: &[String]) -> Result<(), String> {
 /// Asks a relay to read this server's firehose. `relay` is a host name, or
 /// a URL for one reached otherwise, as in tests.
 fn request_crawl(relay: &str, hostname: &str) -> Result<(), String> {
+    request_crawl_within(relay, hostname, &solarpds_fetch::Limits::default())
+}
+
+/// The same, within these limits.
+fn request_crawl_within(
+    relay: &str,
+    hostname: &str,
+    limits: &solarpds_fetch::Limits,
+) -> Result<(), String> {
     let relay_base = relay.trim_end_matches('/');
     let base = if relay_base.contains("://") {
         relay_base.to_owned()
@@ -1213,12 +1227,13 @@ fn request_crawl(relay: &str, hostname: &str) -> Result<(), String> {
         &format!("{base}/xrpc/com.atproto.sync.requestCrawl"),
         &[("content-type", "application/json")],
         body.as_bytes(),
-        &solarpds_fetch::Limits::default(),
+        limits,
     )
     .map_err(|e| format!("{relay}: {e}"))?;
-    if answer.status != 200 {
-        let said = String::from_utf8_lossy(&answer.body);
-        let said: String = said.chars().take(300).collect();
+    // Any success will do: `serve --crawl` asks until there is one, and what a
+    // relay answers is nothing but that.
+    if !(200..300).contains(&answer.status) {
+        let said = solarpds_fetch::printable(&answer.body, 300);
         return Err(format!("{relay}: {} {said}", answer.status));
     }
     Ok(())
@@ -1484,6 +1499,19 @@ fn serve(args: &[String]) -> Result<(), String> {
     for (target, url) in services {
         app.set_service(target, url)?;
     }
+    if !crawl.is_empty() {
+        let named = hostname.clone();
+        // The relays are asked one after another. With a deadline, one that
+        // sends a byte now and then does not keep the others waiting.
+        let request = move |relay: &str| {
+            let limits = solarpds_fetch::Limits {
+                deadline: Some(Instant::now() + Duration::from_secs(60)),
+                ..Default::default()
+            };
+            request_crawl_within(relay, &named, &limits)
+        };
+        app.set_crawl(Crawl::new(hostname, crawl, Box::new(request)));
+    }
     let listener = TcpListener::bind(listen).map_err(|e| format!("{listen}: {e}"))?;
     let address = listener.local_addr().map_err(|e| e.to_string())?;
     println!("listening on {address}");
@@ -1492,37 +1520,6 @@ fn serve(args: &[String]) -> Result<(), String> {
     if let Some(off) = off {
         // Whoever waited for the first line may have gone since.
         let _ = writeln!(std::io::stdout(), "{off}");
-    }
-    if !crawl.is_empty() {
-        let hostname = hostname.clone();
-        // A thread that ends once every relay has been asked, or has been
-        // tried three times: it wakes twice at most, and never once all is
-        // well.
-        let started = std::thread::Builder::new()
-            .name("crawl".into())
-            .stack_size(256 * 1024)
-            .spawn(move || {
-                let mut left = crawl;
-                for wait in [0, 60, 600] {
-                    std::thread::sleep(Duration::from_secs(wait));
-                    left.retain(|relay| match request_crawl(relay, &hostname) {
-                        Ok(()) => {
-                            note(format_args!("{relay} was asked to read {hostname}"));
-                            false
-                        }
-                        Err(e) => {
-                            note(format_args!("asking a relay to read this server: {e}"));
-                            true
-                        }
-                    });
-                    if left.is_empty() {
-                        break;
-                    }
-                }
-            });
-        if let Err(e) = started {
-            note(format_args!("starting a thread: {e}"));
-        }
     }
     Err(solarpds_server::serve(listener, app, Limits::default()).to_string())
 }

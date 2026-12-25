@@ -4,7 +4,8 @@
 //! store; it touches no socket, so it can be tested with plain values and
 //! driven by anything. `serve` is the listener that drives it on an
 //! operating system: one thread for each connection, blocking reads and
-//! writes, and no timers of its own.
+//! writes, and no timers of its own. Beside them `crawl` asks relays to read
+//! this server, if it is given any, on a thread of its own.
 //!
 //! Anyone may read what is public: the repo as a CAR file, single records
 //! and listings as JSON, proofs, blobs, and the stream of changes. An app
@@ -23,6 +24,7 @@ mod space_support;
 #[cfg(test)]
 use space_support::oauth as oauth_support;
 
+mod crawl;
 mod cursor;
 mod oauth;
 pub mod plc_directory;
@@ -30,6 +32,7 @@ mod respond;
 mod serve;
 mod space;
 
+pub use crawl::Crawl;
 pub use oauth::{Ask, MAX_TOLD, Outside, Told, Trouble, Wanted};
 pub use respond::{
     App, Body, Config, Events, Response, refusal, respond, write_response_head,

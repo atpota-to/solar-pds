@@ -2,7 +2,7 @@
 """Measures the running server: memory, wake-ups, and whether memory stays put.
 
     tools/measure-server.py [--binary PATH] [--store PATH] [--records N] [--idle SECONDS]
-                            [--metrics]
+                            [--crawl] [--metrics]
 
 Starts `solarpds serve` on a store holding one made-up repo (20,000 records
 unless told otherwise) and puts it through a fixed routine on this machine's
@@ -40,10 +40,15 @@ higher than they would be with it. What the server allocated is the same.
 With --store the repo is added to a copy of that store, to see what a server
 does that has more to look after, such as spaces and somebody to tell of them.
 
+With --crawl the server is told to ask a relay to read it, which is a stand-in
+here that says yes. Once it has, the thread that asked must not wake either
+while nobody writes.
+
 With --metrics it also prints `METRIC <name> <value>` lines for budget.py.
 """
 
 import http.client
+import http.server
 import os
 import shutil
 import signal
@@ -106,6 +111,22 @@ def switches(pid):
     return counts
 
 
+class Relay(http.server.BaseHTTPRequestHandler):
+    """A relay that says yes to whoever asks it."""
+
+    asked = threading.Event()
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["content-length"]))
+        self.send_response(200)
+        self.send_header("content-length", "0")
+        self.end_headers()
+        self.asked.set()
+
+    def log_message(self, *_said):
+        pass
+
+
 def main():
     records = option("--records", "20000")
     idle_seconds = int(option("--idle", "20"))
@@ -126,13 +147,20 @@ def main():
         run([solarpds, "import", store, car, "--did", did, "--key", key])
         car_bytes = os.path.getsize(car)
 
+        crawl = []
+        if "--crawl" in sys.argv:
+            relay = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Relay)
+            threading.Thread(target=relay.serve_forever, daemon=True).start()
+            crawl = ["--crawl", f"http://127.0.0.1:{relay.server_port}"]
         server = subprocess.Popen(
-            [dropped(solarpds, tmp), "serve", store, "--hostname", "pds.test", "--listen", "127.0.0.1:0"],
+            [dropped(solarpds, tmp), "serve", store, "--hostname", "pds.test", "--listen", "127.0.0.1:0", *crawl],
             stdout=subprocess.PIPE, text=True,
         )
         try:
             host, port = server.stdout.readline().strip().removeprefix("listening on ").rsplit(":", 1)
             pid = server.pid
+            if crawl and not Relay.asked.wait(60):
+                sys.exit("measure-server.py: the relay was not asked")
 
             def get(conn, path):
                 conn.request("GET", path)

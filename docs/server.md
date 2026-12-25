@@ -399,10 +399,11 @@ all 16 places come to well under a megabyte.
 
 There are no timers in the process. Each wait is a blocking call with a
 timeout the kernel keeps, and when nothing is asked of the server no thread
-runs at all. Two threads wait for a time of their own, and each is there only
-while it has something to do: the one that [asks relays](#asking-relays), and
-the one that tells other servers what was written in a [space](spaces.md),
-which ends when they have all heard. Taking a waiting connection's place is
+runs at all. Two threads wait for a time of their own, and each does so only
+while it has something to do: the one that [asks relays](#asking-relays),
+which waits for the next write once all is asked for, and the one that tells
+other servers what was written in a [space](spaces.md), which ends when they
+have all heard. Taking a waiting connection's place is
 done by the thread that accepts connections: it shuts the waiting connection's
 socket, which wakes that connection's thread.
 
@@ -470,6 +471,15 @@ connects.
   gap, at the start and on the way, the cap on
   subscribers and a quiet subscriber giving up its place, refused
   handshakes, and a frame a client may not send ending the subscription.
+- **Asking relays** ([`crates/server/src/crawl_tests.rs`](../crates/server/src/crawl_tests.rs)):
+  when each is asked and what is said of it, with the time made up, over weeks
+  of a relay that is there and gone by turns; that nothing is waited for once
+  all is asked for; that nothing is asked while writes are closed, and that the
+  store is free while a relay takes its time. The program itself, with stand-in
+  relays that say yes, refuse or do not answer, and as it wakes, is in
+  [`crates/cli/tests/crawl.rs`](../crates/cli/tests/crawl.rs). That a request
+  ends after a minute whatever a relay does was tried by hand, with one that
+  sent a byte now and then.
 - **The reference's firehose consumer and a relay's own check**
   ([`tools/compare-firehose.sh`](../tools/compare-firehose.sh)):
   `@atproto/sync` reads random commits from the server, checks each message
@@ -528,6 +538,11 @@ of up to 5e56bf4 were measured without that, and are 350 to 450 KiB higher than
 with it, so do not hold those above against them. What the server allocated is
 the same either way.
 
+A server that [asks relays](#asking-relays) keeps a thread for it, which the
+table leaves out. Measured on 25 December 2026 with `--crawl`, the same way:
+44 KiB more that the server allocated, and no thread ran in 60 idle seconds
+once the relay had said yes.
+
 With the largest real repo to hand (220,262 records, 84 MB), four exports at
 once peaked at 4.5 MiB and took 1.3 s on loopback, as the server was on
 1 December 2026.
@@ -580,12 +595,56 @@ been traced. The board runs the static build.
 ## asking relays
 
 A relay starts reading a server's firehose when the server asks it to, with
-one HTTPS request to the relay's `com.atproto.sync.requestCrawl`, after
-which the relay comes back of its own accord. `solarpds request-crawl
-<relay> --hostname <host>` asks once. `solarpds serve --crawl <relay>`
-asks each relay named once the server is listening, and twice more, a
-minute and ten minutes later, if the first try fails, as when the network
-is not up yet at boot; then the thread that asked ends.
+one HTTPS request to the relay's `com.atproto.sync.requestCrawl`. After a
+short break the relay comes back of its own accord. After a longer one it
+does not: Bluesky's relay marks a server offline after some five minutes out
+of reach, by its code (`cmd/relay/relay/slurper.go` in indigo), and reads it
+no more until it is asked again. A home line that is down for that long is
+enough, and what is written afterwards would then stay on this server.
+
+`solarpds request-crawl <relay> --hostname <host>` asks once. `solarpds
+serve --crawl <relay>` asks for as long as the server runs, each relay named
+on its own:
+
+| when | what happens |
+| --- | --- |
+| the server starts | the relay is asked once the server is listening |
+| the relay has said yes | it is asked again only if something has been written since, and no sooner than 20 minutes after that ask. What is written within them is asked for when they are over |
+| it cannot be reached, or says no | it is asked again after a minute, then after ten, then every hour, until it says yes. What is written meanwhile is asked for at once, or when a minute has gone by since the last try, and the waits begin again with a minute |
+| [writes are closed](power.md), while the box winds down, sleeps or wakes | nothing is asked. What is due by then is asked when they open |
+
+So a relay that had gone is asked within twenty minutes for what was written
+while the line is up, and within an hour of the line coming back for what was
+written before. The relays are asked one after another, and a request is given
+up after a minute, so that one that hangs holds the others up no longer.
+
+Whether anybody reads the firehose makes no difference. The server cannot
+tell a relay from any other reader, and a stranger's reader must not hide
+that the relay has gone. The reference asks after a write too, at most every
+20 minutes; what is written within them it asks for only at the next write
+after, where this server asks when they are over.
+
+This costs one request out for each ask, and one in, since the relay looks
+whether the server is there: three of each an hour for each relay while
+people write, and none while nobody does. While a relay is away it is tried
+once an hour, and up to once a minute while people write. Nothing waits for a
+time once all is asked for: the thread that asks sleeps until something is
+written.
+
+What is written elsewhere, as by `solarpds write` in another process, counts
+as far as the server hears of it, by the socket beside the store or by a
+reader's ping ([the firehose](#the-firehose)). That writes are open again
+after `solarpds wake` it hears in the same way.
+
+On standard error the server says that a relay was asked the first time and
+after a failure. It says a failure when the ask before went well, when it
+differs from the one said last, and when that one is a day old, but no more
+than five for one relay in a day. An ask after a write that goes well is not
+worth a line.
+
+An ask that went well says that the relay will read the server, not that it
+does. `com.atproto.sync.getHostStatus` at the relay says how the server
+stands there.
 
 Outbound requests are [`crates/fetch`](../crates/fetch): one HTTP/1.1
 request a connection, over TLS 1.3 only with `rustls` and `ring`, trusting
@@ -604,11 +663,17 @@ release of the program.
 
 ## not done
 
-- **A crawl request has not reached a real relay.** It has been tested
-  against a stand-in on this machine. The TLS check has been seen to
-  refuse a certificate authority that is not Mozilla's, which is all this
-  session's network allowed; a request that a real relay answers is still
-  to be seen.
+- **A crawl request has not reached a relay on the internet.** It has been
+  tested against stand-ins on this machine. The program refuses a certificate
+  authority that is not Mozilla's, so to try it on 25 December 2026 against
+  Bluesky's relay package, behind a small program of our own in a closed
+  network, it was built to trust one more. The line was down for nearly seven
+  minutes, the relay marked the server offline, and a post written soon after
+  it was back reached the relay when the twenty minutes were over. After a
+  second break, a post written once the line was back had the relay asked ten
+  seconds later, a minute after the last try, and the one written during the
+  break came with it. Whether bsky.network runs that code, and how often it
+  lets itself be asked, is not known.
 - **Preferences and their lexicons.** They are kept as given.
 - **Passing requests on, more fully.** Services are reached only at
   addresses this server was given; the reference looks up any DID a client

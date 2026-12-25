@@ -11,6 +11,7 @@ pub(crate) use proxy::{
     not_passed_back, passed_back, proxy_call, service_token,
 };
 
+use crate::crawl::Crawl;
 use crate::oauth::{self, Memory, Outside};
 use solarpds_drisl::{Cid, Value, json_string, to_json};
 use solarpds_http::websocket;
@@ -22,6 +23,7 @@ use solarpds_syntax::{AtIdentifier, Did, Handle, Nsid, RecordKey, Tid};
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 /// What the server has to be told.
 #[derive(Debug, Clone)]
@@ -52,6 +54,8 @@ pub struct App {
     /// What signing in with OAuth keeps in memory, which connections use
     /// with the store free.
     oauth: Arc<Memory>,
+    /// The relays to ask to read this server, until it starts and does.
+    crawl: Option<Crawl>,
 }
 
 /// Where firehose subscribers wait for news.
@@ -91,6 +95,17 @@ impl Events {
             .unwrap_or_else(PoisonError::into_inner);
         *count
     }
+
+    /// Waits until the count is no longer `seen`, or for as long as `most`,
+    /// if that is given. It may be over a moment early.
+    pub(crate) fn wait_for(&self, seen: u64, most: Option<Duration>) {
+        let count = self.count.lock().unwrap_or_else(PoisonError::into_inner);
+        let same = |count: &mut u64| *count == seen;
+        match most {
+            Some(most) => drop(self.changed.wait_timeout_while(count, most, same)),
+            None => drop(self.changed.wait_while(count, same)),
+        }
+    }
 }
 
 impl App {
@@ -125,6 +140,7 @@ impl App {
             cleared: std::cell::Cell::new(std::time::Instant::now()),
             catalog: std::cell::OnceCell::new(),
             oauth: Arc::new(oauth),
+            crawl: None,
         })
     }
 
@@ -140,6 +156,18 @@ impl App {
             None => self.services.push((target.to_owned(), url)),
         }
         Ok(())
+    }
+
+    /// Has relays asked to read this server while it runs, from when it
+    /// starts. To be called before that; with none, nothing is asked.
+    pub fn set_crawl(&mut self, crawl: Crawl) {
+        self.crawl = Some(crawl);
+    }
+
+    /// The relays to ask, for the thread that asks them: once, and then no
+    /// more.
+    pub(crate) fn take_crawl(&mut self) -> Option<Crawl> {
+        self.crawl.take()
     }
 
     /// Puts something else in the place of the network that clients'

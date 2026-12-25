@@ -147,7 +147,10 @@ server's part goes:
 5. Each relay given with `--crawl` is asked to read the server again,
    under `--hostname`, so that relays that marked it gone while it slept
    come back from their cursors. Asked after writes open, so that a relay
-   slow to answer, or not there, keeps nothing closed.
+   slow to answer, or not there, keeps nothing closed. A server running with
+   [`serve --crawl`](server.md#asking-relays) asks nothing while writes are
+   closed. It hears that they are open, and asks for what became due
+   meanwhile, so a relay named to both can be asked twice.
 
 If the clock or the quick check fails, `wake` says why, writes stay
 closed, and it can be run again. The study's checklist serves reads only

@@ -11,6 +11,7 @@
 //! connection that is only waiting for its next request does not keep its
 //! place when someone new needs it.
 
+use crate::crawl;
 use crate::cursor::{self, Reader, Start};
 use crate::oauth::{self, Memory};
 use crate::respond::{
@@ -852,6 +853,10 @@ fn serve_with(
     // What another server was to be told when this one stopped is still to be
     // told.
     shared.notifier.heard(shared.app().store());
+    let crawl = shared.app().take_crawl();
+    if let Some(crawl) = crawl {
+        crawl::start(shared.app.clone(), crawl);
+    }
     let mut failures = 0u32;
     loop {
         let stream = match listener.accept() {

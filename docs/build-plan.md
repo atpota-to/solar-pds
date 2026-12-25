@@ -262,7 +262,9 @@ previous sequence number" becomes a tested behaviour, not a runbook step.
    wake the firehose subscribers.
 8. Reply.
 9. If no relay is connected and none has been told recently, send a crawl
-   request.
+   request. *Since:* whether a relay is connected is not looked at, since any
+   reader of the firehose may be anybody. See
+   [asking relays](server.md#asking-relays).
 
 Step 7's ordering is the lesson from Cirrus, whose relay went out of sync when
 memory got ahead of disk. Step 6 being a single transaction is what rsky and
