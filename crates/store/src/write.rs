@@ -253,6 +253,15 @@ impl<E: Into<Error>> From<E> for WriteError {
     }
 }
 
+/// Whether there is an account for a DID, active or not.
+pub(crate) fn is_here(conn: &Connection, did: &str) -> Result<bool, Error> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM account WHERE did = ?1)",
+        [did],
+        |row| row.get(0),
+    )?)
+}
+
 /// Keys are kept as one byte naming the curve and the 32 secret bytes.
 pub(crate) fn key_bytes(key: &SigningKey) -> Vec<u8> {
     let mut out = vec![match key.curve() {
@@ -587,7 +596,7 @@ impl Store {
     }
 
     /// Makes an account of which nothing is known but its keys. Refused while
-    /// writes are closed.
+    /// writes are closed, and for a DID that is begun here.
     fn create_account_as(
         &self,
         did: &str,
@@ -598,6 +607,7 @@ impl Store {
         self.check_private()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         crate::power::open_for_writes(&tx).map_err(WriteError::Store)?;
+        crate::begun::refuse(&tx, did)?;
         let made = Store::create_account_in(&tx, did, key, kem, now_micros)?;
         tx.commit()?;
         self.announce();
@@ -616,12 +626,7 @@ impl Store {
         if Did::new(did).is_err() {
             return Err(WriteError::InvalidDid);
         }
-        let exists: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM account WHERE did = ?1)",
-            [did],
-            |row| row.get(0),
-        )?;
-        if exists {
+        if is_here(tx, did)? {
             return Err(WriteError::AccountExists);
         }
         let (root, root_bytes) = empty_tree();

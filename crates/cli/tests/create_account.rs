@@ -197,9 +197,16 @@ fn a_directory_that_shows_it_a_little_later_is_waited_for() {
     let directory = Directory::new();
     directory.next_gets(&[Get::Missing]);
     let made = command(&dir, &directory).output().unwrap();
-    assert!(made.status.success(), "{}", text(&made));
+    let said = text(&made);
+    assert!(made.status.success(), "{said}");
     finishes(&dir, &directory, "lag");
     assert_eq!(directory.came().len(), 1);
+    // Whoever waits is told what for.
+    let did = &directory.kept()[0].0;
+    let begins = format!("{did} is begun for {HANDLE}, and its keys are kept here.");
+    assert!(said.starts_with(&begins), "{said}");
+    let waits = format!("\nwaiting for the PLC directory to show what was sent for {did}\n");
+    assert!(said.contains(&waits), "{said}");
 }
 
 /// What another run left is named to whoever makes another account.
@@ -226,6 +233,7 @@ fn what_was_begun_before_is_named_to_whoever_begins_another() {
         said.contains(&format!("{}, for {HANDLE}", begun.did)),
         "{said}"
     );
+    assert!(said.contains("another run is at work on it"), "{said}");
     assert!(
         said.contains(&format!(
             "`solarpds create-account s.db --handle {HANDLE} --hostname pds.example.com --plc {}`",

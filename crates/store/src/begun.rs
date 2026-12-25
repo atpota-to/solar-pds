@@ -8,6 +8,9 @@
 //! answer, the power going, the program being stopped, the same DID can be gone
 //! on with. The entry goes in the same transaction that the account comes in.
 //!
+//! While there is one, nothing else can make an account of its DID: that would sign with
+//! another key than the one that the operation names.
+//!
 //! They are few, one as a rule and none most of the time, so they have no table
 //! of their own: each is a row of `secret`, named after its DID.
 
@@ -82,8 +85,9 @@ impl Begun {
         }
     }
 
-    /// The other way about, with how many runs were about to send it.
-    fn decoded(value: &[u8]) -> Result<(Begun, i64), Error> {
+    /// The other way about, with how many runs were about to send it. It has to be the
+    /// one that its row is named after.
+    fn decoded(row: &str, value: &[u8]) -> Result<(Begun, i64), Error> {
         let value = Value::decode(value).map_err(|_| BROKEN)?;
         let text = |key: &str| match value.get(key) {
             Some(Value::Text(text)) => Ok(text.clone()),
@@ -105,6 +109,9 @@ impl Begun {
             signing: key_from_bytes(bytes("signing")?)?,
             kem: bytes("kem")?.try_into().map_err(|_| BROKEN)?,
         };
+        if name(&begun.did) != row {
+            return Err(BROKEN);
+        }
         Ok((begun, *sends))
     }
 }
@@ -117,29 +124,54 @@ fn name(did: &str) -> String {
     format!("{NAME}{did}")
 }
 
-/// All that there are, in order of DID.
-fn all(conn: &Connection) -> Result<Vec<Begun>, Error> {
+/// The rows that there are, in order of DID: each with the DID that it is named after, and
+/// what is in it if that reads.
+fn all(conn: &Connection) -> Result<Vec<(String, Option<Begun>)>, Error> {
     // `;` is the character after `:`.
     let mut found = conn.prepare_cached(
-        "SELECT value FROM secret WHERE name > 'begun-account:' AND name < 'begun-account;'
+        "SELECT name, value FROM secret WHERE name > 'begun-account:' AND name < 'begun-account;'
          ORDER BY name",
     )?;
-    let values = found
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<Vec<Vec<u8>>, _>>()?;
-    values
-        .iter()
-        .map(|value| Begun::decoded(value).map(|(begun, _)| begun))
-        .collect()
+    let rows = found.query_map([], |row| {
+        let (name, value): (String, Vec<u8>) = (row.get(0)?, row.get(1)?);
+        let begun = Begun::decoded(&name, &value).ok().map(|(begun, _)| begun);
+        let did = name.strip_prefix(NAME).unwrap_or_default().to_owned();
+        Ok((did, begun))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// The one for a DID, if there is one, with how many runs were about to send it.
 fn one(conn: &Connection, did: &str) -> Result<Option<(Begun, i64)>, Error> {
+    let name = name(did);
     let value: Option<Vec<u8>> = conn
         .prepare_cached("SELECT value FROM secret WHERE name = ?1")?
-        .query_row([name(did)], |row| row.get(0))
+        .query_row([&name], |row| row.get(0))
         .optional()?;
-    value.as_deref().map(Begun::decoded).transpose()
+    value.map(|value| Begun::decoded(&name, &value)).transpose()
+}
+
+/// Whether there is one for a DID, readable or not.
+fn is_begun(conn: &Connection, did: &str) -> Result<bool, Error> {
+    Ok(conn
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM secret WHERE name = ?1)")?
+        .query_row([name(did)], |row| row.get(0))?)
+}
+
+/// Refuses a DID that is begun, for whatever makes an account of it otherwise than by
+/// going on with that.
+pub(crate) fn refuse(conn: &Connection, did: &str) -> Result<(), Error> {
+    if is_begun(conn, did)? {
+        return Err(Error::Begun(did.to_owned()));
+    }
+    Ok(())
+}
+
+/// Puts one in, as sent by this many runs, in the caller's transaction.
+fn put(tx: &Transaction<'_>, new: &Begun, sends: i64) -> Result<(), Error> {
+    tx.prepare_cached("INSERT INTO secret (name, value) VALUES (?1, ?2)")?
+        .execute((name(&new.did), new.encoded(sends)?))?;
+    Ok(())
 }
 
 /// Takes the one for a DID away, in the caller's transaction. Says whether there was
@@ -152,9 +184,19 @@ pub(crate) fn remove(tx: &Transaction<'_>, did: &str) -> Result<bool, Error> {
 }
 
 impl Store {
-    /// The accounts that have been begun and are not here yet, in order of DID.
+    /// The accounts that have been begun and are not here yet, in order of DID, without
+    /// those of [`Store::broken_begun_accounts`].
     pub fn begun_accounts(&self) -> Result<Vec<Begun>, Error> {
-        all(&self.conn)
+        let all = all(&self.conn)?;
+        Ok(all.into_iter().filter_map(|(_, begun)| begun).collect())
+    }
+
+    /// The DIDs of those of which the entry does not read, as where the store's file is
+    /// damaged. Nothing can go on with such a one, and it is in nobody's way but its own.
+    pub fn broken_begun_accounts(&self) -> Result<Vec<String>, Error> {
+        let all = all(&self.conn)?;
+        let broken = all.into_iter().filter(|(_, begun)| begun.is_none());
+        Ok(broken.map(|(did, _)| did).collect())
     }
 
     /// Keeps an account that is about to be published. It is on the disk when this
@@ -173,6 +215,7 @@ impl Store {
         crate::power::open_for_writes(&tx)?;
         if let Some(other) = all(&tx)?
             .into_iter()
+            .filter_map(|(_, begun)| begun)
             .find(|other| other.handle == new.handle)
         {
             return Ok(Some(other));
@@ -183,10 +226,28 @@ impl Store {
         if is_taken {
             return Err(Error::HandleTaken(new.handle.clone()));
         }
-        tx.prepare_cached("INSERT INTO secret (name, value) VALUES (?1, ?2)")?
-            .execute((name(&new.did), new.encoded(1)?))?;
+        put(&tx, new, 1)?;
         tx.commit()?;
         Ok(None)
+    }
+
+    /// Puts one back that was forgotten while a run was at work on it, and says whether it
+    /// did. The DID may be public, and nobody else has its keys. It counts as sent by
+    /// several runs, so that none forgets it by itself.
+    ///
+    /// Does nothing if it is still there, or if the account is here. If another was begun
+    /// for the handle meanwhile, both are kept. Refused, if there is something to do, as
+    /// [`Store::begin_account`] is.
+    pub fn begin_account_again(&self, begun: &Begun) -> Result<bool, Error> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        if is_begun(&tx, &begun.did)? || crate::write::is_here(&tx, &begun.did)? {
+            return Ok(false);
+        }
+        self.check_private()?;
+        crate::power::open_for_writes(&tx)?;
+        put(&tx, begun, 2)?;
+        tx.commit()?;
+        Ok(true)
     }
 
     /// Notes that the operation of an account that was begun is about to be sent once

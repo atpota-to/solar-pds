@@ -45,6 +45,9 @@ pub enum Error {
     Changed,
     /// Another account already has this handle.
     HandleTaken(String),
+    /// An account for this DID has been begun here, with keys of its own, and is not
+    /// finished. See [`Store::begin_account`](crate::Store::begin_account).
+    Begun(String),
     /// The store, or its `-wal` or `-shm` file, can be read or changed by
     /// users other than its owner, so it may not hold a signing key.
     NotPrivate(std::path::PathBuf),
@@ -142,6 +145,13 @@ impl fmt::Display for Error {
             Error::HandleTaken(handle) => {
                 write!(f, "another account already has the handle {handle}")
             }
+            Error::Begun(did) => write!(
+                f,
+                "{did} was begun here with `create-account --handle` and is not finished. Its \
+                 keys are kept with that, so its account is made in no other way. The same \
+                 `solarpds create-account <store> --handle <handle> --hostname <name>` as then \
+                 goes on with it, and `solarpds create-account <store> --forget {did}` gives it up"
+            ),
             Error::NotPrivate(path) => write!(
                 f,
                 "{} can be read by other users, and a signing key must not be; \

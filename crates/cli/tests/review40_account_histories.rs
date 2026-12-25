@@ -9,11 +9,10 @@
 //! with the key that it names; and what a run said is what it did. No key is in anything
 //! that is printed.
 //!
-//! One thing is left out, as its author names it as a risk: that the directory takes an
-//! operation, a 4xx comes back for it, and the DID is not to be seen until the last look.
-//! `review40_account_refused_though_taken` has that one.
-//!
-//! This holds, and is kept for that.
+//! This holds, and is kept for that. At first one thing was left out: that the directory
+//! takes an operation, a 4xx comes back for it, and the DID is not to be seen until the last
+//! look, as in `review40_account_refused_though_taken`. A refusal forgets nothing by now, so
+//! that is among the rest.
 
 #![allow(
     clippy::unwrap_used,
@@ -165,11 +164,8 @@ impl World {
                 ])
             })
             .collect();
-        // But never where a refusal of what was taken would be believed.
-        let taken_and_refused = posts.contains(&Post::JudgeAndSay(400));
         self.directory.next_posts(&posts);
-        self.directory
-            .next_gets(if taken_and_refused { &[] } else { &gets });
+        self.directory.next_gets(&gets);
     }
 
     fn said(&mut self, what: &str, output: &Output) -> String {

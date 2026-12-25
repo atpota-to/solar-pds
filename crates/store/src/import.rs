@@ -405,6 +405,7 @@ fn import(
     let mut replaced = false;
     let (account, handle) = match existing {
         None => {
+            crate::begun::refuse(&tx, &commit.did)?;
             tx.execute(
                 "INSERT INTO account (did, commit_cid, commit_bytes, rev, data_cid, status)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",

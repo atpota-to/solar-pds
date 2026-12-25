@@ -12,7 +12,7 @@ mod common;
 
 use common::TempDir;
 use solarpds_repo::{Curve, SigningKey};
-use solarpds_store::{Begun, Error, PowerState, Store, WriteError};
+use solarpds_store::{Begun, Error, ImportError, ImportOptions, PowerState, Store, WriteError};
 
 const ONE: &str = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER: &str = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
@@ -199,4 +199,136 @@ fn the_account_comes_whole_or_not_at_all() {
     assert_eq!(store.account(OTHER).unwrap(), None);
     assert_eq!(store.events_after(0, 100).unwrap().len(), events);
     assert_eq!(dids(&store), [OTHER]);
+}
+
+/// Whatever else makes an account of the DID would give it other keys than its operation
+/// names, or none.
+#[test]
+fn nothing_else_makes_an_account_of_a_did_that_is_begun() {
+    let dir = TempDir::new("begun-only");
+    let mut store = Store::open(&dir.file("s.db")).unwrap();
+    let (key, kem) = (
+        SigningKey::from_bytes(Curve::K256, &[8; 32]).unwrap(),
+        [5; 32],
+    );
+    let there = Store::open(&dir.file("there.db")).unwrap();
+    there.create_account(ONE, &key, NOW).unwrap();
+    let mut car = Vec::new();
+    there.export_repo(ONE, &mut car).unwrap();
+
+    let one = begun(ONE, "me.example.com");
+    store.begin_account(&one).unwrap();
+    let options = ImportOptions::default();
+    for refused in [
+        store.create_account(ONE, &key, NOW).map(|_| ()),
+        store
+            .create_account_with_kem(ONE, &key, &kem, NOW)
+            .map(|_| ()),
+    ] {
+        assert!(
+            matches!(&refused, Err(WriteError::Store(Error::Begun(did))) if did == ONE),
+            "{refused:?}"
+        );
+    }
+    for refused in [
+        store.import_repo(&mut car.as_slice(), &options),
+        store.replace_repo(&mut car.as_slice(), &options),
+    ] {
+        assert!(
+            matches!(&refused, Err(ImportError::Store(Error::Begun(did))) if did == ONE),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(store.account(ONE).unwrap(), None);
+    // Another DID is not in its way, and neither is this one once it is given up.
+    store.create_account(OTHER, &key, NOW).unwrap();
+    assert!(store.forget_begun_account(ONE, false).unwrap());
+    store.import_repo(&mut car.as_slice(), &options).unwrap();
+}
+
+/// A run that still has it puts it back, and nobody forgets it by himself after that.
+#[test]
+fn one_that_is_forgotten_can_be_put_back() {
+    let dir = TempDir::new("begun-again");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    let one = begun(ONE, "me.example.com");
+    store.begin_account(&one).unwrap();
+    assert!(!store.begin_account_again(&one).unwrap());
+    assert!(store.forget_begun_account(ONE, false).unwrap());
+    assert!(store.begin_account_again(&one).unwrap());
+    assert_eq!(dids(&store), [ONE]);
+    assert!(!store.forget_begun_account(ONE, true).unwrap());
+    // Beside another for the same handle, too.
+    assert!(store.forget_begun_account(ONE, false).unwrap());
+    store
+        .begin_account(&begun(OTHER, "me.example.com"))
+        .unwrap();
+    store.set_power(PowerState::Asleep, None, NOW).unwrap();
+    let closed = store.begin_account_again(&one);
+    assert!(matches!(closed, Err(Error::WritesClosed)), "{closed:?}");
+    store.set_power(PowerState::Awake, None, NOW).unwrap();
+    assert!(store.begin_account_again(&one).unwrap());
+    assert_eq!(dids(&store), [ONE, OTHER]);
+    // Not once its account is here.
+    keep(&store, &one).unwrap();
+    assert!(!store.begin_account_again(&one).unwrap());
+    assert_eq!(dids(&store), [OTHER]);
+}
+
+/// A row that does not read, or that is named after another DID, is told apart, stops no
+/// other, and can be taken away by its name.
+#[test]
+fn one_that_does_not_read_is_in_nobodys_way() {
+    let dir = TempDir::new("begun-broken");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    store.begin_account(&begun(ONE, "me.example.com")).unwrap();
+    store
+        .begin_account(&begun(OTHER, "you.example.com"))
+        .unwrap();
+    let conn = rusqlite::Connection::open(dir.file("s.db")).unwrap();
+    let third = "did:plc:cccccccccccccccccccccccc";
+    for sql in [
+        format!("UPDATE secret SET value = x'78' WHERE name = 'begun-account:{ONE}'"),
+        format!(
+            "UPDATE secret SET name = 'begun-account:{third}' WHERE name = 'begun-account:{OTHER}'"
+        ),
+    ] {
+        assert_eq!(conn.execute(&sql, []).unwrap(), 1);
+    }
+    assert!(dids(&store).is_empty());
+    assert_eq!(store.broken_begun_accounts().unwrap(), [ONE, third]);
+    // Whose handle it was is not known any more.
+    let fourth = begun("did:plc:dddddddddddddddddddddddd", "me.example.com");
+    assert!(store.begin_account(&fourth).unwrap().is_none());
+    assert_eq!(dids(&store), std::slice::from_ref(&fourth.did));
+    assert!(!store.forget_begun_account(OTHER, false).unwrap());
+    for did in [ONE, third] {
+        assert!(store.forget_begun_account(did, false).unwrap());
+    }
+    assert!(store.broken_begun_accounts().unwrap().is_empty());
+}
+
+/// The account's key is not put where others can read it either, and what was begun stays.
+#[cfg(unix)]
+#[test]
+fn no_account_is_made_of_it_where_others_can_read_its_key() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("begun-private-account");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    let one = begun(ONE, "me.example.com");
+    store.begin_account(&one).unwrap();
+    let mode = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(dir.file("s.db"), mode).unwrap();
+    };
+    mode(0o644);
+    let refused = keep(&store, &one);
+    assert!(
+        matches!(&refused, Err(WriteError::Store(Error::NotPrivate(_)))),
+        "{refused:?}"
+    );
+    assert_eq!(store.account(ONE).unwrap(), None);
+    assert_eq!(dids(&store), [ONE]);
+    mode(0o600);
+    keep(&store, &one).unwrap();
 }

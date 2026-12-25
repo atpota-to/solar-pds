@@ -7,7 +7,8 @@
 //!
 //! Nothing is lost by it, which the last of these holds and is kept for: the same command
 //! again finishes the move, and of what was written at the old server meanwhile it says
-//! that it is not here. The first two are what is to be mended.
+//! that it is not here. The first two are what is to be mended. What it says until then came
+//! with the mend: that the directory can be late, and not that nothing has moved.
 
 #![allow(
     clippy::unwrap_used,
@@ -70,7 +71,18 @@ fn a_move_that_a_late_directory_stopped_is_finished_by_the_same_command() {
     let scene = Scene::coming("r40-behind-in");
     scene.copy().done();
     stale(&scene);
-    assert!(!scene.finish().ok);
+    let late = "can be late to show it";
+    let took = scene.finish().stopped(&[late, "does not show it yet"]);
+    assert!(!took.contains("something else"), "{took}");
+    // The code is spent, and the operation was taken: it is not said that nothing moved.
+    let invalid = || mover::Reply::error(400, "InvalidToken", "Token is invalid");
+    let signs = "com.atproto.identity.signPlcOperation";
+    scene
+        .other
+        .twist(move |req| (req.nsid == signs).then(invalid));
+    let spent = scene.finish().stopped(&["Token is invalid", late]);
+    assert!(!spent.contains("Nothing has moved"), "{spent}");
+    scene.other.twist(|_| None);
     let post = r#"{"$type":"app.bsky.feed.post","text":"x","createdAt":"2026-12-22T00:00:00Z"}"#;
     std::fs::write(scene.dir.file("post.json"), post).unwrap();
     let write = ["write", "other.db", &scene.did, "create"];

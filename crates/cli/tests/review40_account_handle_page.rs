@@ -18,6 +18,11 @@
 //! and a web server, both of the test's own. Nobody outside can be asked, and the operation
 //! gets nowhere, since that name server knows no plc.directory. That takes root, `unshare`
 //! and `python3`; where they are not to be had, nothing is tried.
+//!
+//! The rest came with the mend: nothing is said where there is nobody to ask, nor of the
+//! page of this server's own host, and it is said where the name servers cannot say. What
+//! the C library calls each of these is known to crates/fetch by its words, so they are
+//! asked for here and not made up.
 
 #![allow(
     clippy::unwrap_used,
@@ -67,7 +72,7 @@ def names():
         ours = name == "me.example.com"
         hit = ours and kind == 1
         answer = b"\xc0\x0c" + struct.pack(">HHIH", kind, 1, 60, len(at)) + at if hit else b""
-        code = 0x8180 if ours else 0x8183
+        code = 0x8180 if ours else 0x8182 if name == "ill.example.com" else 0x8183
         s.sendto(q[:2] + struct.pack(">HHHHH", code, 1, int(hit), 0, 0) + q[12:i + 5] + answer, who)
 threading.Thread(target=names, daemon=True).start()
 
@@ -98,9 +103,10 @@ with others.wrap_socket(socket.create_connection(("me.example.com", 443)), serve
 sys.exit(subprocess.run(command, stderr=subprocess.STDOUT).returncode)
 "#;
 
-/// What the command says where the handle's page is there for others, at this address.
-/// `None` if there can be no such network here.
-fn said(name: &str, address: &str, tls: &str) -> Option<String> {
+/// What the command says of this handle, for a server at this host name, in a world where
+/// the page of `me.example.com` is there for others, at this address. `None` if there can
+/// be no such network here.
+fn said(name: &str, address: &str, tls: &str, handle: &str, hostname: &str) -> Option<String> {
     let alone = ["-n", "-m"];
     let can = Command::new("unshare")
         .args(alone)
@@ -117,8 +123,8 @@ fn said(name: &str, address: &str, tls: &str) -> Option<String> {
         .args(["python3", "-c", WORLD, address, tls, certs])
         .arg(&dir.0)
         .arg(env!("CARGO_BIN_EXE_solarpds"))
-        .args(["create-account", "s.db", "--handle", "me.example.com"])
-        .args(["--hostname", "pds.example.com"])
+        .args(["create-account", "s.db", "--handle", handle])
+        .args(["--hostname", hostname])
         .current_dir(&dir.0)
         .output()
         .unwrap();
@@ -134,7 +140,7 @@ fn said(name: &str, address: &str, tls: &str) -> Option<String> {
 /// Either it stops, for the handle leads to somebody, or it says that it could not find out
 /// whether it does.
 fn is_said(name: &str, address: &str, tls: &str) {
-    if let Some(said) = said(name, address, tls) {
+    if let Some(said) = said(name, address, tls, "me.example.com", "pds.example.com") {
         assert!(
             said.contains("me.example.com leads to"),
             "nothing is said of whom the handle leads to: {said}"
@@ -150,4 +156,28 @@ fn a_page_behind_tls_1_2_is_not_taken_for_none() {
 #[test]
 fn a_page_at_home_that_goes_by_a_private_address_there_is_not_taken_for_none() {
     is_said("r40-page-private", "192.168.1.10", "new");
+}
+
+/// The way of docs/trying-it.md: the handle is the server's own name, and its page cannot
+/// be had yet.
+#[test]
+fn nothing_is_said_of_the_page_of_this_servers_own_host() {
+    let own = "me.example.com";
+    if let Some(said) = said("r40-page-own", "1.2.3.4", "old", own, own) {
+        assert!(!said.contains("leads to"), "{said}");
+        assert!(said.contains("is begun for me.example.com"), "{said}");
+    }
+}
+
+/// There is no such name, or the name servers fail at it.
+#[test]
+fn a_name_that_is_not_there_is_told_from_one_that_cannot_be_asked_for() {
+    let of = |handle| said(handle, "1.2.3.4", "new", handle, "pds.example.com");
+    if let Some(said) = of("nobody.example.com") {
+        assert!(!said.contains("leads to"), "{said}");
+    }
+    if let Some(said) = of("ill.example.com") {
+        assert!(said.contains("ill.example.com leads to"), "{said}");
+        assert!(said.contains("could not be found out"), "{said}");
+    }
 }

@@ -46,6 +46,7 @@ use solarpds_server::plc_directory::{self, SubmitError};
 use solarpds_store::{Account, Store};
 use solarpds_syntax::SpaceRef;
 use std::fmt;
+use std::time::Duration;
 
 /// A state put in the order its operation reads back in, so that two can
 /// be compared: the directory gives its maps in canonical order.
@@ -236,6 +237,39 @@ fn taken_out(store: &Store, space: SpaceRef<'_>) -> Result<Vec<String>, String> 
     Ok(out)
 }
 
+/// How long is waited before the directory is asked for a DID once more, each time
+/// that it does not show what was sent.
+pub(crate) const PAUSES: [Duration; 4] = [
+    Duration::from_millis(500),
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+];
+
+/// What the directory has for a DID after an operation was sent that makes it `wanted`. It
+/// can be a little late to show it, so it is asked until it does, at once and then after
+/// each of [`PAUSES`], which `pause` waits out. What it said last is given.
+pub(crate) fn read_back(
+    directory: &str,
+    did: &str,
+    wanted: &State,
+    pause: &dyn Fn(Duration),
+) -> Result<Option<State>, String> {
+    let wanted = canonical(wanted);
+    let mut found = plc_directory::find(directory, did);
+    for (n, wait) in PAUSES.into_iter().enumerate() {
+        if matches!(&found, Ok(Some(state)) if canonical(state) == wanted) {
+            break;
+        }
+        if n == 0 {
+            println!("waiting for the PLC directory to show what was sent for {did}");
+        }
+        pause(wait);
+        found = plc_directory::find(directory, did);
+    }
+    found
+}
+
 /// Sends an operation that follows `log` to the directory, after checking
 /// that it does, and that it makes the DID `wanted`; then checks that the
 /// directory gives it back so.
@@ -265,13 +299,12 @@ fn send_operation(
         why,
         sent: Sent::Yes,
     };
-    let (kept, _) = current(directory, did).map_err(taken)?;
-    if canonical(&kept) != canonical(wanted) {
-        return Err(taken(format!(
-            "the PLC directory took {did}'s operation, and gives back something else"
-        )));
+    match read_back(directory, did, wanted, &std::thread::sleep).map_err(taken)? {
+        Some(kept) if canonical(&kept) == canonical(wanted) => Ok(kept),
+        _ => Err(taken(format!(
+            "the PLC directory took {did}'s operation, and does not show it yet"
+        ))),
     }
-    Ok(kept)
 }
 
 /// Whether the PLC directory may have taken an operation, when sending it

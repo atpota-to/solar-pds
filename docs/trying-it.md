@@ -163,10 +163,10 @@ sudo -u solarpds solarpds create-account /var/lib/solarpds/store.db \
   --handle pds.example.com --hostname pds.example.com --recovery-key "$recovery"
 ```
 
-It says which DID it made, or why it did not. A directory that does not answer
-can keep it silent for a minute and a half. Whatever else it says, or if it was
-cut off, the very same command again goes on with the DID it has begun, and never
-makes a second one. A new terminal has forgotten `$recovery`, so there the
+It says which DID it has begun, and then that it made the account, or why it did
+not. Between the two a directory that does not answer can keep it waiting for a
+minute and a half. Whatever else it says, or if it was cut off, the very same
+command again goes on with the DID it has begun, and never makes a second one. A new terminal has forgotten `$recovery`, so there the
 commands above come first once more: with `recovery.key` still there they print
 the same key again. If the handle leads to another DID already, it stops before
 anything is sent.

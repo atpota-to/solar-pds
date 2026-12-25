@@ -1030,7 +1030,9 @@ impl MoveIn<'_> {
             .post("com.atproto.identity.signPlcOperation", &Value::Map(fields))
             .map_err(|e| {
                 format!(
-                    "{}. Nothing has moved: if the code is wrong, spent or too old, run move-in \
+                    "{}. This run moved nothing. If an earlier one sent the operation, the PLC \
+                     directory can be late to show it: wait a few minutes and run this same command \
+                     again. If none did, the code may be wrong, spent or too old: run move-in \
                      without --token for a new one",
                     unended(&e.words)
                 )
@@ -1048,10 +1050,10 @@ impl MoveIn<'_> {
             if stop.sent != Sent::No {
                 println!(
                     "the PLC directory may have taken the operation that names this server for \
-                     {did}. Once it answers, run this same command again: if the directory \
-                     names https://{} by then, that finishes the move; if it still names \
-                     {before}, nothing has moved, and the code may be spent, so run move-in \
-                     without --token for a new one first",
+                     {did}, and can be late to show it. Wait a few minutes and run this same command \
+                     again: once the directory names https://{}, that finishes the move. If it still \
+                     names {before} after an hour, nothing has moved, and the code may be spent, so \
+                     run move-in without --token for a new one first",
                     self.hostname
                 );
             }

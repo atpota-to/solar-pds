@@ -7,7 +7,6 @@
 //! What is asked goes through [`Names`], so that the tests have names of their own
 //! and none of them asks anybody.
 
-use solarpds_fetch::Error;
 use solarpds_syntax::Did;
 use std::time::{Duration, Instant};
 
@@ -25,7 +24,8 @@ pub(super) trait Names {
     fn texts(&self, name: &str) -> Result<Vec<String>, String>;
 
     /// What is at this address: the status and the body. `None` if there is nobody to
-    /// ask there, for others no more than for this program.
+    /// ask there, for others no more than for this program. An error means that this
+    /// program could not ask, which others may.
     fn page(&self, url: &str) -> Result<Option<(u16, Vec<u8>)>, String>;
 }
 
@@ -43,11 +43,10 @@ impl Names for Internet {
             deadline: Some(Instant::now() + WAIT),
             ..solarpds_fetch::Limits::default()
         };
-        // As for any address that a stranger gives: whoever asks about the handle later
-        // is somewhere else, and gets no answer from a network at home.
+        // As for any address that a stranger gives.
         match solarpds_fetch::request_public("GET", url, &[], &[], &limits) {
             Ok(answer) => Ok(Some((answer.status, answer.body))),
-            Err(Error::Connect(_) | Error::NotPublic(_)) => Ok(None),
+            Err(e) if e.is_nobody() => Ok(None),
             Err(e) => Err(e.to_string()),
         }
     }
@@ -64,10 +63,10 @@ pub(super) enum Led {
     Unknown(String),
 }
 
-/// Finds out whom a handle leads to. `ours` says that the handle is this server's own
-/// host name: then nothing is made of a page that cannot be had, since it is this
-/// server's to give, and it is not running yet as a rule.
-pub(super) fn led(names: &dyn Names, handle: &str, ours: bool) -> Led {
+/// Finds out whom a handle leads to. Where it is this server's own host name, nothing is
+/// made of a page that cannot be had, since it is this server's to give, and it is not
+/// running yet as a rule.
+pub(super) fn led(names: &dyn Names, handle: &str, hostname: &str) -> Led {
     let record = format!("_atproto.{handle}");
     let mut unknown = Vec::new();
     match names.texts(&record) {
@@ -99,13 +98,13 @@ pub(super) fn led(names: &dyn Names, handle: &str, ours: bool) -> Led {
             }
             Ok(())
         }
-        // It may be on another page, or be there again in a moment.
-        Ok(Some((status @ (300..=399 | 500..), _))) => Err(format!("it answered {status}")),
-        Ok(_) => Ok(()),
+        Ok(None | Some((404 | 410, _))) => Ok(()),
+        // It may be on another page, be there again in a moment, or be kept from programs.
+        Ok(Some((status, _))) => Err(format!("it answered {status}")),
         Err(e) => Err(e),
     };
     if let Err(e) = page
-        && !ours
+        && !handle.eq_ignore_ascii_case(hostname)
     {
         unknown.push(format!("{url}: {e}"));
     }

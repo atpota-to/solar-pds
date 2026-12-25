@@ -9,10 +9,12 @@
 //! directory for it, sends the same operation if it is not there, and finishes. There
 //! is never a second DID for a handle that has one begun.
 //!
-//! Only the run that began it forgets it by itself, if it is sure that the directory
-//! does not have it, so that a command that is put right can start afresh. Whatever is
-//! not sure stays, until it is finished or whoever runs the server gives it up with
-//! `--forget`.
+//! Only the run that began it forgets it by itself, and only if nothing of the operation
+//! got as far as the directory. A refusal is not enough: something in between may have sent
+//! it twice, and pass on what came of the second. Whatever is not sure stays, until it is
+//! finished or whoever runs the server gives it up with `--forget`. A run that has sent it and
+//! ends without the account puts it back if it was given up meanwhile, since the DID may be
+//! public and nobody else has its keys.
 //!
 //! Before any of that, it is found out whom the handle leads to now (`led`): one that
 //! is somebody else's would be in the DID's history for good. A directory other than
@@ -28,25 +30,16 @@ mod led;
 )]
 mod tests;
 
-use crate::moving::{document, typed, unended, writes_open};
+use crate::moving::{document, read_back, typed, unended, writes_open};
 use crate::{USAGE, check_hostname, new_kem_key, new_signing_key, now_micros, open};
 use led::{Internet, Led, Names, led};
 use solarpds_drisl::Value;
 use solarpds_repo::PublicKey;
 use solarpds_repo::plc::{self, State};
 use solarpds_server::plc_directory::{self, SubmitError};
-use solarpds_store::{Begun, Store, WriteError};
+use solarpds_store::{Begun, Store};
 use solarpds_syntax::Handle;
 use std::time::Duration;
-
-/// How long is waited before the directory is asked for the DID once more, each time
-/// that it does not give it back.
-const PAUSES: [Duration; 4] = [
-    Duration::from_millis(500),
-    Duration::from_secs(1),
-    Duration::from_secs(2),
-    Duration::from_secs(4),
-];
 
 /// The command, in both its forms: an account made, or one that was begun given up.
 pub(super) fn create(args: &[String]) -> Result<(), String> {
@@ -112,35 +105,57 @@ fn give_up(path: &str, did: &str) -> Result<(), String> {
     let store = open(path, false)?;
     writes_open(&store, path)?;
     let begun = store.begun_accounts().map_err(|e| e.to_string())?;
-    let Some(one) = begun.iter().find(|one| one.did == did) else {
-        let all: Vec<String> = begun
-            .iter()
-            .map(|one| format!("{}, for {}", one.did, one.handle))
-            .collect();
+    let is_gone = store.forget_begun_account(did, false);
+    if is_gone.map_err(|e| e.to_string())? {
+        // What was kept of it may not have read.
+        let whose = begun.iter().find(|one| one.did == did).map(|one| {
+            format!(
+                ", which was begun for {} at https://{},",
+                one.handle, one.hostname
+            )
+        });
+        println!(
+            "{did}{} is given up: its keys are gone from this store. If the PLC directory has it, \
+             that is for good. It says that {did} is at this server then, and nothing here answers \
+             for it",
+            whose.unwrap_or_default()
+        );
+        return Ok(());
+    }
+    if store.account(did).map_err(|e| e.to_string())?.is_some() {
         return Err(format!(
-            "{did:?} is no account that was begun here and not finished: {}",
-            if all.is_empty() {
-                "there is none".to_owned()
-            } else {
-                format!("there is {}", all.join(", and "))
-            }
+            "{did} has an account here, so there is nothing to give up: nothing was changed"
         ));
-    };
-    store
-        .forget_begun_account(did, false)
-        .map_err(|e| e.to_string())?;
-    println!(
-        "{did}, which was begun for {}, is given up: its keys are gone from this store. If the PLC \
-         directory has it, that is for good. It says that {did} is at https://{} then, and nothing \
-         there answers for it",
-        one.handle, one.hostname
-    );
-    Ok(())
+    }
+    let broken = store.broken_begun_accounts().map_err(|e| e.to_string())?;
+    let all: Vec<String> = begun
+        .iter()
+        .map(|one| format!("{}, for {}", one.did, one.handle))
+        .chain(broken)
+        .collect();
+    Err(format!(
+        "{did:?} is no account that was begun here and not finished: {}",
+        if all.is_empty() {
+            "there is none".to_owned()
+        } else {
+            format!("there is {}", all.join(", and "))
+        }
+    ))
 }
 
 /// The command that gives up an account that was begun.
 fn forget(path: &str, did: &str) -> String {
-    format!("solarpds create-account {} --forget {did}", typed(path))
+    let (path, did) = (typed(path), typed(did));
+    format!("solarpds create-account {path} --forget {did}")
+}
+
+/// What is said of one that was begun and of which what is kept does not read.
+fn is_broken(path: &str, did: &str) -> String {
+    format!(
+        "the store is damaged: what is kept of {did}, which was begun here and is not finished, does \
+         not read, so nothing can go on with it. This takes it away:\n  {}",
+        forget(path, did)
+    )
 }
 
 /// What an account is to be made with.
@@ -166,20 +181,26 @@ impl Asked<'_> {
         let handle = &self.handle;
         let store = open(self.path, true)?;
         let mut mine = None;
+        for did in store.broken_begun_accounts().map_err(|e| e.to_string())? {
+            println!("{}", is_broken(self.path, &did));
+        }
         for begun in store.begun_accounts().map_err(|e| e.to_string())? {
             if begun.handle == *handle {
                 mine = Some(begun);
                 continue;
             }
-            let other = Going::new(&store, self.path, begun, true)?;
-            println!(
-                "{}, for {}, was begun here before and is not finished. To go on with it: `{}`. To \
-                 give it up: `{}`",
-                other.begun.did,
-                other.begun.handle,
-                other.command(),
-                forget(self.path, &other.begun.did)
-            );
+            match Going::new(&store, self.path, begun, true) {
+                Ok(other) => println!(
+                    "{}, for {}, was begun here before and is not finished, or another run is at \
+                     work on it now. If none is, this goes on with it: `{}`. This gives it up: `{}`",
+                    other.begun.did,
+                    other.begun.handle,
+                    other.command(),
+                    forget(self.path, &other.begun.did)
+                ),
+                // That one is broken, and in nobody's way.
+                Err(broken) => println!("{broken}"),
+            }
         }
         if let Some(account) = store.account_by_handle(handle).map_err(|e| e.to_string())? {
             // Where the two are one, another run has finished it since it was read above.
@@ -234,8 +255,7 @@ impl Asked<'_> {
         if self.any_handle || !is_public {
             return Ok(());
         }
-        let ours = handle.eq_ignore_ascii_case(&self.hostname);
-        match led(names, handle, ours) {
+        match led(names, handle, &self.hostname) {
             Led::Nowhere => Ok(()),
             Led::Unknown(why) => {
                 println!(
@@ -320,12 +340,10 @@ impl Asked<'_> {
         }
         Err(format!(
             "{} was begun for {} before, otherwise than it is asked for now, and may be public by \
-             now. Nothing was done. To go on with it as it was begun:\n  {}\nTo give it up, so \
-             that this command begins another:\n  {}",
+             now. Nothing was done. {}",
             begun.did,
             begun.handle,
-            going.command(),
-            forget(self.path, &begun.did)
+            going.both_ways()
         ))
     }
 }
@@ -340,6 +358,27 @@ enum Seen {
     Other(String),
     /// Nothing that can be used, and why.
     Unasked(String),
+}
+
+/// The same of what [`plc_directory::find`] gave, where `wanted` was sent.
+fn seen(found: Result<Option<State>, String>, wanted: &State) -> Seen {
+    match found {
+        Ok(Some(state)) if state == *wanted => Seen::Same,
+        Ok(Some(state)) => {
+            // The directory's words, checked for no more than being text.
+            let shown = |text: Option<&str>| {
+                solarpds_fetch::printable(text.unwrap_or("none").as_bytes(), 200)
+            };
+            Seen::Other(format!(
+                "its server is {}, its handle {} and the key of its repo {}",
+                shown(state.pds()),
+                shown(state.handle()),
+                shown(state.signing_key())
+            ))
+        }
+        Ok(None) => Seen::Missing,
+        Err(why) => Seen::Unasked(why),
+    }
 }
 
 /// An account that is begun, and on the disk.
@@ -371,10 +410,7 @@ impl<'a> Going<'a> {
             .filter(|op| plc::did_for_genesis(op).as_ref() == Some(&begun.did))
             .and_then(|op| plc::state_of(&op).ok().map(|state| (op, state)));
         let Some((op, state)) = read else {
-            return Err(format!(
-                "the store is damaged: what is kept of {}, which was begun for {}, does not read",
-                begun.did, begun.handle
-            ));
+            return Err(is_broken(path, &begun.did));
         };
         Ok(Going {
             store,
@@ -412,120 +448,151 @@ impl<'a> Going<'a> {
         words
     }
 
+    /// Both ways on from where the command cannot just be given again.
+    fn both_ways(&self) -> String {
+        format!(
+            "To go on with it as it was begun:\n  {}\nTo give it up, so that a command that is \
+             put right begins another:\n  {}",
+            self.command(),
+            forget(self.path, &self.begun.did)
+        )
+    }
+
     /// Has the directory take the DID, if it does not have it, and makes the account.
     fn go_on(&self, pause: &dyn Fn(Duration)) -> Result<(), String> {
-        let did = &self.begun.did;
+        let Begun { did, handle, .. } = &self.begun;
         if self.again {
+            // Another run may have finished it since. An account that was made of the DID in
+            // another way stops this before anything becomes public.
+            if self.is_here()? {
+                self.say_made();
+                return Ok(());
+            }
             println!(
-                "going on with {did}, which was begun for {} before",
-                self.begun.handle
+                "going on with {did}, which was begun for {handle} before. This can take a minute \
+                 and a half"
             );
-            match self.look() {
+            match seen(plc_directory::find(&self.begun.directory, did), &self.state) {
                 Seen::Same => return self.keep(),
                 Seen::Missing => {}
                 Seen::Other(what) => return Err(self.is_another(&what)),
                 Seen::Unasked(why) => {
-                    return Err(format!(
-                        "{}. {}",
-                        unended(&why),
-                        self.waits("once the PLC directory answers")
-                    ));
+                    return self.sent_nothing(&why, "once the PLC directory answers");
                 }
             }
-            let to_send = self
-                .store
-                .send_begun_again(did)
-                .map_err(|e| format!("{e}. {}", self.waits("once that is put right")))?;
-            if !to_send {
-                return self.no_longer_begun();
+            match self.store.send_begun_again(did) {
+                Ok(true) => {}
+                Ok(false) => return self.no_longer_begun(),
+                Err(e) => return self.sent_nothing(&e.to_string(), "once that is put right"),
             }
+        } else {
+            println!(
+                "{did} is begun for {handle}, and its keys are kept here. Its first operation goes \
+                 to the PLC directory now, which can take a minute and a half"
+            );
         }
         let sent = plc_directory::submit(&self.begun.directory, did, &self.op);
-        let unpublished = |e: &SubmitError| {
-            format!(
+        // Nothing got as far as the directory. If another run went on with it meanwhile, it
+        // stays, which the store sees to: what that one sent may have been taken.
+        if let Err(e @ SubmitError::NotSent(_)) = &sent
+            && let Ok(true) = self.store.forget_begun_account(did, true)
+        {
+            return Err(format!(
                 "{}. Nothing was published, and nothing is kept of it: run this again once that is \
                  put right",
                 unended(&e.to_string())
-            )
-        };
-        if let Err(e @ SubmitError::NotSent(_)) = &sent
-            && self.forgotten()
-        {
-            return Err(unpublished(e));
+            ));
         }
         // What the directory answered is not what counts. It may have taken the operation
         // and its answer been lost, or have refused it because it has it already.
-        let mut seen = self.look();
-        for wait in PAUSES {
-            if matches!(seen, Seen::Same | Seen::Other(_)) {
-                break;
-            }
-            pause(wait);
-            seen = self.look();
-        }
-        let back = match seen {
+        let back = match seen(
+            read_back(&self.begun.directory, did, &self.state, pause),
+            &self.state,
+        ) {
             Seen::Same => return self.keep(),
             Seen::Other(what) => return Err(self.is_another(&what)),
-            Seen::Missing => {
-                // Refused, and not there after all this time either: it is not public.
-                if let Err(e @ SubmitError::Refused(_)) = &sent
-                    && self.forgotten()
-                {
-                    return Err(unpublished(e));
-                }
-                "does not give it back".to_owned()
-            }
+            Seen::Missing => "does not give it back".to_owned(),
             Seen::Unasked(why) => format!("could not be asked for it since: {}", unended(&why)),
         };
-        let waits = self.waits("in a few minutes");
-        Err(match sent {
-            Ok(()) => format!(
-                "the PLC directory took the first operation of {did}, which is public for good by \
-                 that, and {back}. {waits}"
+        match &sent {
+            Ok(()) => self.stopped(
+                &format!(
+                    "the PLC directory took the first operation of {did}, which is public for good \
+                     by that, and {back}"
+                ),
+                &self.once_more("in a few minutes"),
             ),
-            Err(e) => format!(
-                "{}. Whether {did} is public all the same is not known: the PLC directory {back}. \
-                 {waits}",
-                unended(&e.to_string())
+            Err(e) => self.stopped(
+                &format!(
+                    "{}. Whether {did} is public all the same is not known: the PLC directory {back}",
+                    unended(&e.to_string())
+                ),
+                // Refused, it may be refused again however often it is sent.
+                &match e {
+                    SubmitError::Refused(_) => self.both_ways(),
+                    _ => self.once_more("in a few minutes"),
+                },
             ),
-        })
-    }
-
-    /// Forgets it, for a run that knows that what it sent was not taken, and says whether it
-    /// did. That is only for the run that began it, and only if no other went on with it
-    /// meanwhile, which the store sees to: what those sent may have been.
-    fn forgotten(&self) -> bool {
-        let did = &self.begun.did;
-        !self.again && self.store.forget_begun_account(did, true).unwrap_or(false)
-    }
-
-    /// Asks the directory for the DID.
-    fn look(&self) -> Seen {
-        match plc_directory::find(&self.begun.directory, &self.begun.did) {
-            Ok(Some(state)) if state == self.state => Seen::Same,
-            Ok(Some(state)) => {
-                // The directory's words, checked for no more than being text.
-                let shown = |text: Option<&str>| {
-                    solarpds_fetch::printable(text.unwrap_or("none").as_bytes(), 200)
-                };
-                Seen::Other(format!(
-                    "its server is {}, its handle {} and the key of its repo {}",
-                    shown(state.pds()),
-                    shown(state.handle()),
-                    shown(state.signing_key())
-                ))
-            }
-            Ok(None) => Seen::Missing,
-            Err(why) => Seen::Unasked(why),
         }
+    }
+
+    /// Ends a run that sent nothing: with why, that nothing is lost, and what to do. If it is
+    /// no longer kept, this leaves it at that.
+    fn sent_nothing(&self, why: &str, when: &str) -> Result<(), String> {
+        let begun = self.store.begun_accounts().map_err(|e| e.to_string())?;
+        if !begun.iter().any(|one| one.did == self.begun.did) {
+            return self.no_longer_begun();
+        }
+        let once_more = self.once_more(when);
+        Err(format!("{}. {}", unended(why), self.is_kept(&once_more)))
+    }
+
+    /// Ends a run that did not come to make the account, though its operation was sent or is
+    /// there: with why, that nothing is lost, and what to do. Another run may have made the
+    /// account meanwhile, which is as good. Or it was given up meanwhile: then this run is
+    /// the last to have its keys, and keeps them again.
+    fn stopped(&self, why: &str, what_to_do: &str) -> Result<(), String> {
+        let (did, why) = (&self.begun.did, unended(why));
+        match self.is_here() {
+            Ok(true) => {
+                self.say_made();
+                return Ok(());
+            }
+            Ok(false) => {}
+            Err(e) => return Err(format!("{why}. {e}")),
+        }
+        let back = match self.store.begin_account_again(&self.begun) {
+            Ok(false) => String::new(),
+            Ok(true) => format!(
+                "{did} was given up with --forget while this ran, and is kept again, since it may \
+                 be public. "
+            ),
+            Err(e) => {
+                return Err(format!(
+                    "{why}. Whether the keys of {did} are still in this store could not be seen, or \
+                     they were given up with --forget while this ran and could not be kept again: \
+                     {}. Run this same command again once that is put right: if they are there, it \
+                     says that it goes on with {did}",
+                    unended(&e.to_string())
+                ));
+            }
+        };
+        Err(format!("{why}. {back}{}", self.is_kept(what_to_do)))
     }
 
     /// Says that nothing is lost, and what to do.
-    fn waits(&self, when: &str) -> String {
+    fn is_kept(&self, what_to_do: &str) -> String {
+        format!(
+            "Nothing is lost: this store has the keys of {} and its first operation. {what_to_do}",
+            self.begun.did
+        )
+    }
+
+    /// Has the same command run again.
+    fn once_more(&self, when: &str) -> String {
         let did = &self.begun.did;
         let mut words = format!(
-            "Nothing is lost: this store has the keys of {did} and its first operation. Run this \
-             same command again {when}, and it goes on with {did} and makes no other"
+            "Run this same command again {when}, and it goes on with {did} and makes no other"
         );
         // Not at first: the next run finishes it as a rule.
         if self.again {
@@ -549,33 +616,42 @@ impl<'a> Going<'a> {
         )
     }
 
-    /// Whether the account is here, with the key that was made for it: then another run has
-    /// finished it at the same time as this one.
+    /// Whether the account is here, as where another run has finished it at the same time as
+    /// this one. It is an error if it has another key than was made for it: it was made in
+    /// another way then, and the two cannot be brought together.
     fn is_here(&self) -> Result<bool, String> {
-        let Some(account) = self
-            .store
-            .account(&self.begun.did)
-            .map_err(|e| e.to_string())?
-        else {
+        let did = &self.begun.did;
+        let Some(account) = self.store.account(did).map_err(|e| e.to_string())? else {
             return Ok(false);
         };
         let key = self
             .store
             .signing_key_public(&account)
             .map_err(|e| e.to_string())?;
-        Ok(key == Some(self.begun.signing.public()))
+        if key == Some(self.begun.signing.public()) {
+            return Ok(true);
+        }
+        Err(format!(
+            "{did} has an account here already, and that has another signing key than the one that \
+             was made for {did} when it was begun for {}. The one that was begun cannot be finished \
+             beside it, and nothing more was sent. If the PLC directory has {did}, it names the key \
+             that was made for it, and nobody takes what the account here writes. This gives up what \
+             was begun, and that key with it:\n  {}",
+            self.begun.handle,
+            forget(self.path, did)
+        ))
     }
 
     /// What there is to say where it is no longer kept as begun: another run has finished
-    /// it, or it was given up.
+    /// it, or it was forgotten.
     fn no_longer_begun(&self) -> Result<(), String> {
         if self.is_here()? {
             self.say_made();
             return Ok(());
         }
         Err(format!(
-            "{} was given up with --forget while this ran, and nothing was sent: run this again to \
-             begin another",
+            "{} is no longer kept here: another run found that nothing of it was sent, or it was \
+             given up with --forget. This run sent nothing: run this again to begin another",
             self.begun.did
         ))
     }
@@ -588,26 +664,25 @@ impl<'a> Going<'a> {
         let kept = document(&begun.did, &self.state)
             .and_then(|document| Ok((document, now_micros()?)))
             .and_then(|(document, now)| {
-                match self.store.keep_published_account(
+                let kept = self.store.keep_published_account(
                     &begun.did,
                     &begun.signing,
                     Some(&begun.kem),
                     Some(&begun.handle),
                     &document,
                     now,
-                ) {
-                    Ok(()) => Ok(()),
-                    Err(WriteError::AccountExists) if self.is_here()? => Ok(()),
-                    Err(e) => Err(e.to_string()),
-                }
+                );
+                kept.map_err(|e| e.to_string())
             });
         if let Err(why) = kept {
-            return Err(format!(
-                "the PLC directory has {}, and its account could not be made here: {}. {}",
-                begun.did,
-                unended(&why),
-                self.waits("once that is put right")
-            ));
+            // Also where another run has made it a moment before.
+            return self.stopped(
+                &format!(
+                    "the PLC directory has {}, and its account could not be made here: {why}",
+                    begun.did
+                ),
+                &self.once_more("once that is put right"),
+            );
         }
         self.say_made();
         Ok(())

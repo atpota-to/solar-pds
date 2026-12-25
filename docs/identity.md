@@ -114,11 +114,15 @@ Whenever a run is stopped, the very same command goes on with it:
 - After sending, the directory is asked up to five times over about eight
   seconds, and longer if it does not answer, since it may show a new DID a little
   late. A 404 and no answer at all count alike. After that the command stops, says
-  what is public and that nothing is lost, and is to be run again.
-- If the operation did not go out, or the directory refused it and says to the
-  last that it does not have the DID, then nothing was published. What was kept is
-  forgotten, and a command that is put right starts afresh. Only the run that
-  began it does that, and only if no other run went on with it meanwhile.
+  what is public and that nothing is lost, and is to be run again. The moves wait
+  for the directory in the same way.
+- If the operation did not go out, as where there is no line, then nothing was
+  published. What was kept is forgotten, and a command that is put right starts
+  afresh. Only the run that began it does that, and only if no other run went on
+  with it meanwhile.
+- If the directory refused the operation, what was kept stays. Something in
+  between may have sent it twice, and then the first of the two was taken. The
+  command prints the way to go on with it and the way to give it up.
 - With another host name, directory or recovery key than the first time, the
   command does nothing and says what is begun, with the command that goes on with
   it and the one that gives it up. Two handles can each have one begun, and each
@@ -129,7 +133,15 @@ Whenever a run is stopped, the very same command goes on with it:
 `create-account <store> --forget <did>` gives up one that was begun. Its keys are
 deleted. If the directory has the DID, it goes on saying that the DID is at this
 server, where nothing answers for it. Like the rest, this is refused while
-[writes are closed](power.md).
+[writes are closed](power.md). A run that has sent the operation, and ends without
+having made the account, puts back what was given up meanwhile and says so: the
+DID may be public, and nobody else has its keys.
+
+As long as a DID is begun, nothing else makes an account of it here:
+`create-account <store> <did>`, `import` and `move-in` refuse it, since the
+account would have another key than the one the directory names. If what is kept
+of one does not read, as in a damaged store, that one alone cannot be gone on
+with. Each run names it, and `--forget` takes it away.
 
 Before a new DID is made, the command looks whom the handle leads to now, as other
 servers do: in the DNS TXT records of `_atproto.<handle>`, and then at
@@ -137,11 +149,22 @@ servers do: in the DNS TXT records of `_atproto.<handle>`, and then at
 stops before anything is made, since the handle would be in the new DID's history
 for good and nobody would take it for the new account's. `--any-handle` goes on
 all the same, for a handle that is to change hands. If it leads nowhere, the
-command goes on, and says at the end which DNS record is needed. If that cannot be
-found out, it says so and goes on. A redirect at that address is not followed: it
-counts as not found out. This is done with `https://plc.directory` alone. Any
-other directory is for trying things out, and knows nothing of public names, so
-there no name is looked up.
+command goes on, and says at the end which DNS record is needed.
+
+It leads nowhere if there is no record and nobody has the page: the name has no
+address, the connection is refused, or the answer is 404 or 410. Whatever else
+goes wrong counts as not found out: name servers that cannot say, an address at
+home, a certificate or a kind of TLS that this program does not take, no answer in
+ten seconds, any other status. A redirect at that address is not followed, and
+counts so as well. The command then says what it could not find out, and goes on.
+It does not stop there, because a machine at home often cannot reach its own
+public address: whoever has to pass `--any-handle` every time is no longer asked
+anything by it, and a handle can be changed later, which a DID cannot. Where the
+handle is the server's own name, nothing is said of a page that cannot be had: it
+is this server that will give it, and it is not running yet as a rule.
+
+This is done with `https://plc.directory` alone. Any other directory is for trying
+things out, and knows nothing of public names, so there no name is looked up.
 
 ## the key for spaces
 

@@ -159,6 +159,16 @@ enum Directory {
 
 const LATER: Duration = Duration::from_millis(2500);
 
+/// How much later it is with this one. An operation that it took is by now waited for, seven
+/// and a half seconds in all, and this is for what comes after that.
+fn later(mode: Directory) -> Duration {
+    if mode == Directory::TakesReadsLate {
+        Duration::from_secs(10)
+    } else {
+        LATER
+    }
+}
+
 /// A PLC directory as `mode` says. Returns its URL and the operations it
 /// keeps, with when each is to be seen.
 fn directory(mode: Directory) -> (String, Arc<Mutex<Vec<(String, Value, Instant)>>>) {
@@ -196,7 +206,9 @@ fn directory(mode: Directory) -> (String, Arc<Mutex<Vec<(String, Value, Instant)
                             .then(|| (504, "text/html", b"<h1>504 Gateway Time-out</h1>".to_vec()))
                     }
                     Directory::TakesReadsLate => {
-                        log.lock().unwrap().push((did, op, Instant::now() + LATER));
+                        log.lock()
+                            .unwrap()
+                            .push((did, op, Instant::now() + later(mode)));
                         ok_json(String::new())
                     }
                 };
@@ -305,7 +317,7 @@ fn move_out(dir: &TempDir, mode: Directory) -> Moved {
         ],
     );
     // Whatever the directory is going to keep, kept and to be seen.
-    std::thread::sleep(LATER + Duration::from_millis(500));
+    std::thread::sleep(later(mode) + Duration::from_millis(500));
     assert!(
         log.lock()
             .unwrap()

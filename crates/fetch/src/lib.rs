@@ -96,7 +96,8 @@ pub enum Error {
     /// address that is not public, and why. Nothing was connected to. Only
     /// [`request_public`] says this.
     NotPublic(&'static str),
-    /// The name did not resolve, or no address it gave would connect.
+    /// The name did not resolve, or no address it gave would connect, or the TLS
+    /// handshake failed. Nothing of the request went out.
     Connect(io::Error),
     /// Reading or writing failed, TLS included, or took too long.
     Io(io::Error),
@@ -104,6 +105,15 @@ pub enum Error {
     Answer(&'static str),
     /// The answer was larger than allowed.
     TooLarge,
+}
+
+impl Error {
+    /// Whether there is nobody there, for others no more than for this program: the
+    /// name has no address, or every address it has refused the connection.
+    pub fn is_nobody(&self) -> bool {
+        use io::ErrorKind::{ConnectionRefused, NotFound};
+        matches!(self, Error::Connect(e) if matches!(e.kind(), NotFound | ConnectionRefused))
+    }
 }
 
 impl fmt::Display for Error {
@@ -232,7 +242,26 @@ static ANYWHERE: Reach = Reach {
 
 /// The addresses the system gives for a name.
 fn system_lookup(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
-    (host, port).to_socket_addrs().map(Iterator::collect)
+    let found = (host, port).to_socket_addrs();
+    found.map(Iterator::collect).map_err(or_no_address)
+}
+
+/// A failed lookup, of the kind `NotFound` if it is that the name has no address. The
+/// standard library has one kind for that and for name servers that cannot say, so this
+/// goes by what the C library calls it: the first two are glibc's words, the others musl's.
+fn or_no_address(e: io::Error) -> io::Error {
+    let said = e.to_string();
+    let none = [
+        "Name or service not known",
+        "No address associated with hostname",
+        "Name does not resolve",
+        "Name has no usable address",
+    ];
+    if none.iter().any(|none| said.ends_with(none)) {
+        io::Error::new(io::ErrorKind::NotFound, said)
+    } else {
+        e
+    }
 }
 
 /// Finds the name's addresses, once, checks all of them if they are to be
@@ -297,7 +326,14 @@ fn connect(target: &Target<'_>, limits: &Limits, reach: &Reach) -> Result<Timed,
                     deadline: limits.deadline,
                 });
             }
-            Err(e) => last = e,
+            // Refused is what is said only if all of them refuse: see `is_nobody`.
+            Err(e)
+                if e.kind() != io::ErrorKind::ConnectionRefused
+                    || last.kind() == io::ErrorKind::NotFound =>
+            {
+                last = e;
+            }
+            Err(_) => {}
         }
     }
     Err(Error::Connect(last))
@@ -802,6 +838,47 @@ mod tests {
         assert_eq!(e.to_string(), "connecting: no answer in time");
         let e = Error::Io(io::Error::other("no TLS there"));
         assert_eq!(e.to_string(), "no TLS there");
+    }
+
+    /// Nobody is there only where that is sure: not where the name servers cannot say,
+    /// nor where one address refuses and another cannot be reached.
+    #[test]
+    fn nobody_is_told_from_what_failed() {
+        let lookup = |said: &str| {
+            let all = format!("failed to lookup address information: {said}");
+            let e = or_no_address(io::Error::other(all.clone()));
+            assert_eq!(e.to_string(), all);
+            Error::Connect(e).is_nobody()
+        };
+        assert!(lookup("Name or service not known"));
+        assert!(lookup("No address associated with hostname"));
+        assert!(lookup("Name does not resolve"));
+        assert!(lookup("Name has no usable address"));
+        assert!(!lookup("Temporary failure in name resolution"));
+        assert!(!lookup("Try again"));
+
+        // Nothing listens at the one, and nobody has the other.
+        const REFUSES: ([u8; 4], u16) = ([127, 0, 0, 1], 1);
+        const UNREACHABLE: ([u8; 4], u16) = ([255; 4], 1);
+        fn ask(lookup: Lookup) -> Error {
+            let target = target("http://a.example.com/").unwrap();
+            let reach = Reach { lookup, ..ANYWHERE };
+            request_to("GET", &target, &[], &[], &Limits::default(), &reach).unwrap_err()
+        }
+        let none = ask(|_, _| Ok(vec![]));
+        assert!(none.is_nobody(), "{none:?}");
+        let refused = ask(|_, _| Ok(vec![REFUSES.into(); 2]));
+        assert!(refused.is_nobody(), "{refused:?}");
+        for e in [
+            ask(|_, _| Ok(vec![REFUSES.into(), UNREACHABLE.into()])),
+            ask(|_, _| Ok(vec![UNREACHABLE.into(), REFUSES.into()])),
+            Error::Connect(io::ErrorKind::TimedOut.into()),
+            Error::Connect(io::ErrorKind::InvalidData.into()),
+            Error::Io(io::ErrorKind::ConnectionRefused.into()),
+            Error::NotPublic("next door"),
+        ] {
+            assert!(!e.is_nobody(), "{e:?}");
+        }
     }
 
     #[test]
