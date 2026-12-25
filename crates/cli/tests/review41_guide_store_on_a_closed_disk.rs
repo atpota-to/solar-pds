@@ -3,15 +3,17 @@
 //!
 //! The guide says to name such a disk in the service file (`ReadWritePaths=`), and that
 //! without it the server says that the store cannot be opened, and "Read-only file
-//! system". That holds for a store with nothing beside it. A server that `systemctl
+//! system". That held only for a store with nothing beside it. A server that `systemctl
 //! stop` has ended leaves its `-wal` and `-shm` files, and they come along with the
-//! folder. SQLite then opens the store for reading only, and `serve` takes that: it
-//! listens, asks the relay to come, answers `_health`, and gives everybody who signs in
-//! or posts a 500. systemd calls it active, and the log says nothing until somebody
-//! has tried.
+//! folder. SQLite then opens the store for reading only, and `serve` took that: it
+//! listened, asked the relay to come, answered `_health`, and gave everybody who signed
+//! in or posted a 500. systemd called it active, and the log said nothing until somebody
+//! had tried.
 //!
-//! A server that cannot write has to end with those same words. Only root can have a
-//! disk that is read-only, so without it nothing is tried here, and that is said.
+//! A server that cannot write ends with those same words now, whatever is beside the
+//! store, and also where the store is one that an older program left, which has to be
+//! written in before it is open. A command that only reads still can. Only root can have
+//! a disk that is read-only, so without it nothing is tried here, and that is said.
 
 #![cfg(target_os = "linux")]
 #![allow(
@@ -48,7 +50,16 @@ const SERVE: [&str; 4] = ["--hostname", "pds.example.com", "--listen", "127.0.0.
 
 #[test]
 fn a_server_that_cannot_write_in_its_store_does_not_start() {
-    let dir = TempDir::new("review41-closed-disk");
+    it_does_not_start("review41-closed-disk", false);
+}
+
+#[test]
+fn nor_does_one_that_has_to_bring_its_store_up_to_date_first() {
+    it_does_not_start("review41-closed-disk-older", true);
+}
+
+fn it_does_not_start(name: &str, is_older: bool) {
+    let dir = TempDir::new(name);
     let path = dir.file("s.db");
     let path = path.to_str().unwrap();
     let made = Command::new(PROGRAM)
@@ -68,12 +79,24 @@ fn a_server_that_cannot_write_in_its_store_does_not_start() {
     out.read_exact(&mut listening).unwrap();
     before.kill().unwrap();
     before.wait().unwrap();
+    if is_older {
+        // A row that programs did not keep before, and that opening the store puts there.
+        let conn = rusqlite::Connection::open(path).unwrap();
+        let sql = "DELETE FROM sqlite_sequence WHERE name = 'event_kept'";
+        assert_eq!(conn.execute(sql, []).unwrap(), 1);
+        // Closed, it would take the two files beside the store with it.
+        std::mem::forget(conn);
+    }
     assert!(dir.file("s.db-wal").exists() && dir.file("s.db-shm").exists());
 
     let tried = where_nothing_can_be_written(&dir.0, &["power", path, "thrifty"]).output();
     if !tried.is_ok_and(|ran| ran.status.code() == Some(1)) {
         eprintln!("nothing was tried: only root can have a disk that is read-only");
         return;
+    }
+    if !is_older {
+        let read = where_nothing_can_be_written(&dir.0, &["accounts", path]).output();
+        assert!(read.unwrap().status.success(), "it can still be read");
     }
     let mut server = where_nothing_can_be_written(&dir.0, &["serve", path])
         .args(SERVE)

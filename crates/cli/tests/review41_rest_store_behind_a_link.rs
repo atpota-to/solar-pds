@@ -2,10 +2,11 @@
 //! to a disk that is not the system's.
 //!
 //! SQLite follows the link and has its files beside the store itself. `not_opened` in
-//! `crates/store/src/lib.rs` looks for them beside the link, finds none, and leaves it at
+//! `crates/store/src/lib.rs` looked for them beside the link, found none, and left it at
 //! SQLite's own words, "database: unable to open database file": no path, no reason and
 //! nothing to do. Before the reasons were told apart, this case was told as any other,
-//! with the store's path and whose it has to be.
+//! with the store's path and whose it has to be. It looks where the link leads now, and
+//! where it finds nothing it still names the store.
 //!
 //! It needs root, to be another user. Without it nothing is tried, and that is said.
 
@@ -72,4 +73,14 @@ fn a_file_of_roots_beside_a_store_behind_a_link_is_named_too() {
         said.contains("s.db-wal cannot be opened: Permission denied"),
         "neither which file it is nor why is said: {said}"
     );
+
+    // Nothing is wrong with any file, but the folder is not one to make files in. The
+    // system is not asked about that, so SQLite's words are all there is: of this store.
+    fs::remove_file(&beside).unwrap();
+    chown(&disk, Some(0), Some(0)).unwrap();
+    let (ok, said) = run(&["accounts", link]);
+    assert!(!ok, "{said}");
+    let there = there.to_str().unwrap();
+    let why = "cannot be opened: attempt to write a readonly database";
+    assert_eq!(said, format!("solarpds: {there} {why}\n"));
 }

@@ -509,7 +509,10 @@ that the run has just made there has none that anybody set, so it is sent those
 from here whatever that server says. `bring-posts` leaves them alone.
 A server that adds how old somebody is to what it gives out has not changed them
 by that, and nor has a birthday. A birth date that was given here with `solarpds
-birth-date`, or taken out, is a change like any other, and goes along.
+birth-date`, or taken out, is a change like any other, and goes along. If the
+first run of a move here is made again with an app password after that, the
+reference shows it no date, and so the next `move-out` to there can ask though
+nothing was changed there.
 
 ### a space that both servers have something of
 

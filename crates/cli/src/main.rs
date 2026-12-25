@@ -1414,7 +1414,7 @@ fn serve(args: &[String]) -> Result<(), String> {
     let ([path], Some(hostname)) = (plain.as_slice(), hostname) else {
         return Err(USAGE.into());
     };
-    let store = open(path, false)?;
+    let store = open(path, false)?.writable().map_err(|e| e.to_string())?;
     // On a box with a supervisor, writes stay closed until the wake
     // checklist passes, however the server last stopped: a battery that
     // ran out leaves the store saying awake. A server started again since

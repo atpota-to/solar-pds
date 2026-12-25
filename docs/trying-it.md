@@ -387,9 +387,7 @@ opens as little as can be.
   has to be named: `sudo systemctl edit solarpds`, and under `[Service]`
   `ReadWritePaths=` with where the link leads. The same goes for the store itself:
   without that line the server says that it cannot be opened, and
-  `Read-only file system`; or, if a `-wal` file came along with the store, it
-  starts, and whoever signs in or posts gets an error, with `attempt to write a
-  readonly database` in the log.
+  `Read-only file system`.
 - **A box that runs from a battery** has [more to it](power.md#with-systemd).
 - **To end it**, while the server runs: `sudo -u solarpds solarpds deactivate
   /var/lib/solarpds/store.db "$did"`, which relays hear of, and a little later

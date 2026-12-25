@@ -320,7 +320,8 @@ impl<'a> Posts<'a> {
     ///
     /// A birth date that is kept here stays if none comes, and that is said: it may have
     /// been given here, and the reference shows its own to a session of the main password
-    /// only.
+    /// only. One that comes is spoken of wherever preferences were kept here without it: it
+    /// may have been changed here since an earlier run, or taken out.
     pub(super) fn bring_preferences(&self, again: bool) -> Result<Result<(), String>, String> {
         let fault = |e: solarpds_store::Error| e.to_string();
         let there = match self.theirs() {
@@ -331,13 +332,14 @@ impl<'a> Posts<'a> {
             return Ok(Ok(()));
         };
         let here = self.store.preferences(self.account).map_err(fault)?;
+        let were_any = here.is_some();
         let here = match here.as_deref().map(Value::decode) {
             Some(Ok(Value::Array(here))) => here,
             _ => Vec::new(),
         };
         let (did, at) = (&self.account.did, &self.at.base);
         let (dates, theirs) = (age::dated(&here), age::dated(list));
-        let is_replaced = !dates.is_empty() && !theirs.is_empty() && dates != theirs;
+        let is_news = were_any && !theirs.is_empty() && dates != theirs;
         let mut all = Vec::new();
         if theirs.is_empty() && !dates.is_empty() {
             println!(
@@ -372,11 +374,11 @@ impl<'a> Posts<'a> {
                 .map_err(fault)?;
             // If that server had just what is here, it had the birth date too.
             self.same_preferences(if here == last { whole } else { digest })?;
-            if is_replaced {
+            if is_news {
                 println!(
-                    "the birth date kept here for {did} was replaced by the one from {at}: \
-                     `solarpds birth-date {} {did}` shows it, and sets another with yyyy-mm-dd \
-                     after it",
+                    "the birth date kept here for {did} is the one from {at} now: \
+                     `solarpds birth-date {} {did}` shows it, sets another with yyyy-mm-dd after \
+                     it, and takes it out with remove after it",
                     typed(self.path)
                 );
             }

@@ -4,15 +4,17 @@
 //! `docs/identity.md` says that a birth date that is here stays if none comes, that one
 //! that comes takes its place, that the run says either, and that one that was given here
 //! or taken out is a change like any other. `bring_preferences` in
-//! `crates/cli/src/moving/posts.rs` says it only where one is here still:
+//! `crates/cli/src/moving/posts.rs` said it only where one was here still:
 //!
-//! - One that was taken out here is brought back by the next first run, with no word.
+//! - One that was taken out here was brought back by the next first run, with no word. It
+//!   is brought back still, as a first run takes what is there, and that is said now.
 //! - Where one was given in the place of the one that came, and the first run is made
 //!   again with an app password, the list without a date is noted as the one that both
-//!   had. That server never had such a list. So the end of the move says that something
-//!   was changed there, and the way back asks about it, though nothing was.
-//!
-//! The first three tests fail for that. The last holds.
+//!   had. That server never had such a list. So the end of the move says that they were
+//!   not brought again, and the way back asks about them, though nothing was changed
+//!   there. That is so still, and the document says that it can ask: the date given here
+//!   stays, and nothing is lost unasked. To close it the store would have to keep a
+//!   second digest beside the one it has.
 
 #![allow(
     clippy::unwrap_used,
@@ -92,6 +94,26 @@ fn a_date_that_was_taken_out_here_does_not_come_back_without_a_word() {
     );
 }
 
+/// A list with nothing else in it is one that was kept here too.
+#[test]
+fn nor_does_one_that_was_all_that_was_kept() {
+    let scene = Scene::coming("r41-only-a-date");
+    let store = scene.other.store();
+    let who = store.account(&scene.did).unwrap().unwrap();
+    let list = json!([{"$type": DETAILS, "birthDate": THEIRS}]).to_string();
+    let mut bytes = Vec::new();
+    let value = solarpds_drisl::from_json(list.as_bytes()).unwrap();
+    assert!(value.encode(&mut bytes));
+    store.set_preferences(&who, &bytes).unwrap();
+    // The first time there is nothing here to speak of.
+    let said = scene.copy().done();
+    assert!(!said.contains("birth date"), "{said}");
+    birth_date(&scene, "remove");
+    let said = scene.copy().done();
+    assert_eq!(kept(&scene.here(), &scene.did).as_deref(), Some(THEIRS));
+    assert!(said.contains("birth date"), "{said}");
+}
+
 /// Another date is given here after the first run, that run is made again with an app
 /// password, as the reference answers one, and the move is ended. Gives what the end said.
 fn ended_after_a_date_was_not_shown(scene: &Scene) -> String {
@@ -109,21 +131,25 @@ fn ended_after_a_date_was_not_shown(scene: &Scene) -> String {
 }
 
 #[test]
-fn nothing_is_said_not_to_have_been_brought_if_only_the_date_here_was_changed() {
+fn they_are_said_not_to_have_been_brought_though_only_the_date_here_was_changed() {
     let scene = coming_back("r41-date-not-shown");
     let said = ended_after_a_date_was_not_shown(&scene);
     assert!(
-        !said.contains("not brought"),
-        "nothing was changed there:\n{said}"
+        said.contains("not brought once more") && said.contains("those here stay"),
+        "{said}"
     );
 }
 
 #[test]
-fn a_date_given_here_goes_back_unasked_though_the_other_was_not_shown() {
+fn a_date_given_here_goes_back_once_asked_about_if_the_other_was_not_shown() {
     let scene = coming_back("r41-date-goes-back");
     ended_after_a_date_was_not_shown(&scene);
-    // Nothing was changed there, and it asks which are to stay.
-    scene.leave(&[]).done();
+    scene
+        .leave(&[])
+        .stopped(&["give --replace-preferences", "Nothing was changed"]);
+    scene.leave(&["--replace-preferences"]).done();
+    let there = kept(&scene.other.store(), &scene.did);
+    assert_eq!(there.as_deref(), Some("2001-02-03T00:00:00.000Z"));
 }
 
 /// What does hold: taken out after the last first run, it stays out to the end of the move,

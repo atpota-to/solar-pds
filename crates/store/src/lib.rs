@@ -142,15 +142,17 @@ fn create_private(path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Why SQLite cannot open the store at `path`. It has the same words for every
-/// reason, so the store and the files beside it are opened here as well, and what
-/// the system says of the first that cannot be is the reason; there is none if all
-/// can. None is made. Each stays open until the last has been tried, or it would
-/// not show that no more may be open.
+/// Why SQLite cannot open the store at `path`, or only to read it. It has the same
+/// words for every reason, so the store and the files beside it are opened here as
+/// well, and what the system says of the first that cannot be is the reason, or
+/// `otherwise` if all can. None is made. Each stays open until the last has been
+/// tried, or it would not show that no more may be open.
 ///
 /// Closing them lets go of every lock that another connection in this process has
 /// on the same files, as POSIX has it. The program never has a store open twice.
-fn not_opened(path: &Path) -> Option<Error> {
+fn not_opened(path: PathBuf, otherwise: std::io::Error) -> Error {
+    // SQLite follows a link, and has the others beside the file that it leads to.
+    let path = path.canonicalize().unwrap_or(path);
     let mut open = Vec::new();
     for beside in ["", "-journal", "-wal", "-shm"] {
         let mut name = path.as_os_str().to_owned();
@@ -162,11 +164,12 @@ fn not_opened(path: &Path) -> Option<Error> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && !beside.is_empty() => {}
             Err(why) => {
                 let path = name.into();
-                return Some(Error::NotOpened { path, why });
+                return Error::NotOpened { path, why };
             }
         }
     }
-    None
+    let why = otherwise;
+    Error::NotOpened { path, why }
 }
 
 impl Store {
@@ -195,13 +198,30 @@ impl Store {
         }
         Self::open_at(path.clone(), create).map_err(|e| match e {
             Error::Io(why) => Error::NotOpened { path, why },
-            Error::Sqlite(ref why)
-                if why.sqlite_error_code() == Some(rusqlite::ErrorCode::CannotOpen) =>
+            // Opening can take a write too, as with a store of an older version.
+            Error::Sqlite(why)
+                if matches!(
+                    why.sqlite_error_code(),
+                    Some(rusqlite::ErrorCode::CannotOpen | rusqlite::ErrorCode::ReadOnly)
+                ) =>
             {
-                not_opened(&path).unwrap_or(e)
+                not_opened(path, std::io::Error::other(why))
             }
             e => e,
         })
+    }
+
+    /// The store, if it can be written in, for a server. Where it cannot be, and there
+    /// are `-wal` and `-shm` files beside it, SQLite opens it to be read and says
+    /// nothing. That is enough for a command that only reads.
+    pub fn writable(self) -> Result<Store, Error> {
+        if !self.conn.is_readonly(rusqlite::MAIN_DB)? {
+            return Ok(self);
+        }
+        let path = self.path.clone();
+        drop(self);
+        let otherwise = std::io::Error::other("it can only be read");
+        Err(not_opened(path, otherwise))
     }
 
     /// Opens the store at a path that is absolute and UTF-8.
