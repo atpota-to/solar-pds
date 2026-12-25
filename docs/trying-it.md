@@ -101,7 +101,9 @@ sudo chown -R solarpds: /var/lib/solarpds
 ```
 
 The other documents write `solarpds accounts store.db` for what is `sudo -u
-solarpds solarpds accounts /var/lib/solarpds/store.db` here.
+solarpds solarpds accounts /var/lib/solarpds/store.db` here. A file that such a
+command reads or writes has to be where that user can get at it, and your home is
+not such a place.
 
 Then the clock:
 
@@ -166,10 +168,11 @@ sudo -u solarpds solarpds create-account /var/lib/solarpds/store.db \
 It says which DID it has begun, and then that it made the account, or why it did
 not. Between the two a directory that does not answer can keep it waiting for a
 minute and a half. Whatever else it says, or if it was cut off, the very same
-command again goes on with the DID it has begun, and never makes a second one. A new terminal has forgotten `$recovery`, so there the
-commands above come first once more: with `recovery.key` still there they print
-the same key again. If the handle leads to another DID already, it stops before
-anything is sent.
+command again goes on with the DID it has begun, or begins another if nothing of
+that one was sent, and never publishes a second one. A new terminal has forgotten
+`$recovery`, so there the commands above come first once more: with
+`recovery.key` still there they print the same key again. If the handle leads to
+another DID already, it stops before anything is sent.
 
 Once the account is made, keep `recovery.key` somewhere other than the machine,
 and delete it there.
@@ -384,7 +387,9 @@ opens as little as can be.
   has to be named: `sudo systemctl edit solarpds`, and under `[Service]`
   `ReadWritePaths=` with where the link leads. The same goes for the store itself:
   without that line the server says that it cannot be opened, and
-  `Read-only file system`.
+  `Read-only file system`; or, if a `-wal` file came along with the store, it
+  starts, and whoever signs in or posts gets an error, with `attempt to write a
+  readonly database` in the log.
 - **A box that runs from a battery** has [more to it](power.md#with-systemd).
 - **To end it**, while the server runs: `sudo -u solarpds solarpds deactivate
   /var/lib/solarpds/store.db "$did"`, which relays hear of, and a little later
@@ -485,9 +490,12 @@ What can go wrong was brought about as well:
 
 The app's part was done with `curl`, which asked as the app does for a post with an
 image, a video, the timeline, a feed and the list of conversations. The
-reference's OAuth client signed in by way of Chromium. That sign-in and the single
-static file were tried with a program from a few hours earlier, before the last
-changes to `create-account`, asking relays and the birth date.
+reference's OAuth client signed in by way of Chromium.
+
+After the last changes to `create-account`, asking relays and the birth date, the
+whole page was followed again, with most of what can go wrong. Not tried again
+since: that sign-in, the single static file, a full disk, and the clocks that were
+behind, late and twenty minutes ahead.
 
 Not tried there: the relay's `throttled` and `banned`, which are read from its
 code.

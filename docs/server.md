@@ -340,7 +340,7 @@ without a token, and the message says what to do instead, for an app to show:
 | an email address, or anything sent by email | that there is none |
 | invite codes | that there are none, and `solarpds create-account` |
 | a relay's visit | `solarpds serve --crawl`, `solarpds request-crawl` |
-| telling another server of a space | that this server does so itself |
+| telling another server of a space, by way of this one | that this server does so itself |
 | anything of an admin | that whoever runs the server uses its commands |
 
 The reference tells an app password's session 400 `InvalidToken` for many of

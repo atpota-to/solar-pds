@@ -203,8 +203,9 @@ identity's rotation keys, and there is no command for it here.
 
 Stop the server, and put the file and the folder where they were. See that
 nothing of the old store is left beside them: its `-wal` and `-shm` files are the
-ones to look for. An older file with a newer `-wal` beside it is read as a mix
-of the two times, and nothing need notice. Both have to belong to whoever the
+ones to look for, with `sudo ls` where the folder is closed to you, since a `*` of
+yours finds nothing there. An older file with a newer `-wal` beside it is read as a
+mix of the two times, and nothing need notice. Both have to belong to whoever the
 server runs as, and the file has to be closed to everybody else (`chmod 600`).
 Then:
 
@@ -292,8 +293,8 @@ by itself. What there is to do goes by the post's address, the last part of whic
 is its record key: write any post under that key, and delete it.
 
 ```sh
-echo '{"$type":"app.bsky.feed.post","text":"","createdAt":"2026-12-25T00:00:00.000Z"}' > any.json
-solarpds write store.db <did> create app.bsky.feed.post <record key> any.json
+echo '{"$type":"app.bsky.feed.post","text":"","createdAt":"2026-12-25T00:00:00.000Z"}' > /tmp/any.json
+solarpds write store.db <did> create app.bsky.feed.post <record key> /tmp/any.json
 solarpds write store.db <did> delete app.bsky.feed.post <record key>
 ```
 
