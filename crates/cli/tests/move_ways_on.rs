@@ -18,6 +18,7 @@ mod review32_leave;
 use mover::*;
 use review31_moving::Scene;
 use review32_leave::*;
+use solarpds_repo::plc;
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_store::space::SpaceWrite;
 use solarpds_syntax::RepoPath;
@@ -157,6 +158,59 @@ fn an_account_that_is_active_here_after_it_moved_is_put_right_by_what_is_printed
     assert!(!so.here && so.there && so.named_there, "{so:?}");
     assert_eq!(members(&scene.here(), &own), None);
     assert_eq!(notes(&scene.other.store(), &scene.did, &own), ["one"]);
+}
+
+/// The directory took the operation, a 400 came back for it, and then nobody can be asked:
+/// whoever made the account active here again could have it active in two places.
+#[test]
+fn a_refusal_that_cannot_be_made_sure_of_leaves_the_account_deactivated() {
+    let scene = Scene::going("refused-unsure");
+    let directory = scene.directory.clone();
+    let mut sent = false;
+    scene.directory.twist(move |req| {
+        let answer = directory_does(&directory, req);
+        sent |= req.method == "POST";
+        Some(match sent {
+            true if req.method == "POST" => Reply::error(400, "InvalidRequest", "so it goes"),
+            true => Reply::error(500, "InternalServerError", "Internal Server Error"),
+            false => answer,
+        })
+    });
+    let said = scene
+        .leave(&[])
+        .stopped(&["refused", "is not known", "after an hour"]);
+    let so = whereabouts(&scene);
+    assert!(!so.here && so.named_there, "{so:?}: {said}");
+    straight(&scene);
+    scene.leave(&[]).done();
+}
+
+/// Somebody with a key of the new server's changed the DID right after the move out: it is
+/// said what it names, and not that the directory is late.
+#[test]
+fn a_did_that_was_changed_since_it_moved_out_is_said_to_be() {
+    let scene = Scene::going("changed-since");
+    let directory = scene.directory.clone();
+    let key = scene.other.store().plc_rotation_key().unwrap();
+    scene.directory.twist(move |req| {
+        let answer = directory_does(&directory, req);
+        if req.method == "POST" {
+            let did = req.nsid.trim_start_matches('/');
+            let last = directory.log(did).pop().unwrap();
+            let mut state = plc::state_of(&last).unwrap();
+            state.services[0].1.endpoint = "https://third.example.com".to_owned();
+            let next = state.operation(plc::cid(&last).as_ref());
+            directory.take(did, plc::sign(&next, &key).unwrap());
+        }
+        Some(answer)
+    });
+    let said = scene.leave(&[]).stopped(&[
+        "gives back something else",
+        "it names https://third.example.com",
+        "stays deactivated here",
+    ]);
+    assert!(!said.contains("does not show it yet"), "{said}");
+    assert!(!whereabouts(&scene).here);
 }
 
 /// Whoever cannot sign the move for another reason is not told to deactivate it.

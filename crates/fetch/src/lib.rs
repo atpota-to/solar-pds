@@ -109,7 +109,10 @@ pub enum Error {
 
 impl Error {
     /// Whether there is nobody there, for others no more than for this program: the
-    /// name has no address, or every address it has refused the connection.
+    /// name has no address, or every address it has refused the connection. With glibc, as
+    /// in a build of one's own, a name counts as without an address too if its name servers
+    /// fail for one kind of address and have none of the other: that library does not tell
+    /// the two apart.
     pub fn is_nobody(&self) -> bool {
         use io::ErrorKind::{ConnectionRefused, NotFound};
         matches!(self, Error::Connect(e) if matches!(e.kind(), NotFound | ConnectionRefused))
@@ -278,6 +281,7 @@ fn connect(target: &Target<'_>, limits: &Limits, reach: &Reach) -> Result<Timed,
         None => (reach.lookup)(target.host, target.port),
     }
     .map_err(Error::Connect)?;
+    let all = addresses.len();
     if let Some(allowed) = reach.allowed {
         if !addresses.iter().all(|address| allowed(address.ip())) {
             return Err(Error::NotPublic("the name gives an address that is not"));
@@ -304,7 +308,13 @@ fn connect(target: &Target<'_>, limits: &Limits, reach: &Reach) -> Result<Timed,
             *tried <= 2
         });
     }
-    let mut last = io::Error::new(io::ErrorKind::NotFound, "the name gave no address");
+    // If some were left out, this stays what is said where all the others refuse, since
+    // those may not: see `is_nobody`.
+    let mut last = if addresses.len() == all {
+        io::Error::new(io::ErrorKind::NotFound, "the name gave no address")
+    } else {
+        io::Error::other("refused, and not every address of the name was tried")
+    };
     let mut untried = addresses.len() as u32;
     for address in addresses {
         let wait = match limits.deadline {
@@ -879,6 +889,25 @@ mod tests {
         ] {
             assert!(!e.is_nobody(), "{e:?}");
         }
+
+        // With a deadline two of a kind are tried, and nothing is known of a third.
+        fn ask_soon(lookup: Lookup) -> Error {
+            let target = target("http://a.example.com/").unwrap();
+            let reach = Reach { lookup, ..ANYWHERE };
+            let limits = Limits {
+                deadline: Some(Instant::now() + Duration::from_secs(20)),
+                ..Limits::default()
+            };
+            request_to("GET", &target, &[], &[], &limits, &reach).unwrap_err()
+        }
+        let both = ask_soon(|_, _| Ok(vec![REFUSES.into(); 2]));
+        assert!(both.is_nobody(), "{both:?}");
+        let two_of_three = ask_soon(|_, _| Ok(vec![REFUSES.into(); 3]));
+        assert!(!two_of_three.is_nobody(), "{two_of_three:?}");
+        assert_eq!(
+            two_of_three.to_string(),
+            "connecting: refused, and not every address of the name was tried"
+        );
     }
 
     #[test]

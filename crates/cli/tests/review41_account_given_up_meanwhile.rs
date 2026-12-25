@@ -3,18 +3,19 @@
 //!
 //! The rule is in docs/identity.md: a run that has sent the operation, and ends without
 //! having made the account, puts back what was given up meanwhile. The last test here goes
-//! through all moments of such a run. It holds, and is kept for that. The others fail:
+//! through all moments of such a run. It held then. The others failed, and hold since:
 //!
-//! - A run of which nothing went out puts it back as well, after waiting for the directory
-//!   to show what it never sent, and says that the DID may be public. In `Going::go_on` in
-//!   crates/cli/src/creating.rs a `NotSent` ends the run only if the entry was still there
-//!   to be forgotten.
-//! - A run that has sent it cannot put it back while writes are closed, and ends with the
-//!   only keys of a DID that is public. `Store::begin_account_again` asks for open writes,
-//!   which `Store::keep_published_account` does not, for a reason that holds here too.
+//! - A run of which nothing went out put it back as well, after waiting for the directory
+//!   to show what it never sent, and said that the DID may be public. In `Going::go_on` in
+//!   crates/cli/src/creating.rs a `NotSent` ended the run only if the entry was still there
+//!   to be forgotten. Now it ends the run that began it whatever became of the entry.
+//! - A run that had sent it could not put it back while writes were closed, and ended with
+//!   the only keys of a DID that is public. `Store::begin_account_again` asked for open
+//!   writes, which `Store::keep_published_account` does not, for a reason that holds here
+//!   too. Now neither does.
 //! - Where an account of the DID was made in another way since, nothing is put back. The run
-//!   says so of the key as if it were still kept, and prints a command that would give it
-//!   up and that finds nothing to give up.
+//!   said so of the key as if it were still kept, and printed a command that would give it
+//!   up and that found nothing to give up. Now it looks first, and says that the key is gone.
 
 #![allow(
     clippy::unwrap_used,

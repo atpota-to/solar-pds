@@ -232,19 +232,19 @@ impl Store {
     }
 
     /// Puts one back that was forgotten while a run was at work on it, and says whether it
-    /// did. The DID may be public, and nobody else has its keys. It counts as sent by
+    /// did. The DID may be public, and nobody else has its keys, so this is done whatever
+    /// the power state, as [`Store::keep_published_account`] is. It counts as sent by
     /// several runs, so that none forgets it by itself.
     ///
     /// Does nothing if it is still there, or if the account is here. If another was begun
-    /// for the handle meanwhile, both are kept. Refused, if there is something to do, as
-    /// [`Store::begin_account`] is.
+    /// for the handle meanwhile, both are kept. Refused, if there is something to do and
+    /// the store's files can be read by other users.
     pub fn begin_account_again(&self, begun: &Begun) -> Result<bool, Error> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         if is_begun(&tx, &begun.did)? || crate::write::is_here(&tx, &begun.did)? {
             return Ok(false);
         }
         self.check_private()?;
-        crate::power::open_for_writes(&tx)?;
         put(&tx, begun, 2)?;
         tx.commit()?;
         Ok(true)

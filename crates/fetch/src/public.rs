@@ -754,6 +754,13 @@ mod tests {
         serve_once(listener);
         let answer = request_within("GET", &url, &[], &[], &within(20_000), &reach).unwrap();
         assert_eq!(answer.status, 204);
+        // Where the other refuses, somebody may be there at the one that was left out.
+        let nobody_else = "https://p1.example.com/";
+        let got = request_within("GET", nobody_else, &[], &[], &within(20_000), &reach);
+        assert!(
+            matches!(&got, Err(e @ Error::Connect(_)) if !e.is_nobody()),
+            "{got:?}"
+        );
     }
 
     #[test]

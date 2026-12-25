@@ -55,7 +55,8 @@ in the directory cannot be taken back. A wind-down can still begin while
 the directory answers. `create-account` then keeps the account it has
 published whatever the state, the one change the store takes while writes
 are closed, as nothing answers for a DID in the directory until its account
-is here. If it is stopped before that, its keys are in the store, and the same
+is here. The keys of one that was given up while it ran are put back in the same
+way. If it is stopped before that, its keys are in the store, and the same
 command goes on [once writes are open](identity.md#a-new-did). `move-in --token`
 leaves the directory naming this server with the account not yet active
 here; running it again once writes are open finishes the move. `move-out`

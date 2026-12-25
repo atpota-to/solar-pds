@@ -569,12 +569,17 @@ impl Going<'_> {
             Sent::Maybe => println!(
                 "{did} stays deactivated here: whether the PLC directory took the operation is not \
                  known. Look at what it names for {did} once it answers: {to}, and the account is \
-                 to be activated there, which running this same command again does; this server, \
-                 and `solarpds activate {path} {did}` makes it active here again"
+                 to be activated there, which running this same command again does; still this \
+                 server after an hour, and `solarpds activate {path} {did}` makes it active here \
+                 again"
             ),
             Sent::Yes => println!(
-                "{did} stays deactivated here: the PLC directory took the operation and names {to}, \
+                "{did} stays deactivated here: the PLC directory took the operation that names {to}, \
                  where the account is to be activated, which running this same command again does"
+            ),
+            Sent::Changed => println!(
+                "{did} stays deactivated here: the PLC directory took the operation that names {to}. \
+                 Running this same command again goes by what it names by now"
             ),
         }
     }
@@ -616,8 +621,9 @@ impl Going<'_> {
         if !self.was_active {
             println!(
                 "{did} is still deactivated here, from before this run, and takes no writes: run \
-                 this same command again to go on with the move, or `solarpds activate {path} {did}` \
-                 to stay{unsure}"
+                 this same command again to go on with the move. If it is to stay, and the PLC \
+                 directory still names this server after an hour, `solarpds activate {path} {did}` \
+                 makes it active here again{unsure}"
             );
             return;
         }

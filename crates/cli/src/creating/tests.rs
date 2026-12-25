@@ -18,6 +18,7 @@ use solarpds_repo::plc::{self, State};
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_store::{PowerState, Store};
 use std::cell::RefCell;
+use std::io::{Read, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -649,7 +650,7 @@ fn going_nowhere<'a>(store: &'a Store, path: &'a str) -> Going<'a> {
 }
 
 /// Nothing of the first run's went out. It forgets what it began, unless another run went
-/// on with it meanwhile: what that one sent may have been taken.
+/// on with it meanwhile: what that one sent may have been taken. It waits for nothing.
 #[test]
 fn only_the_run_that_was_alone_with_it_forgets_it() {
     for overtaken in [false, true] {
@@ -659,10 +660,44 @@ fn only_the_run_that_was_alone_with_it_forgets_it() {
         if overtaken {
             assert!(store.send_begun_again(&going.begun.did).unwrap());
         }
-        let said = going.go_on(&|_| {}).unwrap_err();
+        let said = going.go_on(&|_| panic!("it waits")).unwrap_err();
         assert_eq!(said.contains("Nothing was published"), !overtaken, "{said}");
+        assert_eq!(said.contains("Nothing is lost"), overtaken, "{said}");
         assert_eq!(world.begun().is_empty(), !overtaken);
     }
+}
+
+/// Nothing of a later run's goes out, and the one before it sent the same: that is waited
+/// for, and nothing is forgotten.
+#[test]
+fn a_later_run_waits_for_what_was_sent_before() {
+    let world = World::new("sent-before");
+    let (path, store) = (world.path(), world.store());
+    // It says that the DID is not there, and nobody is there when the operation comes.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut going = going_nowhere(&store, &path);
+    going.begun.directory = format!("http://{}", listener.local_addr().unwrap());
+    going.again = true;
+    let answers = std::thread::spawn(move || {
+        let mut stream = listener.accept().unwrap().0;
+        drop(listener);
+        let mut asked = Vec::new();
+        while !asked.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            stream.read_exact(&mut byte).unwrap();
+            asked.extend(byte);
+        }
+        let missing = b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n";
+        stream.write_all(missing).unwrap();
+    });
+    let waited = RefCell::new(Vec::new());
+    let said = going
+        .go_on(&|wait| waited.borrow_mut().push(wait))
+        .unwrap_err();
+    answers.join().unwrap();
+    assert_eq!(*waited.borrow(), PAUSES, "{said}");
+    assert!(said.contains("is not known"), "{said}");
+    assert_eq!(world.is_begun(), going.begun.did);
 }
 
 /// Given up while a run waits for the directory: that run has the keys, and finishes.
@@ -734,6 +769,7 @@ fn one_that_is_given_up_before_it_is_seen_is_kept_again() {
         "{said}"
     );
     assert!(said.contains("is kept again"), "{said}");
+    assert!(said.contains("has to be given up first"), "{said}");
     world.run().unwrap();
     assert_eq!(world.is_made(), did);
 
@@ -757,6 +793,75 @@ fn one_that_is_given_up_before_it_is_seen_is_kept_again() {
     assert!(said.contains("could not be made here"), "{said}");
     assert!(said.contains("is kept again"), "{said}");
     assert_eq!(world.begun(), [world.directory.kept()[0].0.clone()]);
+}
+
+/// The same where others can read the store by then: no key goes in, and it is said that
+/// they are gone with this run.
+#[cfg(unix)]
+#[test]
+fn keys_that_cannot_be_kept_again_are_said_to_be_gone() {
+    use std::os::unix::fs::PermissionsExt;
+    let world = World::new("gone");
+    let db = world.dir.file("s.db");
+    world
+        .directory
+        .next_gets(&vec![Get::Missing; PAUSES.len() + 1]);
+    let mode = |mode| std::fs::Permissions::from_mode(mode);
+    let file = db.clone();
+    world.directory.at(move |n, _| {
+        if n == 0 {
+            let store = Store::open(&file).unwrap();
+            let did = store.begun_accounts().unwrap()[0].did.clone();
+            assert!(store.forget_begun_account(&did, false).unwrap());
+            std::fs::set_permissions(&file, mode(0o644)).unwrap();
+        }
+    });
+    let said = world.run().unwrap_err();
+    world.directory.at_no_moment();
+    let did = world.directory.kept()[0].0.clone();
+    assert!(
+        said.contains(&format!("{did} was given up with --forget while this ran")),
+        "{said}"
+    );
+    assert!(said.contains("its keys are gone"), "{said}");
+    assert!(said.contains("chmod 600"), "{said}");
+    assert!(!said.contains("Nothing is lost"), "{said}");
+    assert!(world.begun().is_empty());
+}
+
+/// One was given up while a run was at work on it, and another begun for the same handle
+/// before that run put the first back. The same command goes on with neither, and names
+/// both. Once one is given up it goes on with the other.
+#[test]
+fn of_two_begun_for_one_handle_neither_is_gone_on_with() {
+    for keep in 0..2 {
+        let world = World::new(&format!("two-for-one-{keep}"));
+        let store = world.store();
+        world.directory.next_posts(&[Post::Lose, Post::Lose]);
+        world.run().unwrap_err();
+        let first = store.begun_accounts().unwrap().remove(0);
+        assert!(store.forget_begun_account(&first.did, false).unwrap());
+        world.run().unwrap_err();
+        assert!(store.begin_account_again(&first).unwrap());
+        let begun = world.begun();
+        assert_eq!(begun.len(), 2);
+
+        let (came, asked) = (world.directory.came().len(), world.directory.asked());
+        let said = world.run().unwrap_err();
+        assert!(said.contains("Nothing was done"), "{said}");
+        assert_eq!(world.directory.came().len(), came);
+        assert_eq!(world.directory.asked(), asked);
+        assert_eq!(world.begun(), begun);
+        // A command for each, in the order in which they are named.
+        let ways = commands(&said);
+        assert_eq!(ways.len(), 2, "{said}");
+        for (did, way) in begun.iter().zip(&ways) {
+            assert!(way.ends_with(&format!("--forget {did}")), "{said}");
+        }
+        create(&words(ways[1 - keep])).unwrap();
+        world.run().unwrap();
+        assert_eq!(world.is_made(), begun[keep]);
+    }
 }
 
 /// Another run finishes it while this one still waits: then this one has nothing to

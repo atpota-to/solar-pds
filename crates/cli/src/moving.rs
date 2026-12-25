@@ -248,15 +248,16 @@ pub(crate) const PAUSES: [Duration; 4] = [
 
 /// What the directory has for a DID after an operation was sent that makes it `wanted`. It
 /// can be a little late to show it, so it is asked until it does, at once and then after
-/// each of [`PAUSES`], which `pause` waits out. What it said last is given.
+/// each of [`PAUSES`], which `pause` waits out. What it said last is given. `ask` asks it
+/// once, and how long an answer may take is up to that.
 pub(crate) fn read_back(
-    directory: &str,
+    ask: &dyn Fn() -> Result<Option<State>, String>,
     did: &str,
     wanted: &State,
     pause: &dyn Fn(Duration),
 ) -> Result<Option<State>, String> {
     let wanted = canonical(wanted);
-    let mut found = plc_directory::find(directory, did);
+    let mut found = ask();
     for (n, wait) in PAUSES.into_iter().enumerate() {
         if matches!(&found, Ok(Some(state)) if canonical(state) == wanted) {
             break;
@@ -265,14 +266,16 @@ pub(crate) fn read_back(
             println!("waiting for the PLC directory to show what was sent for {did}");
         }
         pause(wait);
-        found = plc_directory::find(directory, did);
+        found = ask();
     }
     found
 }
 
 /// Sends an operation that follows `log` to the directory, after checking
 /// that it does, and that it makes the DID `wanted`; then checks that the
-/// directory gives it back so.
+/// directory gives it back so. A refusal is not believed before that:
+/// something in between may have sent it twice, and pass on what came of the
+/// second.
 fn send_operation(
     directory: &str,
     did: &str,
@@ -287,36 +290,54 @@ fn send_operation(
     if made.as_ref().map(canonical) != Some(canonical(wanted)) {
         return Err(format!("the operation for {did} does not say what was asked of it").into());
     }
-    plc_directory::submit(directory, did, &op).map_err(|e| Stop {
-        sent: match e {
-            SubmitError::NotSent(_) | SubmitError::Refused(_) => Sent::No,
-            SubmitError::Unknown(_) => Sent::Maybe,
-        },
-        why: e.to_string(),
-    })?;
-    // Taken: whatever reading it back finds, the directory said yes.
-    let taken = |why: String| Stop {
-        why,
-        sent: Sent::Yes,
+    let refused = match plc_directory::submit(directory, did, &op) {
+        Ok(()) => None,
+        Err(SubmitError::Refused(why)) => Some(why),
+        Err(SubmitError::NotSent(why)) => return Err(why.into()),
+        Err(SubmitError::Unknown(why)) => {
+            return Err(Stop {
+                why,
+                sent: Sent::Maybe,
+            });
+        }
     };
-    match read_back(directory, did, wanted, &std::thread::sleep).map_err(taken)? {
-        Some(kept) if canonical(&kept) == canonical(wanted) => Ok(kept),
-        _ => Err(taken(format!(
-            "the PLC directory took {did}'s operation, and does not show it yet"
-        ))),
-    }
+    // As patiently as a move asks for the rest, since it cannot go back from here.
+    let ask = || plc_directory::state(directory, did).map(|(state, _)| state);
+    let found = read_back(&ask, did, wanted, &std::thread::sleep);
+    let before = log.last().and_then(|op| plc::state_of(op).ok());
+    let (sent, why) = match (found, refused) {
+        (Ok(Some(kept)), _) if canonical(&kept) == canonical(wanted) => return Ok(kept),
+        (Ok(_), Some(why)) => (Sent::No, why),
+        (Err(e), Some(why)) => (Sent::Maybe, format!("{}. And {e}", unended(&why))),
+        (Err(e), None) => (Sent::Yes, e),
+        (Ok(Some(kept)), None) if Some(&kept) == before.as_ref() => (
+            Sent::Yes,
+            format!("the PLC directory took {did}'s operation, and does not show it yet"),
+        ),
+        (Ok(other), None) => (
+            Sent::Changed,
+            format!(
+                "the PLC directory took {did}'s operation, and gives back something else, as where \
+                 it was changed since: it names {}",
+                other.as_ref().and_then(State::pds).unwrap_or("no server")
+            ),
+        ),
+    };
+    Err(Stop { why, sent })
 }
 
 /// Whether the PLC directory may have taken an operation, when sending it
 /// stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Sent {
-    /// It did not: the operation never reached it, or it said no.
+    /// It did not: the operation never reached it, or it said no and does not show it.
     No,
-    /// It may have: there was no answer to say.
+    /// It may have: there was no answer to say, or a no that could not be made sure of.
     Maybe,
-    /// It did.
+    /// It did, and does not show it yet or cannot be asked.
     Yes,
+    /// It did, and the DID is something else since.
+    Changed,
 }
 
 /// Why a move stopped, and whether the directory may have taken its

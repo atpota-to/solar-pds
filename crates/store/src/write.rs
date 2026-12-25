@@ -579,9 +579,9 @@ impl Store {
     ///
     /// This is done whatever the power state, since an operation in the PLC
     /// directory cannot be taken back, and nothing answers for its DID until the
-    /// account is here. It is the one change the store takes while writes are
-    /// closed; like every commit, it is synced, so the store is whole if the
-    /// power goes after it.
+    /// account is here. Beside [`Store::begin_account_again`] it is the one change
+    /// the store takes while writes are closed; like every commit, it is synced, so
+    /// the store is whole if the power goes after it.
     pub fn keep_published_account(
         &self,
         did: &str,

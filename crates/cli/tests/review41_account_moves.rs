@@ -1,27 +1,29 @@
 //! Second review of how `move-in` and `move-out` read back what they sent, at 4ff460e:
 //! `read_back` and `send_operation` in crates/cli/src/moving.rs, and what is said once it
-//! stopped there. All of these fail.
+//! stopped there. All of these failed then, and hold since.
 //!
 //! Two of them went through, or were told better, before the reading back was waited for:
 //!
 //! - A directory that takes eleven seconds for each answer. It was read with the ordinary
-//!   limits, thirty seconds for an answer that is late, and is now with those of
-//!   `plc_directory::find`, ten for all of it. So each of the five looks gives up, and the
-//!   move stops after the one step that cannot be taken back. After `move-out` the account
-//!   is active nowhere then.
+//!   limits, thirty seconds for an answer that is late, and then with those of
+//!   `plc_directory::find`, ten for all of it. So each of the five looks gave up, and the
+//!   move stopped after the one step that cannot be taken back. After `move-out` the account
+//!   was active nowhere then. The moves have the ordinary limits again.
 //! - A DID that somebody with a recovery key changed right after the move. It was said that
-//!   the directory gives back something else. Now it is said not to show the operation yet,
-//!   which it does, with one more after it, and that waiting helps, which it does not.
+//!   the directory gives back something else, and then that it does not show the operation
+//!   yet, which it does, with one more after it, and that waiting helps, which it does not.
+//!   Now it is said again what the directory names.
 //!
-//! Two were so before, and are what the mends left out:
+//! Two were so before, and were what the mends left out:
 //!
-//! - `move-out` says of a directory that is late that it names the new server, in the same
-//!   breath as that it does not show it yet. Run again while it is still late, it offers
-//!   `solarpds activate`, which makes the account active here though its DID names the
-//!   other server. For `move-in` these words were put right.
-//! - A refusal is believed at once, though something in between may have sent the operation
-//!   twice, which `create-account` allows for by now. If the directory is late as well, the
-//!   account is made active here again.
+//! - `move-out` said of a directory that is late that it names the new server, in the same
+//!   breath as that it does not show it yet. Run again while it was still late, it offered
+//!   `solarpds activate`, which made the account active here though its DID names the
+//!   other server. Now it offers that only if the directory still names this server after
+//!   an hour.
+//! - A refusal was believed at once, though something in between may have sent the operation
+//!   twice, which `create-account` allowed for by then. If the directory was late as well, the
+//!   account was made active here again. Now the directory is asked first, as after a yes.
 
 #![allow(
     clippy::unwrap_used,
@@ -101,6 +103,8 @@ fn what_was_changed_since_is_not_called_late() {
     assert_eq!(at, "https://third.example.com");
     assert!(!ran.ok, "{}", ran.said);
     assert!(!ran.said.contains("does not show it yet"), "{}", ran.said);
+    // Nor is it said to wait.
+    assert!(!ran.said.contains("a few minutes"), "{}", ran.said);
 }
 
 #[test]

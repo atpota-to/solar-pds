@@ -1,16 +1,18 @@
 //! Second review of `create-account --handle`, at 4ff460e: two DIDs that are begun for one
 //! handle.
 //!
-//! docs/identity.md has it that there is never a second DID for a handle that has one
+//! docs/identity.md had it that there is never a second DID for a handle that has one
 //! begun. `Store::begin_account` sees to that, and `Store::begin_account_again`, which came
 //! with the mends, does not: where one is given up while a run is at work on it, and another
-//! run begins one for the same handle, both are kept. Its comment says so.
+//! run begins one for the same handle, both are kept. Its comment says so, and the document
+//! does by now.
 //!
-//! `Asked::create` in crates/cli/src/creating.rs knows nothing of it. It takes the last of
-//! them in the order of the DIDs, which is as good as any, and does not name the other. So
+//! `Asked::create` in crates/cli/src/creating.rs knew nothing of it. It took the last of
+//! them in the order of the DIDs, which is as good as any, and did not name the other. So
 //! the run that ended with "Run this same command again in a few minutes, and it goes on
-//! with <the one> and makes no other" is followed by one that, as often as not, publishes
-//! the other for good, which may never have been sent before.
+//! with <the one> and makes no other" was followed by one that, as often as not, published
+//! the other for good, which may never have been sent before. Now it does nothing where
+//! there are two, and names both.
 //!
 //! What is asked for here is only that the same command does what was said, or nothing.
 

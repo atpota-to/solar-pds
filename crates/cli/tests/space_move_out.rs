@@ -778,17 +778,20 @@ fn an_answer_the_directory_lost_is_made_up_for() {
     assert_eq!(members(&scene.here(), &scene.own()), None);
 }
 
-/// Has the directory refuse the operation, and from then on answer nothing.
+/// Has the directory refuse the operation, show nothing of it the five times it is read
+/// back, so that the refusal is believed, and from then on answer nothing.
 /// `meanwhile` is what somebody else does before it refuses.
 fn refuses_and_falls_silent(scene: &Scene, mut meanwhile: impl FnMut() + Send + 'static) {
-    let mut refused = false;
+    let mut asked = None;
     scene.directory.twist(move |req| {
         if req.method == "POST" {
             meanwhile();
-            refused = true;
+            asked = Some(0);
             return Some(Reply::error(400, "InvalidRequest", "Not like this"));
         }
-        refused.then(|| Reply::error(500, "Error", "ill"))
+        let asked = asked.as_mut()?;
+        *asked += 1;
+        (*asked > 5).then(|| Reply::error(500, "Error", "ill"))
     });
 }
 

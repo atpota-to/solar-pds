@@ -1047,7 +1047,7 @@ impl MoveIn<'_> {
             .find(|(name, _)| name == PDS_SERVICE)
             .map_or_else(|| self.from.to_owned(), |(_, s)| s.endpoint.clone());
         let now = send_operation(self.directory, &did, &log, op, &wanted).map_err(|stop| {
-            if stop.sent != Sent::No {
+            if matches!(stop.sent, Sent::Maybe | Sent::Yes) {
                 println!(
                     "the PLC directory may have taken the operation that names this server for \
                      {did}, and can be late to show it. Wait a few minutes and run this same command \

@@ -263,11 +263,10 @@ fn one_that_is_forgotten_can_be_put_back() {
     store
         .begin_account(&begun(OTHER, "me.example.com"))
         .unwrap();
+    // While writes are closed as well, since the run that has it ends with that.
     store.set_power(PowerState::Asleep, None, NOW).unwrap();
-    let closed = store.begin_account_again(&one);
-    assert!(matches!(closed, Err(Error::WritesClosed)), "{closed:?}");
-    store.set_power(PowerState::Awake, None, NOW).unwrap();
     assert!(store.begin_account_again(&one).unwrap());
+    store.set_power(PowerState::Awake, None, NOW).unwrap();
     assert_eq!(dids(&store), [ONE, OTHER]);
     // Not once its account is here.
     keep(&store, &one).unwrap();

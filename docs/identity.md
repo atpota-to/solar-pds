@@ -110,12 +110,15 @@ Whenever a run is stopped, the very same command goes on with it:
 - It asks the directory for the DID. If the directory has it, the account is made
   and nothing is sent. If not, the same operation is sent again.
 - There is never a second DID for a handle that has one begun, also with several
-  runs at once.
+  runs at once. Only `--forget` while a run is at work can lead to two, if another
+  is begun before that run puts its own back. Then the command does nothing, and
+  names both with the way to give each up.
 - After sending, the directory is asked up to five times over about eight
   seconds, and longer if it does not answer, since it may show a new DID a little
   late. A 404 and no answer at all count alike. After that the command stops, says
   what is public and that nothing is lost, and is to be run again. The moves wait
-  for the directory in the same way.
+  for the directory in the same way, with half a minute for each answer where this
+  has ten seconds.
 - If the operation did not go out, as where there is no line, then nothing was
   published. What was kept is forgotten, and a command that is put right starts
   afresh. Only the run that began it does that, and only if no other run went on
@@ -135,7 +138,10 @@ deleted. If the directory has the DID, it goes on saying that the DID is at this
 server, where nothing answers for it. Like the rest, this is refused while
 [writes are closed](power.md). A run that has sent the operation, and ends without
 having made the account, puts back what was given up meanwhile and says so: the
-DID may be public, and nobody else has its keys.
+DID may be public, and nobody else has its keys. It does so while writes are
+closed as well. If other users can read the store's files by then, it does not,
+and says that the keys are gone. A run of which nothing went out puts nothing
+back.
 
 As long as a DID is begun, nothing else makes an account of it here:
 `create-account <store> <did>`, `import` and `move-in` refuse it, since the
@@ -403,13 +409,16 @@ space and leaves it.
 If anything fails before the directory can have taken the operation, because
 it was never sent or the directory refused it, the account is made active here
 again, unless the directory names another server for it by then, as after
-another run that went past this one. An account that was deactivated before
-the run stays so, and the run says that too. If the operation was sent and no
-answer says whether it was taken, the account stays deactivated here, so that
-it is never active in two places. Running the same command again once the
-directory answers finishes the move if the operation is there. `--to` may then
-be another address than the directory names, if the server there says of the
-account what the directory does, its own address and its key.
+another run that went past this one. A refusal is only believed once the
+directory has been asked as after a yes, since something in between may have sent
+the operation twice. An account that was deactivated before the run stays so, and
+the run says that too. If the operation was sent and no answer says whether it
+was taken, or it was refused and the directory cannot be asked since, the account
+stays deactivated here, so that it is never active in two places. Running the
+same command again once the directory answers finishes the move if the operation
+is there. `--to` may then be another address than the directory names, if the
+server there says of the account what the directory does, its own address and
+its key.
 
 What the account wrote in spaces stays in this store after it has moved, as its
 public repo does. Nobody is served it, and no command removes it: it goes only
