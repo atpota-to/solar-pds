@@ -5,20 +5,21 @@
 //! supervisor (`serve --waking`) nothing is asked until the wake checklist has
 //! passed. The relay does not wait for that: Bluesky's dials a server it has lost by
 //! itself, every few seconds. So after a power cut it can be back before the first
-//! ask, and is told of what is written next alone. The ask that follows cannot mend
-//! it. The relay says yes, since it is reading, and does nothing. What it had not
-//! read stays here for good, since it has a cursor from the next event on.
+//! ask, and when this was reviewed it was told of what was written next alone. The
+//! ask that followed could not mend it. The relay said yes, since it was reading, and
+//! did nothing. What it had not read stayed here for good, since it had a cursor from
+//! the next event on.
 //!
 //! Which relay has no cursor and dials by itself: one asked by hand or by `wake
 //! --crawl`, to which nothing was written since (`seq` is -1). It is the one of which
-//! docs/server.md says "Start the server again to have it told of the rest".
+//! docs/server.md says to start the server again to have it told of the rest.
 //!
-//! Without `--waking` there is the same gap between the first connection that is
+//! Without `--waking` there was the same gap between the first connection that is
 //! taken and the first ask, for less than a thousandth of a second: of 200 servers
 //! that had a reader waiting as they started, 21 told it nothing.
 //!
-//! With `--crawl`, whoever comes without a cursor before the first ask is over is to
-//! begin with the oldest event that is kept.
+//! Now, with `--crawl`, whoever comes without a cursor before the first ask is over
+//! begins with the oldest event that is kept.
 
 #![allow(clippy::unwrap_used)]
 

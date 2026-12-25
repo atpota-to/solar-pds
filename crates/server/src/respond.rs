@@ -12,7 +12,7 @@ pub(crate) use proxy::{
     not_passed_back, passed_back, proxy_call, service_token,
 };
 
-use crate::crawl::{Crawl, Expected};
+use crate::crawl::Crawl;
 use crate::oauth::{self, Memory, Outside};
 use solarpds_drisl::{Cid, Value, json_string, to_json};
 use solarpds_http::websocket;
@@ -57,8 +57,9 @@ pub struct App {
     oauth: Arc<Memory>,
     /// The relays to ask to read this server, until it starts and does.
     crawl: Option<Crawl>,
-    /// Whether one of them may be on its way, and where it then begins.
-    pub(crate) expected: Expected,
+    /// Until when one of them may be on its way: see
+    /// [`expected`](crate::crawl::expected). Never, where there is none.
+    pub(crate) expected_until: Duration,
 }
 
 /// Where firehose subscribers wait for news, and the thread that asks relays
@@ -147,7 +148,7 @@ impl App {
             catalog: std::cell::OnceCell::new(),
             oauth: Arc::new(oauth),
             crawl: None,
-            expected: Expected::default(),
+            expected_until: Duration::ZERO,
         })
     }
 
@@ -168,6 +169,9 @@ impl App {
     /// Has relays asked to read this server while it runs, from when it
     /// starts. To be called before that; with none, nothing is asked.
     pub fn set_crawl(&mut self, crawl: Crawl) {
+        // One that has lost this server dials it by itself, and may be here
+        // before the first ask, which waits until writes are open.
+        self.expected_until = Duration::MAX;
         self.crawl = Some(crawl);
     }
 

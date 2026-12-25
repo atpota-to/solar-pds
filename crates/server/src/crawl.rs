@@ -32,7 +32,8 @@
 //! A relay that has read nothing here yet comes without a cursor, and such a
 //! reader hears of what is written from then on. That would leave out the very
 //! post the relay was asked for. So one that comes while a relay is asked, or
-//! soon after, is told of what was written before as well: see [`Expected`].
+//! soon after, is told of everything that is kept, and so is one that comes
+//! before the first ask: see [`expected`].
 //!
 //! [`Relay`] is these rules and what is said of it on standard error, told
 //! what time it is and how an ask went. [`Crawl`] is all the relays with the
@@ -64,7 +65,7 @@ const AFTER_NO: [Duration; 3] = [
 /// How long after a look at the store that failed the next one comes.
 const LOOK_AGAIN: Duration = Duration::from_secs(10 * 60);
 
-/// How long after it was asked a relay is [`Expected`]. Bluesky's comes at the
+/// How long after it was asked a relay is [`expected`]. Bluesky's comes at the
 /// moment it says yes, and tries again within seconds if that fails.
 const COMES: Duration = Duration::from_secs(60);
 
@@ -98,12 +99,6 @@ struct Relay {
     name: String,
     /// The last ask, or `None` before the first.
     last: Option<Last>,
-    /// The newest event as the last ask began that got a yes, 0 before there
-    /// was one.
-    told: i64,
-    /// The same for the yes before that one. A relay that comes without a
-    /// cursor is told from here, since the last yes may have meant nothing.
-    sure: i64,
     /// What was said of its failures.
     failures: Failures,
 }
@@ -186,7 +181,6 @@ impl Relay {
         });
         match result {
             Ok(()) => {
-                (self.sure, self.told) = (self.told, newest);
                 // Said the first time and after a failure that was said. A
                 // routine ask after a write is nothing to read about.
                 (self.failures.said.take().is_some() || first)
@@ -240,36 +234,21 @@ fn after_no(failed: usize) -> Duration {
     }
 }
 
-/// Where a reader of the firehose begins that comes without a cursor while a
-/// relay may be on its way, since one has just been asked.
+/// After which event a reader of the firehose begins that comes `now` without a
+/// cursor, if a relay may be on its way and there is something to tell it.
 ///
-/// Having none says that it has read nothing here. So it is told of everything
-/// since the last yes but one, or of all that is kept if there were not two
-/// since the server started. Whoever else comes without a cursor in that minute
-/// is told the same, which is no more than anybody can have who gives one.
-#[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct Expected {
-    /// It begins after the event of this number.
-    after: i64,
-    /// Until when one is expected: for ever while one is asked, and never
-    /// where none is.
-    until: Duration,
-}
-
-impl Expected {
-    /// The number to begin after, if one is expected now.
-    fn after(&self, now: Duration) -> Option<i64> {
-        (now < self.until).then_some(self.after)
-    }
-}
-
-/// After which event a reader begins that comes `now` without a cursor, if a
-/// relay is [`Expected`] and there is something to tell it. That is just before
-/// the first that is kept, so that it is not told that it has missed those which
-/// are trimmed: it has asked for none of them.
+/// Having none says that it has read nothing here, however often the relay has
+/// said yes. So it begins with the oldest event that is kept. Whoever else comes
+/// without one meanwhile is told the same, which is no more than anybody can
+/// have who gives one.
+///
+/// That is just before the first that is kept and not 0, so that it is not told
+/// that it has missed those which are trimmed: it has asked for none of them.
 pub(crate) fn expected(app: &App, now: Duration) -> Option<i64> {
-    let after = app.expected.after(now)?;
-    let (first, _) = app.store().events_after(after, 1).ok()?.pop()?;
+    if now >= app.expected_until {
+        return None;
+    }
+    let (first, _) = app.store().events_after(0, 1).ok()?.pop()?;
     Some(first.saturating_sub(1))
 }
 
@@ -337,27 +316,13 @@ impl Crawl {
             .iter_mut()
             .filter_map(|relay| Some((relay.due(newest)?, relay)))
             .min_by_key(|(due, _)| *due)?;
-        let began = now();
-        let wait = due.saturating_sub(began);
+        let wait = due.saturating_sub(now());
         if wait.is_zero() {
-            let after = {
-                let mut app = hold(app);
-                // Another may still be on its way that was asked before.
-                let other = app.expected.after(began).unwrap_or(relay.sure);
-                let after = other.min(relay.sure);
-                // Before it is asked, since it can be here before its yes is.
-                app.expected = Expected {
-                    after,
-                    until: Duration::MAX,
-                };
-                after
-            };
+            // Before it is asked, since it can be here before its yes is.
+            hold(app).expected_until = Duration::MAX;
             let result = (self.request)(&relay.name);
             let over = now();
-            hold(app).expected = Expected {
-                after,
-                until: over.saturating_add(COMES),
-            };
+            hold(app).expected_until = over.saturating_add(COMES);
             if let Some(line) = relay.asked(over, newest, result, &self.hostname) {
                 log(format_args!("{line}"));
             }

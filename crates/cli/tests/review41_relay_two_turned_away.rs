@@ -2,15 +2,15 @@
 //!
 //! What to do about a reader that is turned away depends on who it is: the line in
 //! the server's log names the command that has a relay read on, "for a relay you
-//! have asked, and for nobody else", and says to ask that relay again. But the same
-//! cursor is said once a day whoever brings it, and all who had read everything
-//! here bring the same one: two relays that `--crawl` names, or a relay and
-//! somebody's own program. So only the first to come back is ever named. If that is
-//! somebody whom the owner has not asked, the line says to do nothing, and nothing
-//! says that the relay was turned away as well.
+//! have asked, and for nobody else", and says to ask that relay again. But when this
+//! was reviewed the same cursor was said once a day whoever brought it, and all who
+//! had read everything here bring the same one: two relays that `--crawl` names, or a
+//! relay and somebody's own program. So only the first to come back was ever named.
+//! If that was somebody whom the owner had not asked, the line said to do nothing,
+//! and nothing said that the relay was turned away as well.
 //!
-//! The line is to be said once a day for each reader, as far as they can be told
-//! apart by their address.
+//! Now the line is said once a day for each reader, as far as they can be told apart
+//! by their address.
 
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 

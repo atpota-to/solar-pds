@@ -11,8 +11,8 @@
 //! came out behind it. The second did.
 //!
 //! So a reader without a cursor that comes while a relay is asked, or within a
-//! minute after, begins earlier: with the oldest event that is kept, if the
-//! server has had no yes since it started. Everybody else begins as before.
+//! minute after, begins earlier: with the oldest event that is kept. Everybody
+//! else begins as before.
 
 #![allow(clippy::unwrap_used)]
 

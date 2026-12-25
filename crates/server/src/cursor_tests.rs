@@ -125,7 +125,7 @@ fn a_stranger_cannot_write_what_they_like_in_the_log_or_as_much() {
 /// A relay comes back with the same cursor each time it is asked, for as long as
 /// a year.
 #[test]
-fn the_same_cursor_is_said_once_a_day() {
+fn the_same_cursor_from_the_same_address_is_said_once_a_day() {
     const HOUR: u64 = 60 * 60 * 1000;
     let relays = [1, 2, 3].map(|n| Reader {
         cursor: Some(1_830_297_600_000_000 + n),
@@ -152,4 +152,10 @@ fn the_same_cursor_is_said_once_a_day() {
     }
     assert!(turned_away(&mut told, 2 * HOUR, &asks(19), 34).is_some());
     assert_eq!(turned_away(&mut told, 2 * HOUR, &asks(8), 34), None);
+    // Nor is another reader, who had read as far.
+    let other = Reader {
+        address: Some("198.51.100.4".parse().unwrap()),
+        ..asks(8)
+    };
+    assert!(turned_away(&mut told, 2 * HOUR, &other, 34).is_some());
 }

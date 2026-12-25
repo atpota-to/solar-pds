@@ -12,7 +12,7 @@
 //! readers starts anew every five minutes, so it never held: 72 lines a day of some 500
 //! bytes, where the rule for this log is "never one line an hour for a week". Seen with
 //! Bluesky's relay code in a closed network: one line for each ask. Since then the same
-//! cursor is said once a day.
+//! cursor from the same address is said once a day.
 
 use super::*;
 use crate::cursor::{Reader, TurnedAway, turned_away};

@@ -52,7 +52,7 @@ command gives it one. Everything else it has to say goes to standard error.
 | `com.atproto.sync.listBlobs` | the blobs the account's records refer to, in order of CID, 500 at a time unless `limit` says otherwise, up to 1,000. With `since`, those referred to by records written after that revision. Whether each blob is here is not asked |
 | `com.atproto.sync.getBlob` | a blob's bytes, sent from its file as they are read, if they are here and a record refers to them. With the reference's headers against a browser running it: `nosniff`, a download and not a page, and a policy that allows nothing |
 | `/.well-known/atproto-did` | the handle check: for the handle the request's `Host` names, its DID as plain text, or 404 |
-| `com.atproto.sync.subscribeRepos` | the firehose, over a WebSocket: every event after `cursor`, then each as it happens; with no cursor, from now on, but for a relay that [has just been asked](#asking-relays). See below |
+| `com.atproto.sync.subscribeRepos` | the firehose, over a WebSocket: every event after `cursor`, then each as it happens; with no cursor, from now on, but for a relay that [is expected](#asking-relays). See below |
 | `/xrpc/_health`, `/` | a version; a line of text |
 | `/oauth/…`, `/account`, two documents under `/.well-known/` | signing in to apps, on a page of its own; see [OAuth](oauth.md) |
 | `com.atproto.space.…`, `com.atproto.memberspace.…` | what apps keep for members only; see [spaces](spaces.md) |
@@ -409,9 +409,10 @@ ahead than that, the subscriber gets `FutureCursor` and the close, as the event
 stream specification has it, and the log a line: who it was, its cursor, the
 newest number here, the time its cursor is from, and what to do if it is a relay
 that one has asked. That is [`solarpds
-number-past`](store.md#the-numbers-of-events). The same cursor is said once a day,
-since a relay comes back with it each time it is asked. Anybody can ask with any
-cursor, so no more than ten lines are written in five minutes.
+number-past`](store.md#the-numbers-of-events). The same cursor from the same
+address is said once a day, since a relay comes back with it each time it is asked.
+Anybody can ask with any cursor, so no more than ten lines are written in five
+minutes.
 
 What Bluesky's relay does with this was read in its code (indigo's `cmd/relay`),
 and on 25 December 2026 that code did all of it in [a closed
@@ -751,16 +752,21 @@ cursor begins with what is written next, and that is the rule here. But a relay
 that has read nothing from this server yet has no cursor, so it would not be
 told of the very post that it was asked for. So where `--crawl` is given, a
 reader without a cursor that comes while a relay is being asked, or within a
-minute after, whatever the answer, begins earlier. It is told of everything
-since the last yes but one, or, if there have not been two since the server
-started, of every event that is kept. It is not the last yes, since that one may
-have meant nothing. The server cannot tell the relay from a stranger here
-either: a stranger's reader in that minute is told of some older public events
-too, which does no harm, and which it could have had by giving a cursor. A
-reader that gives one gets what it asks for, as always. If a relay takes longer
-than a minute to come, or comes because another process asked it, as
-`request-crawl` and `wake --crawl` do, the rule holds: it is told of what is
-written next. Start the server again to have it told of the rest.
+minute after, whatever the answer, is told of every event that is kept, however
+often the relay has said yes before. So is one that comes before the first ask,
+since a relay that has lost the server dials it by itself, and that lasts for as
+long as writes stay closed after a start. The server cannot tell the relay from a
+stranger here either: a stranger's reader is then told of older public events
+too, which does no harm, and which it could have had by giving a cursor. With a
+relay in the list that never answers this is so nearly always while people write,
+since that relay is asked again a minute after a write. A reader that gives a
+cursor gets what it asks for, as always.
+
+If a relay takes longer than a minute to come, or comes because another process
+asked it, as `request-crawl` and `wake --crawl` do, the rule holds: it is told of
+what is written next. As long as it has read nothing yet (at the relay, `seq` is
+-1), start the server again to have it told of the rest. Once it has read
+something it has a cursor, and the rest does not get to it.
 
 Whether anybody reads the firehose makes no difference. The server cannot
 tell a relay from any other reader, and a stranger's reader must not hide
@@ -827,8 +833,10 @@ release of the program.
   server was started again with `--crawl`. And with the server's clock for
   asking twenty times as fast, a relay said yes to a post just before it gave the
   server up, and got it with the ask that followed, though nothing more had been
-  written. Whether bsky.network runs that code, and how often it lets itself be
-  asked, is not known.
+  written. With that clock four times as fast, a relay said yes three times and
+  could not read, since the proxy in front of the server passed no WebSocket on.
+  Once the proxy was put right the relay had every post with the next ask. Whether
+  bsky.network runs that code, and how often it lets itself be asked, is not known.
 - **Preferences and their lexicons.** They are kept as given. No app can set
   the birth date, not even the Bluesky app: that takes a sign-in with the
   account's main password, which there is not.

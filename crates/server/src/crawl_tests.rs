@@ -374,6 +374,7 @@ impl Here {
         let hostname = "pds.test".into();
         let app = App::new(store(&dir), Config { hostname }).unwrap();
         let app = Arc::new(Mutex::new(app));
+        assert_eq!(expected(&hold(&app), Duration::ZERO), None, "none is asked");
         let says = Arc::new(Mutex::new(vec![true; relays]));
         let asked = Arc::new(Mutex::new(Vec::new()));
         let names: Vec<String> = (0..relays).map(|n| n.to_string()).collect();
@@ -390,12 +391,17 @@ impl Here {
                 says.then_some(()).ok_or(Failed { why, answered })
             }
         };
+        let crawl = {
+            let mut app = hold(&app);
+            app.set_crawl(Crawl::new("pds.test", names, Box::new(request)));
+            app.take_crawl().unwrap()
+        };
         Here {
             dir,
             app,
             says,
             asked,
-            crawl: Crawl::new("pds.test", names, Box::new(request)),
+            crawl,
         }
     }
 
@@ -414,11 +420,6 @@ impl Here {
     /// cursor, or `None` if after the newest.
     fn begins(&self, now: Duration) -> Option<i64> {
         expected(&hold(&self.app), now)
-    }
-
-    /// The number of the newest event.
-    fn newest(&self) -> i64 {
-        hold(&self.app).store().newest_event().unwrap()
     }
 
     /// Which relays were asked since this was last asked.
@@ -531,14 +532,14 @@ fn a_store_that_cannot_be_read_is_looked_at_again_and_the_log_says_little_of_it(
 
 // ── where a relay begins that comes without a cursor ──
 
+/// It has read nothing here, whatever it has said.
 #[test]
-fn a_relay_without_a_cursor_is_told_of_what_it_is_asked_for() {
+fn a_relay_without_a_cursor_is_told_of_all_that_is_kept() {
     let mut here = Here::new("expected", 1);
     let all = hold(&here.app).store().event_range().unwrap().unwrap().0 - 1;
-    let start = here.newest();
-    assert_eq!(here.begins(Duration::ZERO), None, "none has been asked");
-    // At first, and as long as it has not said yes, of all that is kept: also
-    // after an ask that failed, since it may have heard it.
+    // Before the first ask it may come by itself, for as long as that takes.
+    assert_eq!(here.begins(99 * DAY), Some(all));
+    // Also after an ask that failed, since it may have heard it.
     here.says.lock().unwrap()[0] = false;
     here.at(Duration::ZERO);
     assert_eq!(here.begins(Duration::ZERO), Some(all));
@@ -547,34 +548,14 @@ fn a_relay_without_a_cursor_is_told_of_what_it_is_asked_for() {
     here.says.lock().unwrap()[0] = true;
     here.at(MINUTE);
     assert_eq!(here.begins(MINUTE), Some(all));
-    // What it is asked for is in what it is told, also when it is asked once
-    // more, since the yes before may have meant nothing.
-    write(hold(&here.app).store(), "a");
-    let a = here.newest();
-    here.at(21 * MINUTE);
-    here.at(41 * MINUTE);
-    assert_eq!(here.begins(41 * MINUTE), Some(start));
-    // It said yes twice since. No more than what came after is told.
-    write(hold(&here.app).store(), "b");
-    here.at(HOUR + MINUTE);
-    assert_eq!(here.begins(HOUR + MINUTE), Some(a));
-}
-
-/// Two are asked one after the other, and nobody can tell which of them it is
-/// that comes.
-#[test]
-fn whichever_relay_comes_is_told_of_what_that_one_was_asked_for() {
-    let mut here = Here::new("expected-two", 2);
-    let all = hold(&here.app).store().event_range().unwrap().unwrap().0 - 1;
-    here.says.lock().unwrap()[0] = false;
-    here.at(Duration::ZERO);
-    here.at(20 * MINUTE);
-    here.asked();
-    // The second has said yes twice, and the first never.
-    write(hold(&here.app).store(), "a");
-    here.at(HOUR);
-    assert_eq!(here.asked(), ["0", "1"]);
-    assert_eq!(here.begins(HOUR), Some(all));
+    // Each yes may have meant nothing.
+    for (n, rkey) in (1..).zip(["a", "b", "c"]) {
+        write(hold(&here.app).store(), rkey);
+        let now = MINUTE + n * 20 * MINUTE;
+        assert_eq!(here.begins(now), None);
+        here.at(now);
+        assert_eq!(here.begins(now), Some(all));
+    }
 }
 
 /// It has given no cursor, so it is not to hear that its cursor is too old.

@@ -27,9 +27,10 @@ const AHEAD_MICROS: u64 = 5 * 60 * 1_000_000;
 /// The most of what a reader calls itself that goes to the log.
 const MAX_AGENT: usize = 100;
 
-/// How long a cursor that was said is not said again, in milliseconds: a day. A
-/// relay that is asked to read this server again comes with the same one each
-/// time, as much as three times an hour and until it is that time.
+/// How long a cursor that was said is not said again for the same address, in
+/// milliseconds: a day. A relay that is asked to read this server again comes
+/// with the same one each time, as much as three times an hour and until it is
+/// that time.
 const AGAIN_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// A reader of the firehose, as far as it is known.
@@ -73,14 +74,15 @@ pub(crate) fn start(cursor: Option<i64>, newest: i64, now_micros: u64) -> Start 
 pub(crate) struct TurnedAway {
     /// The lines written, whatever the cursor.
     lines: Lines,
-    /// The last few cursors that were said, and when.
-    said: [(i64, u64); 8],
+    /// The last few that were said: the cursor, the address, and when.
+    said: [(i64, Option<IpAddr>, u64); 8],
 }
 
 /// The line for the log about a reader turned away because its cursor is in
-/// the future, if there is to be one. The same cursor is said once a day.
-/// Anybody can ask with any cursor, so only the first few in a while are
-/// written.
+/// the future, if there is to be one. The same cursor from the same address is
+/// said once a day. Not from any address, since all who had read everything here
+/// have the same one, and what is to be done depends on who it is. Anybody can
+/// ask with any cursor, so only the first few in a while are written.
 pub(crate) fn turned_away(
     told: &mut TurnedAway,
     now_ms: u64,
@@ -88,7 +90,10 @@ pub(crate) fn turned_away(
     newest: i64,
 ) -> Option<String> {
     let cursor = reader.cursor.unwrap_or_default();
-    let is_same = |&(said, at): &(i64, u64)| said == cursor && now_ms.saturating_sub(at) < AGAIN_MS;
+    let address = reader.address;
+    let is_same = |&(said, from, at): &(i64, Option<IpAddr>, u64)| {
+        (said, from) == (cursor, address) && now_ms.saturating_sub(at) < AGAIN_MS
+    };
     if told.said.iter().any(is_same) {
         return None;
     }
@@ -96,7 +101,7 @@ pub(crate) fn turned_away(
         Room::Yes => {
             told.said.rotate_right(1);
             if let Some(first) = told.said.first_mut() {
-                *first = (cursor, now_ms);
+                *first = (cursor, address, now_ms);
             }
             Some(line(reader, cursor, newest))
         }

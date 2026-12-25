@@ -5,11 +5,12 @@
 //! else. So where the proxy passes ordinary requests on and WebSockets not, as
 //! nginx does until it is told to, every ask gets a yes and none means anything:
 //! the relay dials for some minutes and gives the server up without having read
-//! one event (`seq` is -1, `status` is `offline`). The server counts the yeses.
-//! After two it takes what was written before as told, and once the proxy is put
-//! right the relay is told of what came after the last yes but one, and of
-//! nothing before: the account and all posts of the days before are left out. It
-//! has a cursor from then on, so that starting the server again changes nothing.
+//! one event (`seq` is -1, `status` is `offline`). When this was reviewed the
+//! server counted the yeses. After two it took what was written before as told, and
+//! once the proxy was put right the relay was told of what came after the last yes
+//! but one, and of nothing before: the account and all posts of the days before were
+//! left out. It had a cursor from then on, so that starting the server again changed
+//! nothing.
 //!
 //! Seen with Bluesky's relay code in a closed network, with 20 minutes made 5: two
 //! posts, three asks with a yes each, the relay has given up, the proxy is put
@@ -17,8 +18,8 @@
 //! two, also after the server was started again. If the proxy is put right while the
 //! relay still dials and within a minute of an ask, it gets them all.
 //!
-//! A relay without a cursor has read nothing here, whatever it said before. So it is
-//! to begin with the oldest event that is kept.
+//! A relay without a cursor has read nothing here, whatever it said before. So it
+//! begins with the oldest event that is kept, and the yeses are not counted.
 
 #![allow(clippy::unwrap_used)]
 
