@@ -37,7 +37,10 @@ fn the_last_line_about_a_relay_is_true_and_a_day_has_few_of_them() {
                 Ok(())
             } else {
                 failing = failing.or(Some(now));
-                Err(format!("relay.test: 500 {}", rng.below(wordings)))
+                Err(Failed {
+                    why: format!("relay.test: 500 {}", rng.below(wordings)),
+                    answered: rng.chance(1, 2),
+                })
             };
             if let Some(line) = it.asked(now, newest, result, "pds.test") {
                 let yes = line == "relay.test was asked to read pds.test";

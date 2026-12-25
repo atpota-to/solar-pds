@@ -5,6 +5,7 @@ use super::*;
 use crate::oauth_support::TempDir;
 use crate::respond::Config;
 use crate::serve::{Limits, serve};
+use rusqlite::Connection;
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_store::{PowerState, RecordWrite, Store};
 use solarpds_testkit::Rng;
@@ -31,74 +32,108 @@ fn yes(relay: &mut Relay, now: Duration, newest: i64) -> Option<String> {
     relay.asked(now, newest, Ok(()), "pds.test")
 }
 
-/// Asks it, at once, and it fails like this. Returns what is said of that.
+/// Asks it, at once, and it answers with this and not with a yes. Returns what
+/// is said of that.
 fn no(relay: &mut Relay, now: Duration, newest: i64, why: &str) -> Option<String> {
-    relay.asked(now, newest, Err(why.into()), "pds.test")
+    let (why, answered) = (why.into(), true);
+    relay.asked(now, newest, Err(Failed { why, answered }), "pds.test")
+}
+
+/// Asks it, at once, and no answer comes. Returns what is said of that.
+fn away(relay: &mut Relay, now: Duration, newest: i64) -> Option<String> {
+    let (why, answered) = ("relay.test: connecting: no".into(), false);
+    relay.asked(now, newest, Err(Failed { why, answered }), "pds.test")
 }
 
 // ── when it is asked ──
 
 #[test]
-fn a_relay_is_asked_at_the_start_and_then_only_for_something_new() {
+fn a_relay_is_asked_at_the_start_once_more_and_then_only_for_something_new() {
     let mut it = relay();
     assert_eq!(it.due(0), Some(Duration::ZERO), "it has never been asked");
     yes(&mut it, MINUTE, 7);
-    // Nothing is due, at no time at all, for as long as nobody writes.
+    // Its yes may mean nothing, so it is asked once more though nobody writes.
+    assert_eq!(it.due(7), Some(21 * MINUTE));
+    yes(&mut it, 21 * MINUTE, 7);
+    // Now nothing is due, at no time at all, for as long as nobody writes.
     assert_eq!(it.due(7), None);
     // Something is written, whenever that is: twenty minutes after the ask.
     // The numbers of events may jump.
-    assert_eq!(it.due(8), Some(21 * MINUTE));
-    assert_eq!(it.due(1_790_000_000_000_000), Some(21 * MINUTE));
-    // Asked for that, and there is nothing more.
-    yes(&mut it, 21 * MINUTE, 8);
+    assert_eq!(it.due(8), Some(41 * MINUTE));
+    assert_eq!(it.due(1_790_000_000_000_000), Some(41 * MINUTE));
+    // Asked for that, and once more, and there is nothing else.
+    yes(&mut it, 41 * MINUTE, 8);
+    assert_eq!(it.due(8), Some(61 * MINUTE));
+    yes(&mut it, 61 * MINUTE, 8);
     assert_eq!(it.due(8), None);
-    assert_eq!(it.due(9), Some(41 * MINUTE));
 }
 
 #[test]
 fn a_store_with_no_event_yet_is_asked_for_and_so_is_its_first() {
     let mut it = relay();
     yes(&mut it, Duration::ZERO, 0);
+    yes(&mut it, 20 * MINUTE, 0);
     assert_eq!(it.due(0), None);
-    assert_eq!(it.due(1), Some(20 * MINUTE));
+    assert_eq!(it.due(1), Some(40 * MINUTE));
 }
 
 #[test]
 fn what_is_written_while_a_relay_is_asked_is_asked_for_too() {
     let mut it = relay();
-    // The ask began at event 7 and was over once there were nine.
     yes(&mut it, MINUTE, 7);
-    assert_eq!(it.due(9), Some(21 * MINUTE));
+    // The ask began at event 7 and was over once there were nine.
+    yes(&mut it, 21 * MINUTE, 7);
+    assert_eq!(it.due(9), Some(41 * MINUTE));
+}
+
+/// What is written once it is being asked for has one more ask of its own.
+#[test]
+fn what_is_written_before_the_one_more_ask_is_followed_by_another() {
+    let mut it = relay();
+    yes(&mut it, Duration::ZERO, 7);
+    yes(&mut it, 20 * MINUTE, 8);
+    assert_eq!(it.due(8), Some(40 * MINUTE));
+    yes(&mut it, 40 * MINUTE, 8);
+    assert_eq!(it.due(8), None);
 }
 
 #[test]
 fn one_that_fails_is_asked_after_a_minute_then_ten_then_every_hour_without_end() {
-    let mut it = relay();
-    let mut now = Duration::ZERO;
-    let mut waits = Vec::new();
-    // Four weeks of it.
-    while now < 28 * DAY {
-        no(&mut it, now, 7, NO);
-        let due = it.due(7).expect("it is given up");
-        waits.push(due - now);
-        now = due;
+    for answers in [false, true] {
+        let mut it = relay();
+        let fails = |it: &mut Relay, now, newest| match answers {
+            true => no(it, now, newest, NO),
+            false => away(it, now, newest),
+        };
+        let mut now = Duration::ZERO;
+        let mut waits = Vec::new();
+        // Four weeks of it.
+        while now < 28 * DAY {
+            fails(&mut it, now, 7);
+            let due = it.due(7).expect("it is given up");
+            waits.push(due - now);
+            now = due;
+        }
+        assert_eq!(waits[..2], [MINUTE, 10 * MINUTE]);
+        assert!(waits[2..].iter().all(|wait| *wait == HOUR));
+        assert!(waits.len() > 28 * 24);
+        // It says yes, is asked once more as after every yes that was long in
+        // coming, and is left alone.
+        yes(&mut it, now, 7);
+        assert_eq!(it.due(7), Some(now + 20 * MINUTE));
+        yes(&mut it, now + 20 * MINUTE, 7);
+        assert_eq!(it.due(7), None);
+        // The next failure begins with a minute again.
+        fails(&mut it, now + HOUR, 8);
+        assert_eq!(it.due(8), Some(now + HOUR + MINUTE));
     }
-    assert_eq!(waits[..2], [MINUTE, 10 * MINUTE]);
-    assert!(waits[2..].iter().all(|wait| *wait == HOUR));
-    assert!(waits.len() > 28 * 24);
-    // It says yes, and is left alone.
-    yes(&mut it, now, 7);
-    assert_eq!(it.due(7), None);
-    // The next failure begins with a minute again.
-    no(&mut it, now + HOUR, 8, NO);
-    assert_eq!(it.due(8), Some(now + HOUR + MINUTE));
 }
 
 #[test]
 fn what_is_written_while_a_relay_is_away_is_asked_for_once_a_minute_has_gone_by() {
     let mut it = relay();
     for now in [Duration::ZERO, MINUTE, 11 * MINUTE] {
-        no(&mut it, now, 7, NO);
+        away(&mut it, now, 7);
     }
     assert_eq!(it.due(7), Some(71 * MINUTE));
     // Something new does not wait for the hour. The time is in the past if
@@ -107,12 +142,38 @@ fn what_is_written_while_a_relay_is_away_is_asked_for_once_a_minute_has_gone_by(
     // That fails as well. The waits begin afresh, since whoever has just
     // written should not wait an hour for a relay that is back in five
     // minutes.
-    no(&mut it, 30 * MINUTE, 8, NO);
+    away(&mut it, 30 * MINUTE, 8);
     assert_eq!(it.due(8), Some(31 * MINUTE));
-    no(&mut it, 31 * MINUTE, 8, NO);
+    away(&mut it, 31 * MINUTE, 8);
     assert_eq!(it.due(8), Some(41 * MINUTE));
-    no(&mut it, 41 * MINUTE, 8, NO);
+    away(&mut it, 41 * MINUTE, 8);
     assert_eq!(it.due(8), Some(101 * MINUTE));
+}
+
+#[test]
+fn what_is_written_while_a_relay_says_no_is_asked_for_after_twenty_minutes() {
+    let mut it = relay();
+    // The waits that come of themselves are shorter at first, and hold.
+    no(&mut it, Duration::ZERO, 7, NO);
+    assert_eq!(it.due(8), Some(MINUTE));
+    no(&mut it, MINUTE, 8, NO);
+    assert_eq!(it.due(9), Some(11 * MINUTE));
+    no(&mut it, 11 * MINUTE, 9, NO);
+    assert_eq!(it.due(9), Some(71 * MINUTE));
+    assert_eq!(it.due(10), Some(31 * MINUTE));
+    // Somebody writes all day, and it says no all day.
+    let (mut now, mut newest, mut asks) = (31 * MINUTE, 10, 0);
+    while now < 31 * MINUTE + DAY {
+        no(&mut it, now, newest, NO);
+        asks += 1;
+        newest += 1;
+        now = it.due(newest).unwrap();
+    }
+    assert_eq!(asks, 24 * 3);
+    // It goes away. What is written then is asked for after a minute.
+    away(&mut it, now, newest);
+    assert_eq!(it.due(newest), Some(now + HOUR));
+    assert_eq!(it.due(newest + 1), Some(now + MINUTE));
 }
 
 // ── what is said ──
@@ -155,9 +216,9 @@ fn a_failure_that_differs_is_said() {
     let mut it = relay();
     assert!(no(&mut it, Duration::ZERO, 7, NO).is_some());
     assert!(no(&mut it, MINUTE, 7, NO).is_none());
-    let line = no(&mut it, 11 * MINUTE, 7, "relay.test: connecting: no").unwrap();
+    let line = away(&mut it, 11 * MINUTE, 7).unwrap();
     assert!(line.contains("connecting: no"), "{line}");
-    assert!(no(&mut it, 71 * MINUTE, 7, "relay.test: connecting: no").is_none());
+    assert!(away(&mut it, 71 * MINUTE, 7).is_none());
 }
 
 /// As with the number of a connection in it, which is another each time.
@@ -207,25 +268,29 @@ fn one_that_says_yes_and_no_in_turn_does_not_fill_the_log_either() {
 
 // ── all of it, at random ──
 
-/// A relay that is there and gone by turns, and somebody who writes now and
-/// then, for some weeks each: whatever happens, every event is asked for, and
-/// nothing is asked oftener than it may be.
+/// A relay that is there, says no and is gone by turns, and somebody who writes
+/// now and then, for some weeks each: whatever happens, every event is asked
+/// for, and nothing is asked oftener than it may be.
 #[test]
 fn whatever_happens_what_is_written_is_asked_for_and_not_too_often() {
     for seed in 0..400 {
         let mut rng = Rng::new(seed);
         let mut it = relay();
         let (mut now, mut newest) = (Duration::ZERO, 0i64);
-        let mut there = rng.chance(1, 2);
-        // The newest event a relay that said yes had been asked for, when it
-        // last came back, and when what it lacks was written.
-        let (mut told, mut back, mut lacks) = (None, Duration::ZERO, Some(Duration::ZERO));
+        // Whether it says yes, says no or is not there.
+        let mut mood = rng.below(3);
+        // The newest event at its last yes, whether it has said yes twice for
+        // that, when it last began to say yes, and when what it lacks was
+        // written.
+        let (mut told, mut twice, mut back) = (None, false, Duration::ZERO);
+        let mut lacks = Some(Duration::ZERO);
         let mut last: Option<(Duration, bool)> = None;
         for _ in 0..500 {
             // Whichever comes first: something happens, or it is due.
             let happens = now + SECOND * u32::try_from(rng.below(3 * 60 * 60)).unwrap();
             let due = it.due(newest);
-            assert_eq!(due.is_none(), told == Some(newest), "seed {seed}");
+            let sure = twice && told == Some(newest);
+            assert_eq!(due.is_none(), sure, "seed {seed}");
             if let Some(due) = due.filter(|due| *due <= happens) {
                 now = now.max(due);
                 if let Some((before, well)) = last {
@@ -234,20 +299,26 @@ fn whatever_happens_what_is_written_is_asked_for_and_not_too_often() {
                 }
                 // In time: when the twenty minutes are over, or within the hour
                 // of its coming back.
-                let since = lacks.unwrap().max(back);
-                assert!(!there || now - since <= HOUR, "seed {seed}: too late");
-                last = Some((now, there));
-                if there {
-                    yes(&mut it, now, newest);
-                    (told, lacks) = (Some(newest), None);
-                } else {
-                    no(&mut it, now, newest, NO);
+                let late = lacks.map(|lacks| now - lacks.max(back));
+                assert!(
+                    mood != 0 || late.is_none_or(|late| late <= HOUR),
+                    "seed {seed}: too late"
+                );
+                twice = mood == 0 && last.is_some_and(|(_, yes)| yes) && told == Some(newest);
+                last = Some((now, mood == 0));
+                match mood {
+                    0 => {
+                        yes(&mut it, now, newest);
+                        (told, lacks) = (Some(newest), None);
+                    }
+                    1 => drop(no(&mut it, now, newest, NO)),
+                    _ => drop(away(&mut it, now, newest)),
                 }
                 continue;
             }
             now = happens;
             if rng.chance(1, 3) {
-                there = !there;
+                mood = rng.below(3);
                 back = now;
             } else {
                 newest += 1 + i64::try_from(rng.below(1 << 40)).unwrap();
@@ -270,7 +341,7 @@ struct Here {
     dir: TempDir,
     /// The server, for the test to look at and for what asks.
     app: Arc<Mutex<App>>,
-    /// What each relay answers, by its place in the list: whether it says yes.
+    /// Whether each relay is there and says yes, by its place in the list.
     says: Arc<Mutex<Vec<bool>>>,
     /// Which were asked.
     asked: Arc<Mutex<Vec<String>>>,
@@ -309,10 +380,14 @@ impl Here {
         let request = {
             let (app, says, asked) = (app.clone(), says.clone(), asked.clone());
             move |relay: &str| {
-                assert!(app.try_lock().is_ok(), "the store is held while it asks");
+                let held = app.try_lock().expect("the store is held while it asks");
+                // For however long that takes.
+                assert!(expected(&held, 99 * DAY).is_some(), "nobody is expected");
+                drop(held);
                 asked.lock().unwrap().push(relay.to_owned());
                 let says = says.lock().unwrap()[relay.parse::<usize>().unwrap()];
-                says.then_some(()).ok_or_else(|| format!("{relay}: no"))
+                let (why, answered) = (format!("{relay}: no"), false);
+                says.then_some(()).ok_or(Failed { why, answered })
             }
         };
         Here {
@@ -335,6 +410,17 @@ impl Here {
         }
     }
 
+    /// After which event a reader begins that comes at this time without a
+    /// cursor, or `None` if after the newest.
+    fn begins(&self, now: Duration) -> Option<i64> {
+        expected(&hold(&self.app), now)
+    }
+
+    /// The number of the newest event.
+    fn newest(&self) -> i64 {
+        hold(&self.app).store().newest_event().unwrap()
+    }
+
     /// Which relays were asked since this was last asked.
     fn asked(&self) -> Vec<String> {
         std::mem::take(&mut *self.asked.lock().unwrap())
@@ -344,7 +430,10 @@ impl Here {
 #[test]
 fn nothing_is_waited_for_once_all_is_asked_for() {
     let mut here = Here::new("idle", 2);
-    assert_eq!(here.at(Duration::ZERO), None);
+    assert_eq!(here.at(Duration::ZERO), Some(20 * MINUTE));
+    assert_eq!(here.asked(), ["0", "1"]);
+    // Once more, and then it waits without a time.
+    assert_eq!(here.at(20 * MINUTE), None);
     assert_eq!(here.asked(), ["0", "1"]);
     // Woken by something that is no event, as a preference or a reader who has
     // left, it goes back to waiting without a time.
@@ -352,12 +441,14 @@ fn nothing_is_waited_for_once_all_is_asked_for() {
     assert!(here.asked().is_empty());
     // By the server's own connection, and by another process.
     write(hold(&here.app).store(), "a");
-    assert_eq!(here.at(5 * HOUR), None);
+    assert_eq!(here.at(5 * HOUR), Some(20 * MINUTE));
     assert_eq!(here.asked(), ["0", "1"]);
     write(&Store::open(&here.dir.file("s.db")).unwrap(), "b");
     assert_eq!(here.at(5 * HOUR + MINUTE), Some(19 * MINUTE));
     assert!(here.asked().is_empty());
-    assert_eq!(here.at(5 * HOUR + 20 * MINUTE), None);
+    assert_eq!(here.at(5 * HOUR + 20 * MINUTE), Some(20 * MINUTE));
+    assert_eq!(here.asked(), ["0", "1"]);
+    assert_eq!(here.at(5 * HOUR + 40 * MINUTE), None);
     assert_eq!(here.asked(), ["0", "1"]);
 }
 
@@ -377,7 +468,7 @@ fn a_relay_that_is_away_holds_up_no_other() {
     here.says.lock().unwrap()[0] = true;
     assert_eq!(here.at(3 * MINUTE), Some(17 * MINUTE));
     assert_eq!(here.asked(), ["0"]);
-    assert_eq!(here.at(20 * MINUTE), None);
+    assert_eq!(here.at(20 * MINUTE), Some(3 * MINUTE));
     assert_eq!(here.asked(), ["1"]);
 }
 
@@ -399,7 +490,7 @@ fn nothing_is_asked_while_writes_are_closed_and_what_is_due_is_when_they_open() 
         assert!(here.asked().is_empty(), "asked while {}", state.name());
     }
     power(&here, PowerState::Thrifty);
-    assert_eq!(here.at(MINUTE), None);
+    assert_eq!(here.at(MINUTE), Some(20 * MINUTE));
     assert_eq!(here.asked(), ["0"]);
     // Something is written, and writes close before it is due.
     write(hold(&here.app).store(), "a");
@@ -408,8 +499,105 @@ fn nothing_is_asked_while_writes_are_closed_and_what_is_due_is_when_they_open() 
     assert_eq!(here.at(21 * MINUTE), None);
     assert!(here.asked().is_empty());
     power(&here, PowerState::Awake);
-    assert_eq!(here.at(9 * HOUR), None);
+    assert_eq!(here.at(9 * HOUR), Some(20 * MINUTE));
     assert_eq!(here.asked(), ["0"]);
+}
+
+/// The store cannot be read for a week.
+#[test]
+fn a_store_that_cannot_be_read_is_looked_at_again_and_the_log_says_little_of_it() {
+    let mut here = Here::new("unread", 1);
+    here.at(Duration::ZERO);
+    here.asked();
+    let outside = Connection::open(here.dir.file("s.db")).unwrap();
+    let rename = |from: &str, to: &str| {
+        let sql = format!("ALTER TABLE {from} RENAME TO {to}");
+        outside.execute_batch(&sql).unwrap();
+    };
+    rename("power", "gone");
+    let (mut now, mut said) = (MINUTE, Vec::new());
+    while now < 7 * DAY {
+        let wait = here.at(now).expect("nobody looks again");
+        assert_eq!(wait, 10 * MINUTE);
+        said.extend(here.crawl.looks.said.as_ref().map(|(_, when)| *when));
+        now += wait;
+    }
+    said.dedup();
+    assert_eq!(said.len(), 7, "{said:?}");
+    rename("gone", "power");
+    here.at(now);
+    assert_eq!(here.asked(), ["0"]);
+}
+
+// ── where a relay begins that comes without a cursor ──
+
+#[test]
+fn a_relay_without_a_cursor_is_told_of_what_it_is_asked_for() {
+    let mut here = Here::new("expected", 1);
+    let all = hold(&here.app).store().event_range().unwrap().unwrap().0 - 1;
+    let start = here.newest();
+    assert_eq!(here.begins(Duration::ZERO), None, "none has been asked");
+    // At first, and as long as it has not said yes, of all that is kept: also
+    // after an ask that failed, since it may have heard it.
+    here.says.lock().unwrap()[0] = false;
+    here.at(Duration::ZERO);
+    assert_eq!(here.begins(Duration::ZERO), Some(all));
+    assert_eq!(here.begins(59 * SECOND), Some(all));
+    assert_eq!(here.begins(MINUTE), None, "it is expected for ever");
+    here.says.lock().unwrap()[0] = true;
+    here.at(MINUTE);
+    assert_eq!(here.begins(MINUTE), Some(all));
+    // What it is asked for is in what it is told, also when it is asked once
+    // more, since the yes before may have meant nothing.
+    write(hold(&here.app).store(), "a");
+    let a = here.newest();
+    here.at(21 * MINUTE);
+    here.at(41 * MINUTE);
+    assert_eq!(here.begins(41 * MINUTE), Some(start));
+    // It said yes twice since. No more than what came after is told.
+    write(hold(&here.app).store(), "b");
+    here.at(HOUR + MINUTE);
+    assert_eq!(here.begins(HOUR + MINUTE), Some(a));
+}
+
+/// Two are asked one after the other, and nobody can tell which of them it is
+/// that comes.
+#[test]
+fn whichever_relay_comes_is_told_of_what_that_one_was_asked_for() {
+    let mut here = Here::new("expected-two", 2);
+    let all = hold(&here.app).store().event_range().unwrap().unwrap().0 - 1;
+    here.says.lock().unwrap()[0] = false;
+    here.at(Duration::ZERO);
+    here.at(20 * MINUTE);
+    here.asked();
+    // The second has said yes twice, and the first never.
+    write(hold(&here.app).store(), "a");
+    here.at(HOUR);
+    assert_eq!(here.asked(), ["0", "1"]);
+    assert_eq!(here.begins(HOUR), Some(all));
+}
+
+/// It has given no cursor, so it is not to hear that its cursor is too old.
+#[test]
+fn a_relay_without_a_cursor_is_told_nothing_of_what_is_trimmed() {
+    let mut here = Here::new("expected-trimmed", 1);
+    let create = RecordWrite::Create {
+        collection: "com.example.note",
+        rkey: "a",
+        record: b"\xa1e$typepcom.example.note",
+    };
+    let days_later = MADE + 4 * 24 * 60 * 60 * 1_000_000;
+    hold(&here.app)
+        .store()
+        .write(DID, &[create], days_later)
+        .unwrap();
+    here.at(Duration::ZERO);
+    let begins = here.begins(Duration::ZERO).unwrap();
+    let app = hold(&here.app);
+    let next = app.store().next_events(begins, 1 << 20).unwrap();
+    assert_eq!(next.events.len(), 1, "the account's own are trimmed");
+    assert!(!next.missed);
+    assert!(app.store().next_events(0, 1 << 20).unwrap().missed);
 }
 
 /// Writes that close while the first relay takes its time are closed for the

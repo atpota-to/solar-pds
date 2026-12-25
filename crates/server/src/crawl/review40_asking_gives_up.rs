@@ -6,20 +6,18 @@
 //! another thirty seconds after the last try, and only then gives it up. Until it has,
 //! the server still counts as subscribed to, and `SubscribeToHost` says yes to
 //! whoever asks and does nothing. So an ask within those thirty seconds, with the
-//! line just back, is answered with a yes that nothing follows from. That yes ends
-//! the tries. What was written is not asked for again, and the relay has it only once
-//! somebody writes something else, which may be days.
+//! line just back, is answered with a yes that nothing follows from. When that yes
+//! ended the tries, what was written was not asked for again, and the relay had it only
+//! once somebody wrote something else, which may be days.
 //!
 //! Seen with that code in a closed network: the relay said yes, logged "host does not
 //! appear to be online, disabling for now" 28 seconds later, and stayed away, with
 //! the server within reach and the post unread.
 //!
 //! The test plays it through for lines that are down for up to a quarter of an hour,
-//! with a post written at any moment of it or in the minute after, and fails. The
-//! figure it prints is how many of these posts are left behind.
-//!
-//! It passes, for one, if what was written is asked for once more twenty minutes after
-//! the yes, though nothing was written since.
+//! with a post written at any moment of it or in the minute after. The figure it
+//! prints if it fails is how many of these posts are left behind: 24 of 9174 before
+//! what was written was asked for once more twenty minutes after the yes.
 
 use super::*;
 
@@ -74,9 +72,12 @@ impl Bluesky {
     }
 
     /// `requestCrawl`.
-    fn asked(&mut self, now: u64, line: bool) -> Result<(), String> {
+    fn asked(&mut self, now: u64, line: bool) -> Result<(), Failed> {
         if !line {
-            return Err("relay.test: connecting: no answer in time".into());
+            return Err(Failed {
+                why: "relay.test: connecting: no answer in time".into(),
+                answered: false,
+            });
         }
         // `CheckIfSubscribed`: also while it dials.
         if self.stands == Stands::GaveUp {

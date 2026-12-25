@@ -52,7 +52,7 @@ command gives it one. Everything else it has to say goes to standard error.
 | `com.atproto.sync.listBlobs` | the blobs the account's records refer to, in order of CID, 500 at a time unless `limit` says otherwise, up to 1,000. With `since`, those referred to by records written after that revision. Whether each blob is here is not asked |
 | `com.atproto.sync.getBlob` | a blob's bytes, sent from its file as they are read, if they are here and a record refers to them. With the reference's headers against a browser running it: `nosniff`, a download and not a page, and a policy that allows nothing |
 | `/.well-known/atproto-did` | the handle check: for the handle the request's `Host` names, its DID as plain text, or 404 |
-| `com.atproto.sync.subscribeRepos` | the firehose, over a WebSocket: every event after `cursor`, then each as it happens; with no cursor, from now on. See below |
+| `com.atproto.sync.subscribeRepos` | the firehose, over a WebSocket: every event after `cursor`, then each as it happens; with no cursor, from now on, but for a relay that [has just been asked](#asking-relays). See below |
 | `/xrpc/_health`, `/` | a version; a line of text |
 | `/oauth/…`, `/account`, two documents under `/.well-known/` | signing in to apps, on a page of its own; see [OAuth](oauth.md) |
 | `com.atproto.space.…`, `com.atproto.memberspace.…` | what apps keep for members only; see [spaces](spaces.md) |
@@ -589,13 +589,14 @@ connects.
   handshakes, and a frame a client may not send ending the subscription.
 - **Asking relays** ([`crates/server/src/crawl_tests.rs`](../crates/server/src/crawl_tests.rs)):
   when each is asked and what is said of it, with the time made up, over weeks
-  of a relay that is there and gone by turns; that nothing is waited for once
-  all is asked for; that nothing is asked while writes are closed, and that the
-  store is free while a relay takes its time. The program itself, with stand-in
-  relays that say yes, refuse or do not answer, and as it wakes, is in
+  of a relay that is there, says no and is gone by turns; that nothing is waited
+  for once all is asked for; that nothing is asked while writes are closed, and
+  that the store is free while a relay takes its time; where a relay begins that
+  comes without a cursor. The program itself, with stand-in relays that say yes,
+  refuse or do not answer, and as it wakes, is in
   [`crates/cli/tests/crawl.rs`](../crates/cli/tests/crawl.rs). That a request
-  ends after a minute whatever a relay does was tried by hand, with one that
-  sent a byte now and then.
+  ends after a minute, whichever part of its answer a relay is slow with, is in
+  [`review40_asking_limits.rs`](../crates/cli/tests/review40_asking_limits.rs).
 - **The reference's firehose consumer and a relay's own check**
   ([`tools/compare-firehose.sh`](../tools/compare-firehose.sh)):
   `@atproto/sync` reads random commits from the server, checks each message
@@ -657,7 +658,8 @@ the same either way.
 A server that [asks relays](#asking-relays) keeps a thread for it, which the
 table leaves out. Measured on 25 December 2026 with `--crawl`, the same way:
 44 KiB more that the server allocated, and no thread ran in 60 idle seconds
-once the relay had said yes.
+once the relay had said yes. It runs once more after twenty minutes, to ask
+again.
 
 With the largest real repo to hand (220,262 records, 84 MB), four exports at
 once peaked at 4.5 MiB and took 1.3 s on loopback, as the server was on
@@ -725,14 +727,40 @@ on its own:
 | when | what happens |
 | --- | --- |
 | the server starts | the relay is asked once the server is listening |
-| the relay has said yes | it is asked again only if something has been written since, and no sooner than 20 minutes after that ask. What is written within them is asked for when they are over |
-| it cannot be reached, or says no | it is asked again after a minute, then after ten, then every hour, until it says yes. What is written meanwhile is asked for at once, or when a minute has gone by since the last try, and the waits begin again with a minute |
+| the relay has said yes | it is asked again if something has been written since, and no sooner than 20 minutes after that ask. What is written within them is asked for when they are over |
+| it has said yes to the first ask, or to one after a write or after an ask that failed | it is asked once more 20 minutes later, though nothing has been written |
+| no answer comes from it | it is asked again after a minute, then after ten, then every hour, until it says yes. What is written meanwhile is asked for at once, or when a minute has gone by since the last try, and the waits begin again with a minute |
+| it answers, and not with a yes | it is asked again after the same waits, but they do not begin again with what is written. That is asked for 20 minutes after the last ask, if the wait is longer |
 | [writes are closed](power.md), while the box winds down, sleeps or wakes | nothing is asked. What is due by then is asked when they open |
+| the store cannot be read | it is looked at again after ten minutes, or when something is written |
 
 So a relay that had gone is asked within twenty minutes for what was written
 while the line is up, and within an hour of the line coming back for what was
 written before. The relays are asked one after another, and a request is given
 up after a minute, so that one that hangs holds the others up no longer.
+
+It is asked once more because a yes may mean nothing. Bluesky's relay says yes
+and does nothing for a server that it still counts among those it reads, and it
+counts one so for half a minute after the last try, before it gives it up. A
+relay that says no was reached and has decided, so it is not asked every minute
+while people write.
+
+There is one exception to [the firehose](#the-firehose) for this. By the
+[specification](https://atproto.com/specs/event-stream) a reader without a
+cursor begins with what is written next, and that is the rule here. But a relay
+that has read nothing from this server yet has no cursor, so it would not be
+told of the very post that it was asked for. So where `--crawl` is given, a
+reader without a cursor that comes while a relay is being asked, or within a
+minute after, whatever the answer, begins earlier. It is told of everything
+since the last yes but one, or, if there have not been two since the server
+started, of every event that is kept. It is not the last yes, since that one may
+have meant nothing. The server cannot tell the relay from a stranger here
+either: a stranger's reader in that minute is told of some older public events
+too, which does no harm, and which it could have had by giving a cursor. A
+reader that gives one gets what it asks for, as always. If a relay takes longer
+than a minute to come, or comes because another process asked it, as
+`request-crawl` and `wake --crawl` do, the rule holds: it is told of what is
+written next. Start the server again to have it told of the rest.
 
 Whether anybody reads the firehose makes no difference. The server cannot
 tell a relay from any other reader, and a stranger's reader must not hide
@@ -741,22 +769,26 @@ that the relay has gone. The reference asks after a write too, at most every
 after, where this server asks when they are over.
 
 This costs one request out for each ask, and one in, since the relay looks
-whether the server is there: three of each an hour for each relay while
-people write, and none while nobody does. While a relay is away it is tried
-once an hour, and up to once a minute while people write. Nothing waits for a
-time once all is asked for: the thread that asks sleeps until something is
-written.
+whether the server is there. A relay that has others beside it passes the ask on
+to them, and each of them looks as well (`cmd/relay/forward.go` in indigo). That
+makes three asks an hour for each relay while people write, one more after the
+last of them, and none while nobody does. A relay that does not answer is tried
+once an hour, and up to once a minute while people write. One that says no is
+asked no more than three times an hour, after the first few minutes. Nothing
+waits for a time once all is asked for: the thread that asks sleeps until
+something is written.
 
 What is written elsewhere, as by `solarpds write` in another process, counts
 as far as the server hears of it, by the socket beside the store or by a
-reader's ping ([the firehose](#the-firehose)). That writes are open again
-after `solarpds wake` it hears in the same way.
+reader's ping ([the firehose](#the-firehose)). Where there is neither, it counts
+once this server writes something itself. That writes are open again after
+`solarpds wake` it hears in the same way.
 
 On standard error the server says that a relay was asked the first time and
 after a failure. It says a failure when the ask before went well, when it
 differs from the one said last, and when that one is a day old, but no more
-than five for one relay in a day. An ask after a write that goes well is not
-worth a line.
+than five for one relay in a day. That the store could not be read is said as
+seldom. An ask after a write that goes well is not worth a line.
 
 An ask that went well says that the relay will read the server, not that it
 does. `com.atproto.sync.getHostStatus` at the relay says how the server
@@ -788,8 +820,15 @@ release of the program.
   it was back reached the relay when the twenty minutes were over. After a
   second break, a post written once the line was back had the relay asked ten
   seconds later, a minute after the last try, and the one written during the
-  break came with it. Whether bsky.network runs that code, and how often it
-  lets itself be asked, is not known.
+  break came with it. On the same day and in the same way a relay that came
+  without a cursor was tried. The proxy in front of the server came up after it,
+  somebody posted, and the relay had the account and the post with the next ask.
+  One that was asked by hand after a post did not get that post, and did once the
+  server was started again with `--crawl`. And with the server's clock for
+  asking twenty times as fast, a relay said yes to a post just before it gave the
+  server up, and got it with the ask that followed, though nothing more had been
+  written. Whether bsky.network runs that code, and how often it lets itself be
+  asked, is not known.
 - **Preferences and their lexicons.** They are kept as given. No app can set
   the birth date, not even the Bluesky app: that takes a sign-in with the
   account's main password, which there is not.

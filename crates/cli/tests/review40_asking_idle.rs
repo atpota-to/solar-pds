@@ -1,8 +1,8 @@
 //! Review of asking relays (round 40): what the thread that asks them costs a server
-//! where nobody writes. Once the relay has said yes, it must not run at all: not for a
-//! reader of the firehose that pings, not for whoever reads or signs in, and not for a
-//! change that is on no firehose. When a reader leaves it may look once, and asks
-//! nothing.
+//! where nobody writes. Once the relay has said yes, it must not run at all until it
+//! asks once more after twenty minutes: not for a reader of the firehose that pings, not
+//! for whoever reads or signs in, and not for a change that is on no firehose. When a
+//! reader leaves it may look once, and asks nothing.
 //!
 //! This held when it was written, and is kept: the budget is no wake-ups while idle,
 //! and `tools/measure-server.py --crawl` is not part of the tests.
@@ -127,6 +127,7 @@ fn the_thread_that_asks_sleeps_whatever_is_done_that_is_no_write() {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     let now = u64::try_from(now.as_micros()).unwrap();
     store.create_account(DID, &key, now).unwrap();
+    let newest = store.newest_event().unwrap();
     drop(store);
     let made = program(&dir)
         .args(["app-password", "s.db", DID, "create", "phone"])
@@ -150,11 +151,14 @@ fn the_thread_that_asks_sleeps_whatever_is_done_that_is_no_write() {
     let server = Serving(child, address.to_owned());
     asked.recv_timeout(LONG).unwrap();
 
-    // A reader of the firehose, as a relay is.
+    // A reader of the firehose, as a relay is that has read all there is. Without a
+    // cursor it would be told of the account first, as it comes right after the ask.
     let mut reader = server.connect();
-    let handshake = "GET /xrpc/com.atproto.sync.subscribeRepos HTTP/1.1\r\nhost: a\r\n\
-                     connection: upgrade\r\nupgrade: websocket\r\nsec-websocket-version: 13\r\n\
-                     sec-websocket-key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\r\n";
+    let handshake = format!(
+        "GET /xrpc/com.atproto.sync.subscribeRepos?cursor={newest} HTTP/1.1\r\nhost: a\r\n\
+         connection: upgrade\r\nupgrade: websocket\r\nsec-websocket-version: 13\r\n\
+         sec-websocket-key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\r\n"
+    );
     reader.write_all(handshake.as_bytes()).unwrap();
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {

@@ -4,16 +4,17 @@
 //! The thread reads the count, looks at the store, may ask, and waits. Between any
 //! two of these, and while a relay takes its time, a random world goes on: somebody
 //! writes and the word of it comes later, numbers jump, writes close and open,
-//! relays go and come back, and hours go by. Whatever it does, the thread must not
-//! be left waiting while something is due that it has had word of, and must ask
+//! relays go, come back or say no, and hours go by. Whatever it does, the thread must
+//! not be left waiting while something is due that it has had word of, and must ask
 //! nothing that is not due.
 //!
-//! This held when it was written: it is kept for whoever changes the loop.
+//! This held when it was written: it is kept for whoever changes the loop. The rules
+//! have changed since, and the model with them.
 //!
-//! [`an_error_of_the_moment_ends_the_tries`] did not. The store cannot be read just
-//! as a relay that was away is to be tried again. The thread then waits without a
-//! time for the next write, so the hourly tries, which are to go on until the relay
-//! says yes, are over.
+//! [`an_error_of_the_moment_does_not_end_the_tries`] did not hold. The store cannot be
+//! read just as a relay that was away is to be tried again. The thread then waited
+//! without a time for the next write, so the hourly tries, which are to go on until
+//! the relay says yes, were over.
 
 use super::*;
 use crate::oauth_support::TempDir;
@@ -31,6 +32,15 @@ const MADE: u64 = 1_790_000_000_000_000;
 /// Who writes it.
 const DID: &str = "did:plc:cccccccccccccccccccccccc";
 
+/// What came of an ask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Said {
+    Yes,
+    No,
+    /// No answer came.
+    Nothing,
+}
+
 /// An ask, as the model remembers it.
 #[derive(Debug, Clone, Copy)]
 struct Asked {
@@ -38,8 +48,8 @@ struct Asked {
     over: Duration,
     /// The newest event as the store was looked at for it.
     newest: i64,
-    /// Whether the relay said yes.
-    yes: bool,
+    /// What the relay said.
+    said: Said,
 }
 
 /// When the relay with these asks behind it is to be asked next.
@@ -48,19 +58,32 @@ fn due(asks: &[Asked], newest: i64) -> Option<Duration> {
         return Some(Duration::ZERO);
     };
     let written = newest > last.newest;
-    if last.yes {
-        return written.then(|| last.over + 20 * MINUTE);
+    let yes = |ask: &Asked| ask.said == Said::Yes;
+    if yes(last) {
+        // Nothing is due once two in a row were yes to the same news.
+        let before = asks.iter().rev().nth(1);
+        let sure = before.is_some_and(|ask| yes(ask) && ask.newest == last.newest);
+        return (written || !sure).then(|| last.over + 20 * MINUTE);
     }
-    if written {
-        return Some(last.over + MINUTE);
-    }
-    // The tries that failed for the same news.
-    let tries = asks
-        .iter()
+    // The tries that failed in a row, since there was news after one that nothing
+    // was said to.
+    let tries = 1 + asks
+        .windows(2)
         .rev()
-        .take_while(|ask| !ask.yes && ask.newest == last.newest)
+        .take_while(|two| {
+            let news = two[1].newest > two[0].newest;
+            !yes(&two[0]) && !(news && two[0].said == Said::Nothing)
+        })
         .count();
-    Some(last.over + [MINUTE, 10 * MINUTE, 60 * MINUTE][tries.min(3) - 1])
+    let wait = [MINUTE, 10 * MINUTE, 60 * MINUTE][tries.min(3) - 1];
+    Some(
+        last.over
+            + match last.said {
+                Said::Nothing if written => MINUTE,
+                Said::No if written => wait.min(20 * MINUTE),
+                _ => wait,
+            },
+    )
 }
 
 /// Everything that goes on beside the thread.
@@ -78,8 +101,8 @@ struct World {
     look: (i64, bool),
     /// Whether it has asked for the time since.
     told: bool,
-    /// Whether each relay is there, and what it was asked.
-    there: Vec<bool>,
+    /// What each relay says to whoever asks, and what it was asked.
+    says: Vec<Said>,
     asks: Vec<Vec<Asked>>,
     /// To find it again.
     seed: u64,
@@ -121,8 +144,8 @@ impl World {
                 self.events.poke();
             }
             9 => {
-                let relay = usize::try_from(self.rng.below(self.there.len() as u64)).unwrap();
-                self.there[relay] = !self.there[relay];
+                let relay = usize::try_from(self.rng.below(self.says.len() as u64)).unwrap();
+                self.says[relay] = says(&mut self.rng);
             }
             // A reader has gone.
             10 => self.events.poke(),
@@ -145,6 +168,11 @@ impl World {
             .filter_map(|(n, asks)| Some((due(asks, newest)?, n)))
             .min()
     }
+}
+
+/// Something for a relay to say.
+fn says(rng: &mut Rng) -> Said {
+    [Said::Yes, Said::Yes, Said::No, Said::Nothing][usize::try_from(rng.below(4)).unwrap()]
 }
 
 /// A store with an account whose power state is there to be changed, and the way
@@ -170,7 +198,7 @@ fn history(dir: &TempDir, app: App, outside: Connection, seed: u64) -> usize {
     let events = app.events().clone();
     let newest = app.store().newest_event().unwrap();
     let app = Arc::new(Mutex::new(app));
-    let there = (0..relays).map(|_| rng.chance(1, 2)).collect();
+    let says = (0..relays).map(|_| says(&mut rng)).collect();
     let world = Arc::new(Mutex::new(World {
         rng,
         now: Duration::ZERO,
@@ -181,7 +209,7 @@ fn history(dir: &TempDir, app: App, outside: Connection, seed: u64) -> usize {
         open: true,
         look: (newest, true),
         told: false,
-        there,
+        says,
         asks: vec![Vec::new(); relays],
         seed,
     }));
@@ -198,18 +226,20 @@ fn history(dir: &TempDir, app: App, outside: Connection, seed: u64) -> usize {
             let own = due(&world.asks[relay], newest).unwrap();
             assert_eq!(own, when, "seed {seed}: {first} has waited longer");
             world.stirs(4, 20 * SECOND);
-            let yes = world.there[relay];
+            let said = world.says[relay];
             let over = world.now;
-            world.asks[relay].push(Asked { over, newest, yes });
-            yes.then_some(()).ok_or_else(|| "no".to_owned())
+            world.asks[relay].push(Asked { over, newest, said });
+            let (why, answered) = ("no".to_owned(), said == Said::No);
+            let yes = said == Said::Yes;
+            yes.then_some(()).ok_or(Failed { why, answered })
         }
     };
     let names = (0..relays).map(|n| n.to_string()).collect();
     let mut crawl = Crawl::new("pds.test", names, Box::new(request));
     // What is said is not looked at here, and would fill the test's output.
     for relay in &mut crawl.relays {
-        relay.lines = LINES;
-        relay.day = 10_000 * DAY;
+        relay.failures.lines = LINES;
+        relay.failures.day = 10_000 * DAY;
     }
     for _ in 0..500 {
         // As in `start`.
@@ -284,7 +314,7 @@ fn whatever_goes_on_beside_it_the_thread_never_waits_past_what_is_due() {
 
 /// A store that cannot be read for a moment, as when an SD card fails one read.
 #[test]
-fn an_error_of_the_moment_ends_the_tries() {
+fn an_error_of_the_moment_does_not_end_the_tries() {
     let dir = TempDir::new("review40-asking-error");
     let (app, outside) = store(&dir);
     let app = Mutex::new(app);
@@ -293,7 +323,8 @@ fn an_error_of_the_moment_ends_the_tries() {
         let asked = asked.clone();
         move |_: &str| {
             *hold(&asked) += 1;
-            Err("no".to_owned())
+            let (why, answered) = ("no".to_owned(), false);
+            Err(Failed { why, answered })
         }
     };
     let mut crawl = Crawl::new("pds.test", vec!["relay.test".into()], Box::new(request));

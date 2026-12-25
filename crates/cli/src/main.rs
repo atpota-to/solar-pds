@@ -236,11 +236,12 @@
 //! After a longer break it does not, and has to be asked again. `serve
 //! --crawl <relay>` sees to that: it asks each relay named once it is
 //! listening, and again when something has been written, though not within
-//! twenty minutes of an ask that went well. One that cannot be asked or says
-//! no is asked again after a minute, then ten, then every hour until it says
-//! yes, and when something is written. While writes are closed nothing is
-//! asked. It says on standard error when a relay was asked the first time or
-//! after a failure, and the failures, though not each time the same.
+//! twenty minutes of an ask that went well, and once more twenty minutes after
+//! that. One that cannot be asked or says no is asked again after a minute,
+//! then ten, then every hour until it says yes, and sooner when something is
+//! written. While writes are closed nothing is asked. It says on standard
+//! error when a relay was asked the first time or after a failure, and the
+//! failures, though not each time the same.
 //!
 //! `number-past` has the next event on the firehose numbered past `<event>`. It
 //! is for a relay that has read an event of that number here, while the clock
@@ -280,7 +281,7 @@ mod spaces;
 use solarpds_drisl::{Value, from_json};
 use solarpds_repo::token::{base64url, from_base64url};
 use solarpds_repo::{Commit, Curve, PublicKey, SigningKey, atproto_key, check_data, plc};
-use solarpds_server::{App, Config, Crawl, Limits};
+use solarpds_server::{App, Config, Crawl, Failed, Limits};
 use solarpds_store::{Account, BlobAdded, ImportOptions, RecordWrite, SessionId, Store};
 use solarpds_syntax::{Handle, Tid};
 use std::fs::File;
@@ -1146,7 +1147,8 @@ fn write(args: &[String]) -> Result<(), String> {
 /// a URL for one reached otherwise, as in tests. It gives up after a minute, so
 /// that a relay which sends a byte now and then keeps nobody waiting: not the other
 /// relays, which are asked after it, and not whoever runs a command.
-fn request_crawl(relay: &str, hostname: &str) -> Result<(), String> {
+fn request_crawl(relay: &str, hostname: &str) -> Result<(), Failed> {
+    let failed = |why, answered| Failed { why, answered };
     let relay_base = relay.trim_end_matches('/');
     let base = if relay_base.contains("://") {
         relay_base.to_owned()
@@ -1154,7 +1156,7 @@ fn request_crawl(relay: &str, hostname: &str) -> Result<(), String> {
         format!("https://{relay_base}")
     };
     // A plain domain name needs no escaping in JSON.
-    check_hostname(hostname)?;
+    check_hostname(hostname).map_err(|why| failed(why, false))?;
     let body = format!("{{\"hostname\":\"{hostname}\"}}");
     let answer = solarpds_fetch::request(
         "POST",
@@ -1166,12 +1168,12 @@ fn request_crawl(relay: &str, hostname: &str) -> Result<(), String> {
             ..Default::default()
         },
     )
-    .map_err(|e| format!("{relay}: {e}"))?;
+    .map_err(|e| failed(format!("{relay}: {e}"), false))?;
     // Any success will do: `serve --crawl` asks until there is one, and what a
     // relay answers is nothing but that.
     if !(200..300).contains(&answer.status) {
         let said = solarpds_fetch::printable(&answer.body, 300);
-        return Err(format!("{relay}: {} {said}", answer.status));
+        return Err(failed(format!("{relay}: {} {said}", answer.status), true));
     }
     Ok(())
 }
@@ -1350,7 +1352,7 @@ fn request_crawl_command(args: &[String]) -> Result<(), String> {
         return Err(USAGE.into());
     };
     check_hostname(hostname)?;
-    request_crawl(relay, hostname)?;
+    request_crawl(relay, hostname).map_err(|failed| failed.why)?;
     println!("{relay} was asked to read {hostname}");
     Ok(())
 }
@@ -1539,3 +1541,6 @@ fn run() -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+mod request_crawl_tests;

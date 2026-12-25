@@ -906,8 +906,10 @@ fn serve_with(
 
 /// Listens on the store's Unix socket for word from other processes that
 /// they have written to it, as `solarpds write` does after each commit.
-/// The thread sleeps until a datagram comes. Without the socket, events
-/// written elsewhere reach a subscriber when its client next sends a frame.
+/// The thread sleeps until a datagram comes. Without the socket, what is
+/// written elsewhere is found when a subscriber's client next sends a frame, or
+/// when this server writes: until then no subscriber hears of it, and no relay
+/// is asked for it.
 fn listen_for_news(shared: &Arc<Shared>) {
     #[cfg(unix)]
     {
@@ -924,8 +926,9 @@ fn listen_for_news(shared: &Arc<Shared>) {
                 .is_ok();
             if listening {
                 log(format_args!(
-                    "another server is listening at {}; this one's subscribers hear of other \
-                     processes' writes when a client next sends a frame",
+                    "another server is listening at {}; this one finds what others write only \
+                     when a reader of the firehose next sends a frame or it writes itself: until \
+                     then no reader hears of it, and no relay is asked for it",
                     path.display()
                 ));
                 return;
@@ -936,8 +939,9 @@ fn listen_for_news(shared: &Arc<Shared>) {
             Ok(socket) => socket,
             Err(e) => {
                 log(format_args!(
-                    "listening at {} for other processes' writes: {e}; their events reach \
-                     subscribers when a client next sends a frame",
+                    "listening at {} for other processes' writes: {e}; what they write is found \
+                     only when a reader of the firehose next sends a frame or this server writes: \
+                     until then no reader hears of it, and no relay is asked for it",
                     path.display()
                 ));
                 return;
@@ -1915,16 +1919,18 @@ fn subscription(
     let shared = place.shared.clone();
     let limits = shared.limits;
     let writer = Arc::new(Mutex::new(stream.try_clone()?));
-    let (events, newest) = {
+    let (events, newest, expected) = {
         let app = shared.app();
-        (app.events().clone(), app.store().newest_event())
+        let expected = crawl::expected(&app, crawl::clock(&shared.oauth));
+        (app.events().clone(), app.store().newest_event(), expected)
     };
     let newest = newest.map_err(io::Error::other)?;
     // Only once it is settled where now is. A subscriber that has been told
     // it is one hears of everything written from then on.
     send(&mut stream, upgraded, &limits)?;
     let mut out = Vec::new();
-    let after = match cursor::start(reader.cursor, newest, oauth::unix_micros()) {
+    let cursor = reader.cursor.or(expected);
+    let after = match cursor::start(cursor, newest, oauth::unix_micros()) {
         Start::After(after) => after,
         Start::Future => {
             let line = cursor::turned_away(

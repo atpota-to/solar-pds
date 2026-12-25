@@ -12,7 +12,7 @@ pub(crate) use proxy::{
     not_passed_back, passed_back, proxy_call, service_token,
 };
 
-use crate::crawl::Crawl;
+use crate::crawl::{Crawl, Expected};
 use crate::oauth::{self, Memory, Outside};
 use solarpds_drisl::{Cid, Value, json_string, to_json};
 use solarpds_http::websocket;
@@ -57,15 +57,20 @@ pub struct App {
     oauth: Arc<Memory>,
     /// The relays to ask to read this server, until it starts and does.
     crawl: Option<Crawl>,
+    /// Whether one of them may be on its way, and where it then begins.
+    pub(crate) expected: Expected,
 }
 
-/// Where firehose subscribers wait for news.
+/// Where firehose subscribers wait for news, and the thread that asks relays
+/// to read this server.
 ///
 /// A count goes up each time there may be new events; a subscriber that has
 /// seen every event waits for it to change, with no timeout, so a quiet
-/// firehose costs nothing. Whoever commits a write in this process moves it
-/// on, and so does any frame a subscriber's client sends, which is how
-/// events written by another process, such as the command line, are found.
+/// firehose costs nothing. The thread that asks relays waits for the same, but
+/// no longer than until the next one is due, if one is. Whoever commits a write
+/// in this process moves the count on, and so does any frame a subscriber's
+/// client sends, which is how events written by another process, such as the
+/// command line, are found.
 #[derive(Debug, Default)]
 pub struct Events {
     count: Mutex<u64>,
@@ -73,7 +78,7 @@ pub struct Events {
 }
 
 impl Events {
-    /// Says there may be new events, waking every subscriber.
+    /// Says there may be new events, waking all who wait.
     pub fn poke(&self) {
         let mut count = self.count.lock().unwrap_or_else(PoisonError::into_inner);
         *count = count.wrapping_add(1);
@@ -142,6 +147,7 @@ impl App {
             catalog: std::cell::OnceCell::new(),
             oauth: Arc::new(oauth),
             crawl: None,
+            expected: Expected::default(),
         })
     }
 

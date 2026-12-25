@@ -11,34 +11,47 @@
 //! For each relay on its own:
 //!
 //! - It is asked when the server starts.
-//! - Once it has said yes, it is asked again only if something has been
-//!   written since that ask, and no sooner than twenty minutes after it. What
-//!   is written within those is asked for when they are over.
-//! - If it cannot be asked or says no, it is asked again after a minute, then
-//!   after ten, and then every hour until it says yes. What is written
-//!   meanwhile is asked for at once, if a minute has gone by since the last
-//!   try, and has these waits begin afresh.
+//! - Once it has said yes, it is asked again if something has been written
+//!   since that ask, and no sooner than twenty minutes after it. What is
+//!   written within those is asked for when they are over.
+//! - A yes may mean nothing. Bluesky's relay also says it in the half minute
+//!   before it gives the server up. So a yes to an ask that was for something,
+//!   as the first is, and one after a write or a failure, is followed by one
+//!   more ask twenty minutes later, though nothing was written.
+//! - If no answer comes, it is asked again after a minute, then after ten, and
+//!   then every hour until it says yes. What is written meanwhile is asked for
+//!   at once, if a minute has gone by since the last try, and has these waits
+//!   begin afresh: the line is down, and may be back.
+//! - If it answers with anything but a yes, it is asked again after the same
+//!   waits. What is written does not have them begin afresh, or somebody who
+//!   says no would be asked every minute. It is asked for twenty minutes after
+//!   the last ask, if the wait is longer than that.
 //! - While writes are closed, as when the box winds down, sleeps or wakes,
 //!   nothing is asked. What is due by then is asked when they open.
+//!
+//! A relay that has read nothing here yet comes without a cursor, and such a
+//! reader hears of what is written from then on. That would leave out the very
+//! post the relay was asked for. So one that comes while a relay is asked, or
+//! soon after, is told of what was written before as well: see [`Expected`].
 //!
 //! [`Relay`] is these rules and what is said of it on standard error, told
 //! what time it is and how an ask went. [`Crawl`] is all the relays with the
 //! way to ask one, and [`start`] the thread that does it. When there is
 //! nothing to ask, that thread waits without a time for the next word of
 //! [`Events`](crate::Events). So a server where nobody writes has no timer
-//! for this, once every relay has said yes.
+//! for this, once every relay has said yes twice.
 
-use crate::oauth::hold;
+use crate::oauth::{Memory, hold};
 use crate::respond::{App, log};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How much stack the thread has, in bytes: as much as a connection's.
 const STACK: usize = 256 * 1024;
 
-/// How long a relay that said yes is left alone, whatever is written: as long
-/// as the reference leaves it.
-const AFTER_YES: Duration = Duration::from_secs(20 * 60);
+/// How long after a relay's answer it is asked for what is written: as long as
+/// the reference leaves it alone.
+const AFTER_ANSWER: Duration = Duration::from_secs(20 * 60);
 
 /// How long after a try that failed the next one comes: after the first in a
 /// row, after the second, and after every other.
@@ -47,6 +60,13 @@ const AFTER_NO: [Duration; 3] = [
     Duration::from_secs(10 * 60),
     Duration::from_secs(60 * 60),
 ];
+
+/// How long after a look at the store that failed the next one comes.
+const LOOK_AGAIN: Duration = Duration::from_secs(10 * 60);
+
+/// How long after it was asked a relay is [`Expected`]. Bluesky's comes at the
+/// moment it says yes, and tries again within seconds if that fails.
+const COMES: Duration = Duration::from_secs(60);
 
 /// How long a failure that goes on is not said again.
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -57,8 +77,18 @@ const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const LINES: u32 = 5;
 
 /// One request to a relay, by the name it was given here, to read this
-/// server. If it fails it says why, in words that name the relay.
-type Request = dyn Fn(&str) -> Result<(), String> + Send;
+/// server.
+type Request = dyn Fn(&str) -> Result<(), Failed> + Send;
+
+/// A request to a relay that did not end with a yes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failed {
+    /// Why, in words that name the relay.
+    pub why: String,
+    /// Whether it answered, whatever that was. A line that is down is tried
+    /// again sooner than somebody who has said no.
+    pub answered: bool,
+}
 
 /// A relay, and what came of asking it. The time is counted from any moment
 /// that stays the same, and never goes back.
@@ -68,13 +98,14 @@ struct Relay {
     name: String,
     /// The last ask, or `None` before the first.
     last: Option<Last>,
-    /// The failure said last and when, or `None` if what was said last is that
-    /// it was asked, or nothing was.
-    said: Option<(String, Duration)>,
-    /// When the day began in which `lines` are counted.
-    day: Duration,
-    /// How many failures were said in it.
-    lines: u32,
+    /// The newest event as the last ask began that got a yes, 0 before there
+    /// was one.
+    told: i64,
+    /// The same for the yes before that one. A relay that comes without a
+    /// cursor is told from here, since the last yes may have meant nothing.
+    sure: i64,
+    /// What was said of its failures.
+    failures: Failures,
 }
 
 /// The last ask of a relay.
@@ -85,9 +116,26 @@ struct Last {
     /// The number of the newest event as it began. One written while it went
     /// on may have come too late for it.
     newest: i64,
-    /// How many have failed in a row, since something was last written: none
-    /// if this one did not.
+    /// How many have failed in a row, none if this one did not. What is written
+    /// after one without an answer has the count begin afresh.
     failed: usize,
+    /// Whether the relay answered.
+    answered: bool,
+    /// Whether it said yes to an ask that was for something, so that one more
+    /// is to follow.
+    again: bool,
+}
+
+/// What was said of failures, and when.
+#[derive(Debug, Default)]
+struct Failures {
+    /// The one said last and when, or `None` if what was said last is that it
+    /// went well, or nothing was.
+    said: Option<(String, Duration)>,
+    /// When the day began in which `lines` are counted.
+    day: Duration,
+    /// How many were said in it.
+    lines: u32,
 }
 
 impl Relay {
@@ -100,10 +148,11 @@ impl Relay {
         };
         let written = newest > last.newest;
         let wait = match last.failed {
-            0 if written => AFTER_YES,
+            0 if written || last.again => AFTER_ANSWER,
             0 => return None,
-            _ if written => after_no(1),
-            failed => after_no(failed),
+            failed if !written => after_no(failed),
+            failed if last.answered => after_no(failed).min(AFTER_ANSWER),
+            _ => after_no(1),
         };
         Some(last.at.saturating_add(wait))
     }
@@ -114,34 +163,52 @@ impl Relay {
         &mut self,
         now: Duration,
         newest: i64,
-        result: Result<(), String>,
+        result: Result<(), Failed>,
         hostname: &str,
     ) -> Option<String> {
         let first = self.last.is_none();
-        let failed = match (&result, &self.last) {
-            (Ok(()), _) => 0,
-            (Err(_), Some(last)) if newest <= last.newest => last.failed.saturating_add(1),
-            (Err(_), _) => 1,
+        let (failed, again) = match (&result, &self.last) {
+            (Ok(()), None) => (0, true),
+            (Ok(()), Some(last)) => (0, newest > last.newest || last.failed > 0),
+            (Err(_), Some(last)) if newest <= last.newest || last.answered => {
+                (last.failed.saturating_add(1), false)
+            }
+            (Err(_), _) => (1, false),
         };
         self.last = Some(Last {
             at: now,
             newest,
             failed,
+            answered: result
+                .as_ref()
+                .map_or_else(|failed| failed.answered, |()| true),
+            again,
         });
         match result {
-            // Said the first time and after a failure that was said. A routine
-            // ask after a write is nothing to read about.
-            Ok(()) => (self.said.take().is_some() || first)
-                .then(|| format!("{} was asked to read {hostname}", self.name)),
-            Err(why) => self.failure(now, why),
+            Ok(()) => {
+                (self.sure, self.told) = (self.told, newest);
+                // Said the first time and after a failure that was said. A
+                // routine ask after a write is nothing to read about.
+                (self.failures.said.take().is_some() || first)
+                    .then(|| format!("{} was asked to read {hostname}", self.name))
+            }
+            Err(Failed { why, .. }) => self.failures.say(now, &why).map(|more| {
+                format!(
+                    "asking a relay to read this server: {why}; it is asked again until it says \
+                     yes{more}"
+                )
+            }),
         }
     }
+}
 
-    /// What is to be said of a failure: the first after it went well, and then
+impl Failures {
+    /// Whether this one is to be said: the first after it went well, and then
     /// one that differs from what was said last, or that is a day old by now.
-    fn failure(&mut self, now: Duration, why: String) -> Option<String> {
+    /// Returns what its line ends with, or `None` if it is to have none.
+    fn say(&mut self, now: Duration, why: &str) -> Option<&'static str> {
         if let Some((said, when)) = &self.said
-            && *said == why
+            && said == why
             && now.saturating_sub(*when) < DAY
         {
             return None;
@@ -154,16 +221,12 @@ impl Relay {
             return None;
         }
         self.lines += 1;
-        let more = if self.lines == LINES {
+        self.said = Some((why.to_owned(), now));
+        Some(if self.lines == LINES {
             ", and no more of its failures are written here for up to a day"
         } else {
             ""
-        };
-        let line = format!(
-            "asking a relay to read this server: {why}; it is asked again until it says yes{more}"
-        );
-        self.said = Some((why, now));
-        Some(line)
+        })
     }
 }
 
@@ -177,6 +240,45 @@ fn after_no(failed: usize) -> Duration {
     }
 }
 
+/// Where a reader of the firehose begins that comes without a cursor while a
+/// relay may be on its way, since one has just been asked.
+///
+/// Having none says that it has read nothing here. So it is told of everything
+/// since the last yes but one, or of all that is kept if there were not two
+/// since the server started. Whoever else comes without a cursor in that minute
+/// is told the same, which is no more than anybody can have who gives one.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct Expected {
+    /// It begins after the event of this number.
+    after: i64,
+    /// Until when one is expected: for ever while one is asked, and never
+    /// where none is.
+    until: Duration,
+}
+
+impl Expected {
+    /// The number to begin after, if one is expected now.
+    fn after(&self, now: Duration) -> Option<i64> {
+        (now < self.until).then_some(self.after)
+    }
+}
+
+/// After which event a reader begins that comes `now` without a cursor, if a
+/// relay is [`Expected`] and there is something to tell it. That is just before
+/// the first that is kept, so that it is not told that it has missed those which
+/// are trimmed: it has asked for none of them.
+pub(crate) fn expected(app: &App, now: Duration) -> Option<i64> {
+    let after = app.expected.after(now)?;
+    let (first, _) = app.store().events_after(after, 1).ok()?.pop()?;
+    Some(first.saturating_sub(1))
+}
+
+/// The time asks and visits are counted by: since the server started, by a
+/// clock that nobody sets.
+pub(crate) fn clock(memory: &Memory) -> Duration {
+    Duration::from_millis(memory.now_ms())
+}
+
 /// The relays that are asked to read this server while it runs, and the way
 /// to ask one. See [`App::set_crawl`].
 pub struct Crawl {
@@ -186,6 +288,8 @@ pub struct Crawl {
     relays: Vec<Relay>,
     /// How one is asked.
     request: Box<Request>,
+    /// What was said of looks at the store that failed.
+    looks: Failures,
 }
 
 impl Crawl {
@@ -203,6 +307,7 @@ impl Crawl {
                 })
                 .collect(),
             request,
+            looks: Failures::default(),
         }
     }
 
@@ -217,9 +322,14 @@ impl Crawl {
         let newest = match newest(app) {
             Ok(newest) => newest?,
             Err(e) => {
-                // Whoever writes next will have it looked at again.
-                log(format_args!("looking whether relays are to be asked: {e}"));
-                return None;
+                let why = e.to_string();
+                if let Some(more) = self.looks.say(now(), &why) {
+                    log(format_args!(
+                        "looking in the store whether relays are to be asked: {why}; none is \
+                         asked now, and it is looked at again in ten minutes{more}"
+                    ));
+                }
+                return Some(LOOK_AGAIN);
             }
         };
         let (due, relay) = self
@@ -227,10 +337,28 @@ impl Crawl {
             .iter_mut()
             .filter_map(|relay| Some((relay.due(newest)?, relay)))
             .min_by_key(|(due, _)| *due)?;
-        let wait = due.saturating_sub(now());
+        let began = now();
+        let wait = due.saturating_sub(began);
         if wait.is_zero() {
+            let after = {
+                let mut app = hold(app);
+                // Another may still be on its way that was asked before.
+                let other = app.expected.after(began).unwrap_or(relay.sure);
+                let after = other.min(relay.sure);
+                // Before it is asked, since it can be here before its yes is.
+                app.expected = Expected {
+                    after,
+                    until: Duration::MAX,
+                };
+                after
+            };
             let result = (self.request)(&relay.name);
-            if let Some(line) = relay.asked(now(), newest, result, &self.hostname) {
+            let over = now();
+            hold(app).expected = Expected {
+                after,
+                until: over.saturating_add(COMES),
+            };
+            if let Some(line) = relay.asked(over, newest, result, &self.hostname) {
                 log(format_args!("{line}"));
             }
         }
@@ -264,13 +392,15 @@ pub(crate) fn start(app: Arc<Mutex<App>>, mut crawl: Crawl) {
         .name("crawl".into())
         .stack_size(STACK)
         .spawn(move || {
-            let events = hold(&app).events().clone();
-            let began = Instant::now();
+            let (events, memory) = {
+                let app = hold(&app);
+                (app.events().clone(), app.oauth().clone())
+            };
             loop {
                 // The count first, and then the store, so that what is written
                 // in between is not missed.
                 let seen = events.count();
-                let wait = crawl.turn(&app, &|| began.elapsed());
+                let wait = crawl.turn(&app, &|| clock(&memory));
                 events.wait_for(seen, wait);
             }
         });

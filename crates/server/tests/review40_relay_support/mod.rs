@@ -146,7 +146,8 @@ impl Reader {
             other => panic!("{other:?}"),
         };
         match (header.get("t"), body.get("ops")) {
-            (Some(_), Some(Value::Array(ops))) => {
+            // The first commit of an account has none.
+            (Some(_), Some(Value::Array(ops))) if !ops.is_empty() => {
                 let path = text(ops[0].get("path"));
                 path.rsplit('/').next().unwrap().to_owned()
             }

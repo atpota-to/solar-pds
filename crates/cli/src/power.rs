@@ -341,7 +341,10 @@ pub fn wake(args: &[String]) -> Result<(), String> {
         for relay in &crawl {
             match request_crawl(relay, hostname) {
                 Ok(()) => println!("{relay} was asked to read {hostname}"),
-                Err(e) => println!("{relay} could not be asked to read {hostname}: {e}"),
+                Err(failed) => println!(
+                    "{relay} could not be asked to read {hostname}: {}",
+                    failed.why
+                ),
             }
         }
     }

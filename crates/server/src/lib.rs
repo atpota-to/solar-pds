@@ -33,7 +33,7 @@ mod respond;
 mod serve;
 mod space;
 
-pub use crawl::Crawl;
+pub use crawl::{Crawl, Failed};
 pub use oauth::{Ask, MAX_TOLD, Outside, Told, Trouble, Wanted};
 pub use respond::{
     App, Body, Config, Events, Response, refusal, respond, write_response_head,

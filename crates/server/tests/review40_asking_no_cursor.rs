@@ -4,7 +4,7 @@
 //! A relay remembers the last event it read from a server. Bluesky's sends a cursor
 //! only once there is one (indigo, `cmd/relay/relay/slurper.go`: `if cursor > 0`).
 //! Without a cursor the stream begins with what is written from then on. So the first
-//! post is lost to a relay that comes because of it. That takes no more than setting
+//! post was lost to a relay that came because of it. That took no more than setting
 //! the server up: it starts with `--crawl` before the proxy in front of it or its name
 //! is right, so the first ask is refused. Then all is well, somebody posts, and the
 //! server asks because of the post. The relay says yes, comes, and hears nothing until
@@ -14,9 +14,9 @@
 //! Seen with Bluesky's relay code in a closed network, both ways: `seq` stayed at -1,
 //! the first post never came, and the second did. Nothing in the log says so.
 //!
-//! This fails: the relay below asks for the stream as soon as it has said yes, and is
-//! sent nothing. It passes once a reader without a cursor is also given what was
-//! written just before it came, which a relay that was asked for it needs.
+//! The relay below asks for the stream as soon as it has said yes, and was sent
+//! nothing. It is given the post since a reader without a cursor is told of what was
+//! written before as well, if it comes while a relay is asked or within a minute.
 
 #![allow(
     clippy::unwrap_used,

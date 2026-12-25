@@ -249,27 +249,32 @@ curl "https://bsky.network/xrpc/com.atproto.sync.getHostStatus?hostname=pds.exam
 | `status` | what it means |
 | --- | --- |
 | `active` | It reads this server, or has begun to try. `seq` is the number of the last event it has read, and -1 until there is one |
-| `offline` | It could not reach the server for about five minutes and has given up. It comes back once it is asked, and says `active` again a few seconds later |
+| `offline` | It could not reach the server for about five minutes and has given up. It comes back once it is asked, and says `active` again a few seconds later. If `seq` is -1 it says so only once it has read an event, though it may be reading by then |
 | `idle` | It has read an event with a later number than any here, as when this server's clock was once far ahead and the store is a new one since, and has stopped reading. What is written meanwhile never gets to it. The server's log says so too, and names [the command](store.md#the-numbers-of-events) that has it read on |
-| `throttled`, `banned` | Whoever runs the relay has decided so |
-| no status, but `HostNotFound` | It was never asked, or could not reach the server when it was. The server's log has its answer |
+| `throttled`, `banned` | Whoever runs the relay has decided so. To an ask, one that has banned the server answers `500` and no more, and so says the server's log |
+| no status, but `HostNotFound` | It was never asked, or could not reach the server when it was, or takes no more new servers today. The server's log has its answer, which is no more than `500` in the last case |
 
-To ask by hand, which does no harm:
+The server asks again by itself. To have it ask at once, start it again with
+`sudo systemctl restart solarpds`. That is the better way if `seq` is -1 or there is
+`HostNotFound`: a relay that has read nothing here yet is then [told of what was
+written before](server.md#asking-relays) as well, for up to three days back. Asked by
+hand, it is told only of what is written next:
 
 ```sh
 solarpds request-crawl bsky.network --hostname pds.example.com
 ```
 
-What the relay has of the account is another question, and has no answer yet:
+What the relay has of the account is another question:
 
 ```sh
 curl "https://bsky.network/xrpc/com.atproto.sync.getRepoStatus?did=$did"
 ```
 
-Until the first post this says `RepoNotFound`, `account not found`, and all is
-well: the relay hears only of what is written after it has begun to read. After
-the first post it says `"active":true` and a `rev`, which is the `revision` that
-`sudo -u solarpds solarpds accounts /var/lib/solarpds/store.db` shows.
+This says `"active":true` and a `rev`, which is the `revision` that
+`sudo -u solarpds solarpds accounts /var/lib/solarpds/store.db` shows, also before
+the first post. If it says `RepoNotFound`, `account not found`, the relay has begun
+to read without having been told of the account, as when it was asked by hand. It
+hears of it with the first post, or, if `seq` is -1, once the server is started again.
 
 These are the answers of Bluesky's relay code. Whether `bsky.network` itself
 gives them has not been checked.
@@ -296,7 +301,7 @@ minutes, ask the relay the two questions above:
 - `getHostStatus` does not say `active`: the relay is not reading. Ask it to.
 - `getRepoStatus` says `RepoNotFound`, or has no `rev`, or an older one than
   `solarpds accounts`: the relay reads the server but has not taken the post. Look
-  at the clock, and at the server's log.
+  at the clock, and at the server's log. If `seq` is -1, start the server again.
 - Both are as they should be: the post is out, and what is missing is on the way
   from the relay to the AppView, where nothing here can help.
 
