@@ -165,11 +165,27 @@ impl Store {
         if path.to_str().is_none() {
             return Err(Error::Path);
         }
+        Self::open_at(path.clone(), create).map_err(|e| {
+            let why = match e {
+                Error::Io(why) if why.kind() == std::io::ErrorKind::PermissionDenied => Some(why),
+                Error::Sqlite(ref why)
+                    if why.sqlite_error_code() == Some(rusqlite::ErrorCode::CannotOpen) =>
+                {
+                    None
+                }
+                e => return e,
+            };
+            Error::NotOpened { path, why }
+        })
+    }
+
+    /// Opens the store at a path that is absolute and UTF-8.
+    fn open_at(path: PathBuf, create: bool) -> Result<Store, Error> {
         let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         if create {
             flags |= OpenFlags::SQLITE_OPEN_CREATE;
             create_private(&path)?;
-        } else if !path.exists() {
+        } else if !path.try_exists()? {
             return Err(Error::NoSuchStore);
         }
         let conn = Connection::open_with_flags(&path, flags)?;

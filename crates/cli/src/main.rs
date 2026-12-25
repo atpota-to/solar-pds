@@ -1132,17 +1132,10 @@ fn write(args: &[String]) -> Result<(), String> {
 }
 
 /// Asks a relay to read this server's firehose. `relay` is a host name, or
-/// a URL for one reached otherwise, as in tests.
+/// a URL for one reached otherwise, as in tests. It gives up after a minute, so
+/// that a relay which sends a byte now and then keeps nobody waiting: not the other
+/// relays, which are asked after it, and not whoever runs a command.
 fn request_crawl(relay: &str, hostname: &str) -> Result<(), String> {
-    request_crawl_within(relay, hostname, &solarpds_fetch::Limits::default())
-}
-
-/// The same, within these limits.
-fn request_crawl_within(
-    relay: &str,
-    hostname: &str,
-    limits: &solarpds_fetch::Limits,
-) -> Result<(), String> {
     let relay_base = relay.trim_end_matches('/');
     let base = if relay_base.contains("://") {
         relay_base.to_owned()
@@ -1157,7 +1150,10 @@ fn request_crawl_within(
         &format!("{base}/xrpc/com.atproto.sync.requestCrawl"),
         &[("content-type", "application/json")],
         body.as_bytes(),
-        limits,
+        &solarpds_fetch::Limits {
+            deadline: Some(Instant::now() + Duration::from_secs(60)),
+            ..Default::default()
+        },
     )
     .map_err(|e| format!("{relay}: {e}"))?;
     // Any success will do: `serve --crawl` asks until there is one, and what a
@@ -1431,15 +1427,7 @@ fn serve(args: &[String]) -> Result<(), String> {
     }
     if !crawl.is_empty() {
         let named = hostname.clone();
-        // The relays are asked one after another. With a deadline, one that
-        // sends a byte now and then does not keep the others waiting.
-        let request = move |relay: &str| {
-            let limits = solarpds_fetch::Limits {
-                deadline: Some(Instant::now() + Duration::from_secs(60)),
-                ..Default::default()
-            };
-            request_crawl_within(relay, &named, &limits)
-        };
+        let request = move |relay: &str| request_crawl(relay, &named);
         app.set_crawl(Crawl::new(hostname, crawl, Box::new(request)));
     }
     let listener = TcpListener::bind(listen).map_err(|e| format!("{listen}: {e}"))?;

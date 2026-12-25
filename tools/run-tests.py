@@ -72,6 +72,17 @@ def run(program, options):
     return name, done.returncode, time.monotonic() - began, done.stdout
 
 
+def documentation(arguments):
+    """Has cargo run the tests in the documentation, and returns what it ended with. A
+    package without a library, as the command is, has none, and cargo calls it an error to
+    ask."""
+    done = subprocess.run(
+        ["cargo", "test", *arguments, "--doc"], cwd=ROOT, stderr=subprocess.PIPE, text=True
+    )
+    sys.stderr.write(done.stderr)
+    return 0 if "error: no library targets found" in done.stderr else done.returncode
+
+
 def main():
     cores = os.cpu_count() or 1
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
@@ -105,10 +116,10 @@ def main():
     for seconds, name in sorted(took, reverse=True)[:12]:
         print(f"{seconds:7.0f} s  {name}")
     print(flush=True)
-    documented = subprocess.run(["cargo", "test", *arguments, "--doc"], cwd=ROOT)
+    documented = documentation(arguments)
     if wrong:
         print("went wrong:", ", ".join(sorted(wrong)))
-    sys.exit(1 if wrong or passed == 0 else documented.returncode)
+    sys.exit(1 if wrong or passed == 0 else documented)
 
 
 if __name__ == "__main__":

@@ -92,9 +92,9 @@ sudo install -d -m 700 -o solarpds -g solarpds /var/lib/solarpds
 
 The server runs as a user of its own, `solarpds`, whose folder nobody else
 can look into. **Every command on the store is run as that user**, with
-`sudo -u solarpds` in front. Without it the program says that there is no store
-at that path, as it may not look. With `sudo` alone a new store belongs to root,
-and the server cannot open it. If that has happened, this puts it right:
+`sudo -u solarpds` in front. Without it the program says that the store cannot
+be opened. With `sudo` alone a new store belongs to root, and it is the server
+that cannot open it. If that has happened, this puts it right:
 
 ```sh
 sudo chown -R solarpds: /var/lib/solarpds

@@ -16,6 +16,14 @@ pub enum Error {
     /// There is no store at that path, and the caller did not ask for one to
     /// be created.
     NoSuchStore,
+    /// The store at that path, or a file beside it, may not be opened, or its
+    /// folder not looked into: as a rule it is another user's.
+    NotOpened {
+        /// Where it is.
+        path: std::path::PathBuf,
+        /// What the system says, where that is known. SQLite does not pass it on.
+        why: Option<std::io::Error>,
+    },
     /// The path cannot be used: it is not valid UTF-8, or cannot be made
     /// absolute.
     Path,
@@ -92,6 +100,16 @@ impl fmt::Display for Error {
             Error::Io(e) => write!(f, "file: {e}"),
             Error::NotAStore => f.write_str("the file is a database, but not one of ours"),
             Error::NoSuchStore => f.write_str("there is no store at that path"),
+            Error::NotOpened { path, why } => {
+                write!(f, "{} cannot be opened", path.display())?;
+                if let Some(why) = why {
+                    write!(f, ": {why}")?;
+                }
+                f.write_str(
+                    ". A store is its owner's alone: run this as the user whose it is, and see \
+                     that its folder and every file beside it are that user's",
+                )
+            }
             Error::Path => f.write_str("the store's path must be valid UTF-8"),
             Error::NewerSchema {
                 module: None,
