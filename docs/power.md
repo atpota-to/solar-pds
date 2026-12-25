@@ -53,11 +53,11 @@ like everything else. A write the store refuses this way is told 503 with
 to the PLC directory, and refuse while writes are closed, as an operation
 in the directory cannot be taken back. A wind-down can still begin while
 the directory answers. `create-account` then keeps the account it has
-published whatever the state, the one change the store takes while writes
-are closed, as nothing answers for a DID in the directory until its account
-is here. The keys of one that was given up while it ran are put back in the same
-way. If it is stopped before that, its keys are in the store, and the same
-command goes on [once writes are open](identity.md#a-new-did). `move-in --token`
+published whatever the state, as nothing answers for a DID in the directory
+until its account is here, and puts its keys back if they were given up while
+it ran. The store takes no other change of that kind while writes are closed.
+If it is stopped before the account is made, its keys are in the store, and the
+same command goes on [once writes are open](identity.md#a-new-did). `move-in --token`
 leaves the directory naming this server with the account not yet active
 here; running it again once writes are open finishes the move. `move-out`
 asks the new server to activate the account before it keeps the new DID

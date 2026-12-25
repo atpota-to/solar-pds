@@ -765,8 +765,8 @@ cursor gets what it asks for, as always.
 If a relay takes longer than a minute to come, or comes because another process
 asked it, as `request-crawl` and `wake --crawl` do, the rule holds: it is told of
 what is written next. As long as it has read nothing yet (at the relay, `seq` is
--1), start the server again to have it told of the rest. Once it has read
-something it has a cursor, and the rest does not get to it.
+-1), start the server again, with `--crawl`, to have it told of the rest. Once it
+has read something it has a cursor, and the rest does not get to it.
 
 Whether anybody reads the firehose makes no difference. The server cannot
 tell a relay from any other reader, and a stranger's reader must not hide

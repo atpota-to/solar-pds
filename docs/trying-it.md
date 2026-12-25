@@ -367,7 +367,9 @@ opens as little as can be.
   sudo systemctl start solarpds
   ```
 
-  To go back, which loses here what was written since:
+  To go back, which loses here what was written since. If you have gone back
+  before, `/var/lib/solarpds.newer` is still there and has to go first, or the
+  store is not put back:
 
   ```sh
   sudo systemctl stop solarpds
@@ -385,9 +387,9 @@ opens as little as can be.
 - **Pictures on another disk.** `/var/lib/solarpds/store.db.blobs` can be a link
   to a folder there. The service may write in its own folder only, so the other
   has to be named: `sudo systemctl edit solarpds`, and under `[Service]`
-  `ReadWritePaths=` with where the link leads. The same goes for the store itself:
-  without that line the server says that it cannot be opened, and
-  `Read-only file system`.
+  `ReadWritePaths=` with where the link leads, then `sudo systemctl restart
+  solarpds`. The same goes for the store itself: without that line the server says
+  that it cannot be opened, and `Read-only file system`.
 - **A box that runs from a battery** has [more to it](power.md#with-systemd).
 - **To end it**, while the server runs: `sudo -u solarpds solarpds deactivate
   /var/lib/solarpds/store.db "$did"`, which relays hear of, and a little later
@@ -490,10 +492,11 @@ The app's part was done with `curl`, which asked as the app does for a post with
 image, a video, the timeline, a feed and the list of conversations. The
 reference's OAuth client signed in by way of Chromium.
 
-After the last changes to `create-account`, asking relays and the birth date, the
-whole page was followed again, with most of what can go wrong. Not tried again
-since: that sign-in, the single static file, a full disk, and the clocks that were
-behind, late and twenty minutes ahead.
+After the last changes the whole page was followed again, once with the program
+built for that machine and once with the single static file, which was also signed
+in to with the OAuth client. What can go wrong was brought about again as well,
+and a store on a disk that may not be written on. Not tried again since: waiting,
+after `idle`, for the time that the log names.
 
 Not tried there: the relay's `throttled` and `banned`, which are read from its
 code.

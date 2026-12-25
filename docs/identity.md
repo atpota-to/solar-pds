@@ -140,8 +140,8 @@ server, where nothing answers for it. Like the rest, this is refused while
 having made the account, puts back what was given up meanwhile and says so: the
 DID may be public, and nobody else has its keys. It does so while writes are
 closed as well. If other users can read the store's files by then, it does not,
-and says that the keys are gone. A run of which nothing went out puts nothing
-back.
+and says that the keys are gone. If nothing went out, the run that began it puts
+nothing back. A later one that could not send it does, as the one before may have.
 
 As long as a DID is begun, nothing else makes an account of it here:
 `create-account <store> <did>`, `import` and `move-in` refuse it, since the
