@@ -397,15 +397,17 @@ line: who it was, its cursor, the newest number here, the time its cursor is fro
 and what that means. Anybody can ask with any cursor, so no more than ten lines
 are written in five minutes.
 
-What Bluesky's relay does with this was read in its code (indigo's `cmd/relay`),
-and not tried. It keeps the last number it read, a lower one too, and only
-notes in its log that the numbers went back. While it runs, it comes back after a
-lost connection with the highest number that it has read. So if the clock was up
-to five minutes behind that number, and the connection is lost before the numbers
-here have passed it, the relay does not get what was written while it was gone.
-After `FutureCursor` it does not come back by itself. It does once it is asked to
-crawl this host, with the same cursor, and is turned away again until that time
-has come. It passes over `OutdatedCursor`.
+What Bluesky's relay does with this was read in its code (indigo's `cmd/relay`).
+On 25 December 2026 that code did all of it but the last in [a closed
+network](trying-it.md#what-was-tried-and-what-was-not). It keeps the last number
+it read, also one that is lower than what it had, and says nothing of it. While
+it runs, it comes back after a lost connection with the highest number that it
+has read. So if the clock was up to five minutes behind that number, and the
+connection is lost before the numbers here have passed it, the relay does not
+get what was written while it was gone. After `FutureCursor` it does not come
+back by itself. It does once it is asked to crawl this host, with the same
+cursor, and is turned away again until that time has come. It passes over
+`OutdatedCursor`.
 
 A subscription is two threads. One reads what the client sends: it answers
 pings and honours the close. The other sends events, and when there are

@@ -48,7 +48,8 @@ RestartSec=5
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 # It writes in its own folder and nowhere else. If the folder of its pictures is a
-# link to another disk, that place has to be named: ReadWritePaths=/mnt/disk/pictures.
+# link to another disk, or the store is on one, that place has to be named:
+# ReadWritePaths=/mnt/disk/pictures.
 ProtectSystem=strict
 ProtectHome=yes
 # SQLite sorts what is large in files under /var/tmp.

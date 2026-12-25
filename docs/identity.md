@@ -702,8 +702,9 @@ its own domain's document.
   what is kept is on the disk before anything is sent rests on SQLite's
   `synchronous=FULL`, and was not tried by cutting the power. The look-up in the
   DNS was tried by hand with a name server of its own in a network with nothing
-  else in it; the page over HTTPS with stand-ins alone; neither on real names, as
-  no test asks the internet.
+  else in it; the page over HTTPS with stand-ins, and with this server's own in
+  [a closed network](trying-it.md#what-was-tried-and-what-was-not); neither on real
+  names, as no test asks the internet.
 
 ## not done
 

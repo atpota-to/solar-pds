@@ -137,11 +137,11 @@ and a mistake can be corrected by a later operation, not taken back.
 
 Whoever holds the store can move the account anywhere. A recovery key of
 your own, listed first, lets you take it back without the store. One way to
-make one:
+make one, unless it is there already:
 
 ```sh
-head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > recovery.key
-chmod 600 recovery.key
+[ -s recovery.key ] \
+  || (umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > recovery.key)
 # Its public half, as a did:key: the first rotation key of a throwaway DID
 # made only to print it, and sent nowhere.
 recovery="$(solarpds plc genesis recovery.key --handle x.invalid --pds x.invalid \
@@ -151,9 +151,9 @@ echo "$recovery"
 
 The last line has to print something that begins with `did:key:`. That the
 operation names no key for spaces, as it says as well, does not matter: this DID
-is thrown away. Keep `recovery.key` somewhere other than the machine, and
-delete it there. No command here uses it yet. The reference's own library does,
-and in a closed network it pointed the DID at another server with that key alone.
+is thrown away. No command here uses the key yet. The reference's own library
+does, and in a closed network it pointed the DID at another server with that key
+alone.
 
 Then the account, with the handle the host name itself, which the server
 can vouch for without any DNS record of its own:
@@ -163,17 +163,24 @@ sudo -u solarpds solarpds create-account /var/lib/solarpds/store.db \
   --handle pds.example.com --hostname pds.example.com --recovery-key "$recovery"
 ```
 
-It says which DID it made. Whatever else it says, or if it was cut off, the very
-same command again goes on with the DID it has begun, and never makes a second
-one. If the handle leads to another DID already, it stops before anything is
-sent.
+It says which DID it made, or why it did not. A directory that does not answer
+can keep it silent for a minute and a half. Whatever else it says, or if it was
+cut off, the very same command again goes on with the DID it has begun, and never
+makes a second one. A new terminal has forgotten `$recovery`, so there the
+commands above come first once more: with `recovery.key` still there they print
+the same key again. If the handle leads to another DID already, it stops before
+anything is sent.
+
+Once the account is made, keep `recovery.key` somewhere other than the machine,
+and delete it there.
 
 Without `--recovery-key` the store's key is the only one, and the store is then
 all there is to have the account by.
 
 Then what the app will need: app passwords, an ordinary one and a privileged
 one, which direct messages take, and the date of birth, in the last line. Each
-password is printed once.
+password is printed once. The first command puts the DID into `$did`, which is
+used further down as well, and has to be typed again in a new terminal.
 
 ```sh
 did="$(sudo -u solarpds solarpds accounts /var/lib/solarpds/store.db \
@@ -243,7 +250,7 @@ curl "https://bsky.network/xrpc/com.atproto.sync.getHostStatus?hostname=pds.exam
 | --- | --- |
 | `active` | It reads this server, or has begun to try. `seq` is the number of the last event it has read, and -1 until there is one |
 | `offline` | It could not reach the server for about five minutes and has given up. It comes back once it is asked, and says `active` again a few seconds later |
-| `idle` | It has read an event with a later number than any here, as when this server's clock was once far ahead, and has stopped reading. The server's log says so too |
+| `idle` | It has read an event with a later number than any here, as when this server's clock was once far ahead and the store is a new one since, and has stopped reading. The server's log says so too, and from which time on it can be asked again |
 | `throttled`, `banned` | Whoever runs the relay has decided so |
 | no status, but `HostNotFound` | It was never asked, or could not reach the server when it was. The server's log has its answer |
 
@@ -262,7 +269,7 @@ curl "https://bsky.network/xrpc/com.atproto.sync.getRepoStatus?did=$did"
 Until the first post this says `RepoNotFound`, `account not found`, and all is
 well: the relay hears only of what is written after it has begun to read. After
 the first post it says `"active":true` and a `rev`, which is the `revision` that
-`solarpds accounts` shows.
+`sudo -u solarpds solarpds accounts /var/lib/solarpds/store.db` shows.
 
 These are the answers of Bluesky's relay code. Whether `bsky.network` itself
 gives them has not been checked.
@@ -287,9 +294,9 @@ seconds, though nobody has measured it. If it is still missing after a few
 minutes, ask the relay the two questions above:
 
 - `getHostStatus` does not say `active`: the relay is not reading. Ask it to.
-- `getRepoStatus` says `RepoNotFound`, or an older `rev` than `solarpds accounts`:
-  the relay reads the server but has not taken the post. Look at the clock, and
-  at the server's log.
+- `getRepoStatus` says `RepoNotFound`, or has no `rev`, or an older one than
+  `solarpds accounts`: the relay reads the server but has not taken the post. Look
+  at the clock, and at the server's log.
 - Both are as they should be: the post is out, and what is missing is on the way
   from the relay to the AppView, where nothing here can help.
 
@@ -336,25 +343,47 @@ opens as little as can be.
   `/etc/systemd/system/solarpds.service`, then `sudo systemctl daemon-reload`
   and `sudo systemctl restart solarpds`.
 - **An update** is another program in the place of the old one. The first
-  command of a newer one may change the store so that the older one refuses it
-  from then on, so keep the folder as it was until the new one has shown that it
-  works. The copy has every key in it, and is closed to others as the folder is.
+  command of a newer one, even one that only shows something, may change the store
+  so that the older one refuses it from then on. So keep both the program and the
+  folder as they were until the new one has shown that it works. The copy has
+  every key in it, and is closed to others as the folder is. The second line takes
+  away the copy from the update before, or this one would end up inside it. So do
+  not run these again until you are sure of the last update.
 
   ```sh
   sudo systemctl stop solarpds
+  sudo rm -rf /var/lib/solarpds.before
   sudo cp -a /var/lib/solarpds /var/lib/solarpds.before
+  sudo cp -a /usr/local/bin/solarpds /usr/local/bin/solarpds.before
   sudo install -m 755 solarpds /usr/local/bin/
   sudo systemctl start solarpds
   ```
 
-  To go back, stop the server, put the older program and the older folder in
-  their places, and do what there is to do [after a copy is put
-  back](power.md#after-a-copy-is-put-back).
+  To go back, which loses here what was written since:
+
+  ```sh
+  sudo systemctl stop solarpds
+  sudo mv -T /var/lib/solarpds /var/lib/solarpds.newer
+  sudo mv -T /var/lib/solarpds.before /var/lib/solarpds
+  sudo cp -a /usr/local/bin/solarpds.before /usr/local/bin/solarpds
+  ```
+
+  Then there is what to do [after a copy is put
+  back](power.md#after-a-copy-is-put-back), which ends with starting the server. A
+  program from before 25 December 2026 numbers what is written by counting, and
+  not [by the clock](store.md#the-numbers-of-events). If it takes the place of a
+  newer one, Bluesky's relay says `idle` and reads nothing until the newer one is
+  back.
 - **Pictures on another disk.** `/var/lib/solarpds/store.db.blobs` can be a link
   to a folder there. The service may write in its own folder only, so the other
   has to be named: `sudo systemctl edit solarpds`, and under `[Service]`
-  `ReadWritePaths=` with where the link leads.
+  `ReadWritePaths=` with where the link leads. The same goes for the store itself:
+  without that line the server says that it cannot be opened, whoever owns it.
 - **A box that runs from a battery** has [more to it](power.md#with-systemd).
+- **To end it**, while the server runs: `sudo -u solarpds solarpds deactivate
+  /var/lib/solarpds/store.db "$did"`, which relays hear of, and a little later
+  `sudo systemctl disable --now solarpds`. The DID stays in the directory for
+  good, and without the store or the recovery key nobody can change it again.
 
 ## another proxy
 
@@ -416,28 +445,45 @@ All of it on one machine, on 25 December 2026:
   stand-ins for the AppView, the chat and video services and a feed's maker,
   which check the service tokens with the reference's own verifier.
 - **The program** was a release build that trusted the authority of that network
-  as well, once as `cargo build --release` makes it and once as the single static
-  file.
+  as well.
 
 Every block of commands on this page was run, in this order, by a script that
-reads them from the page; the two which are not for everybody, putting the owner
-right and an update, by hand.
+reads them from the page. The three which are not for everybody, putting the
+owner right, an update and going back from it, were run by hand.
 
-What can go wrong was brought about: a name that is not there, a closed port, an
-authority out of reach, a server that was off the network until the relay gave
-it up, after four and a half minutes, and a store made by root. A post with an
-image, a video, the timeline, a feed and the list of conversations were asked
-for with `curl`, as the app asks for them, and the reference's OAuth client
-signed in by way of Chromium. Then the plug was pulled, and another time `sudo
-reboot` was typed, and the server was there again; it was killed, and was back
-after five seconds; the program was exchanged, and the older folder put back;
-the copy was unpacked and read; the pictures were put in a folder elsewhere; and
-the clock was made to come late, with a stand-in for what sets it.
+What can go wrong was brought about as well:
 
-Not tried there: `birth-date`, a second run of `create-account`, a handle that
-leads to somebody else, and the relay being asked again after a write. The program
-was one from just before it had those. Nor were the relay's `idle`, `throttled` and
-`banned`, which are read from its code.
+- **The way in:** a name that is not there, a closed port, and an authority out of
+  reach.
+- **The account:** `create-account` stopped by Ctrl-C and by the plug, with the
+  line down, with a directory that does not answer, and with the disk full at
+  nineteen different points. Each time nothing had been published, or the same
+  command finished with the same DID. A handle that leads to somebody else, and
+  two and three accounts in one store.
+- **The clock:** 230 days behind and at 1970, the directory's certificate was
+  refused and nothing was published. Twenty minutes ahead, the account was made,
+  and the relay took none of its posts, also once the clock was right again. One
+  that came late kept the server waiting, with a stand-in for what sets it.
+- **The relay:** a line that was down until the relay had given the server up. It
+  was asked again by itself, twenty minutes after it had been asked last, and took
+  what had been written meanwhile. It was also brought to say `idle`, by a copy
+  put back after the clock had been ahead, and read again when it was asked less
+  than five minutes before the time that the log had named.
+- **The machine:** the plug, `sudo reboot`, a server that was killed, a store made
+  by root, a full disk under a running server, the pictures in a folder elsewhere,
+  and the copy unpacked and read. Pulling the plug here ended every program at
+  once. A real power cut can also take what the disk had not written yet.
+- **An update** from a program and a store of before the numbers went by the
+  clock, and the way back.
+
+The app's part was done with `curl`, which asked as the app does for a post with an
+image, a video, the timeline, a feed and the list of conversations. The
+reference's OAuth client signed in by way of Chromium. That sign-in and the single
+static file were tried with a program from a few hours earlier, before the last
+changes to `create-account`, asking relays and the birth date.
+
+Not tried there: the relay's `throttled` and `banned`, which are read from its
+code.
 
 Not tried at all: a phone, the Bluesky app, a real name server, Let's Encrypt,
 `plc.directory`, `bsky.network` and the services behind it, a home line, a Pi, and

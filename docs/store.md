@@ -555,14 +555,14 @@ there. And a record without a `$type` is accepted, for the reason given above.
   scratch files left by imports that were cut short. If another process is
   importing at that moment, its scratch file loses its name too. On Linux
   that does no harm, since an open file stays usable. It would on Windows.
-- **The sequence floor.** The plan asks that event numbers never go back,
-  even after a restore from backup, and has a command raise them. There is no
+- **The sequence floor.** The plan asks that event numbers never go back, even
+  after a restore from backup, and has a command raise them. There is no
   command, since [the clock does it](#the-numbers-of-events). Revisions of the
   public repo go by the clock as well, and those of repos in spaces have [a
-  command](spaces.md#after-a-copy-was-put-back). What a relay makes of an account
-  put back from a copy has been read in the code of Bluesky's, and not tried
-  with it: it takes the first commit, and writes a warning in its log that it
-  does not follow the last one it had.
+  command](spaces.md#after-a-copy-was-put-back). Bluesky's relay code, tried in
+  [a closed network](trying-it.md#what-was-tried-and-what-was-not) with an
+  account put back from a copy, takes the first commit, and writes a warning in
+  its log that it does not follow the last one it had.
 - **A clock once far ahead makes OAuth's time jump.** Ages are judged by the
   later of the clock and the newest commit or event. One made with the clock
   a year ahead ends every session approved before it, and those apps have to

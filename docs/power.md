@@ -149,10 +149,11 @@ server's part goes:
 5. Each relay given with `--crawl` is asked to read the server again,
    under `--hostname`, so that relays that marked it gone while it slept
    come back from their cursors. Asked after writes open, so that a relay
-   slow to answer, or not there, keeps nothing closed. A server running with
-   [`serve --crawl`](server.md#asking-relays) asks nothing while writes are
-   closed. It hears that they are open, and asks for what became due
-   meanwhile, so a relay named to both can be asked twice.
+   slow to answer, or not there, keeps nothing closed. This asks once. A server
+   running with [`serve --crawl`](server.md#asking-relays) asks nothing while
+   writes are closed. It hears that they are open, asks for what became due
+   meanwhile, and goes on until the relay says yes. A relay named to both can be
+   asked twice.
 
 If the clock or the quick check fails, `wake` says why, writes stay
 closed, and it can be run again. The study's checklist serves reads only
@@ -329,7 +330,7 @@ empty one takes the line of the service file away:
 ```text
 [Service]
 ExecStart=
-ExecStart=/usr/local/bin/solarpds serve /var/lib/solarpds/store.db --hostname pds.example.com --waking
+ExecStart=/usr/local/bin/solarpds serve /var/lib/solarpds/store.db --hostname pds.example.com --crawl bsky.network --waking
 ```
 
 The checklist is a service of its own, `/etc/systemd/system/solarpds-wake.service`,
@@ -344,11 +345,14 @@ After=solarpds.service time-sync.target
 Type=oneshot
 RemainAfterExit=yes
 User=solarpds
-ExecStart=/usr/local/bin/solarpds wake /var/lib/solarpds/store.db --crawl bsky.network --hostname pds.example.com
+ExecStart=/usr/local/bin/solarpds wake /var/lib/solarpds/store.db
 
 [Install]
 WantedBy=multi-user.target
 ```
+
+It names no relay, since the server asks once writes are open, and again if that
+fails. `wake --crawl` would ask once, when the way out may not be there yet.
 
 If a check fails, writes stay closed, `sudo systemctl status solarpds-wake` says
 which it was, and `sudo systemctl restart solarpds-wake` runs them again. Both
@@ -360,8 +364,10 @@ Whatever the supervisor runs, it runs as the user that has the store, as in
 `sudo -u solarpds solarpds wind-down /var/lib/solarpds/store.db`.
 
 Both files were tried on the machine that [trying it](trying-it.md) tells of: with
-the plug pulled after a wind-down and without one, and with a store whose newest
-event was a minute ahead of the clock. No box with a supervisor has run them.
+the plug pulled after a wind-down and without one, with a store whose newest
+event was a minute ahead of the clock, and with no name server for the first
+seconds, when the relay was asked a minute later. No box with a supervisor has run
+them.
 
 ## what is not done
 
