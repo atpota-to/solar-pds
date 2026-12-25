@@ -553,8 +553,8 @@ all 16 places come to well under a megabyte.
 
 | | default | why |
 | --- | --- | --- |
-| connections at once | 64 | each has a thread. When all are taken, a new one takes the place of the connection that has waited longest on its client, for a request or for the rest of one, or to go after an answer that ends it; if every one is in the middle of an answer, the new one is told 503 and closed. A connection closing on a client still sending, as one sending a body it was refused, keeps its place for up to 2 s, so that the client can read the refusal, while fewer than a quarter of the places are kept so. What an app signed in to with OAuth is sending gives up its place last, while such bodies have no more than a quarter of the places |
-| exports and videos at once, those out of spaces with them | 4 | either can take hours to a slow reader. When all four are taken, a new one takes the place of the one whose reader has stopped for longest, past a second; if all four are keeping up, it is told 503 and its connection carries on. A blob of up to 2 MiB, which covers the app's images, and an export that is the commit alone, need no such place |
+| connections at once | 64 | each has a thread. When all are taken, a new one takes the place of the connection that has waited longest on its client, for a request or for the rest of one, or to go after an answer that ends it. If none has waited for two seconds, it takes the place of one whose client has let its answer wait for longest, past two seconds: that answer is cut off, which its client can tell. If every one is in the middle of an answer that is being taken, the new one is told 503 and closed. A connection closing on a client still sending, as one sending a body it was refused, keeps its place for up to 2 s, so that the client can read the refusal, while fewer than a quarter of the places are kept so. What an app signed in to with OAuth is sending gives up its place last, while such bodies have no more than a quarter of the places |
+| exports and videos at once, those out of spaces with them | 4 | either can take hours to a slow reader. When all four are taken, a new one takes the place of the one whose reader has stopped for longest, past two seconds; if all four are keeping up, it is told 503 and its connection carries on. A blob of up to 2 MiB, which covers the app's images, and an export that is the commit alone, need no such place |
 | a request's head | 16 KiB, 30 s from its first byte | a request sent a byte at a time is given up on |
 | a new connection with no request on it | 10 s | a proxy opens a connection when it has something to send |
 | a connection with no request on it, after its first | 120 s | closed without a word |
@@ -575,15 +575,21 @@ have all heard. Taking a waiting connection's place is
 done by the thread that accepts connections: it shuts the waiting connection's
 socket, which wakes that connection's thread.
 
-A connection waiting on its client holds nothing anyone else needs, so
-neither a crowd of silent connections nor one that keeps the start of its
-next request always in flight keeps anyone out. What does hold a place is an
-answer being taken. The rate limit decides how slow a taker may be, and it
-can only measure a rate if the kernel wakes the writer often: Linux wakes a
-writer waiting on a full buffer once a third of it has drained, and lets a
-buffer grow to 4 MiB, so with its default a write waited for 1.3 MB to
-drain whatever it was writing, and readers twenty times faster than the
-floor were cut off. Each connection's buffer is therefore set small. That
+A connection waiting on its client holds nothing anyone else needs, so neither a
+crowd of silent connections nor one that keeps the start of its next request
+always in flight keeps anyone out. What does hold a place is an answer being
+taken. Its writer waits while the client has not made room for the next 64 KiB
+at the most, and once it has waited for two seconds its place goes to whoever
+needs it. So a crowd that asks for large listings and reads none of them keeps
+nobody out either, but for the first two seconds. One that asks anew before
+those are over still can. A client that takes less than some 80 KiB in a second
+can have an answer cut off, and only while every place is taken and no
+connection has been idle for two seconds. The rate limit decides how slow a
+taker may be, and it can only measure a rate if the kernel wakes the writer
+often: Linux wakes a writer waiting on a full buffer once a third of it has
+drained, and lets a buffer grow to 4 MiB, so with its default a write waited for
+1.3 MB to drain whatever it was writing, and readers twenty times faster than
+the floor were cut off. Each connection's buffer is therefore set small. That
 also bounds what an abandoned connection holds in the kernel, and costs no
 speed, since the proxy in front is on the same machine. Setting it needs
 `socket2`, which brought the crate count to its ceiling. The server still
