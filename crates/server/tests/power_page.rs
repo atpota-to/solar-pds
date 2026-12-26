@@ -150,7 +150,7 @@ fn the_owner_sees_the_battery_and_can_keep_the_page_in_a_tab() {
     for said in [
         "/ <b>power</b></code></p><h1>Power</h1><p>Battery 73%, read just now. 191\u{a0}W comes in from the sun and about 37\u{a0}W is drawn.",
         "<h2>The last 24 hours</h2><svg ",
-        "<h2>Day by day</h2>",
+        "<h2>The last seven days</h2>",
         "<span>73%, just now</span><time>",
         "</strong> UTC+5:30</time>",
         "<code>447\u{a0}Wh of 613</code>",

@@ -18,7 +18,7 @@ use crate::oauth::{Call, Office};
 use crate::respond::Response;
 use Said::{
     Ago, AgoShort, Bytes, Clock, ClockAndSeconds, Day, DayAndClock, For, Hour, Number, Tenths,
-    Text, Whole, Zone,
+    Text, Watts, Whole, Zone,
 };
 use solarpds_store::Store;
 use solarpds_store::readings::{
@@ -107,8 +107,8 @@ impl Now {
 pub(super) enum Span {
     /// Nothing, for whoever is not the owner.
     None,
-    /// The hours of today, for the bar and the column. What came in and went out today
-    /// is what they come to, so the day is not read.
+    /// The hours of today up to now, for the bar and the column. What came in and went
+    /// out today is what they come to, so the day is not read.
     Today,
     /// The hours of two days, with the one that it is now, and the last seven days, with
     /// today.
@@ -126,9 +126,11 @@ pub(super) fn read(store: &Store, micros: u64, span: Span) -> Result<Now, solarp
         // No reading, so no hours of any.
         return Ok(now);
     }
+    // An hour that is still to come may be there, from a clock that was ahead. It is of
+    // today on no page.
     let (hour, today) = (now.hour(), now.today());
     if span == Span::Today {
-        now.hours = store.power_sums(false, today, today + DAY)?;
+        now.hours = store.power_sums(false, today, hour + HOUR)?;
     } else {
         now.hours = store.power_sums(false, hour - 2 * DAY, hour + HOUR)?;
         now.days = store.power_sums(true, today - 6 * DAY, today + DAY)?;
@@ -213,7 +215,7 @@ pub(super) fn side(html: &mut Html, now: &Now) {
     let then = if is_old { " then" } else { "" };
     for (what, watts) in [("Sun in", reading.sun), ("Draw", reading.draw)] {
         if let Some(watts) = watts {
-            row(html, [what, then, "\u{a0}W"], Whole(watts.into()));
+            row(html, [what, then, "\u{a0}W"], Watts(watts.into()));
         }
     }
     html.put("</aside>");
@@ -225,7 +227,7 @@ pub(super) fn side(html: &mut Html, now: &Now) {
 fn place(html: &mut Html, now: &Now, store: &Path, again: &dyn Fn(&mut Html)) {
     let Some(last) = Last::of(now) else {
         html.put("<p>Nobody has told this server what it draws, or how full a battery is. A small program can, every five minutes or so. To try it by hand:</p>");
-        typed(html, "power", Some(store)).put(" <span>--draw</span> &lt;watts&gt;</pre><p>Or <code>--battery &lt;percent&gt;</code>, or <code>--sun &lt;watts&gt;</code>, or all of them in one line. <code>docs/power.md</code> has the lines for a smart plug and for a laptop&#39;s own battery, and <code>docs/battery.md</code> a helper for an Anker SOLIX station.</p>");
+        typed(html, "power", Some(store)).put(" <span>--draw</span> &lt;watts&gt;</pre><p>Or <code>--battery &lt;percent&gt;</code>, or <code>--sun &lt;watts&gt;</code>, or all of them in one line.</p><p>In this program&#39;s repository, <code>docs/power.md</code> has the lines for a smart plug and for a laptop&#39;s own battery, and <code>docs/battery.md</code> a helper for an Anker SOLIX station.</p>");
         again(html);
         return;
     };
@@ -249,10 +251,9 @@ fn is(html: &mut Html, now: &Now, last: &Last<'_>) {
         None => _ = html.put("<p>Read "),
     }
     tell(html, "\u{1}.", &[Ago(last.age)]);
-    // Whole watts, since that is how good a figure of one moment is.
     if let Some(sun) = sun {
         let says = " \u{1}\u{a0}W comes in from the sun";
-        tell(html, says, &[Whole(sun.into())]);
+        tell(html, says, &[Watts(sun.into())]);
     }
     if let Some(draw) = draw {
         // What a battery says goes out leaves out what it uses itself.
@@ -261,7 +262,7 @@ fn is(html: &mut Html, now: &Now, last: &Last<'_>) {
         } else {
             " About \u{1}\u{a0}W is drawn"
         };
-        tell(html, says, &[Whole(draw.into())]);
+        tell(html, says, &[Watts(draw.into())]);
     }
     if sun.is_some() || draw.is_some() {
         html.put(".");
@@ -313,7 +314,8 @@ fn was(html: &mut Html, last: &Last<'_>) {
     let later = last.age < 0;
     if later {
         let says = "from \u{1}, which is later than this server&#39;s clock.";
-        tell(html, says, &[Clock(last.at)]);
+        // With its day: it may be years later.
+        tell(html, says, &[DayAndClock(last.at)]);
     } else {
         tell(html, "\u{1} old.", &[For(last.age)]);
     }
@@ -372,7 +374,9 @@ fn hours(html: &mut Html, now: &Now) {
             &[Tenths(top.into()), Clock(when)],
         );
     }
-    match hours.iter().map(|hour| u64::from(is_empty(hour))).sum() {
+    // The one that it is now may have begun a moment ago, and is not missing yet.
+    let over = hours.iter().skip(1);
+    match over.map(|hour| u64::from(is_empty(hour))).sum() {
         0 => {}
         1 => _ = html.put("1 hour has no reading. "),
         missing => tell(html, "\u{1} hours have no reading. ", &[Number(missing)]),
@@ -440,7 +444,7 @@ fn days(html: &mut Html, now: &Now) {
     let Some(first) = now.days.first().filter(|_| sun || draw || battery) else {
         return;
     };
-    html.put("<h2>Day by day</h2>");
+    html.put("<h2>The last seven days</h2>");
     table(html, &now.days, columns, Some(now.today()));
     if now.days.len() > 1 && (sun || draw) {
         html.put("<tr><td><b>Together</b>");
@@ -466,6 +470,9 @@ fn days(html: &mut Html, now: &Now) {
     html.put(".");
     if first.at == now.today() {
         html.put(" The first is not over.");
+    }
+    if sun && draw && battery {
+        html.put(" Sun in and drawn need not add up: a battery uses some itself.");
     }
     html.put("</p>");
 }
@@ -501,18 +508,19 @@ fn table(html: &mut Html, rows: &[PowerSum], columns: [bool; 3], today: Option<i
                     tell(html, "<td>\u{1}\u{a0}Wh", &[watt_hours(flow)]);
                     let hours = u64::from(flow.secs) / 3_600;
                     if row.at < today && hours < 23 {
-                        tell(html, " in \u{1}\u{a0}h", &[Number(hours.max(1))]);
+                        let says = ", \u{1}\u{a0}h measured";
+                        tell(html, says, &[Number(hours.max(1))]);
                     }
                 }
             }
         }
         if battery {
             match (row.low.zip(row.high), row.battery, today) {
-                (Some((low, high)), _, Some(_)) => {
+                (Some((low, high)), _, Some(_)) if low < high => {
                     let says = "<td>\u{1} to \u{1}%";
                     tell(html, says, &[Number(low.into()), Number(high.into())]);
                 }
-                (_, Some(battery), None) => tell(html, "<td>\u{1}%", &[Number(battery.into())]),
+                (_, Some(battery), _) => tell(html, "<td>\u{1}%", &[Number(battery.into())]),
                 _ => _ = html.put("<td>no reading"),
             }
         }
@@ -624,6 +632,9 @@ pub(super) enum Said<'a> {
     Whole(u64),
     /// Thousandths, with one digit after the point.
     Tenths(u64),
+    /// Thousandths of a watt, of one moment, which is no better than to a whole one. But a
+    /// small board draws less than one: below ten it is to a tenth, if there is any.
+    Watts(u64),
     /// `Sat 26 Dec`, on one line.
     Day(i64),
     /// `13:42`.
@@ -654,6 +665,11 @@ impl Said<'_> {
             Number(number) => number.to_string(),
             Whole(thousandths) => (thousandths.saturating_add(500) / 1_000).to_string(),
             Tenths(thousandths) => tenths(thousandths),
+            Watts(thousandths @ ..10_000) => {
+                let watts = tenths(thousandths);
+                watts.strip_suffix(".0").unwrap_or(&watts).into()
+            }
+            Watts(thousandths) => Whole(thousandths).words(),
             Day(at) => day(&written(at)),
             Clock(at) => part(&written(at), 17, 22).into(),
             DayAndClock(at) => {
@@ -967,11 +983,12 @@ mod tests {
              23 0.0_W 4.2_W 57% 22 0.0_W 4.3_W 59% 21 0.0_W 4.4_W 62% 20 0.0_W 3.7_W 64% \
              19 0.0_W 4.4_W 66% 18 0.0_W 4.1_W 68% 17 0.0_W 3.8_W 71% 16 1.0_W 4.4_W 73% \
              15 9.1_W 4.0_W 75% 14 16.4_W 4.0_W 73% \
-             Day by day Day Sun in Drawn Battery Sat_26_Dec 110_Wh 55_Wh 39 to 65% \
+             The last seven days Day Sun in Drawn Battery Sat_26_Dec 110_Wh 55_Wh 39 to 65% \
              Fri_25_Dec 138_Wh 96_Wh 44 to 75% Thu_24_Dec 168_Wh 96_Wh 38 to 79% \
              Wed_23_Dec 199_Wh 96_Wh 21 to 73% Tue_22_Dec 78_Wh 97_Wh 39 to 65% \
              Mon_21_Dec 162_Wh 96_Wh 42 to 82% Sun_20_Dec 145_Wh 95_Wh 45 to 79% \
-             Together 1000_Wh 631_Wh Days by UTC. The first is not over."
+             Together 1000_Wh 631_Wh Days by UTC. The first is not over. Sun in and drawn need \
+             not add up: a battery uses some itself."
         );
         assert_eq!(
             side,
@@ -1054,9 +1071,9 @@ mod tests {
         let now = week().reading(-61, |_| {});
         assert_eq!(
             sentences(&now),
-            "The last reading is from 13:43, which is later than this server&#39;s clock. The \
-             battery was at 65% then. How it is now is not known. One of the two clocks is wrong, \
-             or was."
+            "The last reading is from Sat_26_Dec, 13:43, which is later than this \
+             server&#39;s clock. The battery was at 65% then. How it is now is not known. One of \
+             the two clocks is wrong, or was."
         );
         let [bar, _, side] = words(&now);
         assert_eq!(bar, "was 65%, later than now");
@@ -1142,7 +1159,7 @@ mod tests {
             "Battery 0%, read 2 minutes ago. 0_W comes in from the sun and about 0_W is drawn. \
              [again] The last 24 hours Hours by UTC. Hour by hour"
         ));
-        assert!(main.contains("Sat_26_Dec 0_Wh 0_Wh 0 to 0%"));
+        assert!(main.contains("Sat_26_Dec 0_Wh 0_Wh 0% Fri"), "{main}");
         assert!(side.contains("Battery 0% 0_Wh of 288 Read"));
         assert!(!drawn(&noughts).concat().contains("<svg"));
 
@@ -1235,11 +1252,9 @@ mod tests {
         let fell = "It fell by 2.2% an hour between 05:00 and 19:00 on Fri_25_Dec. At that rate";
         assert!(main.contains(fell), "{main}");
         // There is no day yet that is not over.
-        assert!(
-            main.ends_with(
-                "Sun_20_Dec 145_Wh 95_Wh 45 to 79% Together 890_Wh 576_Wh Days by UTC-8."
-            )
-        );
+        assert!(main.contains(
+            "Sun_20_Dec 145_Wh 95_Wh 45 to 79% Together 890_Wh 576_Wh Days by UTC-8. Sun in"
+        ));
         assert!(
             side.starts_with("Today 00 06 12 18 24 Sun in 15_Wh Drawn 3_Wh Battery"),
             "{side}"
@@ -1258,9 +1273,9 @@ mod tests {
         for says in [
             "Sat_26_Dec 110_Wh 55_Wh 39",
             "Fri_25_Dec 138_Wh 96_Wh 44",
-            "Thu_24_Dec 168_Wh 96_Wh in 22_h 38",
-            "Wed_23_Dec 199_Wh in 22_h 96_Wh in 21_h 21",
-            "Tue_22_Dec 78_Wh in 5_h 97_Wh in 4_h 39",
+            "Thu_24_Dec 168_Wh 96_Wh, 22_h measured 38",
+            "Wed_23_Dec 199_Wh, 22_h measured 96_Wh, 21_h measured 21",
+            "Tue_22_Dec 78_Wh, 5_h measured 97_Wh, 4_h measured 39",
             "Mon_21_Dec no reading no reading 42",
             "Sun_20_Dec 145_Wh 95_Wh 45",
         ] {
@@ -1271,7 +1286,7 @@ mod tests {
         now.days.first_mut().unwrap().sun.secs = 600;
         let [_, main, _] = words(&now);
         assert!(
-            main.contains("Fri_25_Dec 110_Wh in 1_h 55_Wh in 1_h"),
+            main.contains("Fri_25_Dec 110_Wh, 1_h measured 55_Wh, 1_h measured"),
             "{main}"
         );
         assert!(!main.contains("Together"));
@@ -1305,7 +1320,8 @@ mod tests {
             !main.contains("24 hours") && !main.contains("not over"),
             "{main}"
         );
-        assert!(main.contains("[again] Day by day Day Sun in Drawn Battery Wed_23_Dec 199_Wh"));
+        let days = "[again] The last seven days Day Sun in Drawn Battery Wed_23_Dec 199_Wh";
+        assert!(main.contains(days));
         assert!(side.starts_with("Battery then"));
 
         // One that began a while ago.
@@ -1318,12 +1334,81 @@ mod tests {
         now.hours.remove(1);
         let [_, main, _] = words(&now);
         assert!(main.contains(" 1 hour has no reading. "));
+        // The hour that has just begun is not missing yet.
+        let mut now = week();
+        now.hours.remove(0);
+        let [_, main, _] = words(&now);
+        assert!(!main.contains("no reading. "), "{main}");
 
         // Nothing ever. The line does nothing if it is sent as it stands.
         let [bar, main, side] = drawn(&Now::at(week().micros));
         assert!(bar.is_empty() && side.is_empty());
         assert!(main.starts_with("<p>Nobody has told this server what it draws"));
         assert!(main.contains("<pre>solarpds power /s.db <span>--draw</span> &lt;watts&gt;</pre>"));
+        assert!(main.contains("In this program&#39;s repository, <code>docs/power.md</code> has"));
         assert!(main.ends_with("station.</p><hr>[again]"));
+    }
+
+    #[test]
+    fn a_small_draw_is_said_to_a_tenth_of_a_watt() {
+        for (sun, draw, says) in [
+            (3_400, 420, "3.4_W comes in from the sun and about 0.4_W"),
+            (9_949, 9_951, "9.9_W comes in from the sun and about 10_W"),
+            (12_600, 49, "13_W comes in from the sun and about 0_W"),
+        ] {
+            let now = week().reading(130, |read| {
+                (read.sun, read.draw) = (Some(sun), Some(draw));
+            });
+            let [_, main, side] = words(&now);
+            assert!(main.contains(&format!("{says} is drawn.")), "{main}");
+            let of = |at: usize| says.split(' ').nth(at).unwrap();
+            let both = format!("Sun in {} Draw {}", of(0), of(8));
+            assert!(side.ends_with(&both), "{side}");
+        }
+    }
+
+    /// A grey day, with more drawn than by night.
+    #[test]
+    fn a_battery_that_falls_by_day_is_not_said_to_last_as_long_as_by_night() {
+        let mut now = week().reading(130, |read| {
+            (read.battery, read.sun) = (Some(29), Some(1_500))
+        });
+        for (hour, battery) in now.hours.iter_mut().zip([29, 30, 36, 41, 47]) {
+            hour.battery = Some(battery);
+            hour.sun = flow(18, 3_600);
+        }
+        assert!(sentences(&now).ends_with(
+            "It fell by 5.5% an hour between 11:00 and 13:00. At that rate it would be empty in \
+             about 5 hours."
+        ));
+    }
+
+    /// The hours that a clock had that was ahead stay where they are when it is put right.
+    #[test]
+    fn hours_that_are_still_to_come_are_not_of_today_on_any_page() {
+        let name = format!("solarpds-{}-page-to-come", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir.join("s.db")).unwrap();
+        let at = |secs: i64| u64::try_from(secs * 1_000_000).unwrap();
+        let reading = Reading {
+            sun: Some(10_000),
+            draw: Some(5_000),
+            measured_secs: Some(1_800),
+            ..Reading::default()
+        };
+        // From four hours ahead, and then right. The first after that counts no time.
+        for secs in [4 * HOUR, 5 * HOUR, 0, 1_800] {
+            store.keep_reading(&reading, at(NOW + secs)).unwrap();
+        }
+        for span in [Span::Today, Span::Week] {
+            let mut html = Html::new();
+            side(&mut html, &read(&store, at(NOW + 1_800), span).unwrap());
+            let says = "<b>5\u{a0}Wh</b>";
+            assert!(html.text().contains(says), "{span:?}: {}", html.text());
+            assert_eq!(html.text().matches("<u></u>").count(), 1, "{span:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
