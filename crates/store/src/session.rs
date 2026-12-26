@@ -17,7 +17,7 @@ const BASE32: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 
 /// How many app passwords an account may have at once. The page that makes them is open
 /// to whoever has the account password, and the list of them is read as a whole.
-pub(crate) const MAX_APP_PASSWORDS: u32 = 100;
+pub const MAX_APP_PASSWORDS: u32 = 100;
 
 /// Random bytes from the operating system, for whatever nobody may guess: every key,
 /// password and token that is made here or in the server.

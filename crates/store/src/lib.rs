@@ -38,7 +38,7 @@ pub use oauth::{
     OauthSession, PasswordShape, SessionId, password_shape,
 };
 pub use power::{Power, PowerState};
-pub use session::{AppPassword, PasswordSessions, Refreshed, random};
+pub use session::{AppPassword, MAX_APP_PASSWORDS, PasswordSessions, Refreshed, random};
 pub use spare::SPARE_BYTES;
 pub use status::DEACTIVATED;
 pub use write::{

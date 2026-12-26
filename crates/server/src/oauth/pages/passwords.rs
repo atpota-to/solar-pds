@@ -17,13 +17,13 @@ use super::{
 };
 use crate::oauth::{Call, Office, unix_micros};
 use crate::respond::{Response, log};
-use solarpds_store::{Error, Store};
+use solarpds_store::{Error, MAX_APP_PASSWORDS, Store};
 
 /// Its address.
 const HERE: &str = "/account/passwords";
 /// How long a name may be, in characters, as the store has it.
 const MOST_NAME: usize = 64;
-/// What is said where there is no room for another.
+/// What is said where there are [`MAX_APP_PASSWORDS`] already.
 const TOO_MANY: &str = "This account has 100, and that is the most. Revoke one first.";
 /// What is said first when none was made.
 const NONE_MADE: &str = "No app password was made.";
@@ -166,7 +166,7 @@ fn list(
         html.put("</ul>");
     });
     html.put("<h2>A new one</h2>");
-    if all.len() < 100 {
+    if all.len() < MAX_APP_PASSWORDS as usize {
         fields(&mut html, name_of(account), new, wrong);
     } else {
         html.put("<p>").put(TOO_MANY).put("</p>");
@@ -225,5 +225,11 @@ mod tests {
             "an app password called \"a\\\"b\\nsolarpds: \\u{1b}[2J\" was made for \
              did:web:ada.test, on its page"
         );
+    }
+
+    #[test]
+    fn how_many_there_may_be_is_said_as_the_store_has_it() {
+        let says = format!("This account has {MAX_APP_PASSWORDS},");
+        assert!(TOO_MANY.starts_with(&says), "{TOO_MANY}");
     }
 }
