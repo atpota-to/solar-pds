@@ -52,6 +52,16 @@ pub fn wrong() -> Option<Wrong> {
     heard?.judge(clock, uptime()?)
 }
 
+/// That the clock is ahead, and by whose word, if it is. Nothing is to be dated by it then.
+pub fn ahead() -> Option<String> {
+    let wrong = wrong().filter(|wrong| wrong.ahead)?;
+    Some(format!(
+        "this machine's clock is {} minutes ahead, by what {} says",
+        wrong.by.as_secs() / 60,
+        wrong.says
+    ))
+}
+
 /// Takes in the `Date` of an answer from this host. [`request`](crate::request) and
 /// [`open`](crate::open) do this themselves where it can be relied on.
 pub fn hear(from: &str, date: &str) {

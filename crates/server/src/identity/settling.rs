@@ -127,7 +127,8 @@ impl Present {
 /// Why an identity could not be gone on with. Whatever is on its way still is.
 #[derive(Debug)]
 pub enum Halt {
-    /// The DID could not be read, or what was read cannot be believed.
+    /// The DID could not be read, or what was read cannot be believed, or this machine's clock
+    /// cannot.
     Unread(String),
     /// The store refuses it. [`Error::OnItsWay`] names the command that goes on.
     Store(Error),
@@ -302,6 +303,10 @@ impl Settling<'_> {
     /// Reads a DID and has `act` do something on that. If the store tells it that something
     /// changed here meanwhile, or that the answer is older than one before, it is all done
     /// anew, three times at most. Gives what was acted on.
+    ///
+    /// Nothing is done while the clock is known to be ahead, as the directory's answer may
+    /// just have shown: a commit that is signed then, when an account becomes active or gets
+    /// other keys, is one that no relay takes, nor any after it, until that time has come.
     pub fn acting(
         &self,
         did: &str,
@@ -310,6 +315,9 @@ impl Settling<'_> {
         let mut tries = 0;
         loop {
             let now = self.seen(did)?;
+            if let Some(why) = solarpds_fetch::clock::ahead() {
+                return Err(Halt::Unread(why));
+            }
             let why = match act(&now) {
                 Ok(()) => return Ok(now),
                 Err(Halt::Store(why @ (Error::Moved | Error::Behind))) => why,

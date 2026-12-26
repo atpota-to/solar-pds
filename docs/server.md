@@ -944,7 +944,9 @@ the host that says so, and at most one in an hour. `/xrpc/_status` says
 behind is only told of in the log, since it does no such harm. `create-account`
 does not make an account with a clock that is ahead by what the directory says:
 it stops once the directory has the DID, and the same command goes on with it
-once the clock is right.
+once the clock is right. Whatever is done by what the directory says of an account,
+such as opening [a door](store.md#an-identity-on-its-way) for it, is not done
+either while the clock is ahead, whether by a command or by the server.
 
 What this does not see:
 

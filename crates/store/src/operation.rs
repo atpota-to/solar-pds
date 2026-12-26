@@ -364,8 +364,8 @@ impl Store {
     }
 
     /// The same for a change to an identity. Refused if the store's files can be read by
-    /// other users, and while writes are closed, which they also are while the clock is in
-    /// doubt.
+    /// other users, and while writes are closed. The store does not know if the clock is
+    /// ahead: that is for whoever asks the directory, and hears it there.
     pub(crate) fn changing(&self) -> Result<Transaction<'_>, Error> {
         self.check_private()?;
         let tx = self.beginning()?;

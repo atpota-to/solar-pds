@@ -417,14 +417,7 @@ fn seen(found: Result<Option<State>, String>, wanted: &State) -> Seen {
 /// PLC directory has just said. No relay would take the account then, nor what is written
 /// in it, until the time of that revision has come.
 fn right_time() -> Result<u64, String> {
-    match solarpds_fetch::clock::wrong() {
-        Some(wrong) if wrong.ahead => Err(format!(
-            "this machine's clock is {} minutes ahead, by what {} says",
-            wrong.by.as_secs() / 60,
-            wrong.says
-        )),
-        _ => now_micros(),
-    }
+    solarpds_fetch::clock::ahead().map_or_else(now_micros, Err)
 }
 
 /// An account that is begun, and on the disk.
