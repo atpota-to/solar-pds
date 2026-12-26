@@ -292,14 +292,7 @@ pub fn pasted(dir: &TempDir, line: &str) -> Ran {
         .current_dir(&dir.0)
         .output()
         .unwrap();
-    let ran = Ran::of(&ran);
-    // `activate` is printed with the directory that it has to ask, and asks none yet.
-    match line.split_once(" --plc") {
-        Some((asks_nobody, _)) if ran.said.contains("activate --plc is not made yet") => {
-            pasted(dir, asks_nobody)
-        }
-        _ => ran,
-    }
+    Ran::of(&ran)
 }
 
 /// What is in a space, for whoever keeps it or has written in it.

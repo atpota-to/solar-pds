@@ -31,7 +31,7 @@ fn typed_in(scene: &Scene, line: &str) -> Ran {
         .replace("<code>", "12345")
         .replace("<file>", "kept.star");
     println!("$ solarpds{line}");
-    let ran = Ran::of(
+    Ran::of(
         &Command::new("sh")
             .current_dir(&scene.dir.0)
             .args([
@@ -40,14 +40,7 @@ fn typed_in(scene: &Scene, line: &str) -> Ran {
             ])
             .output()
             .unwrap(),
-    );
-    // `activate` is printed with the directory that it has to ask, and asks none yet.
-    match line.split_once(" --plc") {
-        Some((asks_nobody, _)) if ran.said.contains("activate --plc is not made yet") => {
-            typed_in(scene, &format!("solarpds{asks_nobody}"))
-        }
-        _ => ran,
-    }
+    )
 }
 
 /// The commands between backticks.
