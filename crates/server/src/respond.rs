@@ -1323,14 +1323,35 @@ fn route(app: &App, request: &Request<'_>, credentials: &Credentials) -> Handled
     }
     match request.path {
         "/.well-known/atproto-did" => atproto_did(app, request),
-        "/" => Ok(with(
-            200,
-            TEXT,
-            b"This is an atproto personal data server.\n\nMost of what it serves is under /xrpc/\n"
-                .to_vec(),
-        )),
+        "/" => {
+            let mut door = if takes_a_page(request) {
+                oauth::front_door(app)
+            } else {
+                let says: &[u8] = b"This is an atproto personal data server.\n\nMost of what it \
+                                   serves is under /xrpc/\n";
+                with(200, TEXT, says.to_vec())
+            };
+            oauth::add(&mut door.headers, "vary", "Accept");
+            Ok(door)
+        }
+        // What is asked for there is asked for by a program, or by somebody who writes one
+        // and wants to see what it would get.
+        path if !path.starts_with("/.well-known/")
+            && !path.starts_with("/oauth/")
+            && takes_a_page(request) =>
+        {
+            Ok(oauth::not_found(app))
+        }
         _ => Err(Failure::new(404, "NotFound", "Not Found")),
     }
+}
+
+/// Whether this comes from a browser that somebody looks at. It says so by asking for HTML
+/// by its name. A program that takes whatever there is does not, and gets no page.
+fn takes_a_page(request: &Request<'_>) -> bool {
+    request
+        .header("accept")
+        .is_some_and(|accept| accept.to_ascii_lowercase().contains("text/html"))
 }
 
 /// The firehose: the WebSocket handshake, answered. What the cursor means

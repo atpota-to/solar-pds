@@ -8,7 +8,7 @@
 //! before that, and a thief is first with the code, it is as old when the app
 //! brings it as the clock was behind: days. So the app is only refused, and
 //! the thief's session goes on. The person signs in again, and sees no more of
-//! it than a second line for that app in the list of `/account`.
+//! it than a second line for that app in the list of `/account/apps`.
 //!
 //! It takes a thief who has the app's verifier too, and an app that pushed its
 //! request without a proof: with one, the code goes to that key only. The

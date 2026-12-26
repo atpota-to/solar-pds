@@ -186,7 +186,7 @@ fn used() -> Stop {
     );
     stop.says
         .push("If it was not you who let it in, you can end it here:".into());
-    stop.link = Some(("/account".into(), "The apps you have let in"));
+    stop.link = Some(("/account/apps".into(), "The apps you have let in"));
     stop
 }
 
@@ -536,7 +536,7 @@ impl Asking {
         };
 
         let mut html = Html::new();
-        wrong_first(&mut html, "No app was let in.", wrong);
+        wrong_first(&mut html, Some("No app was let in."), wrong);
         if let Some(notice) = notice {
             html.put("<p class=\"bad\" role=\"alert\">")
                 .put(notice)
@@ -570,7 +570,8 @@ impl Asking {
                 .say(&cut(hint, 300))
                 .put(", which this server does not know.</p>");
         }
-        who_fields(&mut html, name, hinted, wrong);
+        let fixed = hinted.then_some("<p class=\"soft\">The app asked for this account. To use another, go back to the app.</p>");
+        who_fields(&mut html, name, fixed, wrong);
         if let Some(account) = account.as_ref().filter(|_| off) {
             html.put("<p class=\"care\">This account is switched off on this server. An app that signs in to it can read every record and file in it, whatever it asks for. It cannot change the records until the account is switched on again")
                 .put(if brings_copies(&granted.scope) {
@@ -594,7 +595,7 @@ impl Asking {
             html.put(" <strong>Never copy the address you are sent to into another page.</strong>");
         }
         html.put("</p>");
-        html.put("<p><button class=\"go\" name=\"action\" value=\"allow\">Allow</button><button name=\"action\" value=\"deny\" formnovalidate>Deny</button></p></form><p class=\"soft\">If nothing happens after Allow, go back to the app.</p><footer><a href=\"/account\">See the apps you have let in, and sign out of them</a></footer>");
+        html.put("<p><button class=\"go\" name=\"action\" value=\"allow\">Allow</button><button name=\"action\" value=\"deny\" formnovalidate>Deny</button></p></form><p class=\"soft\">If nothing happens after Allow, go back to the app.</p><footer><a href=\"/account/apps\">See the apps you have let in, and sign out of them</a></footer>");
         let title = if problem.is_some() {
             format!("Problem: {who} asks to use your account")
         } else {

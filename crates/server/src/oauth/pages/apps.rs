@@ -1,20 +1,20 @@
-//! The page that lists the apps an account's owner has let in, and ends
-//! them.
-//!
-//! Who asks for it is shown by [`places`](super::places). It is a place like the others,
-//! and still where the account is to be.
+//! The apps that can use an account: those its owner let in, with a button that ends each,
+//! and those that came in with an app password.
 
-use super::html::{Frame, Html, Who, cut, page};
-use super::places::{Age, Let, Place, enter, go};
-use super::{Stop, field, form, name_of, power};
+use super::html::{Html, crumbs, cut, day};
+use super::places::{Age, Let, Place, go, visit};
+use super::{Stop, field, name_of, theirs};
 use crate::oauth::{Call, Office, hold, unix_micros};
 use crate::respond::Response;
+use crate::respond::procedure::REFRESH_SECS;
 use solarpds_oauth::client::ClientId;
 use solarpds_oauth::scope::Scope;
 use solarpds_oauth::scope::words::describe;
 use solarpds_oauth::tokens::SessionId;
-use solarpds_store::{Account, OauthSession, Store};
+use solarpds_store::{Account, OauthSession, PasswordSessions, Store};
 
+/// Its address.
+const HERE: &str = "/account/apps";
 /// How much of an app's id is shown, in characters. There may be 200 apps on
 /// the page, and the id of one under development can be 8 KiB.
 const ID_SHOWN: usize = 200;
@@ -24,19 +24,11 @@ const SCOPES_SHOWN: usize = 400;
 
 /// Shows the list, once it has ended what it was asked to.
 pub(in crate::oauth) fn sessions(office: Office<'_>, call: &Call, body: &[u8]) -> Response {
-    let listed = || {
-        let form = form(office, call, body)?;
-        let end = field(form, "end")?;
-        let app = office.app();
-        let store = app.store();
-        let who = match enter(office, store, form, Place::Apps, Age::TenMinutes)? {
-            Ok(who) => who,
-            Err(asks) => return Ok(asks),
-        };
-        let done = ended(office, store, &who.account, &end)?;
-        list(office, store, &who, done.as_deref())
-    };
-    listed().unwrap_or_else(|stop: Stop| stop.page(office))
+    let place = (Place::Apps, Age::TenMinutes);
+    visit(office, call, body, place, &|store, form, who| {
+        let done = ended(office, store, &who.account, &field(form, "end")?)?;
+        list(office, store, who, done.as_deref())
+    })
 }
 
 /// Ends what was asked for: one session by its id, all of them, or none.
@@ -80,48 +72,62 @@ fn list(
     who: &Let,
     done: Option<&str>,
 ) -> Result<Response, Stop> {
-    let (account, me) = (&who.account, name_of(&who.account));
+    let account = &who.account;
     let mut html = Html::new();
     if let Some(done) = done {
         html.fill("<p class=\"care\" role=\"status\">\u{1}</p>", &[done]);
     }
-    html.fill("<h1>Apps signed in to \u{1}</h1>", &[me]);
+    crumbs(&mut html, &office.memory.origin, "apps");
+    html.put("<h1>Apps</h1><p>Apps you let in on this server. Signing one out ends it at once. To use it again, you let it in again.</p>");
     let time = office.memory.time(store)?;
     // One form with a button for each: whichever is pressed is the only one
     // that is sent.
-    go(&mut html, "/account", who, |html| {
-        html.put("<ul class=\"f\">");
+    go(&mut html, HERE, who, |html| {
         let mut count = 0usize;
         store.list_oauth_sessions(account, time, |session| {
+            if count == 0 {
+                html.put("<ul class=\"f\">");
+            }
             count += 1;
             entry(html, session, &account.did);
         })?;
-        html.put("</ul>");
-        if count == 0 {
-            html.put("<p>None.</p>");
-        }
+        html.put(if count == 0 { "<p>None.</p>" } else { "</ul>" });
         if count > 1 {
-            html.put("<h2>All of them</h2><p>To use any of them again, you let it in again.</p><p><button class=\"b\" name=\"end\" value=\"all\">Sign out of all of them</button></p>");
+            html.put("<p><button class=\"b\" name=\"end\" value=\"all\">Sign out of all of them</button></p>");
         }
         Ok::<(), Stop>(())
     })?;
-    html.put("<p class=\"soft\">Apps that sign in with an app password are not on this page. <code>solarpds app-password</code> lists those.</p>");
-    let span = if who.owner {
-        power::Span::Today
+    html.put("<h2>With an app password</h2><p>This server knows these only by the name you gave the app password.</p>");
+    let phones = store.app_password_sessions(account, unix_micros())?;
+    if phones.is_empty() {
+        html.put("<p>None.</p>");
     } else {
-        power::Span::None
+        html.put("<ul class=\"f g\">");
+        for open in &phones {
+            html.fill("<li><b>\u{1}</b><span>", &[&open.name]);
+            signed_in(&mut html, open);
+            html.put("</span></li>");
+        }
+        html.put("</ul><p><button form=\"f\" formaction=\"/account/passwords\">To end these, revoke the app password</button></p>");
+    }
+    let title = format!("Apps signed in to {}", name_of(account));
+    theirs(office, store, who, 200, &title, HERE, html)
+}
+
+/// Writes how many are signed in with an app password, and when the last of them was heard
+/// of: whatever is signed in comes for a new token every few hours that it is used, and
+/// that is good for as long from then on.
+pub(super) fn signed_in(html: &mut Html, open: &PasswordSessions) {
+    let often = match open.sessions {
+        1 => "once",
+        2 => "twice",
+        more => &format!("{more} times"),
     };
-    let frame = Frame {
-        origin: &office.memory.origin,
-        title: &format!("Apps signed in to {me}"),
-        here: "/account",
-        power: Some(&store.power()?),
-        ahead: crate::clock::is_ahead(),
-        who: Who::Account(who),
-        now: &power::read(store, unix_micros(), span)?,
-        places: true,
-    };
-    Ok(page(200, &frame, html))
+    let renewed = open.expires.saturating_sub(REFRESH_SECS * 1_000_000);
+    html.fill(
+        "Signed in \u{1}, last renewed on \u{1}.",
+        &[often, &day(renewed)],
+    );
 }
 
 /// What a session's app is called: the host of its id, the one part of it
@@ -181,21 +187,11 @@ fn entry(html: &mut Html, session: &OauthSession, me: &str) {
         .put("\">Sign out</button></li>");
 }
 
-/// The day of a time in microseconds, by UTC, such as `22 Dec 2026`. Its
-/// parts stay on one line.
-fn day(micros: u64) -> String {
-    let mut date = Vec::new();
-    solarpds_http::http_date(micros / 1_000_000, &mut date);
-    let day = date.get(5..16).unwrap_or_default();
-    String::from_utf8_lossy(day).replace(' ', "\u{a0}")
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
     use crate::oauth::Memory;
-    use crate::oauth::unix_micros;
     use crate::respond::{App, Config};
     use solarpds_repo::{Curve, SigningKey};
     use solarpds_store::{Approved, NewSession};
@@ -244,58 +240,5 @@ mod tests {
             assert_eq!(hold(&memory.seen).recall(&id, 0).seen, known);
         }
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// The list's own form carries a ticket in place of the password, so that
-    /// ending a second app does not take it again. Ten minutes on it does.
-    #[test]
-    fn the_password_is_asked_for_again_after_ten_minutes() {
-        let dir = std::env::temp_dir().join(format!("solarpds-{}-pages-ten", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let store = Store::open(&dir.join("s.db")).unwrap();
-        let (did, now) = ("did:web:owner.test", unix_micros());
-        let key = SigningKey::from_bytes(Curve::K256, &[1; 32]).unwrap();
-        store.create_account(did, &key, now).unwrap();
-        let account = store.account(did).unwrap().unwrap();
-        let password = store.set_account_password(&account, false, now).unwrap();
-        let hostname = "pds.test".to_owned();
-        let app = Mutex::new(App::new(store, Config { hostname }).unwrap());
-        let mut memory = Memory::new("pds.test", &[1; 32], &[2; 32]);
-        let call = Call {
-            route: crate::oauth::Route::Account,
-            method: crate::oauth::Method::Post,
-            query: None,
-            content_type: Some("application/x-www-form-urlencoded".into()),
-            proofs: crate::oauth::Proofs::None,
-            origin: None,
-            fetch_site: None,
-            from: None,
-        };
-        let send = |memory: &Memory, with: &str| {
-            let body = format!("handle={did}&{with}");
-            let answer = sessions(Office::new(&app, memory), &call, body.as_bytes());
-            let crate::respond::Body::Bytes(page) = answer.body else {
-                panic!("a page that is not bytes");
-            };
-            (answer.status, String::from_utf8(page).unwrap())
-        };
-        let (status, page) = send(&memory, &format!("password={password}"));
-        assert_eq!(status, 200, "{page}");
-        let ticket = page.split_once("name=\"ticket\" value=\"").unwrap().1;
-        let ticket = format!("ticket={}", ticket.split_once('"').unwrap().0);
-        memory.pass(std::time::Duration::from_secs(9 * 60));
-        assert_eq!(send(&memory, &ticket).0, 200);
-        memory.pass(std::time::Duration::from_secs(2 * 60));
-        let (status, page) = send(&memory, &ticket);
-        assert_eq!(status, 400, "{page}");
-        assert!(page.contains("It is over ten minutes"), "{page}");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_day_is_written_as_people_write_one() {
-        assert_eq!(day(1_798_000_000_000_000), "23\u{a0}Dec\u{a0}2026");
-        assert_eq!(day(0), "01\u{a0}Jan\u{a0}1970");
     }
 }

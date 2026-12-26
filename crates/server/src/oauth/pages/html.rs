@@ -18,8 +18,9 @@ use super::places::Let;
 use super::{host_of, name_of, power};
 use crate::respond::{Body, Response};
 use solarpds_oauth::include;
-use solarpds_store::Power;
+use solarpds_store::{Power, PowerState};
 use std::borrow::Cow;
+use std::path::Path;
 
 /// HTML being written.
 pub(super) struct Html(String);
@@ -324,6 +325,74 @@ pub(super) fn crumbs(html: &mut Html, origin: &str, here: &'static str) {
     );
 }
 
+/// Writes why nothing can be written to this server just now, on black at the head of a
+/// page, if that is so: the state it is in, or its clock.
+pub(super) fn closed(html: &mut Html, power: &Power, ahead: bool) {
+    // The clock is said first. It is what somebody has to put right.
+    let why = if ahead {
+        "The clock of this server is wrong.</strong> Writes are closed until it is right: another server says it is an hour and more ahead. Everything can be read"
+    } else {
+        match power.state {
+            PowerState::Awake | PowerState::Thrifty => return,
+            PowerState::WindingDown => {
+                "Winding down.</strong> Writes are closed. The store is being put in order so that the power can go. Everything can still be read"
+            }
+            PowerState::Asleep => {
+                "Asleep.</strong> Writes are closed. The store is in order, and the power can go. Until it does, everything can still be read"
+            }
+            PowerState::Waking => {
+                "Waking.</strong> Writes are closed until the clock and the store have been checked. Everything can be read"
+            }
+        }
+    };
+    html.put("<p class=\"shut\"><strong>")
+        .put(why)
+        .put(", and apps can be let in and signed out.</p>");
+}
+
+/// Begins a line for somebody to type on the machine this server is on: the program, what
+/// it is to do, and where the store is. The caller writes what comes after, and `</pre>`.
+///
+/// `store` is where the store is, and is given for the owner of the box alone. Nobody else
+/// is told where anything is on it, and has a line to send to whoever runs it.
+pub(super) fn typed<'a>(
+    html: &'a mut Html,
+    command: &'static str,
+    store: Option<&Path>,
+) -> &'a mut Html {
+    html.put("<pre>");
+    let store = match store {
+        Some(path) => {
+            if path.starts_with("/var/lib/solarpds") {
+                // Where the service has it, which runs as somebody of its own.
+                html.put("sudo -u solarpds ");
+            }
+            quoted(&path.to_string_lossy())
+        }
+        None => "<store>".into(),
+    };
+    html.put("solarpds ").put(command).put(" ").say(&store)
+}
+
+/// A path as a shell takes it for one word.
+fn quoted(path: &str) -> String {
+    let plain = |c: char| c.is_alphanumeric() || "/._-".contains(c);
+    if path.chars().all(plain) {
+        path.into()
+    } else {
+        format!("'{}'", path.replace('\'', "'\\''"))
+    }
+}
+
+/// The day of a time in microseconds, by UTC, such as `2 Dec 2026`. Its parts stay on one
+/// line.
+pub(super) fn day(micros: u64) -> String {
+    let mut date = Vec::new();
+    solarpds_http::http_date(micros / 1_000_000, &mut date);
+    let day = String::from_utf8_lossy(date.get(5..16).unwrap_or_default());
+    day.trim_start_matches('0').replace(' ', "\u{a0}")
+}
+
 /// Writes the places one can go to from a page.
 ///
 /// For somebody who is signed in each is a button of the one form that
@@ -617,6 +686,76 @@ mod tests {
         let mut html = Html::new();
         html.say("a\u{0}b\n\u{202e}c\u{2066}\u{200b}\u{85}\u{feff}\u{e0041}d caf\u{e9} \u{65e5}");
         assert_eq!(html.0, "abcd caf\u{e9} \u{65e5}");
+    }
+
+    #[test]
+    fn a_day_is_written_as_people_write_one() {
+        assert_eq!(day(1_798_000_000_000_000), "23\u{a0}Dec\u{a0}2026");
+        assert_eq!(day(0), "1\u{a0}Jan\u{a0}1970");
+    }
+
+    #[test]
+    fn a_line_to_type_is_whole_for_the_owner_and_names_no_place_to_anybody_else() {
+        let line = |store: Option<&str>| {
+            let mut html = Html::new();
+            typed(&mut html, "accounts", store.map(Path::new)).put("</pre>");
+            html.0
+        };
+        for (store, says) in [
+            (
+                Some("/var/lib/solarpds/store.db"),
+                "sudo -u solarpds solarpds accounts /var/lib/solarpds/store.db",
+            ),
+            (Some("s.db"), "solarpds accounts s.db"),
+            (
+                Some("/my disk/<it's>.db"),
+                "solarpds accounts &#39;/my disk/&lt;it&#39;\\&#39;&#39;s&gt;.db&#39;",
+            ),
+            (None, "solarpds accounts &lt;store&gt;"),
+        ] {
+            assert_eq!(line(store), format!("<pre>{says}</pre>"));
+        }
+    }
+
+    #[test]
+    fn a_page_begins_with_why_nothing_can_be_written() {
+        for (state, ahead, says) in [
+            (PowerState::Awake, false, ""),
+            (PowerState::Thrifty, false, ""),
+            (
+                PowerState::Awake,
+                true,
+                "The clock of this server is wrong.",
+            ),
+            (
+                PowerState::Asleep,
+                true,
+                "The clock of this server is wrong.",
+            ),
+            (PowerState::Asleep, false, "Asleep."),
+            (PowerState::WindingDown, false, "Winding down."),
+            (PowerState::Waking, false, "Waking."),
+        ] {
+            let power = Power {
+                state,
+                battery: None,
+                retry_after: None,
+                since_micros: 0,
+                set_this_boot: false,
+            };
+            let mut html = Html::new();
+            closed(&mut html, &power, ahead);
+            if says.is_empty() {
+                assert_eq!(html.0, "", "{state:?}");
+                continue;
+            }
+            let begins = format!("<p class=\"shut\"><strong>{says}</strong> Writes are closed");
+            assert!(html.0.starts_with(&begins), "{}", html.0);
+            assert!(
+                html.0
+                    .ends_with(" read, and apps can be let in and signed out.</p>")
+            );
+        }
     }
 
     #[test]
