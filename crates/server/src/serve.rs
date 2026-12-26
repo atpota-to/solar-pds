@@ -35,6 +35,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+mod looking;
+
+use looking::Looking;
+
 /// The bounds a connection is held to.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
@@ -277,6 +281,8 @@ struct Shared {
     proxy_turn: Condvar,
     /// How much the log was told lately of what could not be passed on.
     not_passed_on: Mutex<Said>,
+    /// When the identities of the accounts are looked at.
+    looking: Mutex<Looking>,
 }
 
 /// A share of the memory for answers from other services: 2 MiB while the
@@ -892,11 +898,10 @@ fn serve_with(
         proxying: Mutex::new(0),
         proxy_turn: Condvar::new(),
         not_passed_on: Mutex::new(Said::new()),
+        looking: Mutex::new(Looking::new(Instant::now())),
     });
     listen_for_news(&shared);
-    // Nothing goes through a door that is over, whether its row is there or not. While
-    // writes are closed it stays, for the next time.
-    let _ = shared.app().store().clear_doors(oauth::unix_micros());
+    shared.begin_looking();
     // What another server was to be told when this one stopped is still to be
     // told.
     shared.notifier.heard(shared.app().store());
@@ -1194,6 +1199,7 @@ fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, place: &Place, first: bool) -
                 if !place.busy() {
                     return Ok(Next::Close);
                 }
+                shared.look();
                 let dpop = oauth::brings_proof(&request);
                 if let Some(mut call) = oauth::call(&request) {
                     call.from = client_key(

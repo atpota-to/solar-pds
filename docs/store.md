@@ -262,6 +262,7 @@ DRISL, and a field that a version of the program does not know stays in it.
 | `still:<did>` | that no writes to the account are taken while a door out or `move-out` has it copied, with a place and an end for each | with what it was for |
 | `door:<did>` | a door that the owner opened for a move: its terms, its end, and its pass and code as SHA-256 | when it is closed, is over, or the account has left |
 | `plc-rotation:<number>` | the store's own rotation keys from before the newest, which is `plc-rotation` | never |
+| `served` | the address of the last server on this store and the PLC directory that it asks, for `wake` and `delete-account` | never |
 
 What the directory said is acted on only in a transaction that finds all as it
 was when the directory was asked: the same operation, the same door, the same

@@ -596,9 +596,10 @@ runs at all. Two threads wait for a time of their own, and each does so only
 while it has something to do: the one that [asks relays](#asking-relays),
 which waits for the next write once all is asked for, and the one that tells
 other servers what was written in a [space](spaces.md), which ends when they
-have all heard. Taking a waiting connection's place is
-done by the thread that accepts connections: it shuts the waiting connection's
-socket, which wakes that connection's thread.
+have all heard. A third, which [looks at the identities](#looking-at-the-identities),
+is there for as long as a look takes and waits only for answers. Taking a
+waiting connection's place is done by the thread that accepts connections: it
+shuts the waiting connection's socket, which wakes that connection's thread.
 
 A connection waiting on its client holds nothing anyone else needs, so neither a
 crowd of silent connections nor one that keeps the start of its next request
@@ -897,12 +898,14 @@ only over HTTPS, only at public addresses, looked up once and connected to
 as found, with one deadline for the whole of it.
 
 The server asks the PLC directory for the documents of people who live elsewhere,
-for [spaces](spaces.md) and for the lists of permissions that apps name. That is
+for [spaces](spaces.md) and for the lists of permissions that apps name, and for the
+[operations of its own accounts](#looking-at-the-identities). That is
 `https://plc.directory`, asked in the stricter way too, unless `solarpds serve --plc
 <url>` gives another: an `https://` address, or `http://` on this machine only, as for
 trying things out where nothing may reach the internet. Whoever keeps that directory
 says who everybody with a `did:plc` is, so it is not a thing to change on a server that
-people use. The commands that ask a directory have a `--plc` of their own, and are not
+people use. `wake` and `delete-account` go by the directory that the last server on the
+store went by. The other commands that ask one have a `--plc` of their own, and are not
 told by this one.
 
 A directory on this machine is a way in for nobody else. Of all that the server reads
@@ -921,6 +924,49 @@ Reading the system's roots instead of compiling Mozilla's in was measured
 too: 37,760 bytes smaller and one crate more, at the price of a box whose
 trust depends on what its system holds. Compiled in, they change with each
 release of the program.
+
+## looking at the identities
+
+What a DID says can change without this server: its owner moves the account with a tool
+of others, somebody has a rotation key who should not, or the whole store is a copy that
+was put back and older than what the directory has. So the server looks at the DID of
+every account ([what it holds against what](identity.md#an-operation-on-its-way)) as it
+starts, and once a day beside a request of any kind. There is no timer for it: a server
+that nobody asks anything does not wake.
+
+- **Nobody waits for it.** It has a thread of its own, which ends with it, and the store
+  is taken only once an answer is there. With a directory that sends a byte at a time,
+  posts and reading go on as ever.
+- **One account after the other**, ten seconds for each at the most. After 25 seconds
+  of waiting for nothing the rest are left for the next time.
+- **Only an answer is a look.** Whoever could not be read is asked for again after a
+  minute, then after ten, then every hour, each time beside a request. The log says
+  that once. The others have their next look a day after the last all the same.
+- **What it finds is a line in the log**, with the command that sees to it, and
+  `solarpds accounts` shows it too. An account whose DID names another key takes no
+  writes from then on: 503 with `Retry-After`. That is taken back by a look which
+  finds the DID naming its key again.
+- **What was on its way is settled**, and a door that is over is closed.
+- **Not while the store sleeps or winds down**: it may be being copied.
+
+Before the first request the server also says by what the store has, so without waiting
+for anybody, which accounts have a door, which have an operation on its way, and which
+take no writes and why.
+
+`solarpds wake` looks before it opens writes, so that a copy which was put back takes no
+post for an account that has moved away since. It asks for four accounts at once and
+waits ten seconds for all of them together. Without an answer it says so and opens. It
+goes by the address and the directory that the last server on the store noted as it
+started. On a store that no server has noted anything in, it does not look.
+
+A server whose name is one of those kept for tests, such as `pds.test` or
+`pds.example.com`, asks for nobody unless it was given a directory with `--plc`. No DID
+can name it, and nothing that is tried out should ask the public directory.
+
+[Tried](../crates/cli/tests/looking.rs) with the program against a directory on this
+machine: with nobody there, with one that drips, with thirty accounts at one that takes
+0.4 seconds for each answer, which `wake` was through with in some three seconds, and
+with a copy put back after the account had moved.
 
 ## a store that another program is writing to
 

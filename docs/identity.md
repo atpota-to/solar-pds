@@ -146,6 +146,9 @@ these that is so: the DID names this server, which has no key for the account; i
 was ended; it names another key while the account is active, which stops its
 writes; it names this server, and the account is not active; it names this server
 by another address; it was changed by an operation that this store knows nothing of.
+Of an account that was deleted here it is only asked whether its DID names this
+server. Who looks, and when, is under
+[looking at the identities](server.md#looking-at-the-identities).
 
 `crates/server/tests/identity_trails.rs` runs all of this in random orders: the
 commands one after the other and one inside another, cut off anywhere, with
@@ -836,8 +839,10 @@ its own domain's document.
   repo in the place of a newer one. Its records keep the older revision, so
   whoever then asks `getRepo` for what is new since the newer one is not given
   them, and has to read the whole repo once.
-- **Looking up the documents of the accounts here** by itself.
+- **Keeping the documents of the accounts here up to date** by itself.
   `create-account`, `spaces on` and the moves keep what the directory gives
-  them, and any other change is given to the store with `solarpds identity`.
+  them, and any other change is given to the store with `solarpds identity`. The
+  server looks at the operations of its accounts once a day, but only for what
+  somebody has to see to.
   The documents of other people are looked up where spaces and
   [OAuth](oauth.md) need them, `did:web` among them.

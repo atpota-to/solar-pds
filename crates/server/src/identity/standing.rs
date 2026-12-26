@@ -1,0 +1,73 @@
+//! How an account stands between this server and another, in words: its door, what is on its
+//! way for its DID, and why nothing can be written to it. By what the store has: nobody is
+//! asked.
+
+use solarpds_repo::datetime;
+use solarpds_store::{Door, Error, Operation, Store, Then};
+
+/// What there is to say of the door, the operation that is on its way and the writes of a
+/// DID, each in a line. Nothing for an account that simply lives here.
+pub fn standing(store: &Store, did: &str, now_micros: u64) -> Result<Vec<String>, Error> {
+    let before = store.before(did)?;
+    let time = store.latest_time(now_micros)?;
+    let mut lines = Vec::new();
+    lines.extend(before.door.as_ref().map(|door| of_door(door, time)));
+    lines.extend(before.operation.as_ref().map(of_operation));
+    if let Some(no) = store.no_writes(did, now_micros)? {
+        let until = no.until.map(|until| format!(" until {}", datetime(until)));
+        lines.push(format!(
+            "takes no writes{}: {no}",
+            until.as_deref().unwrap_or_default()
+        ));
+    }
+    Ok(lines)
+}
+
+/// What there is to say of a door.
+fn of_door(door: &Door, time: u64) -> String {
+    let which = match &door.terms.to {
+        Some(to) => format!("a door out to {}", to.address),
+        None => "a door in".to_owned(),
+    };
+    if !door.is_open(time) {
+        return format!("{which} is over since {}", datetime(door.end));
+    }
+    let done = match (door.active, door.signed_in) {
+        (Some(active), _) => format!("the account is active here since {}", datetime(active)),
+        (None, None) => "nobody has signed in at it".to_owned(),
+        (None, Some(at)) => format!("somebody signed in at it on {}", datetime(at)),
+    };
+    let taken = match door.is_out() {
+        true => String::new(),
+        false => format!(", {} MB have come through it", door.taken / 1_000_000),
+    };
+    let code = match (door.has_code(), door.code_used) {
+        (_, true) => ", and an operation was signed for its code",
+        (true, false) => ", and it has a code that is not used",
+        (false, false) => "",
+    };
+    format!(
+        "{which} is open until {}: {done}{taken}{code}",
+        datetime(door.end)
+    )
+}
+
+/// What there is to say of an operation that is on its way.
+fn of_operation(kept: &Operation) -> String {
+    let server = kept.signed.state().pds().unwrap_or("no server");
+    let server = solarpds_fetch::printable(server.as_bytes(), 200);
+    let who = match kept.is_handed_out() {
+        true => "It was handed out, and whoever has it can send it at any time",
+        false => "Nobody has seen it in the directory yet",
+    };
+    let to = match kept.maker.then() {
+        Then::Leave => "leave for",
+        Then::Arrive => "arrive at",
+        Then::Change => "be changed, at",
+    };
+    format!(
+        "an operation of `solarpds {}` is on its way that has the DID {to} {server}. {who}. The \
+         same command goes on with it, or takes it back with `--close`",
+        kept.maker.name()
+    )
+}

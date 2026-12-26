@@ -143,7 +143,11 @@ server's part goes:
    that `wake` opens without it.
 3. SQLite's quick check of the whole file finds nothing wrong. Opening the
    store has already replayed the write-ahead log.
-4. Writes open: the state is awake. This is done from waking; from asleep,
+4. The identities of the accounts are [looked
+   at](server.md#looking-at-the-identities), all of them within ten seconds, so that a
+   store that was put back from a copy takes nothing for an account that has moved
+   since. Without an answer writes open all the same, and `wake` says so.
+5. Writes open: the state is awake. This is done from waking; from asleep,
    as `wind-down` leaves a box it has finished with, if it was asleep when
    `wake` began and no `wind-down` was still running then (a wind-down that
    runs while `wake` does stands, and `wake` says to run it again if the
@@ -158,7 +162,8 @@ server's part goes:
    not yet be right: one from another boot, one with no boot, or any on a
    machine whose kernel names none. The hourly clearing makes up for it
    once writes are open.
-5. Each relay given with `--crawl` is asked to read the server again,
+   What was on its way for an account's identity is settled then.
+6. Each relay given with `--crawl` is asked to read the server again,
    under `--hostname`, so that relays that marked it gone while it slept
    come back from their cursors. Asked after writes open, so that a relay
    slow to answer, or not there, keeps nothing closed. This asks once. A server
