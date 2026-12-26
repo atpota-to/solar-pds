@@ -228,7 +228,8 @@ somebody's own, and is never written to or deleted.
 What an app asks to be written on a full disk is refused with 503 and
 `NotEnoughResources`, "This server has no room left on its disk.", and the log
 says so too. The store is whole after that, and what was written before is still
-served. Signing in is refused as well, since a session is written down. All this
+served. Signing in is refused as well, since a session is written down: with OAuth
+also with 503, and the code that it has for this, `temporarily_unavailable`. All this
 was tried on disks of 40 to 80 MB in memory, and on ones of 90 and 100 MB in a file,
 with ext4: one app signed out while it uploaded and wrote, two apps signed out one
 after the other while both wrote, and `wind-down` during four uploads, twenty times.

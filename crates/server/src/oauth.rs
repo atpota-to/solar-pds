@@ -145,7 +145,13 @@ impl From<solarpds_store::Error> for Fault {
             // line, which ends.
             return Fault::later("the store is busy: try again soon");
         }
-        Fault::ours(error)
+        let is_full = error.is_full();
+        let ours = Fault::ours(error);
+        if is_full {
+            // The owner can make some, and nothing is wrong with the request.
+            return Fault::later("this server has no room left on its disk");
+        }
+        ours
     }
 }
 
@@ -408,4 +414,20 @@ pub(crate) fn brings_proof(request: &Request<'_>) -> bool {
             .header("authorization")
             .and_then(|header| header.split(' ').next())
             .is_some_and(|scheme| scheme.eq_ignore_ascii_case("dpop"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn an_app_is_told_to_come_back_when_the_disk_is_full() {
+        // As any other write is answered then, with the code that OAuth has for it.
+        let fault = |kind| Fault::from(solarpds_store::Error::Io(Error::from(kind)));
+        let full = fault(ErrorKind::StorageFull);
+        assert_eq!((full.status, full.code), (503, "temporarily_unavailable"));
+        let other = fault(ErrorKind::PermissionDenied);
+        assert_eq!((other.status, other.code), (500, "server_error"));
+    }
 }
