@@ -3,6 +3,7 @@
 
 use super::html::{Html, crumbs, cut, day};
 use super::places::{Age, Let, Place, go, visit};
+use super::power::{Said, tell};
 use super::{Stop, field, name_of, theirs};
 use crate::oauth::{Call, Office, hold, unix_micros};
 use crate::respond::Response;
@@ -47,7 +48,16 @@ fn ended(
         for id in store.end_oauth_sessions(account)? {
             hold(seen).forget(&SessionId::from_bytes(id));
         }
-        return Ok(Some("Every app is signed out.".into()));
+        // What came in with an app password goes on, and whoever has lost a phone has to know.
+        let more = if store
+            .app_password_sessions(account, unix_micros())?
+            .is_empty()
+        {
+            ""
+        } else {
+            " What signed in with an app password is not: revoke the app password to end that."
+        };
+        return Ok(Some(format!("Every app you let in is signed out.{more}")));
     }
     let Some(id) = SessionId::parse(end) else {
         return Err(super::garbled());
@@ -145,12 +155,16 @@ fn called(session: &OauthSession) -> &str {
 fn entry(html: &mut Html, session: &OauthSession, me: &str) {
     let who = called(session);
     let (signed_in, renewed) = (day(session.created), day(session.refreshed));
+    // With the time of day: the same app may have come in twice on one, and only one of the
+    // two is on the phone that was lost.
+    let secs = i64::try_from(session.created / 1_000_000).unwrap_or(0);
+    let at = [Said::Text(&signed_in), Said::Clock(secs)];
     html.put("<li><h2>")
         .say(who)
         .put("</h2><p class=\"soft\"><code>")
         .say(&cut(&session.client_id, ID_SHOWN))
-        .put("</code></p><p>Signed in on ")
-        .say(&signed_in);
+        .put("</code></p>");
+    tell(html, "<p>Signed in on \u{1}, \u{1} UTC", &at);
     if signed_in != renewed {
         html.put(", last renewed on ").say(&renewed);
     }
@@ -181,10 +195,9 @@ fn entry(html: &mut Html, session: &OauthSession, me: &str) {
     html.put("</details><button name=\"end\" value=\"")
         .say(&SessionId::from_bytes(session.id).to_string())
         .put("\" aria-label=\"Sign out of ")
-        .say(who)
-        .put(", signed in on ")
-        .say(&signed_in)
-        .put("\">Sign out</button></li>");
+        .say(who);
+    let says = ", signed in on \u{1}, \u{1} UTC\">Sign out</button></li>";
+    tell(html, says, &at);
 }
 
 #[cfg(test)]

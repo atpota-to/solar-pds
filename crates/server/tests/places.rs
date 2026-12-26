@@ -684,6 +684,56 @@ fn every_page_has_the_guards_and_one_style_sheet_that_the_policy_knows() {
     }
 }
 
+/// Somebody who has lost a phone presses the one button that says all of them.
+#[test]
+fn signing_out_of_all_apps_says_which_go_on() {
+    let server = start("places-all");
+    Client::public(1).sign_in(&server, "atproto");
+    let phone = session(&server, &server.app_password);
+    assert_eq!(phone.status, 200);
+    let ticket = value(&body(&enter(&server, "/account")), "ticket");
+    let all = [("handle", DID), ("ticket", &*ticket), ("end", "all")];
+    let text = body(&send(&server, "/account/apps", &all));
+    assert!(
+        text.contains(
+            "role=\"status\">Every app you let in is signed out. What signed in with an app \
+             password is not: revoke the app password to end that.</p>"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("<li><b>phone</b><span>Signed in once"));
+}
+
+/// The same app on a phone that was lost and on one that was not.
+#[test]
+fn two_sessions_of_an_app_on_one_day_can_be_told_apart() {
+    let server = start("places-same-app");
+    for phone in 1..=2 {
+        Client::public(phone).sign_in(&server, "atproto");
+    }
+    let conn = rusqlite::Connection::open(&server.path).unwrap();
+    let first = "UPDATE oauth_session SET created = created - 120000000
+        WHERE id = (SELECT min(id) FROM oauth_session)";
+    assert_eq!(conn.execute(first, []).unwrap(), 1);
+    let text = body(&enter(&server, "/account/apps"));
+    let after = |before: &str| {
+        let said = text.split(before).skip(1);
+        let said: Vec<&str> = said
+            .map(|says| says.split(" UTC").next().unwrap())
+            .collect();
+        assert_eq!(said.len(), 2, "{before}: {text}");
+        assert_ne!(said[0], said[1], "{text}");
+        // Such as 26 Dec 2026, 13:42.
+        assert!(
+            said.iter()
+                .all(|when| when.ends_with(|c: char| c.is_ascii_digit()))
+        );
+        assert!(said.iter().all(|when| when.len() < 24), "{said:?}");
+    };
+    after("<p>Signed in on ");
+    after("aria-label=\"Sign out of app.example.com, signed in on ");
+}
+
 #[test]
 fn all_of_it_works_while_the_server_sleeps() {
     let server = start("places-asleep");
@@ -703,7 +753,7 @@ fn all_of_it_works_while_the_server_sleeps() {
     assert_eq!(page.status, 200, "{}", page.text());
     let all = [("handle", DID), ("ticket", &*ticket), ("end", "all")];
     let text = body(&send(&server, "/account/apps", &all));
-    assert!(text.contains("Every app is signed out."));
+    assert!(text.contains("role=\"status\">Every app you let in is signed out.</p>"));
     let made = kept(&server)[0].created.to_string();
     let fields = [("handle", DID), ("ticket", &*ticket), ("revoke", &*made)];
     assert!(body(&send(&server, PASSWORDS, &fields)).contains("phone is revoked"));
