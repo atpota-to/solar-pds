@@ -3,10 +3,12 @@
 //! its words, by asking both.
 
 use serde_json::{Value as Json, json};
-use solarpds_drisl::{Value, from_json};
+use solarpds_drisl::{Value, from_json, from_plain_json};
 use solarpds_repo::plc::{self, State};
 use solarpds_repo::{Curve, SigningKey};
-use solarpds_testkit::plc::{Answer, Directory, How, Ledger, Refusal, WINDOW_MS, json as sent};
+use solarpds_testkit::plc::{
+    Answer, Directory, How, Ledger, Refusal, WINDOW_MS, in_base58, json as sent,
+};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
@@ -62,6 +64,39 @@ fn changed(op: &Value, field: &str, to: &Json) -> Value {
     let mut op: Json = serde_json::from_slice(&sent(op)).unwrap();
     op[field] = to.clone();
     from_json(op.to_string().as_bytes()).unwrap()
+}
+
+/// The reference reads an operation as plain JSON and a CID in more ways than one. Whoever
+/// means harm can send what is written so, and it has to be there for the tests as well.
+#[test]
+fn an_operation_that_is_written_oddly_is_taken() {
+    let (mut ledger, did, genesis) = begun();
+    let odd = |change: fn(&mut Json)| {
+        let op = state(&[2], "two").operation(plc::cid(&genesis).as_ref());
+        let mut op: Json = serde_json::from_slice(&sent(&op)).unwrap();
+        change(&mut op);
+        let op = from_plain_json(op.to_string().as_bytes()).unwrap();
+        plc::sign(&op, &key(3)).unwrap()
+    };
+    let cid = plc::cid(&genesis).unwrap();
+    let base58 = in_base58(&cid);
+    assert!(base58.starts_with("zdpu") && base58.len() == 49, "{base58}");
+    let written = plc::sign(&changed(&genesis, "prev", &json!(base58)), &key(3)).unwrap();
+    let link = odd(|op| op["services"]["$link"] = json!({"type": "Any", "endpoint": "x"}));
+    let bytes = odd(|op| {
+        op["verificationMethods"] = json!({"$bytes": op["rotationKeys"][0]});
+    });
+    for op in [written, link, bytes] {
+        let mut ledger = ledger.clone();
+        let answer = ledger.answer("POST", &format!("/{did}"), &sent(&op));
+        assert_eq!(answer.status, 200, "{}", text(&op));
+        assert_eq!(ledger.log(&did), [genesis.clone(), op]);
+    }
+    // Half of a pair is what stands for it in UTF-8, and is signed as that.
+    let half = odd(|op| op["alsoKnownAs"] = json!(["at://\u{fffd}"]));
+    let body = text(&half).replace('\u{fffd}', "\\ud83d");
+    let answer = ledger.answer("POST", &format!("/{did}"), body.as_bytes());
+    assert_eq!(answer.status, 200, "{body}");
 }
 
 /// Whether each operation that was ever taken for a DID is undone.

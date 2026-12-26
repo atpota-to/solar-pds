@@ -331,7 +331,7 @@ fn texts(value: Option<&Value>, name: &'static str) -> Result<Vec<String>, PlcEr
 /// The operation that this one follows. The directory compares CIDs and not how they are
 /// written, so it takes one in any base that the reference's library reads, and with padding.
 /// One that is not read here would hide from an account's owner what somebody did to its DID.
-fn prev_of(op: &Map) -> Result<Option<Cid>, PlcError> {
+pub fn prev_of(op: &Map) -> Result<Option<Cid>, PlcError> {
     let text = match op.get("prev") {
         Some(Value::Null) => return Ok(None),
         Some(Value::Text(text)) => text,

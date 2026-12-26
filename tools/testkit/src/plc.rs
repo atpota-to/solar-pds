@@ -38,7 +38,7 @@
 //! `tools/compare-plc.sh` puts some two thousand requests to both and holds that they
 //! answer the same.
 
-use solarpds_drisl::{Cid, Value, from_json, sha256, to_json};
+use solarpds_drisl::{Cid, Value, from_plain_json, sha256, to_json};
 use solarpds_repo::plc::{self, PlcError, State};
 use solarpds_repo::{PublicKey, token::from_base64url};
 use std::io::{Read, Write};
@@ -306,17 +306,15 @@ impl Ledger {
             Shape::Operation(_, prev) => prev.unwrap_or_default(),
             Shape::Tombstone(prev) => prev,
         };
-        let followed = standing
-            .iter()
-            .position(|there| there.cid.to_string() == prev);
-        let Some(followed) = followed else {
-            // What is no CID at all the reference trips over.
-            let is_one = prev.is_empty() || Cid::parse(prev).is_ok();
-            return Err(match is_one {
-                true => Refusal::misordered(),
-                false => Refusal::internal(),
-            });
+        // CIDs are compared, and not how they are written. What is none at all the reference
+        // trips over.
+        let prev = match op {
+            Value::Map(op) if !prev.is_empty() => plc::prev_of(op),
+            _ => Ok(None),
         };
+        let prev = prev.map_err(|_| Refusal::internal())?;
+        let followed = standing.iter().position(|there| Some(there.cid) == prev);
+        let followed = followed.ok_or_else(Refusal::misordered)?;
         let (before, undone) = standing.split_at(followed + 1);
         let Some(state) = before.last().and_then(|there| there.state()) else {
             return Err(Refusal::misordered());
@@ -428,7 +426,7 @@ impl Ledger {
         if body.len() > MAX_BODY {
             return Answer::refusal(413, "request entity too large");
         }
-        let (Ok(op), Ok(said)) = (from_json(body), std::str::from_utf8(body)) else {
+        let (Ok(op), Ok(said)) = (from_plain_json(body), std::str::from_utf8(body)) else {
             return Answer::refusal(400, "the body is not JSON");
         };
         match self.take_as_said(did, &op, said, self.now_ms()) {
@@ -555,6 +553,27 @@ fn encoded(value: &Value) -> Vec<u8> {
     bytes
 }
 
+/// A CID in base58, as hardly anybody writes one and as the directory reads it all the same.
+pub fn in_base58(cid: &Cid) -> String {
+    const ALPHABET: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    let mut digits: Vec<u32> = Vec::new();
+    for byte in cid.as_bytes() {
+        let mut carry = u32::from(*byte);
+        for digit in &mut digits {
+            carry += *digit << 8;
+            *digit = carry % 58;
+            carry /= 58;
+        }
+        while carry > 0 {
+            digits.push(carry % 58);
+            carry /= 58;
+        }
+    }
+    let digits = digits.iter().rev();
+    let digits = digits.map(|digit| char::from(ALPHABET[*digit as usize]));
+    std::iter::once('z').chain(digits).collect()
+}
+
 /// A value as the JSON that goes over the wire.
 pub fn json(value: &Value) -> Vec<u8> {
     let mut json = Vec::new();
@@ -658,7 +677,7 @@ impl Asked {
 
     /// The operation that was sent.
     pub fn op(&self) -> Value {
-        from_json(&self.body).unwrap()
+        from_plain_json(&self.body).unwrap()
     }
 }
 

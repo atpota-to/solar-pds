@@ -8,11 +8,11 @@
 //! wrongly. The same seed, which can be given, makes the same history.
 
 use serde_json::{Value as Json, json};
-use solarpds_drisl::{Value, from_json};
+use solarpds_drisl::{Cid, Value, from_plain_json as from_json};
 use solarpds_repo::plc::{self, State};
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_testkit::Rng;
-use solarpds_testkit::plc::{Ledger, json as sent};
+use solarpds_testkit::plc::{Ledger, in_base58, json as sent};
 use std::time::Duration;
 
 /// Everything that was asked, and what it was asked of.
@@ -208,6 +208,21 @@ fn malformed(asked: &mut Asked) {
                 json!("did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK")
         },
         |op| op["verificationMethods"]["other"] = json!("a key"),
+        // What is something of its own in atproto's JSON is a name as any other here.
+        |op| op["verificationMethods"] = json!({"$link": op["rotationKeys"][0]}),
+        |op| op["verificationMethods"] = json!({"$bytes": op["rotationKeys"][0]}),
+        |op| op["services"] = json!({"$link": {"type": "Another", "endpoint": "nowhere"}}),
+        // The one before in other ways to write a CID.
+        |op| {
+            if let Some(prev) = op["prev"].as_str() {
+                op["prev"] = json!(in_base58(&Cid::parse(prev).unwrap()));
+            }
+        },
+        |op| {
+            if let Some(prev) = op["prev"].as_str() {
+                op["prev"] = json!(format!("{prev}="));
+            }
+        },
         |op| op["rotationKeys"] = json!([]),
         |op| {
             op["rotationKeys"] = json!("did:key:zQ3shXjHeiBuRCKmM36cuYnm7YEMzhGnCmCyW92sRJ9pribSF")
