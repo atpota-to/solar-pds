@@ -976,12 +976,6 @@ fn deactivate(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// What a command or a flag says that has its name and nothing behind it yet. None of
-/// them goes into a release: a test in `tests/not_made_yet.rs` finds each.
-fn not_made(what: &str) -> String {
-    format!("{what} is not made yet")
-}
-
 /// Gives the store the signing key of an account it holds.
 fn signing_key(args: &[String]) -> Result<(), String> {
     let any_key = args.iter().any(|a| a == "--any-key");

@@ -20,7 +20,7 @@ pub(crate) use out::{host_of, is_below, server_given};
 
 use crate::moving::{handle_free, typed, writes_open};
 use crate::settling::{halted, settling, taken_back};
-use crate::{ToEnd, USAGE, creating, not_made, now_micros, open, open_to_end};
+use crate::{ToEnd, USAGE, creating, now_micros, open, open_to_end};
 use solarpds_repo::PublicKey;
 use solarpds_repo::plc::{PDS_KIND, PDS_SERVICE, Service, State};
 use solarpds_server::identity::{Halt, Present, same_address};
@@ -107,17 +107,8 @@ impl<'a> Told<'a> {
         terms
     }
 
-    /// The same for a door that is only made for a `did:plc`.
-    fn whose(&self) -> Result<Whose<'a>, String> {
-        let whose = self.whoever()?;
-        if !self.close && !whose.did.starts_with("did:plc:") {
-            return Err(not_made("a door for a DID that is not a did:plc"));
-        }
-        Ok(whose)
-    }
-
     /// The store, and the DID that is meant.
-    fn whoever(&self) -> Result<Whose<'a>, String> {
+    fn whose(&self) -> Result<Whose<'a>, String> {
         let [path, who] = self.plain.as_slice() else {
             return Err(USAGE.into());
         };

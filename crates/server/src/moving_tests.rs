@@ -30,7 +30,7 @@ use std::time::Duration;
 
 /// An account whose identity is at the strict PLC directory.
 #[path = "../../store/tests/common/did.rs"]
-mod known;
+pub(super) mod known;
 
 /// The server that all of them are at.
 const HOST: &str = "pds.test";
@@ -220,8 +220,8 @@ fn letter(is_asked: bool, reply: &Reply) -> char {
 /// Who may ask what. A `+` is that they are let in, whatever comes of it with nothing in
 /// the request. The others are refusals: `A` asks for a token (401), `T` says that this is
 /// not a good one, `F` that a move does not go that far (403), and `5` what is done at the
-/// machine instead, as if there were no such method. None of these reads anything of a body
-/// first. A `b` is a refusal that goes by what the body was.
+/// machine instead, as if there were no such method: no door is ever told that. None of
+/// these reads anything of a body first. A `b` is a refusal that goes by what the body was.
 ///
 /// By column: nobody, an app password, one with privileges, an app with OAuth, a door in
 /// for an account that is not active yet, one for an account that is, one for an account
@@ -238,7 +238,7 @@ A+++FFFFTT app.bsky.feed.getTimeline
 5555+FF+TT com.atproto.identity.getRecommendedDidCredentials
 5555FFF+TT com.atproto.identity.requestPlcOperationSignature
 ++++++++++ com.atproto.identity.resolveHandle
-5555FFF+TT com.atproto.identity.signPlcOperation
+5555FFFbTT com.atproto.identity.signPlcOperation
 5555+FFFTT com.atproto.identity.submitPlcOperation
 ATT+FFFFTT com.atproto.memberspace.listMembers
 ATT+FFFFTT com.atproto.memberspace.putMembers
@@ -380,14 +380,7 @@ fn every_method_is_open_to_those_it_is_for_and_to_nobody_else() {
         }
         add(answer);
         for pair in &doors {
-            // One of a move's that is not made yet says so, to whoever it is for.
-            let (is_asked, reply) = ask(&server, reads, name, &token(pair));
-            row.push(
-                letter(is_asked, &reply)
-                    .to_string()
-                    .replace('5', "+")
-                    .remove(0),
-            );
+            add(ask(&server, reads, name, &token(pair)));
         }
         writeln!(found, "{row} {name}").unwrap();
     }
@@ -1298,8 +1291,6 @@ fn the_directory_is_asked_once_a_minute_for_a_did_and_at_once_after_something_wa
 }
 
 #[test]
-#[ignore = "the methods of a migration answer as if there were none until each is made: this has \
-            to pass before a release"]
 fn nothing_is_released_that_answers_a_door_as_if_it_were_not_made() {
     for (file, text) in [
         ("coming.rs", include_str!("moving/coming.rs")),

@@ -155,6 +155,11 @@ jobs:
       - name: Move an account from the reference and back
         run: tools/compare-moving.sh
 
+      # An account that leaves this server for the reference by the calls
+      # that a tool makes, and what such a tool must not be given.
+      - name: Have a tool take an account to the reference
+        run: tools/compare-leaving.sh
+
       # Bluesky's OAuth clients for Node, for Go and for browsers (in
       # Chromium) sign in to this server, write, refresh and sign out; then
       # the reference PDS and this one are asked the same questions, and

@@ -37,7 +37,7 @@ pub fn let_in(args: &[String]) -> Result<(), String> {
         return if more {
             Err(USAGE.into())
         } else {
-            told.whoever()?.close(told.directory, false)
+            told.whose()?.close(told.directory, false)
         };
     }
     let hostname = hostname.ok_or(USAGE)?;
@@ -48,7 +48,7 @@ pub fn let_in(args: &[String]) -> Result<(), String> {
         ));
     }
     make_store(&told)?;
-    let whose = told.whoever()?;
+    let whose = told.whose()?;
     let us = format!("https://{hostname}");
     let terms = |found: &Found<'_>| {
         may_come(&whose, found, &us)?;

@@ -1,36 +1,9 @@
-//! What the program has a name for and nothing behind it. Whoever makes one of them takes it
-//! out here, and out of the release's way.
+//! That the program has nothing that is only a name: a command, a flag or a way to come to one
+//! that says of itself that it is not made yet.
 
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used)]
 
 use std::path::Path;
-use std::process::Command;
-
-/// The ways to come to something that is not made yet, with as little as gets there.
-const NAMED: [&[&str]; 1] = [&[
-    "let-out",
-    "s.db",
-    "did:web:me.test",
-    "--to",
-    "http://127.0.0.1:1",
-]];
-
-#[test]
-fn what_is_not_made_yet_says_so_and_does_nothing() {
-    let dir = std::env::temp_dir().join(format!("solarpds-not-made-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    drop(solarpds_store::Store::open(&dir.join("s.db")).unwrap());
-    for args in NAMED {
-        let mut run = Command::new(env!("CARGO_BIN_EXE_solarpds"));
-        let ran = run.current_dir(&dir).args(args).output().unwrap();
-        let said = String::from_utf8_lossy(&ran.stderr);
-        assert!(
-            !ran.status.success() && said.contains("is not made yet"),
-            "{args:?}: {said}"
-        );
-    }
-    std::fs::remove_dir_all(&dir).unwrap();
-}
 
 /// Where the sources of the program say that something is not made.
 fn left(dir: &Path, found: &mut Vec<String>) {
@@ -42,7 +15,7 @@ fn left(dir: &Path, found: &mut Vec<String>) {
         }
         let text = std::fs::read_to_string(&path).unwrap();
         for (n, line) in text.lines().enumerate() {
-            if line.contains("not_made(") && !line.starts_with("fn not_made(") {
+            if line.contains("not made yet") {
                 found.push(format!("{}:{}: {}", path.display(), n + 1, line.trim()));
             }
         }
@@ -50,8 +23,6 @@ fn left(dir: &Path, found: &mut Vec<String>) {
 }
 
 #[test]
-#[ignore = "the commands of a migration have their names first and are made one after the other: \
-            this has to pass before a release"]
 fn nothing_is_released_that_is_not_made() {
     let mut found = Vec::new();
     left(

@@ -5,7 +5,8 @@ use crate::moving::{server_did, typed};
 use crate::{USAGE, now_micros};
 use solarpds_server::identity::{has_its_key, same_address};
 use solarpds_server::is_local;
-use solarpds_store::{Destination, Here, Terms};
+use solarpds_store::{Account, Destination, Here, Terms};
+use solarpds_syntax::Handle;
 use std::net::IpAddr;
 
 /// The command.
@@ -29,12 +30,17 @@ pub fn let_out(args: &[String]) -> Result<(), String> {
     let more = told.says_more() || in_did.is_some() || !drop_keys.is_empty();
     let address = match to {
         Some(address) if !told.close => address,
-        None if told.close && !more && !code => return told.whose()?.close(told.directory, forget),
+        None if told.close && !more && !code => {
+            return told.whose()?.close(told.directory, forget);
+        }
         // The code alone, for a door that is there.
         None if code && !more && !told.close => return give_code(&told.whose()?),
         _ => return Err(USAGE.into()),
     };
     let whose = told.whose()?;
+    if code {
+        has_a_code(&whose.did)?;
+    }
     let server = server_did(&address)?;
     let terms = |found: &Found<'_>| {
         let mut terms = told.terms(found);
@@ -103,11 +109,15 @@ pub(crate) fn is_below(handle: &str, host: &str) -> bool {
         .is_some_and(|before| before.is_empty() || before.ends_with('.'))
 }
 
+/// The account that is to go.
+fn account(whose: &Whose<'_>) -> Result<Account, String> {
+    let account = whose.store.account(&whose.did).map_err(|e| e.to_string())?;
+    account.ok_or_else(|| format!("no account {} in that store", whose.did))
+}
+
 /// Refuses an account that cannot go through a door, or would come to harm by it.
 fn may_go(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms) -> Result<(), String> {
-    let (did, state) = (&whose.did, found.state);
-    let account = whose.store.account(did).map_err(|e| e.to_string())?;
-    let account = account.ok_or_else(|| format!("no account {did} in that store"))?;
+    let (did, state, account) = (&whose.did, found.state, account(whose)?);
     if found.now.before.account != Here::Active && found.now.before.operation.is_none() {
         return Err(format!(
             "{did} is not active here, so it does not go from here"
@@ -116,8 +126,7 @@ fn may_go(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms) -> Result<(), Str
     let us = state.pds().unwrap_or_default();
     if !has_its_key(&whose.store, &account, state)? {
         return Err(format!(
-            "the PLC directory names {} for {did}, and another key than this store has: this \
-             server cannot let it go",
+            "{did} names {}, and another key than this store has: this server cannot let it go",
             shown(state.pds(), "no server")
         ));
     }
@@ -136,12 +145,15 @@ fn may_go(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms) -> Result<(), Str
     }
     let ours = whose.our_keys()?;
     let place = keys.iter().position(|key| ours.contains(key));
-    let place = place.ok_or_else(|| {
-        format!("{did} lists no rotation key of this server's, which cannot sign for it then")
-    })?;
+    // A `did:web` has none, and its owner alone can change it.
+    if place.is_none() && !is_web(did) {
+        return Err(format!(
+            "{did} lists no rotation key of this server's, which cannot sign for it then"
+        ));
+    }
     let stays = |key: &&String| !terms.drop_keys.contains(key);
     // Without one, whoever has the pass and the code has the account for good.
-    if !keys.iter().take(place).any(|key| stays(&key)) {
+    if place.is_some_and(|place| !keys.iter().take(place).any(|key| stays(&key))) {
         return Err(format!(
             "{did} has no rotation key above this server's, and whoever has the pass and the code \
              would have the account for good: nobody could take it back. Make a key of your own \
@@ -196,16 +208,17 @@ fn say(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms) -> Result<(), String
             "it stays, below the new server's"
         }
     });
+    let present = found.state.handle();
+    let present = present.filter(|handle| Handle::new(handle).is_ok());
+    let handle = terms.handle.as_deref().or(present);
     if let Some(to) = &terms.to {
         println!(
-            "The door leads to {}, which says that it is {}, and to no other server. The handle \
-             will be {}.",
+            "\nThe door leads to {}, which says that it is {}, and to no other server. The DID will \
+             name {}, and the handle will be {}.",
             to.address,
             to.server,
-            shown(
-                terms.handle.as_deref().or(found.state.handle()),
-                "the one that the tool gives"
-            )
+            to.in_did,
+            handle.unwrap_or("the one that the tool gives")
         );
     }
     println!(
@@ -215,14 +228,84 @@ fn say(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms) -> Result<(), String
          The pass alone lets a tool read everything of the account and make it at the new server. \
          Choose another password there."
     );
+    // What a tool brought there then has not got what came since.
+    let earlier = found.now.before.door.as_ref();
+    let used = earlier.filter(|_| found.door.is_none());
+    if let Some(used) = used.and_then(|door| door.signed_in)
+        && account(whose)?.rev.timestamp_micros() > used
+    {
+        println!(
+            "Somebody signed in at an earlier door, and something was written to the account since. \
+             Whatever was copied then is not all: the repo has to be copied again."
+        );
+    }
+    let to = terms.to.as_ref().map_or("", |to| to.address.as_str());
+    how(whose, found, to, [present, handle]);
+    println!("To close it: {} --close", whose.command("let-out"));
+    Ok(())
+}
+
+/// Gives whole lines to copy for each of the tools that can take an account away.
+fn how(whose: &Whose<'_>, found: &Found<'_>, to: &str, handles: [Option<&str>; 2]) {
+    let did = &whose.did;
     let again = whose.command("let-out");
-    println!("The code for the last step, when the tool asks for it: {again} --code");
-    println!("To close it: {again} --close");
+    let [present, handle] = handles;
+    let present = present.unwrap_or(did);
+    let handle = handle.unwrap_or("'<handle>'");
+    let pass = found.pass.as_deref().unwrap_or("'<the pass from before>'");
+    let is_web = is_web(did);
+    let (first, code) = match is_web {
+        true => (String::new(), "none"),
+        false => (format!("  {again} --code\n"), "'<the code>'"),
+    };
+    println!(
+        "\nThis server has to be running, as `solarpds serve`. With goat, line by line:\n{first}  \
+         goat account login -u {did} -p {pass}\n  \
+         goat account migrate --pds-host {to} --new-handle {handle} --new-password '<another \
+         password>' --new-email '<your mail>' --plc-token {code}\n\
+         A new server that asks for an invite code gets it with --invite-code.\n\
+         With PDS MOOver: the handle is {present}, the password {pass}, the new server {to} and the \
+         new handle {handle}. The other fields are for the new server.\n\
+         To another Solar PDS: `solarpds move-out` goes without this door, which is closed first."
+    );
+    if is_web {
+        println!(
+            "Nothing is signed for a did:web, so the tool stops there, once all is copied, with the \
+             document that you have to publish. After that:\n  \
+             goat account login -u {did} -p '<the other password>' --pds-host {to}\n  \
+             goat account activate\n  \
+             goat account login -u {did} -p {pass} --pds-host {}\n  \
+             goat account deactivate\n",
+            shown(found.state.pds(), "")
+        );
+        return;
+    }
+    println!(
+        "Where a tool tells you to look into your mail: none comes, and `{again} --code` prints the \
+         code. Each code ends the one before it, also one that you have typed already.\n\
+         Once the operation is signed, sign in here with {did} and not with the handle. What \
+         apps do with the account stops here then, and goes on at the new server.\n"
+    );
+}
+
+/// Whether nothing is signed for a DID, as it has no operations.
+fn is_web(did: &str) -> bool {
+    did.starts_with("did:web:")
+}
+
+/// Refuses a code for a DID that nothing is signed for.
+fn has_a_code(did: &str) -> Result<(), String> {
+    if is_web(did) {
+        return Err(format!(
+            "nothing is signed for {did}, so there is no code: a tool that wants one gets any word"
+        ));
+    }
     Ok(())
 }
 
 /// Makes the code for the signature, and shows it this once.
 fn give_code(whose: &Whose<'_>) -> Result<(), String> {
+    has_a_code(&whose.did)?;
     let code = whose.store.new_door_code(&whose.did, now_micros()?);
     let code = code.map_err(|e| format!("{}: {e}", whose.did))?;
     println!(
@@ -233,4 +316,88 @@ fn give_code(whose: &Whose<'_>) -> Result<(), String> {
          than the pass."
     );
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::letting::by_document;
+    use solarpds_repo::plc;
+    use solarpds_server::identity::Present;
+    use solarpds_store::{DOOR_BYTES, Keys, Seen, Store};
+
+    const DID: &str = "did:web:me.test";
+
+    /// What its owner alone can change needs nobody's rotation key, and all else holds.
+    #[test]
+    fn a_did_web_goes_out_without_a_rotation_key_and_gets_no_code() {
+        let dir = std::env::temp_dir().join(format!("solarpds-out-web-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir.join("s.db")).unwrap();
+        let keys = Keys::draw().unwrap();
+        let mut state = plc::State {
+            rotation_keys: Vec::new(),
+            verification_methods: vec![("atproto".into(), keys.signing.public().to_did_key())],
+            also_known_as: vec!["at://me.test".into()],
+            services: vec![(
+                plc::PDS_SERVICE.into(),
+                plc::Service {
+                    kind: plc::PDS_KIND.into(),
+                    endpoint: "https://here.test".into(),
+                },
+            )],
+        };
+        store
+            .create_account_with_kem(DID, &keys.signing, &keys.kem, 1)
+            .unwrap();
+        let whose = Whose {
+            path: "s.db",
+            store: crate::ToEnd(store),
+            did: DID.into(),
+        };
+        let terms = |address: &str| Terms {
+            to: Some(Destination {
+                address: address.into(),
+                in_did: address.into(),
+                server: "did:web:new.test".into(),
+            }),
+            handle: None,
+            directory: String::new(),
+            recovery_keys: Vec::new(),
+            drop_keys: Vec::new(),
+            leave_missing_blobs: false,
+            replace_posts: false,
+            most: DOOR_BYTES,
+        };
+        let may_go = |state: &plc::State, terms: &Terms| {
+            let document = plc::document(DID, state);
+            let now = Present {
+                before: whose.store.before(DID).unwrap(),
+                seen: Seen::of_document(&document, state.pds(), state.handle()).unwrap(),
+                log: Vec::new(),
+                state: None,
+                directory: String::new(),
+            };
+            let document = by_document(&now);
+            may_go(
+                &whose,
+                &Found::of(&now, &document, &whose.store).unwrap(),
+                terms,
+            )
+        };
+        assert_eq!(may_go(&state, &terms("https://new.test")), Ok(()));
+        let here = may_go(&state, &terms("https://here.test"));
+        assert!(here.unwrap_err().contains("is this server"));
+        let other = Keys::draw().unwrap().signing;
+        state.verification_methods[0].1 = other.public().to_did_key();
+        let gone = may_go(&state, &terms("https://new.test"));
+        assert!(
+            gone.unwrap_err()
+                .contains("another key than this store has")
+        );
+        assert!(give_code(&whose).unwrap_err().contains("there is no code"));
+        drop(whose);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

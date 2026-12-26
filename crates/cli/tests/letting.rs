@@ -17,7 +17,7 @@ use mover::{Directory, Pds, Ran, Reply, says, solarpds};
 use solarpds_drisl::Value;
 use solarpds_repo::plc;
 use solarpds_repo::{Curve, SigningKey};
-use solarpds_store::{By, Door, Here, Seen, Signed, Store};
+use solarpds_store::{By, Door, Here, RecordWrite, Seen, Signed, Store};
 
 const HOUR: u64 = 3_600_000_000;
 
@@ -314,6 +314,25 @@ fn a_door_out_is_opened_and_gives_a_code_and_is_closed() {
     says(&said, "did:web:pds.test");
     says(&said, "nothing can be written");
     says(&said, "`solarpds move-out` takes that along");
+    // Whole lines to copy, for each tool, and where the code comes from.
+    let there = &scene.other.url;
+    says(&said, &format!("  solarpds let-out here.db {did} --code\n"));
+    says(&said, &format!("  goat account login -u {did} -p {pass}\n"));
+    says(
+        &said,
+        &format!(
+            "  goat account migrate --pds-host {there} --new-handle ann.example.org --new-password \
+             '<another password>' --new-email '<your mail>' --plc-token '<the code>'\n"
+        ),
+    );
+    says(
+        &said,
+        &format!("the password {pass}, the new server {there} and"),
+    );
+    says(&said, "none comes");
+    says(&said, "Each code ends the one before it");
+    says(&said, &format!("sign in here with {did}"));
+    assert!(!said.contains("earlier door"), "{said}");
     let door = scene.door(&did).unwrap();
     let to = door.terms.to.clone().unwrap();
     assert_eq!(
@@ -331,6 +350,10 @@ fn a_door_out_is_opened_and_gives_a_code_and_is_closed() {
     assert!(scene.door(&did).unwrap().has_code());
     let said = scene.let_out(&did, &["--hours", "2", "--code"]).done();
     assert_ne!(after(&said, CODE), first);
+    says(
+        &said,
+        &format!("goat account login -u {did} -p '<the pass from before>'\n"),
+    );
     let changed = scene.door(&did).unwrap();
     assert_eq!((changed.id, &changed.terms), (door.id, &door.terms));
     assert!(changed.end < door.end);
@@ -411,7 +434,10 @@ fn a_door_out_is_not_opened_where_the_account_would_come_to_harm() {
     let said = scene
         .let_out(&below, &["--handle", "bob.example.org"])
         .done();
-    says(&said, "The handle will be bob.example.org");
+    says(&said, "the handle will be bob.example.org");
+    // A tool that asks for both gets both.
+    says(&said, "the handle is bob.here.test, the password");
+    says(&said, "the new handle bob.example.org");
 
     // Not to itself, however it is named, nor to what is no server.
     for to in [
@@ -483,6 +509,23 @@ fn a_door_out_counts_the_blobs_that_are_not_here() {
         .stopped(&["1 of the blobs", "--leave-missing-blobs"]);
     scene.let_out(&did, &["--leave-missing-blobs"]).done();
     assert!(scene.door(&did).unwrap().terms.leave_missing_blobs);
+}
+
+#[test]
+fn whoever_goes_on_after_an_earlier_door_hears_that_something_was_written_since() {
+    let scene = Scene::new("out-since");
+    let did = scene.account("here.db", "ann.example.org", "here.test", &[did_key(1)]);
+    let said = scene.let_out(&did, &["--hours", "1"]).done();
+    assert!(opens(&scene, &did, after(&said, PASS)));
+    let end = scene.door(&did).unwrap().end;
+    let write = RecordWrite::Create {
+        collection: "app.bsky.feed.post",
+        rkey: "since",
+        record: b"\xa1e$typerapp.bsky.feed.post",
+    };
+    scene.here().write(&did, &[write], end + 1).unwrap();
+    let said = scene.let_out(&did, &[]).done();
+    says(&said, "Whatever was copied then is not all");
 }
 
 /// What a tool gets for the code: an operation that has the account at the other server, which
