@@ -28,6 +28,10 @@
 //!   the last ask, if the wait is longer than that.
 //! - While writes are closed, as when the box winds down, sleeps or wakes,
 //!   nothing is asked. What is due by then is asked when they open.
+//! - A write that is refused because the clock is held for ahead counts as one that
+//!   was made, until any relay has been asked: what it answers says what time it is.
+//!   Otherwise a server that nobody has ask anything else would never hear that its
+//!   clock is right, and nothing would be written until it is started again.
 //!
 //! A relay that has read nothing here yet comes without a cursor, and such a
 //! reader hears of what is written from then on. That would leave out the very
@@ -298,7 +302,7 @@ impl Crawl {
     /// time that is over: there may be more to ask for, or writes may be
     /// closed. The store is free while it asks.
     fn turn(&mut self, app: &Mutex<App>, now: &dyn Fn() -> Duration) -> Option<Duration> {
-        let newest = match newest(app) {
+        let (newest, refused) = match newest(app) {
             Ok(newest) => newest?,
             Err(e) => {
                 let why = e.to_string();
@@ -314,7 +318,10 @@ impl Crawl {
         let (due, relay) = self
             .relays
             .iter_mut()
-            .filter_map(|relay| Some((relay.due(newest)?, relay)))
+            .filter_map(|relay| {
+                let wanted = newest.saturating_add(i64::from(refused));
+                Some((relay.due(wanted)?, relay))
+            })
             .min_by_key(|(due, _)| *due)?;
         let wait = due.saturating_sub(now());
         if wait.is_zero() {
@@ -322,7 +329,11 @@ impl Crawl {
             hold(app).expected_until = Duration::MAX;
             let result = (self.request)(&relay.name);
             let over = now();
-            hold(app).expected_until = over.saturating_add(COMES);
+            {
+                let mut app = hold(app);
+                app.expected_until = over.saturating_add(COMES);
+                app.refused_for_clock.set(false);
+            }
             // Its answer has said what time it is.
             crate::clock::is_ahead();
             if let Some(line) = relay.asked(over, newest, result, &self.hostname) {
@@ -342,14 +353,15 @@ impl std::fmt::Debug for Crawl {
     }
 }
 
-/// The number of the newest event, 0 if there is none yet, or `None` while
-/// writes are closed.
-fn newest(app: &Mutex<App>) -> Result<Option<i64>, solarpds_store::Error> {
+/// The number of the newest event, 0 if there is none yet, and whether a write was
+/// refused for the clock. `None` while writes are closed for want of power.
+fn newest(app: &Mutex<App>) -> Result<Option<(i64, bool)>, solarpds_store::Error> {
     let app = hold(app);
     if !app.store().power()?.state.writes_open() {
         return Ok(None);
     }
-    Ok(Some(app.store().newest_event()?))
+    let refused = app.refused_for_clock.get();
+    Ok(Some((app.store().newest_event()?, refused)))
 }
 
 /// Starts the thread that asks the relays, which is there from then on. If

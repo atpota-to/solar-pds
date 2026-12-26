@@ -733,6 +733,7 @@ on its own:
 | no answer comes from it | it is asked again after a minute, then after ten, then every hour, until it says yes. What is written meanwhile is asked for at once, or when a minute has gone by since the last try, and the waits begin again with a minute |
 | it answers, and not with a yes | it is asked again after the same waits, but they do not begin again with what is written. That is asked for 20 minutes after the last ask, if the wait is longer |
 | [writes are closed](power.md), while the box winds down, sleeps or wakes | nothing is asked. What is due by then is asked when they open |
+| a write is refused since [the clock is held for ahead](#a-clock-that-is-wrong) | that counts as something written, until one relay has been asked |
 | the store cannot be read | it is looked at again after ten minutes, or when something is written |
 
 So a relay that had gone is asked within twenty minutes for what was written
@@ -853,9 +854,16 @@ What this does not see:
 
 An app that signed in with an app password while the clock was ahead has an
 access token that is good until two hours after that wrong time, unless the app
-password is revoked. And a host that is believed and has the wrong time itself
-closes writes until another, or the same one, says otherwise. A date from before
-2026 is not believed.
+password is revoked. A date from before 2026 is not believed.
+
+A clock that is right can be held for ahead too: a host that is believed has the
+wrong time itself, or the machine stood still without counting it, as a rented one
+may that is moved, and the network has set its clock since. Then writes are closed
+until another answer says otherwise. An app that shows a timeline brings one. One
+that does nothing but write does not, so a relay is asked for a write that was
+refused, as it would have been [for one that was
+made](#asking-relays), within twenty minutes. A server that asks nobody
+by itself, without `--crawl`, has to be started again.
 
 All of it was tried in the [closed
 network](trying-it.md#what-was-tried-and-what-was-not) on 26 December 2026, with

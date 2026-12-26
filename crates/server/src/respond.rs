@@ -60,6 +60,11 @@ pub struct App {
     /// Until when one of them may be on its way: see
     /// [`expected`](crate::crawl::expected). Never, where there is none.
     pub(crate) expected_until: Duration,
+    /// Whether a write was refused because the clock is held for ahead, since a relay
+    /// was last asked. It is asked for that as for a write that was made, since its
+    /// answer says what time it is, and there may be nobody else to say that the clock
+    /// is right.
+    pub(crate) refused_for_clock: std::cell::Cell<bool>,
 }
 
 /// Where firehose subscribers wait for news, and the thread that asks relays
@@ -149,6 +154,7 @@ impl App {
             oauth: Arc::new(oauth),
             crawl: None,
             expected_until: Duration::ZERO,
+            refused_for_clock: std::cell::Cell::default(),
         })
     }
 
@@ -1157,10 +1163,13 @@ pub(crate) fn writes_closed(app: &App, nsid: &str) -> Option<Response> {
     };
     let (message, wait) = match power.state {
         PowerState::Awake | PowerState::Thrifty if !crate::clock::is_ahead() => return None,
-        PowerState::Awake | PowerState::Thrifty => (
-            "Writes are closed until this server's clock is right: it is ahead",
-            300,
-        ),
+        PowerState::Awake | PowerState::Thrifty => {
+            if !app.refused_for_clock.replace(true) {
+                app.events.poke();
+            }
+            let message = "Writes are closed until this server's clock is right: it is ahead";
+            (message, 300)
+        }
         PowerState::WindingDown => (
             "Writes are closed while the server winds down for want of power",
             3600,

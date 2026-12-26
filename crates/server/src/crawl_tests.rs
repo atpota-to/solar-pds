@@ -504,6 +504,41 @@ fn nothing_is_asked_while_writes_are_closed_and_what_is_due_is_when_they_open() 
     assert_eq!(here.asked(), ["0"]);
 }
 
+/// The relay's answer is what says that the clock is right, and there may be no other.
+#[test]
+fn a_write_that_was_refused_for_the_clock_is_asked_for_like_one_that_was_made() {
+    let mut here = Here::new("clock", 2);
+    here.at(Duration::ZERO);
+    here.at(20 * MINUTE);
+    here.asked();
+    assert_eq!(here.at(5 * HOUR), None);
+    let refused = |here: &Here| hold(&here.app).refused_for_clock.set(true);
+    refused(&here);
+    // One answer is enough, and whatever else was refused before it came.
+    assert_eq!(here.at(5 * HOUR), None);
+    assert_eq!(here.asked(), ["0"]);
+    // Again no sooner than after a write, however many are refused.
+    refused(&here);
+    assert_eq!(here.at(5 * HOUR + MINUTE), None);
+    assert_eq!(here.asked(), ["1"]);
+    refused(&here);
+    assert_eq!(here.at(5 * HOUR + 2 * MINUTE), Some(18 * MINUTE));
+    assert!(here.asked().is_empty());
+    // It is away, and there is another write for the clock to be asked for.
+    here.says.lock().unwrap()[0] = false;
+    assert_eq!(here.at(5 * HOUR + 20 * MINUTE), Some(MINUTE));
+    assert_eq!(here.asked(), ["0"]);
+    // While writes are closed for want of power nothing is asked for this either.
+    refused(&here);
+    let power = |here: &Here, state| {
+        let app = hold(&here.app);
+        app.store().set_power(state, None, MADE).unwrap();
+    };
+    power(&here, PowerState::WindingDown);
+    assert_eq!(here.at(6 * HOUR), None);
+    assert!(here.asked().is_empty());
+}
+
 /// The store cannot be read for a week.
 #[test]
 fn a_store_that_cannot_be_read_is_looked_at_again_and_the_log_says_little_of_it() {
