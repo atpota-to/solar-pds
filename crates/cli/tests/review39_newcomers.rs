@@ -26,7 +26,7 @@ use solarpds_repo::plc;
 use std::sync::{Arc, Mutex};
 
 const ADDRESS: &str = "mover@example.com";
-const SECOND: &str = " --token <code>";
+const SECOND: &str = " --token '<code>'";
 
 /// What the server that she comes from does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -15,6 +15,7 @@ mod machine;
 use machine::{Asked, HOUR, How, Scene, did_key, key, says, stolen};
 use solarpds_repo::plc::State;
 use solarpds_repo::{Commit, SigningKey};
+use solarpds_store::Served;
 use solarpds_testkit::plc::Answer;
 
 const HOST: &str = "here.test";
@@ -923,4 +924,24 @@ fn what_makes_no_sense_is_refused_before_anything_is_asked() {
         .plain(&recover(did, &["--key", "gone.key"]), "")
         .stopped(&["gone.key"]);
     scene.run(&recover(did, &["--empty-repo"])).stopped(&[did]);
+}
+
+/// A slip in the name of this server has the DID name one that is not there. It is asked
+/// about if the server here has gone by another so far.
+#[test]
+fn a_name_that_the_server_never_had_is_asked_about() {
+    let (scene, did, mine) = died("other-name", &[1]);
+    let served = Served {
+        address: "https://hare.test".to_owned(),
+        directory: scene.directory.url.clone(),
+    };
+    scene.store("here.db").serve_as(&served).unwrap();
+    let args = recover(&did, &["--key", &mine, "--repo", "ann.car"]);
+    scene.run(&args).stopped(&[
+        "HAS GONE BY https://hare.test SO FAR",
+        "nothing was changed",
+    ]);
+    assert_eq!(scene.operations(&did), 1);
+    scene.run_saying(&args, "yes\n").done();
+    assert_eq!(scene.operations(&did), 2);
 }

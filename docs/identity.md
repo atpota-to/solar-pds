@@ -520,15 +520,16 @@ What the two have in common:
   free, so it is not said beforehand.
 
 `move-in` runs twice. The first run signs in to the old server with the account's
-password; a full password, since an app password may not change an identity. It copies
+password; a full password, since an app password may not change an identity. One that
+the old server's answer shows to be an app's is refused before anything is copied. It copies
 the repo straight from the connection into the store, checked whole and against the
 key the DID names, or one of the last sixteen it named before, since a server that
 takes a repo in need not sign it before something is written; then each blob the
 records name, asked for by its CID and taken in as it comes; then what the account has
 in spaces, with the blobs those records name; then the preferences, the birth date
 included. A birth date that is here already stays if none comes, as where `solarpds
-birth-date` was given one between two runs or where the reference is asked with an app
-password; one that comes takes its place. The run says either, and never a date. It
+birth-date` was given one between two runs or where the other server does not show it;
+one that comes takes its place. The run says either, and never a date. It
 also says how many records the repo has and when it was last written to, by its own
 word. The repo in a space of the account's own is in a file beside the store, whole
 and checked, before the policy and the members are taken in: a space whose repo cannot
@@ -539,8 +540,10 @@ signing key. If it was here before, its password, its app passwords and the apps
 were signed in then are gone: whoever had them may have been why it left. Last, the
 old server is asked to email the account a code, and the run says how many blobs the
 records refer to are still not here, which of the DID's rotation keys the move will
-not keep, and the command that finishes it, with all that this one was told but for
-the password. If a space could not be copied, the run names it and asks for no code.
+not keep, what handle, server and keys the DID is to have, and the command that finishes
+it, with all that this one was told but for the password. Like `let-in` and `recover`, it
+says so if the server on this store has gone by another address than `--hostname` so
+far: with a slip there the DID would name a server that is not there. If a space could not be copied, the run names it and asks for no code.
 Run again without `--token`, it carries on where it left off: blobs already here are
 not fetched again, and a repo older than the old server's, as an account that moved
 away from here and was written to since leaves behind, is copied again in place of the
@@ -801,10 +804,7 @@ there, and goes on without them with `--leave-preferences`. `bring-posts` leaves
 alone.
 A server that adds how old somebody is to what it gives out has not changed them
 by that, and nor has a birthday. A birth date that was given here with `solarpds
-birth-date`, or taken out, is a change like any other, and goes along. If the
-first run of a move here is made again with an app password after that, the
-reference shows it no date, and so the next `move-out` to there can ask though
-nothing was changed there.
+birth-date`, or taken out, is a change like any other, and goes along.
 
 ### a space that both servers have something of
 

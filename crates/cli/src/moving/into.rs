@@ -16,12 +16,13 @@ use super::{
     activates, address_given, either_goes_or_stays, handle_free, is_address, is_news, known_as,
     password_from_stdin, plain_address, plc_flag, said_by, space_given, typed, writes_open,
 };
-use crate::letting::shown;
+use crate::letting::{other_name, shown};
 use crate::plc::without_its_handle;
 use crate::settling::{halted, settling};
 use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_kem_key, new_signing_key, now_micros, open};
 use solarpds_drisl::{Cid, Key, Map, Value};
 use solarpds_repo::plc::{self, State};
+use solarpds_repo::token::from_base64url;
 use solarpds_repo::{Curve, PublicKey, SigningKey, datetime};
 use solarpds_server::identity::{
     End, Ending, Halt, KEYS_BEFORE, Part, Present, SPACES_METHOD, canonical, has_its_key,
@@ -34,6 +35,15 @@ use solarpds_store::{
 };
 use solarpds_syntax::{Did, Handle, Tid};
 use std::cell::OnceCell;
+
+/// Whether a session is one of an app password, as its token says: with one nothing can be
+/// moved, and it is seen only once much has been copied.
+fn is_of_an_app(session: &Value) -> bool {
+    let token = text_of(session, "accessJwt").and_then(|token| token.split('.').nth(1));
+    let claims = token.and_then(from_base64url).unwrap_or_default();
+    let scope = b"\"com.atproto.appPass";
+    claims.windows(scope.len()).any(|it| it == scope)
+}
 
 /// How many of the accounts that are deactivated here the directory is asked
 /// about, when the old server cannot say whose move is to be finished.
@@ -570,6 +580,13 @@ impl MoveIn<'_> {
                 shown(Some(self.handle), "")
             ));
         }
+        if is_of_an_app(&session) {
+            return Err(format!(
+                "that is an app password of {did}: it can read some of the account, and cannot move \
+                 it. Give the account's own password at {}. Nothing was copied",
+                self.from
+            ));
+        }
         let log = now.log;
         // For as long as this takes things in: whoever else lives here has that much left
         // whatever comes.
@@ -719,8 +736,18 @@ impl MoveIn<'_> {
                     typed(self.hostname)
                 )
             })?;
-        if let Some(dropped) = self.dropped(&did, &state, &self.rotation_keys(&store)?) {
+        let keys = self.rotation_keys(&store)?;
+        if let Some(dropped) = self.dropped(&did, &state, &keys) {
             println!("{dropped}. If one is yours, give it with --recovery-key when you finish");
+        }
+        let server = self.address();
+        println!(
+            "{did} is to say this then: handle {}, server {server}, rotation keys {}",
+            shown(state.handle(), "none"),
+            keys.join(" and below it ")
+        );
+        if let Some(other) = other_name(&store, &server) {
+            println!("{other}");
         }
         if self.recovery.is_empty() {
             println!(
@@ -869,7 +896,10 @@ impl MoveIn<'_> {
     /// code is in it, and asks for the password. A space that `--replace-space` named is a
     /// copy like any other by then. `handle` is the name to sign in by.
     fn second_run(&self, handle: &str) -> String {
-        let mut words = vec![self.command(self.from, handle), "--token <code>".to_owned()];
+        let mut words = vec![
+            self.command(self.from, handle),
+            "--token '<code>'".to_owned(),
+        ];
         if self.leave_missing_blobs {
             words.push("--leave-missing-blobs".to_owned());
         }
@@ -1102,6 +1132,9 @@ impl MoveIn<'_> {
             println!("{dropped}");
         }
         let address = self.address();
+        if let Some(other) = other_name(&store, &address) {
+            println!("{other}");
+        }
         let part = Part {
             address: &address,
             signing: &signing,

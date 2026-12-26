@@ -115,11 +115,14 @@ the records refer to not here
 https://old.example.com has been asked to send a code to the account's address by mail.
 Finish with:
   solarpds move-in store.db --from https://old.example.com --handle did:plc:… --password -
-  --hostname pds.example.com --recovery-key did:key:… --token <code>
+  --hostname pds.example.com --recovery-key did:key:… --token '<code>'
 ```
 
 Until then all goes on at the old server. Write nothing there between the two runs:
 the second one stops if something is new, and the first is to be run again then.
+
+Before that it shows the handle, the server and the keys that the DID is to have. Look at
+the name of the server: with a slip there nobody finds the account.
 
 The second run is that last line, with the code. It has the directory name this
 server, and ends with

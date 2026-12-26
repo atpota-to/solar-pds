@@ -21,7 +21,7 @@ mod tests;
 
 use crate::activating::{has_repo, left_to_do, server_of, take_up};
 use crate::creating::{Internet, Names};
-use crate::letting::{MOST_KEYS, key_given};
+use crate::letting::{MOST_KEYS, key_given, other_name};
 use crate::moving::{typed, writes_open};
 use crate::plc::{KeyFile, ended, may_have, our_keys, present, signed, undoers};
 use crate::settling::{halted, settling};
@@ -230,6 +230,10 @@ impl<'a> Wish<'a> {
             let rotation = self.rotation(&store, plan)?;
             self.show(&store, &now, plan, &rotation)?;
             asks |= self.has_to_agree(&now, plan, &rotation, &our_keys(&store)?);
+        }
+        if let Some(other) = other_name(&store, &self.address()) {
+            println!("{other}");
+            asks = true;
         }
         if asks && !(world.agrees)() {
             return Err(asking::UNCHANGED.into());

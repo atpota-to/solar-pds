@@ -303,7 +303,7 @@ fn without_spaces_leaves_them_and_says_so() {
     says(&said, left);
     says(&said, "nobody can read it there");
     // The command it says to finish with leaves them too.
-    says(&said, "--token <code> --without-spaces");
+    says(&said, "--token '<code>' --without-spaces");
     let said = scene.run(&["--token", "x", "--without-spaces"]).done();
     says(&said, left);
     scene.moved();

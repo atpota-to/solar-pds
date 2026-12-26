@@ -19,7 +19,9 @@ use mover::*;
 use review31_moving::Scene;
 use review32_leave::*;
 use solarpds_repo::plc;
+use solarpds_repo::token::base64url;
 use solarpds_repo::{Curve, SigningKey};
+use solarpds_store::Served;
 use solarpds_store::space::SpaceWrite;
 use solarpds_syntax::RepoPath;
 
@@ -866,5 +868,58 @@ fn what_a_new_server_asks_for_is_said_in_words_of_the_command() {
         scene
             .leave(&[])
             .stopped(&["the clock of one of the two machines"]);
+    }
+}
+
+/// With an app password much can be read and nothing can be moved. That is said at once.
+#[test]
+fn an_app_password_is_refused_before_anything_is_copied() {
+    let scene = Scene::coming("app-password");
+    let did = scene.did.clone();
+    scene.other.twist(move |req| {
+        let claims = base64url(br#"{"scope":"com.atproto.appPass","exp":1}"#);
+        (req.nsid == SESSION).then(|| {
+            Reply::json(&serde_json::json!({
+                "did": did, "handle": "mover.test", "accessJwt": format!("e30.{claims}.c2ln"),
+                "refreshJwt": "refresh", "active": true,
+            }))
+        })
+    });
+    scene.copy().stopped(&[
+        "an app password",
+        "the account's own password",
+        "Nothing was copied",
+    ]);
+    assert!(scene.here().account(&scene.did).unwrap().is_none());
+    assert_eq!(scene.other.asked("com.atproto.sync.getRepo"), 0);
+}
+
+/// A slip in the name of this server is seen before the code from the mail is spent.
+#[test]
+fn what_a_did_is_to_say_is_shown_before_it_is_signed() {
+    let scene = Scene::coming("shown-first");
+    let served = |address: &str| {
+        let directory = scene.directory.url.clone();
+        let address = address.to_owned();
+        let served = Served { address, directory };
+        scene.here().serve_as(&served).unwrap();
+    };
+    served("https://here.test");
+    let said = scene.copy().done();
+    says(
+        &said,
+        "is to say this then: handle mover.test, server https://here.test, rotation",
+    );
+    let ours = scene
+        .here()
+        .plc_rotation_key()
+        .unwrap()
+        .public()
+        .to_did_key();
+    says(&said, &ours);
+    assert!(!said.contains("SO FAR"), "{said}");
+    served("https://hare.test");
+    for ran in [scene.copy(), scene.finish()] {
+        says(&ran.done(), "HAS GONE BY https://hare.test SO FAR");
     }
 }

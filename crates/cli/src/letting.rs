@@ -330,6 +330,18 @@ fn name(door: &Door) -> String {
     format!("{:032x}", u128::from_be_bytes(door.id))
 }
 
+/// What to say if the server on a store has gone by another address than this one so far. A
+/// slip there has the DID name a server that is not there, and all looks well here.
+pub(crate) fn other_name(store: &Store, address: &str) -> Option<String> {
+    let served = store.served().ok()??.address;
+    (!same_address(&served, address)).then(|| {
+        format!(
+            "THE SERVER HERE HAS GONE BY {served} SO FAR, AND NOT BY {address}. If that is a slip, \
+             begin again with the right --hostname: nobody would find the account at the other"
+        )
+    })
+}
+
 /// Says what the directory has of a DID: its handle, its server, and its rotation keys, the
 /// most powerful first, each with what `becomes` of it.
 pub(crate) fn show(did: &str, state: &State, becomes: &mut dyn FnMut(&String) -> &'static str) {

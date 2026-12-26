@@ -1,6 +1,6 @@
 //! The `let-in` command: a door through which an account comes here.
 
-use super::{Found, MOST_KEYS, Told, Whose, key_given, read, show, shown};
+use super::{Found, MOST_KEYS, Told, Whose, key_given, other_name, read, show, shown};
 use crate::moving::handle_free;
 use crate::plc::our_keys;
 use crate::{USAGE, check_hostname, open};
@@ -68,6 +68,9 @@ pub fn let_in(args: &[String]) -> Result<(), String> {
         handle_free(&whose.store, terms.handle.as_deref(), &whose.did)?;
         Ok(terms)
     };
+    if let Some(other) = other_name(&whose.store, &us) {
+        println!("{other}");
+    }
     whose.open(&told, &terms, &|found, terms| {
         say(&whose, found, terms, &us)
     })

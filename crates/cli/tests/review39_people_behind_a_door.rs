@@ -87,7 +87,7 @@ const SERVERS: [Is; 6] = [
 ];
 
 /// What makes a run the second.
-const SECOND: &str = " --token <code>";
+const SECOND: &str = " --token '<code>'";
 
 /// The names that somebody may sign in by at a server, with whose each is.
 type Names = BTreeMap<String, String>;

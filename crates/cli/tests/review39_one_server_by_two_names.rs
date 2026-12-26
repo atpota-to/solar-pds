@@ -63,7 +63,7 @@ fn is_led_on(name: &str, says: fn() -> Reply, second: bool) {
         door.url,
         scene.did,
         scene.directory.url,
-        if second { " --token <code>" } else { "" }
+        if second { " --token '<code>'" } else { "" }
     );
     let mut all = String::new();
     for _ in 0..5 {

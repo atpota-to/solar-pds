@@ -43,7 +43,7 @@ fn is_told_of_the_second(name: &str, says: fn() -> Reply) {
     };
     straight(&scene);
     let out = format!(
-        "solarpds move-out earlier.db {} --to {} --password <password> --plc {}",
+        "solarpds move-out earlier.db {} --to {} --password <password> --yes --plc {}",
         scene.did, scene.other.url, scene.directory.url
     );
     pasted(&scene.dir, &out).done();
@@ -65,7 +65,7 @@ fn is_told_of_the_second(name: &str, says: fn() -> Reply) {
     let mut line = line
         .replace(&scene.other.url, &first.url)
         .replace("--handle mover.test", &format!("--handle {}", scene.did))
-        .replace(" --token <code>", "");
+        .replace(" --token '<code>'", "");
     let mut all = String::new();
     while active(&scene.here(), &scene.did) == Some(false) {
         assert!(all.lines().count() < 40, "there is no end to it:\n{all}");
