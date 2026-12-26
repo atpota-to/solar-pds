@@ -11,6 +11,11 @@
 # that only leaves functions out: SQLite's documentation warns that some of
 # the others need its grammar made again, which this does not do. A statement
 # that needs a part left out fails to prepare, so a test would say so.
+#
+# The last is how much memory each connection takes at once when it is opened, to hand out
+# in small pieces: thirty of 1,200 bytes and not forty. What does not fit in it comes from
+# the heap like everything else. The tables have become more, and SQLite keeps what it
+# knows of them on the heap, so this is where the room for that is taken from.
 LIBSQLITE3_FLAGS = """\
 -USQLITE_ENABLE_FTS3 \
 -USQLITE_ENABLE_FTS3_PARENTHESIS \
@@ -27,4 +32,5 @@ LIBSQLITE3_FLAGS = """\
 -DSQLITE_OMIT_SHARED_CACHE \
 -DSQLITE_OMIT_PROGRESS_CALLBACK \
 -DSQLITE_OMIT_DEPRECATED \
+-DSQLITE_DEFAULT_LOOKASIDE=1200,30 \
 """

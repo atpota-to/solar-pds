@@ -264,11 +264,13 @@ export_growth_kib = 128
 # 211,344, and leaving out what SQLite is not asked for took off more than
 # that. Numbering events by the clock took it to 380,216 for a while: a question
 # at every opening had a DISTINCT in it, for which SQLite makes a table in memory
-# with a cache of its own. Without that, measured: 208,968.
+# with a cache of its own. What is kept of a battery is two tables more, which took it
+# to 216,872, and a smaller store of SQLite's own for small pieces (.cargo/config.toml)
+# took 12,000 off. Measured: 204,872.
 read_bytes = 215000
-# Exporting the 20,001-record repo. Measured: 208,800.
+# Exporting the 20,001-record repo. Measured: 204,736.
 export_bytes = 215000
-# Importing it. Measured: 496,096.
+# Importing it. Measured: 492,176.
 import_bytes = 520000
 # The deepest the stack got in any of them, signature checks included.
 # Import now reads each record a second time to find the blobs it refers
