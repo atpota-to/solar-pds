@@ -20,8 +20,8 @@ const COMMITS: usize = 200;
 /// Has something be wrong with a server.
 type Ails = Box<dyn Fn(&Two)>;
 
-/// Hears of so many commits, and waits each time until the thread has done what it
-/// was woken for. Returns how often it was, and how often it looked at the store.
+/// Hears of so many commits, and waits each time until the thread has looked at the
+/// store if it was woken. Returns how often it was, and how often it looked.
 fn commits(here: &Here, commits: usize) -> (u64, u64) {
     let notifier = here.notifier();
     let store = here.server.store();
@@ -32,25 +32,40 @@ fn commits(here: &Here, commits: usize) -> (u64, u64) {
     let before = count();
     for _ in 0..commits {
         notifier.heard(&store);
-        let quiet = || {
+        // Not until whatever is on its way has been answered, which may be never.
+        let has_looked = || {
             let state = notifier.state();
-            !state.running || state.seen >= state.pokes || state.desk.going() > 0
+            !state.running || state.seen.max(state.desk.saw()) >= state.pokes
         };
-        until("the round does not end", quiet);
+        until("the store is not looked at", has_looked);
     }
     let later = count();
     (later.0 - before.0, later.1 - before.1)
 }
 
-/// Holds that hundreds of commits wake the server no more often than what it has to
-/// wait for anyway: while they come a wait may end, for which it looks by itself or
-/// with the next of them.
+/// Holds that hundreds of commits do not wake the server once, nor have it look at the
+/// store, while there is nothing on its way and no wait ends.
+///
+/// When a wait ends the server tries again what waited, and looks at the store before
+/// that and after it. A commit that comes just then may be news. If it happens among
+/// these, as it may on a busy machine, it is for none of them, and they are counted
+/// again once it is over.
 fn wakes_for_none(here: &Here, how: &str) {
-    let (pokes, looks) = commits(here, COMMITS);
-    assert!(
-        pokes <= 1 && looks <= 2,
-        "{how}: {pokes} pokes and {looks} looks for {COMMITS} commits"
-    );
+    for _ in 0..5 {
+        settle(here);
+        let (is_there, due) = {
+            let state = here.notifier().state();
+            (state.running, state.desk.next_ms())
+        };
+        let woken = commits(here, COMMITS);
+        // Without a thread there is no wait either.
+        if !is_there || due.is_some_and(|due| here.memory.now_ms() < due) {
+            let none = (0, 0);
+            assert_eq!(woken, none, "{how}: pokes and looks for {COMMITS} commits");
+            return;
+        }
+    }
+    panic!("{how}: a wait ends each time that they are counted");
 }
 
 /// Ben writes in so many spaces, by commands that say nothing to the server.
@@ -158,7 +173,12 @@ fn with_no_room_left_no_commit_wakes_the_server() {
     let going = || two.away.notifier().state().desk.going() > 0;
     until("nothing is on its way", going);
     commits(&two.away, 2);
-    wakes_for_none(&two.away, "it takes its time");
+    // It is never settled while that takes its time.
+    let (pokes, looks) = commits(&two.away, COMMITS);
+    assert!(
+        pokes <= 1 && looks <= 2,
+        "it takes its time: {pokes} pokes and {looks} looks for {COMMITS} commits"
+    );
     drop(over_too);
     over.store(true, Ordering::SeqCst);
     until("not all of it is told", || owed(&two.away).is_empty());

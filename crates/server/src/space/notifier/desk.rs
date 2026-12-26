@@ -373,6 +373,12 @@ impl Desk {
         self.look
     }
 
+    /// How many pokes there had been when the last look began that saw everything.
+    #[cfg(test)]
+    pub(super) fn saw(&self) -> u64 {
+        self.seen
+    }
+
     /// Takes one thing that is owed, unless it has to wait or there is no
     /// room for it.
     pub(super) fn offer(&mut self, owed: Owed, now_ms: u64) {
