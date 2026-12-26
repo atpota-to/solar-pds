@@ -9,12 +9,15 @@
 )]
 
 mod common;
+#[path = "common/did.rs"]
+mod did;
 mod space_support;
 
 use common::{TempDir, record_bytes};
+use did::{World, name_key};
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_store::space::SpaceWrite;
-use solarpds_store::{Begun, RecordWrite, Store};
+use solarpds_store::{Begun, By, RecordWrite, Settled, Store};
 use space_support::{ALICE, account, host, make_tables, path, put, record, space, uri};
 use std::path::Path;
 
@@ -77,6 +80,37 @@ fn a_key_that_was_replaced_is_off_the_disk() {
         "{:?}",
         left_in(&db, &[0x37; 32])
     );
+}
+
+/// The same for one that the DID names no more, once the directory shows it.
+#[test]
+fn a_key_whose_place_one_that_waited_has_taken_is_off_the_disk() {
+    let mut world = World::new("off-the-disk-waited");
+    let db = world.path();
+    // As with a server running.
+    let server = world.another();
+    let account = world.account();
+    let old: Vec<u8> = rusqlite::Connection::open(&db)
+        .unwrap()
+        .query_row("SELECT signing_key FROM account", [], |row| row.get(0))
+        .unwrap();
+    let old = [
+        old[1..].to_vec(),
+        server.kem_key(&account).unwrap().unwrap().to_vec(),
+    ];
+    let next = world.store.next_keys_or_new(&world.did).unwrap();
+    let new = world.signed(&world.ours, |state| {
+        name_key(state, &next.signing.public());
+    });
+    world.keep(&new, By::PlcChange).unwrap();
+    world.send();
+    for key in &old {
+        assert!(!left_in(&db, key).is_empty(), "it is in use until then");
+    }
+    assert!(matches!(world.settle(), Settled::Landed(_)));
+    for key in &old {
+        assert!(left_in(&db, key).is_empty(), "{:?}", left_in(&db, key));
+    }
 }
 
 #[test]

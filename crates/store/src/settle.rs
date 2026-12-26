@@ -212,18 +212,28 @@ impl Store {
                 other => other?,
             }
         }
-        self.finish(tx, false)?;
+        tx.commit()?;
+        self.announce();
         Ok(was_any)
     }
 
     /// Commits, and tells a server that is running that there may be something new, or that
-    /// an account has become active.
-    pub(crate) fn finish(&self, tx: Transaction<'_>, is_active: bool) -> Result<(), Error> {
+    /// an account has become active. A key that `now` is not in use any more goes off the disk.
+    pub(crate) fn finish(
+        &self,
+        tx: Transaction<'_>,
+        is_active: bool,
+        before: &Before,
+        now: &Before,
+    ) -> Result<(), Error> {
         tx.commit()?;
         if is_active {
             self.say(crate::ACTIVE);
         } else {
             self.announce();
+        }
+        if now.signing != before.signing {
+            self.empty_log();
         }
         Ok(())
     }
@@ -272,7 +282,7 @@ impl Store {
                 }
             },
         };
-        self.finish(tx, is_active)?;
+        self.finish(tx, is_active, before, &now)?;
         Ok(settled)
     }
 
@@ -290,16 +300,16 @@ impl Store {
     pub fn not_taken(&self, before: &Before, seen: &Seen, now_micros: u64) -> Result<bool, Error> {
         let tx = self.changing()?;
         let now = before.stands(&tx, seen, now_micros)?;
-        let is_sure = now.operation.is_some_and(|kept| {
+        let is_sure = now.operation.as_ref().is_some_and(|kept| {
             kept.maker.then() == Then::Change
                 && kept.new_key.is_none()
                 && kept.sends == 1
-                && matches!(stands(&kept, &seen.chain, false), Stands::Waits)
+                && matches!(stands(kept, &seen.chain, false), Stands::Waits)
         });
         if is_sure {
             Operation::remove(&tx, &now.did)?;
         }
-        self.finish(tx, false)?;
+        self.finish(tx, false, before, &now)?;
         Ok(is_sure)
     }
 
@@ -331,7 +341,7 @@ impl Store {
         if is_new {
             crate::status::activate_in(&tx, id, &now.did, now_micros)?;
         }
-        self.finish(tx, is_new)?;
+        self.finish(tx, is_new, before, &now)?;
         Ok(done)
     }
 
@@ -350,7 +360,7 @@ impl Store {
             return Err(Error::StillNamed);
         }
         let done = leave(&tx, &now, id, now_micros)?;
-        self.finish(tx, false)?;
+        self.finish(tx, false, before, &now)?;
         Ok(done)
     }
 
@@ -372,7 +382,7 @@ impl Store {
         let tx = self.beginning()?;
         let now = before.stands(&tx, seen, now_micros)?;
         crate::chain::looked(&tx, &now.did, found, now_micros)?;
-        self.finish(tx, false)
+        self.finish(tx, false, before, &now)
     }
 }
 

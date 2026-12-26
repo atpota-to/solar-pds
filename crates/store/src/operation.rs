@@ -520,8 +520,7 @@ impl Store {
         }
         // As it reads, so that nothing is sent that could not be gone on with.
         let kept = Operation::read(&tx, did)?.ok_or(BROKEN)?;
-        tx.commit()?;
-        self.announce();
+        self.finish(tx, false, before, &now)?;
         Ok(kept)
     }
 

@@ -126,9 +126,10 @@ FAST`). What stays on the disk until something else needs the room:
 - a page that is let go as a whole, as those of a record larger than 4 KB are
   and as happens when much is deleted at once;
 - the pages as they were before, in the write-ahead log, until that is written
-  over. It is emptied when `signing-key` replaces a key and when `create-account
-  --forget` gives an account up, so those keys are off the disk at once, unless
-  something was reading the store in that moment;
+  over. It is emptied when `signing-key` replaces a key, when a key that
+  [waited](#an-identity-on-its-way) takes the place of another, and when
+  `create-account --forget` gives an account up, so those keys are off the disk at
+  once, unless something was reading the store in that moment;
 - whatever an older version deleted;
 - the blocks that an SD card or an SSD itself puts away and does not write over,
   and every copy that was made of the store.

@@ -748,6 +748,9 @@ impl Store {
         }
         let account = self.account(did)?.ok_or(WriteError::NoSuchAccount)?;
         tx.commit()?;
+        if now.signing != before.signing {
+            self.empty_log();
+        }
         Ok(account)
     }
 

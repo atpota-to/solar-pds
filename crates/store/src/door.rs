@@ -342,7 +342,7 @@ impl Store {
             door.active = Some(time);
         }
         door.keep(&tx, did)?;
-        self.finish(tx, false)?;
+        self.finish(tx, false, before, &now)?;
         Ok((door, pass))
     }
 
