@@ -494,7 +494,7 @@ fn given_up(scene: &Scene, nsid: &'static str, reply: Reply, saying: &[&str]) ->
         (taken && req.nsid == nsid).then(|| reply.clone())
     });
     let said = scene.leave().stopped(saying);
-    says(&said, "is active here again");
+    says(&said, "is active here");
     scene.as_it_was(&before);
     scene.new.straight();
     said
@@ -554,7 +554,7 @@ fn a_new_server_that_says_it_took_a_repo_and_did_not_is_found_out() {
         scene.new.twist(move |req| {
             (req.nsid == IMPORT && names(&req.body, &named)).then(|| reply.clone())
         });
-        scene.leave().stopped(&[&far, why, "is active here again"]);
+        scene.leave().stopped(&[&far, why, "is active here"]);
         scene.as_it_was(&before);
     }
 }
@@ -658,12 +658,14 @@ fn a_directory_that_refuses_leaves_everything_as_it_was() {
     let scene = Scene::furnished("refused");
     let before = scene.spaces_here();
     let was = Had::of(&scene.here(), &scene);
-    scene.directory.twist(|req| {
-        (req.method == "POST").then(|| Reply::error(400, "InvalidRequest", "Not like this"))
-    });
-    let said = scene.leave().stopped(&["is active here again"]);
-    says(&said, "did not take the operation");
-    scene.as_it_was(&before);
+    refuses_once(&scene, || {});
+    scene.leave().stopped(&["Not like this", "is active here"]);
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
+    assert_ne!(active(&scene.new.store(), &scene.did), Some(true));
+    assert_eq!(scene.spaces_here(), before);
+    // Another that changes nothing took its place, so that it can never be sent later.
+    assert_eq!(scene.directory.log(&scene.did).len(), 2);
+    assert_ne!(scene.directory.endpoint(&scene.did), scene.new.url);
     scene.directory.straight();
     scene.leave().done();
     scene.moved();
@@ -766,8 +768,8 @@ fn an_answer_the_directory_lost_is_made_up_for() {
     });
     let ran = scene.leave();
     assert!(!ran.ok, "{}", ran.said);
-    says(&ran.said, "stays deactivated here");
-    says(&ran.said, "running this same command again");
+    says(&ran.said, "is inactive here until it is known");
+    says(&ran.said, "This same command goes on with it");
     assert_eq!(active(&scene.here(), &scene.did), Some(false));
     // Not let go of while it is not known.
     assert!(members(&scene.here(), &scene.own()).is_some());
@@ -778,61 +780,62 @@ fn an_answer_the_directory_lost_is_made_up_for() {
     assert_eq!(members(&scene.here(), &scene.own()), None);
 }
 
-/// Has the directory refuse the operation, show nothing of it the five times it is read
-/// back, so that the refusal is believed, and from then on answer nothing.
-/// `meanwhile` is what somebody else does before it refuses.
-fn refuses_and_falls_silent(scene: &Scene, mut meanwhile: impl FnMut() + Send + 'static) {
-    let mut asked = None;
+/// Has the directory refuse what it is sent first, and take what is sent after that.
+fn refuses_once(scene: &Scene, mut meanwhile: impl FnMut() + Send + 'static) {
+    let mut first = true;
     scene.directory.twist(move |req| {
-        if req.method == "POST" {
+        (req.method == "POST" && std::mem::take(&mut first)).then(|| {
             meanwhile();
-            asked = Some(0);
-            return Some(Reply::error(400, "InvalidRequest", "Not like this"));
-        }
-        let asked = asked.as_mut()?;
-        *asked += 1;
-        (*asked > 5).then(|| Reply::error(500, "Error", "ill"))
+            Reply::error(400, "InvalidRequest", "Not like this")
+        })
     });
 }
 
 #[test]
-fn an_account_is_active_again_if_nobody_else_has_moved_it() {
+fn a_directory_that_takes_nothing_is_not_taken_at_its_word() {
+    // It could have taken it: then the account was active at both.
     let scene = Scene::furnished("silent");
-    let before = scene.spaces_here();
-    refuses_and_falls_silent(&scene, || {});
+    let refuse = || Reply::error(400, "InvalidRequest", "Not like this");
     scene
-        .leave()
-        .stopped(&["is active here again", "The directory could not be asked"]);
+        .directory
+        .twist(move |req| (req.method == "POST").then(refuse));
+    let said = scene.leave().stopped(&["Not like this", "inactive here"]);
+    assert_eq!(active(&scene.here(), &scene.did), Some(false));
+    says(&said, "--close");
     scene.directory.straight();
-    scene.as_it_was(&before);
+    scene.leave().done();
+    scene.moved();
 }
 
 #[test]
 fn an_account_that_another_run_has_moved_is_not_made_active_here() {
     let scene = Scene::furnished("silent-moved");
-    let (path, did) = (scene.dir.file("here.db"), scene.did.clone());
-    // As the other run leaves the document here once it is done.
-    refuses_and_falls_silent(&scene, move || {
-        let here = Store::open_existing(&path).unwrap();
-        let who = here.account(&did).unwrap().unwrap();
-        let doc = here.did_doc(&who).unwrap().unwrap();
-        let text = String::from_utf8_lossy(&doc).into_owned();
-        assert!(text.contains("here.test"), "{text}");
-        let mut doc = doc;
-        let at = text.find("here.test").unwrap();
-        doc[at..at + 4].copy_from_slice(b"away");
-        here.set_identity(&did, Some("mover.test"), &doc, now())
-            .unwrap();
+    let (directory, did) = (scene.directory.clone(), scene.did.clone());
+    // As whoever has another key of the DID leaves it, before this one comes to it.
+    let key = scene.here().plc_rotation_key().unwrap();
+    refuses_once(&scene, move || {
+        let mut state = directory.state(&did);
+        state.services[0].1.endpoint = "https://away.test".to_owned();
+        state = state.with_method("atproto", &key.public());
+        let prev = solarpds_repo::plc::cid(directory.log(&did).last().unwrap()).unwrap();
+        let op = solarpds_repo::plc::sign(&state.operation(Some(&prev)), &key).unwrap();
+        directory.take(&did, op);
     });
-    let said = scene.leave().stopped(&["stays deactivated here"]);
-    says(&said, "another run has finished a move");
-    assert!(!said.contains("solarpds activate here.db") || said.contains("Should this"));
-    assert_eq!(active(&scene.here(), &scene.did), Some(false));
+    let said = scene.leave();
+    assert!(!said.ok, "{}", said.said);
+    assert_eq!(
+        active(&scene.here(), &scene.did),
+        Some(false),
+        "{}",
+        said.said
+    );
+    assert_eq!(active(&scene.new.store(), &scene.did), Some(false));
+    says(&said.said, "https://away.test");
 }
 
 #[test]
 fn whoever_was_deactivated_before_is_told_so_however_the_move_ends() {
-    let still = "is still deactivated here, from before this run, and takes no writes";
+    let still = "is deactivated here, from before this run";
     let made = "com.atproto.server.createAccount";
     let refuse = |scene: &Scene| {
         scene.new.twist(move |req| {
@@ -883,7 +886,7 @@ fn a_server_that_the_account_is_not_at_does_not_have_it_finished_there() {
         let mut args = scene.command(&[]);
         args.args(["--to", &other.url]);
         Ran::of(&args.output().unwrap()).stopped(&[
-            &format!("the PLC directory names {} for", scene.new.url),
+            &format!("names {}, and", scene.new.url),
             &format!("{} is not that server", other.url),
         ]);
     };
@@ -903,14 +906,11 @@ fn a_server_that_the_account_is_not_at_does_not_have_it_finished_there() {
     refused();
     assert_eq!(other.asked(activate), 0);
     assert_eq!(active(&other.store(), &scene.did), Some(false));
-    // And of one that is active here, nobody is asked for a session.
+    // And one that is active here although its DID names another is so no more.
     scene.leave().done();
-    scene.here().activate(&scene.did, now()).unwrap();
-    scene.new.asked("com.atproto.server.createSession");
-    scene
-        .leave()
-        .stopped(&["rotation keys do not include this store's"]);
-    assert_eq!(scene.new.asked("com.atproto.server.createSession"), 0);
+    active_all_the_same(&scene.here(), &scene.did);
+    scene.leave().done();
+    scene.moved();
 }
 
 #[test]
@@ -959,10 +959,7 @@ fn a_space_deleted_here_is_deleted_there_too() {
         Reply::error(500, "InternalServerError", "Internal Server Error"),
         &[],
     );
-    let ill = Reply::error(400, "InvalidRequest", "Not like this");
-    scene
-        .directory
-        .twist(move |req| (req.method == "POST").then(|| ill.clone()));
+    refuses_once(&scene, || {});
     assert!(!scene.leave().ok);
     scene.directory.straight();
     assert!(members(&scene.new.store(), &own).is_some());
@@ -1004,9 +1001,7 @@ fn what_is_deleted_here_is_asked_after_before_anything_is_final() {
     scene.new.twist(|req| {
         (req.nsid == LIST).then(|| Reply::error(500, "InternalServerError", "not today"))
     });
-    scene
-        .leave()
-        .stopped(&["not today", "is active here again"]);
+    scene.leave().stopped(&["not today", "is active here"]);
     scene.as_it_was(&before);
     // Unless none of it is to go along.
     scene.new.asked(LIST);

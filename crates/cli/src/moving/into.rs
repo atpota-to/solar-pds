@@ -1,22 +1,38 @@
 //! The `move-in` command: an account comes here from another PDS, in two runs.
+//!
+//! The first copies all of it, and can be run as often as there is something new. The second
+//! has the old server sign the operation that names this one. The store keeps that before it
+//! is sent, and has the account active in the same transaction in which the directory is seen
+//! to have it ([`Settling`]). So whatever cuts a run short, the same command goes on.
+//!
+//! A `did:web` has no operation, and nothing for the old server to sign: the first run ends
+//! with the document that its owner is to publish, and once that is there the same command
+//! finishes.
 
 use super::arriving::{Arriving, as_it_was, without_their_space};
 use super::posts::{Posts, stand};
 use super::remote::{Failed, Remote, object, text_of};
 use super::{
-    either_goes_or_stays, handle_free, is_news, keep_identity, known_as, password_from_stdin, say,
-    space_given, typed, writes_open,
+    activates, address_given, either_goes_or_stays, handle_free, is_address, is_news, known_as,
+    password_from_stdin, plain_address, plc_flag, said_by, say_left_out, space_given, typed,
+    writes_open,
 };
-use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_kem_key, new_signing_key, not_made, now_micros, open};
+use crate::letting::shown;
+use crate::settling::{halted, settling};
+use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_kem_key, new_signing_key, now_micros, open};
 use solarpds_drisl::{Cid, Key, Map, Value};
-use solarpds_repo::plc::{self, PDS_KIND, PDS_SERVICE, Service, State};
-use solarpds_repo::{Curve, PublicKey, SigningKey};
+use solarpds_repo::plc::{self, State};
+use solarpds_repo::{Curve, PublicKey, SigningKey, datetime};
 use solarpds_server::identity::{
-    Sent, canonical, current, document, has_its_key, names, same_address, send_operation, unended,
+    End, Ending, Halt, Part, Present, SPACES_METHOD, canonical, has_its_key, names, same_address,
+    told, unended,
 };
 use solarpds_server::plc_directory;
-use solarpds_store::{Account, BlobAdded, BlobError, ImportOptions, Stand, Store};
-use solarpds_syntax::{Handle, Tid};
+use solarpds_store::{
+    Account, BlobAdded, BlobError, By, Done, Here, ImportOptions, Maker, SPARE_BYTES, Settled,
+    Stand, Store,
+};
+use solarpds_syntax::{Did, Handle, Tid};
 use std::cell::OnceCell;
 
 /// How many of the keys that an account had before its repo is held against, the
@@ -30,6 +46,9 @@ const MOST_LOOKED_AT: usize = 100;
 /// How many of the accounts that may be meant are named, when it is not known which is.
 const MOST_NAMED: usize = 5;
 
+/// For how long a key above the one that signed an operation can undo it, in microseconds.
+const WINDOW: u64 = 72 * 60 * 60 * 1_000_000;
+
 /// An account that is active nowhere: it is here and deactivated, and the PLC directory names
 /// this server and this store's key for it.
 struct Asleep {
@@ -39,6 +58,16 @@ struct Asleep {
     state: State,
     /// How it came to be that.
     log: Vec<Value>,
+}
+
+/// What became of the operation that an earlier run has sent.
+enum Earlier {
+    /// There was none, or it is over and the account did not come by it.
+    Nothing,
+    /// The account is active here by it.
+    Landed(Box<Ending>),
+    /// It is on its way still, and why.
+    Waits(String),
 }
 
 /// Those that may be meant where the old server cannot say whose move it is.
@@ -139,9 +168,11 @@ struct MoveIn<'a> {
     hostname: &'a str,
     /// The address of the PLC directory.
     directory: &'a str,
+    /// Whether the old server may be asked without TLS wherever it is.
+    allow_http: bool,
     /// The owner's own rotation keys, the most powerful first.
     recovery: Vec<String>,
-    /// The code the old server has emailed, which makes this the second run.
+    /// The code that came by mail, which makes this the second run.
     token: Option<&'a str>,
     /// Whether the move may finish with blobs the records refer to not
     /// here, as when the old server has lost one for good.
@@ -157,6 +188,12 @@ struct MoveIn<'a> {
     leave_space: Vec<String>,
 }
 
+/// Whether an account may be active at the server that made this session, which not every
+/// one says.
+fn may_be_active(session: &Value) -> bool {
+    !matches!(session.get("active"), Some(Value::Bool(false)))
+}
+
 /// The `move-in` command.
 pub fn move_in(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
@@ -165,7 +202,7 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
     let mut directory = plc_directory::DEFAULT;
     let mut recovery = Vec::new();
     let (mut leave_missing_blobs, mut without_spaces) = (false, false);
-    let mut replace_posts = false;
+    let (mut replace_posts, mut allow_http) = (false, false);
     let (mut replace_space, mut leave_space) = (Vec::new(), Vec::new());
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -191,7 +228,7 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
             "--plc" => directory = value("--plc")?,
             "--recovery-key" => recovery.push(value("--recovery-key")?.to_owned()),
             "--token" => token = Some(value("--token")?),
-            "--allow-http" => return Err(not_made("move-in --allow-http")),
+            "--allow-http" => allow_http = true,
             _ => plain.push(arg.as_str()),
         }
     }
@@ -208,6 +245,7 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
         }
         given => given,
     };
+    let from = &address_given("--from", from, allow_http)?;
     crate::check_hostname(hostname)?;
     for key in &recovery {
         PublicKey::from_did_key(key).map_err(|_| format!("{key:?} is not a did:key"))?;
@@ -227,6 +265,7 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
         password,
         hostname,
         directory,
+        allow_http,
         recovery,
         token,
         leave_missing_blobs,
@@ -242,30 +281,57 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
 }
 
 impl MoveIn<'_> {
-    /// Once there is a session at the old server: gives that server, the DID, and the
-    /// DID's state and chain, checked.
-    fn begun(
-        &self,
-        old: Remote,
-        session: &Value,
-    ) -> Result<(Remote, String, State, Vec<Value>), String> {
-        let did = text_of(session, "did")
-            .ok_or("the session names no DID")?
-            .to_owned();
-        // Checked whole, and shown escaped if it is not one: the old server
-        // wrote it.
-        plc_directory::checked(&did)
-            .map_err(|e| format!("{e}: only a did:plc can move here yet"))?;
+    /// The DID that the old server has signed in.
+    fn who(&self, session: &Value) -> Result<String, String> {
+        // Shown escaped if it is none: the old server wrote it.
+        let did = text_of(session, "did").ok_or("the session names no DID")?;
+        if !(did.starts_with("did:plc:") || did.starts_with("did:web:")) || Did::new(did).is_err() {
+            return Err(format!("{did:?} is no DID that can have an account here"));
+        }
         // What this program prints has the DID in it, so that it is for that account and
         // for no other, whatever the old server says.
-        if self.handle.starts_with("did:") && self.handle != did {
+        if self.has_did() && self.handle != did {
             return Err(format!(
                 "{} was asked to sign {} in, and gave a session for {did}: nothing is done with it",
                 self.from, self.handle
             ));
         }
-        let (state, log) = current(self.directory, &did)?;
-        Ok((old, did, state, log))
+        Ok(did.to_owned())
+    }
+
+    /// The DID as it is, once what an earlier run has sent is settled or sent again, and what
+    /// became of that.
+    fn settled(&self, store: &Store, did: &str) -> Result<(Present, Earlier), String> {
+        writes_open(store, self.store)?;
+        let settling = settling(store, Some(self.directory));
+        let halted = |why| halted(did, why);
+        let before = store.before(did).map_err(|e| halted(e.into()))?;
+        let mut earlier = Earlier::Nothing;
+        if before
+            .operation
+            .is_some_and(|kept| kept.maker == Maker::MoveIn)
+        {
+            match settling.go_on(did).map_err(halted)? {
+                End::Settled(end) => {
+                    println!("{}", told(did, &end.operation, &end.settled, &end.now.seen));
+                    if matches!(end.settled, Settled::Landed(_)) {
+                        earlier = Earlier::Landed(end);
+                    }
+                }
+                End::Stays(why) | End::Refused(why) => earlier = Earlier::Waits(why),
+                End::Nothing | End::LetGo(_) => {}
+            }
+        }
+        let now = match earlier {
+            Earlier::Waits(_) => settling.seen(did),
+            _ => settling.ready(did),
+        };
+        let now = now.map_err(halted)?;
+        if now.is_ended() {
+            return Err(format!("{did} has been tombstoned"));
+        }
+        plain_address(&said_by(&now), did)?;
+        Ok((now, earlier))
     }
 
     /// Says of an account that is not in this store, though its identity names this
@@ -301,8 +367,8 @@ impl MoveIn<'_> {
             return Ok(format!(
                 "the PLC directory names this server for {did}, not {from}: if a move here was \
                  under way, finish it by running move-in again with --token; if not, run \
-                 `solarpds activate {} {did}` to make the account active here again",
-                typed(self.store)
+                 `{}` to make the account active here again",
+                activates(self.store, did, self.directory)
             ));
         }
         let mut begins = format!(
@@ -377,12 +443,8 @@ impl MoveIn<'_> {
         let mut states = log.iter().rev().filter_map(|op| plc::state_of(op).ok());
         let last = states.find(|state| !names(state, &self.address()))?;
         let last = last.pds()?.to_owned();
-        let is_plain = |it: &str| {
-            let host = it.strip_prefix("https://").or(it.strip_prefix("http://"));
-            host.is_some_and(|host| !host.is_empty() && host.bytes().all(|b| b.is_ascii_graphic()))
-        };
         let others = states.any(|state| state.pds().is_some_and(|pds| !same_address(pds, &last)));
-        (others && is_plain(&last) && !same_address(&last, self.from)).then_some(last)
+        (others && is_address(&last) && !same_address(&last, self.from)).then_some(last)
     }
 
     /// What the DID was when it last named another server than this one, if it ever did.
@@ -457,16 +519,31 @@ impl MoveIn<'_> {
         let session = old
             .sign_in(self.handle, self.password)
             .map_err(|why| self.not_let_in(why))?;
-        let (old, did, state, log) = self.begun(old, &session)?;
+        let did = self.who(&session)?;
         let mut store = open(self.store, true)?;
+        let (now, earlier) = self.settled(&store, &did)?;
+        let state = said_by(&now);
+        let goes_by = shown(state.handle(), "no handle");
+        println!(
+            "{} has signed in {did}, whose handle is {goes_by}",
+            self.from
+        );
+        if let Earlier::Landed(end) = earlier {
+            return self.arrived(&old, &mut store, &end, false);
+        }
+        if let Earlier::Waits(why) = earlier {
+            println!("{why}. This run gets another, in the place of that one");
+        }
         let here = store.account(&did).map_err(|e| e.to_string())?;
-        if let Some(account) = &here
-            && store
-                .account_status(account)
-                .map_err(|e| e.to_string())?
-                .is_none()
-        {
+        if now.before.account == Here::Active {
+            if self.leads_here(&now) && may_be_active(&session) {
+                return self.look_again(&old, &mut store, &now);
+            }
             return Err(format!("{did} is already here, and active"));
+        }
+        let is_web = now.state.is_none();
+        if let Some(account) = here.as_ref().filter(|_| is_web && self.leads_here(&now)) {
+            return self.finish_here(&old, &mut store, account.clone(), now);
         }
         // The directory naming this server, the account here is the one
         // that counts, however it came to be deactivated.
@@ -477,10 +554,35 @@ impl MoveIn<'_> {
             let asleep = Asleep {
                 account,
                 state,
-                log,
+                log: now.log,
             };
             return Err(self.way_on(&store, &asleep, None)?);
         }
+        // The old server says who it is. One who lived here, or was copied by an earlier run,
+        // is not to get what another has.
+        let is_it =
+            |name: Option<&str>| name.is_some_and(|it| it.eq_ignore_ascii_case(self.handle));
+        if let Some(account) = &here
+            && !self.has_did()
+            && !is_it(state.handle())
+            && !is_it(account.handle.as_deref())
+        {
+            return Err(format!(
+                "{did} is in this store already, and {} is not its handle, which is {goes_by}. If \
+                 that is the account that is to come, run this same command again with --handle \
+                 {did}",
+                shown(Some(self.handle), "")
+            ));
+        }
+        let log = now.log;
+        // For as long as this takes things in: whoever else lives here has that much left
+        // whatever comes.
+        let _room = store.some_room().map_err(|e| {
+            format!(
+                "there has to be room for more than {} MB on the disk before anything is copied: {e}",
+                SPARE_BYTES / 1_000_000
+            )
+        })?;
         let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &did)])?;
         let latest_rev = revision(&latest).ok_or("the old server names no revision")?;
         let written = match &here {
@@ -489,7 +591,11 @@ impl MoveIn<'_> {
         };
         match &here {
             Some(account) if is_at(account, written, &latest) => {
-                println!("{did}'s repo was copied here already, as the old server has it");
+                println!(
+                    "{did}'s repo was copied here already, as the old server has it: last written to \
+                     on {}",
+                    datetime(latest_rev.timestamp_micros())
+                );
             }
             // A repo here newer than the old server's has been written to
             // since it left there, and copying would lose that.
@@ -539,7 +645,11 @@ impl MoveIn<'_> {
                         .failure()
                         .map_or_else(|| e.to_string(), |f| f.to_string())
                 })?;
-                println!("copied {did}'s repo: {} records", report.records);
+                println!(
+                    "copied {did}'s repo: {} records, last written to on {}",
+                    report.records,
+                    datetime(latest_rev.timestamp_micros())
+                );
             }
         }
         let account = store
@@ -554,6 +664,19 @@ impl MoveIn<'_> {
             store
                 .set_signing_key(&did, &new_signing_key()?)
                 .map_err(|e| e.to_string())?;
+        }
+        // Its document is kept once it is active here.
+        if store
+            .did_doc(&account)
+            .map_err(|e| e.to_string())?
+            .is_some()
+        {
+            store.end_sign_ins(&account).map_err(|e| e.to_string())?;
+            println!(
+                "{did} has been here before: its password here, its app passwords and all apps that \
+                 were signed in from then are gone. `solarpds password {} {did}` makes a password",
+                typed(self.store)
+            );
         }
         self.keep_where_it_stands(&old, &store, &account, &state, latest)?;
         let copied = copy_blobs(&old, &store, &account)?;
@@ -582,16 +705,75 @@ impl MoveIn<'_> {
         if let Some(left) = spaces {
             return Err(left);
         }
-        old.post_empty("com.atproto.identity.requestPlcOperationSignature")?;
+        if is_web {
+            return self.publish(&store, &account, &now.seen.document);
+        }
+        old.post_empty("com.atproto.identity.requestPlcOperationSignature")
+            .map_err(|why| {
+                if !why.no_such_method() {
+                    return why.words;
+                }
+                format!(
+                    "{}. If {} is a Solar PDS, the account comes from there another way: run \
+                     `solarpds let-in {} {did} --hostname {}` here, and `solarpds move-out` at that \
+                     machine with the pass that it prints",
+                    unended(&why.words),
+                    self.from,
+                    typed(self.store),
+                    typed(self.hostname)
+                )
+            })?;
         if let Some(dropped) = self.dropped(&did, &state, &self.rotation_keys(&store)?) {
             println!("{dropped}. Give one of your own with --recovery-key when you finish");
         }
+        if self.recovery.is_empty() {
+            println!(
+                "no --recovery-key is given: then this store alone can change the identity of \
+                 {did}, and whoever loses the store and every copy of it loses the account. \
+                 `solarpds plc key <file>` makes a key to keep elsewhere, and prints what to give"
+            );
+        }
         println!(
-            "{} has been asked to email a code to the account's address. Finish with:\n  {}",
+            "{} has been asked to send a code to the account's address by mail. Finish with:\n  {}",
             self.from,
-            self.second_run(self.handle)
+            self.second_run(&did)
         );
         Ok(())
+    }
+
+    /// The end of the first run for a `did:web`: what its owner has to publish.
+    fn publish(&self, store: &Store, account: &Account, present: &[u8]) -> Result<(), String> {
+        let did = &account.did;
+        let (signing, spaces) = self.keys(store, account)?;
+        let part = Part {
+            address: &self.address(),
+            signing: &signing,
+            spaces: Some(&spaces),
+            rotation: &[],
+            handle: None,
+        };
+        let present = Value::decode(present).ok();
+        let (url, document) = part
+            .document(did, present.as_ref())
+            .ok_or_else(|| format!("the document of {did} could not be written"))?;
+        println!(
+            "{did} moves when its document says so. Publish this at {url}:\n{document}\nThen run \
+             this same command again, which finishes the move. What is written at {} between the \
+             two does not come along. Others may have the old document for a day.",
+            self.from
+        );
+        Ok(())
+    }
+
+    /// The account's keys here: the one that signs its repo, and the one for its spaces.
+    fn keys(&self, store: &Store, account: &Account) -> Result<(PublicKey, PublicKey), String> {
+        let signing = store.signing_key_public(account);
+        let signing = signing
+            .map_err(|e| e.to_string())?
+            .ok_or("the store holds no signing key for the account")?;
+        // Ours in the place of the old server's: what the account writes in a
+        // space from here on is read with it.
+        Ok((signing, kem_key(store, account)?))
     }
 
     /// Notes where the repo that was copied stands at the old server, for a move back
@@ -674,21 +856,21 @@ impl MoveIn<'_> {
             typed(from),
             "--handle".to_owned(),
             typed(handle),
-            "--password <password> --hostname".to_owned(),
+            "--password - --hostname".to_owned(),
             typed(self.hostname),
         ];
-        if self.directory != plc_directory::DEFAULT {
-            words.extend(["--plc".to_owned(), typed(self.directory)]);
-        }
         for key in &self.recovery {
             words.extend(["--recovery-key".to_owned(), typed(key)]);
         }
-        words.join(" ")
+        if self.allow_http {
+            words.push("--allow-http".to_owned());
+        }
+        words.join(" ") + &plc_flag(self.directory)
     }
 
     /// The command that finishes the move, with all that this run was told and
     /// the second has to be told as well: it is run as it is printed, once the
-    /// password and the code are in it. A space that `--replace-space` named is a
+    /// code is in it, and asks for the password. A space that `--replace-space` named is a
     /// copy like any other by then. `handle` is the name to sign in by.
     fn second_run(&self, handle: &str) -> String {
         let mut words = vec![self.command(self.from, handle), "--token <code>".to_owned()];
@@ -867,131 +1049,72 @@ impl MoveIn<'_> {
     }
 
     /// The second half: the operation, signed by the old server with the
-    /// code, sent; the account activated here and deactivated there.
+    /// code, sent; the account active here by it and deactivated there.
     fn finish(&self, token: &str) -> Result<(), String> {
         let mut old = Remote::new(self.from);
         let session = match old.sign_in(self.handle, self.password) {
             Ok(session) => session,
             Err(why) => return self.finish_alone(why),
         };
-        let (old, did, state, log) = self.begun(old, &session)?;
+        let did = &self.who(&session)?;
         if self.is_here(&old).unwrap_or(false) {
-            return Err(self.is_itself(&did));
+            return Err(self.is_itself(did));
         }
         let mut store = open(self.store, false)?;
-        let account = store
-            .account(&did)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| {
-                if names(&state, &self.address()) {
-                    self.is_lost(&did)
-                } else {
-                    format!("{did} has not been copied here: run move-in without --token first")
-                }
-            })?;
-        if store
-            .account_status(&account)
-            .map_err(|e| e.to_string())?
-            .is_none()
-        {
-            // An earlier run may have been left with this alone to do. Nothing
-            // is copied any more: the account is in use here.
-            if names(&state, &self.address()) && has_its_key(&store, &account, &state)? {
-                self.say_moved(&did);
-                if !self.replace_space.is_empty() {
-                    println!("{}", self.not_replaced());
-                }
-                return self.let_go(&old, &did);
-            }
-            return Err(format!("{did} is already here, and active"));
+        let (now, earlier) = self.settled(&store, did)?;
+        let Some(account) = store.account(did).map_err(|e| e.to_string())? else {
+            return Err(if names(&said_by(&now), &self.address()) {
+                self.is_lost(did)
+            } else {
+                format!("{did} has not been copied here: run move-in without --token first")
+            });
+        };
+        if let Earlier::Landed(end) = earlier {
+            return self.arrived(&old, &mut store, &end, false);
         }
-        writes_open(&store, self.store)?;
-        let signing = store
-            .signing_key_public(&account)
-            .map_err(|e| e.to_string())?
-            .ok_or("the store holds no signing key for the account")?;
-        // Ours in the place of the old server's: what the account writes in a
-        // space from here on is read with it.
-        let kem = kem_key(&store, &account)?;
-        // Run again after an answer that did not come: if the directory
-        // took the operation after all, it names this server with this
-        // store's key already, and only what follows it is left to do.
+        if now.before.account == Here::Active {
+            if !self.leads_here(&now) {
+                return Err(format!("{did} is already here, and active"));
+            }
+            if may_be_active(&session) {
+                return self.look_again(&old, &mut store, &now);
+            }
+            if !self.replace_space.is_empty() {
+                println!("{}", self.not_replaced());
+            }
+            self.say_moved(did);
+            return self.let_go(&old, did);
+        }
+        // If the directory took the operation after all, or somebody else sent one, it names
+        // this server with this store's key already, and only what follows it is left to do.
         // Before anything else is asked: once the directory names this
         // server the account must be active somewhere, and here is where it
         // can be, whatever the old server has taken since or lacks, and
         // whichever rotation keys the identity has been given since.
-        if names(&state, &self.address()) && has_its_key(&store, &account, &state)? {
-            // The old server has said whose name it is, and whoever runs it can say anything.
-            // One who lives here already may have been deactivated by whoever runs this one.
-            let lives_here = !is_news(&store, &account, &state)?;
-            if !self.has_did() && (lives_here || self.another_was_last(&log).is_some()) {
-                let asleep = Asleep {
-                    account,
-                    state,
-                    log,
-                };
-                return Err(self.way_on(&store, &asleep, None)?);
-            }
-            println!("the PLC directory names this server for {did} already: finishing the move");
-            self.say_keys(&store, &did, &state)?;
-            if !self.replace_space.is_empty() {
-                println!("{}", self.not_replaced());
-            }
-            if let Some(last) = self.last_of_several(&log) {
-                println!(
-                    "the directory's log has {last} for the server that {did} was at last, and not \
-                     {}. If that is another server, what {did} wrote there does not come with this, \
-                     and it may be active there still: run this same command once more then, with \
-                     --from {}, which deactivates it there",
-                    self.from,
-                    typed(&last)
-                );
-            }
-            let before = self.last_before(&log).unwrap_or_else(|| state.clone());
-            // Those of a server that the account was at before that may be older.
-            if self.last_of_several(&log).is_none() {
-                self.preferences_once_more(&old, &store, &account, &before);
-            }
-            self.look_once_more(&old, &mut store, &account, &before);
-            let finished = self.finish_after(&old, &store, &did, &state);
-            // An older version of this program left the key for spaces as it
-            // was, and a copy of the store may be from before the key was made. The
-            // move is sound, and is not to be made twice for that.
-            if canonical(&state) != canonical(&state.clone().with_method("atproto_kem", &kem)) {
-                println!(
-                    "the identity of {did} names no key for spaces that this store has, as where the \
-                     operation was sent by a version of this program from before spaces, or the \
-                     store was put back to a copy from before the key was made. One thing is \
-                     left to do, to turn them on: `solarpds spaces on {} {did}{}`",
-                    typed(self.store),
-                    if self.directory == plc_directory::DEFAULT {
-                        String::new()
-                    } else {
-                        format!(" --plc {}", typed(self.directory))
-                    }
-                );
-            }
-            return finished;
+        if self.leads_here(&now) {
+            return self.finish_here(&old, &mut store, account, now);
         }
+        let Some(state) = &now.state else {
+            return Err(format!(
+                "there is no code for {did}: run this same command without --token, which says what \
+                 its document has to say"
+            ));
+        };
+        let (signing, spaces) = self.keys(&store, &account)?;
         let rotation_keys = self.rotation_keys(&store)?;
-        if let Some(dropped) = self.dropped(&did, &state, &rotation_keys) {
+        if let Some(dropped) = self.dropped(did, state, &rotation_keys) {
             println!("{dropped}");
         }
-        let mut wanted = state.clone();
-        wanted.rotation_keys = rotation_keys;
-        wanted.services.retain(|(name, _)| name != PDS_SERVICE);
-        wanted.services.push((
-            PDS_SERVICE.to_owned(),
-            Service {
-                kind: PDS_KIND.to_owned(),
-                endpoint: self.address(),
-            },
-        ));
-        let wanted = wanted
-            .with_method("atproto", &signing)
-            .with_method("atproto_kem", &kem);
+        let address = self.address();
+        let part = Part {
+            address: &address,
+            signing: &signing,
+            spaces: Some(&spaces),
+            rotation: &rotation_keys,
+            handle: None,
+        };
         // Nothing written there since the copy, or it would be lost.
-        let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", &did)])?;
+        let latest = old.get("com.atproto.sync.getLatestCommit", &[("did", did)])?;
         let written = store.repo_written_at(&account).map_err(|e| e.to_string())?;
         if !is_at(&account, Some(written), &latest) {
             return Err(format!(
@@ -1014,9 +1137,50 @@ impl MoveIn<'_> {
                 missing.first().map(Cid::to_string).unwrap_or_default()
             ));
         }
-        self.check_spaces(&old, &mut store, &account, &state)?;
-        handle_free(&store, wanted.handle(), &did)?;
-        // The old server signs what is asked of it with its rotation key.
+        self.check_spaces(&old, &mut store, &account, state)?;
+        handle_free(&store, state.handle(), did)?;
+        // A code is good for one use, so what it was given for is signed once, however often
+        // this has to begin anew.
+        let mut signed = None;
+        let mut make = |now: &Present| {
+            let state = now.state.as_ref();
+            let wanted = part.put_in(state.ok_or_else(|| format!("{did} has been tombstoned"))?);
+            let operation = match signed.take() {
+                Some(operation) => operation,
+                None => self.signed(&old, &wanted, token)?,
+            };
+            let is_it = |made: &State| canonical(made) == wanted;
+            if !plc::state_of(&operation).as_ref().is_ok_and(is_it) {
+                return Err(format!(
+                    "the operation for {did} does not say what was asked of it"
+                ));
+            }
+            signed = Some(operation.clone());
+            Ok(Some(operation))
+        };
+        let end = settling(&store, Some(self.directory)).carry_out(did, By::MoveIn, &mut make);
+        match end.map_err(|why| halted(did, why)) {
+            Ok(End::Settled(end)) if matches!(end.settled, Settled::Landed(_)) => {
+                self.arrived(&old, &mut store, &end, true)
+            }
+            Ok(End::Settled(end)) => Err(told(did, &end.operation, &end.settled, &end.now.seen)),
+            Ok(End::Stays(why) | End::Refused(why)) => {
+                Err(self.not_known_yet(did, state.pds(), &why))
+            }
+            Ok(End::Nothing | End::LetGo(_)) => Err(format!("{did} has not moved")),
+            Err(why) => Err(match earlier {
+                Earlier::Waits(first) => {
+                    let both = format!("{}. {why}", unended(&first));
+                    self.not_known_yet(did, state.pds(), &both)
+                }
+                _ => why,
+            }),
+        }
+    }
+
+    /// Has the old server sign, with the code, the operation that makes a DID this.
+    fn signed(&self, old: &Remote, wanted: &State, token: &str) -> Result<Value, String> {
+        // It signs what is asked of it with its rotation key.
         let Value::Map(made) = wanted.operation(None) else {
             return Err("the operation could not be made".into());
         };
@@ -1033,63 +1197,220 @@ impl MoveIn<'_> {
             .post("com.atproto.identity.signPlcOperation", &Value::Map(fields))
             .map_err(|e| {
                 format!(
-                    "{}. This run moved nothing. If an earlier one sent the operation, the PLC \
-                     directory can be late to show it: wait a few minutes and run this same command \
-                     again. If none did, the code may be wrong, spent or too old: run move-in \
-                     without --token for a new one",
+                    "{}. This run moved nothing. The code may be wrong, spent or too old: run \
+                     move-in without --token for a new one",
                     unended(&e.words)
                 )
             })?;
-        let op = signed
-            .get("operation")
-            .cloned()
-            .ok_or("the old server gave back no operation")?;
-        let before = state
-            .services
-            .iter()
-            .find(|(name, _)| name == PDS_SERVICE)
-            .map_or_else(|| self.from.to_owned(), |(_, s)| s.endpoint.clone());
-        let sent = send_operation(
-            self.directory,
-            &did,
-            &log,
-            op,
-            &wanted,
-            &say,
-            &std::thread::sleep,
-        );
-        let now = sent.map_err(|stop| {
-            match stop.sent {
-                Sent::No => {}
-                Sent::Maybe | Sent::Yes => println!(
-                    "the PLC directory may have taken the operation that names this server for \
-                     {did}, and can be late to show it. Wait a few minutes and run this same command \
-                     again: once the directory names https://{}, that finishes the move. If it still \
-                     names {before} after an hour, nothing has moved, and the code may be spent, so \
-                     run move-in without --token for a new one first",
-                    self.hostname
-                ),
-                Sent::Changed => println!(
-                    "the PLC directory took the operation that names this server for {did}. To go on, \
-                     run this same command again: it goes by what the directory names by now"
-                ),
-            }
-            stop.why
-        })?;
-        // Whatever comes of the rest, whoever reads this knows where the move stands.
-        println!("the PLC directory names {} for {did} now", self.address());
-        self.preferences_once_more(&old, &store, &account, &state);
-        // The old server has taken word of what others wrote until now, and they
-        // will not say it again.
-        if !self.without_spaces {
-            self.look_once_more(&old, &mut store, &account, &state);
-        }
-        self.finish_after(&old, &store, &did, &now)
+        let operation = signed.get("operation").cloned();
+        operation.ok_or_else(|| "the old server gave back no operation".into())
     }
 
-    /// What there is to do when the old server does not let the account in. If the
-    /// directory has taken the operation the account is to be active here, whatever
-    /// has become of that server. If not, or if the directory cannot say, nothing is
+    /// What there is to do while it is not known what became of the operation. `at` is the
+    /// server that the DID named when it was last read.
+    fn not_known_yet(&self, did: &str, at: Option<&str>, why: &str) -> String {
+        format!(
+            "{}. The PLC directory may have taken the operation that names this server for {did}, \
+             and can be late to show it. It is kept: run this same command again in a few minutes, \
+             which sends it once more, and finishes the move as soon as the directory names {}. \
+             Until then {did} is where it was, at {}. If it never does, run move-in without --token \
+             for a new code",
+            unended(why),
+            self.address(),
+            shown(at, "no server")
+        )
+    }
+
+    /// Whether a DID names this server and the account's key here.
+    fn leads_here(&self, now: &Present) -> bool {
+        names(&said_by(now), &self.address()) && now.before.is_named_by(&now.seen)
+    }
+
+    /// What is left once the operation has landed, by which the account became active here.
+    /// `is_ours` is whether this run has sent it for the first time.
+    fn arrived(
+        &self,
+        old: &Remote,
+        store: &mut Store,
+        end: &Ending,
+        is_ours: bool,
+    ) -> Result<(), String> {
+        let did = &end.now.before.did;
+        if !self.leads_here(&end.now) {
+            // Somebody has the DID name this store's key and another address by now.
+            return Err(format!(
+                "{}, and not {}. {did} is active here, as its key says, and {} was not told: \
+                 `solarpds plc change {} {did} --hostname {}{}` has the DID name this server, and \
+                 this same command finishes the move then",
+                told(did, &end.operation, &end.settled, &end.now.seen),
+                self.address(),
+                self.from,
+                typed(self.store),
+                self.hostname,
+                plc_flag(self.directory)
+            ));
+        }
+        // Whatever comes of the rest, whoever reads this knows where the move stands.
+        if is_ours {
+            println!(
+                "the PLC directory names {} for {did} now, and it is active here. If this is \
+                 stopped before {} is told, run this same command again",
+                self.address(),
+                self.from
+            );
+        } else {
+            self.say_what_is_so(store, &end.now)?;
+        }
+        // The old server has taken word of what others wrote until now, and they
+        // will not say it again. Nobody is signed in here yet who could write in between.
+        self.look_back(old, store, &end.now, is_ours)?;
+        self.say_moved(did);
+        self.say_who_can_undo(end)?;
+        if let Settled::Landed(done) = &end.settled {
+            say_left_out(self.store, did, done);
+        }
+        self.let_go(old, did)
+    }
+
+    /// Says until when the move can be undone, and by whom: whoever has a key that ranked
+    /// above the one that signed it.
+    fn say_who_can_undo(&self, end: &Ending) -> Result<(), String> {
+        let place = usize::from(end.operation.signed.place());
+        let before = self.last_before(&end.now.log);
+        let keys = before
+            .map(|before| before.rotation_keys)
+            .unwrap_or_default();
+        let above: Vec<&str> = keys.iter().take(place).map(String::as_str).collect();
+        if !above.is_empty() {
+            println!(
+                "until {} whoever has one of these keys, which ranked above the one that signed the \
+                 move, can undo it: {}",
+                datetime(now_micros()? + WINDOW),
+                above.join(" ")
+            );
+        }
+        Ok(())
+    }
+
+    /// Finishes the move of an account that is here and not active, and whose DID, `now`,
+    /// leads here already.
+    fn finish_here(
+        &self,
+        old: &Remote,
+        store: &mut Store,
+        account: Account,
+        now: Present,
+    ) -> Result<(), String> {
+        let did = &account.did.clone();
+        let state = said_by(&now);
+        // The old server has said whose name it is, and whoever runs it can say anything.
+        // One who lives here already may have been deactivated by whoever runs this one.
+        let lives_here = !is_news(store, &account, &state)?;
+        if !self.has_did() && (lives_here || self.another_was_last(&now.log).is_some()) {
+            let log = now.log;
+            let asleep = Asleep {
+                account,
+                state,
+                log,
+            };
+            return Err(self.way_on(store, &asleep, None)?);
+        }
+        self.say_what_is_so(store, &now)?;
+        self.look_back(old, store, &now, false)?;
+        self.take_up(store, did)?;
+        // Whatever the old server says now, that is so.
+        self.say_moved(did);
+        let finished = self.let_go(old, did);
+        // An older version of this program left the key for spaces as it
+        // was, and a copy of the store may be from before the key was made. The
+        // move is sound, and is not to be made twice for that.
+        let with = |spaces| canonical(&state.clone().with_method(SPACES_METHOD, spaces));
+        if now.state.is_some() && canonical(&state) != with(&kem_key(store, &account)?) {
+            println!(
+                "the identity of {did} names no key for spaces that this store has, as where the \
+                 operation was sent by a version of this program from before spaces, or the \
+                 store was put back to a copy from before the key was made. One thing is \
+                 left to do, to turn them on: `solarpds spaces on {} {did}{}`",
+                typed(self.store),
+                plc_flag(self.directory)
+            );
+        }
+        finished
+    }
+
+    /// Says how it stands with an account whose DID, `now`, leads here since before this run.
+    fn say_what_is_so(&self, store: &Store, now: &Present) -> Result<(), String> {
+        let did = &now.before.did;
+        println!("the identity of {did} names this server already: finishing the move");
+        if let Some(state) = &now.state {
+            self.say_keys(store, did, state)?;
+        }
+        if !self.replace_space.is_empty() {
+            println!("{}", self.not_replaced());
+        }
+        if let Some(last) = self.last_of_several(&now.log) {
+            println!(
+                "the directory's log has {last} for the server that {did} was at last, and not \
+                 {}. If that is another server, what {did} wrote there does not come with this, \
+                 and it may be active there still: run this same command once more then, with \
+                 --from {}, which deactivates it there",
+                self.from,
+                typed(&last)
+            );
+        }
+        Ok(())
+    }
+
+    /// What is left of a move whose account is active here, and may be at the old server
+    /// still. An earlier run may not have come to the last look, or a server that runs here has
+    /// seen that the operation landed. What was changed here since stays as it is.
+    fn look_again(&self, old: &Remote, store: &mut Store, now: &Present) -> Result<(), String> {
+        let did = &now.before.did;
+        self.say_what_is_so(store, now)?;
+        self.look_back(old, store, now, false)?;
+        self.say_moved(did);
+        self.let_go(old, did)
+    }
+
+    /// Looks at the old server once more for what was changed there until the DID, `now`,
+    /// named this one. `is_last` is whether it is known to be the one that the account was at:
+    /// it has signed the operation in this run.
+    fn look_back(
+        &self,
+        old: &Remote,
+        store: &mut Store,
+        now: &Present,
+        is_last: bool,
+    ) -> Result<(), String> {
+        let account = self.account(store, &now.before.did)?;
+        // For whoever else lives here, if there is that much: this is made by now.
+        let _room = store.some_room();
+        // As it was while it was there.
+        let before = self.last_before(&now.log);
+        let before = before.unwrap_or_else(|| said_by(now));
+        // Those of a server that the account was at before that may be older.
+        if is_last || self.last_of_several(&now.log).is_none() {
+            self.preferences_once_more(old, store, &account, &before);
+        }
+        self.look_once_more(old, store, &account, &before);
+        // Whatever it could not take in for that is still there, and it can be had as long as
+        // the account is active there too.
+        writes_open(store, self.store).map_err(|why| {
+            format!(
+                "{}. The DID names {} for {} already. What was changed at {} meanwhile may not all \
+                 be here, so it is active there still: once that is put right, run this same \
+                 command again",
+                unended(&why),
+                self.address(),
+                account.did,
+                self.from
+            )
+        })
+    }
+
+    /// What there is to do when the old server does not let the account in. If its DID
+    /// names this server the account is to be active here, whatever
+    /// has become of that server. If not, or if nobody can say, nothing is
     /// done.
     fn finish_alone(&self, why: Failed) -> Result<(), String> {
         let store = open(self.store, false)?;
@@ -1108,28 +1429,52 @@ impl MoveIn<'_> {
                 ),
             });
         }
-        let Some(asleep) = self.asleep(&store)? else {
+        let (did, from) = (self.handle, self.from);
+        let also = |more: String| format!("{}. {more}", unended(&why.words));
+        let Some(account) = store.account(did).map_err(|e| e.to_string())? else {
             return Err(why.words);
         };
-        let did = &asleep.account.did;
-        let from = self.from;
-        let named = format!(
-            "{}. The PLC directory names {} and this store's key for {did}'s repo already",
-            unended(&why.words),
+        // Nothing is settled before it is known that nobody needs to be asked first.
+        let now = settling(&store, Some(self.directory)).seen(did);
+        let mut now = now.map_err(|why| also(halted(did, why)))?;
+        if now.before.account == Here::Active {
+            return Err(why.words);
+        }
+        if !self.leads_here(&now) {
+            let kept = now.before.operation.as_ref();
+            if !kept.is_some_and(|kept| kept.maker == Maker::MoveIn) {
+                return Err(why.words);
+            }
+            if refused {
+                return Err(also(format!(
+                    "The operation that an earlier run has sent for {did} is on its way still. Run \
+                     this same command again with the name and the password that it has at {from}"
+                )));
+            }
+            now = match self.settled(&store, did).map_err(also)? {
+                (now, Earlier::Waits(more)) => {
+                    return Err(also(self.not_known_yet(did, said_by(&now).pds(), &more)));
+                }
+                (now, _) => now,
+            };
+            if !self.leads_here(&now) {
+                return Err(why.words);
+            }
+        }
+        let state = said_by(&now);
+        let named = also(format!(
+            "The identity of {did} names {} and this store's key for its repo already",
             self.address()
-        );
-        writes_open(&store, self.store)?;
+        ));
         // Also to whoever goes on with `activate`, which knows nothing of them.
-        self.say_keys(&store, did, &asleep.state)?;
-        let last = self.last_of_several(&asleep.log);
+        if now.state.is_some() {
+            self.say_keys(&store, did, &state)?;
+        }
+        let last = self.last_of_several(&now.log);
         if refused || last.is_some() {
-            // `activate` asks nobody, and goes by the document that is kept here.
-            keep_identity(&store, did, &asleep.state)
-                .map_err(|why| self.not_yet(&store, did, why))?;
             let active = format!(
-                "`solarpds activate {} {did}` makes it active here, without what was written there \
-                 since it was copied",
-                typed(self.store)
+                "`{}` makes it active here, without what was written there since it was copied",
+                activates(self.store, did, self.directory)
             );
             let again = if refused {
                 format!("with the name and the password that it has at {from}")
@@ -1165,8 +1510,10 @@ impl MoveIn<'_> {
         println!(
             "what was written to {did} there since it was copied here is not here, if anything was"
         );
-        self.say_as_it_was(&store, &self.account(&store, did)?)?;
-        self.activate(&store, did, &asleep.state)?;
+        self.say_as_it_was(&store, &account)?;
+        // An earlier run's operation goes first.
+        self.settled(&store, did)?;
+        self.take_up(&store, did)?;
         self.say_moved(did);
         Err(format!(
             "one thing is left: {did} is not deactivated at {from}, which goes on serving what it has \
@@ -1177,25 +1524,16 @@ impl MoveIn<'_> {
     /// The account that was named by its DID, if there is a move of it to finish here.
     fn asleep(&self, store: &Store) -> Result<Option<Asleep>, String> {
         let account = store.account(self.handle).map_err(|e| e.to_string())?;
-        let Some(account) = account.filter(|it| it.did.starts_with("did:plc:")) else {
+        // Without the directory's word there is nothing to go by.
+        let now = settling(store, Some(self.directory)).seen(self.handle);
+        let (Some(account), Ok(now)) = (account, now) else {
             return Ok(None);
         };
-        if store
-            .account_status(&account)
-            .map_err(|e| e.to_string())?
-            .is_none()
-        {
-            return Ok(None);
-        }
-        // Without its word there is nothing to go by.
-        let Ok((state, log)) = current(self.directory, &account.did) else {
-            return Ok(None);
-        };
-        let is_so = names(&state, &self.address()) && has_its_key(store, &account, &state)?;
-        Ok(is_so.then_some(Asleep {
+        let is_so = now.before.account != Here::Active && self.leads_here(&now);
+        Ok(is_so.then(|| Asleep {
             account,
-            state,
-            log,
+            state: said_by(&now),
+            log: now.log,
         }))
     }
 
@@ -1219,6 +1557,7 @@ impl MoveIn<'_> {
     /// the directory, and the old server, which knows whose it is there, has not said.
     fn candidates(&self, store: &Store) -> Result<Candidates, String> {
         let fault = |e: solarpds_store::Error| e.to_string();
+        let settling = settling(store, Some(self.directory));
         let is_name = Handle::new(self.handle).is_ok();
         let (mut by_name, mut news) = (Vec::new(), Vec::new());
         let mut elsewhere = Vec::new();
@@ -1237,7 +1576,7 @@ impl MoveIn<'_> {
                 );
                 break;
             }
-            let Ok((now, _)) = current(self.directory, &did) else {
+            let Ok(present) = settling.seen(&did) else {
                 // One may be unknown there. If it is the directory that is ill, to go on
                 // would take long and find nothing.
                 failed += 1;
@@ -1246,12 +1585,13 @@ impl MoveIn<'_> {
                 }
                 continue;
             };
+            let now = said_by(&present);
             let goes_by_it = is_name
                 && now
                     .handle()
                     .is_some_and(|it| it.eq_ignore_ascii_case(self.handle));
             let is_news = is_news(store, &account, &now)?;
-            if names(&now, &self.address()) && has_its_key(store, &account, &now)? {
+            if self.leads_here(&present) {
                 let one = Candidate::new(&account, &now, !is_news);
                 if goes_by_it {
                     by_name.push(one);
@@ -1323,7 +1663,7 @@ impl MoveIn<'_> {
     /// Looks back, and goes on whatever comes of it: once the directory names this
     /// server nothing but the store itself may keep the account from being active here.
     fn look_once_more(&self, old: &Remote, store: &mut Store, account: &Account, state: &State) {
-        if let Err(why) = self.look_back(old, store, account, state) {
+        if let Err(why) = self.look_at_all(old, store, account, state) {
             println!(
                 "what {} has at {} was not all looked at once more: {why}",
                 account.did, self.from
@@ -1335,7 +1675,7 @@ impl MoveIn<'_> {
     /// server already, and copies what it has in spaces once more. Nothing of
     /// it stops the move: the account must be active somewhere, and that can
     /// only be here.
-    fn look_back(
+    fn look_at_all(
         &self,
         old: &Remote,
         store: &mut Store,
@@ -1404,30 +1744,20 @@ impl MoveIn<'_> {
         self.say_without_their_space(store, account)
     }
 
-    /// Makes the account active here, with the identity that the directory has for it.
-    fn activate(&self, store: &Store, did: &str, now: &State) -> Result<(), String> {
-        document(did, now)
-            .and_then(|doc| {
-                store
-                    .activate_as(did, now.handle(), &doc, now_micros()?)
-                    .map_err(|e| e.to_string())
-            })
-            .map_err(|why| self.not_yet(store, did, why))
-    }
-
-    /// What is left once the directory names this server: the document
-    /// kept, the account active here and deactivated at the old server.
-    fn finish_after(
-        &self,
-        old: &Remote,
-        store: &Store,
-        did: &str,
-        now: &State,
-    ) -> Result<(), String> {
-        self.activate(store, did, now)?;
-        // Whatever the old server says now, that is so.
-        self.say_moved(did);
-        self.let_go(old, did)
+    /// Makes the account active here, whose DID leads here already.
+    fn take_up(&self, store: &Store, did: &str) -> Result<(), String> {
+        let mut done = Done::default();
+        let taken = settling(store, Some(self.directory)).acting(did, &mut |now| {
+            if !self.leads_here(now) {
+                return Err(Halt::Unfit(format!("{did} names another server by now")));
+            }
+            let time = now_micros().map_err(Halt::Unfit)?;
+            done = store.take_up(&now.before, &now.seen, time)?;
+            Ok(())
+        });
+        taken.map_err(|why| self.not_yet(store, did, halted(did, why)))?;
+        say_left_out(self.store, did, &done);
+        Ok(())
     }
 
     /// Says of what kept the account from becoming active here that its identity leads
@@ -1436,7 +1766,7 @@ impl MoveIn<'_> {
     fn not_yet(&self, store: &Store, did: &str, why: String) -> String {
         let why = writes_open(store, self.store).err().unwrap_or(why);
         format!(
-            "{}. The PLC directory names {} for {did} already, and it is not active here yet: once \
+            "{}. The DID names {} for {did} already, and it is not active here yet: once \
              that is put right, run this same command again",
             unended(&why),
             self.address()
@@ -1446,8 +1776,8 @@ impl MoveIn<'_> {
     /// Says that the move is made.
     fn say_moved(&self, did: &str) {
         println!(
-            "{did} has moved here: the PLC directory names {} and this store's key for its repo, and \
-             it is active here",
+            "{did} has moved here: its DID names {} and this store's key for its repo, and it is \
+             active here",
             self.address()
         );
     }
@@ -1584,7 +1914,8 @@ pub(super) fn take_blob(
 ) -> Result<bool, String> {
     let mut blob = match old.open(nsid, query) {
         Ok(blob) => blob,
-        Err(refused) if refused.status.is_some() => {
+        // One that says that it was asked too much may have it.
+        Err(refused) if refused.status.is_some() && !refused.is_too_much() => {
             println!("{}: blob {wanted} stays missing", refused.words);
             return Ok(false);
         }

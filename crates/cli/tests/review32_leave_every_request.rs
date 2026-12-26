@@ -70,11 +70,17 @@ const HERE: Where = Where {
 
 /// What a run says of the account is so.
 fn says_what_is_so(ran: &Ran, so: Where, what: &str) {
-    if ran.said.contains("is active here again") {
-        assert!(so.here, "{what}: {so:?}\n{}", ran.said);
-    }
-    if ran.said.contains("deactivated here:") {
-        assert!(!so.here, "{what}: {so:?}\n{}", ran.said);
+    assert!(
+        so.here || !ran.said.contains("is active here"),
+        "{what}: {so:?}\n{}",
+        ran.said
+    );
+    for words in ["is deactivated here", "is inactive here"] {
+        assert!(
+            !so.here || !ran.said.contains(words),
+            "{what}: {so:?}\n{}",
+            ran.said
+        );
     }
 }
 
@@ -90,20 +96,23 @@ fn a_first_move_out_ends_well_wherever_it_stops() {
         let so = whereabouts(&scene);
         assert!(!(so.here && so.there), "{what}: {so:?}\n{}", ran.said);
         says_what_is_so(&ran, so, &what);
+        let mut operations = 2;
         if !so.named_there {
-            // Nothing has gone from here, and the command that was printed at
-            // the beginning brings the account back.
+            // Nothing has gone from here. If the operation was made, it is taken back.
             assert_eq!(had(&scene.here(), &scene.did, &uris), was, "{what}");
             if !so.here {
-                pasted(&scene.dir, &printed(&ran.said, "solarpds activate")).done();
+                let mut close = vec!["move-out", "here.db", &scene.did, "--close"];
+                close.extend(["--plc", &scene.directory.url]);
+                scene.run(close, &[]).done();
                 assert!(whereabouts(&scene).here, "{what}");
+                operations = 3;
             }
         }
         let again = scene.leave(&[]);
         assert!(again.ok, "{what}:\n{}", again.said);
         assert_eq!(whereabouts(&scene), THERE, "{what}");
         assert_eq!(had(&scene.other.store(), &scene.did, &uris), was, "{what}");
-        assert_eq!(scene.directory.log(&scene.did).len(), 2, "{what}");
+        assert_eq!(scene.directory.log(&scene.did).len(), operations, "{what}");
         !meddler.name().is_empty()
     });
 }
@@ -112,7 +121,16 @@ fn a_first_move_out_ends_well_wherever_it_stops() {
 /// directory was told or after.
 #[test]
 fn a_later_move_out_ends_well_wherever_it_stops() {
-    for (first, name) in [(7, "before"), (19, "after")] {
+    let asked = Meddler::new(0, How::Not);
+    let scene = Scene::going("every-later");
+    furnish(&scene, &scene.here());
+    meddled(&scene, &scene.out_args(), &asked, &|| ()).done();
+    let asked = asked.asked.lock().unwrap().clone();
+    let last = |name: &str| asked.iter().rposition(|asked| asked == name).unwrap();
+    for (first, name) in [
+        (last("repo.importRepo"), "before"),
+        (last("POST directory"), "after"),
+    ] {
         at_each(&ILLS, &|at, how| {
             let scene = Scene::going(&format!("every-later-{name}-{at}-{how:?}"));
             let uris = furnish(&scene, &scene.here());
@@ -125,8 +143,7 @@ fn a_later_move_out_ends_well_wherever_it_stops() {
             let what = format!("{name}, {at}, {} {how:?}", meddler.name());
             let so = whereabouts(&scene);
             assert!(!(so.here && so.there), "{what}: {so:?}\n{}", ran.said);
-            // It was not this run that deactivated it.
-            assert!(!so.here, "{what}:\n{}", ran.said);
+            assert!(!so.here || name == "before", "{what}:\n{}", ran.said);
             says_what_is_so(&ran, so, &what);
             let again = scene.leave(&[]);
             assert!(again.ok, "{what}:\n{}", again.said);
@@ -167,7 +184,7 @@ fn either_run_of_a_move_in_ends_well_wherever_it_stops() {
             let so = whereabouts(&scene);
             // The old server is told last of all, and that it was not is said.
             assert!(
-                !(so.here && so.there) || ran.said.contains("has moved here"),
+                !(so.here && so.there) || ran.said.contains("now, and it is active here"),
                 "{what}: {so:?}\n{}",
                 ran.said
             );

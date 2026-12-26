@@ -302,7 +302,7 @@ fn a_write_during_move_out_is_refused_and_the_move_takes_it_all() {
     assert!(moved.output.status.success(), "{}", text(&moved.output));
     let during = moved.during.expect("a write was tried during the move");
     assert!(!during.status.success(), "{}", text(&during));
-    assert!(text(&during).contains("deactivated"), "{}", text(&during));
+    assert!(text(&during).contains("being copied"), "{}", text(&during));
     assert_eq!(moved.sent, moved.here);
     assert!(!moved.active_here);
 }
@@ -312,11 +312,6 @@ fn a_move_out_that_stops_before_the_directory_leaves_the_account_active() {
     let dir = TempDir::new("moving-safely-stopped");
     let moved = move_out(&dir, false, true);
     assert!(!moved.output.status.success(), "{}", text(&moved.output));
-    assert!(
-        text(&moved.output).contains("active here again"),
-        "{}",
-        text(&moved.output)
-    );
     assert!(moved.active_here);
     // And written to as before.
     let wrote = solarpds_in(

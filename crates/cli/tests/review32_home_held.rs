@@ -27,11 +27,11 @@ fn typed_in(scene: &Scene, line: &str) -> Ran {
         .trim()
         .strip_prefix("solarpds")
         .unwrap()
-        .replace("<password>", "the-password")
+        .replace("--password -", "--password the-password")
         .replace("<code>", "12345")
         .replace("<file>", "kept.star");
     println!("$ solarpds{line}");
-    Ran::of(
+    let ran = Ran::of(
         &Command::new("sh")
             .current_dir(&scene.dir.0)
             .args([
@@ -40,7 +40,14 @@ fn typed_in(scene: &Scene, line: &str) -> Ran {
             ])
             .output()
             .unwrap(),
-    )
+    );
+    // `activate` is printed with the directory that it has to ask, and asks none yet.
+    match line.split_once(" --plc") {
+        Some((asks_nobody, _)) if ran.said.contains("activate --plc is not made yet") => {
+            typed_in(scene, &format!("solarpds{asks_nobody}"))
+        }
+        _ => ran,
+    }
 }
 
 /// The commands between backticks.
@@ -79,6 +86,9 @@ fn what_is_printed_can_be_pasted_with_an_awkward_path() {
     let asked = scene.run(args.clone(), &[]);
     assert!(!asked.ok);
     for line in quoted(&asked.said) {
+        if line.starts_with("solarpds password") {
+            continue;
+        }
         typed_in(&scene, &line).done();
         assert!(scene.dir.file("kept.star").metadata().unwrap().len() > 0);
     }

@@ -28,7 +28,7 @@ mod common;
 use common::TempDir;
 use solarpds_repo::{CarReader, Curve, SigningKey};
 use solarpds_store::Store;
-use solarpds_testkit::plc::{Answer, Directory, How};
+use solarpds_testkit::plc::{Answer, Directory, How, json};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -127,13 +127,17 @@ fn ok_json(body: String) -> (u16, &'static str, Vec<u8>) {
     (200, "application/json", body.into_bytes())
 }
 
-/// A PLC directory. With `refuse_later`, every operation after the first is refused with a
-/// 429, as a directory that is overloaded answers. (The review had a 503; a 503 may come
+/// A PLC directory. With `refuse_later`, an operation that names another server is refused
+/// with a 429, as a directory that is overloaded answers. The one that takes that back is
+/// taken by then: only so is it known that nothing moved. (The review had a 503; a 503 may come
 /// from a proxy that passed the operation on, and is taken since as no answer,
 /// review14_proxy_503.rs.)
 fn directory(refuse_later: bool) -> String {
     let directory = Directory::start_with(move |there, asked| {
-        match asked.is_post() && refuse_later && !there.log(asked.did()).is_empty() {
+        let later = asked.is_post() && refuse_later && !there.log(asked.did()).is_empty();
+        match later
+            && !String::from_utf8_lossy(&json(&asked.op())).contains("https://pds.solar.test")
+        {
             true => How::Says(Answer::refusal(429, "try again later")),
             false => How::Usual,
         }

@@ -16,6 +16,7 @@ mod out;
 
 pub use r#in::let_in;
 pub use out::let_out;
+pub(crate) use out::{host_of, is_below, server_given};
 
 use crate::moving::{handle_free, typed, writes_open};
 use crate::settling::{halted, settling, taken_back};
@@ -193,7 +194,7 @@ impl<'a> Found<'a> {
 }
 
 /// The most rotation keys that a DID has.
-const MOST_KEYS: usize = 5;
+pub(crate) const MOST_KEYS: usize = 5;
 
 impl Whose<'_> {
     /// One of the two commands with the store and the DID, as it is typed.
@@ -320,7 +321,7 @@ fn show(did: &str, state: &State, becomes: &mut dyn FnMut(&String) -> &'static s
 
 /// What a DID says, or another word where it says nothing. Whoever made its operations chose
 /// what it says, and that is not to drive the terminal.
-fn shown(text: Option<&str>, or: &str) -> String {
+pub(crate) fn shown(text: Option<&str>, or: &str) -> String {
     let text = text.unwrap_or(or);
     solarpds_fetch::printable(text.as_bytes(), text.len())
 }

@@ -90,7 +90,8 @@ impl Twice {
     /// What is printed is run, and what that prints, if nothing in it says that the address
     /// may be wrong.
     fn does_as_printed(&self) -> String {
-        let mut all = self.at_earlier(&[]).stopped(&[&self.scene.did]);
+        let mut all = self.at_earlier(&[]).said;
+        says(&all, &self.scene.did);
         let mut last = all.clone();
         for _ in 0..3 {
             if all.contains("the address") || !last.contains("solarpds move-in") {

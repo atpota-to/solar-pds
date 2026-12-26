@@ -74,9 +74,8 @@ pub fn moved_by_another_tool(scene: &Scene, from: &Pds, to: &Pds) {
     scene.directory.take(did, op);
     let mut doc = Vec::new();
     assert!(plc::document(did, &scene.directory.state(did)).encode(&mut doc));
-    new.set_identity(did, Some("mover.test"), &doc, now())
+    new.activate_as(did, Some("mover.test"), &doc, now())
         .unwrap();
-    new.activate(did, now()).unwrap();
     old.deactivate(did, now()).unwrap();
 }
 

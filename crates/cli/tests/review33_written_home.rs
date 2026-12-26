@@ -198,7 +198,7 @@ fn meanwhile(name: &str, killed: bool) {
             let here = Store::open_existing(&db).unwrap();
             write(&here, &stays, &uri, "one", "hello", &[]);
             told(&here, &there);
-            assert!(writer_at(&there, &uri, &stays).is_some());
+            assert!(writer_at(&here, &uri, &stays).is_some());
             if killed {
                 flag.store(true, Ordering::SeqCst);
                 return Some(answer.hanging(40));
@@ -224,7 +224,7 @@ fn meanwhile(name: &str, killed: bool) {
         std::thread::sleep(Duration::from_millis(100));
         child.kill().unwrap();
         child.wait().unwrap();
-        assert_eq!(active(&scene.here(), &scene.did), Some(false));
+        assert_eq!(active(&scene.here(), &scene.did), Some(true));
     }
     scene.finish().done();
     assert!(asked.load(Ordering::SeqCst) > 0, "it did not look again");

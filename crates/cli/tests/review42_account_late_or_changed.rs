@@ -174,9 +174,9 @@ fn one_that_lacks_the_last_two_operations_is_late_for_a_move_out() {
 }
 
 /// Whoever has a key of the DID changed something else of it right after the move. It names
-/// this server, the account is not active here, and the same command makes it so.
+/// this server still, and that is what counts.
 #[test]
-fn a_did_that_names_this_server_and_was_changed_since_is_finished_by_what_is_said() {
+fn a_did_that_names_this_server_and_was_changed_since_is_here() {
     let scene = Scene::coming("r42-named-here");
     scene.copy().done();
     let (directory, here) = (scene.directory.clone(), scene.dir.file("here.db"));
@@ -191,16 +191,9 @@ fn a_did_that_names_this_server_and_was_changed_since_is_finished_by_what_is_sai
         }
         Some(answer)
     });
-    let ran = scene.finish();
-    assert!(!ran.ok && !whereabouts(&scene).here, "{}", ran.said);
+    let said = scene.finish().done();
     let named = scene.directory.endpoint(&scene.did);
     assert_eq!(named, "https://here.test");
-    straight(&scene);
-    scene.finish().done();
-    assert!(whereabouts(&scene).here);
-    assert!(
-        ran.said.contains("run this same command again"),
-        "nothing is said to do: {}",
-        ran.said
-    );
+    let so = whereabouts(&scene);
+    assert!(so.here && !so.there, "{so:?}: {said}");
 }

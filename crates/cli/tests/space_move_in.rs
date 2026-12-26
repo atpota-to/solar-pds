@@ -1064,7 +1064,7 @@ fn what_was_written_here_before_it_left_is_not_overwritten() {
     // As `move-out --without-spaces` leaves it.
     let (here, old) = (scene.here(), scene.old.store());
     here.deactivate(&scene.did, now()).unwrap();
-    old.activate(&scene.did, now()).unwrap();
+    active_all_the_same(&old, &scene.did);
     let state = scene.directory.state(&scene.did);
     let mut state = state.with_method(
         "atproto",

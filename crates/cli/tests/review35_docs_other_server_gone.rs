@@ -21,7 +21,7 @@ mod review32_leave;
 
 use mover::*;
 use review31_moving::Scene;
-use review32_leave::pasted;
+use review32_leave::{pasted, printed};
 
 /// Somebody who left, was away when the copy was made and came home, and a store that
 /// was put back to that copy, with all done that comes before her in the steps.
@@ -48,21 +48,17 @@ fn told_a_way_on(scene: &Scene, reply: Reply) {
     scene.other.twist(move |_| Some(reply.clone()));
     let first = scene.copy_by_did();
     assert!(!first.ok, "{}", first.said);
-    // What somebody would try by themselves does not do.
-    let line = format!("solarpds activate here.db {}", scene.did);
-    let activate = pasted(&scene.dir, &line).stopped(&["does not name the key"]);
-    assert_eq!(active(&scene.here(), &scene.did), Some(false));
-    // This does, and she cannot know.
+    // This does it or says what does, and she cannot know.
     let last = scene.run(scene.did_args(), &["--token", "x"]);
     if active(&scene.here(), &scene.did) != Some(true) {
+        let line = printed(&last.said, "solarpds activate");
         pasted(&scene.dir, &line).done();
     }
     assert_eq!(active(&scene.here(), &scene.did), Some(true));
     assert!(
         first.said.contains("--token"),
-        "she is active nowhere, and the first run says no more than this:\n{}\n`activate` \
-         says:\n{activate}\nWith `--token x`, of which neither says anything, she is active \
-         again:\n{}",
+        "she is active nowhere, and the first run says no more than this:\n{}\nWith `--token \
+         x`, of which it says nothing, she is active again:\n{}",
         first.said,
         last.said
     );

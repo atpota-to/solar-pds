@@ -264,22 +264,25 @@ fn writes_on_the_way(lives: Lives, listed: bool, says: Says) {
     let (other, directory) = (town.scene.other.clone(), town.scene.directory.clone());
     let (did, home) = (town.scene.did.clone(), town.home.clone());
     let (rude, own) = (town.rude.clone(), town.own.clone());
-    let mut done = false;
+    let wrote = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let at = wrote.clone();
     town.scene.other.twist(move |req| {
         // Not before the directory names the new server.
-        if done || req.nsid != META || directory.log(&did).len() < 2 {
+        if at.lock().unwrap().is_some() || req.nsid != META || directory.log(&did).len() < 2 {
             return None;
         }
-        done = true;
         let answer = other.answer(req);
         let rev = writes(&home, &rude, &own, "two");
         let there = other.store();
         tells(&Store::open_existing(&home).unwrap(), &there, Some(&rude));
-        assert_eq!(writer_at(&there, &own, &rude), Some(rev), "at the old one");
+        // The keeper is active here by then, so nobody else is told of what is written here.
+        let is_told = (lives != Lives::Here).then_some(rev);
+        assert_eq!(writer_at(&there, &own, &rude), is_told, "at the old one");
+        *at.lock().unwrap() = Some(rev);
         Some(answer)
     });
     town.scene.finish().done();
-    let rev = writer_at(&town.there(), &town.own, &town.rude);
+    let rev = *wrote.lock().unwrap();
     assert!(rev.is_some(), "they did not write meanwhile");
     town.settle();
     assert_eq!(active(&town.scene.here(), &town.scene.did), Some(true));

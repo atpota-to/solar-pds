@@ -3,9 +3,9 @@
 //! account was given, and only the first is known to whoever has the account. The directory
 //! takes the operation of the second run, and gives no answer.
 //!
-//! The first time that she comes here the same command finishes the move, and names the other
-//! address. The second time, after she went back and came home, it asks which it is. Whatever
-//! she does of what is printed, she is active here at the end and not there.
+//! The first time that she comes here, and the second time, after she went back and came home,
+//! the same command finishes the move, and names the other address. Whether she runs it with
+//! that one or not, she is active here at the end and not there.
 
 #![allow(
     clippy::unwrap_used,
@@ -66,6 +66,7 @@ fn unanswered(name: &str, twice: bool) -> (Scene, String, String) {
         run(&printed(&run(&comes), "solarpds move-in"));
         let mut out = scene.out_args();
         out[4] = &door.url;
+        out.extend(["--address-in-did", &scene.other.url]);
         scene.run(out, &[]).done();
     }
     write(&scene.other.store(), &scene.did, &own, "one", "there", &[]);
@@ -95,33 +96,19 @@ fn is_here_alone(scene: &Scene, said: &str) {
 }
 
 #[test]
-fn the_first_time_the_same_command_finishes_it_and_the_other_address_does_no_harm() {
-    let (scene, door, second) = unanswered("r40-provider-once", false);
-    let said = pasted(&scene.dir, &second).done();
-    is_here_alone(&scene, &said);
-    // If she takes the two for two servers, she runs it once more.
-    let more = format!(
-        "with --from {}, which deactivates it there",
-        scene.other.url
-    );
-    says(&said, &more);
-    let said = pasted(&scene.dir, &second.replace(&door, &scene.other.url)).done();
-    is_here_alone(&scene, &said);
-}
-
-#[test]
-fn the_second_time_either_of_the_two_ways_leads_here() {
-    for one in [false, true] {
-        let (scene, door, second) = unanswered(&format!("r40-provider-twice-{one}"), true);
-        let said = pasted(&scene.dir, &second).stopped(&["If that is another server"]);
-        let (other, same) = said.split_once("If the two are one server").unwrap();
-        let mut line = printed(if one { same } else { other }, "solarpds move-in");
-        assert_eq!(line.contains(&door), one, "{line}");
-        if !one {
-            let said = pasted(&scene.dir, &line).stopped(&["This finishes the move"]);
-            line = printed(&said, "solarpds move-in");
-        }
-        let said = pasted(&scene.dir, &line).done();
+fn the_same_command_finishes_it_and_the_other_address_does_no_harm() {
+    for twice in [false, true] {
+        let name = format!("r40-provider-twice-{twice}");
+        let (scene, door, second) = unanswered(&name, twice);
+        let said = pasted(&scene.dir, &second).done();
+        is_here_alone(&scene, &said);
+        // If she takes the two for two servers, she runs it once more.
+        let more = format!(
+            "with --from {}, which deactivates it there",
+            scene.other.url
+        );
+        says(&said, &more);
+        let said = pasted(&scene.dir, &second.replace(&door, &scene.other.url)).done();
         is_here_alone(&scene, &said);
     }
 }

@@ -31,7 +31,7 @@ mod common;
 use common::TempDir;
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_store::Store;
-use solarpds_testkit::plc::{Answer, Directory, How};
+use solarpds_testkit::plc::{Answer, Directory, How, json};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -152,6 +152,13 @@ const LATER: Duration = Duration::from_millis(2500);
 fn directory(mode: Mode) -> Directory {
     Directory::start_with(move |there, asked| {
         if !asked.is_post() || there.log(asked.did()).is_empty() {
+            return How::Usual;
+        }
+        // The one that makes sure that nothing moves is a good one.
+        let names = json(&asked.op());
+        if mode == Mode::Refuses
+            && String::from_utf8_lossy(&names).contains("https://pds.solar.test")
+        {
             return How::Usual;
         }
         How::Says(match mode {
@@ -294,8 +301,8 @@ fn move_out(dir: &TempDir, mode: Mode) -> Moved {
     }
 }
 
+/// Whether the run saw the operation land or did not wait for it is the same.
 fn assert_not_split(moved: &Moved) {
-    assert!(!moved.output.status.success(), "{}", text(&moved.output));
     assert_ne!(
         moved.endpoint, "https://pds.solar.test",
         "the directory took the operation in the end"

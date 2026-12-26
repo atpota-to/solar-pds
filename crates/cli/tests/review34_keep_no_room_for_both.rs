@@ -28,8 +28,9 @@ use std::time::{Duration, Instant};
 /// Who is let in at the other server, once what was not for them is deleted.
 const LATER: &str = "did:plc:laterlaterlaterlaterlate";
 
-/// How many long notes there are.
-const MANY: usize = 1_000;
+/// How many long notes there are. All of them are larger than what a run keeps free for
+/// others who live here.
+const MANY: usize = 3_400;
 
 /// Writes one that is not for everybody and many long ones, some at a time.
 fn write_many(store: &Store, did: &str, uri: &str) {
@@ -109,7 +110,7 @@ fn it_is_said_who_reads_the_old(scene: &Scene, without: bool) {
 /// disk that is really full it ends in the same way.
 fn with_room_for_it_once(scene: &Scene, words: &[&str]) {
     let program = solarpds(&scene.dir, &[&scene.in_args(), words].concat());
-    let limit = "trap '' XFSZ; ulimit -f 10200; exec \"$0\" \"$@\"";
+    let limit = "trap '' XFSZ; ulimit -f 34680; exec \"$0\" \"$@\"";
     let ran = Command::new("sh")
         .current_dir(&scene.dir.0)
         .args(["-c", limit])

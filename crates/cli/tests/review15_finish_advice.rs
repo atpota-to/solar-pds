@@ -194,7 +194,7 @@ fn ok_json(body: String) -> (u16, &'static str, Vec<u8>) {
 enum Meets {
     /// 200, kept at once.
     Taken,
-    /// 504, and kept 2.5 s later.
+    /// 504, and kept nine seconds later, which is longer than a run waits.
     TimeoutThenKept,
     /// 504, and not kept.
     TimeoutNotKept,
@@ -207,7 +207,7 @@ fn directory(meets: Meets) -> Directory {
             return How::Usual;
         }
         if meets == Meets::TimeoutThenKept {
-            there.take_later(asked, Duration::from_millis(2500));
+            there.take_later(asked, Duration::from_secs(9));
         }
         How::Says(Answer::timeout())
     })

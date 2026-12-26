@@ -161,14 +161,10 @@ pub(super) fn head_there(server: &Remote, space: &str, did: &str) -> Result<Opti
         .and_then(|commit| head(commit.get("rev")?, commit.get("data")?));
     match found {
         Some(found) => Ok(Some(found)),
-        None => Err(Failed {
-            status: Some(200),
-            error: None,
-            words: format!(
-                "{} does not say where {did}'s repo in {space} stands",
-                server.base
-            ),
-        }),
+        None => Err(Failed::odd(format!(
+            "{} does not say where {did}'s repo in {space} stands",
+            server.base
+        ))),
     }
 }
 
@@ -212,15 +208,8 @@ pub(super) fn settings_there(
     space: SpaceRef<'_>,
     store: &Store,
 ) -> Result<(Settings, Option<File>), Failed> {
-    let here = |words: String| Failed {
-        status: None,
-        error: None,
-        words,
-    };
-    let there = |words: String| Failed {
-        status: Some(200),
-        ..here(words)
-    };
+    let here = Failed::unanswered;
+    let there = Failed::odd;
     let query = [("space", space.as_str())];
     let mut answer = match server.open("com.atproto.space.exportSpaceMeta", &query) {
         Err(e) if e.is("SpaceNotFound") || e.is("SpaceDeleted") => {

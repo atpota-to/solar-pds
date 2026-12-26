@@ -75,7 +75,7 @@ fn a_copy_from_before_something_was_made_void_is_late() {
         ran.said
     );
     assert!(
-        ran.said.contains("or the directory is late"),
+        ran.said.contains("the PLC directory is a little late"),
         "{}",
         ran.said
     );
@@ -134,7 +134,7 @@ fn a_did_that_was_ended_since() {
     let ran = scene.finish();
     let again = scene.finish();
     assert!(
-        !ran.ok && ran.said.contains("It names no server"),
+        !ran.ok && ran.said.contains("The DID names no server"),
         "{}",
         ran.said
     );

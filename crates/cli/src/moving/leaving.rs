@@ -2,8 +2,8 @@
 //! policy and the members of those that are its own, its repo in each, and the
 //! blobs those name.
 //!
-//! All of it is sent while the account is deactivated here and its identity
-//! still names this server, and nothing here is changed by it. Where the account
+//! All of it is sent while no writes to the account are taken here ([`Hold`]) and its
+//! identity still names this server, and nothing here is changed by it. Where the account
 //! has been before, that server may have something in the same spaces. What is to
 //! be done with each is decided before anything is changed at either, by [`way`]:
 //! what has been changed there since it was the same here is left, and where that
@@ -16,6 +16,7 @@
 
 use super::asked::{what_is_here, what_is_there};
 use super::listed::{Head, each_space, head_there, settings_there, side_there};
+use super::out::Hold;
 use super::remote::{Failed, Remote, object};
 use super::same::{Going, Side, Way, half_sent, same_now, way};
 use super::{Few, recommended, space_of, taken_out, typed};
@@ -57,6 +58,8 @@ pub(super) struct Leaving<'a> {
     pub(super) replace: &'a [String],
     /// The spaces that are to stay as they are, at both.
     pub(super) leave: &'a [String],
+    /// What holds the account's writes back while this is sent.
+    pub(super) hold: Option<&'a Hold<'a>>,
 }
 
 /// What is to be done with those of an account's spaces that are not simply sent.
@@ -451,13 +454,9 @@ impl Leaving<'_> {
     fn written_there(&self, space: SpaceRef<'_>) -> Result<[u8; 32], Failed> {
         let query = [("space", space.as_str()), ("repo", &self.account.did)];
         let mut theirs = self.new.open("com.atproto.space.getRepo", &query)?;
-        archive_whole(&mut theirs.body).map_err(|e| Failed {
-            status: Some(200),
-            error: None,
-            words: theirs
-                .body
-                .failure()
-                .map_or_else(|| e.to_string(), |failure| failure.to_string()),
+        archive_whole(&mut theirs.body).map_err(|e| {
+            let failure = theirs.body.failure();
+            Failed::odd(failure.map_or_else(|| e.to_string(), |failure| failure.to_string()))
         })
     }
 
@@ -516,6 +515,7 @@ impl Leaving<'_> {
                     typed(space.as_str())
                 )
             };
+            self.hold.map_or(Ok(()), Hold::goes_on)?;
             // As it was before it was sent: what is changed here meanwhile is not
             // there.
             let (here, known) = Side::here(self.store, self.account, space)?;
@@ -951,6 +951,7 @@ impl Leaving<'_> {
                 if sent.contains(cid) {
                     continue;
                 }
+                self.hold.map_or(Ok(()), Hold::goes_on)?;
                 let blob = self
                     .store
                     .space_blob(&head, cid)
@@ -986,11 +987,7 @@ impl Leaving<'_> {
         let length = file
             .seek(SeekFrom::End(0))
             .and_then(|length| file.rewind().map(|()| length))
-            .map_err(|e| Failed {
-                status: None,
-                error: None,
-                words: format!("the archive could not be read back: {e}"),
-            })?;
+            .map_err(|e| Failed::unanswered(format!("the archive could not be read back: {e}")))?;
         self.new.send_file(nsid, ARCHIVE, file, length)
     }
 }
