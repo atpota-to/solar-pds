@@ -1,21 +1,25 @@
 //! Who a request is from, and what they may do.
 //!
-//! Three kinds of token come with requests. An app password's session has
+//! Four kinds of token come with requests. An app password's session has
 //! an access token and a refresh token, signed with a secret only this
 //! server knows. A service token is signed with an account's own key, for
 //! another service to use here in its name. And an app someone signed in to
 //! with OAuth has an access token made in [`crate::oauth`], with a proof in
-//! each request that the app holds the key the token is bound to.
+//! each request that the app holds the key the token is bound to. A tool that
+//! moves an account has tokens of [`crate::moving`], signed with a secret of
+//! their own.
 //!
 //! An app password may do what its owner may, short of a few things. An
 //! OAuth session may do only what the person agreed to when they signed in.
 //! Every method that takes a token therefore has a line in
 //! [`Auth::may_ask`] saying how that is checked, and one without a line is
-//! closed to OAuth.
+//! closed to both. What a session of a move may ask is in a table of its own,
+//! [`crate::moving::TABLE`], which [`authenticate`] looks at.
 
 use super::procedure::{GET_PREFERENCES, PUT_PREFERENCES, number, privileged_method, text};
 use super::proxy::APPVIEW;
-use super::{App, Call, Failure};
+use super::{App, Call, Failure, own};
+use crate::moving::{self, Line, Turn, Way};
 use crate::oauth::{self, unix_secs};
 use solarpds_drisl::{Value, from_json};
 use solarpds_oauth::scope::{
@@ -24,7 +28,7 @@ use solarpds_oauth::scope::{
 use solarpds_oauth::session::access_is_over;
 use solarpds_oauth::tokens::SessionId;
 use solarpds_repo::{PublicKey, token};
-use solarpds_store::Account;
+use solarpds_store::{Account, DoorId};
 use std::sync::MutexGuard;
 
 /// Which token a request must carry.
@@ -113,6 +117,17 @@ pub(crate) enum Grant {
         /// What the refresh token is called.
         id: String,
     },
+    /// To move the account, through a door that the owner opened.
+    Moving {
+        /// Which way it leads.
+        way: Way,
+        /// The door.
+        door: DoorId,
+        /// What is asked, of all that may be.
+        line: &'static Line,
+        /// One of the few requests that a door has at once.
+        turn: Turn,
+    },
 }
 
 /// A refusal of the token itself.
@@ -144,10 +159,60 @@ fn session_over() -> Failure {
     auth_failure(401, "invalid_token", "Invalid token")
 }
 
+/// The refusal of a token that is good, for something else.
+fn bad_scope() -> Failure {
+    auth_failure(400, "InvalidToken", "Bad token scope")
+}
+
+/// What an app password may ask of all that takes an access token: every one that is
+/// answered here for an account's own session, by name, so that one that is added is
+/// closed to it until somebody has thought about it.
+const BY_APP_PASSWORD: [&str; 9] = [
+    "com.atproto.server.getSession",
+    "com.atproto.server.getServiceAuth",
+    "com.atproto.repo.createRecord",
+    "com.atproto.repo.putRecord",
+    "com.atproto.repo.applyWrites",
+    "com.atproto.repo.deleteRecord",
+    "com.atproto.repo.uploadBlob",
+    GET_PREFERENCES,
+    PUT_PREFERENCES,
+];
+
+/// The same for a refresh token.
+const BY_REFRESH_TOKEN: [&str; 2] = [
+    "com.atproto.server.refreshSession",
+    "com.atproto.server.deleteSession",
+];
+
 impl Auth {
     /// Whether the token is an OAuth session's.
     pub(crate) fn is_oauth(&self) -> bool {
         matches!(self.grant, Grant::Oauth { .. })
+    }
+
+    /// The door that a session of a move came through, and which way that leads.
+    pub(crate) fn moving(&self) -> Option<(Way, &DoorId)> {
+        match &self.grant {
+            Grant::Moving { way, door, .. } => Some((*way, door)),
+            Grant::AppPassword { .. } | Grant::Oauth { .. } | Grant::Refresh { .. } => None,
+        }
+    }
+
+    /// The turn that a request through a door has, for whoever needs it for longer than
+    /// this is there.
+    pub(crate) fn turn(&self) -> Option<Turn> {
+        match &self.grant {
+            Grant::Moving { turn, .. } => Some(turn.clone()),
+            Grant::AppPassword { .. } | Grant::Oauth { .. } | Grant::Refresh { .. } => None,
+        }
+    }
+
+    /// Whether the connection that this brings a body on may be given to a newcomer when
+    /// there is none left: that of an app that somebody signed in to, or of a tool that
+    /// moves an account, but not the owner's own.
+    pub(crate) fn gives_way(&self) -> bool {
+        self.is_oauth() || self.moving().is_some()
     }
 
     /// Checks that `nsid`, a method this server answers itself, is one the
@@ -156,8 +221,15 @@ impl Auth {
     /// query, is checked where it is read: [`Auth::may_write`] and
     /// [`Auth::may_call`].
     pub(super) fn may_ask(&self, nsid: &str, content_type: Option<&str>) -> Result<(), Failure> {
-        let Grant::Oauth { scopes, .. } = &self.grant else {
-            return Ok(());
+        // What is about to be refused has another way of being done, or none.
+        let not_here = || own::not_here(nsid, &Credentials::None);
+        let scopes = match &self.grant {
+            Grant::Oauth { scopes, .. } => scopes,
+            Grant::AppPassword { .. } if BY_APP_PASSWORD.contains(&nsid) => return Ok(()),
+            Grant::Refresh { .. } if BY_REFRESH_TOKEN.contains(&nsid) => return Ok(()),
+            Grant::AppPassword { .. } | Grant::Refresh { .. } => return Err(not_here()),
+            // Its table was looked at with its token.
+            Grant::Moving { .. } => return Ok(()),
         };
         let some_repo = |action| {
             if scopes.any_repo() {
@@ -199,7 +271,9 @@ impl Auth {
             Grant::Oauth { scopes, .. } if !scopes.repo(action, collection) => {
                 Err(missing(&needed_repo(action, collection)))
             }
-            _ => Ok(()),
+            Grant::Oauth { .. } | Grant::AppPassword { .. } => Ok(()),
+            Grant::Refresh { .. } => Err(bad_scope()),
+            Grant::Moving { .. } => Err(moving::not_for_a_move()),
         }
     }
 
@@ -212,7 +286,9 @@ impl Auth {
             Grant::Oauth { scopes, .. } if !scopes.rpc(service, lxm) => {
                 Err(missing(&needed_rpc(service, lxm)))
             }
-            _ => Ok(()),
+            Grant::Oauth { .. } | Grant::AppPassword { .. } => Ok(()),
+            Grant::Refresh { .. } => Err(bad_scope()),
+            Grant::Moving { .. } => Err(moving::not_for_a_move()),
         }
     }
 
@@ -225,18 +301,22 @@ impl Auth {
             Grant::AppPassword { privileged, .. } => {
                 is_space_method(lxm) || (privileged_method(lxm) && !privileged)
             }
-            _ => false,
+            Grant::Oauth { .. } => false,
+            Grant::Refresh { .. } | Grant::Moving { .. } => true,
         }
     }
 
     /// Checks once more that what the token was made with is there, an OAuth
-    /// session or an app password, for a caller that let go of the store
+    /// session, an app password or a door, for a caller that let go of the store
     /// since it was last looked for, to read a body or ask another server.
     /// Someone may have ended it meanwhile, and what they ended must not
     /// write after that. The command line can end one even while the store
     /// is held here, so this is asked again just before a write.
     pub(crate) fn still_there(&self, app: &App) -> Result<(), Failure> {
         match &self.grant {
+            Grant::Moving {
+                way, door, line, ..
+            } => moving::stands(app, &self.account, (*way, door), line).map(drop),
             Grant::Oauth { session, .. }
                 if app.store.oauth_session(session.as_bytes())?.is_none() =>
             {
@@ -251,7 +331,7 @@ impl Auth {
                     "Token could not be verified",
                 ))
             }
-            _ => Ok(()),
+            Grant::Oauth { .. } | Grant::AppPassword { .. } | Grant::Refresh { .. } => Ok(()),
         }
     }
 }
@@ -271,9 +351,12 @@ pub(crate) fn blob_type(content_type: Option<&str>) -> String {
         .unwrap_or_else(|| "application/octet-stream".into())
 }
 
-/// Checks the token a request carries, as `needs` says.
+/// Checks the token a request for `nsid` carries, as `needs` says. That of a session of a
+/// move is refused here if it is not to ask that. What any other may ask is for
+/// [`Auth::may_ask`].
 pub(crate) fn authenticate(
     app: &App,
+    nsid: &str,
     credentials: &Credentials,
     needs: Needs,
 ) -> Result<Option<Auth>, Failure> {
@@ -283,7 +366,10 @@ pub(crate) fn authenticate(
     let refresh = matches!(needs, Needs::Refresh | Needs::RefreshAnyAge);
     match credentials {
         Credentials::None => Err(auth_failure(401, "AuthMissing", "Authentication Required")),
-        Credentials::Header(header) => session_auth(app, header, needs).map(Some),
+        Credentials::Header(header) => match moving::session(app, credentials, nsid, needs)? {
+            Some(auth) => Ok(Some(auth)),
+            None => session_auth(app, header, needs).map(Some),
+        },
         // An OAuth session is refreshed and ended at endpoints of its own.
         Credentials::Proved(_) | Credentials::Refused(_) if refresh => Err(not_for_oauth()),
         Credentials::Proved(proved) => oauth_auth(app, proved).map(Some),
@@ -321,7 +407,7 @@ pub(super) fn authenticate_for<'a>(
     let app = &*app();
     let auth = match &service {
         Some(claims) => Some(service_auth(app, claims, &call.nsid)?),
-        None => authenticate(app, &call.credentials, needs)?,
+        None => authenticate(app, &call.nsid, &call.credentials, needs)?,
     };
     if let Some(auth) = &auth {
         auth.may_ask(&call.nsid, call.content_type.as_deref())?;
@@ -330,7 +416,7 @@ pub(super) fn authenticate_for<'a>(
 }
 
 /// The token of an `Authorization: Bearer` header.
-fn bearer(authorization: &str) -> Option<&str> {
+pub(crate) fn bearer(authorization: &str) -> Option<&str> {
     authorization
         .split_once(' ')
         .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
@@ -397,7 +483,7 @@ fn session_auth(app: &App, authorization: &str, needs: Needs) -> Result<Auth, Fa
         return Err(auth_failure(400, "ExpiredToken", "Token has expired"));
     }
     if !text(&claims, "scope").is_some_and(|s| scopes.contains(&s)) {
-        return Err(auth_failure(400, "InvalidToken", "Bad token scope"));
+        return Err(bad_scope());
     }
     let did = text(&claims, "sub").ok_or_else(bad)?;
     let account = app.store.account(did)?.ok_or_else(bad)?;
@@ -645,7 +731,7 @@ mod tests {
     }
 
     #[test]
-    fn a_method_without_a_line_is_refused_an_app_and_not_an_app_password() {
+    fn a_method_without_a_line_is_refused_an_app_and_an_app_password() {
         let all = "atproto transition:generic repo:* blob:*/* rpc:*?aud=did:web:api.bsky.app%23bsky_appview";
         for nsid in [
             "com.atproto.server.refreshSession",
@@ -666,6 +752,31 @@ mod tests {
         for nsid in methods() {
             assert!(phone.may_ask(nsid, None).is_ok(), "{nsid}");
         }
-        assert!(phone.may_ask("com.atproto.repo.importRepo", None).is_ok());
+        // It is told what is done instead, as whoever asks for one of these is.
+        let refresh = with(Grant::Refresh { id: "x".into() });
+        for nsid in [
+            "com.atproto.repo.importRepo",
+            "com.atproto.server.activateAccount",
+            "com.atproto.server.somethingNew",
+        ] {
+            for who in [&phone, &refresh] {
+                let refused = who.may_ask(nsid, None).unwrap_err();
+                assert_eq!(
+                    (refused.status, refused.error),
+                    (501, "MethodNotImplemented"),
+                    "{nsid}"
+                );
+            }
+        }
+        for nsid in [
+            "com.atproto.server.refreshSession",
+            "com.atproto.server.deleteSession",
+        ] {
+            assert!(refresh.may_ask(nsid, None).is_ok(), "{nsid}");
+            assert!(phone.may_ask(nsid, None).is_err(), "{nsid}");
+        }
+        for nsid in methods() {
+            assert!(refresh.may_ask(nsid, None).is_err(), "{nsid}");
+        }
     }
 }

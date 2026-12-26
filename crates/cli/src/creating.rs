@@ -41,8 +41,18 @@ use solarpds_repo::plc::{self, State};
 use solarpds_server::identity::{document, read_back, unended};
 use solarpds_server::plc_directory::{self, SubmitError};
 use solarpds_store::{Begun, Error as StoreError, Store};
-use solarpds_syntax::Handle;
+use solarpds_syntax::{Did, Handle};
 use std::time::Duration;
+
+/// The DID that a handle leads to, as other servers find it.
+pub(super) fn did_of(handle: &str) -> Result<String, String> {
+    match led(&Internet, handle, "") {
+        Led::To(did, _) if Did::new(&did).is_ok() => Ok(did),
+        Led::To(..) => Err(format!("{handle} leads to no one DID: give the DID")),
+        Led::Nowhere => Err(format!("{handle} leads to nobody: give the DID")),
+        Led::Unknown(why) => Err(format!("whose {handle} is cannot be told: {why}")),
+    }
+}
 
 /// The command, in both its forms: an account made, or one that was begun given up.
 pub(super) fn create(args: &[String]) -> Result<(), String> {

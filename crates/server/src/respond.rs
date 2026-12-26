@@ -6,6 +6,7 @@ pub(crate) mod procedure;
 mod proxy;
 
 pub(crate) use auth::{Auth, Credentials, Grant, Needs, Proved, auth_failure, missing};
+pub(crate) use own::not_here;
 pub(crate) use procedure::{Call, Takes, begin_upload, body_refused, finish_upload};
 pub(crate) use proxy::{
     FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Prepared, ProxyCall, check_address,
@@ -13,6 +14,7 @@ pub(crate) use proxy::{
 };
 
 use crate::crawl::Crawl;
+use crate::moving::{self, Doors, Turn};
 use crate::oauth::{self, Directory, Memory, Outside};
 use solarpds_drisl::{Cid, Value, json_string, to_json};
 use solarpds_http::websocket;
@@ -55,6 +57,8 @@ pub struct App {
     /// What signing in with OAuth keeps in memory, which connections use
     /// with the store free.
     oauth: Arc<Memory>,
+    /// What is remembered of doors that accounts move through.
+    pub(crate) doors: Arc<Doors>,
     /// The relays to ask to read this server, until it starts and does.
     crawl: Option<Crawl>,
     /// Until when one of them may be on its way: see
@@ -134,6 +138,9 @@ impl App {
         let kept = store
             .secret("oauth")
             .map_err(|e| format!("the store's secret: {e}"))?;
+        let moving = store
+            .secret("moving")
+            .map_err(|e| format!("the store's secret: {e}"))?;
         let oauth = Memory::new(&config.hostname, &kept, &oauth::random::<32>()?);
         Ok(App {
             store,
@@ -147,6 +154,7 @@ impl App {
             cleared: std::cell::Cell::new(std::time::Instant::now()),
             catalog: std::cell::OnceCell::new(),
             oauth: Arc::new(oauth),
+            doors: Arc::new(Doors::new(moving)),
             crawl: None,
             expected_until: Duration::ZERO,
         })
@@ -228,6 +236,11 @@ impl App {
     /// The store.
     pub fn store(&self) -> &Store {
         &self.store
+    }
+
+    /// The server's own DID.
+    pub(crate) fn did(&self) -> &str {
+        &self.did
     }
 
     /// Where firehose subscribers wait.
@@ -458,29 +471,33 @@ pub(crate) fn internal(what: impl std::fmt::Display) -> Failure {
     }
 }
 
+/// How long whoever wants to write is asked to wait, in seconds, where nobody knows how
+/// long it takes until the account takes writes again.
+const NO_WRITES_SECS: u64 = 300;
+
 impl From<solarpds_store::Error> for Failure {
     fn from(e: solarpds_store::Error) -> Self {
-        match e {
+        use solarpds_store::Error;
+        match &e {
             // A write that met writes closed after it passed the gate at
             // its head, as one whose body was still coming when the server
             // began to wind down.
-            solarpds_store::Error::WritesClosed => Failure {
-                status: 503,
-                error: "ServiceUnavailable",
-                message: e.to_string().into(),
-                wait: None,
-            },
-            // Until its end if that is known, but it can be over sooner than that.
-            solarpds_store::Error::NoWrites(no) => Failure {
-                status: 503,
-                error: "ServiceUnavailable",
-                message: e.to_string().into(),
-                wait: Some(no.until.map_or(300, |until| {
-                    let left = (until / 1_000_000).saturating_sub(crate::oauth::unix_secs());
-                    left.clamp(1, 3600)
-                })),
-            },
-            e => internal(e),
+            Error::WritesClosed => Failure::new(503, "ServiceUnavailable", e.to_string()),
+            // The account is on its way to another server, or its identity is there. It
+            // is not said that it is not here: it may be again in a minute, as when the
+            // owner closes the door. So nobody is sent away for longer than an hour.
+            Error::NoWrites(no) => {
+                let left = no.until.map_or(NO_WRITES_SECS, |until| {
+                    let micros = until.saturating_sub(oauth::unix_micros());
+                    // Never at once, whatever this machine's clock says.
+                    micros.div_ceil(1_000_000).clamp(1, 3600)
+                });
+                Failure::new(503, "ServiceUnavailable", e.to_string()).after(left)
+            }
+            // Closed while something came in through it.
+            Error::NoDoor => Failure::new(400, "InvalidToken", e.to_string()),
+            Error::DoorFull => Failure::new(413, "PayloadTooLarge", e.to_string()),
+            _ => internal(e),
         }
     }
 }
@@ -1188,25 +1205,30 @@ fn health(_: &App, _: &Params<'_>) -> Handled {
 
 type Handler = fn(&App, &Params<'_>) -> Handled;
 
-/// The methods this server knows, all of them queries.
+/// The queries that this server answers to everybody.
+pub(crate) static QUERIES: [(&str, Handler); 14] = [
+    ("_health", health),
+    ("_status", power_status),
+    ("com.atproto.server.describeServer", describe_server),
+    ("com.atproto.sync.getRepo", get_repo),
+    ("com.atproto.sync.getRecord", sync_get_record),
+    ("com.atproto.sync.getLatestCommit", get_latest_commit),
+    ("com.atproto.sync.getRepoStatus", get_repo_status),
+    ("com.atproto.sync.listRepos", list_repos),
+    ("com.atproto.sync.getBlob", get_blob),
+    ("com.atproto.sync.listBlobs", list_blobs),
+    ("com.atproto.repo.describeRepo", describe_repo),
+    ("com.atproto.repo.getRecord", get_record),
+    ("com.atproto.repo.listRecords", list_records),
+    ("com.atproto.identity.resolveHandle", resolve_handle),
+];
+
+/// What answers one of them.
 fn handler(nsid: &str) -> Option<Handler> {
-    Some(match nsid {
-        "_health" => health,
-        "_status" => power_status,
-        "com.atproto.server.describeServer" => describe_server,
-        "com.atproto.sync.getRepo" => get_repo,
-        "com.atproto.sync.getRecord" => sync_get_record,
-        "com.atproto.sync.getLatestCommit" => get_latest_commit,
-        "com.atproto.sync.getRepoStatus" => get_repo_status,
-        "com.atproto.sync.listRepos" => list_repos,
-        "com.atproto.sync.getBlob" => get_blob,
-        "com.atproto.sync.listBlobs" => list_blobs,
-        "com.atproto.repo.describeRepo" => describe_repo,
-        "com.atproto.repo.getRecord" => get_record,
-        "com.atproto.repo.listRecords" => list_records,
-        "com.atproto.identity.resolveHandle" => resolve_handle,
-        _ => return None,
-    })
+    QUERIES
+        .iter()
+        .find(|(name, _)| *name == nsid)
+        .map(|(_, handler)| *handler)
 }
 
 /// Whether this server answers a method itself, whatever service a request
@@ -1218,7 +1240,14 @@ fn answered_here(nsid: &str) -> bool {
         || procedure::signed_in_query(nsid).is_some()
 }
 
-fn route(app: &App, request: &Request<'_>, credentials: &Credentials) -> Handled {
+/// Answers a request. `turn` is given the turn that a session of a move has for it, to be
+/// held until the answer has been sent.
+fn route(
+    app: &App,
+    request: &Request<'_>,
+    credentials: &Credentials,
+    turn: &mut Option<Turn>,
+) -> Handled {
     if request.method == "OPTIONS" {
         return Ok(preflight(request));
     }
@@ -1240,21 +1269,22 @@ fn route(app: &App, request: &Request<'_>, credentials: &Credentials) -> Handled
                     request.method
                 )));
             }
-            let auth = auth::authenticate(app, credentials, Needs::Access)?
+            let auth = auth::authenticate(app, nsid, credentials, Needs::Access)?
                 .ok_or_else(|| internal("a token was checked and gave no one"))?;
             auth.may_ask(nsid, None)?;
+            *turn = auth.turn();
             let params = Params(request.query.unwrap_or_default(), None);
             return app.store.snapshot(|_| query(app, &auth, &params));
         }
         // An unknown name is answered before the method is looked at, so
         // that a client learns the call is not here whichever way it asks.
-        let handler = handler(nsid).ok_or_else(|| {
+        let Some(handler) = handler(nsid) else {
             if Nsid::new(nsid).is_ok() && own::stays_here(nsid) {
-                own::not_here(nsid, credentials)
-            } else {
-                not_implemented()
+                moving::refuse(app, credentials, nsid)?;
+                return Err(own::not_here(nsid, credentials));
             }
-        })?;
+            return Err(not_implemented());
+        };
         if !reading {
             return Err(invalid(format!(
                 "Incorrect HTTP method ({}) expected GET",
@@ -1276,8 +1306,11 @@ fn route(app: &App, request: &Request<'_>, credentials: &Credentials) -> Handled
         ];
         let reader = match credentials {
             Credentials::None => None,
-            _ => match auth::authenticate(app, credentials, Needs::Access) {
-                Ok(auth) => auth.map(|auth| auth.account.did),
+            _ => match auth::authenticate(app, nsid, credentials, Needs::Access) {
+                Ok(auth) => auth.map(|auth| {
+                    *turn = auth.turn();
+                    auth.account.did
+                }),
                 Err(refused) if CHECKS_TOKEN.contains(&nsid) => return Err(refused),
                 Err(_) => None,
             },
@@ -1450,7 +1483,7 @@ pub(crate) fn answer_procedure(
 /// as not implemented.
 pub fn respond(app: &App, request: &Request<'_>) -> Response {
     let credentials = app.oauth.credentials(request);
-    let mut response = respond_with(app, request, &credentials);
+    let (mut response, _) = respond_with(app, request, &credentials);
     if oauth::brings_proof(request) {
         app.oauth.mark(&mut response);
     }
@@ -1458,11 +1491,14 @@ pub fn respond(app: &App, request: &Request<'_>) -> Response {
 }
 
 /// As [`respond`], for a caller that has looked at what the request says
-/// about who sent it already, before it took the store.
+/// about who sent it already, before it took the store. What comes with the answer is to be
+/// kept until that has been sent.
 pub(crate) fn respond_with(
     app: &App,
     request: &Request<'_>,
     credentials: &Credentials,
-) -> Response {
-    route(app, request, credentials).unwrap_or_else(|failure| failed(&failure))
+) -> (Response, Option<Turn>) {
+    let mut turn = None;
+    let answer = route(app, request, credentials, &mut turn);
+    (answer.unwrap_or_else(|failure| failed(&failure)), turn)
 }

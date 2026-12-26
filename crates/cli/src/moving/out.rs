@@ -7,7 +7,7 @@ use super::{
     either_goes_or_stays, handle_free, is_named, is_news, keep_identity, password_from_stdin, say,
     space_given, typed, writes_open,
 };
-use crate::{USAGE, now_micros, open};
+use crate::{USAGE, not_made, now_micros, open};
 use solarpds_drisl::{Cid, Value, json_string};
 use solarpds_repo::SigningKey;
 use solarpds_repo::plc::{self, State};
@@ -55,6 +55,11 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
             "--email" => email = Some(value("--email")?),
             "--invite" => invite = Some(value("--invite")?),
             "--plc" => directory = value("--plc")?,
+            "--close"
+            | "--forget"
+            | "--leave-missing-blobs"
+            | "--address-in-did"
+            | "--allow-http" => return Err(not_made(&format!("move-out {arg}"))),
             _ => plain.push(arg.as_str()),
         }
     }

@@ -367,6 +367,11 @@ impl Intake {
         self.size
     }
 
+    /// What they are called, once [`Intake::settle`] has worked it out.
+    pub fn cid(&self) -> Option<&Cid> {
+        self.settled.as_ref().map(|settled| &settled.cid)
+    }
+
     /// Readies what has been taken for [`Store::finish_blob`]: works out its
     /// CID, puts the bytes on disk for good, and, if a file of that CID is
     /// already in place, reads it to see that it is whole. These are the slow

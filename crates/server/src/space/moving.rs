@@ -15,6 +15,7 @@ use super::caller::no_space;
 use super::host::spaces_off;
 use super::notifier::News;
 use super::{Call, Caller, Given, Office};
+use crate::moving::takes;
 use crate::oauth::{hold, unix_micros};
 use crate::respond::procedure::nothing;
 use crate::respond::{Auth, Body, Failure, Response, internal, invalid, named};
@@ -106,7 +107,7 @@ pub(super) fn import_repo(
 ) -> Result<Response, Failure> {
     let auth = account(caller)?;
     let _place = office.memory.spaces.intakes.begin(auth.account.id)?;
-    let mut file = receive(office, given)?;
+    let mut file = receive(office, auth, given)?;
     let head = archive_head(&mut file).map_err(repo_refused)?;
     let space = reference(&head.space)?;
     if let Err(refused) = may_replace(office, auth, space, &head.did) {
@@ -161,7 +162,7 @@ pub(super) fn import_space_meta(
 ) -> Result<Response, Failure> {
     let auth = account(caller)?;
     let _place = office.memory.spaces.intakes.begin(auth.account.id)?;
-    let mut file = receive(office, given)?;
+    let mut file = receive(office, auth, given)?;
     let (space, policy) = read_meta(&mut file).map_err(meta_refused)?;
     let space = reference(&space)?;
     auth.may_space(space, SpaceNeed::Manage(ManageOp::Create))?;
@@ -307,13 +308,14 @@ fn nobody_could_check(
 }
 
 /// Puts a body in a file as it comes, to its end, and gives the file at its
-/// start. The store is not held meanwhile.
-fn receive(office: Office<'_>, given: Given<'_>) -> Result<File, Failure> {
+/// start. The store is not held meanwhile. What came through a door is counted there.
+fn receive(office: Office<'_>, auth: &Auth, given: Given<'_>) -> Result<File, Failure> {
     let Given::Body(body) = given else {
         return Err(internal("an archive was not given as it comes"));
     };
     let mut file = office.app().store().scratch().map_err(store_failed)?;
     let mut piece = vec![0; PIECE];
+    let mut size = 0;
     loop {
         let n = match body.read(&mut piece) {
             Ok(0) => break,
@@ -323,8 +325,10 @@ fn receive(office: Office<'_>, given: Given<'_>) -> Result<File, Failure> {
         };
         let came = piece.get(..n).unwrap_or_default();
         file.write_all(came).map_err(|e| store_failed(e.into()))?;
+        size += n as u64;
     }
     rewind(&mut file)?;
+    takes(&office.app(), auth, size)?;
     Ok(file)
 }
 

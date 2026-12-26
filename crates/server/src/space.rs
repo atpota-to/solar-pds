@@ -50,6 +50,7 @@ mod writes;
 pub(crate) use memory::SpaceMemory;
 pub(crate) use notifier::{Lines, Notifier, Room};
 
+use crate::moving::{Turn, refuse};
 use crate::oauth::{EXPOSED, Errand, Memory, Missing, NoTurn, Trouble, add, hold};
 use crate::respond::auth::{auth_failure, authenticate};
 use crate::respond::procedure::{MAX_SMALL_BODY, MAX_WRITE_BODY};
@@ -148,8 +149,9 @@ pub(crate) enum Caller {
     /// Nobody here, as far as is known. The handler checks what they brought
     /// with them.
     Stranger,
-    /// An account here, by an OAuth session whose token has been checked.
-    /// What the person agreed to is still for the handler to look at.
+    /// An account here, by an OAuth session whose token has been checked, or
+    /// by a session that brings the account here. What the person agreed to is
+    /// still for the handler to look at.
     Account(Auth),
 }
 
@@ -157,6 +159,15 @@ impl Caller {
     /// Whether it is an account here.
     pub(crate) fn is_account(&self) -> bool {
         matches!(self, Caller::Account(_))
+    }
+
+    /// The turn that a request through a door has, to be held until the answer has been
+    /// sent.
+    pub(crate) fn turn(&self) -> Option<Turn> {
+        match self {
+            Caller::Account(auth) => auth.turn(),
+            Caller::Stranger => None,
+        }
     }
 }
 
@@ -646,6 +657,7 @@ pub(crate) fn admit(office: Office<'_>, call: &Call) -> Result<Caller, Box<Respo
 fn admitted(app: &App, call: &Call) -> Result<Caller, Box<Response>> {
     let failed = |failure: &Failure| Box::new(failed(failure));
     if let Some(refused) = &call.refused {
+        refuse(app, &call.credentials, call.name).map_err(|failure| failed(&failure))?;
         return Err(failed(refused));
     }
     if call.method.writes
@@ -676,8 +688,11 @@ fn caller(app: &App, call: &Call) -> Result<Caller, Failure> {
         // An app password is told that it is one here too. Whatever else is
         // brought is for the handler, or is not what this takes.
         Who::Service | Who::Credential => {
+            refuse(app, &call.credentials, call.name)?;
             let session = match &call.credentials {
-                Credentials::Header(_) => authenticate(app, &call.credentials, Needs::Access),
+                Credentials::Header(_) => {
+                    authenticate(app, call.name, &call.credentials, Needs::Access)
+                }
                 _ => Ok(None),
             };
             if let Ok(Some(_)) = session {
@@ -689,9 +704,10 @@ fn caller(app: &App, call: &Call) -> Result<Caller, Failure> {
             return Err(auth_failure(401, "MissingJwt", "missing space credential"));
         }
     }
-    let auth = authenticate(app, &call.credentials, Needs::Access)?
+    let auth = authenticate(app, call.name, &call.credentials, Needs::Access)?
         .ok_or_else(|| internal("a token was checked and gave no one"))?;
-    if auth.is_oauth() {
+    // One that moves the account may ask what its table has, which has been looked at.
+    if auth.is_oauth() || auth.moving().is_some() {
         Ok(Caller::Account(auth))
     } else {
         Err(app_password())
