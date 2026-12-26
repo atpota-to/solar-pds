@@ -212,7 +212,7 @@ pub(super) fn enter(
     form: &str,
     place: Place,
     age: Age,
-) -> Result<Result<Let, Response>, Stop> {
+) -> Result<Result<Box<Let>, Response>, Stop> {
     let name = tidy(&field(form, "handle")?);
     let ticket = field(form, "ticket")?;
     if ticket.is_empty() {
@@ -239,11 +239,11 @@ pub(super) fn enter(
         None => None,
     };
     match account {
-        Some(account) if good.is_some() => Ok(Ok(Let {
+        Some(account) if good.is_some() => Ok(Ok(Box::new(Let {
             owner: is_owner(store, &account)?,
             account,
             ticket: ticket.into_owned(),
-        })),
+        }))),
         account => {
             let wrong = Wrong::new(
                 Field::Password,
@@ -283,17 +283,17 @@ pub(super) fn by_password(
     store: &Store,
     name: &str,
     password: &str,
-) -> Result<Result<Let, Wrong>, Stop> {
+) -> Result<Result<Box<Let>, Wrong>, Stop> {
     let (account, hash) = match check(store, name, password)? {
         Ok(found) => found,
         Err(wrong) => return Ok(Err(wrong)),
     };
     let now_secs = office.memory.now_ms() / 1000;
-    Ok(Ok(Let {
+    Ok(Ok(Box::new(Let {
         owner: is_owner(store, &account)?,
         ticket: office.memory.start.ticket(account.id, &hash, now_secs),
         account,
-    }))
+    })))
 }
 
 /// Whether the box is this account's.
@@ -341,13 +341,18 @@ pub(super) fn go<T>(
     who: &Let,
     more: impl FnOnce(&mut Html) -> T,
 ) -> T {
+    who_goes(html, at, who);
+    let answer = more(html);
+    html.put("</form>");
+    answer
+}
+
+/// Writes the beginning of that form, which is the same whatever comes in it.
+fn who_goes(html: &mut Html, at: &'static str, who: &Let) {
     html.put("<form id=\"f\" method=\"post\" action=\"").put(at).fill(
         "\"><input type=\"hidden\" name=\"handle\" value=\"\u{1}\"><input type=\"hidden\" name=\"ticket\" value=\"\u{1}\">",
         &[&who.account.did, &who.ticket],
     );
-    let answer = more(html);
-    html.put("</form>");
-    answer
 }
 
 #[cfg(test)]
@@ -391,7 +396,7 @@ mod tests {
     }
 
     /// Who a form is from, or the status and the text of the page that asks.
-    fn come(office: Office<'_>, form: &str, age: Age) -> Result<Let, (u16, String)> {
+    fn come(office: Office<'_>, form: &str, age: Age) -> Result<Box<Let>, (u16, String)> {
         let app = office.app();
         let Ok(who) = enter(office, app.store(), form, Place::Power, age) else {
             panic!("{form} cannot be read");

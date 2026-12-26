@@ -184,9 +184,10 @@ fn used() -> Stop {
         "An app was let in with this page before, and each page does that once. If the app has \
          not noticed, go back to it and start again.",
     );
-    stop.says
+    stop.0
+        .says
         .push("If it was not you who let it in, you can end it here:".into());
-    stop.link = Some(("/account/apps".into(), "The apps you have let in"));
+    stop.0.link = Some(("/account/apps".into(), "The apps you have let in"));
     stop
 }
 
@@ -365,7 +366,7 @@ impl Asking {
             "What the app says of itself on its own site is not what it was when it sent you \
              here. No app was let in. Go back to the app and start again.",
         );
-        stop.says.push(for_the_app(&why).into());
+        stop.0.says.push(for_the_app(&why).into());
         stop
     }
 
@@ -394,7 +395,7 @@ impl Asking {
             "The app asks for too much at once",
             "No app was let in. Whoever makes the app has to ask for less.",
         );
-        stop.says.push(for_the_app(&why).into());
+        stop.0.says.push(for_the_app(&why).into());
         stop
     }
 
@@ -422,10 +423,10 @@ impl Asking {
             )
         } else {
             let mut stop = Stop::new(503, TITLE, says);
-            stop.says.push(for_the_app(why).into());
+            stop.0.says.push(for_the_app(why).into());
             stop
         };
-        stop.says.push(
+        stop.0.says.push(
             "Wait a minute, then try again. This page is good for five minutes from when the app \
              sent you here."
                 .into(),
@@ -438,7 +439,7 @@ impl Asking {
                 ("request_uri", &self.request_uri),
             ],
         );
-        stop.link = again.map(|again| (again, "Try again"));
+        stop.0.link = again.map(|again| (again, "Try again"));
         stop
     }
 
@@ -948,7 +949,10 @@ mod tests {
         let Err(stop) = opened(memory.now_ms() / 1000) else {
             panic!("it is over");
         };
-        assert_eq!((stop.status, stop.title), (400, "This request is too old"));
+        assert_eq!(
+            (stop.0.status, stop.0.title),
+            (400, "This request is too old")
+        );
     }
 
     #[test]

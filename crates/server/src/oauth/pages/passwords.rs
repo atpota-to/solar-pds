@@ -131,9 +131,7 @@ fn list(
     (new, wrong): (&str, Option<&Wrong>),
 ) -> Result<Response, Stop> {
     let account = &who.account;
-    let mut all = store.app_passwords(account)?;
-    // The newest first: it is the one that somebody has come for.
-    all.reverse();
+    let all = store.app_passwords(account)?;
     let sessions = store.app_password_sessions(account, unix_micros())?;
     crumbs(&mut html, &office.memory.origin, "app passwords");
     html.put("<h1>App passwords</h1><p>For apps that ask for a password themselves. Each is sixteen letters and numbers, shown once. Revoking one ends every session it opened, at once.</p>");
@@ -144,7 +142,8 @@ fn list(
             return;
         }
         html.put("<ul class=\"f g\">");
-        for one in &all {
+        // The newest first: it is the one that somebody has come for.
+        for one in all.iter().rev() {
             html.fill(
                 "<li><b>\u{1}</b><span>Made on \u{1}. ",
                 &[&one.name, &day(one.created)],

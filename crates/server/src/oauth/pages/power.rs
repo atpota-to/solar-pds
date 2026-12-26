@@ -327,16 +327,16 @@ fn was(html: &mut Html, last: &Last<'_>) {
 fn hours(html: &mut Html, now: &Now) {
     // With the ones without a reading, which are as the store has one where nothing was
     // measured.
-    let hours: Vec<PowerSum> = (0..24)
-        .map(|n| {
-            let at = now.hour() - n * HOUR;
-            let kept = now.hours.iter().find(|hour| hour.at == at);
-            kept.cloned().unwrap_or(PowerSum {
-                at,
-                ..PowerSum::default()
-            })
-        })
-        .collect();
+    let mut hours = Vec::new();
+    for n in 0..24 {
+        let at = now.hour() - n * HOUR;
+        let kept = now.hours.iter().find(|hour| hour.at == at);
+        let empty = PowerSum {
+            at,
+            ..PowerSum::default()
+        };
+        hours.push(*kept.unwrap_or(&empty));
+    }
     let columns = columns(&hours);
     let [sun, draw, battery] = columns;
     if !(sun || draw || battery) {
@@ -675,9 +675,11 @@ impl Said<'_> {
 /// [`Html::fill`] does with text. The words are made here and nowhere else, so that a
 /// sentence with three figures is one call.
 pub(super) fn tell(html: &mut Html, markup: &'static str, values: &[Said<'_>]) {
-    let words: Vec<String> = values.iter().map(|value| value.words()).collect();
-    let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    html.fill(markup, &words);
+    html.each(markup, values.len(), &|html, n| {
+        if let Some(value) = values.get(n) {
+            html.say(&value.words());
+        }
+    });
 }
 
 /// How long that is, in words or, if it is to be `short`, in signs.

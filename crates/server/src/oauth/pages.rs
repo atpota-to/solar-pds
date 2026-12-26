@@ -50,8 +50,12 @@ use std::borrow::Cow;
 /// longer.
 const MAX_NAME: usize = 2048;
 
-/// A page that says why there is not the page that was wanted.
-struct Stop {
+/// A page that says why there is not the page that was wanted. It is handed on from one
+/// function to the next, so what it says is behind one pointer.
+struct Stop(Box<Says>);
+
+/// What such a page says.
+struct Says {
     /// The status it is answered with.
     status: u16,
     /// What has happened, in a few words.
@@ -65,12 +69,12 @@ struct Stop {
 impl Stop {
     /// A page with this status and title, which says one thing.
     fn new(status: u16, title: &'static str, says: &'static str) -> Stop {
-        Stop {
+        Stop(Box::new(Says {
             status,
             title,
             says: vec![says.into()],
             link: None,
-        }
+        }))
     }
 
     /// Something went wrong here, whatever was asked.
@@ -85,12 +89,18 @@ impl Stop {
     /// The page itself. It takes the store for a moment, so nobody calls this who has it
     /// in hand: they would wait for themselves.
     fn page(self, office: Office<'_>) -> Response {
+        let Says {
+            status,
+            title,
+            says,
+            link,
+        } = *self.0;
         let mut main = Html::new();
-        main.put("<h1>").say(self.title).put("</h1>");
-        for says in &self.says {
+        main.put("<h1>").say(title).put("</h1>");
+        for says in &says {
             main.put("<p>").say(says).put("</p>");
         }
-        if let Some((to, what)) = &self.link {
+        if let Some((to, what)) = &link {
             main.put("<p><a href=\"")
                 .say(to)
                 .put("\">")
@@ -99,12 +109,12 @@ impl Stop {
         }
         // Where the store could not answer just now it is not asked again, which could
         // take as long as it did the first time. The page has no state then.
-        let power = (self.status < 500)
+        let power = (status < 500)
             .then(|| office.app().store().power().ok())
             .flatten();
-        let title = format!("Problem: {}", self.title);
+        let title = format!("Problem: {title}");
         let origin = &office.memory.origin;
-        anybodys(origin, power.as_ref(), self.status, &title, "", main)
+        anybodys(origin, power.as_ref(), status, &title, "", main)
     }
 }
 

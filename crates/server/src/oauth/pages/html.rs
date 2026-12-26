@@ -34,6 +34,9 @@ impl Html {
 
     /// Adds markup. It must live as long as the program, which text that
     /// came from outside does not.
+    ///
+    /// It is called from some two hundred places, so it is kept out of each.
+    #[inline(never)]
     pub(super) fn put(&mut self, markup: &'static str) -> &mut Html {
         self.0.push_str(markup);
         self
@@ -61,18 +64,29 @@ impl Html {
     /// order: the markup as [`Html::put`] does, and each value as [`Html::say`]
     /// does. A line with four of them is one call and not nine.
     pub(super) fn fill(&mut self, markup: &'static str, values: &[&str]) -> &mut Html {
+        self.each(markup, values.len(), &|html, n| {
+            if let Some(value) = values.get(n) {
+                html.say(value);
+            }
+        });
+        self
+    }
+
+    /// The same with `value` to write each, which is told how many went before it.
+    pub(super) fn each(
+        &mut self,
+        markup: &'static str,
+        values: usize,
+        value: &dyn Fn(&mut Html, usize),
+    ) {
         let marks = markup.matches(MARK).count();
-        debug_assert_eq!(marks, values.len(), "marks and values: {markup}");
-        let mut values = values.iter();
+        debug_assert_eq!(marks, values, "marks and values: {markup}");
         for (n, part) in markup.split(MARK).enumerate() {
-            if n > 0
-                && let Some(value) = values.next()
-            {
-                self.say(value);
+            if let Some(n) = n.checked_sub(1) {
+                value(self, n);
             }
             self.0.push_str(part);
         }
-        self
     }
 }
 
@@ -361,11 +375,12 @@ pub(super) fn typed<'a>(
     html.put("<pre>");
     let store = match store {
         Some(path) => {
-            if path.starts_with("/var/lib/solarpds") {
+            let path = path.to_string_lossy();
+            if path.starts_with("/var/lib/solarpds/") {
                 // Where the service has it, which runs as somebody of its own.
                 html.put("sudo -u solarpds ");
             }
-            quoted(&path.to_string_lossy())
+            quoted(&path)
         }
         None => "<store>".into(),
     };
@@ -374,7 +389,7 @@ pub(super) fn typed<'a>(
 
 /// A path as a shell takes it for one word.
 pub(super) fn quoted(path: &str) -> String {
-    let plain = |c: char| c.is_alphanumeric() || "/._-".contains(c);
+    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
     if path.chars().all(plain) {
         path.into()
     } else {
