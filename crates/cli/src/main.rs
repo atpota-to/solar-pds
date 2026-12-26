@@ -34,6 +34,7 @@
 //! solarpds power <store> [awake|thrifty] [--battery <percent>] [--sun <watts>] [--draw <watts>]
 //!                [--for <seconds>] [--capacity <watt-hours>] [--zone <+0100>]
 //! solarpds power <store> -
+//! solarpds owner <store> [<handle or DID> | --nobody]
 //! solarpds wind-down <store> [--retry-after <seconds>]
 //! solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
 //! solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
@@ -242,6 +243,9 @@
 //! the battery is and no more. With nothing to keep or set it shows how things are.
 //! Nothing acts on a reading. See docs/power.md.
 //!
+//! `owner` names the account whose pages show those figures and how the box is, or with
+//! `--nobody` takes the name off. Nobody has them until then.
+//!
 //! `request-crawl` asks a relay, by its host name, to read this server's
 //! firehose: one HTTPS request, after which the relay keeps coming back of
 //! its own accord. `--hostname` is this server's name, as with `serve`.
@@ -294,6 +298,7 @@ mod birth_date;
 mod creating;
 mod moving;
 mod number_past;
+mod owner;
 mod power;
 mod renew;
 mod spaces;
@@ -345,6 +350,7 @@ const USAGE: &str = "usage:
   solarpds power <store> [awake|thrifty] [--battery <percent>] [--sun <watts>] [--draw <watts>]
                  [--for <seconds>] [--capacity <watt-hours>] [--zone <+0100>]
   solarpds power <store> -
+  solarpds owner <store> [<handle or DID> | --nobody]
   solarpds wind-down <store> [--retry-after <seconds>]
   solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
   solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
@@ -1604,6 +1610,7 @@ fn run() -> ExitCode {
             "activate" => set_active(rest, true),
             "deactivate" => set_active(rest, false),
             "power" => power::power(rest),
+            "owner" => owner::owner(rest),
             "wind-down" => power::wind_down(rest),
             "wake" => power::wake(rest),
             _ => Err(USAGE.into()),
