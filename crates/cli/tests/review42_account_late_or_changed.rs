@@ -67,7 +67,7 @@ fn from_the_first_days(name: &str) -> Scene {
     let state = plc::check_log(&did, std::slice::from_ref(&op))
         .unwrap()
         .unwrap();
-    directory.take(&did, op);
+    directory.ledger().begin_as_in_the_first_days(&did, &op);
     let mut doc = Vec::new();
     assert!(plc::document(&did, &state).encode(&mut doc));
     let (kem, handle) = (Some(&[0x33; 32]), Some("mover.test"));

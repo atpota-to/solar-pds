@@ -29,10 +29,9 @@ mod common;
 
 use common::TempDir;
 use solarpds_store::{PowerState, Store};
-use std::io::{Read, Write};
+use solarpds_testkit::plc::{Answer, Directory, How, Taken};
 use std::path::PathBuf;
 use std::process::{Command, Output};
-use std::sync::{Arc, Mutex};
 
 fn program() -> Command {
     match std::env::var("SOLARPDS_TEST_RUNNER") {
@@ -68,77 +67,19 @@ fn now_micros() -> u64 {
     .unwrap()
 }
 
-type Sent = Arc<Mutex<Vec<(String, serde_json::Value)>>>;
-
-/// A PLC directory on this machine that keeps what it is sent and gives
-/// each DID's operations back at `/<did>/log`, as in
-/// review18_published_then_refused.rs. With `wind_down_in`, it runs
-/// `solarpds wind-down s.db` there when an operation comes, before it
-/// answers: the battery reaching 15% while the directory is asked.
-fn stand_in_directory(wind_down_in: Option<PathBuf>) -> (String, Sent) {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let kept: Sent = Arc::new(Mutex::new(Vec::new()));
-    let ops = kept.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let mut stream = stream.unwrap();
-            let mut got = Vec::new();
-            let mut piece = [0u8; 4096];
-            let end = loop {
-                if let Some(at) = got.windows(4).position(|w| w == b"\r\n\r\n") {
-                    break at;
-                }
-                let n = stream.read(&mut piece).unwrap();
-                assert!(n > 0);
-                got.extend_from_slice(&piece[..n]);
-            };
-            let head = String::from_utf8(got[..end].to_vec()).unwrap();
-            let length: usize = head
-                .lines()
-                .find_map(|l| {
-                    l.to_ascii_lowercase()
-                        .strip_prefix("content-length:")
-                        .map(|v| v.trim().parse().unwrap())
-                })
-                .unwrap_or(0);
-            let mut body = got[end + 4..].to_vec();
-            while body.len() < length {
-                let n = stream.read(&mut piece).unwrap();
-                body.extend_from_slice(&piece[..n]);
-            }
-            let mut words = head.split(' ');
-            let (method, path) = (words.next().unwrap(), words.next().unwrap());
-            let (status, answer) = match (method, path.strip_suffix("/log")) {
-                ("POST", _) => {
-                    let op: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                    ops.lock().unwrap().push((path[1..].to_owned(), op));
-                    if let Some(dir) = &wind_down_in {
-                        let wound = solarpds_in(dir, &["wind-down", "s.db"]);
-                        assert!(wound.status.success(), "{}", text(&wound));
-                    }
-                    ("200 OK", String::new())
-                }
-                ("GET", Some(did)) => {
-                    let log: Vec<serde_json::Value> = ops
-                        .lock()
-                        .unwrap()
-                        .iter()
-                        .filter(|(d, _)| d == &did[1..])
-                        .map(|(_, op)| op.clone())
-                        .collect();
-                    ("200 OK", serde_json::to_string(&log).unwrap())
-                }
-                _ => ("404 Not Found", String::new()),
-            };
-            let _ = write!(
-                stream,
-                "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
-                answer.len()
-            );
-        }
-    });
-    (url, kept)
+/// A PLC directory. With `wind_down_in`, it runs `solarpds wind-down s.db` there when an
+/// operation has come, before it answers: the battery reaching 15% while the directory is
+/// asked.
+fn stand_in_directory(wind_down_in: Option<PathBuf>) -> Directory {
+    Directory::start_with(move |there, asked| {
+        let Some(dir) = wind_down_in.as_ref().filter(|_| asked.is_post()) else {
+            return How::Usual;
+        };
+        there.take(asked.did(), &asked.op());
+        let wound = solarpds_in(dir, &["wind-down", "s.db"]);
+        assert!(wound.status.success(), "{}", text(&wound));
+        How::Says(Answer::ok())
+    })
 }
 
 /// A new store, awake: writes open when `create-account` looks.
@@ -167,28 +108,27 @@ fn create(dir: &TempDir, url: &str) -> Output {
 
 /// The DIDs published, and which of them have an account here with a
 /// signing key.
-fn published_and_kept(dir: &TempDir, sent: &Sent) -> Vec<(String, bool)> {
+fn published_and_kept(dir: &TempDir, directory: &Directory) -> Vec<(String, bool)> {
     let store = Store::open_existing(&dir.file("s.db")).unwrap();
-    sent.lock()
-        .unwrap()
-        .iter()
-        .map(|(did, _)| {
-            let kept = store
-                .account(did)
-                .unwrap()
-                .is_some_and(|account| store.signing_key_public(&account).unwrap().is_some());
-            (did.clone(), kept)
-        })
-        .collect()
+    let ledger = directory.ledger();
+    let all = ledger.all().iter();
+    all.map(|Taken { did, .. }| {
+        let kept = store
+            .account(did)
+            .unwrap()
+            .is_some_and(|account| store.signing_key_public(&account).unwrap().is_some());
+        (did.clone(), kept)
+    })
+    .collect()
 }
 
 #[test]
 fn a_wind_down_while_the_directory_answers_leaves_no_did_without_its_account() {
     let dir = TempDir::new("review19-wind-down-publishing");
     store_awake(&dir);
-    let (url, sent) = stand_in_directory(Some(dir.0.clone()));
-    let made = create(&dir, &url);
-    let published = published_and_kept(&dir, &sent);
+    let directory = stand_in_directory(Some(dir.0.clone()));
+    let made = create(&dir, &directory.url);
+    let published = published_and_kept(&dir, &directory);
     let state = Store::open_existing(&dir.file("s.db"))
         .unwrap()
         .power()
@@ -211,10 +151,10 @@ fn a_wind_down_while_the_directory_answers_leaves_no_did_without_its_account() {
 fn control_with_no_wind_down_one_did_and_its_account() {
     let dir = TempDir::new("review19-wind-down-publishing-control");
     store_awake(&dir);
-    let (url, sent) = stand_in_directory(None);
-    let made = create(&dir, &url);
+    let directory = stand_in_directory(None);
+    let made = create(&dir, &directory.url);
     assert!(made.status.success(), "{}", text(&made));
-    let published = published_and_kept(&dir, &sent);
+    let published = published_and_kept(&dir, &directory);
     assert_eq!(published.len(), 1);
     assert!(published[0].1, "{published:?}");
 }

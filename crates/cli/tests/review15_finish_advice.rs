@@ -42,10 +42,11 @@ use common::{Repo, TempDir};
 use solarpds_drisl::{Cid, Value};
 use solarpds_repo::plc::{self, State};
 use solarpds_repo::{Curve, SigningKey};
+use solarpds_testkit::plc::{Answer, Directory, How};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::process::{Command, Output};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn program() -> Command {
@@ -190,7 +191,7 @@ fn ok_json(body: String) -> (u16, &'static str, Vec<u8>) {
 
 /// How the directory answers the move's operation.
 #[derive(Clone, Copy, PartialEq)]
-enum Answer {
+enum Meets {
     /// 200, kept at once.
     Taken,
     /// 504, and kept 2.5 s later.
@@ -199,42 +200,24 @@ enum Answer {
     TimeoutNotKept,
 }
 
-/// A PLC directory: keeps what is sent as `answer` says, gives back
-/// `/<did>/log`.
-fn directory(log: Arc<Mutex<Vec<Value>>>, answer: Answer) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    stand_in(
-        listener,
-        Arc::new(move |req: &Req| {
-            if req.method == "POST" {
-                let op = solarpds_drisl::from_json(&req.body).unwrap();
-                match answer {
-                    Answer::Taken => {
-                        log.lock().unwrap().push(op);
-                        return (200, "text/plain", Vec::new());
-                    }
-                    Answer::TimeoutThenKept => {
-                        let log = log.clone();
-                        std::thread::spawn(move || {
-                            std::thread::sleep(Duration::from_millis(2500));
-                            log.lock().unwrap().push(op);
-                        });
-                    }
-                    Answer::TimeoutNotKept => {}
-                }
-                return (504, "text/html", b"<h1>504 Gateway Time-out</h1>".to_vec());
-            }
-            let ops = log.lock().unwrap().clone();
-            ok_json(String::from_utf8(json_of(&Value::Array(ops))).unwrap())
-        }),
-    )
+/// A PLC directory that has the DID already, and meets what it is sent so.
+fn directory(meets: Meets) -> Directory {
+    Directory::start_with(move |there, asked| {
+        if !asked.is_post() || meets == Meets::Taken {
+            return How::Usual;
+        }
+        if meets == Meets::TimeoutThenKept {
+            there.take_later(asked, Duration::from_millis(2500));
+        }
+        How::Says(Answer::timeout())
+    })
 }
 
 /// An account on an old PDS, its DID in a stand-in directory, with three
 /// images. The DID's genesis names `endpoint` for its PDS, or the old
 /// server's own address. Returns the old server's URL, the DID and the
 /// directory's URL.
-fn old_server(endpoint: Option<&str>, answer: Answer) -> (String, String, String) {
+fn old_server(endpoint: Option<&str>, meets: Meets) -> (String, String, String) {
     let rotation = SigningKey::from_bytes(Curve::K256, &[0x21; 32]).unwrap();
     let repo_key = common::key();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -247,8 +230,9 @@ fn old_server(endpoint: Option<&str>, answer: Answer) -> (String, String, String
     );
     let genesis = plc::sign(&state.operation(None), &rotation).unwrap();
     let did = plc::did_for_genesis(&genesis).unwrap();
-    let log = Arc::new(Mutex::new(vec![genesis]));
-    let plc_url = directory(log.clone(), answer);
+    let directory = directory(meets);
+    directory.take(&did, &genesis);
+    let plc_url = directory.url.clone();
 
     let blobs: Vec<(Vec<u8>, &str)> = (0..3u8)
         .map(|n| ((0..70_000u32).map(|i| (i as u8) ^ n).collect(), "image/png"))
@@ -287,7 +271,7 @@ fn old_server(endpoint: Option<&str>, answer: Answer) -> (String, String, String
                     // last operation, signed with the server's rotation key.
                     let asked = solarpds_drisl::from_json(&req.body).unwrap();
                     let wanted = plc::state_of(&asked).unwrap();
-                    let prev = plc::cid(log.lock().unwrap().last().unwrap()).unwrap();
+                    let prev = plc::cid(directory.log(&did).last().unwrap()).unwrap();
                     let op = plc::sign(&wanted.operation(Some(&prev)), &rotation).unwrap();
                     let json = String::from_utf8(json_of(&op)).unwrap();
                     ok_json(format!(r#"{{"operation":{json}}}"#))
@@ -352,7 +336,7 @@ fn active_here(dir: &TempDir, did: &str) -> bool {
 #[test]
 fn the_advice_after_an_unknown_answer_makes_the_account_active_here() {
     let dir = TempDir::new("review15-finish-advice-activate");
-    let (old, did, plc_url) = old_server(None, Answer::TimeoutThenKept);
+    let (old, did, plc_url) = old_server(None, Meets::TimeoutThenKept);
     let finish = move_in(&dir, &old, &plc_url);
     let said = text(&finish);
     // The directory answers, and names this server.
@@ -387,7 +371,7 @@ fn the_advice_names_what_the_directory_names_for_the_old_server() {
     let dir = TempDir::new("review15-finish-advice-endpoint");
     // As for an account on bsky.social: signed in to at one address, named
     // in the DID document by another.
-    let (old, did, plc_url) = old_server(Some("https://old.pds.test"), Answer::TimeoutNotKept);
+    let (old, did, plc_url) = old_server(Some("https://old.pds.test"), Meets::TimeoutNotKept);
     let finish = move_in(&dir, &old, &plc_url);
     let said = text(&finish);
     assert!(!finish.status.success(), "{said}");
@@ -405,7 +389,7 @@ fn the_advice_names_what_the_directory_names_for_the_old_server() {
 #[test]
 fn control_a_finish_the_directory_answers_leaves_the_account_active_here() {
     let dir = TempDir::new("review15-finish-advice-control");
-    let (old, did, plc_url) = old_server(None, Answer::Taken);
+    let (old, did, plc_url) = old_server(None, Meets::Taken);
     let finish = move_in(&dir, &old, &plc_url);
     assert!(finish.status.success(), "{}", text(&finish));
     assert_eq!(named(&plc_url, &did), "https://pds.solar.test");

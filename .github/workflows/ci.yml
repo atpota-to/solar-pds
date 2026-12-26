@@ -133,7 +133,9 @@ jobs:
 
       # The reference's did:plc library and ours on the same chains of
       # operations, tampered ones among them, and on a genesis operation
-      # made here, which the reference must make byte for byte.
+      # made here, which the reference must make byte for byte. Then the
+      # reference directory and the one that the tests have in its place,
+      # which must take and refuse the same.
       - name: Have the reference judge did:plc operations
         run: tools/compare-plc.sh
 

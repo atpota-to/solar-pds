@@ -11,11 +11,11 @@
 )]
 
 use crate::common::TempDir;
-use solarpds_drisl::{Value, from_json, to_json};
+use solarpds_drisl::Value;
 use solarpds_repo::plc::{self, State};
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_store::{Account, Store};
-use std::collections::BTreeMap;
+use solarpds_testkit::plc::{Answer, Asked, Ledger, json};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Command, Output};
@@ -107,8 +107,8 @@ pub enum Get {
 }
 
 pub struct Inside {
-    /// Each DID's operations.
-    pub logs: BTreeMap<String, Vec<Value>>,
+    /// The operations it took.
+    pub ledger: Ledger,
     pub post: Post,
     pub get: Get,
     /// How many operations it was sent, and how often it was asked.
@@ -131,7 +131,7 @@ pub fn directory() -> Directory {
     let directory = Directory {
         url: format!("http://{}", listener.local_addr().unwrap()),
         inside: Arc::new(Mutex::new(Inside {
-            logs: BTreeMap::new(),
+            ledger: Ledger::default(),
             post: Post::Usual,
             get: Get::Usual,
             posts: 0,
@@ -150,96 +150,78 @@ pub fn directory() -> Directory {
     directory
 }
 
-/// Values as the JSON an answer has.
-fn json(values: &[Value]) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    assert!(Value::Array(values.to_vec()).encode(&mut bytes));
-    let mut json = Vec::new();
-    to_json(&bytes, &mut json).unwrap();
-    json
-}
-
 impl Directory {
     pub fn inside(&self) -> MutexGuard<'_, Inside> {
         self.inside.lock().unwrap()
     }
 
     pub fn log(&self, did: &str) -> Vec<Value> {
-        self.inside().logs.get(did).cloned().unwrap_or_default()
+        self.inside().ledger.log(did)
     }
 
     /// What the DID is by the operations that were taken.
     pub fn state(&self, did: &str) -> State {
-        plc::check_log(did, &self.log(did)).unwrap().unwrap()
+        self.inside().ledger.state(did).unwrap()
     }
 
     fn answer(&self, mut stream: TcpStream) {
-        let Some((head, body)) = request(&mut stream) else {
+        let Some(asked) = Asked::read(&mut stream) else {
             return;
         };
-        let mut words = head.split(' ');
-        let (method, path) = (words.next().unwrap(), words.next().unwrap());
-        let (status, answer) = if method == "POST" {
-            match self.sent(&path[1..], &body) {
-                Some(status) => (status, br#"{"message":"as was said"}"#.to_vec()),
-                None => return,
-            }
+        let answer = if asked.is_post() {
+            self.sent(&asked)
         } else {
             let meet = self.inside().meet.clone();
             if let Some(meet) = meet {
                 meet.wait();
             }
-            self.asked(path[1..].strip_suffix("/log").unwrap())
+            Some(self.asked(&asked))
         };
-        let _ = write!(
-            stream,
-            "HTTP/1.1 {status} So\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-            answer.len()
-        );
-        let _ = stream.write_all(&answer);
+        if let Some(answer) = answer {
+            answer.send(&mut stream);
+        }
     }
 
-    fn asked(&self, did: &str) -> (u16, Vec<u8>) {
+    fn asked(&self, asked: &Asked) -> Answer {
         let mut inside = self.inside();
         inside.gets += 1;
-        match &inside.get {
-            Get::Only(status) => return (*status, b"no".to_vec()),
-            Get::Gives(bytes) => return (200, bytes.clone()),
-            Get::Usual => {}
-        }
-        match inside.shows.as_ref().or_else(|| inside.logs.get(did)) {
-            Some(log) => (200, json(log)),
-            None => (404, b"not registered".to_vec()),
+        match (&inside.get, &inside.shows) {
+            (Get::Only(status), _) => Answer::json(*status, "no"),
+            (Get::Gives(bytes), _) => Answer::json(200, bytes.clone()),
+            (Get::Usual, Some(log)) => Answer::json(200, json(&Value::Array(log.clone()))),
+            (Get::Usual, None) => inside.usual(asked),
         }
     }
 
     /// Takes an operation, or not. Returns what to answer, if anything.
-    fn sent(&self, did: &str, body: &[u8]) -> Option<u16> {
-        let op = from_json(body).unwrap();
+    fn sent(&self, asked: &Asked) -> Option<Answer> {
+        let (did, op) = (asked.did(), asked.op());
+        let said = |status| Answer::refusal(status, "as was said");
         let mut inside = self.inside();
         inside.posts += 1;
         let post = std::mem::replace(&mut inside.post, Post::Usual);
         match post {
             Post::Usual => {}
-            Post::Only(status) => return Some(status),
+            Post::Only(status) => return Some(said(status)),
             Post::TakesAndSays(status) => {
-                assert!(inside.take(did, op));
-                return Some(status);
+                inside.take(did, op);
+                return Some(said(status));
             }
             Post::TakesAndHangsUp => {
-                assert!(inside.take(did, op));
+                inside.take(did, op);
                 return None;
             }
             Post::TakesAndShowsTheOld => {
-                inside.shows = inside.logs.get(did).cloned();
-                assert!(inside.take(did, op));
-                return Some(200);
+                inside.shows = Some(inside.ledger.log(did));
+                inside.take(did, op);
+                return Some(Answer::ok());
             }
-            Post::SomebodyElseFirst(other) => assert!(inside.take(did, other)),
+            Post::SomebodyElseFirst(other) => inside.take(did, other),
             Post::Then(mut next) => {
                 let after = next(&op);
-                assert!(inside.take(did, op) && inside.take(did, after));
-                return Some(200);
+                inside.take(did, op);
+                inside.take(did, after);
+                return Some(Answer::ok());
             }
             Post::Doing(mut first) => {
                 drop(inside);
@@ -247,50 +229,20 @@ impl Directory {
                 inside = self.inside();
             }
         }
-        Some(if inside.take(did, op) { 200 } else { 400 })
+        Some(inside.usual(asked))
     }
 }
 
 impl Inside {
-    /// Whether an operation follows, and is kept then.
-    pub fn take(&mut self, did: &str, op: Value) -> bool {
-        let log = self.logs.entry(did.to_owned()).or_default();
-        let mut chain = log.clone();
-        chain.push(op);
-        let follows = plc::check_log(did, &chain).is_ok();
-        if follows {
-            *log = chain;
-        }
-        follows
+    /// Takes an operation, which has to be one that the reference takes.
+    pub fn take(&mut self, did: &str, op: Value) {
+        self.ledger.take_good(did, &op);
     }
-}
 
-/// The head and the body of a request.
-fn request(stream: &mut TcpStream) -> Option<(String, Vec<u8>)> {
-    let mut got = Vec::new();
-    let mut piece = [0u8; 4096];
-    let end = loop {
-        if let Some(at) = got.windows(4).position(|w| w == b"\r\n\r\n") {
-            break at;
-        }
-        match stream.read(&mut piece) {
-            Ok(n) if n > 0 => got.extend_from_slice(&piece[..n]),
-            _ => return None,
-        }
-    };
-    let head = String::from_utf8(got[..end].to_vec()).unwrap();
-    let length: usize = head
-        .to_ascii_lowercase()
-        .lines()
-        .find_map(|l| l.strip_prefix("content-length:")?.trim().parse().ok())
-        .unwrap_or(0);
-    let mut body = got[end + 4..].to_vec();
-    while body.len() < length {
-        let n = stream.read(&mut piece).unwrap();
-        assert!(n > 0);
-        body.extend_from_slice(&piece[..n]);
+    /// What the reference does and says.
+    fn usual(&mut self, asked: &Asked) -> Answer {
+        self.ledger.answer(&asked.method, &asked.path, &asked.body)
     }
-    Some((head, body))
 }
 
 /// An account with a `did:plc` as it was made before there were spaces.
@@ -325,7 +277,7 @@ pub fn old(
     }
     let op = plc::sign(&state.operation(None), &recovery).unwrap();
     let did = plc::did_for_genesis(&op).unwrap();
-    assert!(directory.inside().take(&did, op));
+    directory.inside().take(&did, op);
     let mut doc = Vec::new();
     assert!(plc::document(&did, &state).encode(&mut doc));
     store

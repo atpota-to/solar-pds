@@ -32,10 +32,11 @@ use solarpds_repo::plc::{self, State};
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_store::{ImportOptions, Store};
 use solarpds_syntax::Tid;
+use solarpds_testkit::plc::Directory;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::process::{Command, Output};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 fn program() -> Command {
     match std::env::var("SOLARPDS_TEST_RUNNER") {
@@ -63,7 +64,6 @@ fn text(output: &Output) -> String {
 
 /// A request as a stand-in server sees it.
 struct Req {
-    method: String,
     path: String,
     body: Vec<u8>,
 }
@@ -109,10 +109,9 @@ fn stand_in(listener: TcpListener, handler: Handler) -> String {
                     body.extend_from_slice(&piece[..n]);
                 }
                 let mut words = head.split(' ');
-                let method = words.next().unwrap().to_owned();
-                let target = words.next().unwrap();
+                let target = words.nth(1).unwrap();
                 let path = target.split('?').next().unwrap().to_owned();
-                let (status, kind, answer) = handler(&Req { method, path, body });
+                let (status, kind, answer) = handler(&Req { path, body });
                 let _ = write!(
                     stream,
                     "HTTP/1.1 {status} X\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
@@ -137,31 +136,13 @@ fn ok_json(body: String) -> (u16, &'static str, Vec<u8>) {
     (200, "application/json", body.into_bytes())
 }
 
-/// A PLC directory: keeps what is sent, gives back `/<did>/log`.
-fn directory(log: Arc<Mutex<Vec<Value>>>) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    stand_in(
-        listener,
-        Arc::new(move |req: &Req| {
-            if req.method == "POST" {
-                log.lock()
-                    .unwrap()
-                    .push(solarpds_drisl::from_json(&req.body).unwrap());
-                return ok_json(String::new());
-            }
-            let ops = log.lock().unwrap().clone();
-            ok_json(String::from_utf8(json_of(&Value::Array(ops))).unwrap())
-        }),
-    )
-}
-
 fn rotation() -> SigningKey {
     SigningKey::from_bytes(Curve::K256, &[0x21; 32]).unwrap()
 }
 
 /// The account's PDS now, holding `repo`, answering what `move-in` asks
 /// as the reference does. Returns its URL.
-fn old_server(repo: Repo, log: Arc<Mutex<Vec<Value>>>) -> String {
+fn old_server(repo: Repo, directory: Directory) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let did = repo.did.clone();
     let car = repo.car();
@@ -181,7 +162,7 @@ fn old_server(repo: Repo, log: Arc<Mutex<Vec<Value>>>) -> String {
             "com.atproto.identity.signPlcOperation" => {
                 let asked = solarpds_drisl::from_json(&req.body).unwrap();
                 let wanted = plc::state_of(&asked).unwrap();
-                let prev = plc::cid(log.lock().unwrap().last().unwrap()).unwrap();
+                let prev = plc::cid(directory.log(&did).last().unwrap()).unwrap();
                 let op = plc::sign(&wanted.operation(Some(&prev)), &rotation()).unwrap();
                 let json = String::from_utf8(json_of(&op)).unwrap();
                 ok_json(format!(r#"{{"operation":{json}}}"#))
@@ -232,8 +213,9 @@ fn scene(dir: &TempDir, left_behind: bool) -> (String, String, String, Cid) {
     );
     let genesis = plc::sign(&state.operation(None), &rotation()).unwrap();
     let did = plc::did_for_genesis(&genesis).unwrap();
-    let log = Arc::new(Mutex::new(vec![genesis]));
-    let plc_url = directory(log.clone());
+    let directory = Directory::start();
+    directory.take(&did, &genesis);
+    let plc_url = directory.url.clone();
     // What left this store, and what was written at the other server since.
     let left = Repo::build(&did, 5, 1);
     let mut records = left.records.clone();
@@ -266,7 +248,7 @@ fn scene(dir: &TempDir, left_behind: bool) -> (String, String, String, Cid) {
             )
             .unwrap();
     }
-    let old = old_server(now, log);
+    let old = old_server(now, directory);
     (old, plc_url, did, now_data)
 }
 

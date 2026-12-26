@@ -25,9 +25,9 @@
 mod common;
 
 use common::TempDir;
-use solarpds_drisl::Value;
 use solarpds_repo::{CarReader, Curve, SigningKey};
 use solarpds_store::Store;
+use solarpds_testkit::plc::Directory;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -60,7 +60,6 @@ fn text(output: &Output) -> String {
 
 /// A request as a stand-in server sees it.
 struct Req {
-    method: String,
     path: String,
     body: Vec<u8>,
 }
@@ -106,10 +105,9 @@ fn stand_in(listener: TcpListener, handler: Handler) -> String {
                     body.extend_from_slice(&piece[..n]);
                 }
                 let mut words = head.split(' ');
-                let method = words.next().unwrap().to_owned();
-                let target = words.next().unwrap();
+                let target = words.nth(1).unwrap();
                 let path = target.split('?').next().unwrap().to_owned();
-                let (status, kind, answer) = handler(&Req { method, path, body });
+                let (status, kind, answer) = handler(&Req { path, body });
                 let _ = write!(
                     stream,
                     "HTTP/1.1 {status} X\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
@@ -122,43 +120,8 @@ fn stand_in(listener: TcpListener, handler: Handler) -> String {
     url
 }
 
-fn json_of(value: &Value) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    assert!(value.encode(&mut bytes));
-    let mut out = Vec::new();
-    solarpds_drisl::to_json(&bytes, &mut out).unwrap();
-    out
-}
-
 fn ok_json(body: String) -> (u16, &'static str, Vec<u8>) {
     (200, "application/json", body.into_bytes())
-}
-
-/// A PLC directory: keeps what is sent, gives back `/<did>/log`.
-fn directory() -> String {
-    let log: Arc<Mutex<Vec<(String, Value)>>> = Arc::new(Mutex::new(Vec::new()));
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    stand_in(
-        listener,
-        Arc::new(move |req: &Req| {
-            let did = req.path.trim_start_matches('/').trim_end_matches("/log");
-            if req.method == "POST" {
-                log.lock().unwrap().push((
-                    did.to_owned(),
-                    solarpds_drisl::from_json(&req.body).unwrap(),
-                ));
-                return ok_json(String::new());
-            }
-            let ops: Vec<Value> = log
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|(d, _)| d == did)
-                .map(|(_, op)| op.clone())
-                .collect();
-            ok_json(String::from_utf8(json_of(&Value::Array(ops))).unwrap())
-        }),
-    )
 }
 
 /// The new PDS. When the repo arrives, `during` runs, if given. Returns
@@ -217,7 +180,7 @@ fn new_server(
 /// An account made here with a new did:plc, with one post. Returns the
 /// directory's URL and the DID.
 fn account_here(dir: &TempDir) -> (String, String) {
-    let plc_url = directory();
+    let plc_url = Directory::start().url;
     let made = solarpds_in(
         &dir.0,
         &[

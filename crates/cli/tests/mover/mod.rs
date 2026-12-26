@@ -26,12 +26,13 @@ use solarpds_space::{Access, CredentialUse, Decision, Member, Policy};
 use solarpds_store::space::{SpaceWrite, archive_head};
 use solarpds_store::{Account, BlobAdded, ImportOptions, Store};
 use solarpds_syntax::{Did, RepoPath, SpaceRef, Tid};
+use solarpds_testkit::plc::Ledger;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const NOTE: &str = "com.example.note";
@@ -310,11 +311,11 @@ fn serve(listener: TcpListener, handler: Handler) {
 
 // ── The PLC directory ──
 
-/// A PLC directory: it keeps what is sent and gives it back.
+/// A PLC directory: it judges what it is sent as the reference does, and gives it back.
 #[derive(Clone)]
 pub struct Directory {
     pub url: String,
-    log: Arc<Mutex<Vec<(String, Value)>>>,
+    ledger: Arc<Mutex<Ledger>>,
     twist: Arc<Mutex<Option<Twist>>>,
 }
 
@@ -323,40 +324,39 @@ impl Directory {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let here = Directory {
             url: format!("http://{}", listener.local_addr().unwrap()),
-            log: Arc::default(),
+            ledger: Arc::default(),
             twist: Arc::default(),
         };
         let at = here.clone();
         serve(
             listener,
             Arc::new(move |req| {
-                let did = req.nsid.trim_start_matches('/').trim_end_matches("/log");
                 let twisted = at.twist.lock().unwrap().as_mut().and_then(|t| t(req));
-                if let Some(reply) = twisted {
-                    return reply;
-                }
-                if req.method == "POST" {
-                    at.take(did, solarpds_drisl::from_json(&req.body).unwrap());
-                    return Reply::nothing();
-                }
-                Reply::of(200, "application/json", text(&Value::Array(at.log(did))))
+                twisted.unwrap_or_else(|| at.answer(req))
             }),
         );
         here
     }
 
-    /// Keeps an operation.
-    pub fn take(&self, did: &str, op: Value) {
-        self.log.lock().unwrap().push((did.to_owned(), op));
+    /// Answers as the reference does.
+    pub fn answer(&self, req: &Req) -> Reply {
+        let answer = self.ledger().answer(&req.method, &req.nsid, &req.body);
+        Reply::of(answer.status, answer.kind, answer.body)
     }
 
-    /// A DID's operations.
+    /// What it has taken, and its clock, held for as long as the test looks at it.
+    pub fn ledger(&self) -> MutexGuard<'_, Ledger> {
+        self.ledger.lock().unwrap()
+    }
+
+    /// Takes an operation, which has to be one that the reference takes.
+    pub fn take(&self, did: &str, op: Value) {
+        self.ledger().take_good(did, &op);
+    }
+
+    /// A DID's operations, without those that others have undone.
     pub fn log(&self, did: &str) -> Vec<Value> {
-        let log = self.log.lock().unwrap();
-        log.iter()
-            .filter(|(of, _)| of == did)
-            .map(|(_, op)| op.clone())
-            .collect()
+        self.ledger().log(did)
     }
 
     /// What a DID's last operation says.

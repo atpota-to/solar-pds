@@ -733,6 +733,15 @@ its own domain's document.
   answer and says six times that there is no such DID: the first run gives up, the
   second sends the same operation again, which the directory refuses since it has
   it, and finishes with the same DID.
+- **The directory that the tests have.** The tests of moving, of new accounts and of
+  switching spaces on have a PLC directory of their own,
+  [`tools/testkit/src/plc.rs`](../tools/testkit/src/plc.rs). It judges an operation as
+  the reference directory does, by its signature, by what it follows, and, if it
+  undoes others, by the rank of the key and the 72 hours, and refuses with the same
+  status and words. A test can move its clock on. `tools/compare-plc.sh` puts some two
+  thousand requests to both: forty DIDs with random histories, good operations and bad
+  ones, and every way that was thought of to put one together wrongly. They answer the
+  same but for what the file lists at its top.
 - **A new DID, stopped anywhere.**
   [`crates/cli/tests/create_account.rs`](../crates/cli/tests/create_account.rs)
   kills the command at each step that a stand-in directory sees, twice over, and at

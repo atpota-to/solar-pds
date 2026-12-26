@@ -1,6 +1,6 @@
 [package]
 name = "solarpds-testkit"
-description = "Shared helpers for tests: vector files, base64, a seeded random source, JSON to data model"
+description = "Shared helpers for tests: vector files, base64, a seeded random source, JSON to data model, a PLC directory"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,4 +9,5 @@ publish.workspace = true
 
 [dependencies]
 solarpds-drisl.workspace = true
+solarpds-repo.workspace = true
 serde_json.workspace = true

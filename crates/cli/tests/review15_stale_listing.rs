@@ -36,9 +36,10 @@
 mod common;
 
 use common::{Repo, TempDir};
-use solarpds_drisl::{Cid, Value};
+use solarpds_drisl::Cid;
 use solarpds_repo::plc::{self, State};
 use solarpds_repo::{Curve, SigningKey};
+use solarpds_testkit::plc::Directory;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::process::{Command, Output};
@@ -172,28 +173,8 @@ fn stand_in(listener: TcpListener, handler: Handler) -> String {
     url
 }
 
-fn json_of(value: &Value) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    assert!(value.encode(&mut bytes));
-    let mut out = Vec::new();
-    solarpds_drisl::to_json(&bytes, &mut out).unwrap();
-    out
-}
-
 fn ok_json(body: String) -> (u16, &'static str, Vec<u8>) {
     (200, "application/json", body.into_bytes())
-}
-
-/// A PLC directory that gives back `/<did>/log`.
-fn directory(log: Arc<Mutex<Vec<Value>>>) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    stand_in(
-        listener,
-        Arc::new(move |_: &Req| {
-            let ops = log.lock().unwrap().clone();
-            ok_json(String::from_utf8(json_of(&Value::Array(ops))).unwrap())
-        }),
-    )
 }
 
 /// An account on an old PDS whose records refer to three images, and
@@ -213,7 +194,9 @@ fn old_server(stale: usize) -> (String, String, String, Arc<Mutex<usize>>) {
     );
     let genesis = plc::sign(&state.operation(None), &rotation).unwrap();
     let did = plc::did_for_genesis(&genesis).unwrap();
-    let plc_url = directory(Arc::new(Mutex::new(vec![genesis])));
+    let directory = Directory::start();
+    directory.take(&did, &genesis);
+    let plc_url = directory.url;
 
     let mut blobs: Vec<(Vec<u8>, &str)> = (0..3u8)
         .map(|n| ((0..70_000u32).map(|i| (i as u8) ^ n).collect(), "image/png"))
