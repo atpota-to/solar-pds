@@ -142,6 +142,22 @@ impl Store {
             .map_err(|_| Error::Corrupt("a secret is not 32 bytes"))
     }
 
+    /// Lets go of the secrets that a server asks for as it starts, so that it makes others
+    /// the next time. Whoever has a copy of this store could sign in to every account with
+    /// the ones before. What was signed with them is no good after that, and a server that
+    /// is running goes by them until it ends.
+    ///
+    /// Refused while writes are closed.
+    pub fn new_secrets(&self) -> Result<(), Error> {
+        let tx = self.changing()?;
+        tx.execute(
+            "DELETE FROM secret WHERE name IN ('session', 'oauth', 'moving')",
+            [],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Makes an app password for the account and returns it: the only time
     /// it is ever seen. A name may be used once per account.
     pub fn create_app_password(
