@@ -1,7 +1,7 @@
 //! What a method of a door goes on with an identity by: [`Settling`], as the server that
 //! runs does it, and what a tool is told if that stops.
 
-use crate::identity::{Halt, Place, Settling, read_by};
+use crate::identity::{Halt, Place, Present, Settling, read_by};
 use crate::oauth::unix_micros;
 use crate::respond::{Failure, invalid, log};
 use crate::space::Office;
@@ -33,6 +33,11 @@ pub(super) fn settling<T>(office: Office<'_>, act: impl FnOnce(&Settling<'_>) ->
         until: Some(until),
         answers: Some(&doors.asked),
     })
+}
+
+/// What a DID says, for whoever only wants to know.
+pub(super) fn seen(office: Office<'_>, did: &str) -> Result<Present, Halt> {
+    settling(office, |s| s.seen(did))
 }
 
 /// What a tool is told when an identity could not be gone on with.

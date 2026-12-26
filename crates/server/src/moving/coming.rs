@@ -10,7 +10,7 @@
 //! wants the account here, the DID says whose key signed the token and the repo, and what
 //! the operation makes of the DID is held against what this server would have it be.
 
-use super::asking::{halted, settling};
+use super::asking::{halted, seen, settling};
 use super::{Call, door, json, name, not_for_a_move, sign_in, tokens};
 use crate::identity::{End, Halt, Part, Present, is_at, keys_before, left_to_do, told};
 use crate::oauth::unix_micros;
@@ -404,7 +404,7 @@ pub(super) fn check_account_status(
     _: Given<'_>,
 ) -> Result<Response, Failure> {
     let did = auth.ok_or_else(not_for_a_move)?.account.did.as_str();
-    let now = settling(office, |s| s.seen(did)).ok();
+    let now = seen(office, did).ok();
     let app = office.app();
     at_the_door(&app, auth)?;
     let store = app.store();
@@ -445,7 +445,7 @@ pub(super) fn recommended(
     _: Given<'_>,
 ) -> Result<Response, Failure> {
     let did = auth.ok_or_else(not_for_a_move)?.account.did.as_str();
-    let now = settling(office, |s| s.seen(did)).map_err(halted)?;
+    let now = seen(office, did).map_err(halted)?;
     if now.is_ended() {
         return Err(invalid("The account's DID has been ended"));
     }
@@ -592,7 +592,7 @@ fn all_has_come(office: Office<'_>, did: &str, door: &Door) -> Result<(), Failur
 /// publish, and where.
 fn to_publish(office: Office<'_>, auth: &Auth, door: &Door) -> Result<Failure, Failure> {
     let did = auth.account.did.as_str();
-    let now = settling(office, |s| s.seen(did)).map_err(halted)?;
+    let now = seen(office, did).map_err(halted)?;
     let present = Value::decode(&now.seen.document).map_err(internal)?;
     let ours = Ours::of(office.app().store(), &auth.account, door)?;
     let wanted = ours
