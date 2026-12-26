@@ -229,6 +229,20 @@ impl Auth {
         }
     }
 
+    /// The same for a token that names no method, and would do for every one of
+    /// the service `did`: whether that is the one with Bluesky's private
+    /// messages, and this an app password that may not read them.
+    pub(super) fn lacks_privilege_at(&self, did: &str) -> bool {
+        let ordinary = matches!(
+            self.grant,
+            Grant::AppPassword {
+                privileged: false,
+                ..
+            }
+        );
+        ordinary && did.eq_ignore_ascii_case("did:web:api.bsky.chat")
+    }
+
     /// Checks once more that what the token was made with is there, an OAuth
     /// session or an app password, for a caller that let go of the store
     /// since it was last looked for, to read a body or ask another server.

@@ -299,6 +299,7 @@ pub struct Start {
     pub(crate) request: [u8; 32],
     shown: [u8; 32],
     ticket: [u8; 32],
+    used: [u8; 32],
 }
 
 impl Start {
@@ -310,12 +311,18 @@ impl Start {
             request: derive(secret, "request"),
             shown: derive(secret, "shown"),
             ticket: derive(secret, "ticket"),
+            used: derive(secret, "used"),
         }
     }
 
     /// The key the nonces of proofs are made from.
     pub fn nonce_key(&self) -> &[u8; 32] {
         &self.nonce
+    }
+
+    /// The key for [`Replays`](crate::dpop::Replays).
+    pub fn used_key(&self) -> &[u8; 32] {
+        &self.used
     }
 
     /// What the page puts in its form to say which scopes it listed for

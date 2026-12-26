@@ -16,6 +16,7 @@ use super::notifier::News;
 use super::page::PAGE_BYTES;
 use super::{Call, Caller, Given, Office};
 use crate::oauth::unix_micros;
+use crate::respond::budget::{DELETE, Left, To, UPDATE};
 use crate::respond::procedure::{deactivated, json_body, next_rkey, nothing};
 use crate::respond::{
     App, Auth, Failure, JSON, Response, field, internal, invalid, log, named, with, writes_closed,
@@ -144,7 +145,8 @@ pub(super) fn remove_writer(
     let repo = text(&input, "repo")?;
     let repo = Did::new(repo).map_err(|_| invalid("repo must be a valid DID"))?;
     own(auth, space, SpaceNeed::Manage(ManageOp::Update))?;
-    change(office, call, auth, |app| {
+    let left = spend(office, auth, DELETE)?;
+    left.on(change(office, call, auth, |app| {
         let hosted = hosted(app, space)?;
         let step = app
             .store()
@@ -156,7 +158,7 @@ pub(super) fn remove_writer(
             office.notifier.changed(space.as_str(), news, step);
         }
         Ok(nothing())
-    })
+    }))
 }
 
 /// Puts people on a space's list of members, or changes what they may do.
@@ -185,7 +187,8 @@ pub(super) fn put_members(
         members.push((did, member));
     }
     own(auth, space, SpaceNeed::Manage(ManageOp::Update))?;
-    change(office, call, auth, |app| {
+    let left = spend(office, auth, UPDATE * members.len() as u64)?;
+    left.on(change(office, call, auth, |app| {
         let hosted = hosted(app, space)?;
         let made = app
             .store()
@@ -195,7 +198,7 @@ pub(super) fn put_members(
             .notifier
             .all_changed(space.as_str(), authority, &made);
         Ok(nothing())
-    })
+    }))
 }
 
 /// Takes people off a space's list of members.
@@ -216,7 +219,8 @@ pub(super) fn remove_members(
         members.push(did.ok_or_else(|| invalid("each of dids must be a valid DID"))?);
     }
     own(auth, space, SpaceNeed::Manage(ManageOp::Update))?;
-    change(office, call, auth, |app| {
+    let left = spend(office, auth, DELETE * members.len() as u64)?;
+    left.on(change(office, call, auth, |app| {
         let hosted = hosted(app, space)?;
         let made = app
             .store()
@@ -226,7 +230,7 @@ pub(super) fn remove_members(
             .notifier
             .all_changed(space.as_str(), authority, &made);
         Ok(nothing())
-    })
+    }))
 }
 
 /// Who is on a space's list of members, a page at a time.
@@ -370,6 +374,14 @@ fn own(auth: &Auth, space: SpaceRef<'_>, need: SpaceNeed<'_>) -> Result<(), Fail
     } else {
         Err(named("NotAuthorized", "Not the space authority".into()))
     }
+}
+
+/// Takes so many points off what the account may write in spaces in an hour.
+/// What changes who is in a space costs what the reference counts for it: the
+/// space's repo may have a record of each.
+fn spend(office: Office<'_>, auth: &Auth, points: u64) -> Result<Left, Failure> {
+    let app = office.app();
+    app.budget().spend(&auth.account, To::Space, points, 0)
 }
 
 /// The space as it is here, deleted or not.

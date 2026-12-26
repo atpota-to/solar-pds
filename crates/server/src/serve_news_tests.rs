@@ -10,6 +10,7 @@ use crate::space_support::{Person, add, until};
 use solarpds_store::Store;
 use solarpds_store::space::SpaceWrite;
 use solarpds_syntax::{RepoPath, SpaceRef};
+use std::net::SocketAddr;
 use std::os::unix::net::UnixDatagram;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -30,12 +31,17 @@ struct Counted {
     rounds: Arc<AtomicUsize>,
     /// Its notifier, once it has one.
     notifier: Arc<OnceLock<Notifier>>,
+    /// The server itself, once it runs.
+    app: Arc<OnceLock<Arc<Mutex<App>>>>,
+    /// Where it listens.
+    address: SocketAddr,
 }
 
 impl Counted {
     /// One for the test of this name, with a repo in a space elsewhere if it
     /// is to have one.
     fn start(name: &str, with_space: bool) -> Counted {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let dir = TempDir::new(&format!("news-{name}"));
         let path = dir.file("s.db");
         let store = Store::open(&path).unwrap();
@@ -47,6 +53,8 @@ impl Counted {
             ann,
             rounds: Arc::default(),
             notifier: Arc::default(),
+            app: Arc::default(),
+            address: listener.local_addr().unwrap(),
         };
         if with_space {
             counted.write("first");
@@ -55,13 +63,14 @@ impl Counted {
         let app = App::new(store, Config { hostname }).unwrap();
         let own = counted.rounds.clone();
         let slot = counted.notifier.clone();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let running = counted.app.clone();
         std::thread::spawn(move || {
             serve_with(listener, app, Limits::default(), |app, memory| {
                 let round = move |_: space::Office<'_>| {
                     own.fetch_add(1, Ordering::SeqCst);
                     None
                 };
+                running.set(app.clone()).ok().unwrap();
                 let notifier = Notifier::with(app, memory, Box::new(round));
                 slot.set(notifier.clone()).unwrap();
                 notifier
@@ -157,4 +166,57 @@ fn a_store_that_no_space_was_ever_in_wakes_nobody() {
         here.rounds() > 0
     });
     assert_eq!(here.rounds(), 1);
+}
+
+/// Whether something was written elsewhere is asked with the store in hand,
+/// which every other request needs too. A subscriber who sends frame upon frame
+/// is answered without that.
+#[test]
+fn a_subscriber_who_pings_without_end_has_the_store_asked_a_few_times_a_second() {
+    use std::io::{Read, Write};
+    let here = Counted::start("pings", false);
+    let mut stream = TcpStream::connect(here.address).unwrap();
+    write!(
+        stream,
+        "GET /xrpc/com.atproto.sync.subscribeRepos HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\n\
+         Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+    )
+    .unwrap();
+    let mut head = Vec::new();
+    let mut byte = [0];
+    while !head.ends_with(b"\r\n\r\n") {
+        stream.read_exact(&mut byte).unwrap();
+        head.push(byte[0]);
+    }
+    assert!(head.starts_with(b"HTTP/1.1 101"));
+
+    // Pings with nothing in them, masked with nothing, and their answers.
+    let ping = [0x89, 0x80, 0, 0, 0, 0];
+    let mut pong = [0; 2];
+    let mut pongs = [0; 2 * 200];
+    let app = here.app.get().unwrap();
+    // The first of each round may ask. The other two hundred are answered
+    // while the store is in other hands, unless this machine was so slow that
+    // the time for the next question had come, so there are several rounds.
+    let answered = (0..20).any(|_| {
+        stream.set_read_timeout(None).unwrap();
+        std::thread::sleep(BETWEEN_QUESTIONS);
+        stream.write_all(&ping).unwrap();
+        stream.read_exact(&mut pong).unwrap();
+        assert_eq!(pong, [0x8a, 0]);
+        let held = app.lock().unwrap();
+        stream.write_all(&ping.repeat(200)).unwrap();
+        stream.set_read_timeout(Some(BETWEEN_QUESTIONS)).unwrap();
+        let mut got = 0;
+        while let Ok(n @ 1..) = stream.read(&mut pongs[got..]) {
+            got += n;
+        }
+        drop(held);
+        // What is left of them comes now.
+        stream.set_read_timeout(None).unwrap();
+        stream.read_exact(&mut pongs[got..]).unwrap();
+        got == pongs.len()
+    });
+    assert!(answered, "every ping waits for the store");
 }

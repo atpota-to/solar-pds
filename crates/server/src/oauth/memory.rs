@@ -26,6 +26,7 @@ use std::time::Instant;
 
 /// The most proofs remembered, each until its nonce is too old to be used
 /// again, three minutes at the most. That many come at 45 requests a second.
+/// When there are more, the account that has the most there loses its oldest.
 const MOST_PROOFS: usize = 8192;
 /// The most of one session.
 const SESSION_PROOFS: usize = 2048;
@@ -53,7 +54,8 @@ pub(crate) struct Memory {
     pub(super) seen: Mutex<Seen>,
     /// The assertions used, by anyone who has a client.
     pub(super) assertions: Mutex<Replays>,
-    /// Those that came with a session, which strangers cannot add to.
+    /// Those that came with a session, which strangers cannot add to, counted
+    /// for its account.
     pub(super) session_assertions: Mutex<Replays>,
     /// The documents of clients.
     pub(super) documents: Mutex<Documents>,
@@ -96,11 +98,11 @@ impl Memory {
             audience: format!("did:web:{hostname}"),
             kept: Kept::new(kept),
             nonces: Nonces::new(start.nonce_key()),
-            start,
-            replays: Mutex::new(Replays::new(MOST_PROOFS, SESSION_PROOFS)),
+            replays: Mutex::new(Replays::new(start.used_key(), MOST_PROOFS, SESSION_PROOFS)),
             seen: Mutex::new(Seen::new()),
-            assertions: Mutex::new(desk::assertions().giving_way()),
-            session_assertions: Mutex::new(desk::assertions()),
+            assertions: Mutex::new(desk::assertions(start.used_key())),
+            session_assertions: Mutex::new(desk::assertions(start.used_key())),
+            start,
             documents: Mutex::new(clients::documents()),
             sets: Mutex::new(sets::none()),
             types: Mutex::new(sets::none()),
@@ -181,16 +183,17 @@ impl Memory {
         self.nonces.current(self.now_ms())
     }
 
-    /// Remembers that `session` used the proof called `jti`, whose nonce was
-    /// of the minute `counter`, or says why it is not to be used.
+    /// Remembers that `session`, which is of the account `did`, used the proof
+    /// called `jti`, whose nonce was of the minute `counter`, or says why it is
+    /// not to be used.
     pub(super) fn first_use(
         &self,
-        session: &SessionId,
+        (did, session): (&str, &SessionId),
         jti: &str,
         counter: u64,
     ) -> Result<(), UseError> {
         let now = dpop::counter(self.now_ms());
-        hold(&self.replays).first_use(counter, now, session.as_bytes(), jti)
+        hold(&self.replays).first_use(counter, now, (did.as_bytes(), session.as_bytes()), jti)
     }
 
     /// The same for a request to `/xrpc/`, with the refusal as that writes
@@ -198,7 +201,7 @@ impl Memory {
     /// told that, a client would refresh and send the same write a second
     /// time.
     pub(crate) fn use_proof(&self, proved: &Proved) -> Result<(), Failure> {
-        self.first_use(&proved.session, &proved.jti, proved.counter)
+        self.first_use((&proved.did, &proved.session), &proved.jti, proved.counter)
             .map_err(|why| {
                 let (status, error) = match why {
                     UseError::Again => (401, "invalid_dpop_proof"),

@@ -300,7 +300,8 @@ CREATE TABLE oauth_session (
 CREATE INDEX oauth_session_account ON oauth_session (account);
 
 -- The PKCE challenges apps were approved with in the last day, and when, so
--- that a request is approved once. Kept apart from the sessions, because one
+-- that a request is approved once. Each is written with the DID of whoever
+-- approved, a space between. Kept apart from the sessions, because one
 -- stays used after its session has ended. session is the one it made, so
 -- that pressing Allow twice gets the same code and not an error.
 CREATE TABLE oauth_challenge (

@@ -136,7 +136,7 @@ footer{margin-top:2.5rem;border-top:1px solid var(--line);padding-top:.75rem}";
 /// The app writes the address, and could end it in `#password`. The document
 /// policy has a browser that knows it open the page at its top all the same,
 /// where it says who is asking and what for.
-const HEADERS: [(&str, &str); 10] = [
+const HEADERS: [(&str, &str); 9] = [
     (
         "content-security-policy",
         "default-src 'none'; style-src 'sha256-R6HR0dzVpyij6QdqbmzMK/6amB3QsBE3M2t129JK8r0='; \
@@ -145,7 +145,6 @@ const HEADERS: [(&str, &str); 10] = [
     ("x-frame-options", "DENY"),
     ("document-policy", "force-load-at-top"),
     ("referrer-policy", "strict-origin"),
-    ("x-content-type-options", "nosniff"),
     ("cross-origin-opener-policy", "same-origin"),
     ("cross-origin-resource-policy", "same-origin"),
     ("cache-control", "no-store"),

@@ -1,6 +1,7 @@
 //! Keeping a request to a time of its own: the connection that waits no
 //! longer than is left, and the name lookup that is not waited for past it.
 
+use crate::PACE;
 use std::io::{self, IoSlice, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -34,17 +35,54 @@ fn late(e: io::Error) -> io::Error {
     }
 }
 
+/// How the answer comes, where it has to come at a least pace.
+pub(crate) struct Pace {
+    /// When the piece that is coming has to be here.
+    due: Instant,
+    /// How much of it is here. `None` until the answer has begun.
+    here: Option<usize>,
+}
+
+impl Pace {
+    /// For an answer that has to begin within `io`.
+    pub(crate) fn from_now(io: Duration) -> Pace {
+        Pace {
+            due: Instant::now() + io,
+            here: None,
+        }
+    }
+
+    /// Counts what has come towards the piece it belongs to. The next piece
+    /// has its time from when this one is whole, and the first from the first
+    /// byte.
+    pub(crate) fn came(&mut self, bytes: usize, io: Duration) {
+        match self.here.map(|here| here.saturating_add(bytes)) {
+            Some(here) if here < PACE => self.here = Some(here),
+            _ => {
+                *self = Pace {
+                    here: Some(0),
+                    ..Pace::from_now(io)
+                }
+            }
+        }
+    }
+}
+
 /// A connection. With a deadline, each read and write is given what is left
 /// of the time and no more, so that a server which sends a byte now and
-/// then cannot hold the thread past it. Without one it is the connection
-/// as it is, with the waits already set on it.
+/// then cannot hold the thread past it. With a pace to keep, each read is
+/// given what is left for the piece that is coming. Without either it is the
+/// connection as it is, with the waits already set on it.
 pub(crate) struct Timed {
     /// The connection.
     pub(crate) stream: TcpStream,
-    /// The longest any one read or write may wait, if there is a deadline.
+    /// The longest any one read or write may wait, if there is a deadline or
+    /// a pace.
     pub(crate) io: Duration,
     /// When it must be over.
     pub(crate) deadline: Option<Instant>,
+    /// The pace the answer has to come at, once it is due, if there is one.
+    pub(crate) pace: Option<Pace>,
 }
 
 impl Timed {
@@ -58,17 +96,21 @@ impl Timed {
         }
     }
 
-    /// `e`, or what it means when there is a deadline.
+    /// `e`, or what it means when there is a deadline or a pace.
     fn failed(&self, e: io::Error) -> io::Error {
-        if self.deadline.is_some() { late(e) } else { e }
+        if self.deadline.is_some() || self.pace.is_some() {
+            late(e)
+        } else {
+            e
+        }
     }
 }
 
 impl Read for Timed {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        if let Some(deadline) = self.deadline {
-            self.stream
-                .set_read_timeout(Some(self.io.min(left(deadline)?)))?;
+        let due = self.pace.as_ref().map(|pace| pace.due);
+        if let Some(by) = self.deadline.into_iter().chain(due).min() {
+            self.stream.set_read_timeout(Some(self.io.min(left(by)?)))?;
         }
         self.stream.read(out).map_err(|e| self.failed(e))
     }

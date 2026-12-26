@@ -45,8 +45,8 @@ use std::sync::Mutex;
 const ASSERTIONS: (usize, usize) = (512, 64);
 
 /// No assertions used yet, in either list.
-pub(super) const fn assertions() -> Replays {
-    Replays::new(ASSERTIONS.0, ASSERTIONS.1)
+pub(super) fn assertions(key: &[u8; 32]) -> Replays {
+    Replays::new(key, ASSERTIONS.0, ASSERTIONS.1)
 }
 
 /// Takes in a request, and answers with what the app is to send the person
@@ -185,24 +185,24 @@ fn signed(
 }
 
 /// Remembers an assertion that was good, and refuses it if it was used
-/// before. `session` says whether it came with a code or a token of a
-/// session of the client's.
+/// before. `account` is whose session the code or the token is of that it came
+/// with, if it came with one.
 ///
 /// What was used before this server started is forgotten, so one made before
 /// then is not taken. A client that waited only for the server to come back
 /// makes another.
 ///
 /// Anyone can publish documents with keys in them, and a few of them are
-/// enough to fill the list of what came with new requests. So that list
-/// makes room at the cost of whoever has most in it, and what comes with a
-/// session goes on another as well, which nobody without a session can add
-/// to and which forgets nothing before its time. What is on the first
-/// already is no good with a session either.
+/// enough to fill the list of what came with new requests. A list that is full
+/// makes room at the cost of whoever has most in it, and in the first that is
+/// a client. What comes with a session goes on another as well, which nobody
+/// without a session can add to, and there it is an account. What is on the
+/// first already is no good with a session either.
 fn use_once(
     memory: &Memory,
     client_id: &str,
     assertion: &Assertion,
-    session: bool,
+    account: Option<&str>,
 ) -> Result<(), Fault> {
     let up_ms = memory.now_ms();
     let began = (unix_micros() / 1000).saturating_sub(up_ms) / 1000;
@@ -212,17 +212,17 @@ fn use_once(
         ));
     }
     let now = dpop::counter(up_ms);
-    let first_use = |list: &Mutex<Replays>| {
+    let first_use = |list: &Mutex<Replays>, owner: &str| {
         hold(list).first_use(
             now.saturating_add(1),
             now,
-            client_id.as_bytes(),
+            (owner.as_bytes(), client_id.as_bytes()),
             &assertion.jti,
         )
     };
-    let used = match first_use(&memory.assertions) {
-        Ok(()) | Err(UseError::Full) if session => first_use(&memory.session_assertions),
-        used => used,
+    let used = match (first_use(&memory.assertions, client_id), account) {
+        (Ok(()) | Err(UseError::Full), Some(did)) => first_use(&memory.session_assertions, did),
+        (used, _) => used,
     };
     used.map_err(|why| match why {
         UseError::Again => AssertionError::Reused.into(),
@@ -264,7 +264,7 @@ fn pushed(office: Office<'_>, call: &Call, body: &[u8]) -> Result<Vec<u8>, Fault
         Ok(signed)
     })?;
     if let Some(signed) = &signed {
-        use_once(memory, client_id, signed, false)?;
+        use_once(memory, client_id, signed, None)?;
     }
     // Only to see that it can be done. The page does it again, mostly from
     // memory, and what it shows is what is given.
@@ -350,7 +350,7 @@ pub(crate) fn row(session: &OauthSession) -> Row<'_> {
 
 /// Remembers that the session's client used this proof, and says whether it
 /// had been used before.
-fn used_before(memory: &Memory, session: &SessionId, proof: &Proof) -> Result<bool, Fault> {
+fn used_before(memory: &Memory, session: (&str, &SessionId), proof: &Proof) -> Result<bool, Fault> {
     match memory.first_use(session, &proof.jti, proof.counter) {
         Ok(()) => Ok(false),
         Err(UseError::Again) => Ok(true),
@@ -412,7 +412,7 @@ fn exchanged(office: Office<'_>, call: &Call, body: &[u8]) -> Result<Vec<u8>, Fa
     // token that leaked, or a code found in a browser's history, must not be
     // enough to take it from the session's own client.
     let own_key = there.dpop_jkt.as_ref().is_none_or(|jkt| *jkt == proof.jkt);
-    let replayed_proof = own_key && used_before(memory, &session, &proof)?;
+    let replayed_proof = own_key && used_before(memory, (&there.account.did, &session), &proof)?;
     let mut look = Look::Nothing;
     // Nor is anything fetched for them, or for another client.
     if let (true, Some(key)) = (own_key && there.client_id == client_id, &there.client_key) {
@@ -438,7 +438,7 @@ fn exchanged(office: Office<'_>, call: &Call, body: &[u8]) -> Result<Vec<u8>, Fa
             }
             other => other?,
         };
-        use_once(memory, client_id, &signed, true)?;
+        use_once(memory, client_id, &signed, Some(&there.account.did))?;
         if matches!(brought, Brought::Refresh(_)) && look_is_due {
             look = look_again(memory, call, client_id, &keys);
         }

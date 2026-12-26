@@ -3,6 +3,7 @@
 //! syntax vectors. Where the two disagree, the difference is said where the
 //! format is checked.
 
+use alloc::collections::BTreeSet;
 use solarpds_syntax::{
     AtIdentifier, Did, Handle, Nsid, RecordKey, SpaceRef, Tid, space_record_uri,
 };
@@ -303,7 +304,10 @@ pub fn language(s: &str) -> bool {
     {
         i += 1;
     }
-    let mut variants: alloc::vec::Vec<alloc::string::String> = alloc::vec::Vec::new();
+    // A set, not a list: a record may be two megabytes, and nothing says how
+    // long a tag in it may be. Compared with all those before it, each of a
+    // few hundred thousand variants would keep the server busy for minutes.
+    let mut variants: BTreeSet<[u8; 8]> = BTreeSet::new();
     while let Some(t) = tags.get(i) {
         let variant = alnum(t, 5, 8)
             || (t.len() == 4
@@ -312,11 +316,15 @@ pub fn language(s: &str) -> bool {
         if !variant {
             break;
         }
-        let lower = t.to_ascii_lowercase();
-        if variants.contains(&lower) {
+        // A variant has at most eight letters and digits, so none of these
+        // zeros is part of one.
+        let mut lower = [0; 8];
+        for (to, from) in lower.iter_mut().zip(t.bytes()) {
+            *to = from.to_ascii_lowercase();
+        }
+        if !variants.insert(lower) {
             return false;
         }
-        variants.push(lower);
         i += 1;
     }
     let mut singletons: alloc::vec::Vec<u8> = alloc::vec::Vec::new();

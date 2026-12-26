@@ -93,8 +93,13 @@ fn finding_a_session_costs_no_more_than_a_few_times_what_finding_an_account_does
 fn finding_a_used_challenge_costs_no_more_than_a_few_times_what_finding_an_account_does() {
     let dir = TempDir::new("review21-challenge-statement");
     let (store, _) = store(&dir);
+    let owner = store.account(DID).unwrap().unwrap();
     let (challenge, account) = least(
-        || assert!(black_box(store.oauth_challenge_used("challenge").unwrap())),
+        || {
+            assert!(black_box(
+                store.oauth_challenge_used(&owner, "challenge").unwrap()
+            ))
+        },
         || assert!(black_box(store.account(DID).unwrap()).is_some()),
     );
     assert!(

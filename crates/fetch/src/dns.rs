@@ -244,6 +244,7 @@ fn ask_over_tcp(
         stream: TcpStream::connect_timeout(&server, left(until)?)?,
         io: TRY,
         deadline: Some(until),
+        pace: None,
     };
     let mut sent = (packet.len() as u16).to_be_bytes().to_vec();
     sent.extend_from_slice(packet);

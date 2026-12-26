@@ -24,7 +24,7 @@ pub use deadline::{MAX_LOOKUPS, MAX_SPACE_LOOKUPS};
 pub use dns::txt;
 pub use public::{request_for_spaces, request_public};
 
-use deadline::{Lookup, Lookups, Timed, left, lookup_by};
+use deadline::{Lookup, Lookups, Pace, Timed, left, lookup_by};
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use std::fmt;
@@ -54,7 +54,19 @@ pub struct Limits {
     /// a request can end that much of its last wait late. A body given as a
     /// reader is not hurried: the time its own reads take is the caller's.
     pub deadline: Option<Instant>,
+    /// Whether the answer must come at a least pace. Its first byte must then
+    /// come within `io` of the request having gone out, and each [`PACE`]
+    /// bytes after that within `io` of those before. An answer that keeps
+    /// coming may still take long if it is large, which a deadline would cut
+    /// off, but one that comes a byte at a time is given up on. Whoever reads
+    /// it a piece at a time has to keep up as well.
+    pub paced: bool,
 }
+
+/// How much of an answer that has to come at a least pace must come within
+/// each wait, in bytes. It is what the server asks of those who take answers
+/// from it.
+pub const PACE: usize = 64 * 1024;
 
 impl Default for Limits {
     fn default() -> Self {
@@ -63,6 +75,7 @@ impl Default for Limits {
             io: Duration::from_secs(30),
             max_answer: 1024 * 1024,
             deadline: None,
+            paced: false,
         }
     }
 }
@@ -336,6 +349,7 @@ fn connect(target: &Target<'_>, limits: &Limits, reach: &Reach) -> Result<Timed,
                     stream,
                     io: limits.io,
                     deadline: limits.deadline,
+                    pace: None,
                 });
             }
             // Refused is what is said only if all of them refuse: see `is_nobody`.
@@ -525,8 +539,11 @@ fn open_to(
         }
     }
     input.flush()?;
+    if limits.paced {
+        input.is_due();
+    }
     let max = limits.max_answer;
-    let (status, headers, rest) = read_head(&mut input, max)?;
+    let (status, headers, rest) = read_head(&mut *input, max)?;
     // Where any address will do, the owner has named the host. One that a stranger
     // named could say any time it liked, and so could whoever sits in between without
     // TLS. An answer out of a cache is as old as its `Age`.
@@ -582,8 +599,43 @@ fn framing(
 }
 
 /// A connection, plain or over TLS, read from and written to.
-trait ReadWrite: Read + Write + Send {}
-impl<T: Read + Write + Send> ReadWrite for T {}
+trait ReadWrite: Read + Write + Send {
+    /// The request has gone out: from now on the answer has a pace to keep.
+    fn is_due(&mut self);
+    /// That many bytes of the answer have come. They are counted here, where it
+    /// is known what they are: what frames them, TLS or the chunks, can be a
+    /// thousand times as long.
+    fn came(&mut self, bytes: usize);
+}
+
+impl ReadWrite for Timed {
+    fn is_due(&mut self) {
+        self.pace = Some(Pace::from_now(self.io));
+    }
+
+    fn came(&mut self, bytes: usize) {
+        if let Some(pace) = &mut self.pace {
+            pace.came(bytes, self.io);
+        }
+    }
+}
+
+impl ReadWrite for StreamOwned<ClientConnection, Timed> {
+    fn is_due(&mut self) {
+        self.sock.is_due();
+    }
+
+    fn came(&mut self, bytes: usize) {
+        self.sock.came(bytes);
+    }
+}
+
+/// Stands in for a connection that has all of an answer at once.
+#[cfg(test)]
+impl ReadWrite for io::Cursor<Vec<u8>> {
+    fn is_due(&mut self) {}
+    fn came(&mut self, _: usize) {}
+}
 
 /// Where a body reader is in the body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -665,6 +717,7 @@ impl BodyReader {
             to.copy_from_slice(from);
         }
         self.buf.drain(..n);
+        self.input.came(n);
         Ok(n)
     }
 
@@ -754,7 +807,7 @@ type Head = (u16, Vec<(String, String)>, Vec<u8>);
 /// body may: a server that never ends its head is not read for long.
 const MAX_HEAD: usize = 64 * 1024;
 
-fn read_head(input: &mut dyn Read, max: usize) -> Result<Head, Error> {
+fn read_head(input: &mut dyn ReadWrite, max: usize) -> Result<Head, Error> {
     let max = max.min(MAX_HEAD);
     let mut buf = Vec::new();
     let mut piece = [0u8; 8192];
@@ -777,7 +830,10 @@ fn read_head(input: &mut dyn Read, max: usize) -> Result<Head, Error> {
             }
             match read_some(input, &mut piece)? {
                 0 => return Err(Error::Answer("the connection ended before the head did")),
-                n => buf.extend_from_slice(piece.get(..n).unwrap_or_default()),
+                n => {
+                    input.came(n);
+                    buf.extend_from_slice(piece.get(..n).unwrap_or_default());
+                }
             }
         };
         let mut slots = [httparse::EMPTY_HEADER; 64];
@@ -818,7 +874,7 @@ fn read_some(input: &mut dyn Read, piece: &mut [u8]) -> Result<usize, Error> {
 #[cfg(test)]
 fn read_answer(raw: &[u8], head_only: bool, max: usize) -> Result<Answer, Error> {
     let mut input: Box<dyn ReadWrite> = Box::new(io::Cursor::new(raw.to_vec()));
-    let (status, headers, rest) = read_head(&mut input, max)?;
+    let (status, headers, rest) = read_head(&mut *input, max)?;
     let framing = framing(status, &headers, head_only, max)?;
     let mut body = BodyReader {
         input,

@@ -858,3 +858,54 @@ fn too_many_at_once_are_told_to_wait() {
     );
     assert_eq!(third.status, 200);
 }
+
+/// A service that begins an answer to one method and then sends a byte of it
+/// now and then, never so late that a wait for the next one runs out. It would
+/// go on for days, and there are eight turns.
+#[test]
+fn a_service_that_answers_a_byte_at_a_time_does_not_keep_its_turn() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            std::thread::spawn(move || {
+                let request = read_request(&mut stream);
+                if !request.target.contains("getTimeline") {
+                    let _ = stream.write_all(&answer(&request));
+                    return;
+                }
+                let head = "HTTP/1.1 200 OK\r\nContent-Length: 900000\r\n\r\n";
+                let mut sent = stream.write_all(head.as_bytes());
+                while sent.is_ok() {
+                    std::thread::sleep(Duration::from_millis(100));
+                    sent = stream.write_all(b" ");
+                }
+            });
+        }
+    });
+    let limits = Limits {
+        max_proxied: 2,
+        proxy_wait: Duration::from_secs(10),
+        write: Duration::from_secs(1),
+        ..Limits::default()
+    };
+    let server = Arc::new(start("proxy-drips", limits, &[(APPVIEW, url)]));
+    let access = sign_in(&server, &server.password);
+    let auth = format!("Authorization: Bearer {access}\r\n");
+    let slow: Vec<_> = (0..2)
+        .map(|_| {
+            let (server, auth) = (server.clone(), auth.clone());
+            std::thread::spawn(move || {
+                call(&server, "GET", "app.bsky.feed.getTimeline", &auth, "").error()
+            })
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(300));
+    let profile = "app.bsky.actor.getProfile?actor=a.test";
+    let other = call(&server, "GET", profile, &auth, "");
+    assert_eq!(other.status, 200, "both turns are held");
+    for slow in slow {
+        assert_eq!(slow.join().unwrap(), (504, "UpstreamTimeout".into()));
+    }
+}

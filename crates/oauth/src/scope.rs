@@ -886,6 +886,14 @@ impl Permissions {
         })
     }
 
+    /// Whether it may write anything in any space.
+    pub fn any_space_writing(&self) -> bool {
+        self.any("space", |scope| match scope {
+            Scope::Space(scope) => scope.gives_writing(),
+            _ => false,
+        })
+    }
+
     /// Whether it may change this part of the account's identity.
     pub fn identity(&self, attr: IdentityAttr) -> bool {
         self.any("identity", |scope| match scope {

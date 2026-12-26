@@ -64,6 +64,14 @@ Errors are JSON in the shape XRPC uses, with the names the lexicons give:
 `RepoNotFound`, `RecordNotFound`, `BlobNotFound`, `InvalidRequest`. The
 wording of the messages is ours.
 
+Every answer has `x-content-type-options: nosniff`. What answers a request with
+a token, what a procedure answers and what comes back from another service is
+`cache-control: private, no-store` with `vary: Authorization`, so that no cache
+on the way keeps anybody's tokens or preferences: a proxy in front is often one.
+The reference says `private` alone, which lets the browser write it to its disk.
+What anybody may read says nothing of that, so a cache in front can be set to
+keep it; blobs above all, which never change.
+
 Where a call takes `repo`, a handle does as well as a DID. Handles, and the
 DID documents they come with, are given by the owner: the server does not look
 up those of the accounts it has. `solarpds identity` takes a document as the
@@ -104,11 +112,20 @@ either.
 | `com.atproto.repo.createRecord`, `putRecord`, `deleteRecord`, `applyWrites` | one commit each, as the command line makes them, with `swapCommit` and `swapRecord` checked inside the commit's transaction. A record must keep to the data model, and its `$type`, if it has one, must be its collection; one without is given it. Then it is checked against its lexicon, as [below](#records-and-their-lexicons) says |
 | `com.atproto.repo.uploadBlob` | the bytes, streamed to a file as they arrive, kept for an hour for the record about to refer to them. Also taken with a service token in place of a session, as Bluesky's video service uploads a video: one the account signed (see `getServiceAuth`) for this server and this method, not expired, checked against the key the account's DID document names, as the reference checks it |
 | `app.bsky.actor.getPreferences`, `putPreferences` | the app's preferences, kept as given, but for the birth date and [how old somebody is](#how-old-somebody-is). Each must name its kind; unlike the reference, they are not checked against the lexicon |
-| `com.atproto.server.getServiceAuth` | a token for another service to accept as the account, such as the video service before an upload: a JWT signed with the account's own key, which never leaves the store, with the reference's rules. A minute by default, an hour at most, a minute without a method; never for account management, nor for what one server tells another of a space; for direct messages, only with a privileged app password |
+| `com.atproto.server.getServiceAuth` | a token for another service to accept as the account, such as the video service before an upload: a JWT signed with the account's own key, which never leaves the store, with the reference's rules. A minute by default, an hour at most, a minute without a method; never for account management, nor for what one server tells another of a space; for direct messages, only with a privileged app password. The reference gives any app password a token for the service that has them if it names no method, which would do for all of them; here that takes a privileged one too |
 
 Revoking an app password ends every session it opened at once, access
 tokens included: each request checks that the password is still there.
-So does a token `getServiceAuth` made for an upload to this server.
+So does a token `getServiceAuth` made for an upload to this server. Signing out
+ends less: the refresh token is of no use from then on, and the access token is
+good until its two hours are over, as at the reference. Whoever may have either
+of them is shut out by revoking the password.
+
+An upload's service token can be used again until its time is over, an hour at
+most, by whoever has it: this server remembers none of them, as the reference
+does not. What can be done with it is to upload blobs as the account, of the
+kinds that whoever asked for it may, up to the gigabyte that blobs no record
+refers to may take.
 Errors are the reference's: 401 `AuthMissing` for no token, 400
 `InvalidToken` for a bad one, and 400 `ExpiredToken` for one past its time,
 which tells a client to refresh.
@@ -117,8 +134,14 @@ A procedure's token is checked from the head of the request, before its
 body is read, so a request without one is refused unread. The body is then
 read with the store not taken, at the rate a response must be taken at,
 each 64 KiB within 30 s, fixed-length or in chunks, after `100 Continue` if
-asked. A write's JSON may be 2 MiB, anything else's 64 KiB. A body read to
-its end leaves the connection open for the next request.
+asked. A write's JSON may be 2 MiB, anything else's 64 KiB. The JSON is made
+sense of before the store is taken, so that whoever only reads need not wait for
+that: two megabytes of it can take a small board a second and more. But the next
+body waits until the one before it is written and gone from memory, where it can
+take some fifty times its size. The worst found was lists in lists: 2 MB of them
+had the server at 106 MB for a moment, and eight clients at once at 120 (the
+static build, on x86-64). A body read to its end leaves the connection open for
+the next request.
 
 Checked by [`crates/server/tests/signed_in.rs`](../crates/server/tests/signed_in.rs)
 over real connections, and by the reference's own client library,
@@ -216,6 +239,51 @@ to what a JavaScript number keeps exactly; `$type` inside a record is taken as
 the reference takes it, both where a field names an object and in a union; and
 `applyWrites` takes 200 writes at most.
 
+### how much may be written
+
+What an account writes over the network is counted as the reference counts it.
+It has 5,000 points for an hour and 35,000 for a day: a new record takes three,
+one written over another two, one taken out one, and `applyWrites` what its
+writes would take one by one. That is 1,666 posts in an hour. What is written in
+[spaces](spaces.md) has as many points of its own. Every session of an account
+draws on the same ones, so an app that somebody let write can use up all there
+is for the hour, as at the reference. Ending that app then stops it and gives
+nothing back. An app that was let into spaces alone can use up only what there
+is for those, and one that may write nothing uses nothing up.
+
+An answer to a write says how it stands, in the reference's headers:
+`RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, which is a time in
+seconds since 1970, and `RateLimit-Policy`. A write that there is no room for is
+a 429 `RateLimitExceeded` with a `Retry-After`, and changes nothing. An hour
+begins with the first write that is counted and ends an hour later, and a day
+likewise.
+
+Two things differ from the reference:
+
+- **Bytes are counted too.** An account may send 64 MiB of writes in an hour and
+  256 MiB in a day, and as much again to spaces. The reference has no such bound,
+  and 1,666 records of 2 MB are 3.3 GB, which fills a small card in an afternoon.
+  Whoever writes records of up to 15 KB runs out of points first, as they would
+  at the reference. With longer ones, such as long articles, it depends: new
+  ones of up to 40 KB run out of points first in any one hour, but a tool that
+  brings them all day comes to the bytes for a day sooner. The refusal says that
+  it was the bytes, and its headers count bytes. An answer that is no refusal
+  always counts points.
+- **What there is no room for is not itself counted.** A batch that is too large
+  leaves the points where they were, and a smaller one goes through.
+
+A write refused for something else, such as a record that does not keep to its
+lexicon, has taken its points, as at the reference.
+
+The counts are in memory, so they begin anew when the server is started, which
+is also the way out when an app has used up a day. Not counted are the
+preferences, which take the place of those there were, and whatever does not
+come in as one of these calls: what the commands write, and a repo that is
+brought in by a move. Uploads are not counted either. Those that no record
+refers to may come to 1 GiB for an account, but an app that writes the records
+as well can still fill the disk with what they refer to. The reference takes
+1,000 uploads from an account in a day, whatever their size.
+
 ## passing requests on
 
 Most of what the Bluesky app shows comes from the AppView, and it asks for
@@ -281,9 +349,14 @@ up to 150 KiB, with its type and encoding. Cookies and anything else stay
 here. What comes back: the status, the body as it was given, compressed if
 the client asked for that, and the headers `content-type`,
 `content-encoding`, `content-language`, `atproto-repo-rev`,
-`atproto-content-labelers` and `retry-after`. A service that cannot be
-reached is 502 `UpstreamFailure`, one that takes longer than 30 s for any
-read is 504 `UpstreamTimeout`.
+`atproto-content-labelers` and `retry-after`. To a browser it is then this
+server that says it, whatever the service has it be, so a policy goes with it
+under which a page can do nothing (`default-src 'none'; sandbox`). A service that cannot be
+reached is 502 `UpstreamFailure`. One that takes longer than 30 s to begin its
+answer, or then for any 64 KiB of it, is 504 `UpstreamTimeout`: that is the pace
+a client has to take answers at here, and without one a service that sent a byte
+now and then would keep its turn for as long as it liked. The log is told of
+the first nine of these in five minutes.
 
 The answer is held whole until it has been sent back, up to 2 MiB; a
 larger one is 502. Answers in transit share 16 MiB: each counts as 2 MiB
@@ -450,7 +523,9 @@ word for anything: it asks SQLite whether another connection has committed
 since it last asked (`PRAGMA data_version`), and only then wakes the
 subscribers. A client's frame sets off the same question, which covers a
 write whose byte was lost, as when the socket cannot be made because the
-store's path is too long for one. Asking first matters: a client pinging as
+store's path is too long for one. That is asked four times a second at most for
+each client, however much it sends, since the store has to be had for it, which
+every request needs. Asking first matters: a client pinging as
 fast as it could, with seven others connected, used to wake all eight
 senders each time, and took the median time of an HTTP request from 0.09 ms
 to 3.93 ms. It is now 0.19 ms against 0.11 ms with nobody pinging.
@@ -502,12 +577,13 @@ all 16 places come to well under a megabyte.
 
 | | default | why |
 | --- | --- | --- |
-| connections at once | 64 | each has a thread. When all are taken, a new one takes the place of the connection that has waited longest on its client, for a request or for the rest of one, or to go after an answer that ends it; if every one is in the middle of an answer, the new one is told 503 and closed. A connection closing on a client still sending, as one sending a body it was refused, keeps its place for up to 2 s, so that the client can read the refusal, while fewer than a quarter of the places are kept so. What an app signed in to with OAuth is sending gives up its place last, while such bodies have no more than a quarter of the places |
-| exports and videos at once, those out of spaces with them | 4 | either can take hours to a slow reader. When all four are taken, a new one takes the place of the one whose reader has stopped for longest, past a second; if all four are keeping up, it is told 503 and its connection carries on. A blob of up to 2 MiB, which covers the app's images, and an export that is the commit alone, need no such place |
+| connections at once | 64 | each has a thread. When all are taken, a new one takes the place of the connection that has waited longest on its client, for a request or for the rest of one, or to go after an answer that ends it. If none has waited for two seconds, it takes the place of one whose client has let its answer wait for longest, past two seconds: that answer is cut off, which its client can tell. If every one is in the middle of an answer that is being taken, the new one is told 503 and closed. A connection closing on a client still sending, as one sending a body it was refused, keeps its place for up to 2 s, so that the client can read the refusal, while fewer than a quarter of the places are kept so. What an app signed in to with OAuth is sending gives up its place last, while such bodies have no more than a quarter of the places |
+| exports and videos at once, those out of spaces with them | 4 | either can take hours to a slow reader. When all four are taken, a new one takes the place of the one whose reader has stopped for longest, past two seconds; if all four are keeping up, it is told 503 and its connection carries on. A blob of up to 2 MiB, which covers the app's images, and an export that is the commit alone, need no such place |
 | a request's head | 16 KiB, 30 s from its first byte | a request sent a byte at a time is given up on |
 | a new connection with no request on it | 10 s | a proxy opens a connection when it has something to send |
 | a connection with no request on it, after its first | 120 s | closed without a word |
 | the rate a client must take a response at | each 64 KiB within 30 s | one that reads more slowly is let go |
+| the rate another service must answer at | 30 s to begin, then each 64 KiB within 30 s | one that sends more slowly is [given up on](#passing-requests-on) |
 | the kernel's send buffer for a connection | 64 KiB, which Linux doubles | see below |
 | a listing's body | about 1 MiB | a page of a hundred large records would otherwise be a hundred megabytes; the page stops early and its cursor carries on |
 | a piece of an export | 64 KiB | the store is held for one piece, never while waiting on the client |
@@ -524,20 +600,30 @@ have all heard. Taking a waiting connection's place is
 done by the thread that accepts connections: it shuts the waiting connection's
 socket, which wakes that connection's thread.
 
-A connection waiting on its client holds nothing anyone else needs, so
-neither a crowd of silent connections nor one that keeps the start of its
-next request always in flight keeps anyone out. What does hold a place is an
-answer being taken. The rate limit decides how slow a taker may be, and it
-can only measure a rate if the kernel wakes the writer often: Linux wakes a
-writer waiting on a full buffer once a third of it has drained, and lets a
-buffer grow to 4 MiB, so with its default a write waited for 1.3 MB to
-drain whatever it was writing, and readers twenty times faster than the
-floor were cut off. Each connection's buffer is therefore set small. That
+A connection waiting on its client holds nothing anyone else needs, so neither a
+crowd of silent connections nor one that keeps the start of its next request
+always in flight keeps anyone out. What does hold a place is an answer being
+taken. Its writer waits while the client has not made room for the next 64 KiB
+at the most, and once it has waited for two seconds its place goes to whoever
+needs it. So a crowd that asks for large listings and reads none of them keeps
+nobody out either, but for the first two seconds. One that asks anew before
+those are over still can. A client that takes less than some 80 KiB in a second
+can have an answer cut off, and only while every place is taken and no
+connection has been idle for two seconds. The rate limit decides how slow a
+taker may be, and it can only measure a rate if the kernel wakes the writer
+often: Linux wakes a writer waiting on a full buffer once a third of it has
+drained, and lets a buffer grow to 4 MiB, so with its default a write waited for
+1.3 MB to drain whatever it was writing, and readers twenty times faster than
+the floor were cut off. Each connection's buffer is therefore set small. That
 also bounds what an abandoned connection holds in the kernel, and costs no
 speed, since the proxy in front is on the same machine. Setting it needs
 `socket2`, which brought the crate count to its ceiling. The server still
 listens on this machine only, and expects a proxy to be the only thing that
-connects.
+connects. Told with `--listen` to take connections from a home network without
+one, it takes what a machine there writes in `X-Forwarded-For` for the word of a
+proxy, since it cannot tell the two apart. Whoever is on that network can then
+say they come from anywhere, and so get past what is counted by address: places
+at the firehose, and turns at having an app's document read.
 
 ## how it is checked
 

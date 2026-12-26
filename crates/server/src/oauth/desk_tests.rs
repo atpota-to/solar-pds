@@ -367,7 +367,9 @@ fn whoever_has_a_token_and_not_its_key_does_not_use_up_the_room_for_proofs() {
     let now = dpop::counter(desk.memory.now_ms());
     while hold(&desk.memory.seen).recall(&session, 0).seen < 2039 {
         let had = hold(&desk.memory.seen).recall(&session, 0).seen;
-        desk.memory.first_use(&session, &unique(), now).unwrap();
+        desk.memory
+            .first_use((DID, &session), &unique(), now)
+            .unwrap();
         desk.memory.seen(&session, had + 1);
     }
     for _ in 0..20 {
@@ -395,25 +397,32 @@ fn strangers_with_keys_cannot_use_up_the_room_for_the_assertions_of_sessions() {
         iat: i64::try_from(unix_secs()).unwrap(),
     };
     // Nine clients of nobody here push as many requests as one may, which is
-    // more than there is room for: the last of them are refused.
+    // more than there is room for: the last of them are refused. The last one's
+    // id was chosen so that its plain SHA-256 begins as another's does.
     let refused = (0..9 * 64).filter(|n| {
-        let client = format!("https://app.example.com/{}.json", n / 64);
-        use_once(&desk.memory, &client, &made(), false).is_err()
+        let client = match n / 64 {
+            8 => "https://s.example.com/6339039248".to_owned(),
+            n => format!("https://app.example.com/{n}.json"),
+        };
+        use_once(&desk.memory, &client, &made(), None).is_err()
     });
     assert_eq!(refused.count(), 7);
-    // Another is not kept out by that. They lose some of their own.
+    // Neither that one nor any other is kept out by it. They lose some of their
+    // own.
+    let alike = "https://owner.example.com/app.json";
+    use_once(&desk.memory, alike, &made(), None).unwrap();
     assert_eq!(desk.push(CLIENT).0, 201);
     // A client that comes with a session is answered, and once only.
     let used = made();
-    let twice = |memory: &Memory, session| {
-        let again = use_once(memory, CLIENT, &used, session).unwrap_err();
+    let twice = |memory: &Memory, account| {
+        let again = use_once(memory, CLIENT, &used, account).unwrap_err();
         (again.status, again.code)
     };
-    use_once(&desk.memory, CLIENT, &used, true).unwrap();
-    assert_eq!(twice(&desk.memory, true), (400, "invalid_client"));
+    use_once(&desk.memory, CLIENT, &used, Some(DID)).unwrap();
+    assert_eq!(twice(&desk.memory, Some(DID)), (400, "invalid_client"));
     // As long as an assertion is good for, it is remembered.
     desk.memory.pass(Duration::from_secs(90));
-    assert_eq!(twice(&desk.memory, true), (400, "invalid_client"));
+    assert_eq!(twice(&desk.memory, Some(DID)), (400, "invalid_client"));
 }
 
 #[test]

@@ -441,8 +441,15 @@ pub(crate) fn passed_back(answer: solarpds_fetch::Answer) -> Response {
             "the service gave an answer that could not be passed on",
         );
     }
-    let mut headers: Vec<(&'static str, Cow<'static, str>)> =
-        vec![("access-control-allow-origin", "*".into())];
+    // It comes to a browser from this server's own address, whatever the
+    // service says it is. A page among them must be able to do nothing here.
+    let mut headers: Vec<(&'static str, Cow<'static, str>)> = vec![
+        ("access-control-allow-origin", "*".into()),
+        (
+            "content-security-policy",
+            "default-src 'none'; sandbox".into(),
+        ),
+    ];
     for name in PASSED_BACK {
         if let Some(value) = answer.header(name).filter(|v| printable(v)) {
             headers.push((name, value.to_owned().into()));

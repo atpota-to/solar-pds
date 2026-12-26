@@ -956,16 +956,18 @@ fn at_plc(url: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// The most lines about what could not be reached that go to the log in
-/// [`WINDOW_MS`], whoever asked for it.
+/// The most lines about one sort of thing that could not be reached that go to
+/// the log in [`WINDOW_MS`], whoever asked for it.
 const LINES: u32 = 10;
 
 /// The most of an address that goes to the log, in bytes.
 const MAX_SHOWN: usize = 200;
 
-/// How many lines have gone to the log about what could not be reached.
-/// Strangers choose what is asked for, each address can be a new one, and
-/// the log is on the SD card, so only the first of them are written.
+/// How many lines have gone to the log about what could not be reached: what
+/// strangers have read, or, in a count of its own, what is passed on for the
+/// apps. Strangers choose what is asked for, each address can be a new one, an
+/// app asks again and again, and the log is on the SD card, so only the first
+/// of them are written.
 pub(crate) struct Said {
     /// When the count began, by the memory's clock.
     began_ms: u64,
@@ -985,6 +987,22 @@ impl Said {
     /// The line to write about `what`, which could not be reached because of
     /// `why`, if there is to be one.
     fn line(&mut self, what: &str, why: &str, now_ms: u64) -> Option<String> {
+        let line = || {
+            let shown = what.get(..MAX_SHOWN).unwrap_or(what);
+            let cut = if shown.len() < what.len() { "..." } else { "" };
+            format!("reading {shown}{cut}: {why}")
+        };
+        self.one_more(now_ms, line, "reading what apps ask for")
+    }
+
+    /// The same for any line. The last one that is written says of `doing`
+    /// that no more are.
+    pub(crate) fn one_more(
+        &mut self,
+        now_ms: u64,
+        line: impl FnOnce() -> String,
+        doing: &str,
+    ) -> Option<String> {
         if now_ms.saturating_sub(self.began_ms) >= WINDOW_MS {
             *self = Said {
                 began_ms: now_ms,
@@ -993,16 +1011,11 @@ impl Said {
         }
         self.lines = self.lines.saturating_add(1);
         match self.lines.cmp(&LINES) {
-            Ordering::Less => {
-                let shown = what.get(..MAX_SHOWN).unwrap_or(what);
-                let cut = if shown.len() < what.len() { "..." } else { "" };
-                Some(format!("reading {shown}{cut}: {why}"))
-            }
-            Ordering::Equal => Some(
-                "reading what apps ask for: too much of it cannot be reached to write all of it \
-                 here, and the next few minutes are left out"
-                    .into(),
-            ),
+            Ordering::Less => Some(line()),
+            Ordering::Equal => Some(format!(
+                "{doing}: too much of it cannot be reached to write all of it here, and the next \
+                 few minutes are left out"
+            )),
             Ordering::Greater => None,
         }
     }

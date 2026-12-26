@@ -1126,7 +1126,6 @@ fn blobs_are_listed_and_served() {
             mime
         };
         assert_eq!(header(&response, "content-type"), Some(sent));
-        assert_eq!(header(&response, "x-content-type-options"), Some("nosniff"));
         assert_eq!(
             header(&response, "content-disposition"),
             Some(format!("attachment; filename=\"{cid}\"").as_str())

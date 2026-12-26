@@ -273,8 +273,9 @@ pub enum UseError {
     /// that nonce is forgotten, so there is no telling whether it was used.
     /// The client should try once more with a new nonce.
     Late,
-    /// As many are remembered as may be, of this session's or of all. The
-    /// client should slow down: in a minute or two there is room again.
+    /// As many are remembered as may be of this session's, or as many as may
+    /// be of all, and nobody has more there than whose this is. The client
+    /// should slow down: in a minute or two there is room again.
     Full,
 }
 
@@ -290,25 +291,31 @@ impl fmt::Display for UseError {
 
 impl core::error::Error for UseError {}
 
-/// Eight bytes that stand for a session or for the name of a proof. Two that
-/// are the same will not come up by chance. Whoever went looking for two
-/// names with the same would only have a request of their own refused.
-fn short(bytes: &[u8]) -> u64 {
-    sha256(bytes)
-        .first_chunk()
-        .map_or(0, |first| u64::from_be_bytes(*first))
-}
+/// The part of a session's eight bytes that stands for whose it is: see
+/// [`Replays::whose`].
+const OWNER: u64 = 0xffff_ffff_0000_0000;
 
 /// The proofs that came with one nonce.
 struct Seen {
     /// The number of the nonce's minute.
     counter: u64,
-    /// The session of each, and its name. They are in order, so that one can
-    /// be looked for by halving and those of a session counted. Adding one
-    /// moves those after it, at most 128 KiB with 8,192 in it, which is
-    /// nothing beside checking the signature of the proof it stands for. A
-    /// tree of as many takes 217 KiB.
+    /// The session of each, as [`Replays::whose`] has it, and its name. They
+    /// are in order, so that one can be looked for by halving, and those of a
+    /// session or of an owner counted. Adding one moves those after it, at most
+    /// 128 KiB with 8,192 in it, which is nothing beside checking the signature
+    /// of the proof it stands for. A tree of as many takes 217 KiB.
     uses: Vec<(u64, u64)>,
+}
+
+impl Seen {
+    /// How many are of the session, or with [`OWNER`] for `part`, of the owner
+    /// that this stands for.
+    fn of(&self, whose: u64, part: u64) -> usize {
+        let whose = whose & part;
+        let before = self.uses.partition_point(|one| one.0 & part < whose);
+        let to = self.uses.partition_point(|one| one.0 & part <= whose);
+        to.saturating_sub(before)
+    }
 }
 
 /// Remembers which proofs were used, for as long as the nonce they came with
@@ -321,19 +328,23 @@ struct Seen {
 /// nonce's took is given back at the first use after that nonce has gone out
 /// of date.
 ///
-/// Only a request with a good access token should get as far as this, or a
-/// stranger could fill it. One that strangers do add to has to be
-/// [`Replays::giving_way`].
+/// When there is no room for another, the oldest use is forgotten of whoever
+/// has the most there, and could be used again until its nonce is too old. It
+/// is never the use of anybody who has fewer. So whoever fills the list on
+/// purpose loses what is their own and keeps nobody out, and whoever has as
+/// many as anybody has to wait. That is why each use is counted for its owner,
+/// the account that a session is of: one owner can have many sessions, and
+/// would otherwise have few in each of them and be the last to lose any.
 ///
 /// It serves for client assertions as well, with the client's id for the
-/// session. They have no nonce, so the minute to give for each is the one
-/// after now. It is then remembered for at least two minutes, and is good
-/// for a minute and a half at most.
+/// session, and for the owner too where no account is known. They have no
+/// nonce, so the minute to give for each is the one after now. It is then
+/// remembered for at least two minutes, and is good for a minute and a half at
+/// most.
 pub struct Replays {
+    key: Hmac<Sha256>,
     most: usize,
     share: usize,
-    /// Whether whoever has the most in it makes room when it is full.
-    gives_way: bool,
     /// The latest minute heard of.
     now: u64,
     seen: Vec<Seen>,
@@ -341,53 +352,69 @@ pub struct Replays {
 
 impl Replays {
     /// Remembers at most `most` proofs at a time, and at most `share` of any
-    /// one session, so that none can take all the room.
-    pub const fn new(most: usize, share: usize) -> Replays {
+    /// one session. `key` has to be made anew at each start, as for
+    /// [`Nonces::new`].
+    pub fn new(key: &[u8; 32], most: usize, share: usize) -> Replays {
         Replays {
+            key: keyed(key),
             most,
             share,
-            gives_way: false,
             now: 0,
             seen: Vec::new(),
         }
     }
 
-    /// The same, but that when all the room is taken the oldest use of
-    /// whoever has the most there is forgotten, and could then be used
-    /// again. It is for a list anyone may add to. A few who fill it have
-    /// more in it than one who comes now and then, so they lose their own
-    /// and keep nobody out.
-    #[must_use]
-    pub const fn giving_way(self) -> Replays {
-        // Written out, since what is in a list cannot be dropped here.
-        let mut replays = self;
-        replays.gives_way = true;
-        replays
+    /// Eight bytes that stand for a name of any kind. Two that are the same will
+    /// not come up by chance, and as they are made with the key, nobody can look
+    /// for two either.
+    fn short(&self, bytes: &[u8]) -> u64 {
+        let mac = self.key.clone().chain_update(bytes).finalize().into_bytes();
+        mac.first_chunk()
+            .map_or(0, |first| u64::from_be_bytes(*first))
     }
 
-    /// Forgets the oldest use of whoever has the most, if that is more than
-    /// `own`. Returns whether there was one.
+    /// Eight bytes that stand for a session: four for whose it is, which is what
+    /// they are put in order by, and four for the session itself. Two owners
+    /// with the same four are counted as one, so that one of them could use up
+    /// the other's share. Four bytes of a plain hash can be had in minutes by
+    /// trying names. These can only be tried on the server.
+    fn whose(&self, owner: &[u8], session: &[u8]) -> u64 {
+        self.short(owner) & OWNER | self.short(session) & !OWNER
+    }
+
+    /// Forgets one use of whoever has the most, out of the oldest minute that
+    /// they have one in, if they have more than `own`. Returns whether they
+    /// did.
     fn make_room(&mut self, own: usize) -> bool {
-        let uses = self.seen.iter().flat_map(|seen| &seen.uses);
-        let mut ids: Vec<u64> = uses.map(|(id, _)| *id).collect();
-        ids.sort_unstable();
-        let runs = ids.chunk_by(|one, next| one == next);
-        let Some(largest) = runs.max_by_key(|run| run.len()) else {
+        let mut owners: Vec<(u64, usize)> = Vec::new();
+        for seen in &self.seen {
+            for run in seen.uses.chunk_by(|a, b| a.0 & OWNER == b.0 & OWNER) {
+                let owner = run.first().map_or(0, |one| one.0 & OWNER);
+                match owners.iter_mut().find(|(one, _)| *one == owner) {
+                    Some((_, uses)) => *uses += run.len(),
+                    None => owners.push((owner, run.len())),
+                }
+            }
+        }
+        let largest = owners.into_iter().max_by_key(|(_, uses)| *uses);
+        let Some((owner, _)) = largest.filter(|(_, uses)| *uses > own) else {
             return false;
         };
-        let Some(&id) = largest.first().filter(|_| largest.len() > own) else {
-            return false;
-        };
-        let theirs = |seen: &&mut Seen| seen.uses.iter().any(|(other, _)| *other == id);
-        let oldest = self.seen.iter_mut().filter(theirs);
+        let has_theirs = |seen: &&mut Seen| seen.of(owner, OWNER) > 0;
+        let oldest = self.seen.iter_mut().filter(has_theirs);
         if let Some(Seen { uses, .. }) = oldest.min_by_key(|seen| seen.counter) {
-            uses.remove(uses.partition_point(|(other, _)| *other < id));
+            uses.remove(uses.partition_point(|(whose, _)| *whose < owner));
+            // Or a minute that was full once would keep its room while the
+            // next one fills.
+            if uses.len() <= uses.capacity() / 2 {
+                uses.shrink_to_fit();
+            }
         }
         true
     }
 
-    /// Remembers the first use of the proof called `jti` by the session
-    /// `id`, or says why it is not to be used. `counter` is
+    /// Remembers the first use of the proof called `jti` by `owner` in the
+    /// session `id`, or says why it is not to be used. `counter` is
     /// [`Proof::counter`], and `now_counter` is what [`counter`] gives for
     /// the time it is.
     ///
@@ -398,7 +425,7 @@ impl Replays {
         &mut self,
         counter: u64,
         now_counter: u64,
-        id: &[u8],
+        (owner, id): (&[u8], &[u8]),
         jti: &str,
     ) -> Result<(), UseError> {
         self.now = self.now.max(now_counter);
@@ -407,17 +434,18 @@ impl Replays {
         if counter < oldest {
             return Err(UseError::Late);
         }
-        let this = (short(id), short(jti.as_bytes()));
-        let (mut all, mut own) = (0, 0);
-        for Seen { uses, .. } in &self.seen {
-            if uses.binary_search(&this).is_ok() {
-                return Err(UseError::Again);
-            }
-            all += uses.len();
-            own += uses.partition_point(|one| one.0 <= this.0)
-                - uses.partition_point(|one| one.0 < this.0);
+        let this = (self.whose(owner, id), self.short(jti.as_bytes()));
+        if self
+            .seen
+            .iter()
+            .any(|s| s.uses.binary_search(&this).is_ok())
+        {
+            return Err(UseError::Again);
         }
-        if own >= self.share || all >= self.most && !(self.gives_way && self.make_room(own)) {
+        let all: usize = self.seen.iter().map(|seen| seen.uses.len()).sum();
+        let of = |part| -> usize { self.seen.iter().map(|seen| seen.of(this.0, part)).sum() };
+        let (theirs, own) = (of(OWNER), of(u64::MAX));
+        if own >= self.share || all >= self.most && !self.make_room(theirs) {
             return Err(UseError::Full);
         }
         match self.seen.iter_mut().find(|seen| seen.counter == counter) {
@@ -478,6 +506,37 @@ mod tests {
         }
     }
 
+    /// A list for so many, and so many of one session.
+    fn list(most: usize, share: usize) -> Replays {
+        Replays::new(&[7; 32], most, share)
+    }
+
+    /// The second was looked for until its SHA-256 began with the same four
+    /// bytes as the first's, which took one processor 22 minutes.
+    #[test]
+    fn whoever_finds_a_name_that_hashes_like_anothers_has_nothing_from_it() {
+        let own = "https://owner.example.com/app.json";
+        let twin = "https://s.example.com/6339039248";
+        let begins = |name: &str| sha256(name.as_bytes()).first_chunk::<4>().copied();
+        assert_eq!(begins(own), begins(twin));
+        let mut replays = list(64, 64);
+        for n in 0..64 {
+            let used = replays.first_use(1, 1, alone(twin.as_bytes()), &format!("{n}"));
+            assert_eq!(used, Ok(()));
+        }
+        assert_eq!(replays.first_use(1, 1, alone(own.as_bytes()), "a"), Ok(()));
+    }
+
+    /// Somebody with one session.
+    fn alone(id: &[u8]) -> (&[u8], &[u8]) {
+        (id, id)
+    }
+
+    /// How many are remembered.
+    fn held(replays: &Replays) -> usize {
+        replays.seen.iter().map(|seen| seen.uses.len()).sum()
+    }
+
     /// How many bytes there is room for uses in.
     fn room(replays: &Replays) -> usize {
         let uses = |seen: &Seen| seen.uses.capacity();
@@ -486,76 +545,100 @@ mod tests {
 
     #[test]
     fn a_proof_is_remembered_until_its_nonce_is_out_of_date() {
-        let mut replays = Replays::new(100, 100);
+        let mut replays = list(100, 100);
         // The one nonce used in the minute before it was due, and after.
-        assert_eq!(replays.first_use(5, 4, b"s", "a"), Ok(()));
-        assert_eq!(replays.first_use(5, 5, b"s", "b"), Ok(()));
-        assert_eq!(replays.first_use(5, 6, b"s", "c"), Ok(()));
+        assert_eq!(replays.first_use(5, 4, alone(b"s"), "a"), Ok(()));
+        assert_eq!(replays.first_use(5, 5, alone(b"s"), "b"), Ok(()));
+        assert_eq!(replays.first_use(5, 6, alone(b"s"), "c"), Ok(()));
         for jti in ["a", "b", "c"] {
-            let again = replays.first_use(5, 6, b"s", jti);
+            let again = replays.first_use(5, 6, alone(b"s"), jti);
             assert_eq!(again, Err(UseError::Again), "{jti}");
         }
         // A name is used once whatever nonce it comes with, by each session.
-        assert_eq!(replays.first_use(6, 6, b"s", "a"), Err(UseError::Again));
-        assert_eq!(replays.first_use(5, 6, b"t", "a"), Ok(()));
-        assert_eq!(replays.first_use(6, 6, b"s", "d"), Ok(()));
+        assert_eq!(
+            replays.first_use(6, 6, alone(b"s"), "a"),
+            Err(UseError::Again)
+        );
+        assert_eq!(replays.first_use(5, 6, alone(b"t"), "a"), Ok(()));
+        assert_eq!(replays.first_use(6, 6, alone(b"s"), "d"), Ok(()));
         // Two minutes on, nothing of it is kept and none of it is let by.
         for jti in ["a", "new"] {
-            let late = replays.first_use(5, 7, b"s", jti);
+            let late = replays.first_use(5, 7, alone(b"s"), jti);
             assert_eq!(late, Err(UseError::Late), "{jti}");
         }
-        assert_eq!(replays.first_use(6, 7, b"s", "d"), Err(UseError::Again));
+        assert_eq!(
+            replays.first_use(6, 7, alone(b"s"), "d"),
+            Err(UseError::Again)
+        );
         assert!(replays.seen.iter().all(|seen| seen.counter == 6));
     }
 
     #[test]
     fn a_request_that_looked_at_the_clock_first_and_came_last_is_no_way_round() {
-        let mut replays = Replays::new(100, 100);
-        assert_eq!(replays.first_use(5, 6, b"s", "a"), Ok(()));
-        assert_eq!(replays.first_use(8, 7, b"s", "b"), Ok(()));
+        let mut replays = list(100, 100);
+        assert_eq!(replays.first_use(5, 6, alone(b"s"), "a"), Ok(()));
+        assert_eq!(replays.first_use(8, 7, alone(b"s"), "b"), Ok(()));
         // Used at minute 6, and sent again by one who read minute 6 as well
         // but was kept waiting until another request had cleared it away.
-        assert_eq!(replays.first_use(5, 6, b"s", "a"), Err(UseError::Late));
+        assert_eq!(
+            replays.first_use(5, 6, alone(b"s"), "a"),
+            Err(UseError::Late)
+        );
     }
 
     #[test]
-    fn when_full_nothing_new_is_taken_and_nothing_old_is_forgotten() {
-        let mut replays = Replays::new(3, 3);
+    fn whoever_filled_it_has_to_wait_and_nothing_of_theirs_is_forgotten_for_it() {
+        let mut replays = list(3, 3);
         for (counter, jti) in [(1, "a"), (2, "b"), (2, "c")] {
-            assert_eq!(replays.first_use(counter, 1, b"s", jti), Ok(()));
+            assert_eq!(replays.first_use(counter, 1, (b"o", b"s"), jti), Ok(()));
         }
-        assert_eq!(replays.first_use(1, 1, b"s", "d"), Err(UseError::Full));
-        assert_eq!(replays.first_use(0, 1, b"t", "d"), Err(UseError::Full));
-        assert_eq!(replays.first_use(2, 1, b"s", "b"), Err(UseError::Again));
+        // In another session of theirs no more than in this one.
+        for id in [b"s", b"t"] {
+            let more = replays.first_use(1, 1, (b"o", id), "d");
+            assert_eq!(more, Err(UseError::Full));
+        }
+        for (counter, jti) in [(1, "a"), (2, "b"), (2, "c")] {
+            let again = replays.first_use(counter, 1, (b"o", b"s"), jti);
+            assert_eq!(again, Err(UseError::Again));
+        }
         // Room again once the first one's nonce is out of date.
-        assert_eq!(replays.first_use(2, 3, b"s", "d"), Ok(()));
-        assert_eq!(replays.first_use(2, 3, b"s", "e"), Err(UseError::Full));
-        let mut none = Replays::new(0, 0);
-        assert_eq!(none.first_use(0, 0, b"s", "a"), Err(UseError::Full));
+        assert_eq!(replays.first_use(2, 3, (b"o", b"s"), "d"), Ok(()));
+        let more = replays.first_use(2, 3, (b"o", b"s"), "e");
+        assert_eq!(more, Err(UseError::Full));
+        let mut none = list(0, 0);
+        assert_eq!(none.first_use(0, 0, alone(b"s"), "a"), Err(UseError::Full));
+        let mut none = list(0, 1);
+        assert_eq!(none.first_use(0, 0, alone(b"s"), "a"), Err(UseError::Full));
     }
 
     #[test]
     fn no_session_takes_more_than_its_share() {
-        let mut replays = Replays::new(8, 3);
+        let mut replays = list(8, 3);
         // Its share is of all three nonces together.
         for (counter, jti) in [(1, "a"), (2, "b"), (3, "c")] {
-            assert_eq!(replays.first_use(counter, 2, b"s", jti), Ok(()));
+            assert_eq!(replays.first_use(counter, 2, alone(b"s"), jti), Ok(()));
         }
         for counter in 1..=3 {
-            let more = replays.first_use(counter, 2, b"s", "d");
+            let more = replays.first_use(counter, 2, alone(b"s"), "d");
             assert_eq!(more, Err(UseError::Full), "{counter}");
         }
-        assert_eq!(replays.first_use(3, 2, b"s", "a"), Err(UseError::Again));
+        assert_eq!(
+            replays.first_use(3, 2, alone(b"s"), "a"),
+            Err(UseError::Again)
+        );
         for id in [b"r", b"t"] {
-            assert_eq!(replays.first_use(2, 2, id, "d"), Ok(()));
+            assert_eq!(replays.first_use(2, 2, alone(id), "d"), Ok(()));
         }
-        assert_eq!(replays.first_use(3, 3, b"s", "d"), Ok(()));
-        assert_eq!(replays.first_use(3, 3, b"s", "e"), Err(UseError::Full));
+        assert_eq!(replays.first_use(3, 3, alone(b"s"), "d"), Ok(()));
+        assert_eq!(
+            replays.first_use(3, 3, alone(b"s"), "e"),
+            Err(UseError::Full)
+        );
     }
 
     #[test]
-    fn whoever_fills_a_list_that_gives_way_keeps_nobody_else_out() {
-        let mut replays = Replays::new(6, 4).giving_way();
+    fn whoever_fills_it_keeps_nobody_else_out() {
+        let mut replays = list(6, 4);
         for (counter, id, jti) in [
             (1, b"x", "a"),
             (2, b"x", "b"),
@@ -564,59 +647,86 @@ mod tests {
             (2, b"y", "b"),
             (1, b"z", "a"),
         ] {
-            assert_eq!(replays.first_use(counter, 1, id, jti), Ok(()));
+            assert_eq!(replays.first_use(counter, 1, alone(id), jti), Ok(()));
         }
         // It is full, and of `x` there is most. The oldest of that goes, and
         // all the rest is remembered.
-        assert_eq!(replays.first_use(2, 1, b"w", "a"), Ok(()));
-        for (id, jti) in [(b"x", "b"), (b"x", "c"), (b"y", "a"), (b"y", "b")] {
-            assert_eq!(replays.first_use(2, 1, id, jti), Err(UseError::Again));
+        assert_eq!(replays.first_use(2, 1, alone(b"w"), "a"), Ok(()));
+        for (id, jti) in [
+            (b"x", "b"),
+            (b"x", "c"),
+            (b"y", "a"),
+            (b"y", "b"),
+            (b"z", "a"),
+            (b"w", "a"),
+        ] {
+            let again = replays.first_use(2, 1, alone(id), jti);
+            assert_eq!(again, Err(UseError::Again));
         }
-        assert_eq!(replays.first_use(2, 1, b"z", "a"), Err(UseError::Again));
-        assert_eq!(replays.first_use(2, 1, b"w", "a"), Err(UseError::Again));
         // Whoever has as much as anybody has to wait, and takes no other's.
-        assert_eq!(replays.first_use(2, 1, b"x", "d"), Err(UseError::Full));
-        assert_eq!(replays.first_use(2, 1, b"y", "d"), Err(UseError::Full));
-        assert_eq!(replays.first_use(2, 1, b"y", "a"), Err(UseError::Again));
-        assert_eq!(
-            replays
-                .seen
-                .iter()
-                .map(|seen| seen.uses.len())
-                .sum::<usize>(),
-            6
-        );
-        // A share is a share here too.
-        let mut own = Replays::new(6, 2).giving_way();
-        assert_eq!(own.first_use(1, 1, b"x", "a"), Ok(()));
-        assert_eq!(own.first_use(1, 1, b"x", "b"), Ok(()));
-        assert_eq!(own.first_use(1, 1, b"x", "c"), Err(UseError::Full));
-        let mut none = Replays::new(0, 1).giving_way();
-        assert_eq!(none.first_use(0, 0, b"s", "a"), Err(UseError::Full));
+        for id in [b"x", b"y"] {
+            let more = replays.first_use(2, 1, alone(id), "d");
+            assert_eq!(more, Err(UseError::Full));
+        }
+        assert_eq!(held(&replays), 6);
+    }
+
+    #[test]
+    fn many_sessions_of_one_owner_count_as_one() {
+        let mut replays = list(100, 20);
+        // Somebody has fifty sessions, and two uses in each.
+        for n in 0..100_u8 {
+            let id = (&b"many"[..], &[n % 50][..]);
+            assert_eq!(replays.first_use(1, 1, id, &format!("{n}")), Ok(()));
+        }
+        // Another has twenty, which is more than any of those sessions has.
+        // All of them find room, and none is forgotten.
+        let used = |replays: &mut Replays, n| {
+            let id = (&b"one"[..], &b"s"[..]);
+            replays.first_use(1, 1, id, &format!("{n}"))
+        };
+        for n in 0..20 {
+            assert_eq!(used(&mut replays, n), Ok(()), "{n}");
+        }
+        for n in 0..20 {
+            assert_eq!(used(&mut replays, n), Err(UseError::Again), "{n}");
+        }
+        assert_eq!(held(&replays), 100);
+        // A session has its share and no more, whoever else has room.
+        assert_eq!(used(&mut replays, 20), Err(UseError::Full));
     }
 
     #[test]
     fn eight_thousand_proofs_take_at_most_224_kib_and_give_it_back() {
         let fill = |shares: [usize; 3]| {
-            let mut replays = Replays::new(8192, 2048);
+            let mut replays = list(8192, 2048);
             let mut i = 0;
             for (counter, share) in (9..).zip(shares) {
                 for _ in 0..share {
                     // Four sessions, each as busy as one may be.
-                    let used = replays.first_use(counter, 10, &[i as u8 % 4], &format!("{i}"));
+                    let id = (&b"one"[..], &[i as u8 % 4][..]);
+                    let used = replays.first_use(counter, 10, id, &format!("{i}"));
                     assert_eq!(used, Ok(()), "{i}");
                     i += 1;
                 }
             }
-            let more = replays.first_use(10, 10, b"another", "one more");
-            assert_eq!(more, Err(UseError::Full));
             replays
         };
         // All with one nonce, and spread so as to waste the most.
         let mut replays = fill([0, 8192, 0]);
         assert_eq!(room(&replays), 128 * 1024);
         assert_eq!(room(&fill([4097, 2049, 2046])), 224 * 1024);
-        assert_eq!(replays.first_use(12, 12, b"s", "a"), Ok(()));
+        // Nor do they take more when others make them give way, each nonce's
+        // in turn.
+        let mut crowded = fill([4097, 2049, 2046]);
+        for i in 0..20_000_u32 {
+            let who = [b'a' + (i % 5) as u8];
+            let used = crowded.first_use(9 + u64::from(i / 7000), 10, alone(&who), &format!("{i}"));
+            assert!(matches!(used, Ok(()) | Err(UseError::Full)), "{i}");
+            assert!(room(&crowded) <= 224 * 1024, "{i}: {}", room(&crowded));
+            assert_eq!(held(&crowded), 8192, "{i}");
+        }
+        assert_eq!(replays.first_use(12, 12, alone(b"s"), "a"), Ok(()));
         assert!(room(&replays) <= 64, "{}", room(&replays));
     }
 }

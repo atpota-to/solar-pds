@@ -55,7 +55,7 @@ use crate::respond::auth::{auth_failure, authenticate};
 use crate::respond::procedure::{MAX_SMALL_BODY, MAX_WRITE_BODY};
 use crate::respond::{
     App, Auth, Credentials, Failure, Needs, Params, Response, failed, internal, invalid,
-    not_implemented, refusal, writes_closed,
+    not_implemented, private, refusal, writes_closed,
 };
 use solarpds_http::Request;
 use solarpds_store::PowerState;
@@ -777,10 +777,8 @@ pub(crate) fn answer(
 /// asked and nobody else, leave for a page's script to read the headers a
 /// client goes by, and, on one that says to come back, when.
 pub(crate) fn dress(name: &str, response: &mut Response) {
+    private(response);
     let headers = &mut response.headers;
-    headers.retain(|(there, _)| *there != "cache-control");
-    headers.push(("cache-control", "private, no-store".into()));
-    add(headers, "vary", "Authorization");
     if method(name).is_some_and(|(_, method)| method.signs) {
         add(headers, "vary", "Accept-Signature");
     }

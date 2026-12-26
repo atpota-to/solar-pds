@@ -306,16 +306,13 @@ fn missing(reply: &Reply, scope: &str, what: &str) {
 }
 
 /// Checks that an answer has all that a client which uses DPoP needs, and
-/// each once.
+/// each once. One to a request with a token is to be stored nowhere besides.
 fn marked(reply: &Reply, what: &str) {
     for (name, value) in [
         ("dpop-nonce", None),
-        (
-            "access-control-expose-headers",
-            Some("DPoP-Nonce, Retry-After, WWW-Authenticate"),
-        ),
+        ("access-control-expose-headers", None),
         ("access-control-allow-origin", Some("*")),
-        ("cache-control", Some("private")),
+        ("cache-control", None),
         ("vary", Some("Authorization")),
     ] {
         let all: Vec<&str> = reply
@@ -329,7 +326,22 @@ fn marked(reply: &Reply, what: &str) {
             assert_eq!(all[0], value, "{what}: {name}");
         }
     }
+    let kept = reply.header("cache-control").unwrap();
+    assert!(
+        ["private", "private, no-store"].contains(&kept),
+        "{what}: {kept}"
+    );
     assert_ne!(reply.header("dpop-nonce"), Some("theirs"), "{what}");
+    // An answer to a write has more of them, which say what is left to write.
+    let exposed = reply.header("access-control-expose-headers").unwrap();
+    let mut exposed: Vec<&str> = exposed.split(", ").collect();
+    for name in ["DPoP-Nonce", "Retry-After", "WWW-Authenticate"] {
+        assert!(exposed.contains(&name), "{what}: {exposed:?}");
+    }
+    let all = exposed.len();
+    exposed.sort_unstable();
+    exposed.dedup();
+    assert_eq!(exposed.len(), all, "{what}: one of them twice");
 }
 
 /// An access token of an app password's session.
@@ -1690,10 +1702,12 @@ fn every_answer_tells_a_client_that_uses_dpop_its_next_nonce() {
     let (reply, _) = whole_answer(&server, &format!("GET {get_blob} HTTP/1.1"), "");
     assert_eq!(reply.status, 500);
     marked(&reply, "a blob whose file has gone");
-    // Without a proof there is none of it.
-    for headers in [
-        "",
-        &format!("Authorization: Bearer {}\r\n", session(&server)),
+    // Without a proof there is none of it, but that what a token gets is for
+    // whoever sent it alone.
+    let bearer = format!("Authorization: Bearer {}\r\n", session(&server));
+    for (headers, kept, varies) in [
+        ("", None, None),
+        (&bearer, Some("private, no-store"), Some("Authorization")),
     ] {
         let reply = request(
             &server,
@@ -1702,13 +1716,13 @@ fn every_answer_tells_a_client_that_uses_dpop_its_next_nonce() {
             headers,
             "",
         );
-        for name in [
-            "dpop-nonce",
-            "access-control-expose-headers",
-            "cache-control",
-            "vary",
+        for (name, value) in [
+            ("dpop-nonce", None),
+            ("access-control-expose-headers", None),
+            ("cache-control", kept),
+            ("vary", varies),
         ] {
-            assert_eq!(reply.header(name), None, "{headers}");
+            assert_eq!(reply.header(name), value, "{headers}: {name}");
         }
     }
     // Nor for a request that could not be read, which says nothing for sure.
