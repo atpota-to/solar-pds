@@ -19,6 +19,7 @@ use super::auth::{self, Auth, Credentials, Needs};
 use super::own::{self, GET_RECORD, RESOLVE_HANDLE};
 use super::procedure::{self, GET_PREFERENCES, PUT_PREFERENCES};
 use super::{App, Failure, Response, field, internal, invalid};
+use crate::moving;
 use crate::oauth::unix_secs;
 use solarpds_http::{Request, single};
 use solarpds_store::Account;
@@ -254,8 +255,13 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
         None => APPVIEW.into(),
     };
     let (did, _) = named_service(&target)?;
-    let auth = auth::authenticate(app, &call.credentials, Needs::Access)?
+    let auth = auth::authenticate(app, lxm, &call.credentials, Needs::Access)?
         .ok_or_else(|| internal("a token was checked and gave no one"))?;
+    // Nothing is passed on for a session of a move, whatever its table says of the name.
+    if auth.moving().is_some() {
+        return Err(moving::not_for_a_move());
+    }
+    moving::not_leaving(app, &auth.account)?;
     if auth.lacks_privilege(lxm) {
         // The reference's own words. The Bluesky app, as we remember it, goes
         // by them, and tells the owner that this is not for an app password.
@@ -391,6 +397,7 @@ pub(crate) fn feed_generator(answer: solarpds_fetch::Answer) -> Result<String, B
 pub(crate) fn sign(app: &App, prepared: &mut Prepared) -> Result<(), Failure> {
     // The store was let go of while a body came in.
     prepared.auth.still_there(app)?;
+    moving::not_leaving(app, &prepared.auth.account)?;
     if prepared.unsigned {
         return Ok(());
     }
@@ -492,19 +499,25 @@ pub(crate) fn not_passed_back(e: &solarpds_fetch::Error) -> Response {
     }
 }
 
-/// Checks the address given for a service: `https://` and a host, or
-/// `http://` and this machine (`localhost` or 127.x.x.x), as for a test or a
-/// service beside this one; perhaps a port; nothing more. Plain HTTP
-/// anywhere else would send service tokens in clear.
+/// Checks what is given for a service: how clients name it, and its address.
 pub(crate) fn check_service(target: &str, url: &str) -> Result<(), String> {
     named_service(target).map_err(|f| format!("{target:?}: {}", f.message))?;
+    check_address("a service", url)
+}
+
+/// Checks the address that the owner gives of `what`, such as "a service":
+/// `https://` and a host, or `http://` and this machine (`localhost` or
+/// 127.x.x.x), as for a test or a service beside this one; perhaps a port;
+/// nothing more. Plain HTTP anywhere else would send service tokens in clear,
+/// and let whoever is on the way say who has a DID.
+pub(crate) fn check_address(what: &str, url: &str) -> Result<(), String> {
     let (tls, rest) = if let Some(rest) = url.strip_prefix("https://") {
         (true, rest)
     } else if let Some(rest) = url.strip_prefix("http://") {
         (false, rest)
     } else {
         return Err(format!(
-            "{url:?}: a service's address starts https://, or http:// on this machine"
+            "{url:?}: {what}'s address starts https://, or http:// on this machine"
         ));
     };
     let authority = rest.trim_end_matches('/');
@@ -515,7 +528,7 @@ pub(crate) fn check_service(target: &str, url: &str) -> Result<(), String> {
     let fine = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-');
     if host.is_empty() || !host.chars().all(fine) {
         return Err(format!(
-            "{url:?}: a service's address is a host and perhaps a port, with no path"
+            "{url:?}: {what}'s address is a host and perhaps a port, with no path"
         ));
     }
     if let Some(port) = port
@@ -529,7 +542,7 @@ pub(crate) fn check_service(target: &str, url: &str) -> Result<(), String> {
             .is_ok_and(|address| address.is_loopback());
     if !tls && !this_machine {
         return Err(format!(
-            "{url:?}: plain http:// is only for a service on this machine; use https://"
+            "{url:?}: plain http:// is only for {what} on this machine; use https://"
         ));
     }
     Ok(())

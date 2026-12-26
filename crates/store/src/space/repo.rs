@@ -168,9 +168,7 @@ impl Store {
         self.check_private()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         crate::power::open_for_writes(&tx)?;
-        if self.account_status(account)?.is_some() {
-            return Err(SpaceError::Write(WriteError::Deactivated));
-        }
+        self.takes_changes(account, Some(now_micros))?;
         let policy = self.own_policy(account, space)?;
         if policy != Some(Policy::Personal)
             && writes.iter().any(|write| write.record().is_some())
@@ -209,9 +207,7 @@ impl Store {
         self.check_private()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         crate::power::open_for_writes(&tx)?;
-        if self.account_status(account)?.is_some() {
-            return Err(SpaceError::Write(WriteError::Deactivated));
-        }
+        self.takes_changes(account, Some(now_micros))?;
         self.own_policy(account, space)?;
         if !schema::present(&tx)? {
             return Ok(None);
@@ -224,6 +220,25 @@ impl Store {
         self.announce();
         self.clear_spare_rows(now_micros);
         Ok(Some(done))
+    }
+
+    /// Refuses a change by an account that is not active, or that takes no writes for a
+    /// while. What it writes in a space is no less left behind by a copy that is being made
+    /// than what it writes for all to see, and once its DID names another key nobody could
+    /// check it.
+    pub(super) fn takes_changes(
+        &self,
+        account: &Account,
+        now_micros: Option<u64>,
+    ) -> Result<(), SpaceError> {
+        if self.account_status(account)?.is_some() {
+            return Err(SpaceError::Write(WriteError::Deactivated));
+        }
+        Ok(crate::still::takes_writes(
+            &self.conn,
+            &account.did,
+            now_micros,
+        )?)
     }
 
     /// The policy of a space the account is the authority of; `None` if it is

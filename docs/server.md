@@ -894,9 +894,29 @@ connect, thirty for any read or write, a megabyte for the answer. The
 AppView and the PLC directory are asked through the same crate. An address
 that came from a stranger, as OAuth's do, is asked for in a stricter way:
 only over HTTPS, only at public addresses, looked up once and connected to
-as found, with one deadline for the whole of it. When it was first put in it
-added 8 crates, taking the program from 39 to 47, and 747,520 bytes to the
-static program for 64-bit ARM, where the plan had estimated about 1.0 MB.
+as found, with one deadline for the whole of it.
+
+The server asks the PLC directory for the documents of people who live elsewhere,
+for [spaces](spaces.md) and for the lists of permissions that apps name. That is
+`https://plc.directory`, asked in the stricter way too, unless `solarpds serve --plc
+<url>` gives another: an `https://` address, or `http://` on this machine only, as for
+trying things out where nothing may reach the internet. Whoever keeps that directory
+says who everybody with a `did:plc` is, so it is not a thing to change on a server that
+people use. The commands that ask a directory have a `--plc` of their own, and are not
+told by this one.
+
+A directory on this machine is a way in for nobody else. Of all that the server reads
+only the documents of `did:plc`s are asked for at an address that need not be public,
+and that address is put together from what the owner gave and the 24 letters of the DID
+([`directory.rs`](../crates/server/src/oauth/directory.rs)). An address that comes from
+anybody else, of an app, of a `did:web`, of a handle's server or of what a document from
+that very directory names, is refused as before, also when it reads word for word as the
+directory's. [Checked](../crates/cli/tests/serve_plc.rs) with something real that listens
+there and writes down who comes.
+
+When outbound requests were first put in they added 8 crates, taking the program
+from 39 to 47, and 747,520 bytes to the static program for 64-bit ARM, where the
+plan had estimated about 1.0 MB.
 Reading the system's roots instead of compiling Mozilla's in was measured
 too: 37,760 bytes smaller and one crate more, at the price of a box whose
 trust depends on what its system holds. Compiled in, they change with each

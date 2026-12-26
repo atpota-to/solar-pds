@@ -23,6 +23,7 @@ use crate::{USAGE, account_of, new_kem_key, now_micros, open};
 use solarpds_drisl::Value;
 use solarpds_repo::plc::{self, State};
 use solarpds_repo::{Curve, PublicKey, SigningKey};
+use solarpds_server::identity::document;
 use solarpds_server::plc_directory::{self, SubmitError};
 use solarpds_store::{Account, Store};
 
@@ -324,10 +325,7 @@ impl On<'_> {
                  document as long as {e}. Run this again once that is settled"
             )
         })?;
-        let mut document = Vec::new();
-        if !plc::document(did, state).encode(&mut document) {
-            return Err("the DID document could not be written".into());
-        }
+        let document = document(did, state)?;
         self.store
             .set_identity(did, handle.as_deref(), &document, now_micros()?)
             .map_err(|e| {

@@ -33,15 +33,15 @@
 mod common;
 
 use common::TempDir;
-use solarpds_drisl::Value;
 use solarpds_repo::{Curve, SigningKey};
+use solarpds_testkit::plc::Directory;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::{Command, Output};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn program() -> Command {
     match std::env::var("SOLARPDS_TEST_RUNNER") {
@@ -133,91 +133,8 @@ fn stand_in(listener: TcpListener, handler: Handler) -> String {
     url
 }
 
-fn json_of(value: &Value) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    assert!(value.encode(&mut bytes));
-    let mut out = Vec::new();
-    solarpds_drisl::to_json(&bytes, &mut out).unwrap();
-    out
-}
-
 fn ok_json(body: String) -> Answer {
     Some((200, "application/json", body.into_bytes()))
-}
-
-/// How the directory meets the move's operation (every operation after the
-/// genesis).
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Directory {
-    /// Refuses it, as the directory does an operation it will not take.
-    Refuses,
-    /// A gateway in front of it answers 504, and the directory, slow but
-    /// not stopped, keeps the operation a little later.
-    GatewayTimeoutThenTakes,
-    /// The connection breaks before the answer, and the operation is kept
-    /// a little later.
-    DropsThenTakes,
-    /// Takes it and says 200, but reads do not show it for a little while,
-    /// as a replica or a cache behind the primary.
-    TakesReadsLate,
-}
-
-const LATER: Duration = Duration::from_millis(2500);
-
-/// A PLC directory as `mode` says. Returns its URL and the operations it
-/// keeps, with when each is to be seen.
-fn directory(mode: Directory) -> (String, Arc<Mutex<Vec<(String, Value, Instant)>>>) {
-    let log: Arc<Mutex<Vec<(String, Value, Instant)>>> = Arc::new(Mutex::new(Vec::new()));
-    let kept = log.clone();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = stand_in(
-        listener,
-        Arc::new(move |req: &Req| {
-            let did = req
-                .path
-                .trim_start_matches('/')
-                .trim_end_matches("/log")
-                .to_owned();
-            if req.method == "POST" {
-                let op = solarpds_drisl::from_json(&req.body).unwrap();
-                let genesis = log.lock().unwrap().is_empty();
-                if genesis {
-                    log.lock().unwrap().push((did, op, Instant::now()));
-                    return ok_json(String::new());
-                }
-                return match mode {
-                    Directory::Refuses => Some((
-                        400,
-                        "application/json",
-                        br#"{"message":"Invalid operation"}"#.to_vec(),
-                    )),
-                    Directory::GatewayTimeoutThenTakes | Directory::DropsThenTakes => {
-                        let log = log.clone();
-                        std::thread::spawn(move || {
-                            std::thread::sleep(LATER);
-                            log.lock().unwrap().push((did, op, Instant::now()));
-                        });
-                        (mode == Directory::GatewayTimeoutThenTakes)
-                            .then(|| (504, "text/html", b"<h1>504 Gateway Time-out</h1>".to_vec()))
-                    }
-                    Directory::TakesReadsLate => {
-                        log.lock().unwrap().push((did, op, Instant::now() + LATER));
-                        ok_json(String::new())
-                    }
-                };
-            }
-            let now = Instant::now();
-            let ops: Vec<Value> = log
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|(d, _, seen)| *d == did && *seen <= now)
-                .map(|(_, op, _)| op.clone())
-                .collect();
-            ok_json(String::from_utf8(json_of(&Value::Array(ops))).unwrap())
-        }),
-    );
-    (url, kept)
 }
 
 /// CIDs no one has, `per_page` a page, each page new, with a new cursor.
@@ -320,7 +237,7 @@ struct Listed {
 }
 
 fn move_out(dir: &TempDir, per_page: usize) -> Listed {
-    let (plc_url, _) = directory(Directory::Refuses);
+    let plc_url = Directory::start().url;
     let made = solarpds_in(
         &dir.0,
         &[

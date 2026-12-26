@@ -32,16 +32,27 @@ mod led;
 )]
 mod tests;
 
-use crate::moving::{document, read_back, typed, unended, writes_open};
+use crate::moving::{say, typed, writes_open};
 use crate::{USAGE, check_hostname, new_kem_key, new_signing_key, now_micros, open};
 use led::{Internet, Led, Names, led};
 use solarpds_drisl::Value;
 use solarpds_repo::PublicKey;
 use solarpds_repo::plc::{self, State};
+use solarpds_server::identity::{document, read_back, unended};
 use solarpds_server::plc_directory::{self, SubmitError};
 use solarpds_store::{Begun, Error as StoreError, Store};
-use solarpds_syntax::Handle;
+use solarpds_syntax::{Did, Handle};
 use std::time::Duration;
+
+/// The DID that a handle leads to, as other servers find it.
+pub(super) fn did_of(handle: &str) -> Result<String, String> {
+    match led(&Internet, handle, "") {
+        Led::To(did, _) if Did::new(&did).is_ok() => Ok(did),
+        Led::To(..) => Err(format!("{handle} leads to no one DID: give the DID")),
+        Led::Nowhere => Err(format!("{handle} leads to nobody: give the DID")),
+        Led::Unknown(why) => Err(format!("whose {handle} is cannot be told: {why}")),
+    }
+}
 
 /// The command, in both its forms: an account made, or one that was begun given up.
 pub(super) fn create(args: &[String]) -> Result<(), String> {
@@ -545,7 +556,7 @@ impl<'a> Going<'a> {
         // What the directory answered is not what counts. It may have taken the operation
         // and its answer been lost, or have refused it because it has it already.
         let ask = || plc_directory::find(&self.begun.directory, did);
-        let back = match seen(read_back(&ask, did, &self.state, pause), &self.state) {
+        let back = match seen(read_back(&ask, did, &self.state, &say, pause), &self.state) {
             Seen::Same => return self.keep(),
             Seen::Other(what) => return Err(self.is_another(&what)),
             Seen::Missing => "does not give it back".to_owned(),

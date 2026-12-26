@@ -8,14 +8,16 @@ mod proxy;
 
 pub(crate) use auth::{Auth, Credentials, Grant, Needs, Proved, auth_failure, missing};
 use budget::{Budget, Left};
+pub(crate) use own::not_here;
 pub(crate) use procedure::{Call, Takes, begin_upload, body_refused, finish_upload, upload_failed};
 pub(crate) use proxy::{
-    FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Prepared, ProxyCall, feed_generator,
-    not_passed_back, passed_back, proxy_call, service_token,
+    FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Prepared, ProxyCall, check_address,
+    feed_generator, not_passed_back, passed_back, proxy_call, service_token,
 };
 
 use crate::crawl::Crawl;
-use crate::oauth::{self, Memory, Outside};
+use crate::moving::{self, Doors, Turn};
+use crate::oauth::{self, Directory, Memory, Outside};
 use solarpds_drisl::{Cid, Value, json_string, to_json};
 use solarpds_http::websocket;
 use solarpds_http::{Head, Length, QueryError, Request, single, write_head};
@@ -59,6 +61,8 @@ pub struct App {
     oauth: Arc<Memory>,
     /// What each account has written of what it may in an hour and a day.
     budget: Budget,
+    /// What is remembered of doors that accounts move through.
+    pub(crate) doors: Arc<Doors>,
     /// The relays to ask to read this server, until it starts and does.
     crawl: Option<Crawl>,
     /// Until when one of them may be on its way: see
@@ -143,6 +147,9 @@ impl App {
         let kept = store
             .secret("oauth")
             .map_err(|e| format!("the store's secret: {e}"))?;
+        let moving = store
+            .secret("moving")
+            .map_err(|e| format!("the store's secret: {e}"))?;
         let oauth = Memory::new(&config.hostname, &kept, &oauth::random::<32>()?);
         Ok(App {
             store,
@@ -157,6 +164,7 @@ impl App {
             catalog: std::cell::OnceCell::new(),
             oauth: Arc::new(oauth),
             budget: Budget::default(),
+            doors: Arc::new(Doors::new(moving)),
             crawl: None,
             expected_until: Duration::ZERO,
             refused_for_clock: std::cell::Cell::default(),
@@ -174,6 +182,18 @@ impl App {
             Some((_, known)) => *known = url,
             None => self.services.push((target.to_owned(), url)),
         }
+        Ok(())
+    }
+
+    /// Gives the address of the PLC directory that the documents of DIDs are asked of, in
+    /// place of `https://plc.directory`. It is the owner's word, and the only address
+    /// this server reads a document at that need not be public: what strangers name is
+    /// asked for as before. Fails if it is not of the right shape. To be called before
+    /// the server starts.
+    pub fn set_plc(&mut self, url: &str) -> Result<(), String> {
+        let directory = Directory::given(url)?;
+        let memory = Arc::get_mut(&mut self.oauth).ok_or("the server has started already")?;
+        memory.directory = directory;
         Ok(())
     }
 
@@ -232,6 +252,11 @@ impl App {
     /// What each account may still write.
     pub(crate) fn budget(&self) -> &Budget {
         &self.budget
+    }
+
+    /// The server's own DID.
+    pub(crate) fn did(&self) -> &str {
+        &self.did
     }
 
     /// Where firehose subscribers wait.
@@ -470,22 +495,54 @@ pub(crate) fn internal(what: impl std::fmt::Display) -> Failure {
     Failure::new(500, "InternalServerError", "Internal Server Error")
 }
 
+/// How long whoever wants to write is asked to wait, in seconds, where nobody knows how
+/// long it takes until the account takes writes again.
+const NO_WRITES_SECS: u64 = 300;
+
+/// What somebody is told of a refusal of the store's, if `e` is one: nothing is wrong here
+/// then, and nothing of it goes to the log.
+fn refused(e: &solarpds_store::Error) -> Option<Failure> {
+    use solarpds_store::Error;
+    let busy = |secs| Failure::new(503, "ServiceUnavailable", e.to_string()).after(secs);
+    Some(match e {
+        // A write that met writes closed after it passed the gate at
+        // its head, as one whose body was still coming when the server
+        // began to wind down. Whoever has the store says for how long: see
+        // [`writes_closed`].
+        Error::WritesClosed => busy(NO_WRITES_SECS),
+        // The account is on its way to another server, or its identity is there. It
+        // is not said that it is not here: it may be again in a minute, as when the
+        // owner closes the door. So nobody is sent away for longer than an hour.
+        Error::NoWrites(no) => busy(no.until.map_or(NO_WRITES_SECS, |until| {
+            let micros = until.saturating_sub(oauth::unix_micros());
+            // Never at once, whatever this machine's clock says.
+            micros.div_ceil(1_000_000).clamp(1, 3600)
+        })),
+        // Closed while something came in through it.
+        Error::NoDoor => Failure::new(400, "InvalidToken", e.to_string()),
+        Error::DoorFull => Failure::new(413, "PayloadTooLarge", e.to_string()),
+        // An identity that is on its way, which only a door has anybody go on with.
+        Error::Moved | Error::Behind => busy(30),
+        Error::OnItsWay(_)
+        | Error::BadOperation
+        | Error::OtherKey
+        | Error::StillNamed
+        | Error::WrongCode => invalid(e.to_string()),
+        _ => return None,
+    })
+}
+
 impl From<solarpds_store::Error> for Failure {
     fn from(e: solarpds_store::Error) -> Self {
-        match e {
-            // A write that met writes closed after it passed the gate at
-            // its head, as one whose body was still coming when the server
-            // began to wind down.
-            solarpds_store::Error::WritesClosed => {
-                Failure::new(503, "ServiceUnavailable", e.to_string())
-            }
-            e if e.is_full() => {
-                log(format_args!("{e}"));
-                no_room()
-            }
-            e => internal(e),
-        }
+        refused(&e).unwrap_or_else(|| went_wrong(&e, e.is_full()))
     }
+}
+
+/// The answer to what is wrong on this side: with the store, or with its disk if that is
+/// full. The log has what it was.
+fn went_wrong(what: &dyn std::fmt::Display, is_full: bool) -> Failure {
+    let failure = internal(what);
+    if is_full { no_room() } else { failure }
 }
 
 /// The answer when the disk is full. Not that something is wrong with the server or what
@@ -1217,25 +1274,30 @@ fn health(_: &App, _: &Params<'_>) -> Handled {
 
 type Handler = fn(&App, &Params<'_>) -> Handled;
 
-/// The methods this server knows, all of them queries.
+/// The queries that this server answers to everybody.
+pub(crate) static QUERIES: [(&str, Handler); 14] = [
+    ("_health", health),
+    ("_status", power_status),
+    ("com.atproto.server.describeServer", describe_server),
+    ("com.atproto.sync.getRepo", get_repo),
+    ("com.atproto.sync.getRecord", sync_get_record),
+    ("com.atproto.sync.getLatestCommit", get_latest_commit),
+    ("com.atproto.sync.getRepoStatus", get_repo_status),
+    ("com.atproto.sync.listRepos", list_repos),
+    ("com.atproto.sync.getBlob", get_blob),
+    ("com.atproto.sync.listBlobs", list_blobs),
+    ("com.atproto.repo.describeRepo", describe_repo),
+    ("com.atproto.repo.getRecord", get_record),
+    ("com.atproto.repo.listRecords", list_records),
+    ("com.atproto.identity.resolveHandle", resolve_handle),
+];
+
+/// What answers one of them.
 fn handler(nsid: &str) -> Option<Handler> {
-    Some(match nsid {
-        "_health" => health,
-        "_status" => power_status,
-        "com.atproto.server.describeServer" => describe_server,
-        "com.atproto.sync.getRepo" => get_repo,
-        "com.atproto.sync.getRecord" => sync_get_record,
-        "com.atproto.sync.getLatestCommit" => get_latest_commit,
-        "com.atproto.sync.getRepoStatus" => get_repo_status,
-        "com.atproto.sync.listRepos" => list_repos,
-        "com.atproto.sync.getBlob" => get_blob,
-        "com.atproto.sync.listBlobs" => list_blobs,
-        "com.atproto.repo.describeRepo" => describe_repo,
-        "com.atproto.repo.getRecord" => get_record,
-        "com.atproto.repo.listRecords" => list_records,
-        "com.atproto.identity.resolveHandle" => resolve_handle,
-        _ => return None,
-    })
+    QUERIES
+        .iter()
+        .find(|(name, _)| *name == nsid)
+        .map(|(_, handler)| *handler)
 }
 
 /// Whether this server answers a method itself, whatever service a request
@@ -1247,7 +1309,14 @@ fn answered_here(nsid: &str) -> bool {
         || procedure::signed_in_query(nsid).is_some()
 }
 
-fn route(app: &App, request: &Request<'_>, credentials: &Credentials) -> Handled {
+/// Answers a request. `turn` is given the turn that a session of a move has for it, to be
+/// held until the answer has been sent.
+fn route(
+    app: &App,
+    request: &Request<'_>,
+    credentials: &Credentials,
+    turn: &mut Option<Turn>,
+) -> Handled {
     if request.method == "OPTIONS" {
         return Ok(preflight(request));
     }
@@ -1269,21 +1338,22 @@ fn route(app: &App, request: &Request<'_>, credentials: &Credentials) -> Handled
                     request.method
                 )));
             }
-            let auth = auth::authenticate(app, credentials, Needs::Access)?
+            let auth = auth::authenticate(app, nsid, credentials, Needs::Access)?
                 .ok_or_else(|| internal("a token was checked and gave no one"))?;
             auth.may_ask(nsid, None)?;
+            *turn = auth.turn();
             let params = Params(request.query.unwrap_or_default(), None);
             return app.store.snapshot(|_| query(app, &auth, &params));
         }
         // An unknown name is answered before the method is looked at, so
         // that a client learns the call is not here whichever way it asks.
-        let handler = handler(nsid).ok_or_else(|| {
+        let Some(handler) = handler(nsid) else {
             if Nsid::new(nsid).is_ok() && own::stays_here(nsid) {
-                own::not_here(nsid, credentials)
-            } else {
-                not_implemented()
+                moving::refuse(app, credentials, nsid)?;
+                return Err(own::not_here(nsid, credentials));
             }
-        })?;
+            return Err(not_implemented());
+        };
         if !reading {
             return Err(invalid(format!(
                 "Incorrect HTTP method ({}) expected GET",
@@ -1305,8 +1375,11 @@ fn route(app: &App, request: &Request<'_>, credentials: &Credentials) -> Handled
         ];
         let reader = match credentials {
             Credentials::None => None,
-            _ => match auth::authenticate(app, credentials, Needs::Access) {
-                Ok(auth) => auth.map(|auth| auth.account.did),
+            _ => match auth::authenticate(app, nsid, credentials, Needs::Access) {
+                Ok(auth) => auth.map(|auth| {
+                    *turn = auth.turn();
+                    auth.account.did
+                }),
                 Err(refused) if CHECKS_TOKEN.contains(&nsid) => return Err(refused),
                 Err(_) => None,
             },
@@ -1486,7 +1559,7 @@ pub(crate) fn answer_procedure<'a>(
 /// as not implemented.
 pub fn respond(app: &App, request: &Request<'_>) -> Response {
     let credentials = app.oauth.credentials(request);
-    let mut response = respond_with(app, request, &credentials);
+    let (mut response, _) = respond_with(app, request, &credentials);
     if oauth::brings_proof(request) {
         app.oauth.mark(&mut response);
     }
@@ -1494,17 +1567,20 @@ pub fn respond(app: &App, request: &Request<'_>) -> Response {
 }
 
 /// As [`respond`], for a caller that has looked at what the request says
-/// about who sent it already, before it took the store.
+/// about who sent it already, before it took the store. What comes with the answer is to be
+/// kept until that has been sent.
 pub(crate) fn respond_with(
     app: &App,
     request: &Request<'_>,
     credentials: &Credentials,
-) -> Response {
-    let mut response = route(app, request, credentials).unwrap_or_else(|failure| failed(&failure));
+) -> (Response, Option<Turn>) {
+    let mut turn = None;
+    let answer = route(app, request, credentials, &mut turn);
+    let mut response = answer.unwrap_or_else(|failure| failed(&failure));
     // An owner may read here what nobody else may, by public methods too, so
     // it goes by whether the request says who sent it.
     if !matches!(credentials, Credentials::None) {
         private(&mut response);
     }
-    response
+    (response, turn)
 }

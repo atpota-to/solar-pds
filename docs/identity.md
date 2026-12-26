@@ -52,9 +52,18 @@ requires for these.
 The store keeps one rotation key for all its accounts, made the first time
 it is needed, as the reference PDS keeps one for the whole server
 (`Store::plc_rotation_key`); it is never given out of a store whose files
-others can read. [`crates/server/src/plc_directory.rs`](../crates/server/src/plc_directory.rs)
+others can read. The store can make a new one, and then keeps those from before
+as well, since a DID may still list one of them. [`crates/server/src/plc_directory.rs`](../crates/server/src/plc_directory.rs)
 asks the directory for a DID's operations and checks them whole before
 believing them, and sends it new ones.
+[`crates/server/src/identity.rs`](../crates/server/src/identity.rs) has what is
+done with that: whether a DID names this server and this store's key, and one more
+operation checked against the chain that was seen, sent and read back. The
+commands and the server share it, so it prints nothing: whoever asks says where its
+words go and how it waits. The files under
+[`crates/server/src/identity/`](../crates/server/src/identity) have what is done
+with an operation until it is known what became of it, which is
+[below](#an-operation-on-its-way).
 
 The command line:
 
@@ -95,6 +104,54 @@ nothing. With `--spaces-key` it names a key for spaces as well. The file is
 made if it is not there, readable by its owner alone, and is then the one to
 give to `create-account`. Without it the operation names none, and the
 command says so.
+
+## an operation on its way
+
+Whoever sends an operation to the directory may never hear whether it came. So
+one that moves an account, or changes what its DID says, is kept in the
+[store](store.md#an-identity-on-its-way) before it is sent, and stays there until
+the directory's own operations show what became of it. `Settling` does this, for
+the commands and for the server. Of the commands only `let-in` and `let-out` go by
+it so far: moving, as it is [described below](#moving-in-and-out), still sends its
+operation and keeps nothing.
+
+- **What is here is read first, then the directory is asked, and then the store
+  does what follows if nothing has changed since.** If something has, it is all
+  asked anew, three times at most. Nothing is held while the directory is asked,
+  so a server goes on answering. A server uses an answer again for a minute where
+  others can have it ask, unless something was sent since.
+- **An answer to the sending is not what became of it.** The DID is read back, five
+  times within some seconds, and only its operations count. A yes, a no that comes to an
+  operation sent twice, and silence are all the same.
+- **What is sent again is the same bytes.** They can land once at the most.
+- **A no is final in one case**: the first sending of a change of handle or the
+  like, which names no new key and is not shown by the directory after that.
+  Should it come after all, a handle is another than was thought. There is one
+  exception: if a key below ours changed the DID in between, and the account was
+  given new keys after that, all of it is undone, and `recover` has the DID back.
+  After a no to an operation that has the account leave, it is taken back.
+- **Taking back** sends another operation in its place. It follows the same one,
+  says what was so before and is signed by the same key, so the directory can
+  take only one of the two. Once it shows this one, the first can never land, and the
+  account is as it was. An operation that has the account arrive is somebody
+  else's to send, so it is only let go of. Nor does anything have to be sent if the
+  owner says with `--close --forget` that it is to go: whoever has it can still send
+  it then.
+- **One that is overtaken** by an operation of a lower key can still undo it for 72
+  hours. How long ago an operation came is only asked then, with `/log/audit`, and
+  told by the clock of the directory's own answer. An hour more is waited.
+
+A look compares what the DID says with what is here and writes down the first of
+these that is so: the DID names this server, which has no key for the account; it
+was ended; it names another key while the account is active, which stops its
+writes; it names this server, and the account is not active; it names this server
+by another address; it was changed by an operation that this store knows nothing of.
+
+`crates/server/tests/identity_trails.rs` runs all of this in random orders: the
+commands one after the other and one inside another, cut off anywhere, with
+answers that are late, lost or come twice, while other people with keys to the DID do
+what they like. After each step what was said has to be so, and at the end the
+owner has to get out of whatever is left.
 
 ## a new DID
 
@@ -728,6 +785,15 @@ its own domain's document.
   answer and says six times that there is no such DID: the first run gives up, the
   second sends the same operation again, which the directory refuses since it has
   it, and finishes with the same DID.
+- **The directory that the tests have.** The tests of moving, of new accounts and of
+  switching spaces on have a PLC directory of their own,
+  [`tools/testkit/src/plc.rs`](../tools/testkit/src/plc.rs). It judges an operation as
+  the reference directory does, by its signature, by what it follows, and, if it
+  undoes others, by the rank of the key and the 72 hours, and refuses with the same
+  status and words. A test can move its clock on. `tools/compare-plc.sh` puts some two
+  thousand requests to both: forty DIDs with random histories, good operations and bad
+  ones, and every way that was thought of to put one together wrongly. They answer the
+  same but for what the file lists at its top.
 - **A new DID, stopped anywhere.**
   [`crates/cli/tests/create_account.rs`](../crates/cli/tests/create_account.rs)
   kills the command at each step that a stand-in directory sees, twice over, and at

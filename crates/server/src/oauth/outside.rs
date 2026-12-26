@@ -7,6 +7,7 @@
 //! no more than its share of them. What was read is kept for a while in a
 //! [`Cache`], which is as small as the number of apps one person uses.
 
+use super::directory::Document;
 use super::{Memory, hold};
 use std::cmp::Ordering;
 use std::net::IpAddr;
@@ -78,6 +79,16 @@ pub trait Outside: Send + Sync {
         self.get(url, wanted, until)
     }
 
+    /// As [`Outside::get`], at an address that the owner of this server gave: that of
+    /// a PLC directory other than the usual one. The network goes wherever that is, this
+    /// machine too, so nothing a stranger names may come here.
+    ///
+    /// Whoever stands in for the network and tells the two apart nowhere else need not
+    /// write it.
+    fn get_given(&self, url: &str, wanted: Wanted, until: Instant) -> Result<Vec<u8>, Trouble> {
+        self.get_for_spaces(url, wanted, until)
+    }
+
     /// The TXT records of a name, of which there may be none, each in one
     /// piece. The same goes for `until`.
     fn texts(&self, name: &str, until: Instant) -> Result<Vec<String>, Trouble>;
@@ -134,7 +145,7 @@ pub const MAX_TOLD: usize = 64 * 1024;
 /// counted with it.
 const HEAD: usize = 16 * 1024;
 
-/// One of the two ways the network is asked.
+/// One of the ways the network is asked.
 type Request = fn(
     &str,
     &str,
@@ -239,6 +250,10 @@ impl Outside for Network {
         until: Instant,
     ) -> Result<Vec<u8>, Trouble> {
         read(solarpds_fetch::request_for_spaces, url, wanted, until)
+    }
+
+    fn get_given(&self, url: &str, wanted: Wanted, until: Instant) -> Result<Vec<u8>, Trouble> {
+        read(solarpds_fetch::request, url, wanted, until)
     }
 
     fn texts(&self, name: &str, until: Instant) -> Result<Vec<String>, Trouble> {
@@ -911,7 +926,7 @@ impl<'a> Errand<'a> {
     /// turn to give back with its answer, if it has one of its own.
     fn begin_at(&mut self, url: &str) -> Result<(Instant, Option<Turn<'a>>), NoTurn> {
         match self.way {
-            Way::Spaces(turns) if at_plc(url) => {
+            Way::Spaces(turns) if self.memory.directory.has(url) => {
                 let turn = turns.plc.take(self.asker, self.began_ms)?;
                 let until = self.until().unwrap_or(turn.until);
                 self.over = Some(until);
@@ -921,7 +936,21 @@ impl<'a> Errand<'a> {
         }
     }
 
-    /// What is at `url`. See [`Outside::get`].
+    /// The document of a DID, from where the memory's directory says that it is. One at
+    /// a directory that the owner gave is the only thing this server reads at an address
+    /// that need not be public.
+    pub(crate) fn document(&mut self, document: &Document) -> Result<Vec<u8>, Missing> {
+        if !document.is_given() {
+            return self.get(document.url(), Wanted::Identity);
+        }
+        let (until, _turn) = self.begin_at(document.url())?;
+        self.memory
+            .outside
+            .get_given(document.url(), Wanted::Identity, until)
+            .map_err(Missing::Theirs)
+    }
+
+    /// What is at `url`, which a stranger may have chosen. See [`Outside::get`].
     pub(crate) fn get(&mut self, url: &str, wanted: Wanted) -> Result<Vec<u8>, Missing> {
         let (until, _turn) = self.begin_at(url)?;
         let outside = &self.memory.outside;
@@ -948,12 +977,6 @@ impl<'a> Errand<'a> {
             .texts(name, until)
             .map_err(Missing::Theirs)
     }
-}
-
-/// Whether an address is one of the PLC directory's.
-fn at_plc(url: &str) -> bool {
-    url.strip_prefix(crate::plc_directory::DEFAULT)
-        .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// The most lines about one sort of thing that could not be reached that go to

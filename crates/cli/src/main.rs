@@ -16,7 +16,7 @@
 //! solarpds write <store> <did> update <collection> <record key> <record.json>
 //! solarpds write <store> <did> delete <collection> <record key>
 //! solarpds serve <store> --hostname <name> [--listen <address:port>] [--crawl <relay>]...
-//!                [--service <did#service>=<url>]... [--waking]
+//!                [--service <did#service>=<url>]... [--plc <url>] [--waking]
 //! solarpds request-crawl <relay> --hostname <name>
 //! solarpds number-past <store> <event>
 //! solarpds renew <store> <did> [--trust-clock]
@@ -29,25 +29,47 @@
 //! solarpds sessions <store> <did> revoke <id>
 //! solarpds sessions <store> <did> revoke-all
 //! solarpds birth-date <store> <did> [<yyyy-mm-dd>|remove]
-//! solarpds activate <store> <did>
+//! solarpds activate <store> <did> [--without-asking] [--plc <url>]
 //! solarpds deactivate <store> <did>
+//! solarpds delete-account <store> <did> [--still-named-here]
 //! solarpds power <store> [awake|thrifty] [--battery <percent>]
 //! solarpds wind-down <store> [--retry-after <seconds>]
 //! solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
 //! solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
 //!                  --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
 //!                  [--leave-missing-blobs] [--replace-posts] [--without-spaces]
-//!                  [--leave-space <space>]... [--replace-space <space>]...
+//!                  [--leave-space <space>]... [--replace-space <space>]... [--allow-http]
 //! solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
 //!                   [--email <email>] [--invite <code>] [--plc <url>] [--replace-posts]
 //!                   [--replace-preferences | --leave-preferences] [--without-spaces]
 //!                   [--leave-space <space>]... [--replace-space <space>]...
-//!                   [--let-go <space>]...
+//!                   [--let-go <space>]... [--leave-missing-blobs] [--address-in-did <url>]
+//!                   [--allow-http]
+//! solarpds move-out <store> <did> --close [--forget]
 //! solarpds bring-posts <store> <did> --from <pds url> --password <password|-> [--all]
+//! solarpds let-in <store> <did or handle> --hostname <name> [--handle <handle>]
+//!                 [--recovery-key <did:key>]... [--hours <n>] [--most <GB>]
+//!                 [--leave-missing-blobs] [--replace-posts] [--plc <url>] [--new-pass]
+//! solarpds let-in <store> <did or handle> --close
+//! solarpds let-out <store> <did or handle> --to <pds url> [--address-in-did <url>]
+//!                  [--handle <handle>] [--drop-key <did:key>]... [--hours <n>]
+//!                  [--leave-missing-blobs] [--plc <url>] [--new-pass] [--code]
+//! solarpds let-out <store> <did or handle> --code
+//! solarpds let-out <store> <did or handle> --close [--forget]
 //! solarpds plc check <did> <log.json|->
 //! solarpds plc genesis <key-file> --handle <handle> --pds <url>
 //!                      [--signing-key <did:key>] [--rotation-key <did:key>]...
 //!                      [--spaces-key <key-file>]
+//! solarpds plc key <key-file>
+//! solarpds plc look <store> [<did>]
+//! solarpds plc change <store> [<did>] [--hostname <name>] [--handle <handle>]
+//!                     [--recovery-key <did:key>]... [--drop-key <did:key>]...
+//!                     [--new-keys [--send | --no-copy]] [--without-recovery-key]
+//!                     [--key <key-file>] [--plc <url>]
+//! solarpds plc change <store> [<did>] --close [--forget]
+//! solarpds recover <store> <did> --hostname <name> [--key <key-file>] [--handle <handle>]
+//!                  [--repo <file.car>] [--empty-repo] [--blobs <folder>]
+//!                  [--recovery-key <did:key>]... [--plc <url>]
 //! solarpds spaces on <store> <did> [--plc <url>]
 //! solarpds spaces list <store> [<did>]
 //! solarpds spaces export <store> <did> <space> <out.star>
@@ -155,6 +177,21 @@
 //! they are asked about, and `--replace-preferences` or `--leave-preferences` answers.
 //! `move-in` stops if the repo here is newer than the one there, which
 //! `--replace-posts` has it replace all the same.
+//!
+//! `let-in` and `let-out` have the running server do the same with a tool of others,
+//! over the network: with goat, PDS MOOver, or the `move-out` of another Solar PDS. Each
+//! opens a door for one account, one way and a time, 24 hours unless `--hours` says
+//! otherwise and seven days at most, and prints a pass that opens it, once. Until then
+//! nobody can have the server do any of it, whatever they are signed in with. The same
+//! command on a door that is open changes what is named, `--new-pass` makes another
+//! pass, and `--close` closes it. If a tool was given an operation at a door out by
+//! then, `--close` has the directory take another in its place, and with `--forget` as
+//! well it is let go of where that cannot be had: whoever has it can still send it.
+//! `let-in` needs no account here yet. `let-out` needs a rotation key in the DID that is
+//! the owner's own and stands above this server's, since whoever has the pass and the
+//! code that `--code` prints has the account; from the first time that somebody signs in
+//! with the pass, nothing can be written to the account until it has gone or the door is
+//! closed. It takes nothing along of what the account has in spaces, as `move-out` does.
 //!
 //! What the account has in spaces moves with it both ways: the policy and the
 //! members of those that are its own, its repo in each, and the blobs those
@@ -271,6 +308,12 @@
 //! by the name clients give it: `did:web:api.bsky.app#bsky_appview=https://
 //! api.bsky.app` is what is used when nothing is said.
 //!
+//! Who somebody elsewhere is, the server reads in the PLC directory: for spaces, and
+//! for the lists of permissions that apps name. `--plc` gives another than
+//! `https://plc.directory`, as for trying things out: an `https://` address, or
+//! `http://` on this machine only. What strangers name is asked for at public
+//! addresses alone, whatever is said here.
+//!
 //! With `SOLARPDS_PEAK_MEMORY` set in the environment, each command ends by
 //! printing the most memory the process had resident at once and how many
 //! bytes it sent to storage.
@@ -279,17 +322,23 @@
 //! pages, in KiB. The default is 2048. It is here for measuring how small
 //! the store can run; it will move into the server's settings.
 
+mod activating;
 mod birth_date;
 mod creating;
+mod deleting;
+mod letting;
 mod moving;
 mod number_past;
+mod plc;
 mod power;
+mod recovering;
 mod renew;
+mod settling;
 mod spaces;
 
 use solarpds_drisl::{Value, from_json};
 use solarpds_repo::token::{base64url, from_base64url};
-use solarpds_repo::{Commit, Curve, PublicKey, SigningKey, atproto_key, check_data, plc};
+use solarpds_repo::{Commit, Curve, PublicKey, SigningKey, atproto_key, check_data};
 use solarpds_server::{App, Config, Crawl, Failed, Limits};
 use solarpds_store::{Account, BlobAdded, ImportOptions, RecordWrite, SessionId, Store};
 use solarpds_syntax::{Handle, Tid};
@@ -316,7 +365,7 @@ const USAGE: &str = "usage:
   solarpds write <store> <did> update <collection> <record key> <record.json>
   solarpds write <store> <did> delete <collection> <record key>
   solarpds serve <store> --hostname <name> [--listen <address:port>] [--crawl <relay>]...
-                 [--service <did#service>=<url>]... [--waking]
+                 [--service <did#service>=<url>]... [--plc <url>] [--waking]
   solarpds request-crawl <relay> --hostname <name>
   solarpds number-past <store> <event>
   solarpds renew <store> <did> [--trust-clock]
@@ -329,25 +378,47 @@ const USAGE: &str = "usage:
   solarpds sessions <store> <did> revoke <id>
   solarpds sessions <store> <did> revoke-all
   solarpds birth-date <store> <did> [<yyyy-mm-dd>|remove]
-  solarpds activate <store> <did>
+  solarpds activate <store> <did> [--without-asking] [--plc <url>]
   solarpds deactivate <store> <did>
+  solarpds delete-account <store> <did> [--still-named-here]
   solarpds power <store> [awake|thrifty] [--battery <percent>]
   solarpds wind-down <store> [--retry-after <seconds>]
   solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
   solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
                    --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
                    [--leave-missing-blobs] [--replace-posts] [--without-spaces]
-                   [--leave-space <space>]... [--replace-space <space>]...
+                   [--leave-space <space>]... [--replace-space <space>]... [--allow-http]
   solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
                     [--email <email>] [--invite <code>] [--plc <url>] [--replace-posts]
                     [--replace-preferences | --leave-preferences] [--without-spaces]
                     [--leave-space <space>]... [--replace-space <space>]...
-                    [--let-go <space>]...
+                    [--let-go <space>]... [--leave-missing-blobs] [--address-in-did <url>]
+                    [--allow-http]
+  solarpds move-out <store> <did> --close [--forget]
   solarpds bring-posts <store> <did> --from <pds url> --password <password|-> [--all]
+  solarpds let-in <store> <did or handle> --hostname <name> [--handle <handle>]
+                  [--recovery-key <did:key>]... [--hours <n>] [--most <GB>]
+                  [--leave-missing-blobs] [--replace-posts] [--plc <url>] [--new-pass]
+  solarpds let-in <store> <did or handle> --close
+  solarpds let-out <store> <did or handle> --to <pds url> [--address-in-did <url>]
+                   [--handle <handle>] [--drop-key <did:key>]... [--hours <n>]
+                   [--leave-missing-blobs] [--plc <url>] [--new-pass] [--code]
+  solarpds let-out <store> <did or handle> --code
+  solarpds let-out <store> <did or handle> --close [--forget]
   solarpds plc check <did> <log.json|->
   solarpds plc genesis <key-file> --handle <handle> --pds <url>
                        [--signing-key <did:key>] [--rotation-key <did:key>]...
                        [--spaces-key <key-file>]
+  solarpds plc key <key-file>
+  solarpds plc look <store> [<did>]
+  solarpds plc change <store> [<did>] [--hostname <name>] [--handle <handle>]
+                      [--recovery-key <did:key>]... [--drop-key <did:key>]...
+                      [--new-keys [--send | --no-copy]] [--without-recovery-key]
+                      [--key <key-file>] [--plc <url>]
+  solarpds plc change <store> [<did>] --close [--forget]
+  solarpds recover <store> <did> --hostname <name> [--key <key-file>] [--handle <handle>]
+                   [--repo <file.car>] [--empty-repo] [--blobs <folder>]
+                   [--recovery-key <did:key>]... [--plc <url>]
   solarpds spaces on <store> <did> [--plc <url>]
   solarpds spaces list <store> [<did>]
   solarpds spaces export <store> <did> <space> <out.star>
@@ -800,7 +871,7 @@ fn create_account(args: &[String]) -> Result<(), String> {
         return Err(USAGE.into());
     };
     let key = match key {
-        Some(file) => read_key_file(file)?,
+        Some(file) => plc::read_key_file(file)?,
         None => new_signing_key()?,
     };
     let (kem, kem_public) = match spaces_key {
@@ -831,7 +902,7 @@ const SAME_KEY: &str = "the key for spaces has to be another than the one that s
 /// Reads the key an account's repos in spaces are read with from a key file:
 /// its secret half, and the public one for the DID document.
 fn read_spaces_key(file: &str) -> Result<([u8; 32], PublicKey), String> {
-    let key = read_key_file(file)?;
+    let key = plc::read_key_file(file)?;
     if key.curve() != Curve::P256 {
         return Err(format!(
             "{file}: a key for spaces is a P-256 key: p256: and 64 hexadecimal digits"
@@ -869,203 +940,24 @@ fn read_or_make_spaces_key(file: &str) -> Result<([u8; 32], PublicKey), String> 
     written
 }
 
-/// Reads a private key from a file: 64 hexadecimal digits, with `p256:` in
-/// front for a P-256 key, and `k256:` or nothing for secp256k1.
-fn read_key_file(file: &str) -> Result<SigningKey, String> {
-    let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
-    let text = text.trim();
-    let (curve, hex) = match text.strip_prefix("p256:") {
-        Some(hex) => (Curve::P256, hex),
-        None => (Curve::K256, text.strip_prefix("k256:").unwrap_or(text)),
-    };
-    let secret: Option<Vec<u8>> = (hex.len() == 64)
-        .then(|| {
-            (0..32)
-                .map(|i| {
-                    hex.get(2 * i..2 * i + 2)
-                        .and_then(|b| u8::from_str_radix(b, 16).ok())
-                })
-                .collect()
-        })
-        .flatten();
-    secret
-        .and_then(|secret| SigningKey::from_bytes(curve, &secret).ok())
-        .ok_or_else(|| format!("{file}: not a key: 64 hexadecimal digits, after p256: for P-256"))
-}
-
-/// The largest list of a DID's operations taken. Each is about a kilobyte.
-const MAX_PLC_LOG: u64 = 1024 * 1024;
-
-/// The `plc` command: a `did:plc`'s operations made and checked.
-fn plc(args: &[String]) -> Result<(), String> {
-    match args.split_first() {
-        Some((command, rest)) if command == "check" => plc_check(rest),
-        Some((command, rest)) if command == "genesis" => plc_genesis(rest),
-        _ => Err(USAGE.into()),
-    }
-}
-
-/// Checks a DID's operations, as the PLC directory's `/<did>/log` gives
-/// them, and prints the DID document the last one makes.
-fn plc_check(args: &[String]) -> Result<(), String> {
-    let [did, file] = args else {
-        return Err(USAGE.into());
-    };
-    let mut bytes = Vec::new();
-    let read = if file == "-" {
-        std::io::stdin()
-            .take(MAX_PLC_LOG + 1)
-            .read_to_end(&mut bytes)
-    } else {
-        File::open(file).and_then(|f| f.take(MAX_PLC_LOG + 1).read_to_end(&mut bytes))
-    };
-    read.map_err(|e| format!("{file}: {e}"))?;
-    if bytes.len() as u64 > MAX_PLC_LOG {
-        return Err(format!("{file}: larger than {MAX_PLC_LOG} bytes"));
-    }
-    let log = match from_json(&bytes).map_err(|e| format!("{file}: {e}"))? {
-        Value::Array(ops) => ops,
-        _ => return Err(format!("{file}: not a list of operations")),
-    };
-    let state = plc::check_log(did, &log).map_err(|e| format!("{did}: {e}"))?;
-    let Some(state) = state else {
-        return Err(format!("{did} has been tombstoned: it is no more"));
-    };
-    let mut doc = Vec::new();
-    if !plc::document(did, &state).encode(&mut doc) {
-        return Err("the document could not be written".into());
-    }
-    let mut json = Vec::new();
-    solarpds_drisl::to_json(&doc, &mut json).map_err(|e| e.to_string())?;
-    let mut out = std::io::stdout().lock();
-    out.write_all(&json)
-        .and_then(|()| out.write_all(b"\n"))
-        .map_err(|e| e.to_string())
-}
-
-/// Makes a DID's genesis operation, signed with the key in `key-file`, and
-/// prints the DID and the operation, ready for the PLC directory.
-fn plc_genesis(args: &[String]) -> Result<(), String> {
-    let mut plain = Vec::new();
-    let (mut handle, mut pds, mut signing, mut spaces_key) = (None, None, None, None);
-    let mut rotation = Vec::new();
-    let mut rest = args.iter();
-    while let Some(arg) = rest.next() {
-        match arg.as_str() {
-            "--handle" => handle = Some(rest.next().ok_or("--handle needs a handle")?),
-            "--pds" => pds = Some(rest.next().ok_or("--pds needs a URL")?),
-            "--signing-key" => signing = Some(rest.next().ok_or("--signing-key needs a did:key")?),
-            "--spaces-key" => {
-                spaces_key = Some(rest.next().ok_or("--spaces-key needs a key file")?);
-            }
-            "--rotation-key" => {
-                rotation.push(rest.next().ok_or("--rotation-key needs a did:key")?.clone())
-            }
-            _ => plain.push(arg.as_str()),
-        }
-    }
-    let ([file], Some(handle), Some(pds)) = (plain.as_slice(), handle, pds) else {
-        return Err(USAGE.into());
-    };
-    Handle::new(handle).map_err(|_| format!("{handle:?} is not a handle"))?;
-    let key = read_key_file(file)?;
-    for named in &rotation {
-        PublicKey::from_did_key(named).map_err(|_| format!("{named:?} is not a did:key"))?;
-    }
-    // The keys named first are the more powerful, as a person's own
-    // recovery key should be; the one signing comes after them.
-    let own = key.public().to_did_key();
-    if !rotation.contains(&own) {
-        rotation.push(own);
-    }
-    let signing_key = match signing {
-        Some(named) => {
-            PublicKey::from_did_key(named).map_err(|_| format!("{named:?} is not a did:key"))?
-        }
-        None => key.public(),
-    };
-    let mut state = plc::State::new(rotation, &signing_key, handle, pds);
-    if let Some(file) = spaces_key {
-        let (_, named) = read_or_make_spaces_key(file)?;
-        if named == signing_key || state.rotation_keys.contains(&named.to_did_key()) {
-            return Err(SAME_KEY.into());
-        }
-        state = state.with_method("atproto_kem", &named);
-    } else {
-        // Said now, since the DID can be given one later only by another
-        // operation, which this program does not sign with a key in a file.
-        note(format_args!(
-            "the operation names no key for spaces, which some newer apps use: --spaces-key \
-             gives it one"
-        ));
-    }
-    let op = plc::sign(&state.operation(None), &key).ok_or("the operation could not be signed")?;
-    let did = plc::did_for_genesis(&op).ok_or("the operation could not be written")?;
-    let mut bytes = Vec::new();
-    if !op.encode(&mut bytes) {
-        return Err("the operation could not be written".into());
-    }
-    let mut json = Vec::new();
-    solarpds_drisl::to_json(&bytes, &mut json).map_err(|e| e.to_string())?;
-    let mut out = std::io::stdout().lock();
-    writeln!(
-        out,
-        "{{\"did\":\"{did}\",\"operation\":{}}}",
-        String::from_utf8_lossy(&json)
-    )
-    .map_err(|e| e.to_string())
-}
-
-/// The `activate` and `deactivate` commands.
-fn set_active(args: &[String], active: bool) -> Result<(), String> {
+/// The `deactivate` command.
+fn deactivate(args: &[String]) -> Result<(), String> {
     let [path, did] = args else {
         return Err(USAGE.into());
     };
-    let store = if active {
-        ToEnd(open(path, false)?)
-    } else {
-        open_to_end(path)?
-    };
-    let account = store
-        .account(did)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("no account {did} in that store"))?;
-    if active {
-        // Relays check what the repo is signed with against the DID
-        // document; one that names another key would refuse it.
-        let signing = store
-            .signing_key_public(&account)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| format!("the store holds no signing key for {did}"))?;
-        let doc = store
-            .did_doc(&account)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| {
-                format!("the store has no DID document for {did}: give it one with identity first")
-            })?;
-        let named = Value::decode(&doc).ok().and_then(|doc| atproto_key(&doc));
-        if named.as_ref() != Some(&signing) {
-            return Err(format!(
-                "{did}'s DID document does not name the key the store signs with, \
-                 did:key:{}; relays would refuse its repo",
-                signing.to_multikey()
-            ));
-        }
-        store
-            .activate(did, now_micros()?)
-            .map_err(|e| e.to_string())?;
-        println!("{did} is active");
-        // An app may make one of them anew at once, now that it can.
-        if let Some(said) = moving::without_their_space(&store, &account, path)? {
-            println!("{said}");
-        }
-    } else {
-        store
-            .deactivate(did, now_micros()?)
-            .map_err(|e| e.to_string())?;
-        println!("{did} is deactivated: its repo stays, and takes no writes");
-    }
+    let store = open_to_end(path)?;
+    account_of(&store, did)?;
+    store
+        .deactivate(did, now_micros()?)
+        .map_err(|e| e.to_string())?;
+    println!("{did} is deactivated: its repo stays, and takes no writes");
     Ok(())
+}
+
+/// What a command or a flag says that has its name and nothing behind it yet. None of
+/// them goes into a release: a test in `tests/not_made_yet.rs` finds each.
+fn not_made(what: &str) -> String {
+    format!("{what} is not made yet")
 }
 
 /// Gives the store the signing key of an account it holds.
@@ -1075,7 +967,7 @@ fn signing_key(args: &[String]) -> Result<(), String> {
     let [store, did, file] = plain.as_slice() else {
         return Err(USAGE.into());
     };
-    let key = read_key_file(file)?;
+    let key = plc::read_key_file(file)?;
     let store = open(store, false)?;
     let account = store
         .account(did)
@@ -1442,6 +1334,7 @@ fn serve(args: &[String]) -> Result<(), String> {
     let (mut hostname, mut listen) = (None, "127.0.0.1:2583");
     let mut crawl = Vec::new();
     let mut services = Vec::new();
+    let mut plc = None;
     let mut waking = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -1457,6 +1350,7 @@ fn serve(args: &[String]) -> Result<(), String> {
                     .ok_or("--service needs <did#service>=<url>")?;
                 services.push((target, url));
             }
+            "--plc" => plc = Some(rest.next().ok_or("--plc needs a URL")?),
             _ => plain.push(arg.as_str()),
         }
     }
@@ -1505,6 +1399,9 @@ fn serve(args: &[String]) -> Result<(), String> {
     )?;
     for (target, url) in services {
         app.set_service(target, url)?;
+    }
+    if let Some(plc) = plc {
+        app.set_plc(plc)?;
     }
     if !crawl.is_empty() {
         let named = hostname.clone();
@@ -1580,7 +1477,8 @@ fn run() -> ExitCode {
             "password" => password(rest),
             "sessions" => sessions(rest),
             "birth-date" => birth_date::birth_date(rest),
-            "plc" => plc(rest),
+            "plc" => plc::plc(rest),
+            "recover" => recovering::recover(rest),
             "spaces" => match spaces::spaces(rest) {
                 Ok(code) => return code,
                 Err(message) => Err(message),
@@ -1588,8 +1486,11 @@ fn run() -> ExitCode {
             "move-in" => moving::move_in(rest),
             "move-out" => moving::move_out(rest),
             "bring-posts" => moving::bring_posts(rest),
-            "activate" => set_active(rest, true),
-            "deactivate" => set_active(rest, false),
+            "let-in" => letting::let_in(rest),
+            "let-out" => letting::let_out(rest),
+            "activate" => activating::activate(rest),
+            "deactivate" => deactivate(rest),
+            "delete-account" => deleting::delete_account(rest),
             "power" => power::power(rest),
             "wind-down" => power::wind_down(rest),
             "wake" => power::wake(rest),

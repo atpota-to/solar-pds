@@ -12,7 +12,9 @@
 //! someone is signed in to, with an app password or with OAuth,
 //! may write for them, and have its other requests passed on to the
 //! services that answer those. What an account keeps in a space is read and
-//! written by the methods of `space`, which has a table of them.
+//! written by the methods of `space`, which has a table of them. What moves an account
+//! to another server, or here, is in `moving`, and answers nobody unless the owner has
+//! opened a door for it.
 
 // What the tests in `tests/` share is written for this crate from outside.
 // Those in here use it too, and then the crate has to have that name inside.
@@ -28,6 +30,8 @@ pub mod age;
 mod clock;
 mod crawl;
 mod cursor;
+pub mod identity;
+mod moving;
 mod oauth;
 pub mod plc_directory;
 mod respond;
@@ -40,4 +44,4 @@ pub use respond::{
     App, Body, Config, Events, Response, refusal, respond, write_response_head,
     write_whole_response,
 };
-pub use serve::{Limits, serve};
+pub use serve::{Limits, is_local, serve};

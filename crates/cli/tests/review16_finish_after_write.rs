@@ -46,6 +46,7 @@ use common::{Repo, TempDir};
 use solarpds_drisl::{Cid, Value};
 use solarpds_repo::plc::{self, State};
 use solarpds_repo::{Curve, SigningKey};
+use solarpds_testkit::plc::{Answer, Directory, How};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::process::{Command, Output};
@@ -194,26 +195,15 @@ fn ok_json(body: String) -> (u16, &'static str, Vec<u8>) {
     (200, "application/json", body.into_bytes())
 }
 
-/// A PLC directory that answers the move's operation with a 504 and keeps
-/// it 2.5 s later; gives back `/<did>/log`.
-fn directory(log: Arc<Mutex<Vec<Value>>>) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    stand_in(
-        listener,
-        Arc::new(move |req: &Req| {
-            if req.method == "POST" {
-                let op = solarpds_drisl::from_json(&req.body).unwrap();
-                let log = log.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(2500));
-                    log.lock().unwrap().push(op);
-                });
-                return (504, "text/html", b"<h1>504 Gateway Time-out</h1>".to_vec());
-            }
-            let ops = log.lock().unwrap().clone();
-            ok_json(String::from_utf8(json_of(&Value::Array(ops))).unwrap())
-        }),
-    )
+/// A PLC directory that answers the move's operation with a 504 and takes it 2.5 s later.
+fn directory() -> Directory {
+    Directory::start_with(|there, asked| {
+        if !asked.is_post() {
+            return How::Usual;
+        }
+        there.take_later(asked, Duration::from_millis(2500));
+        How::Says(Answer::timeout())
+    })
 }
 
 struct Old {
@@ -242,8 +232,9 @@ fn old_server() -> Old {
     );
     let genesis = plc::sign(&state.operation(None), &rotation).unwrap();
     let did = plc::did_for_genesis(&genesis).unwrap();
-    let log = Arc::new(Mutex::new(vec![genesis]));
-    let plc_url = directory(log.clone());
+    let directory = directory();
+    directory.take(&did, &genesis);
+    let plc_url = directory.url.clone();
 
     let blobs: Vec<(Vec<u8>, &str)> = (0..3u8)
         .map(|n| ((0..70_000u32).map(|i| (i as u8) ^ n).collect(), "image/png"))
@@ -291,7 +282,7 @@ fn old_server() -> Old {
                 "com.atproto.identity.signPlcOperation" => {
                     let asked = solarpds_drisl::from_json(&req.body).unwrap();
                     let wanted = plc::state_of(&asked).unwrap();
-                    let prev = plc::cid(log.lock().unwrap().last().unwrap()).unwrap();
+                    let prev = plc::cid(directory.log(&did).last().unwrap()).unwrap();
                     let op = plc::sign(&wanted.operation(Some(&prev)), &rotation).unwrap();
                     let json = String::from_utf8(json_of(&op)).unwrap();
                     ok_json(format!(r#"{{"operation":{json}}}"#))

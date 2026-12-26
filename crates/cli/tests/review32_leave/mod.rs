@@ -7,9 +7,8 @@ use crate::common::TempDir;
 use crate::mover::*;
 use crate::review31_moving::Scene;
 use solarpds_drisl::Value;
-use solarpds_repo::plc;
 use solarpds_store::Store;
-use solarpds_testkit::run;
+use solarpds_testkit::{plc::json, run};
 use std::collections::BTreeMap;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -163,28 +162,9 @@ pub fn pds_does(other: &Pds, req: &Req) -> Reply {
     other.answer(req)
 }
 
-/// The directory as it is: it takes only what follows the last operation.
+/// The directory as it is.
 pub fn directory_does(directory: &Directory, req: &Req) -> Reply {
-    let did = req.nsid.trim_start_matches('/').trim_end_matches("/log");
-    let log = directory.log(did);
-    if req.method == "POST" {
-        let op = solarpds_drisl::from_json(&req.body).unwrap();
-        let prev = log.last().and_then(plc::cid).map(|cid| cid.to_string());
-        let names = match op.get("prev") {
-            Some(Value::Text(prev)) => Some(prev.clone()),
-            _ => None,
-        };
-        if prev != names {
-            return Reply::error(400, "InvalidRequest", "Operations not correctly ordered");
-        }
-        directory.take(did, op);
-        return Reply::nothing();
-    }
-    let mut bytes = Vec::new();
-    assert!(Value::Array(log).encode(&mut bytes));
-    let mut out = Vec::new();
-    solarpds_drisl::to_json(&bytes, &mut out).unwrap();
-    Reply::of(200, "application/json", out)
+    directory.answer(req)
 }
 
 /// Runs the program with these words and has one of its requests meddled with.
@@ -258,15 +238,12 @@ pub fn whereabouts(scene: &Scene) -> Where {
 /// was, as one does whose answers are kept somewhere for a while.
 pub fn stale(scene: &Scene) {
     let directory = scene.directory.clone();
-    let old = Value::Array(directory.log(&scene.did));
+    let old = json(&Value::Array(directory.log(&scene.did)));
     scene.directory.twist(move |req| {
         if req.method == "POST" {
             return Some(directory_does(&directory, req));
         }
-        let (mut bytes, mut out) = (Vec::new(), Vec::new());
-        assert!(old.encode(&mut bytes));
-        solarpds_drisl::to_json(&bytes, &mut out).unwrap();
-        Some(Reply::of(200, "application/json", out))
+        Some(Reply::of(200, "application/json", old.clone()))
     });
 }
 

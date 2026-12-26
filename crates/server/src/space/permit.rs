@@ -2,16 +2,20 @@
 //! agreed to goes. Whether the account may is another question, for whoever
 //! keeps the space, and is asked after this one.
 
+use crate::moving::{Way, not_for_a_move};
 use crate::respond::{Auth, Failure, Grant, auth_failure, missing};
 use solarpds_oauth::scope::{SpaceNeed, SpaceTarget, needed_space};
 
 impl Auth {
     /// Checks that this is a session that can have anything to do with
-    /// spaces: an OAuth one. No app password reaches them. Whoever made one
-    /// was not told that it would, and cannot say of which spaces.
+    /// spaces: an OAuth one, or one that brings the account here, which its
+    /// table has let ask what it asks. No app password reaches them. Whoever
+    /// made one was not told that it would, and cannot say of which spaces.
     pub(crate) fn may_use_spaces(&self) -> Result<(), Failure> {
         match self.grant {
-            Grant::Oauth { .. } => Ok(()),
+            Grant::Oauth { .. } | Grant::Moving { way: Way::In, .. } => Ok(()),
+            // Spaces go to another server by `move-out`, or stay.
+            Grant::Moving { way: Way::Out, .. } => Err(not_for_a_move()),
             Grant::AppPassword { .. } | Grant::Refresh { .. } => {
                 Err(auth_failure(400, "InvalidToken", "Bad token scope"))
             }
@@ -39,7 +43,11 @@ impl Auth {
         let space = space.into();
         match &self.grant {
             Grant::Oauth { scopes, .. } if scopes.space(&self.account.did, space, need) => Ok(()),
-            _ => Err(missing(&needed_space(space, need))),
+            // All that the account has in spaces comes with it.
+            Grant::Moving { .. } => Ok(()),
+            Grant::Oauth { .. } | Grant::AppPassword { .. } | Grant::Refresh { .. } => {
+                Err(missing(&needed_space(space, need)))
+            }
         }
     }
 }

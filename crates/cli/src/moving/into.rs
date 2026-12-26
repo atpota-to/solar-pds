@@ -4,14 +4,16 @@ use super::arriving::{Arriving, as_it_was, without_their_space};
 use super::posts::{Posts, stand};
 use super::remote::{Failed, Remote, object, text_of};
 use super::{
-    Sent, canonical, current, document, either_goes_or_stays, handle_free, has_its_key, is_news,
-    keep_identity, known_as, names, password_from_stdin, same_address, send_operation, space_given,
-    typed, unended, writes_open,
+    either_goes_or_stays, handle_free, is_news, keep_identity, known_as, password_from_stdin, say,
+    space_given, typed, writes_open,
 };
-use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_kem_key, new_signing_key, now_micros, open};
+use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_kem_key, new_signing_key, not_made, now_micros, open};
 use solarpds_drisl::{Cid, Key, Map, Value};
 use solarpds_repo::plc::{self, PDS_KIND, PDS_SERVICE, Service, State};
 use solarpds_repo::{Curve, PublicKey, SigningKey};
+use solarpds_server::identity::{
+    Sent, canonical, current, document, has_its_key, names, same_address, send_operation, unended,
+};
 use solarpds_server::plc_directory;
 use solarpds_store::{Account, BlobAdded, BlobError, ImportOptions, Stand, Store};
 use solarpds_syntax::{Handle, Tid};
@@ -189,6 +191,7 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
             "--plc" => directory = value("--plc")?,
             "--recovery-key" => recovery.push(value("--recovery-key")?.to_owned()),
             "--token" => token = Some(value("--token")?),
+            "--allow-http" => return Err(not_made("move-in --allow-http")),
             _ => plain.push(arg.as_str()),
         }
     }
@@ -1046,7 +1049,16 @@ impl MoveIn<'_> {
             .iter()
             .find(|(name, _)| name == PDS_SERVICE)
             .map_or_else(|| self.from.to_owned(), |(_, s)| s.endpoint.clone());
-        let now = send_operation(self.directory, &did, &log, op, &wanted).map_err(|stop| {
+        let sent = send_operation(
+            self.directory,
+            &did,
+            &log,
+            op,
+            &wanted,
+            &say,
+            &std::thread::sleep,
+        );
+        let now = sent.map_err(|stop| {
             match stop.sent {
                 Sent::No => {}
                 Sent::Maybe | Sent::Yes => println!(

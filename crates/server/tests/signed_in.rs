@@ -43,7 +43,7 @@ fn start(name: &str, limits: Limits) -> Server {
     let now = 1_800_000_000_000_000;
     store.create_account(DID, &key(), now).unwrap();
     let doc = format!(
-        r##"{{"id":"{DID}","alsoKnownAs":["at://writer.test"],"verificationMethod":[{{"id":"{DID}#atproto","type":"Multikey","controller":"{DID}","publicKeyMultibase":"{}"}}]}}"##,
+        r##"{{"id":"{DID}","alsoKnownAs":["at://writer.test"],"verificationMethod":[{{"id":"{DID}#atproto","type":"Multikey","controller":"{DID}","publicKeyMultibase":"{}"}}],"service":[{{"id":"#atproto_pds","type":"AtprotoPersonalDataServer","serviceEndpoint":"https://{HOST}"}}]}}"##,
         key().public().to_multikey()
     );
     let mut bytes = Vec::new();

@@ -35,6 +35,7 @@ use common::{Repo, TempDir};
 use solarpds_drisl::{Cid, Value};
 use solarpds_repo::plc::{self, State};
 use solarpds_repo::{Curve, SigningKey};
+use solarpds_testkit::plc::Directory;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::process::{Command, Output};
@@ -181,24 +182,6 @@ fn ok_json(body: String) -> (u16, &'static str, Vec<u8>) {
     (200, "application/json", body.into_bytes())
 }
 
-/// A PLC directory that takes what it is sent and gives back `/<did>/log`.
-fn directory(log: Arc<Mutex<Vec<Value>>>) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    stand_in(
-        listener,
-        Arc::new(move |req: &Req| {
-            if req.method == "POST" {
-                log.lock()
-                    .unwrap()
-                    .push(solarpds_drisl::from_json(&req.body).unwrap());
-                return (200, "text/plain", Vec::new());
-            }
-            let ops = log.lock().unwrap().clone();
-            ok_json(String::from_utf8(json_of(&Value::Array(ops))).unwrap())
-        }),
-    )
-}
-
 /// The old server, as far as a test needs to see it.
 struct Old {
     url: String,
@@ -228,8 +211,9 @@ fn old_server(lost: bool) -> Old {
     );
     let genesis = plc::sign(&state.operation(None), &rotation).unwrap();
     let did = plc::did_for_genesis(&genesis).unwrap();
-    let log = Arc::new(Mutex::new(vec![genesis]));
-    let plc_url = directory(log.clone());
+    let directory = Directory::start();
+    directory.take(&did, &genesis);
+    let plc_url = directory.url.clone();
 
     let blobs: Vec<(Vec<u8>, &str)> = (0..3u8)
         .map(|n| ((0..70_000u32).map(|i| (i as u8) ^ n).collect(), "image/png"))
@@ -297,7 +281,7 @@ fn old_server(lost: bool) -> Old {
                 "com.atproto.identity.signPlcOperation" => {
                     let asked = solarpds_drisl::from_json(&req.body).unwrap();
                     let wanted = plc::state_of(&asked).unwrap();
-                    let prev = plc::cid(log.lock().unwrap().last().unwrap()).unwrap();
+                    let prev = plc::cid(directory.log(&did).last().unwrap()).unwrap();
                     let op = plc::sign(&wanted.operation(Some(&prev)), &rotation).unwrap();
                     let json = String::from_utf8(json_of(&op)).unwrap();
                     ok_json(format!(r#"{{"operation":{json}}}"#))

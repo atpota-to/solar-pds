@@ -34,6 +34,19 @@ pub(crate) fn keep_kem_key(
     Ok(())
 }
 
+/// The same only if it has none yet.
+pub(crate) fn keep_kem_key_or(
+    tx: &Transaction<'_>,
+    account: i64,
+    key: &[u8; 32],
+) -> Result<(), Error> {
+    tx.prepare_cached(
+        "INSERT OR IGNORE INTO account_key (account, name, key) VALUES (?1, ?2, ?3)",
+    )?
+    .execute((account, KEM, key.as_slice()))?;
+    Ok(())
+}
+
 /// Whether a DID document, as it is kept, names this key as `#atproto_kem`.
 fn names(document: &[u8], held: &[u8; 32]) -> bool {
     let named = Value::decode(document)
@@ -70,14 +83,14 @@ impl Store {
 
     /// Keeps the account's `#atproto_kem` key, in the place of the one it had.
     /// Refuses bytes that are no P-256 key ([`Error::BadKey`]): one draw in
-    /// four thousand million is not, and is drawn again.
+    /// four thousand million is not, and is drawn again. Refused while an operation is on
+    /// its way, which names a key.
     ///
     /// The account's DID document has to name it besides: see
     /// [`Store::spaces_on`].
     pub fn set_kem_key(&self, account: &Account, key: &[u8; 32]) -> Result<(), Error> {
-        self.check_private()?;
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        crate::power::open_for_writes(&tx)?;
+        let tx = self.changing()?;
+        crate::operation::refuse(&tx, &account.did)?;
         keep_kem_key(&tx, account.id, key)?;
         tx.commit()?;
         Ok(())

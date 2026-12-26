@@ -17,6 +17,7 @@ mod common;
 use common::{Repo, TempDir};
 use solarpds_repo::{CarReader, Commit};
 use solarpds_syntax::Tid;
+use solarpds_testkit::plc::{Directory, json};
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -907,81 +908,13 @@ fn a_new_plc_account_from_the_command_line() {
     assert!(text(&wrong).contains(&did), "{}", text(&wrong));
 }
 
-/// A PLC directory on this machine that keeps the operations sent to it
-/// and gives each DID's back at `/<did>/log`. The directory itself is `tools/compare-plc.sh`'s to check against.
-/// The operations a stand-in directory was sent, by DID.
-type Sent = std::sync::Arc<std::sync::Mutex<Vec<(String, serde_json::Value)>>>;
-
-fn stand_in_directory() -> (String, Sent) {
-    use std::io::{Read, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let kept = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let ops = kept.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let mut stream = stream.unwrap();
-            let mut got = Vec::new();
-            let mut piece = [0u8; 4096];
-            let end = loop {
-                if let Some(at) = got.windows(4).position(|w| w == b"\r\n\r\n") {
-                    break at;
-                }
-                let n = stream.read(&mut piece).unwrap();
-                assert!(n > 0);
-                got.extend_from_slice(&piece[..n]);
-            };
-            let head = String::from_utf8(got[..end].to_vec()).unwrap();
-            let length: usize = head
-                .lines()
-                .find_map(|l| {
-                    l.to_ascii_lowercase()
-                        .strip_prefix("content-length:")
-                        .map(|v| v.trim().parse().unwrap())
-                })
-                .unwrap_or(0);
-            let mut body = got[end + 4..].to_vec();
-            while body.len() < length {
-                let n = stream.read(&mut piece).unwrap();
-                body.extend_from_slice(&piece[..n]);
-            }
-            let mut words = head.split(' ');
-            let (method, path) = (words.next().unwrap(), words.next().unwrap());
-            let (status, answer) = match (method, path.strip_suffix("/log")) {
-                ("POST", _) => {
-                    let op: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                    ops.lock().unwrap().push((path[1..].to_owned(), op));
-                    ("200 OK", String::new())
-                }
-                ("GET", Some(did)) => {
-                    let log: Vec<serde_json::Value> = ops
-                        .lock()
-                        .unwrap()
-                        .iter()
-                        .filter(|(d, _)| d == &did[1..])
-                        .map(|(_, op)| op.clone())
-                        .collect();
-                    ("200 OK", serde_json::to_string(&log).unwrap())
-                }
-                _ => ("404 Not Found", String::new()),
-            };
-            let _ = write!(
-                stream,
-                "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
-                answer.len()
-            );
-        }
-    });
-    (url, kept)
-}
-
 /// An account made with a new did:plc: its first operation goes to the
 /// directory, signed with the store's rotation key, and the account is
 /// made only once the directory gives the operation back.
 #[test]
 fn an_account_with_a_new_did_plc() {
     let dir = TempDir::new("cli-new-plc");
-    let (url, kept) = stand_in_directory();
+    let directory = Directory::start();
     let made = solarpds(
         &dir,
         &[
@@ -992,13 +925,14 @@ fn an_account_with_a_new_did_plc() {
             "--hostname",
             "pds.example.com",
             "--plc",
-            &url,
+            &directory.url,
         ],
     );
     assert!(made.status.success(), "{}", text(&made));
-    let sent = kept.lock().unwrap().clone();
+    let sent = directory.ledger().all().to_vec();
     assert_eq!(sent.len(), 1);
-    let (did, op) = &sent[0];
+    let did = &sent[0].did;
+    let op: serde_json::Value = serde_json::from_slice(&json(&sent[0].op)).unwrap();
     assert!(text(&made).contains(did.as_str()), "{}", text(&made));
     assert_eq!(
         op["alsoKnownAs"],
@@ -1053,14 +987,14 @@ fn an_account_with_a_new_did_plc() {
             "--hostname",
             "pds.example.com",
             "--plc",
-            &url,
+            &directory.url,
         ],
     );
     assert!(second.status.success(), "{}", text(&second));
     assert!(!text(&second).contains("TXT"), "{}", text(&second));
     assert!(text(&made).contains("TXT"), "{}", text(&made));
-    let sent = kept.lock().unwrap().clone();
-    assert_eq!(sent[1].1["rotationKeys"][0].as_str(), Some(rotation));
+    let theirs = directory.ledger().all()[1].did.clone();
+    assert_eq!(directory.state(&theirs).rotation_keys, [rotation]);
 
     // No directory there: no account is made. One that refuses is tested beside
     // `src/creating.rs`, as a refusal is only believed after some seconds.

@@ -12,10 +12,10 @@ mod store_common;
 
 use super::led::{Led, Names, led};
 use super::{Asked, Going, create};
-use crate::moving::PAUSES;
 use directory::{Directory, Get, Moment, Post};
 use solarpds_repo::plc::{self, State};
 use solarpds_repo::{Curve, SigningKey};
+use solarpds_server::identity::PAUSES;
 use solarpds_store::{PowerState, Store};
 use std::cell::RefCell;
 use std::io::{Read, Write};

@@ -18,10 +18,11 @@ use super::asked::{what_is_here, what_is_there};
 use super::listed::{Head, each_space, head_there, settings_there, side_there};
 use super::remote::{Failed, Remote, object};
 use super::same::{Going, Side, Way, half_sent, same_now, way};
-use super::{Few, address, recommended, space_of, taken_out, typed, unended};
+use super::{Few, recommended, space_of, taken_out, typed};
 use crate::now_micros;
 use solarpds_drisl::{Cid, Value};
 use solarpds_repo::plc::State;
+use solarpds_server::identity::{address, unended};
 use solarpds_space::{Commit, star};
 use solarpds_store::space::{
     ON_ITS_WAY, SameAt, Settings, SpaceError, SpaceHead, archive_whole, nothing_written,

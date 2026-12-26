@@ -302,12 +302,25 @@ pub(crate) fn given_preferences(
     account: i64,
     bytes: &[u8],
 ) -> Result<(), Error> {
-    let digest = match Value::decode(bytes) {
+    row(tx, account, ANY)?;
+    keep_preferences(tx, account, ANY, digest_of(bytes))
+}
+
+/// The digest of preferences as they are kept.
+fn digest_of(bytes: &[u8]) -> Option<Cid> {
+    match Value::decode(bytes) {
         Ok(Value::Array(list)) => preferences_digest(&list),
         _ => None,
-    };
-    row(tx, account, ANY)?;
-    keep_preferences(tx, account, ANY, digest)
+    }
+}
+
+/// The digest of the preferences that an account has at this moment.
+pub(crate) fn preferences_now(conn: &Connection, account: i64) -> Result<Option<Cid>, Error> {
+    let bytes: Option<Vec<u8>> = conn
+        .prepare_cached("SELECT bytes FROM preference WHERE account = ?1")?
+        .query_row([account], |row| row.get(0))
+        .optional()?;
+    Ok(bytes.as_deref().and_then(digest_of))
 }
 
 /// Keeps a digest of preferences in an account's row for a server.

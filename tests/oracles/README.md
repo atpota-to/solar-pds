@@ -44,7 +44,10 @@ commit the client's writes made.
 operations, some tampered with, and `solarpds plc check` must come to the
 same end on each (`reference-ts/plc-oracle.mjs`). Then the reference must
 take a genesis operation `solarpds plc genesis` made, and make the same one
-from the same key.
+from the same key. Last, the PLC directory that the tests of moving and of new
+accounts have in the place of the real one, `tools/testkit/src/plc.rs`, and the
+reference directory are put the same two thousand requests, with the clock moved
+on between them, and must give the same answers (`reference-ts/plc-replay.mjs`).
 
 `tools/compare-moving.sh` runs the reference PDS and PLC directory
 (`reference-pds/run.mjs`) and moves an account, with a space it keeps and one

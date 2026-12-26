@@ -64,6 +64,10 @@ pub enum PasswordShape {
     Account,
     /// An app password, which signs in an app that asks for a password.
     App,
+    /// The pass of a door, which signs in a tool that moves an account.
+    MovePass,
+    /// The code that has an account's operation signed at a door out.
+    MoveCode,
 }
 
 /// Which kind of password a text looks like, whether or not it is anybody's:
@@ -74,6 +78,8 @@ pub fn password_shape(text: &str) -> Option<PasswordShape> {
     let (group, shape) = match text.len() {
         23 => (5, PasswordShape::Account),
         19 => (4, PasswordShape::App),
+        27 => (6, PasswordShape::MovePass),
+        26 => (8, PasswordShape::MoveCode),
         _ => return None,
     };
     let right = text.bytes().enumerate().all(|(i, byte)| {
@@ -209,7 +215,7 @@ pub enum Change {
 }
 
 /// The newest time written down, by the newest commit or the last event.
-fn newest_written(conn: &Connection) -> Result<u64, Error> {
+pub(crate) fn newest_written(conn: &Connection) -> Result<u64, Error> {
     Ok(crate::power::newest_written(conn)?.unwrap_or(0))
 }
 
@@ -319,11 +325,25 @@ fn same_approval(there: &OauthSession, new: &NewSession<'_>) -> bool {
         && there.refreshes == new.refreshes
 }
 
+/// Ends every way in to an account that anybody was given: its app passwords and what was
+/// signed in with them, its own password, and the sessions of apps. For an account that has
+/// moved: whoever could write as it before is not asked for again.
+pub(crate) fn end_sign_ins(tx: &Transaction<'_>, account: i64) -> Result<(), Error> {
+    for sql in [
+        "DELETE FROM app_password WHERE account = ?1",
+        "DELETE FROM refresh_token WHERE account = ?1",
+        "DELETE FROM account_password WHERE account = ?1",
+    ] {
+        tx.execute(sql, [account])?;
+    }
+    end_all(tx, account).map(|_| ())
+}
+
 /// Ends every session of an account, and gives back what named them.
-fn end_all(conn: &Connection, account: &Account) -> Result<Vec<SessionId>, Error> {
+fn end_all(conn: &Connection, account: i64) -> Result<Vec<SessionId>, Error> {
     let mut stmt =
         conn.prepare_cached("DELETE FROM oauth_session WHERE account = ?1 RETURNING id")?;
-    let ids = stmt.query_map([account.id], id_column)?;
+    let ids = stmt.query_map([account], id_column)?;
     Ok(ids.collect::<Result<_, _>>()?)
 }
 
@@ -368,7 +388,7 @@ impl Store {
             )?
             .execute((account.id, hash.as_slice(), micros(now_micros)?))?;
             if !keep_sessions {
-                end_all(tx, account)?;
+                end_all(tx, account.id)?;
             }
             Ok(())
         })?;
@@ -382,7 +402,7 @@ impl Store {
             let gone = tx
                 .prepare_cached("DELETE FROM account_password WHERE account = ?1")?
                 .execute([account.id])?;
-            end_all(tx, account)?;
+            end_all(tx, account.id)?;
             Ok(gone > 0)
         })
     }
@@ -647,9 +667,20 @@ impl Store {
         })
     }
 
+    /// Ends everything that signs in to an account, in one transaction: its app passwords
+    /// and their sessions, its own password, and the apps' sessions, codes not yet brought
+    /// among them. What a running server remembers by the ids of those says nothing about any
+    /// other session, and is forgotten in its turn.
+    pub fn end_sign_ins(&self, account: &Account) -> Result<(), Error> {
+        let tx = self.beginning()?;
+        end_sign_ins(&tx, account.id)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Ends all of the account's sessions, codes not yet brought among them,
     /// and returns the ids they had, for whoever keeps something by them.
     pub fn end_oauth_sessions(&self, account: &Account) -> Result<Vec<SessionId>, Error> {
-        self.ending(|tx| end_all(tx, account))
+        self.ending(|tx| end_all(tx, account.id))
     }
 }

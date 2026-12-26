@@ -3,6 +3,7 @@
 //! repo and its blobs, and takes no writes; relays are told of each change
 //! on the firehose, as the reference tells them.
 
+use crate::operation::{Before, Here};
 use crate::write::append_event;
 use crate::{Account, Error, Store};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
@@ -36,21 +37,7 @@ impl Store {
             if status.as_deref() == Some(DEACTIVATED) {
                 return Ok(());
             }
-            tx.execute(
-                "UPDATE account SET status = ?2 WHERE id = ?1",
-                (id, DEACTIVATED),
-            )?;
-            append_event(
-                tx,
-                id,
-                now_micros,
-                &Event::Account {
-                    did,
-                    active: false,
-                    status: Some(DEACTIVATED),
-                },
-            )?;
-            Ok(())
+            deactivate_in(tx, id, did, now_micros)
         })?;
         self.announce();
         Ok(())
@@ -62,6 +49,11 @@ impl Store {
     /// start from its current commit, which is signed anew if it is not signed
     /// with the account's key here. What others here wrote in its spaces is
     /// judged here from then on. Nothing happens to one already active.
+    ///
+    /// The DID is taken to name this server, since nobody was asked. Refused if this store
+    /// knows better: an operation is on its way ([`Error::OnItsWay`]), or the newest that it
+    /// read of the DID names another signing key ([`Error::OtherKey`]), which is said of one
+    /// that is active too.
     pub fn activate(&self, did: &str, now_micros: u64) -> Result<(), Error> {
         self.activate_with(did, None, now_micros)
     }
@@ -90,42 +82,27 @@ impl Store {
         crate::power::open_for_writes(&tx)?;
         if let Some((handle, did_doc)) = identity {
             crate::identity_in(&tx, did, handle, did_doc, now_micros)?;
+            crate::chain::names(&tx, did, did_doc)?;
         }
-        let Some((id, status)) = status_of(&tx, did)? else {
-            return Err(Error::NoSuchAccount);
-        };
-        if status.is_none() {
+        let now = Before::read(&tx, did)?;
+        let id = now.id.ok_or(Error::NoSuchAccount)?;
+        let is_active = now.account == Here::Active;
+        if let Some(operation) = &now.operation
+            && !is_active
+        {
+            return Err(Error::OnItsWay(operation.maker));
+        }
+        if let Some(key) = &now.signing
+            && identity.is_none()
+            && crate::chain::names_another(&tx, did, key)?
+        {
+            return Err(Error::OtherKey);
+        }
+        if is_active {
             tx.commit()?;
             return Ok(());
         }
-        crate::write::sign_head(&tx, id, now_micros)?;
-        let handle: Option<String> =
-            tx.query_row("SELECT handle FROM account WHERE id = ?1", [id], |row| {
-                row.get(0)
-            })?;
-        tx.execute("UPDATE account SET status = NULL WHERE id = ?1", [id])?;
-        crate::space::judge_from_now(&tx, id)?;
-        crate::space::none_to_follow(&tx, id)?;
-        append_event(
-            &tx,
-            id,
-            now_micros,
-            &Event::Account {
-                did,
-                active: true,
-                status: None,
-            },
-        )?;
-        append_event(
-            &tx,
-            id,
-            now_micros,
-            &Event::Identity {
-                did,
-                handle: handle.as_deref(),
-            },
-        )?;
-        crate::write::append_sync(&tx, id, did, now_micros)?;
+        activate_in(&tx, id, did, now_micros)?;
         tx.commit()?;
         self.say(crate::ACTIVE);
         Ok(())
@@ -137,4 +114,54 @@ fn status_of(tx: &Transaction<'_>, did: &str) -> Result<Option<(i64, Option<Stri
         .prepare_cached("SELECT id, status FROM account WHERE did = ?1")?
         .query_row([did], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?)
+}
+
+/// Says that an account is not active, in the caller's transaction, and tells relays.
+pub(crate) fn deactivate_in(
+    tx: &Transaction<'_>,
+    id: i64,
+    did: &str,
+    now_micros: u64,
+) -> Result<(), Error> {
+    tx.execute(
+        "UPDATE account SET status = ?2 WHERE id = ?1",
+        (id, DEACTIVATED),
+    )?;
+    let event = Event::Account {
+        did,
+        active: false,
+        status: Some(DEACTIVATED),
+    };
+    append_event(tx, id, now_micros, &event)?;
+    Ok(())
+}
+
+/// Makes an account active in the caller's transaction, and tells relays so: see
+/// [`Store::activate`]. If a door in is open for it, it says since when.
+pub(crate) fn activate_in(
+    tx: &Transaction<'_>,
+    id: i64,
+    did: &str,
+    now_micros: u64,
+) -> Result<(), Error> {
+    crate::write::sign_head(tx, id, now_micros)?;
+    tx.execute("UPDATE account SET status = NULL WHERE id = ?1", [id])?;
+    crate::space::judge_from_now(tx, id)?;
+    crate::space::none_to_follow(tx, id)?;
+    if crate::door::open(tx, did, now_micros)?.is_some_and(|door| !door.is_out()) {
+        crate::door::is_active(tx, did, now_micros)?;
+    }
+    let handle: Option<String> =
+        tx.query_row("SELECT handle FROM account WHERE id = ?1", [id], |row| {
+            row.get(0)
+        })?;
+    let active = Event::Account {
+        did,
+        active: true,
+        status: None,
+    };
+    append_event(tx, id, now_micros, &active)?;
+    let handle = handle.as_deref();
+    append_event(tx, id, now_micros, &Event::Identity { did, handle })?;
+    crate::write::append_sync(tx, id, did, now_micros)
 }

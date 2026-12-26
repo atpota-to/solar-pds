@@ -17,12 +17,13 @@ use super::into::take_blob;
 use super::listed::{Head, Heard, Listed, each_space, side_there};
 use super::remote::{Failed, Remote, object, text_of};
 use super::same::{Going, Side, Way, same_now, way};
-use super::{Few, known_as, space_of, typed, unended};
+use super::{Few, known_as, space_of, typed};
 use crate::{draw_key, now_micros};
 use solarpds_drisl::{Cid, Value};
 use solarpds_fetch::Opened;
 use solarpds_repo::plc::State;
 use solarpds_repo::{Curve, SigningKey};
+use solarpds_server::identity::unended;
 use solarpds_store::space::{
     ArchiveError, CameFrom, ON_ITS_WAY, OnList, SameAt, Settings, SpaceError, SpaceHead,
     nothing_written,

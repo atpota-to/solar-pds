@@ -421,6 +421,22 @@ fn parse(op: &Map) -> Result<Parsed, PlcError> {
     }
 }
 
+/// The rotation keys that an operation of a checked chain gives, the most powerful first, the
+/// oldest form of a first operation among them. A tombstone gives none.
+pub fn rotation_keys(op: &Value) -> Vec<String> {
+    let text = |value: &Value| match value {
+        Value::Text(text) => Some(text.clone()),
+        _ => None,
+    };
+    if let Some(Value::Array(keys)) = op.get("rotationKeys") {
+        return keys.iter().filter_map(text).collect();
+    }
+    ["recoveryKey", "signingKey"]
+        .into_iter()
+        .filter_map(|name| op.get(name).and_then(text))
+        .collect()
+}
+
 /// Checks that one of `keys` signed `op`, and says which.
 pub fn signed_by<'k>(keys: &'k [String], op: &Value) -> Result<&'k str, PlcError> {
     let Value::Map(op) = op else {

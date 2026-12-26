@@ -10,9 +10,13 @@
 # DID's first operation, and the reference must take it, and make the very
 # same operation and DID from the same key.
 #
-# Last, new accounts are made against the reference directory itself, one of
+# Then new accounts are made against the reference directory itself, one of
 # them through something that loses an answer and shows the DID late, so that it
 # takes `create-account` two runs.
+#
+# Last, the directory that the tests have in the place of that one
+# (`tools/testkit/src/plc.rs`) and the reference are asked the same, some two
+# thousand times, and must answer the same.
 #
 # Needs Node and Python 3. Fetches the reference packages from npm the first
 # time.
@@ -149,3 +153,8 @@ key = re.search(r"signing key (did:key:\S+)", second).group(1)
 assert log[0]["verificationMethods"]["atproto"] == key, (log, key)
 print("an account whose first run lost the directory's answer was finished by the second, with the same DID")
 PY
+
+# The PLC directory of the tests, on random histories of forty DIDs and on every way
+# that was thought of to put an operation together wrongly.
+cargo run --release --locked -q -p solarpds-testkit --example plc-cases > "$work/asked.json"
+node "$oracle/plc-replay.mjs" "$work/asked.json" > /dev/null

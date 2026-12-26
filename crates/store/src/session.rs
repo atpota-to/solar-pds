@@ -10,7 +10,6 @@
 use crate::{Account, Error, Store, account_row};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use solarpds_drisl::sha256;
-use solarpds_repo::{Curve, SigningKey};
 
 /// How app passwords are written: lowercase base32, as the reference's are.
 const BASE32: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
@@ -127,38 +126,20 @@ impl Store {
     /// Refused if the store's files can be read by other users.
     pub fn secret(&self, name: &str) -> Result<[u8; 32], Error> {
         self.check_private()?;
-        let read = |store: &Store| -> Result<Option<Vec<u8>>, Error> {
-            Ok(store
-                .conn
-                .prepare_cached("SELECT value FROM secret WHERE name = ?1")?
-                .query_row([name], |row| row.get(0))
-                .optional()?)
-        };
-        let value = match read(self)? {
+        let value = match crate::row::value(&self.conn, name)? {
             Some(value) => value,
             None => {
                 // Two processes may make one at once; the first kept wins.
                 self.conn
                     .prepare_cached("INSERT OR IGNORE INTO secret (name, value) VALUES (?1, ?2)")?
                     .execute((name, random::<32>()?.as_slice()))?;
-                read(self)?.ok_or(Error::Corrupt("a secret was not kept"))?
+                crate::row::value(&self.conn, name)?
+                    .ok_or(Error::Corrupt("a secret was not kept"))?
             }
         };
         value
             .try_into()
             .map_err(|_| Error::Corrupt("a secret is not 32 bytes"))
-    }
-
-    /// The key this server signs `did:plc` operations with, for the accounts
-    /// whose DIDs list it among their rotation keys: one for the whole store,
-    /// made the first time it is asked for, as the reference keeps one for
-    /// the whole server. Whoever has it can move those accounts anywhere.
-    ///
-    /// Refused if the store's files can be read by other users.
-    pub fn plc_rotation_key(&self) -> Result<SigningKey, Error> {
-        let bytes = self.secret("plc-rotation")?;
-        SigningKey::from_bytes(Curve::K256, &bytes)
-            .map_err(|_| Error::Corrupt("the PLC rotation key is not a key"))
     }
 
     /// Makes an app password for the account and returns it: the only time
@@ -446,6 +427,7 @@ impl Store {
         let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)
             .map_err(Error::from)?;
         crate::power::open_for_writes(&tx)?;
+        crate::still::takes_writes(&tx, &account.did, None)?;
         let kept = self.preferences(account)?;
         write_preferences(&tx, account.id, &change(kept.as_deref())?)?;
         tx.commit().map_err(Error::from)?;
@@ -467,6 +449,7 @@ impl Store {
     ) -> Result<(), Error> {
         let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         crate::power::open_for_writes(&tx)?;
+        crate::still::takes_writes(&tx, &account.did, None)?;
         write_preferences(&tx, account.id, bytes)?;
         if are_brought {
             crate::elsewhere::given_preferences(&tx, account.id, bytes)?;

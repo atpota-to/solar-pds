@@ -17,14 +17,16 @@
 //!
 //! An hour begins with the first write that is counted, and ends an hour later
 //! whatever is written, as at the reference. A write is counted before anything
-//! is done for it, so one that is refused for what is in it costs the same. One
-//! that there is no room for is not counted, so that a batch which is too large
-//! does not take the place of a single post, nor is what an app asks for that
-//! may write nothing of the kind.
+//! is done for it, so one that is refused for what is in it costs the same, and so
+//! does one to an account that takes none while it is on its way: only the store can
+//! say that, in the transaction of the write, and an app that does not wait as it is
+//! told is held back by this. One that there is no room for is not counted, so that a
+//! batch which is too large does not take the place of a single post, nor is what an
+//! app asks for that may write nothing of the kind.
 //!
 //! It is all in memory, a few numbers for each account that has written in a
 //! day, and starts from nothing when the server does. What the command line
-//! writes and what comes with a move is not counted.
+//! writes and what comes with a move is not counted: a door has a bound of its own.
 
 use super::procedure::text;
 use super::{Failure, Handled, Response};

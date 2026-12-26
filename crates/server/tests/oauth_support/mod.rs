@@ -15,7 +15,7 @@
 )]
 
 #[path = "../../../store/tests/common/mod.rs"]
-mod common;
+pub mod common;
 
 pub use common::TempDir;
 use serde_json::{Value, json};

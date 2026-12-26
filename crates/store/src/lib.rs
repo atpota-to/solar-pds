@@ -11,33 +11,48 @@
 mod ahead;
 mod begun;
 mod blob;
+mod chain;
+mod door;
 mod elsewhere;
 mod error;
 mod export;
 mod import;
+mod keys;
 mod oauth;
+mod operation;
 mod power;
+mod row;
 mod schema;
 mod session;
+mod settle;
 pub mod space;
 mod spare;
 mod status;
+mod still;
 mod write;
 
 pub use begun::Begun;
 pub use blob::{BlobAdded, BlobError, BlobInfo, Intake, KEEP_UNUSED_MICROS, MAX_BLOB_LEN};
+pub use chain::{Chain, Known, Link, Order, Seen, Signed};
+pub use door::{
+    DOOR_BYTES, DOOR_HOURS, Destination, Door, DoorId, MAX_DOOR_HOURS, SPACES_AFTER_MICROS, Terms,
+};
 pub use elsewhere::{Compared, Difference, Differs, Elsewhere, Since, Stand, preferences_digest};
 pub use error::{Error, ImportError};
 pub use export::{Export, ExportReport};
 pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
+pub use keys::Keys;
 pub use oauth::{
     Approved, CODE_MICROS, Change, ClientKey, KEYED_IDLE, MAX_OAUTH_SESSIONS, NewSession,
     OauthSession, PasswordShape, SessionId, password_shape,
 };
+pub use operation::{Before, By, Copied, Here, Maker, Operation, Then};
 pub use power::{Power, PowerState};
 pub use session::{AppPassword, Refreshed, random};
+pub use settle::{Done, Settled};
 pub use spare::SPARE_BYTES;
 pub use status::DEACTIVATED;
+pub use still::{NoWrites, RUN_MICROS, Why};
 pub use write::{
     BlobDifference, Committed, Expect, MAX_EVENTS_KEPT, MAX_LOG_BYTES, NUMBERS_PAST, NextEvents,
     RecordWrite, WriteError,
@@ -456,6 +471,9 @@ impl Store {
     /// An `#identity` event goes on the firehose with them, so that relays
     /// and app views look the account up again instead of keeping what
     /// they had.
+    ///
+    /// For a DID that is not in the PLC directory the document is also what the store goes by
+    /// from then on when it says whether the account's identity is still here.
     pub fn set_identity(
         &self,
         did: &str,
@@ -469,6 +487,11 @@ impl Store {
         )?;
         power::open_for_writes(&tx)?;
         identity_in(&tx, did, handle, did_doc, now_micros)?;
+        // A document is no evidence against the operations of one that is.
+        let known = chain::known(&tx, did)?.chain;
+        if known.is_some_and(|chain| chain.links().is_empty()) {
+            chain::names(&tx, did, did_doc)?;
+        }
         tx.commit()?;
         self.announce();
         Ok(())

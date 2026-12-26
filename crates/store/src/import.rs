@@ -288,7 +288,8 @@ impl Store {
     /// its keys, passwords, the apps signed in to it, preferences and blobs
     /// stay, and it stays deactivated. An account not here is made, as by
     /// `import_repo`; one here and active is refused with
-    /// [`ImportError::AccountExists`].
+    /// [`ImportError::AccountExists`]. So is one of which an operation is on its way
+    /// ([`Error::OnItsWay`]), or that takes no writes ([`Error::NoWrites`]).
     pub fn replace_repo(
         &mut self,
         input: &mut dyn Read,
@@ -443,6 +444,8 @@ fn import(
         // what is kept beside the repo stay.
         Some((id, Some(_), handle)) if replace => {
             replaced = true;
+            crate::operation::refuse(&tx, &commit.did)?;
+            crate::still::takes_writes(&tx, &commit.did, None)?;
             for table in ["node", "record", "record_blob"] {
                 tx.execute(&format!("DELETE FROM {table} WHERE account = ?1"), [id])?;
             }
@@ -559,6 +562,7 @@ fn import(
     if replaced {
         crate::elsewhere::taken_in(&tx, account, &root, commit.rev)?;
     }
+    crate::chain::imported(&tx, &commit.did, &root)?;
     // Nothing after this line can fail the import: once the transaction is
     // committed the repo is in, and the caller must be told so.
     tx.commit()?;

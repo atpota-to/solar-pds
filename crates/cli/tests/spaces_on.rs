@@ -130,7 +130,7 @@ fn a_did_that_names_another_servers_key_is_put_right() {
         .with_method("atproto_kem", &theirs.public());
     let last = plc::cid(directory.log(&alice.did).last().unwrap()).unwrap();
     let op = plc::sign(&state.operation(Some(&last)), &alice.recovery).unwrap();
-    assert!(directory.inside().take(&alice.did, op));
+    directory.inside().take(&alice.did, op);
     let (.., seen) = stands(&dir, &alice.did);
     fine(&dir, &on);
     assert_eq!(
@@ -383,7 +383,7 @@ fn an_account_that_lives_elsewhere_is_left_alone() {
         .state(&alice.did)
         .with_method("atproto", &key(77).public());
     let op = next(&state, &alice.recovery);
-    assert!(directory.inside().take(&alice.did, op));
+    directory.inside().take(&alice.did, op);
     let stood = stands(&dir, &alice.did);
     let on = ["spaces", "on", "s.db", &alice.did, "--plc", &directory.url];
     let said = refused(&dir, &on);
@@ -397,7 +397,7 @@ fn an_account_that_lives_elsewhere_is_left_alone() {
 
     let last = plc::cid(directory.log(&alice.did).last().unwrap()).unwrap();
     let end = plc::sign(&plc::tombstone(&last), &alice.recovery).unwrap();
-    assert!(directory.inside().take(&alice.did, end));
+    directory.inside().take(&alice.did, end);
     let said = refused(&dir, &on);
     assert!(said.contains("ended by its owner"), "{said}");
     assert_eq!(stands(&dir, &alice.did), stood);
@@ -460,7 +460,7 @@ fn an_owner_who_holds_the_keys_is_told_what_to_publish() {
     let state = directory.state(&alice.did).with_method("atproto_kem", &key);
     let last = plc::cid(&directory.log(&alice.did)[0]).unwrap();
     let op = plc::sign(&state.operation(Some(&last)), &alice.recovery).unwrap();
-    assert!(directory.inside().take(&alice.did, op));
+    directory.inside().take(&alice.did, op);
     let (.., seen) = stands(&dir, &alice.did);
     fine(&dir, &on);
     assert!(is_on(&dir, &alice.did));
@@ -684,7 +684,7 @@ fn a_handle_that_another_account_has_stops_it_before_anything_is_published() {
     state.also_known_as = vec!["at://a4.example.com".into()];
     let last = plc::cid(&directory.log(&alice.did)[0]).unwrap();
     let op = plc::sign(&state.operation(Some(&last)), &alice.recovery).unwrap();
-    assert!(directory.inside().take(&alice.did, op));
+    directory.inside().take(&alice.did, op);
     let stood = stands(&dir, &alice.did);
     let on = ["spaces", "on", "s.db", &alice.did, "--plc", &directory.url];
     let said = refused(&dir, &on);
@@ -702,7 +702,7 @@ fn a_handle_that_another_account_has_stops_it_before_anything_is_published() {
     let state = state.with_method("atproto_kem", &secret.public());
     let last = plc::cid(directory.log(&alice.did).last().unwrap()).unwrap();
     let op = plc::sign(&state.operation(Some(&last)), &alice.recovery).unwrap();
-    assert!(directory.inside().take(&alice.did, op));
+    directory.inside().take(&alice.did, op);
     let said = refused(&dir, &on);
     assert!(said.contains("once that is settled"), "{said}");
     assert!(!is_on(&dir, &alice.did));
@@ -749,7 +749,7 @@ fn the_handle_chosen_here_stays_if_the_did_has_it() {
         state.also_known_as = names.iter().map(|name| (*name).to_owned()).collect();
         let last = plc::cid(&directory.log(&did)[0]).unwrap();
         let op = plc::sign(&state.operation(Some(&last)), &recovery).unwrap();
-        assert!(directory.inside().take(&did, op));
+        directory.inside().take(&did, op);
         {
             let store = store(&dir);
             let document = store.did_doc(&the(&store, &did)).unwrap().unwrap();

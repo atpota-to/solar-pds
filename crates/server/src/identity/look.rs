@@ -1,0 +1,158 @@
+//! A look at an account's identity: whether the DID still says what this server goes by.
+
+use super::same_address;
+use super::settling::{Halt, Present, Settling, told};
+use solarpds_drisl::Value;
+use solarpds_repo::plc;
+use solarpds_store::{Error, Here, Known, Maker, Operation, Settled, Then};
+
+/// What a look came to.
+#[derive(Debug, Default)]
+pub struct Look {
+    /// What was on its way before, what became of it, and that in words. If it stays, the
+    /// words say what to do.
+    pub settled: Option<(Maker, Settled, String)>,
+    /// What somebody has to see to, in one line, if there is anything. The store has it as
+    /// well.
+    pub found: Option<String>,
+}
+
+/// What is said if the DID was changed by an operation that this store knows nothing of. It
+/// may have been sent from here all the same, and let go of.
+fn by_others(did: &str) -> String {
+    format!(
+        "{did} was changed by an operation that this store knows nothing of. `solarpds plc look` \
+         shows what it is now. If that was not you: solarpds recover"
+    )
+}
+
+/// Whether anything is in the DID's operations that was not known and is not of the one that
+/// was on its way: that one, or the one that took it back, which stands in the same place
+/// and says what was so before.
+fn is_by_others(now: &Present, known: &Known, kept: Option<&Operation>) -> bool {
+    let Some(before) = &known.chain else {
+        return false;
+    };
+    let mut is_after = false;
+    let mut said: Option<&Value> = None;
+    now.seen
+        .chain
+        .links()
+        .iter()
+        .zip(&now.log)
+        .any(|(link, op)| {
+            let is_ours = kept.is_some_and(|kept| {
+                link.cid == *kept.signed.cid()
+                    || is_after
+                        && link.place == kept.signed.place()
+                        && said.is_some_and(|said| plc::state_of(said) == plc::state_of(op))
+            });
+            is_after = kept.is_some_and(|kept| link.cid == *kept.signed.prev());
+            said = Some(op);
+            !is_ours && !before.links().contains(link)
+        })
+}
+
+/// What somebody has to see to, the worst first. `address` is this server's.
+fn finding(
+    now: &Present,
+    known: &Known,
+    kept: Option<&Operation>,
+    address: &str,
+) -> Option<String> {
+    let did = now.before.did.as_str();
+    let server = now.seen.chain.server();
+    let is_address = server.is_some_and(|server| same_address(server, address));
+    let server = solarpds_fetch::printable(server.unwrap_or("no server").as_bytes(), 200);
+    let is_active = now.before.account == Here::Active;
+    if now.before.account == Here::No {
+        return None;
+    }
+    if now.before.signing.is_none() {
+        return is_address.then(|| {
+            format!(
+                "{did} names this server, which has no key for it, so nothing can be written to it \
+                 anywhere: solarpds recover"
+            )
+        });
+    }
+    if now.is_ended() && is_active {
+        return Some(format!(
+            "{did} has been ended. If that was not you, a key above the one that did it can undo it \
+             for 72 hours: solarpds recover"
+        ));
+    }
+    if !now.before.is_named_by(&now.seen) {
+        // One that left is as it should be.
+        return is_active.then(|| {
+            format!(
+                "{did} names another key than the one here, at {server}, so nothing can be written to \
+                 it here. If you moved it: solarpds deactivate. If not: solarpds recover"
+            )
+        });
+    }
+    // Something that is on its way has it so, and is told of by itself.
+    let is_out = now.before.operation.as_ref();
+    if !is_active && is_out.is_none_or(|kept| kept.maker.then() == Then::Change) {
+        return Some(format!(
+            "{did} names this server, where its account is not active: solarpds activate"
+        ));
+    }
+    if !is_address {
+        return Some(format!(
+            "{did} names this server as {server}, and here it is {address}: solarpds plc change \
+             --hostname"
+        ));
+    }
+    // This is said until the DID changes again: nobody is there to see it each time.
+    let by_others = by_others(did);
+    let is_so = if known.chain.as_ref() == Some(&now.seen.chain) {
+        known.found.as_ref() == Some(&by_others)
+    } else {
+        is_by_others(now, known, kept)
+    };
+    is_so.then_some(by_others)
+}
+
+impl Settling<'_> {
+    /// Looks at the DID of an account: settles what is on its way, unless writes are closed,
+    /// holds what the DID says against what there is here, and writes down what somebody has
+    /// to see to. `address` is this server's, with its `https://`.
+    ///
+    /// What is known of the DID after this decides whether the account takes writes. Only an
+    /// answer counts: if the DID cannot be read, or the answer is older than one before,
+    /// nothing is written down.
+    pub fn look(&self, did: &str, address: &str) -> Result<Look, Halt> {
+        let (mut known, kept) = {
+            let store = self.place.store();
+            (store.known(did)?, store.before(did)?.operation)
+        };
+        let mut look = Look::default();
+        if kept.is_some() {
+            match self.settle(did) {
+                // They are opened after a look, and then it is settled.
+                Err(Halt::Store(Error::WritesClosed)) => {}
+                Err(why) => return Err(why),
+                Ok((settled, now)) => {
+                    look.settled = now.before.operation.as_ref().map(|kept| {
+                        let told = told(did, kept, &settled, &now.seen);
+                        (kept.maker, settled, told)
+                    });
+                }
+            }
+        }
+        self.acting(did, &mut |now| {
+            // What a command has done meanwhile is known by now.
+            if kept.is_none() {
+                known = self.place.store().known(did)?;
+            }
+            let found = finding(now, &known, kept.as_ref(), address);
+            let time = (self.now)();
+            let store = self.place.store();
+            store.looked(&now.before, &now.seen, found.as_deref(), time)?;
+            look.found = found;
+            Ok(())
+        })?;
+        Ok(look)
+    }
+}

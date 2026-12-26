@@ -30,8 +30,7 @@
 use super::memory::short;
 use super::{Failure, Office, passing};
 use crate::oauth::outside::Cache;
-use crate::oauth::sets::document_url;
-use crate::oauth::{Errand, Memory, Missing, NoTurn, Trouble, Wanted, hold};
+use crate::oauth::{Errand, Memory, Missing, NoTurn, Trouble, hold};
 use crate::respond::internal;
 use solarpds_drisl::{Value, from_json};
 use solarpds_repo::{PublicKey, atproto_key};
@@ -427,7 +426,7 @@ fn look_up(errand: &mut Errand<'_>, did: Did<'_>, since_ms: u64) -> Result<Known
     if let Some(found) = look() {
         return found;
     }
-    let Some(url) = document_url(did) else {
+    let Some(document) = memory.directory.document(did) else {
         return Err(Missing::Theirs(Trouble::Unfit(
             "it is no DID that this server can look up",
         )));
@@ -440,7 +439,7 @@ fn look_up(errand: &mut Errand<'_>, did: Did<'_>, since_ms: u64) -> Result<Known
         }
     }
     let fair = errand.has_time();
-    let read = match errand.get(&url, Wanted::Identity) {
+    let read = match errand.document(&document) {
         Ok(document) => {
             // One at a time: see where a client's document is read.
             let _parsing = hold(&memory.parsing);
@@ -450,7 +449,7 @@ fn look_up(errand: &mut Errand<'_>, did: Did<'_>, since_ms: u64) -> Result<Known
         Err(no_turn) => return Err(no_turn),
     };
     if let Err(Trouble::Unreachable(why)) = &read {
-        errand.unreachable(&url, why);
+        errand.unreachable(document.url(), why);
     }
     let read = read.map(Arc::new);
     // What did not come because the time was spent on something else says

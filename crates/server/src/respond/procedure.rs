@@ -11,8 +11,13 @@
 
 use super::auth::{Auth, Credentials, Grant, Needs, OAUTH_SESSION, auth_failure, blob_type};
 use super::budget::{To, repo_points};
-use super::{App, Failure, Handled, JSON, Params, Response, field, internal, invalid, named, with};
+use super::{
+    App, Failure, Handled, JSON, Params, Response, field, internal, invalid, named, went_wrong,
+    with,
+};
 use crate::age::{self, DECLARED_AGE, Day, PERSONAL_DETAILS};
+use crate::moving;
+use crate::oauth::sets::host;
 use crate::oauth::{random, unix_micros, unix_secs};
 use solarpds_drisl::{Cid, Key, Value, from_json, json_string, to_json};
 use solarpds_fetch::clock::TOLERATED;
@@ -42,9 +47,9 @@ pub(crate) const MAX_WRITE_BODY: usize = 2 * 1024 * 1024;
 pub(crate) const MAX_SMALL_BODY: usize = 64 * 1024;
 
 /// Reading the preferences kept for the Bluesky app.
-pub(super) const GET_PREFERENCES: &str = "app.bsky.actor.getPreferences";
+pub(crate) const GET_PREFERENCES: &str = "app.bsky.actor.getPreferences";
 /// Replacing them.
-pub(super) const PUT_PREFERENCES: &str = "app.bsky.actor.putPreferences";
+pub(crate) const PUT_PREFERENCES: &str = "app.bsky.actor.putPreferences";
 
 /// What a procedure's body is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +63,7 @@ pub(crate) enum Takes {
 /// The procedures this server answers, with what each takes and needs. One
 /// that needs an access token has a line in [`Auth::may_ask`] too, to say
 /// what an app signed in with OAuth needs for it.
-pub(super) const PROCEDURES: [(&str, Takes, Needs); 9] = [
+pub(crate) const PROCEDURES: [(&str, Takes, Needs); 9] = [
     (
         "com.atproto.server.createSession",
         Takes::Json(MAX_SMALL_BODY),
@@ -115,7 +120,7 @@ type SignedIn = fn(&App, &Auth, &Params<'_>) -> Handled;
 
 /// The queries that need an access token. Each has a line in
 /// [`Auth::may_ask`], as above.
-pub(super) const SIGNED_IN: [(&str, SignedIn); 3] = [
+pub(crate) const SIGNED_IN: [(&str, SignedIn); 3] = [
     ("com.atproto.server.getSession", get_session),
     (GET_PREFERENCES, get_preferences),
     ("com.atproto.server.getServiceAuth", get_service_auth),
@@ -141,7 +146,7 @@ pub(crate) struct Call {
     pub content_type: Option<String>,
 }
 
-pub(super) fn text<'v>(value: &'v Value, name: &str) -> Option<&'v str> {
+pub(crate) fn text<'v>(value: &'v Value, name: &str) -> Option<&'v str> {
     match value.get(name) {
         Some(Value::Text(text)) => Some(text),
         _ => None,
@@ -204,8 +209,24 @@ pub(crate) fn new_token_id() -> Result<String, Failure> {
     Ok(token::base64url(&random::<32>().map_err(internal)?))
 }
 
+/// Whether a DID's document says that its account is at this server.
+fn is_at_us(app: &App, document: &[u8], did: &str) -> bool {
+    let document = Value::decode(document).ok();
+    let host = document.as_ref().and_then(|it| host(it, did));
+    host.zip(app.did.strip_prefix("did:web:"))
+        .is_some_and(|(host, ours)| host.eq_ignore_ascii_case(ours))
+}
+
 /// The answer to signing in or refreshing: the tokens and who it is.
-fn session_answer(app: &App, account: &Account, access: Option<(&str, &str)>) -> Handled {
+///
+/// The document of the account's DID goes with it only if it names this server. The
+/// reference's client asks whichever server that names from then on, and that is the old
+/// one until an account that comes here is active.
+pub(crate) fn session_answer(
+    app: &App,
+    account: &Account,
+    access: Option<(&str, &str)>,
+) -> Handled {
     let mut body = Vec::with_capacity(1024);
     body.push(b'{');
     if let Some((access, refresh)) = access {
@@ -221,7 +242,9 @@ fn session_answer(app: &App, account: &Account, access: Option<(&str, &str)>) ->
     );
     body.push(b',');
     field(&mut body, "did", &account.did);
-    if let Some(doc) = app.store.did_doc(account)? {
+    if let Some(doc) = app.store.did_doc(account)?
+        && is_at_us(app, &doc, &account.did)
+    {
         body.extend_from_slice(b",\"didDoc\":");
         to_json(&doc, &mut body).map_err(internal)?;
     }
@@ -331,6 +354,13 @@ fn create_session(app: &App, body: &Value) -> Handled {
         Err(_) => None,
     }
     .ok_or_else(refused)?;
+    // The pass of a door. It opens nothing unless the owner has opened one, and a wrong
+    // one is refused as any password is: a tool tries its own before there is an account.
+    if password_shape(password) == Some(PasswordShape::MovePass) {
+        let door = moving::sign_in(app, &account.did, password)?.ok_or_else(refused)?;
+        let (access, refresh) = moving::tokens(app, &account.did, &door)?;
+        return session_answer(app, &account, Some((&access, &refresh)));
+    }
     let found = app
         .store
         .check_app_password(&account, password)?
@@ -350,8 +380,16 @@ fn create_session(app: &App, body: &Value) -> Handled {
 }
 
 fn refresh_session(app: &App, auth: &Auth) -> Handled {
-    let Grant::Refresh { id } = &auth.grant else {
-        return Err(internal("a refresh without its token"));
+    let id = match &auth.grant {
+        Grant::Refresh { id } => id,
+        Grant::Moving { .. } => {
+            let door = moving::door(app, auth)?.ok_or_else(moving::not_for_a_move)?;
+            let (access, refresh) = moving::tokens(app, &auth.account.did, &door)?;
+            return session_answer(app, &auth.account, Some((&access, &refresh)));
+        }
+        Grant::AppPassword { .. } | Grant::Oauth { .. } => {
+            return Err(internal("a refresh without its token"));
+        }
     };
     let candidate = new_token_id()?;
     let now = unix_secs();
@@ -380,9 +418,14 @@ fn refresh_session(app: &App, auth: &Auth) -> Handled {
     session_answer(app, &refreshed.account, Some((&access, &refresh)))
 }
 
+/// Signs out. A session of a move has nothing here to be ended but its door, which is the
+/// owner's to close: a tool signs out between one part of a move and the next.
 fn delete_session(app: &App, auth: &Auth) -> Handled {
-    if let Grant::Refresh { id } = &auth.grant {
-        app.store.revoke_refresh_token(id)?;
+    match &auth.grant {
+        Grant::Refresh { id } => {
+            app.store.revoke_refresh_token(id)?;
+        }
+        Grant::Moving { .. } | Grant::AppPassword { .. } | Grant::Oauth { .. } => {}
     }
     Ok(nothing())
 }
@@ -481,7 +524,15 @@ pub(crate) fn protected_method(lxm: &str) -> bool {
 /// Compared without regard to case, as above.
 pub(crate) fn privileged_method(lxm: &str) -> bool {
     let lxm = lxm.to_ascii_lowercase();
-    lxm.starts_with("chat.bsky.") || lxm == "com.atproto.server.createaccount"
+    lxm.starts_with("chat.bsky.")
+}
+
+/// Whether a method makes an account at another server, for a token that says whose it is
+/// to be. With one the account can be had there, so none is made for an app, and one for a
+/// tool that moves the account only through a door out. Compared without regard to case, as
+/// above.
+fn makes_an_account(lxm: &str) -> bool {
+    lxm.eq_ignore_ascii_case("com.atproto.server.createAccount")
 }
 
 /// A service token, signed with the account's own key, for another service
@@ -510,7 +561,14 @@ fn get_service_auth(app: &App, auth: &Auth, params: &Params<'_>) -> Handled {
                 "cannot request a service auth token for the following protected method: {lxm}"
             )));
         }
-        if auth.lacks_privilege(lxm) {
+        if auth.moving().is_none() && makes_an_account(lxm) {
+            return Err(invalid(
+                "No session gets a token that makes the account at another server. It goes there \
+                 with `solarpds move-out`, or through `solarpds let-out`, at the machine this \
+                 server runs on.",
+            ));
+        }
+        if auth.moving().is_none() && auth.lacks_privilege(lxm) {
             return Err(invalid(format!(
                 "insufficient access to request a service auth token for the following method: {lxm}"
             )));
@@ -520,7 +578,10 @@ fn get_service_auth(app: &App, auth: &Auth, params: &Params<'_>) -> Handled {
             "insufficient access to request a service auth token for every method of {did}"
         )));
     }
-    auth.may_call(&aud, lxm.as_deref().unwrap_or("*"))?;
+    if auth.moving().is_none() {
+        moving::not_leaving(app, &auth.account)?;
+        auth.may_call(&aud, lxm.as_deref().unwrap_or("*"))?;
+    }
     let now = unix_secs();
     let exp = match params.optional("exp")? {
         None => now + 60,
@@ -547,6 +608,9 @@ fn get_service_auth(app: &App, auth: &Auth, params: &Params<'_>) -> Handled {
             exp
         }
     };
+    if auth.moving().is_some() {
+        moving::may_have_token(app, auth, &aud, lxm.as_deref(), exp)?;
+    }
     let jti: String = new_token_id()?.chars().take(32).collect();
     let mut claims = format!("{{\"iat\":{now},").into_bytes();
     field(&mut claims, "iss", &auth.account.did);
@@ -573,7 +637,8 @@ fn get_service_auth(app: &App, auth: &Auth, params: &Params<'_>) -> Handled {
                 claims.push(b',');
                 field(&mut claims, OAUTH_SESSION, &session.to_string());
             }
-            Grant::Refresh { .. } => {}
+            // The one goes to no server, and the other to none but the new one.
+            Grant::Refresh { .. } | Grant::Moving { .. } => {}
         }
     }
     claims.push(b'}');
@@ -1156,8 +1221,11 @@ const MAX_UNUSED_BYTES: u64 = 1024 * 1024 * 1024;
 /// refer to it.
 pub(crate) fn finish_upload(app: &App, call: &Call, auth: &Auth, intake: Intake) -> Response {
     // The store was let go of while the bytes came in.
-    if let Err(ended) = auth.still_there(app) {
-        return super::failed(&ended);
+    let taken = auth
+        .still_there(app)
+        .and_then(|()| moving::takes_blob(app, auth, &intake));
+    if let Err(refused) = taken {
+        return super::failed(&refused);
     }
     let mime = blob_type(call.content_type.as_deref());
     let now = std::time::SystemTime::now()
@@ -1192,13 +1260,15 @@ pub(crate) fn finish_upload(app: &App, call: &Call, auth: &Auth, intake: Intake)
 }
 
 /// The answer when an upload fails for a reason that is here and not in what was sent. The
-/// log has the reason, and what was being done.
+/// log has the reason, and what was being done, unless the store takes nothing just now or
+/// not for this account.
 pub(crate) fn upload_failed(what: &str, e: &BlobError) -> Response {
-    super::log(format_args!("{what}: {e}"));
-    if matches!(e, BlobError::Store(e) if e.is_full()) {
-        return super::failed(&super::no_room());
-    }
-    super::refusal(500, "InternalServerError", "Internal Server Error")
+    let (refused, is_full) = match e {
+        BlobError::Store(e) => (super::refused(e), e.is_full()),
+        _ => (None, false),
+    };
+    let failure = refused.unwrap_or_else(|| went_wrong(&format_args!("{what}: {e}"), is_full));
+    super::failed(&failure)
 }
 
 /// A request without a body that a procedure needs, or with one too large.
