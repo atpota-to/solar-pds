@@ -390,7 +390,7 @@ fn the_fall_of_a_night() {
     let night = hours(&[80, 85, 88, 86, 84, 82, 79, 77, 75], &sun);
     let fall = last_fall(&night).unwrap();
     assert_eq!((fall.from, fall.to), (3 * HOUR, 9 * HOUR));
-    assert_eq!((fall.points, fall.draw.mwh()), (13, Some(24_000)));
+    assert_eq!((fall.points, fall.dark), (13, true));
     assert_eq!(fall.lasts(75), 6 * HOUR * 75 / 13);
     // Too little to say anything by, and an hour that is not there.
     assert_eq!(last_fall(&hours(&[60, 59, 58, 57], &[0; 4])), None);
@@ -407,6 +407,51 @@ fn the_fall_of_a_night() {
     let long: Vec<u8> = (60..=99).rev().collect();
     let fall = last_fall(&hours(&long, &[0; 40])).unwrap();
     assert_eq!((fall.to - fall.from, fall.to), (14 * HOUR, 40 * HOUR));
+}
+
+/// More may be drawn by day, and a little sun does not make up for it.
+#[test]
+fn a_battery_that_falls_faster_by_day_than_by_night_falls_as_it_does_now() {
+    // From eight in the evening: twelve dark hours by 1.2 an hour, and then six grey ones.
+    let mut levels: Vec<u8> = (0..=12).map(|n| 78 - n * 6 / 5).collect();
+    let mut sun = vec![0; 13];
+    levels.extend([58, 52, 47, 41, 36, 30]);
+    sun.extend([1_500; 6]);
+    let fall = last_fall(&hours(&levels, &sun)).unwrap();
+    // The last two hours are enough to go by, and are what it does now.
+    assert_eq!((fall.from, fall.to), (17 * HOUR, 19 * HOUR));
+    assert_eq!((fall.points, fall.lasts(30) / HOUR), (11, 5));
+    assert!(!fall.dark);
+
+    // Slowly, it takes some hours to say so.
+    levels.truncate(13);
+    levels.extend([62, 60, 59, 57]);
+    sun.truncate(17);
+    let fall = last_fall(&hours(&levels, &sun)).unwrap();
+    assert_eq!((fall.from, fall.to), (14 * HOUR, 17 * HOUR));
+    assert_eq!(fall.points, 5);
+
+    // As slowly as at night, or up and down again, and it is the night that tells.
+    for day in [[63, 62, 61, 60], [70, 72, 71, 70]] {
+        levels.truncate(13);
+        levels.extend(day);
+        let fall = last_fall(&hours(&levels, &sun)).unwrap();
+        assert_eq!((fall.from, fall.to), (HOUR, 13 * HOUR), "{day:?}");
+    }
+    // A kettle at one o'clock is forgotten by five.
+    for (after, is_dark) in [(3, false), (4, true)] {
+        levels.truncate(13);
+        levels.push(50);
+        levels.extend(vec![50; after]);
+        let fall = last_fall(&hours(&levels, &[&*sun, &[1_500; 9]].concat())).unwrap();
+        assert_eq!(fall.dark, is_dark, "{after}");
+    }
+    // Nothing is made up for an hour that is not there.
+    levels.truncate(13);
+    levels.extend([58, 52, 47, 41]);
+    let mut hole = hours(&levels, &sun);
+    hole.remove(1);
+    assert_eq!(last_fall(&hole).unwrap().to, 13 * HOUR);
 }
 
 #[test]

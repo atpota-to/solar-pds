@@ -272,7 +272,8 @@ fn is(html: &mut Html, now: &Now, last: &Last<'_>) {
     html.put("</p>");
 
     // Not from what the battery holds and what is drawn, which leaves out what it uses
-    // itself: from how it fell in the last night, or in whatever was like one.
+    // itself: from how it fell in the last night, or in the last few hours if that was
+    // faster.
     let (_, over) = split(&now.hours, now.hour());
     let (Some(battery @ 1..), Some(fall)) = (battery, last_fall(over)) else {
         return;
@@ -280,14 +281,19 @@ fn is(html: &mut Html, now: &Now, last: &Last<'_>) {
     let rate = i64::from(fall.points) * 1_000 * HOUR / (fall.to - fall.from).max(1);
     tell(
         html,
-        "<p>It last fell by \u{1}% an hour, between \u{1} and \u{1}. At that rate",
+        "<p>It fell by \u{1}% an hour between \u{1} and \u{1}",
         &[
             Tenths(rate.unsigned_abs()),
             Clock(fall.from),
             Clock(fall.to),
         ],
     );
-    if sun.is_some() {
+    if fall.to < now.today() {
+        // Else it reads as if it had been in the last night.
+        tell(html, " on \u{1}", &[Day(fall.to)]);
+    }
+    html.put(". At that rate");
+    if sun.is_some() && fall.dark {
         html.put(", and with nothing coming in,");
     }
     let hours = (fall.lasts(battery) - last.age) / HOUR;
@@ -950,7 +956,7 @@ mod tests {
         assert_eq!(
             main,
             "Battery 65%, read 2 minutes ago. 27_W comes in from the sun and about 5_W is drawn. \
-             It last fell by 2.2% an hour, between 18:00 and 08:00. At that rate, and with \
+             It fell by 2.2% an hour between 18:00 and 08:00. At that rate, and with \
              nothing coming in, it would be empty in about 29 hours. [again] \
              The last 24 hours 14 20 02 08 14 The bars are sun in, the line is draw. The top is \
              27.7_W, in the hour from 12:00. Hours by UTC. \
@@ -1003,7 +1009,7 @@ mod tests {
         assert!(main.contains("04 no reading no reading no reading 03 no"));
         // A gap ends the fall as well.
         assert!(
-            main.contains("fell by 2.2% an hour, between 17:00 and 02:00."),
+            main.contains("fell by 2.2% an hour between 17:00 and 02:00."),
             "{main}"
         );
     }
@@ -1108,7 +1114,7 @@ mod tests {
         let [bar, main, side] = words(&alone);
         assert_eq!(bar, "65%, just now");
         assert!(main.starts_with(
-            "Battery 65%, read just now. It last fell by 2.1% an hour, between 19:00 and 09:00. \
+            "Battery 65%, read just now. It fell by 2.1% an hour between 19:00 and 09:00. \
              At that rate it would be empty in about 31 hours. [again] The last 24 hours Hours \
              by UTC. Hour by hour Hour Battery 13 65% 12 61%"
         ));
@@ -1203,9 +1209,9 @@ mod tests {
         assert_eq!(
             sentences(&full),
             "Battery 100%, read 2 minutes ago. 0_W comes in from the sun and about 5_W is drawn. \
-             It is full. A full station may say that nothing comes in. It last fell by 2.2% an \
-             hour, between 18:00 and 08:00. At that rate, and with nothing coming in, it would be \
-             empty in about 45 hours."
+             It is full. A full station may say that nothing comes in. It fell by 2.2% an hour \
+             between 18:00 and 08:00. At that rate, and with nothing coming in, it would be empty \
+             in about 45 hours."
         );
         let full = full.reading(130, |read| read.sun = None);
         assert!(!sentences(&full).contains("It is full."));
@@ -1225,6 +1231,9 @@ mod tests {
         let [_, main, side] = words(&now);
         assert!(main.contains(" 01 07 13 19 01 "), "{main}");
         assert!(main.contains("Hours by UTC-8.") && main.contains("Hour Sun in Draw Battery 00 "));
+        // It ended to fall on the day before, which is said.
+        let fell = "It fell by 2.2% an hour between 05:00 and 19:00 on Fri_25_Dec. At that rate";
+        assert!(main.contains(fell), "{main}");
         // There is no day yet that is not over.
         assert!(
             main.ends_with(

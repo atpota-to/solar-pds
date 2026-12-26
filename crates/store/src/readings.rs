@@ -151,7 +151,7 @@ fn speaks_for(measured: Option<u32>, was: Option<i64>, same_boot: bool, now: i64
     })
 }
 
-/// How the battery last fell while nothing came in.
+/// How the battery fell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fall {
     /// When it began to, by the clock on the wall.
@@ -160,8 +160,8 @@ pub struct Fall {
     pub to: i64,
     /// By how many points of a hundred.
     pub points: u8,
-    /// What went out meanwhile, as far as it was measured.
-    pub draw: Flow,
+    /// Whether nothing came in meanwhile.
+    pub dark: bool,
 }
 
 /// By how many points it has to fall to say anything: a percentage is whole, so of five
@@ -171,18 +171,50 @@ const LEAST_POINTS: u8 = 5;
 const LEAST_HOURS: usize = 2;
 /// The most.
 const MOST_HOURS: usize = 14;
+/// The most that are looked at for how it falls just now. Whatever drew a lot for an hour is
+/// forgotten after these.
+const LATELY_HOURS: usize = 4;
 /// Less than this, in thousandths of a watt, is nothing coming in.
 const DARK: u32 = 500;
 
 impl Fall {
+    /// How it fell from the end of the oldest of these hours to that of the newest, which is
+    /// first, if that is enough to say anything by and there is no gap in them.
+    fn over(hours: &[PowerSum], dark: bool) -> Option<Fall> {
+        let (last, first) = (hours.first()?, hours.last()?);
+        let points = first.battery?.saturating_sub(last.battery?);
+        let took = last.at - first.at;
+        let is_whole = usize::try_from(took / HOUR).is_ok_and(|n| n + 1 == hours.len());
+        (is_whole && hours.len() > LEAST_HOURS && points >= LEAST_POINTS).then_some(Fall {
+            from: first.at + HOUR,
+            to: last.at + HOUR,
+            points,
+            dark,
+        })
+    }
+
     /// In how many seconds a battery with this much left is empty at this rate.
     pub fn lasts(&self, battery: u8) -> i64 {
         (self.to - self.from) * i64::from(battery) / i64::from(self.points.max(1))
     }
 }
 
-/// Looks for it in whole hours that are over, the newest first.
+/// How it falls, by whole hours that are over, the newest first: as in the last hours in
+/// which nothing came in, or as in the last few of all, if that was faster.
+///
+/// By night only what is drawn counts, so that is the rate to go by for the next one. But
+/// more may be drawn by day, and under a grey sky the little that comes in does not make up
+/// for it.
 pub fn last_fall(hours: &[PowerSum]) -> Option<Fall> {
+    let night = in_the_dark(hours)?;
+    // Over as few hours as it takes to say anything.
+    let lately = (LEAST_HOURS..=LATELY_HOURS).find_map(|n| Fall::over(hours.get(..=n)?, false));
+    let is_faster = |fall: &Fall| fall.to > night.to && fall.lasts(100) < night.lasts(100);
+    Some(lately.filter(is_faster).unwrap_or(night))
+}
+
+/// Looks for the last hours in which it fell while nothing came in.
+fn in_the_dark(hours: &[PowerSum]) -> Option<Fall> {
     let mut end = 0;
     while end + 1 < hours.len() {
         let mut n = end;
@@ -200,18 +232,8 @@ pub fn last_fall(hours: &[PowerSum]) -> Option<Fall> {
             }
             n += 1;
         }
-        let (first, last) = (hours.get(n)?, hours.get(end)?);
-        if let (Some(before), Some(after)) = (first.battery, last.battery) {
-            let points = before.saturating_sub(after);
-            if n - end >= LEAST_HOURS && points >= LEAST_POINTS {
-                let draw = hours.get(end..n)?.iter();
-                return Some(Fall {
-                    from: first.at + HOUR,
-                    to: last.at + HOUR,
-                    points,
-                    draw: draw.fold(Flow::default(), |all, hour| all.and(hour.draw)),
-                });
-            }
+        if let Some(fall) = Fall::over(hours.get(end..=n)?, true) {
+            return Some(fall);
         }
         end = n.max(end + 1);
     }
