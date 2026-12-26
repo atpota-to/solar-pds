@@ -272,6 +272,8 @@ impl Store {
     /// directory did not take the operation: if another run was about to send it since,
     /// that one may have had it taken, and nothing is forgotten.
     ///
+    /// The keys are off the disk afterwards, unless somebody was reading just then.
+    ///
     /// Refused while writes are closed.
     pub fn forget_begun_account(&self, did: &str, only_if_unsent: bool) -> Result<bool, Error> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
@@ -281,6 +283,7 @@ impl Store {
         }
         let gone = remove(&tx, did)?;
         tx.commit()?;
+        self.empty_log();
         Ok(gone)
     }
 }

@@ -574,6 +574,10 @@ pub(crate) fn prepare(conn: &Connection, create: bool) -> Result<bool, Error> {
     conn.pragma_update(None, "cache_size", -i64::from(CACHE_KIB))?;
     // Do not let the log file stay large after a big transaction.
     conn.pragma_update(None, "journal_size_limit", 4 * 1024 * 1024)?;
+    // What is deleted is written over with zeros in the pages that are written anyway.
+    // Not in the ones that are let go as a whole: `ON` would write those too, which
+    // costs a tenth more for each post once old events are cleared with it.
+    conn.pragma_update(None, "secure_delete", "FAST")?;
     // Scratch space for sorting goes to disk next to the store, not to a
     // temporary directory that on a small board is often memory.
     conn.pragma_update(None, "temp_store", "FILE")?;

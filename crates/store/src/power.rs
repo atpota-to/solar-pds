@@ -288,7 +288,14 @@ impl Store {
         }
     }
 
-    /// The same, as far as the disk has room for it.
+    /// The same after a key was taken out, since the log has the pages as they were
+    /// before. Done as well as can be: what is asked for has been written already, and
+    /// a log that somebody is reading just now is written over as it goes on.
+    pub(crate) fn empty_log(&self) {
+        let _ = self.checkpoint();
+    }
+
+    /// The same as [`Store::checkpoint`], as far as the disk has room for it.
     fn checkpoint_once(&self) -> Result<(), Error> {
         // A tenth of a second at most behind a writer or a reader, not the
         // five seconds other work waits: while the checkpoint waits it holds

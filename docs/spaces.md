@@ -61,8 +61,8 @@ Somebody who is taken off the list is refused the next time, and until then
 what they have still opens the space. What they read before stays with them.
 
 Deleting a record takes it out of everything the server answers. The file
-on the disk may have its bytes until something else is written over them,
-since SQLite is not told to wipe them.
+on the disk may have its bytes, or some of them, until something else is written
+over them: [the store](store.md#what-is-there) says which.
 
 What others learn without being let in:
 

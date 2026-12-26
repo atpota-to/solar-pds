@@ -607,6 +607,9 @@ impl Store {
     /// commits. The key is the account itself: whoever has the store file
     /// can sign as the account.
     ///
+    /// The one there was is off the disk afterwards, unless somebody was reading just
+    /// then, and still in every copy that was made of the store.
+    ///
     /// Refused if the store's files can be read by other users.
     pub fn set_signing_key(&self, did: &str, key: &SigningKey) -> Result<(), Error> {
         self.check_private()?;
@@ -620,6 +623,7 @@ impl Store {
             return Err(Error::NoSuchAccount);
         }
         tx.commit()?;
+        self.empty_log();
         Ok(())
     }
 

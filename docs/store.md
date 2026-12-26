@@ -111,6 +111,26 @@ gives its `-wal` and `-shm` files the same mode. A signing key is refused in
 a store that other users can read, such as one that an older version made, and
 so is a write; `chmod 600` on the three files puts that right.
 
+What is taken out of the store is written over with zeros where it was, if it
+was in a page that has something else in it still (`PRAGMA secure_delete =
+FAST`). What stays on the disk until something else needs the room:
+
+- a page that is let go as a whole, as those of a record larger than 4 KB are
+  and as happens when much is deleted at once;
+- the pages as they were before, in the write-ahead log, until that is written
+  over. It is emptied when `signing-key` replaces a key and when `create-account
+  --forget` gives an account up, so those keys are off the disk at once, unless
+  something was reading the store in that moment;
+- whatever an older version deleted;
+- the blocks that an SD card or an SSD itself puts away and does not write over,
+  and every copy that was made of the store.
+
+`ON` would write over the first as well. Measured on 26 December 2026 on x86-64,
+that costs 11 per cent more bytes for a post once the event log clears an old
+event with each, 4 per cent for a delete in a repo of 2,000 records and nothing
+for a post before that; `FAST` costs nothing. On an SD card that is a tenth of
+its life, for bytes that whoever has the card finds in its spare blocks anyway.
+
 The pictures of spaces are as private as the store, so an account's folder in
 `<store>.blobs` is its owner's alone too. One that others can look into, as
 older versions made them, is closed the next time the store is opened, if it
