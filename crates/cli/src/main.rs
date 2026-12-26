@@ -176,16 +176,19 @@
 //! `move-in` stops if the repo here is newer than the one there, which
 //! `--replace-posts` has it replace all the same.
 //!
-//! `let-in` and `let-out` have the running server do the same with a tool of others, over
-//! the network: with goat, PDS MOOver, or the `move-out` of another Solar PDS. Each opens a
-//! door for one account, one way and a time, 24 hours unless `--hours` says otherwise and
-//! seven days at most, and prints a pass that opens it, once. Until then nobody can have
-//! the server do any of it, whatever they are signed in with. The same command on a door
-//! that is open changes what is named, `--new-pass` makes another pass, and `--close`
-//! closes it. `let-in` needs no account here yet. `let-out` needs a rotation key in the DID
-//! that is the owner's own and stands above this server's, since whoever has the pass and
-//! the code that `--code` prints has the account; from the first time that somebody signs
-//! in with the pass, nothing can be written to the account until it has gone or the door is
+//! `let-in` and `let-out` have the running server do the same with a tool of others,
+//! over the network: with goat, PDS MOOver, or the `move-out` of another Solar PDS. Each
+//! opens a door for one account, one way and a time, 24 hours unless `--hours` says
+//! otherwise and seven days at most, and prints a pass that opens it, once. Until then
+//! nobody can have the server do any of it, whatever they are signed in with. The same
+//! command on a door that is open changes what is named, `--new-pass` makes another
+//! pass, and `--close` closes it. If a tool was given an operation at a door out by
+//! then, `--close` has the directory take another in its place, and with `--forget` as
+//! well it is let go of where that cannot be had: whoever has it can still send it.
+//! `let-in` needs no account here yet. `let-out` needs a rotation key in the DID that is
+//! the owner's own and stands above this server's, since whoever has the pass and the
+//! code that `--code` prints has the account; from the first time that somebody signs in
+//! with the pass, nothing can be written to the account until it has gone or the door is
 //! closed. It takes nothing along of what the account has in spaces, as `move-out` does.
 //!
 //! What the account has in spaces moves with it both ways: the policy and the
@@ -320,6 +323,7 @@ mod number_past;
 mod plc;
 mod power;
 mod recovering;
+mod settling;
 mod spaces;
 
 use solarpds_drisl::{Value, from_json};

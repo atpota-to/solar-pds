@@ -18,12 +18,12 @@ pub use r#in::let_in;
 pub use out::let_out;
 
 use crate::moving::{handle_free, typed, writes_open};
+use crate::settling::{halted, settling, taken_back};
 use crate::{USAGE, creating, not_made, now_micros, open};
-use solarpds_drisl::Value;
 use solarpds_repo::PublicKey;
 use solarpds_repo::plc::State;
-use solarpds_server::plc_directory;
-use solarpds_store::{Before, DOOR_BYTES, Door, Error, MAX_DOOR_HOURS, Seen, Store, Terms};
+use solarpds_server::identity::{Halt, Present, same_address};
+use solarpds_store::{DOOR_BYTES, Door, Error, MAX_DOOR_HOURS, Maker, Store, Terms};
 use solarpds_syntax::{Did, Handle};
 
 /// Gives what follows a flag.
@@ -84,8 +84,8 @@ impl<'a> Told<'a> {
 
     /// What was said of the door before, if it is open, with what is said now that both
     /// commands have.
-    fn terms(&self, found: &Found) -> Terms {
-        let mut terms = match &found.door {
+    fn terms(&self, found: &Found<'_>) -> Terms {
+        let mut terms = match found.door {
             Some(door) => door.terms.clone(),
             None => Terms {
                 to: None,
@@ -98,7 +98,7 @@ impl<'a> Told<'a> {
                 most: DOOR_BYTES,
             },
         };
-        terms.directory.clone_from(&found.directory);
+        terms.directory.clone_from(&found.now.directory);
         terms.leave_missing_blobs |= self.leave_missing_blobs;
         if let Some(handle) = self.handle {
             terms.handle = Some(handle.to_owned());
@@ -164,26 +164,31 @@ struct Whose<'a> {
 }
 
 /// What there is of a DID, here and at the directory.
-struct Found {
-    /// What is here.
-    before: Before,
+struct Found<'a> {
+    /// All of it.
+    now: &'a Present,
     /// The door that is open, if one is.
-    door: Option<Door>,
-    /// The directory that was asked: the one that is named, or that was when the door was
-    /// opened.
-    directory: String,
-    /// What the directory says, checked.
-    seen: Seen,
+    door: Option<&'a Door>,
     /// What the last operation makes of the DID.
-    state: State,
+    state: &'a State,
+}
+
+impl<'a> Found<'a> {
+    /// That of a DID that has not been ended.
+    fn of(now: &'a Present, store: &Store) -> Result<Found<'a>, String> {
+        let time = store.latest_time(now_micros()?);
+        let time = time.map_err(|e| e.to_string())?;
+        let state = now.state.as_ref();
+        Ok(Found {
+            now,
+            door: now.before.door.as_ref().filter(|door| time < door.end),
+            state: state.ok_or_else(|| format!("{} has been tombstoned", now.before.did))?,
+        })
+    }
 }
 
 /// The most rotation keys that a DID has.
 const MOST_KEYS: usize = 5;
-
-/// How often the directory is asked before the command gives up, when something else changes
-/// the same account meanwhile.
-const TURNS: usize = 3;
 
 impl Whose<'_> {
     /// One of the two commands with the store and the DID, as it is typed.
@@ -191,55 +196,52 @@ impl Whose<'_> {
         format!("solarpds {name} {} {}", typed(self.path), self.did)
     }
 
-    /// Looks at what there is of the account here, and then asks the directory.
-    fn find(&self, directory: Option<&str>) -> Result<Found, String> {
-        let before = self.store.before(&self.did).map_err(|e| e.to_string())?;
-        let time = self.store.latest_time(now_micros()?);
-        let time = time.map_err(|e| e.to_string())?;
-        let door = before.door.clone().filter(|door| time < door.end);
-        let directory = directory
-            .or(door.as_ref().map(|door| door.terms.directory.as_str()))
-            .unwrap_or(plc_directory::DEFAULT)
-            .to_owned();
-        let log: Vec<Value> = plc_directory::log(&directory, &self.did)?;
-        let (seen, state) =
-            Seen::checked(&self.did, &log).map_err(|e| format!("{}: {e}", self.did))?;
-        let state = state.ok_or_else(|| format!("{} has been tombstoned", self.did))?;
-        Ok(Found {
-            before,
-            door,
-            directory,
-            seen,
-            state,
-        })
-    }
-
     /// Opens the door, or changes what is said of the one that is open, and says until when
     /// it is there and what its pass is. `terms` looks at what there is, and says what the
-    /// door is for or why there is to be none.
+    /// door is for or why there is to be none. `more` says what follows.
     fn open(
         &self,
         told: &Told<'_>,
-        terms: &dyn Fn(&Found) -> Result<Terms, String>,
-    ) -> Result<(Found, Door), String> {
+        terms: &dyn Fn(&Found<'_>) -> Result<Terms, String>,
+        more: &dyn Fn(&Found<'_>, &Terms) -> Result<(), String>,
+    ) -> Result<(), String> {
         writes_open(&self.store, self.path)?;
         handle_free(&self.store, told.handle, &self.did)?;
-        let mut turns = 1;
-        let (found, door, pass) = loop {
-            let found = self.find(told.directory)?;
-            let opened = self.store.open_door(
-                &found.before,
-                &found.seen,
-                &terms(&found)?,
+        let settling = settling(&self.store, told.directory);
+        let halted = |why| halted(&self.did, why);
+        // What was on its way may have landed since. If not, the store says for which one a
+        // door can be opened.
+        let before = self.store.before(&self.did).map_err(|e| e.to_string())?;
+        if before.operation.is_some() {
+            match settling.ready(&self.did) {
+                Ok(_) | Err(Halt::Store(Error::OnItsWay(Maker::LetOut))) => {}
+                Err(why) => return Err(halted(why)),
+            }
+        }
+        let mut opened = None;
+        let now = settling.acting(&self.did, &mut |now| {
+            let found = Found::of(now, &self.store).map_err(Halt::Unfit)?;
+            let asked = &now.directory;
+            if told.directory.is_some_and(|it| !same_address(it, asked)) {
+                return Err(Halt::Unfit(format!(
+                    "the door of {} goes by the PLC directory at {asked}: close it first",
+                    self.did
+                )));
+            }
+            opened = Some(self.store.open_door(
+                &now.before,
+                &now.seen,
+                &terms(&found).map_err(Halt::Unfit)?,
                 told.hours,
                 told.new_pass,
-                now_micros()?,
-            );
-            match opened {
-                Ok((door, pass)) => break (found, door, pass),
-                Err(Error::Moved | Error::Behind) if turns < TURNS => turns += 1,
-                Err(e) => return Err(format!("{}: {e}", self.did)),
-            }
+                now_micros().map_err(Halt::Unfit)?,
+            )?);
+            Ok(())
+        });
+        let now = now.map_err(halted)?;
+        let found = Found::of(&now, &self.store)?;
+        let Some((door, pass)) = opened else {
+            return Ok(());
         };
         println!(
             "The door {} {} for {} is open until {}.",
@@ -262,29 +264,21 @@ impl Whose<'_> {
                 "Its pass is the one from before, which is kept nowhere: --new-pass makes another."
             ),
         }
-        Ok((found, door))
+        more(&found, &door.terms)
     }
 
-    /// Closes the door, if there is one.
-    fn close(&self, forget: bool) -> Result<(), String> {
-        let mut turns = 1;
-        let door = loop {
-            let before = self.store.before(&self.did).map_err(|e| e.to_string())?;
-            match self.store.close_door(&before, forget) {
-                Ok(()) => break before.door,
-                Err(Error::Moved) if turns < TURNS => turns += 1,
-                Err(e @ Error::OnItsWay(_)) => {
-                    // What is on its way is taken back first, by an operation that undoes it.
-                    return Err(format!(
-                        "{}: {e}. {}",
-                        self.did,
-                        not_made("taking it back with --close")
-                    ));
-                }
-                Err(e) => return Err(format!("{}: {e}", self.did)),
-            }
-        };
-        match door {
+    /// Closes the door, if there is one, and takes back what was signed or sent at it.
+    fn close(&self, directory: Option<&str>, forget: bool) -> Result<(), String> {
+        // What does not read is told of by what comes next.
+        let before = self.store.before(&self.did).ok();
+        let settling = settling(&self.store, directory);
+        let end = settling.take_back(&self.did, false, None, forget);
+        taken_back(
+            self.path,
+            &self.did,
+            end.map_err(|why| halted(&self.did, why))?,
+        )?;
+        match before.and_then(|before| before.door) {
             Some(door) => println!(
                 "The door {} of {} is closed, and whoever came through it is signed out.",
                 name(&door),

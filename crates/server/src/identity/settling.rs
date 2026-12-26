@@ -10,7 +10,7 @@
 //! No answer to the sending of an operation is taken for what became of it. The
 //! directory's own operations say that, read back as patiently as in [`super::PAUSES`].
 
-use super::{PAUSES, own_host};
+use super::{Answers, PAUSES, own_host};
 use crate::oauth::hold;
 use crate::plc_directory::{self, SubmitError};
 use crate::respond::App;
@@ -91,6 +91,8 @@ pub struct Settling<'a> {
     /// When all that is asked of the directory or sent to it has to be over, if there is such
     /// a time.
     pub until: Option<Instant>,
+    /// What the directory said last, if that is good enough for a while.
+    pub answers: Option<&'a Answers>,
 }
 
 /// A DID as it is now: what there was of it here, and what was read of it after that.
@@ -269,7 +271,11 @@ impl Settling<'_> {
             _ => self.directory,
         };
         let directory = directory.to_owned();
-        let log = plc_directory::log_by(&directory, did, self.until).map_err(Halt::Unread)?;
+        let log = match self.answers {
+            Some(answers) => answers.log(&directory, did, self.until, (self.now)()),
+            None => plc_directory::log_by(&directory, did, self.until),
+        };
+        let log = log.map_err(Halt::Unread)?;
         let (seen, state) =
             Seen::checked(did, &log).map_err(|e| Halt::Unread(format!("{did}: {e}")))?;
         Ok(Present {
@@ -279,6 +285,14 @@ impl Settling<'_> {
             state,
             directory,
         })
+    }
+
+    /// Has the directory itself asked next, for whoever has sent something to it or heard
+    /// that somebody did.
+    pub fn ask_anew(&self) {
+        if let Some(answers) = self.answers {
+            answers.forget();
+        }
     }
 
     /// Reads a DID and has `act` do something on that. If the store tells it that something
@@ -304,6 +318,7 @@ impl Settling<'_> {
                 }
                 return Err(Halt::Store(why));
             }
+            self.ask_anew();
         }
     }
 
@@ -510,6 +525,7 @@ impl Settling<'_> {
     /// ago, or the last of the pauses is over.
     fn read_back(&self, did: &str, kept: &Operation) -> Result<(Settled, Present), Halt> {
         let cid = kept.signed.cid();
+        self.ask_anew();
         let mut found = self.settle(did);
         for (n, wait) in PAUSES.into_iter().enumerate() {
             let is_known = match &found {
@@ -526,6 +542,7 @@ impl Settling<'_> {
                 ));
             }
             (self.pause)(wait);
+            self.ask_anew();
             found = self.settle(did);
         }
         let (settled, now) = found?;
@@ -577,6 +594,9 @@ impl Settling<'_> {
             (self.say)(&format!(
                 "what was kept of {did} and its way could not be read, and is gone"
             ));
+        }
+        if self.place.store().before(did)?.operation.is_none() {
+            return self.let_go(did, is_change, false);
         }
         let (settled, mut now) = match self.settle(did) {
             Err(why @ (Halt::Unread(_) | Halt::Store(Error::Behind))) => {

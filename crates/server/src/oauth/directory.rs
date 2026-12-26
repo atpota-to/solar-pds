@@ -67,6 +67,11 @@ impl Directory {
         })
     }
 
+    /// Its address, for whoever asks it for operations.
+    pub(crate) fn base(&self) -> &str {
+        &self.base
+    }
+
     /// Where the document of a DID is. Only the two kinds atproto has, and of the
     /// second only those that are a domain and nothing more, as atproto has it.
     pub(crate) fn document(&self, did: &str) -> Option<Document> {

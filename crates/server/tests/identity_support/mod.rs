@@ -151,6 +151,7 @@ impl Home {
             say: &|line| self.said.borrow_mut().push(line.to_owned()),
             pause: &|_| self.pauses.set(self.pauses.get() + 1),
             until: None,
+            answers: None,
         })
     }
 

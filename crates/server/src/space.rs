@@ -523,6 +523,11 @@ impl<'a> Office<'a> {
         Office { long, ..self }
     }
 
+    /// Where the store is, for whoever takes it more than once.
+    pub(crate) fn mutex(&self) -> &'a Mutex<App> {
+        self.app
+    }
+
     /// Takes the store. Nobody else is answered until it is let go, so
     /// nothing that waits on another machine is done with it in hand. An
     /// [`Errand`] is let go of first, whose turn others wait for.

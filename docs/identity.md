@@ -110,15 +110,16 @@ command says so.
 Whoever sends an operation to the directory may never hear whether it came. So
 one that moves an account, or changes what its DID says, is kept in the
 [store](store.md#an-identity-on-its-way) before it is sent, and stays there until
-the directory's own operations show what became of it. `Settling` does this. It is
-made for the commands and for the server, and neither uses it yet: moving, as it is
-[described below](#moving-in-and-out), still sends its operation and keeps
-nothing.
+the directory's own operations show what became of it. `Settling` does this, for
+the commands and for the server. Of the commands only `let-in` and `let-out` go by
+it so far: moving, as it is [described below](#moving-in-and-out), still sends its
+operation and keeps nothing.
 
 - **What is here is read first, then the directory is asked, and then the store
   does what follows if nothing has changed since.** If something has, it is all
   asked anew, three times at most. Nothing is held while the directory is asked,
-  so a server goes on answering.
+  so a server goes on answering. A server uses an answer again for a minute where
+  others can have it ask, unless something was sent since.
 - **An answer to the sending is not what became of it.** The DID is read back, five
   times within some seconds, and only its operations count. A yes, a no that comes to an
   operation sent twice, and silence are all the same.
@@ -133,7 +134,9 @@ nothing.
   says what was so before and is signed by the same key, so the directory can
   take only one of the two. Once it shows this one, the first can never land, and the
   account is as it was. An operation that has the account arrive is somebody
-  else's to send, so it is only let go of.
+  else's to send, so it is only let go of. Nor does anything have to be sent if the
+  owner says with `--close --forget` that it is to go: whoever has it can still send
+  it then.
 - **One that is overtaken** by an operation of a lower key can still undo it for 72
   hours. How long ago an operation came is only asked then, with `/log/audit`, and
   told by the clock of the directory's own answer. An hour more is waited.

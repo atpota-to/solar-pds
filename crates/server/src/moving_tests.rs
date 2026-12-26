@@ -2,6 +2,7 @@
 //! signed in, over real connections. Then what a door lets through, one thing at a time.
 
 use super::{KINDS, TABLE, asking};
+use crate::identity::Settling;
 use crate::oauth::hold;
 // `known` looks for it beside itself, as in the store's tests.
 use crate::oauth_support::common;
@@ -18,6 +19,7 @@ use solarpds_drisl::Value;
 use solarpds_repo::token;
 use solarpds_store::{By, DOOR_BYTES, Destination, Door, PowerState, Seen, Store, Terms};
 use solarpds_testkit::plc::{Directory, How};
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::io::{Read as _, Write as _};
@@ -1166,11 +1168,25 @@ fn the_directory_is_asked_once_a_minute_for_a_did_and_at_once_after_something_wa
     let config = Config {
         hostname: HOST.into(),
     };
-    let app = Arc::new(Mutex::new(App::new(store, config).unwrap()));
+    let mut app = App::new(store, config).unwrap();
+    app.set_plc(&directory.url).unwrap();
+    let app = Arc::new(Mutex::new(app));
     let memory = hold(&app).oauth().clone();
     let notifier = Notifier::with(app.clone(), memory.clone(), Box::new(|_| None));
     let office = Office::new(&app, &memory, &notifier);
-    let ask = |did: &str, anew| asking::log(office, &directory.url, did, anew).unwrap();
+    let now = Cell::new(micros());
+    let ask = |did: &str, anew| {
+        asking::settling(office, |it| {
+            let it = Settling {
+                now: &|| now.get(),
+                ..*it
+            };
+            if anew {
+                it.ask_anew();
+            }
+            it.seen(did).unwrap().log
+        })
+    };
 
     assert_eq!(ask(&one, false), directory.log(&one));
     assert_eq!(ask(&one, false), directory.log(&one));
@@ -1179,10 +1195,24 @@ fn the_directory_is_asked_once_a_minute_for_a_did_and_at_once_after_something_wa
     assert_eq!(asked.load(Ordering::SeqCst), 2);
     assert_eq!(ask(&two, false), directory.log(&two));
     assert_eq!(asked.load(Ordering::SeqCst), 3);
-    // The store is free while it is asked, and what does not answer is a reason to wait.
+    now.set(now.get() + 59_000_000);
+    ask(&two, false);
+    assert_eq!(asked.load(Ordering::SeqCst), 3);
+    // Whichever way the clock goes.
+    now.set(now.get() - 120_000_000);
+    ask(&two, false);
+    assert_eq!(asked.load(Ordering::SeqCst), 4);
+
+    // What does not answer is a reason to wait.
     let nowhere = "http://127.0.0.1:1";
-    let failed = asking::log(office, nowhere, &one, false).unwrap_err();
-    let answer = crate::respond::failed(&failed);
+    let failed = asking::settling(office, |it| {
+        let it = Settling {
+            directory: nowhere,
+            ..*it
+        };
+        it.seen(&one).unwrap_err()
+    });
+    let answer = crate::respond::failed(&asking::halted(failed));
     assert_eq!(answer.status, 503);
     assert!(
         answer

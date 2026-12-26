@@ -33,7 +33,7 @@ pub fn let_in(args: &[String]) -> Result<(), String> {
         return if more {
             Err(USAGE.into())
         } else {
-            told.whose()?.close(false)
+            told.whose()?.close(told.directory, false)
         };
     }
     let hostname = hostname.ok_or(USAGE)?;
@@ -45,7 +45,7 @@ pub fn let_in(args: &[String]) -> Result<(), String> {
     }
     let whose = told.whose()?;
     let us = format!("https://{hostname}");
-    let (found, door) = whose.open(&told, &|found| {
+    let terms = |found: &Found<'_>| {
         may_come(&whose, found, &us)?;
         let mut terms = told.terms(found);
         terms.to = None;
@@ -55,18 +55,20 @@ pub fn let_in(args: &[String]) -> Result<(), String> {
             terms.recovery_keys.clone_from(&recovery);
         }
         Ok(terms)
-    })?;
-    say(&whose, &found, &door.terms, &us)
+    };
+    whose.open(&told, &terms, &|found, terms| {
+        say(&whose, found, terms, &us)
+    })
 }
 
 /// Refuses an account that has not to come here by a door.
-fn may_come(whose: &Whose<'_>, found: &Found, us: &str) -> Result<(), String> {
+fn may_come(whose: &Whose<'_>, found: &Found<'_>, us: &str) -> Result<(), String> {
     let account = whose.store.account(&whose.did).map_err(|e| e.to_string())?;
     let Some(account) = account else {
         return Ok(());
     };
-    let is_here = names(&found.state, us) && has_its_key(&whose.store, &account, &found.state)?;
-    match found.before.account {
+    let is_here = names(found.state, us) && has_its_key(&whose.store, &account, found.state)?;
+    match found.now.before.account {
         Here::Active if !is_here => Err(format!(
             "{did} is active here, and the PLC directory names {} for it, or another key than this \
              store has. If it is to come back from there, `{}` first",
@@ -85,8 +87,8 @@ fn may_come(whose: &Whose<'_>, found: &Found, us: &str) -> Result<(), String> {
 }
 
 /// Says what follows for whoever opened it.
-fn say(whose: &Whose<'_>, found: &Found, terms: &Terms, us: &str) -> Result<(), String> {
-    if found.before.account == Here::Active {
+fn say(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms, us: &str) -> Result<(), String> {
+    if found.now.before.account == Here::Active {
         println!(
             "The account is active here already. So a tool may look at how things stand, bring blobs \
              that are missing and, for an hour, read what the account has in spaces, for a \
@@ -94,7 +96,7 @@ fn say(whose: &Whose<'_>, found: &Found, terms: &Terms, us: &str) -> Result<(), 
         );
     } else {
         let ours = whose.our_keys()?;
-        show(&whose.did, &found.state, &mut |key| {
+        show(&whose.did, found.state, &mut |key| {
             if terms.recovery_keys.contains(key) {
                 "yours, and it stays above this server's"
             } else if ours.contains(key) {

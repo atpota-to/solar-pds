@@ -19,11 +19,12 @@ use identity_support::{Home, Plc, call, next};
 use solarpds_drisl::Value;
 use solarpds_repo::SigningKey;
 use solarpds_repo::plc::{self, State};
-use solarpds_server::identity::{End, Halt, PAUSES, Place, Settling, key_of_ours, told};
+use solarpds_server::identity::{Answers, End, Halt, PAUSES, Place, Settling, key_of_ours, told};
 use solarpds_server::plc_directory::{self, SubmitError};
 use solarpds_server::{App, Config};
 use solarpds_store::{By, Copied, Error, Maker, PowerState, Seen, Settled};
 use solarpds_testkit::plc::{Answer, How, json};
+use std::sync::atomic::Ordering::SeqCst;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -33,15 +34,17 @@ const NAME: &str = "other.example.org";
 
 /// `plc change --handle`, signed by this key.
 fn change_by(home: &Home, handle: &str, by: &SigningKey) -> Result<End, Halt> {
-    home.with(|s| {
-        s.carry_out(&home.did, By::PlcChange, &mut |now| {
-            let mut state = now.state.clone().ok_or("it was ended")?;
-            if state.handle() == Some(handle) {
-                return Ok(None);
-            }
-            call(&mut state, handle);
-            Ok(Some(after(&now.log, by, &state)))
-        })
+    home.with(|s| change_with(s, home, handle, by))
+}
+
+fn change_with(s: &Settling<'_>, home: &Home, handle: &str, by: &SigningKey) -> Result<End, Halt> {
+    s.carry_out(&home.did, By::PlcChange, &mut |now| {
+        let mut state = now.state.clone().ok_or("it was ended")?;
+        if state.handle() == Some(handle) {
+            return Ok(None);
+        }
+        call(&mut state, handle);
+        Ok(Some(after(&now.log, by, &state)))
     })
 }
 
@@ -439,6 +442,7 @@ fn what_needs_no_directory_is_closed_without_one() {
     home.plc.twist(|_, _| How::Says(Answer::timeout()));
     assert!(matches!(close(&home, false), Ok(End::Nothing)));
     assert_eq!(home.store.door(&home.did, home.now.get()).unwrap(), None);
+    assert!(home.plc.asked().is_empty());
 
     let plc = Plc::start();
     let coming = arriving("settling-close-arrival", &plc);
@@ -543,6 +547,49 @@ fn an_arrival_that_is_not_needed_any_more_says_what_is_left_to_do() {
     let kept = &ending.operation;
     let said = told(&home.did, kept, &ending.settled, &ending.now.seen);
     assert!(said.contains("solarpds activate"), "{said}");
+}
+
+/// Anybody with a pass can have a server ask the directory. So it remembers what that said.
+#[test]
+fn an_answer_from_before_does_until_something_is_done_with_the_did() {
+    let home = Home::new("settling-answers");
+    let answers = Answers::new();
+    let with = |act: &dyn Fn(&Settling<'_>)| {
+        home.with(|s| {
+            act(&Settling {
+                answers: Some(&answers),
+                ..*s
+            });
+        });
+    };
+    with(&|s| {
+        s.seen(&home.did).unwrap();
+        s.ready(&home.did).unwrap();
+    });
+    assert_eq!(home.plc.asked(), ["GET /log"]);
+    // What is sent is read back from the directory itself, as often as that takes.
+    let before = home.log();
+    let late = AtomicUsize::new(2);
+    home.plc.twist(move |_, asked| {
+        let is_late = |n: usize| n.checked_sub(1);
+        if asked.is_post() || late.fetch_update(SeqCst, SeqCst, is_late).is_err() {
+            return How::Usual;
+        }
+        as_before(&before)
+    });
+    with(&|s| has_landed(change_with(s, &home, NAME, &home.ours)));
+    let thrice = ["GET /log"; 3];
+    assert_eq!(home.plc.asked(), [&["POST"], &thrice[..]].concat());
+    // A command beside the server has it changed again. The store knows of it, and that the
+    // answer from before is none any more.
+    home.plc.usual();
+    has_landed(change(&home, "third.example.org"));
+    home.plc.asked();
+    with(&|s| {
+        let now = s.ready(&home.did).unwrap();
+        assert_eq!(now.seen.handle.as_deref(), Some("third.example.org"));
+    });
+    assert_eq!(home.plc.asked(), ["GET /log"]);
 }
 
 /// A server has only so long for an answer, whether it reads or sends.
@@ -865,7 +912,7 @@ fn a_server_does_not_hold_the_store_while_the_directory_is_asked() {
         s.take_back(&home.did, false, None, false).unwrap();
     });
     assert_eq!(failed.get(), None);
-    assert!(asked.load(Ordering::Relaxed) > 5);
+    assert!(asked.load(Ordering::Relaxed) >= 5);
 }
 
 #[test]

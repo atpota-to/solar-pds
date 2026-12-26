@@ -1,77 +1,47 @@
-//! How the PLC directory is asked for a move: one question at a time, whichever door it is
-//! for, and an answer is good for a minute.
-//!
-//! Whoever has a pass can have this server ask, as often as they like. The directory
-//! is somebody else's, and turns away who asks too much.
+//! What a method of a door goes on with an identity by: [`Settling`], as the server that
+//! runs does it, and what a tool is told if that stops.
 
-use crate::oauth::hold;
-use crate::plc_directory;
-use crate::respond::Failure;
+use crate::identity::{Halt, Place, Settling, read_by};
+use crate::oauth::unix_micros;
+use crate::respond::{Failure, invalid, log};
 use crate::space::Office;
-use solarpds_drisl::Value;
-use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
-/// How long an answer is good, in milliseconds.
-const GOOD_MS: u64 = 60_000;
+/// For how long the directory is asked for one request, all in all. A tool that waits for
+/// its answer gives up some time, and what is on its way by then goes on when it asks again.
+const MOST: Duration = Duration::from_secs(20);
 
 /// In how many seconds to come back when the directory did not answer.
 const SOON: u64 = 30;
 
-/// What the directory said last. It is held while the next question is asked.
-#[derive(Debug)]
-pub(super) struct Asked(Mutex<Option<Answer>>);
-
-/// One answer.
-#[derive(Debug)]
-struct Answer {
-    /// The directory's address.
-    directory: String,
-    /// The DID.
-    did: String,
-    /// When it came, by the time since the server started.
-    came_ms: u64,
-    /// The operations.
-    log: Vec<Value>,
-}
-
-impl Asked {
-    /// Nothing yet.
-    pub(super) const fn new() -> Asked {
-        Asked(Mutex::new(None))
-    }
-}
-
-/// The operations of a DID, as the directory gives them and not yet checked. With `anew`
-/// the directory itself is asked, as it has to be after something was sent to it. It may
-/// have to be waited for: the store is not to be held meanwhile.
+/// Has `act` go on with an identity, by the directory that this server asks. The store is not
+/// to be held meanwhile.
 ///
-/// Take [`Store::before`](solarpds_store::Store::before) first. What is done on this
-/// answer is done with that.
+/// What the directory said less than a minute ago is good enough, but for a tool that may
+/// have sent something to it by itself: [`Settling::ask_anew`] is for that.
 #[cfg_attr(not(test), expect(dead_code, reason = "nothing of a move asks yet"))]
-pub(super) fn log(
-    office: Office<'_>,
-    directory: &str,
-    did: &str,
-    anew: bool,
-) -> Result<Vec<Value>, Failure> {
+pub(super) fn settling<T>(office: Office<'_>, act: impl FnOnce(&Settling<'_>) -> T) -> T {
     let doors = office.app().doors.clone();
-    let mut asked = hold(&doors.asked.0);
-    let now_ms = office.memory.now_ms();
-    if !anew
-        && let Some(answer) = asked.as_ref()
-        && (answer.directory.as_str(), answer.did.as_str()) == (directory, did)
-        && now_ms.saturating_sub(answer.came_ms) < GOOD_MS
-    {
-        return Ok(answer.log.clone());
+    let memory = office.memory;
+    let until = Instant::now() + MOST;
+    act(&Settling {
+        place: Place::Server(office.mutex()),
+        directory: memory.directory.base(),
+        read: &|url| read_by(&*memory.outside, url, until),
+        now: &unix_micros,
+        say: &|line| log(format_args!("{line}")),
+        pause: &std::thread::sleep,
+        until: Some(until),
+        answers: Some(&doors.asked),
+    })
+}
+
+/// What a tool is told when an identity could not be gone on with.
+#[cfg_attr(not(test), expect(dead_code, reason = "nothing of a move asks yet"))]
+pub(super) fn halted(why: Halt) -> Failure {
+    match why {
+        Halt::Unread(why) => Failure::new(503, "ServiceUnavailable", why).after(SOON),
+        Halt::Unfit(why) => invalid(why),
+        Halt::Store(why) => why.into(),
     }
-    *asked = None;
-    let log = plc_directory::log(directory, did)
-        .map_err(|why| Failure::new(503, "ServiceUnavailable", why).after(SOON))?;
-    *asked = Some(Answer {
-        directory: directory.to_owned(),
-        did: did.to_owned(),
-        came_ms: office.memory.now_ms(),
-        log: log.clone(),
-    });
-    Ok(log)
 }

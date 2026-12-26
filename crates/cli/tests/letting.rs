@@ -13,10 +13,11 @@ mod common;
 mod mover;
 
 use common::TempDir;
-use mover::{Directory, Pds, Ran, says, solarpds};
+use mover::{Directory, Pds, Ran, Reply, says, solarpds};
+use solarpds_drisl::Value;
 use solarpds_repo::plc;
 use solarpds_repo::{Curve, SigningKey};
-use solarpds_store::{Door, Store};
+use solarpds_store::{By, Door, Here, Seen, Signed, Store};
 
 const HOUR: u64 = 3_600_000_000;
 
@@ -443,4 +444,119 @@ fn a_door_out_counts_the_blobs_that_are_not_here() {
         .stopped(&["1 of the blobs", "--leave-missing-blobs"]);
     scene.let_out(&did, &["--leave-missing-blobs"]).done();
     assert!(scene.door(&did).unwrap().terms.leave_missing_blobs);
+}
+
+/// What a tool gets for the code: an operation that has the account at the other server, which
+/// it can send whenever it likes.
+fn handed_out(scene: &Scene, did: &str) -> Value {
+    let store = scene.here();
+    let code = store.new_door_code(did, micros()).unwrap();
+    let log = scene.directory.log(did);
+    let before = store.before(did).unwrap();
+    let (seen, state) = Seen::checked(did, &log).unwrap();
+    let mut state = state.unwrap();
+    state.services[0].1.endpoint.clone_from(&scene.other.url);
+    for (_, key) in &mut state.verification_methods {
+        *key = did_key(9);
+    }
+    let prev = plc::cid(log.last().unwrap()).unwrap();
+    let ours = store.plc_rotation_key().unwrap();
+    let op = plc::sign(&state.operation(Some(&prev)), &ours).unwrap();
+    let signed = Signed::checked(&log, &op).unwrap();
+    let directory = &scene.directory.url;
+    let by = By::LetOut(&code);
+    store
+        .keep(&before, &seen, &signed, by, directory, micros())
+        .unwrap();
+    assert!(!is_active(scene, did));
+    op
+}
+
+fn is_active(scene: &Scene, did: &str) -> bool {
+    scene.here().before(did).unwrap().account == Here::Active
+}
+
+#[test]
+fn closing_a_door_takes_back_what_was_handed_out_at_it() {
+    let scene = Scene::new("close");
+    let mine = [did_key(1)];
+    let did = scene.account("here.db", "ann.example.org", "here.test", &mine);
+    let close = ["let-out", "here.db", &did, "--close"];
+    scene.let_out(&did, &[]).done();
+    let op = handed_out(&scene, &did);
+
+    // The owner can have a new pass and a new code for the same operation, but no other
+    // command has a say while it is on its way.
+    let said = scene.let_out(&did, &["--new-pass"]).done();
+    says(&said, PASS);
+    says(&scene.run(&close[..3], &["--code"]).done(), CODE);
+
+    // Without the directory it cannot be known that it is over.
+    scene
+        .directory
+        .twist(|_| Some(Reply::error(500, "Busy", "not today")));
+    scene.run(&close, &[]).stopped(&["500"]);
+    assert!(scene.door(&did).is_some());
+    scene.directory.straight();
+    let said = scene.run(&close, &[]).done();
+    says(
+        &said,
+        "can never land, and the account is active here again",
+    );
+    says(&said, "is closed");
+    assert!(is_active(&scene, &did) && scene.door(&did).is_none());
+    assert_eq!(scene.directory.log(&did).len(), 2);
+    let late = scene.directory.ledger().take(&did, &op);
+    assert!(late.is_err(), "it was taken all the same");
+
+    // The next one is not to be had back, as the directory refuses that. The owner may let go
+    // of it.
+    scene.let_out(&did, &[]).done();
+    let op = handed_out(&scene, &did);
+    scene.directory.twist(|req| {
+        let is_post = req.method == "POST";
+        is_post.then(|| Reply::error(400, "No", "not this one"))
+    });
+    let said = scene.run(&close, &[]).stopped(&["nothing is closed"]);
+    says(&said, "--forget");
+    assert!(scene.door(&did).is_some());
+    let said = scene.run(&close, &["--forget"]).done();
+    says(&said, "is let go of. Whoever has it can still send it");
+    says(&said, &format!("`solarpds activate here.db {did}`"));
+    assert!(!is_active(&scene, &did) && scene.door(&did).is_none());
+    scene.directory.straight();
+    scene.directory.take(&did, op);
+}
+
+#[test]
+fn a_door_stays_with_the_directory_that_it_was_opened_with() {
+    let scene = Scene::new("directory");
+    let did = scene.account("other.db", "ann.example.org", "other.test", &[]);
+    scene.let_in(&did, &[]).done();
+    let elsewhere = Directory::start();
+    let open = ["let-in", "here.db", &did, "--hostname", "here.test"];
+    let args = [&open[..], &["--plc", &elsewhere.url]].concat();
+    let ran = Ran::of(&solarpds(&scene.dir, &args).output().unwrap());
+    ran.stopped(&["goes by the PLC directory", &scene.directory.url]);
+    // Nobody has to name it again.
+    Ran::of(&solarpds(&scene.dir, &open).output().unwrap()).done();
+    let door = scene.door(&did).unwrap();
+    assert_eq!(door.terms.directory, scene.directory.url);
+}
+
+#[test]
+fn what_is_kept_of_a_door_and_does_not_read_can_be_let_go_of() {
+    let scene = Scene::new("odd");
+    let did = scene.account("here.db", "ann.example.org", "here.test", &[]);
+    let db = rusqlite::Connection::open(scene.dir.file("here.db")).unwrap();
+    db.execute(
+        "INSERT INTO secret (name, value) VALUES ('door:' || ?1, x'a1616101')",
+        [&did],
+    )
+    .unwrap();
+    let close = ["let-out", "here.db", &did, "--close"];
+    scene.run(&close, &[]).stopped(&["--close --forget"]);
+    let said = scene.run(&close, &["--forget"]).done();
+    says(&said, "could not be read, and is gone");
+    scene.let_in(&did, &[]).done();
 }

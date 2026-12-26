@@ -13,12 +13,13 @@
 //! the door has ended them all.
 //!
 //! What only a move asks is answered in [`coming`] and [`going`]. [`asking`] is how both
-//! ask the PLC directory.
+//! go on with what a DID says.
 
 mod asking;
 mod coming;
 mod going;
 
+use crate::identity::Answers;
 use crate::oauth::{hold, unix_micros, unix_secs};
 use crate::respond::auth::bearer;
 use crate::respond::procedure::{deactivated, json_body, text};
@@ -268,7 +269,7 @@ pub(crate) struct Doors {
     /// The door of each request that is being answered.
     turns: Mutex<Vec<DoorId>>,
     /// What the PLC directory said last.
-    asked: asking::Asked,
+    asked: Answers,
 }
 
 /// How many requests of one door are answered at once. One tool needs no more, and
@@ -284,7 +285,7 @@ impl Doors {
         Doors {
             secret,
             turns: Mutex::new(Vec::new()),
-            asked: asking::Asked::new(),
+            asked: Answers::new(),
         }
     }
 

@@ -497,6 +497,15 @@ impl From<solarpds_store::Error> for Failure {
             // Closed while something came in through it.
             Error::NoDoor => Failure::new(400, "InvalidToken", e.to_string()),
             Error::DoorFull => Failure::new(413, "PayloadTooLarge", e.to_string()),
+            // An identity that is on its way, which only a door has anybody go on with.
+            Error::Moved | Error::Behind => {
+                Failure::new(503, "ServiceUnavailable", e.to_string()).after(30)
+            }
+            Error::OnItsWay(_)
+            | Error::BadOperation
+            | Error::OtherKey
+            | Error::StillNamed
+            | Error::WrongCode => invalid(e.to_string()),
             _ => internal(e),
         }
     }

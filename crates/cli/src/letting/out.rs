@@ -29,14 +29,14 @@ pub fn let_out(args: &[String]) -> Result<(), String> {
     let more = told.says_more() || in_did.is_some() || !drop_keys.is_empty();
     let address = match to {
         Some(address) if !told.close => address,
-        None if told.close && !more && !code => return told.whose()?.close(forget),
+        None if told.close && !more && !code => return told.whose()?.close(told.directory, forget),
         // The code alone, for a door that is there.
         None if code && !more && !told.close => return give_code(&told.whose()?),
         _ => return Err(USAGE.into()),
     };
     let whose = told.whose()?;
     let server = server_did(&address)?;
-    let (found, door) = whose.open(&told, &|found| {
+    let terms = |found: &Found<'_>| {
         let mut terms = told.terms(found);
         let before = terms.to.filter(|before| before.address == address);
         terms.to = Some(Destination {
@@ -52,8 +52,8 @@ pub fn let_out(args: &[String]) -> Result<(), String> {
         }
         may_go(&whose, found, &terms)?;
         Ok(terms)
-    })?;
-    say(&whose, &found, &door.terms)?;
+    };
+    whose.open(&told, &terms, &|found, terms| say(&whose, found, terms))?;
     if code { give_code(&whose) } else { Ok(()) }
 }
 
@@ -104,11 +104,11 @@ fn is_below(handle: &str, host: &str) -> bool {
 }
 
 /// Refuses an account that cannot go through a door, or would come to harm by it.
-fn may_go(whose: &Whose<'_>, found: &Found, terms: &Terms) -> Result<(), String> {
-    let (did, state) = (&whose.did, &found.state);
+fn may_go(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms) -> Result<(), String> {
+    let (did, state) = (&whose.did, found.state);
     let account = whose.store.account(did).map_err(|e| e.to_string())?;
     let account = account.ok_or_else(|| format!("no account {did} in that store"))?;
-    if found.before.account != Here::Active && found.before.operation.is_none() {
+    if found.now.before.account != Here::Active && found.now.before.operation.is_none() {
         return Err(format!(
             "{did} is not active here, so it does not go from here"
         ));
@@ -181,10 +181,10 @@ fn may_go(whose: &Whose<'_>, found: &Found, terms: &Terms) -> Result<(), String>
 }
 
 /// Says what follows for whoever opened it.
-fn say(whose: &Whose<'_>, found: &Found, terms: &Terms) -> Result<(), String> {
+fn say(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms) -> Result<(), String> {
     let ours = whose.our_keys()?;
     let mut above = true;
-    show(&whose.did, &found.state, &mut |key| {
+    show(&whose.did, found.state, &mut |key| {
         if ours.contains(key) {
             above = false;
             "this server's: the new one's takes its place"

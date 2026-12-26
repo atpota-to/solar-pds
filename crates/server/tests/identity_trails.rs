@@ -283,6 +283,7 @@ impl Desk {
             },
             pause: &|_| self.goes_on(),
             until: None,
+            answers: None,
         };
         let said = self.does(command, &store, &settling, now);
         said.unwrap_or_else(|said| said)

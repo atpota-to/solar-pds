@@ -15,11 +15,13 @@
 //! How the directory is asked is in [`plc_directory`]. What its answers may say
 //! is in [`plc`].
 
+mod answers;
 mod follow;
 mod look;
 mod settling;
 mod wanted;
 
+pub use answers::Answers;
 pub use follow::{Follow, to_follow};
 pub use look::Look;
 pub use settling::{End, Ending, Halt, Place, Present, Settling, key_of_ours, told};
@@ -92,8 +94,12 @@ pub fn web_address(did: &str) -> Option<String> {
 /// Reads the document of a `did:web`, for a command: as anything is read that a stranger
 /// names, over HTTPS at a public address, and not waited for longer than ten seconds.
 pub fn at_its_host(url: &str) -> Result<Vec<u8>, String> {
-    let until = Instant::now() + Duration::from_secs(10);
-    Network
+    read_by(&Network, url, Instant::now() + Duration::from_secs(10))
+}
+
+/// The same by whatever a server has for strangers' hosts.
+pub(crate) fn read_by(outside: &dyn Outside, url: &str, until: Instant) -> Result<Vec<u8>, String> {
+    outside
         .get(url, Wanted::Identity, until)
         .map_err(|trouble| match trouble {
             Trouble::Unreachable(why) => why,
