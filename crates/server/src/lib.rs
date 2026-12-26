@@ -57,3 +57,20 @@ pub fn quoted(word: &str) -> String {
         format!("'{}'", word.replace('\'', "'\\''"))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::quoted;
+
+    #[test]
+    fn a_word_is_typed_as_it_is_or_in_quotes_that_hold_all_of_it() {
+        for plain in ["/srv/pds", "did:plc:abc", "https://a.test/x", "a~b=c"] {
+            assert_eq!(quoted(plain), plain);
+        }
+        assert_eq!(quoted("https://a.test/x?"), "'https://a.test/x?'");
+        assert_eq!(quoted(""), "''");
+        assert_eq!(quoted("~/pds"), "'~/pds'");
+        assert_eq!(quoted("=ls"), "'=ls'");
+        assert_eq!(quoted("it's; rm"), "'it'\\''s; rm'");
+    }
+}

@@ -377,6 +377,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn what_nobody_sees_is_known_and_what_people_write_is_let_be() {
+        // Ends a line, drives a terminal, ends a line in another way, turns the text around,
+        // is drawn as nothing, and a tag that no eye finds.
+        for c in "\n\u{1b}\u{9b}\u{2028}\u{202e}\u{2066}\u{200b}\u{feff}\u{3164}\u{e0041}".chars() {
+            assert!(is_unseen(c), "{c:?}");
+        }
+        for c in "a \u{e9}\u{5d0}\u{627}\u{65e5}\u{1f600}".chars() {
+            assert!(!is_unseen(c), "{c:?}");
+        }
+    }
+
+    #[test]
     fn did_parts() {
         let d = Did::new("did:plc:ewvi7nxzyoun6zhxrhs64oiz").unwrap();
         assert_eq!(d.method(), "plc");
