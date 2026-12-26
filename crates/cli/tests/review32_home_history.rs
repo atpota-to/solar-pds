@@ -1131,7 +1131,7 @@ impl World {
             if round > 0 && self.is_named(from) && self.dice.chance(25) {
                 // It goes on where it is for a while, or for good.
                 if self.is_active(from) != Some(true) {
-                    self.does(&["activate", from.db(), &did]);
+                    self.does(&["activate", from.db(), &did, "--plc", &plc]);
                 }
                 if self.dice.chance(30) {
                     self.told.push(format!("GIVES UP going to {to:?}"));

@@ -267,6 +267,7 @@ fn what_is_changed_here_while_it_is_sent_stops_the_move_before_the_directory_is_
     };
     let (first, later) = (plain(false), plain(true));
     let line = |what: &str| format!("solarpds {what} here.db {}", scene.did);
+    let activate = format!("{} --plc {}", line("activate"), scene.directory.url);
     let sent = "or written to, while it was sent to";
     let stops = |plain: usize, words: &str, meanwhile: &dyn Fn()| {
         // The last answer before the directory is told.
@@ -278,7 +279,7 @@ fn what_is_changed_here_while_it_is_sent_stops_the_move_before_the_directory_is_
     };
     // It is active, and nothing else has changed.
     stops(first, sent, &|| {
-        pasted(&scene.dir, &line("activate")).done();
+        pasted(&scene.dir, &activate).done();
     });
     // It is deactivated again by then, with a post more, or with a note in a space.
     std::fs::write(
@@ -288,7 +289,7 @@ fn what_is_changed_here_while_it_is_sent_stops_the_move_before_the_directory_is_
     .unwrap();
     stops(later, sent, &|| {
         let post = line("write") + " create app.bsky.feed.post post.json";
-        let all = [line("activate"), post, line("deactivate")];
+        let all = [activate.clone(), post, line("deactivate")];
         pasted(&scene.dir, &all.join(" && ")).done();
     });
     stops(later, "it has been changed here meanwhile", &|| {

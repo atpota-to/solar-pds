@@ -121,7 +121,10 @@ fn a_move_out_says_nothing_untrue_of_a_directory_that_is_late() {
     }
     if second.contains(&stay) {
         scene
-            .run(vec!["activate", "here.db", &scene.did], &[])
+            .run(
+                vec!["activate", "here.db", &scene.did],
+                &["--plc", &scene.directory.url],
+            )
             .done();
         let so = whereabouts(&scene);
         assert!(so.here && so.named_there, "{so:?}");
