@@ -29,6 +29,17 @@ jobs:
       - name: Test
         run: tools/run-tests.py --workspace --locked
 
+      # Only root can have a disk that is full or read-only, or a network of its own,
+      # or give a folder to somebody else. The step above has not tried any of it.
+      - name: Test what only root can have tried
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
+        run: >
+          cargo test --locked -p solarpds --test full_disk --test random_bytes
+          --test review40_account_handle_page --test review40_setup_not_opened
+          --test review41_guide_store_on_a_closed_disk
+          --test review42_guide_a_file_beside_the_store --test somebody_elses_store
+
       # The core, the HTTP layer and the rules of OAuth and of spaces must
       # build with no operating system underneath them.
       - name: Bare-metal build

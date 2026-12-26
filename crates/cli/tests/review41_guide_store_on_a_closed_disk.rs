@@ -27,6 +27,7 @@
 mod common;
 
 use common::TempDir;
+use solarpds_testkit::run;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -35,15 +36,12 @@ use std::time::{Duration, Instant};
 const PROGRAM: &str = env!("CARGO_BIN_EXE_solarpds");
 
 /// The program with these arguments, for which the folder is one that nobody can write
-/// in.
-fn where_nothing_can_be_written(folder: &Path, args: &[&str]) -> Command {
-    let mut command = Command::new("unshare");
-    command.args(["-m", "sh", "-c"]).arg(
-        "mount --make-rprivate / && mount --bind \"$1\" \"$1\" && \
-         mount -o remount,bind,ro \"$1\" || exit 77; shift; exec \"$@\"",
-    );
-    command.arg("sh").arg(folder).arg(PROGRAM).args(args);
-    command
+/// in. `None` if there can be no such here.
+fn where_nothing_can_be_written(folder: &Path, args: &[&str]) -> Option<Command> {
+    let read_only = "mount --bind \"$1\" \"$1\" && mount -o remount,bind,ro \"$1\"";
+    let mut command = run::mounted(read_only, folder, PROGRAM)?;
+    command.args(args);
+    Some(command)
 }
 
 const SERVE: [&str; 4] = ["--hostname", "pds.example.com", "--listen", "127.0.0.1:0"];
@@ -89,16 +87,17 @@ fn it_does_not_start(name: &str, is_older: bool) {
     }
     assert!(dir.file("s.db-wal").exists() && dir.file("s.db-shm").exists());
 
-    let tried = where_nothing_can_be_written(&dir.0, &["power", path, "thrifty"]).output();
-    if !tried.is_ok_and(|ran| ran.status.code() == Some(1)) {
-        eprintln!("nothing was tried: only root can have a disk that is read-only");
+    let there = |args: &[&str]| where_nothing_can_be_written(&dir.0, args);
+    let Some(mut tried) = there(&["power", path, "thrifty"]) else {
         return;
-    }
+    };
+    assert_eq!(tried.output().unwrap().status.code(), Some(1));
     if !is_older {
-        let read = where_nothing_can_be_written(&dir.0, &["accounts", path]).output();
+        let read = there(&["accounts", path]).unwrap().output();
         assert!(read.unwrap().status.success(), "it can still be read");
     }
-    let mut server = where_nothing_can_be_written(&dir.0, &["serve", path])
+    let mut server = there(&["serve", path])
+        .unwrap()
         .args(SERVE)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

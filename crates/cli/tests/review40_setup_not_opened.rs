@@ -26,6 +26,7 @@
 mod common;
 
 use common::TempDir;
+use solarpds_testkit::run;
 use std::fs;
 use std::process::Command;
 
@@ -67,17 +68,11 @@ fn store(dir: &TempDir) -> String {
 fn a_disk_that_became_read_only_is_not_somebody_elses_store() {
     let dir = TempDir::new("review40-read-only");
     let path = store(&dir);
-    let mut command = Command::new("unshare");
-    command.args(["-m", "sh", "-c"]).arg(
-        "mount --make-rprivate / && mount --bind \"$1\" \"$1\" && \
-         mount -o remount,bind,ro \"$1\" || exit 77; exec \"$2\" accounts \"$3\"",
-    );
-    command.arg("sh").arg(&dir.0).args([PROGRAM, &path]);
-    let ran = command.output();
-    if !ran.is_ok_and(|ran| ran.status.code() == Some(1)) {
-        eprintln!("nothing was tried: only root can have a disk that is read-only");
+    let read_only = "mount --bind \"$1\" \"$1\" && mount -o remount,bind,ro \"$1\"";
+    let Some(mut command) = run::mounted(read_only, &dir.0, PROGRAM) else {
         return;
-    }
+    };
+    command.args(["accounts", &path]);
     let said = refused(command);
     assert!(said.contains(&path), "{said}");
     blames_nobody(&said);

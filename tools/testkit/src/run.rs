@@ -52,6 +52,29 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
     command
 }
 
+/// A command that starts this program with mounts of its own, which `mounts` makes: words
+/// for a shell, to which `$1` is what `on` says. The rest of the machine sees none of them.
+///
+/// Only root can have such, and not in every container. Elsewhere this is `None`, and it
+/// is printed that nothing was tried, which is no failure of what was to be tried.
+pub fn mounted(mounts: &str, on: &Path, program: impl AsRef<OsStr>) -> Option<Command> {
+    let start = |words: Vec<OsString>| {
+        let mut command = Command::new("unshare");
+        command.args(["-m", "sh", "-c"]);
+        command.arg(format!(
+            "mount --make-rprivate / && {mounts} && shift && exec \"$@\""
+        ));
+        command.arg("sh").arg(on).args(words);
+        command
+    };
+    let tried = start(vec!["true".into()]).output();
+    if tried.is_ok_and(|tried| tried.status.success()) {
+        return Some(start(words(program)));
+    }
+    eprintln!("not tried: only root can have mounts of its own, and there are none to be had here");
+    None
+}
+
 /// The same as somebody would type it into a shell.
 pub fn typed(program: impl AsRef<OsStr>) -> String {
     let quoted = |word: OsString| format!("'{}'", word.to_str().unwrap().replace('\'', r"'\''"));

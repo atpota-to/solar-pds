@@ -23,6 +23,7 @@ mod common;
 
 use common::TempDir;
 use solarpds_store::Store;
+use solarpds_testkit::run;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -79,15 +80,12 @@ fn it_does_not_start(beside: &str) {
 
     let file = dir.file(beside);
     assert!(file.exists());
-    let mut server = Command::new("unshare")
-        .args(["-m", "sh", "-c"])
-        .arg(
-            "mount --make-rprivate / && mount --bind \"$1\" \"$1\" && \
-             mount -o remount,bind,ro \"$1\" || exit 77; shift; exec \"$@\"",
-        )
-        .arg("sh")
-        .arg(&file)
-        .args([PROGRAM, "serve", path])
+    let read_only = "mount --bind \"$1\" \"$1\" && mount -o remount,bind,ro \"$1\"";
+    let Some(mut command) = run::mounted(read_only, &file, PROGRAM) else {
+        return;
+    };
+    let mut server = command
+        .args(["serve", path])
         .args(SERVE)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -105,10 +103,6 @@ fn it_does_not_start(beside: &str) {
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    if ended == Some(77) {
-        eprintln!("nothing was tried: only root can have a file that is read-only");
-        return;
-    }
     let mut said = String::new();
     let (mut out, mut err) = (server.stdout.take().unwrap(), server.stderr.take().unwrap());
     out.read_to_string(&mut said).unwrap();

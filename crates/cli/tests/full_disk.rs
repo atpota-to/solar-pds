@@ -17,7 +17,7 @@ use solarpds_testkit::run;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_solarpds");
@@ -31,23 +31,16 @@ const SPARE: u64 = 16 << 20;
 fn on_a_small_disk(test: &str) {
     let disk = std::env::temp_dir().join(format!("solarpds-small-{}-{test}", std::process::id()));
     std::fs::create_dir_all(&disk).unwrap();
-    let ran = Command::new("unshare")
-        .args(["-m", "sh", "-c"])
-        .arg(
-            "mount --make-rprivate / && mount -t tmpfs -o size=64m,mode=0700 tmpfs \"$1\" \
-             || exit 77; export SOLARPDS_TEST_SMALL_DISK=\"$1\"; shift; exec \"$@\"",
-        )
-        .arg("sh")
-        .arg(&disk)
-        .args(run::words(std::env::current_exe().unwrap()))
-        .args(["--ignored", "--exact", "--nocapture", test])
-        .output();
+    let small = "mount -t tmpfs -o size=64m,mode=0700 tmpfs \"$1\"";
+    let ran = run::mounted(small, &disk, std::env::current_exe().unwrap()).map(|mut command| {
+        command
+            .args(["--ignored", "--exact", "--nocapture", test])
+            .env(DISK, &disk)
+            .output()
+    });
     std::fs::remove_dir(&disk).unwrap();
+    let Some(ran) = ran else { return };
     let ran = ran.unwrap();
-    if ran.status.code() == Some(77) {
-        println!("not tried: nothing can be mounted here");
-        return;
-    }
     let said = String::from_utf8_lossy(&ran.stdout);
     let wrong = String::from_utf8_lossy(&ran.stderr);
     assert!(ran.status.success(), "{said}{wrong}");
@@ -92,7 +85,7 @@ impl Disk {
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(PROGRAM).args(args).output().unwrap()
+        run::command(PROGRAM).args(args).output().unwrap()
     }
 
     fn done(&self, args: &[&str]) -> String {
@@ -129,7 +122,7 @@ impl Disk {
     }
 
     fn serve(&self) -> Server {
-        let mut child = Command::new(PROGRAM)
+        let mut child = run::command(PROGRAM)
             .args(["serve", self.store(), "--hostname", "pds.example.com"])
             .args(["--listen", "127.0.0.1:0"])
             .stdout(Stdio::piped())
