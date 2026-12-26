@@ -539,6 +539,15 @@ happens when there is too much of something:
   another of the app's people it stays, and ends when the app stops asking for
   them. Listeners made for those who did not say who they are cannot be told
   apart, and any of them who is refused takes away the one they ask with.
+
+  Those made for strangers are told one at a time, after the others and beside
+  them, however quick they were the last time. So a crowd of them that takes its
+  time does not hold up the app of a member. For all spaces together 128 of them
+  can have something waiting for them, of the 256 listeners who can. Whoever there
+  is no room for sees that they have missed something. An app whose listener was
+  made for a stranger is told with those of members all the same once it has asked
+  for a member, for the ten minutes that this is good for. When this server
+  starts anew it does not know that until the app next asks for one.
 - **Credentials taken back** for spaces nobody here has a repo in. When 1,000 are
   remembered and another authority takes one back, the oldest is forgotten of
   whichever authority has the most.

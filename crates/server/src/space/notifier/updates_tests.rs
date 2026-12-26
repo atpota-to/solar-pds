@@ -322,6 +322,7 @@ fn listener(token: &str, expires: u64) -> Listener {
         endpoint: "https://reader.test".into(),
         token: token.into(),
         expires,
+        is_known: true,
     }
 }
 

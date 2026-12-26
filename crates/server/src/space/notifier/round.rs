@@ -244,11 +244,12 @@ fn listeners(notifier: &Notifier, store: &Store, now: (u64, u64)) -> Result<(), 
         let there = store.space_listening(&space, now_micros)?;
         let there: Vec<Listener> = there
             .into_iter()
-            .map(|(endpoint, token, expires)| Listener {
+            .map(|there| Listener {
                 space: space.clone(),
-                endpoint,
-                token,
-                expires,
+                endpoint: there.endpoint,
+                token: there.token,
+                expires: there.expires_micros,
+                is_known: there.is_known,
             })
             .collect();
         notifier.state().desk.spread(&space, &there, now_ms);

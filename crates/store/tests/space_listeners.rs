@@ -952,7 +952,7 @@ fn when_a_registration_ends_says_whether_it_has_been_renewed() {
     let (w, own) = room("listeners-ends");
     let ends = || -> Vec<u64> {
         let listening = w.store.space_listening(&own, START).unwrap();
-        listening.into_iter().map(|(_, _, ends)| ends).collect()
+        listening.iter().map(|one| one.expires_micros).collect()
     };
     let one = ("https://a.test/", CAROL);
     w.listen(&own, one, START + HOUR, START).unwrap();
@@ -1012,4 +1012,108 @@ fn word_that_is_owed_to_a_service_is_found_again_until_it_is_settled() {
             .unwrap();
         assert_eq!(w.store.space_still_owed(one).unwrap(), None);
     }
+}
+
+/// Whoever tells them goes by this, so that nobody waits for strangers.
+#[test]
+fn who_listens_comes_with_whether_they_are_there_for_somebody_who_is_known() {
+    let mal = "did:web:mal.test";
+    let known = |w: &World, own: &str| -> Vec<String> {
+        let all = w.store.space_listening(own, START).unwrap();
+        assert_eq!(all.len(), 5);
+        let known = all.into_iter().filter(|one| one.is_known);
+        known.map(|one| one.token).collect()
+    };
+    for (case, json) in [("members", ANYONE), ("managed", MANAGED)] {
+        let w = world(&format!("listeners-whom-for-{case}"));
+        let own = uri(ALICE, "own");
+        w.create(&own, json, START);
+        for who in [ALICE, BOB, CAROL, mal, "203.0.113.0"] {
+            let listener = Listener {
+                endpoint: "https://app.test/",
+                token: who,
+                who,
+                expires_micros: START + HOUR,
+            };
+            let hosted = w.hosted(&own);
+            w.store.space_listen(&hosted, listener, START).unwrap();
+        }
+        // Who has an account here is, and who is on the list for as long as
+        // they are.
+        assert_eq!(known(&w, &own), [ALICE, BOB]);
+        if json == ANYONE {
+            w.put_members(&own, &[(CAROL, READS)], START);
+            assert_eq!(known(&w, &own), [ALICE, BOB, CAROL]);
+            let carol = solarpds_syntax::Did::new(CAROL).unwrap();
+            w.store
+                .space_members_remove(&w.hosted(&own), &[carol], START)
+                .unwrap();
+            assert_eq!(known(&w, &own), [ALICE, BOB]);
+        }
+        // Who writes there is where an app lets them, and is nobody for that
+        // where anybody may.
+        w.strangers(&own, 1, 1);
+        w.conn
+            .execute("UPDATE space_writer SET did = ?1", [mal])
+            .unwrap();
+        let writers: &[&str] = if json == MANAGED {
+            &[ALICE, BOB, mal]
+        } else {
+            &[ALICE, BOB]
+        };
+        assert_eq!(known(&w, &own), writers);
+        // Nobody listens to a space that is gone.
+        w.store.space_delete(&w.hosted(&own), START + 1).unwrap();
+        assert_eq!(w.store.space_listening(&own, START).unwrap(), []);
+    }
+}
+
+/// An app has one registration for all of its people. It counts as whoever's it
+/// was made for, and is told with those who are known for as long as it was
+/// renewed for any of them.
+#[test]
+fn an_app_is_there_for_somebody_who_is_known_as_long_as_it_asked_for_them() {
+    let (w, own) = room("listeners-for-known");
+    let at = "https://app.test/";
+    let (mal, minute) = ("203.0.113.0", |n: u64| START + n * MINUTE);
+    let known = |w: &World, now: u64| -> Vec<bool> {
+        let all = w.store.space_listening(&own, now).unwrap();
+        all.iter().map(|one| one.is_known).collect()
+    };
+    let asks = |w: &World, who: &str, until: u64, now: u64| {
+        w.listen(&own, (at, who), until, now).unwrap();
+    };
+    asks(&w, mal, minute(10), START);
+    asks(&w, "did:web:mal.test", minute(10), START);
+    assert_eq!(known(&w, START), [false]);
+    // Somebody known asks, whose own ends before that of the stranger does, and
+    // it is theirs until then, whoever else asks meanwhile.
+    asks(&w, BOB, minute(5), minute(1));
+    asks(&w, BOB, minute(4), minute(1));
+    asks(&w, mal, minute(12), minute(2));
+    assert_eq!(answers(&w, at), mal);
+    assert_eq!(known(&w, minute(5) - 1), [true]);
+    assert_eq!(known(&w, minute(5)), [false]);
+    // So it is while nothing can be written down.
+    w.power(PowerState::WindingDown);
+    asks(&w, BOB, minute(15), minute(6));
+    w.power(PowerState::Awake);
+    assert_eq!(known(&w, minute(14)), [true]);
+    // And when it had lapsed and was told so, which is written at once.
+    w.wrote(&own, CAROL, minute(20)).unwrap();
+    outcome(&w, Outcome::Told, minute(20));
+    asks(&w, BOB, minute(30), minute(21));
+    assert_eq!(answers(&w, at), mal);
+    assert_eq!(known(&w, minute(21)), [true]);
+    // It is not written down that it was, so after a restart it is a
+    // stranger's until somebody known asks again.
+    let w = w.restart();
+    assert_eq!(known(&w, minute(21)), [false]);
+    asks(&w, BOB, minute(31), minute(22));
+    assert_eq!(known(&w, minute(22)), [true]);
+    // The next one has the number of one that is gone, and nothing else of it.
+    let hosted = w.hosted(&own);
+    w.store.space_unlisten(&hosted, at, "secret", mal).unwrap();
+    asks(&w, mal, minute(31), minute(22));
+    assert_eq!(known(&w, minute(22)), [false]);
 }

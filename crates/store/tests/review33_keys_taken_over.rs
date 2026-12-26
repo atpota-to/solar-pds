@@ -309,7 +309,8 @@ impl History {
     /// Who is told at this moment, and until when.
     fn live(&self) -> BTreeMap<String, u64> {
         let found = self.w.store.space_listening(&self.own, self.now).unwrap();
-        found.into_iter().map(|(at, _, ends)| (at, ends)).collect()
+        let live = found.into_iter();
+        live.map(|one| (one.endpoint, one.expires_micros)).collect()
     }
 
     fn known(&self, who: &str) -> bool {

@@ -261,7 +261,7 @@ impl History {
             let of_store = self.w.store.space_listening(space, self.now).unwrap();
             let of_store: BTreeMap<&str, u64> = of_store
                 .iter()
-                .map(|(at, _, until)| (&**at, *until))
+                .map(|one| (&*one.endpoint, one.expires_micros))
                 .collect();
             let live = room.live(self.now);
             if room.deleted {

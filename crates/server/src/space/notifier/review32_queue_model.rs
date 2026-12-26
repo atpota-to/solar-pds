@@ -424,6 +424,7 @@ impl Model {
                     endpoint: self.places[reader.place].at.clone(),
                     token: reader.token.clone(),
                     expires: 9,
+                    is_known: reader.place % 2 == 0,
                 })
                 .collect();
             self.desk.spread(&space, &there, self.now);
