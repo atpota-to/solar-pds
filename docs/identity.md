@@ -123,8 +123,10 @@ the commands and for the server:
 - **What is sent again is the same bytes.** They can land once at the most.
 - **A no is final in one case**: the first sending of a change of handle or the
   like, which names no new key and is not shown by the directory after that.
-  Letting go of it hurts nobody, should it come after all. After a no to an
-  operation that has the account leave, it is taken back.
+  Should it come after all, a handle is another than was thought. There is one
+  exception: if a key below ours changed the DID in between, and the account was
+  given new keys after that, all of it is undone, and `recover` has the DID back.
+  After a no to an operation that has the account leave, it is taken back.
 - **Taking back** sends another operation in its place. It follows the same one,
   says what was so before and is signed by the same key, so the directory can
   take only one of the two. Once it shows this one, the first can never land, and the
@@ -139,6 +141,12 @@ these that is so: the DID names this server, which has no key for the account; i
 was ended; it names another key while the account is active, which stops its
 writes; it names this server, and the account is not active; it names this server
 by another address; it was changed by an operation that was not sent from here.
+
+`crates/server/tests/identity_trails.rs` runs all of this in random orders: the
+commands one after the other and one inside another, cut off anywhere, with
+answers that are late, lost or come twice, while other people with keys to the DID do
+what they like. After each step what was said has to be so, and at the end the
+owner has to get out of whatever is left.
 
 ## a new DID
 
