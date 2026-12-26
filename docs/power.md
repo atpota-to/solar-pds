@@ -64,14 +64,18 @@ asks the new server to activate the account before it keeps the new DID
 document here, so that a store that closes meanwhile cannot leave the
 account active nowhere.
 
-The battery's charge is kept beside the state, as the supervisor last read
-it. It is shown, and changes nothing by itself: the thresholds are the
-supervisor's to hold, since only it sees the charge and the panel.
+How full the battery is, what comes in from the panel and what is drawn can be kept
+beside the state, as something else [read it](#readings-of-the-battery-and-the-panel).
+That is shown to the owner, and changes nothing by itself: the thresholds are the
+supervisor's to hold.
 
 ## the commands
 
 ```text
-solarpds power <store> [awake|thrifty] [--battery <percent>]
+solarpds power <store> [awake|thrifty] [--battery <percent>] [--sun <watts>] [--draw <watts>]
+               [--for <seconds>] [--capacity <watt-hours>] [--zone <+0100>]
+solarpds power <store> -
+solarpds owner <store> [<handle or DID> | --nobody]
 solarpds wind-down <store> [--retry-after <seconds>]
 solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
 solarpds serve <store> --hostname <name> --waking ...
@@ -86,7 +90,8 @@ boot is told by the name the kernel gives it
 (`/proc/sys/kernel/random/boot_id`), kept with the state; where there is none,
 every start closes writes.
 
-`power` shows the state, keeps a reading of the battery, and moves between
+`power` shows the state and the last reading, keeps [a
+reading](#readings-of-the-battery-and-the-panel) that it is given, and moves between
 awake and thrifty, where writes are open. It does not open writes that are
 closed: only `wake` does that. It looks at the state and sets it under one
 lock, so a `wind-down` at the same moment stands, and it keeps the boot
@@ -166,6 +171,82 @@ If the clock or the quick check fails, `wake` says why, writes stay
 closed, and it can be run again. The study's checklist serves reads only
 after the store is checked; here reads are served from when the server
 starts, as the checks do not touch what is read.
+
+## readings of the battery and the panel
+
+Whatever can run a command can tell the server how the battery is. [Reading a
+battery](battery.md) has a helper for Anker SOLIX power stations and a script for
+anything else. None of it is needed: a server that is told nothing shows nothing.
+
+```sh
+solarpds power store.db --battery 72 --sun 7.7 --draw 4.1 --for 300 --zone "$(date +%z)"
+solarpds power store.db
+```
+
+```text
+awake: writes open, battery 72%, since 2026-12-14T09:20:11.000Z
+battery 72%, sun 7.7 W, draw 4.1 W, read 2 min ago (2026-12-26T13:40:05.210Z)
+```
+
+| flag | what |
+| --- | --- |
+| `--battery` | how full it is, a whole percentage |
+| `--sun`, `--draw` | what comes in from the panel and what goes out, in watts, with up to three places after the point |
+| `--for` | over how many seconds the two are the mean, an hour at most |
+| `--zone` | how far the clock on the wall is from UTC, as `date +%z` writes it, for the hours and days. Kept until another is given |
+| `--capacity` | how much the battery holds when it is full, in watt-hours. Given once; 0 forgets it |
+
+The battery of an old laptop, and a smart plug, here a Shelly of the second generation or
+later. [A script and a timer](battery.md#something-else-than-an-anker) have either run
+every five minutes:
+
+```sh
+solarpds power store.db --battery "$(cat /sys/class/power_supply/BAT0/capacity)"
+solarpds power store.db --draw "$(curl -sm 10 'http://192.168.1.50/rpc/Switch.GetStatus?id=0' |
+  grep -o '"apower":[0-9.]*' | cut -d: -f2)"
+```
+
+**A reading is the mean since the one before.** With `--for` it speaks for as many
+seconds as it says, but for none that the one before spoke for. Without, it speaks for
+the time since that one, if that is no more than 40 minutes and the machine was not
+started meanwhile, and otherwise for none. So what nobody measured is a gap in the
+hours, and never a guess. A reader that measures now and then, and not all the time,
+does best without `--for`.
+
+**What a reading leaves out is not known**, but for the capacity and the zone, which
+stay. So one thing only can report. If two do, each takes away what the other said.
+
+What is kept is the last reading, what they come to by the hour for the last 840 hours
+that have any, which is five weeks, and by the day for 3,660 days, ten years. Older ones
+go as new ones come. Nothing wakes the server for it: it looks when a page is asked for.
+Readings are taken while writes are closed too, and not on a full disk. On a disk with
+ext4 here, x86-64, each wrote between 40 and 70 KB, so one every five minutes comes to
+12 to 20 MB a day. An SD card was not measured.
+
+With `-` in the place of the flags, the same words come on standard input, 500 bytes at
+the most. This is what a program that is trusted with less than the store is given, as
+the socket in [reading a battery](battery.md) does: figures are taken from it and
+nothing else, no state and no other store, and one that comes less than a minute after
+the last is refused before anything is written. It says nothing when all is well.
+
+### who sees them
+
+One account, that `solarpds owner` names, on the pages Power and The box of [this
+server's own pages](oauth.md#the-places). Until one is named nobody does. Everybody
+else who has an account here is told that these are not for them.
+
+```sh
+solarpds owner store.db alice.example.com
+solarpds owner store.db
+solarpds owner store.db --nobody
+```
+
+The second says who it is. When the sun begins to shine on a panel and when it ends says
+where the panel stands, to some hundreds of kilometres, and so does a battery that is
+full on most days. That is why it is one account's, and why [the status
+endpoint](#the-status-endpoint) says nothing of it. It is no more of a secret than the
+address of the server: if the name leads to a line at home, that alone tells the town,
+more or less.
 
 ## making a copy
 
@@ -277,6 +358,10 @@ says that there is nothing to renew, and there is nothing for the sixth to look
 at. Why the fourth is needed is in
 [spaces](spaces.md#after-a-copy-was-put-back).
 
+The copy also has the [readings of its day](#readings-of-the-battery-and-the-panel),
+and the account that was the box's owner then. If that has changed since, `solarpds
+owner` names the right one again.
+
 The public repo needs no such step. Its events are [numbered by the
 clock](store.md#the-numbers-of-events), so a relay takes what is written from now
 on, if the machine had the right time at the first step. There are two cases in
@@ -374,19 +459,22 @@ does not do that: it leaves a copy as [it is](#making-a-copy).
 the e-ink screen:
 
 ```json
-{"state":"winding-down","writes":false,"battery":14,"since":"2027-01-15T08:00:00.000Z"}
+{"state":"winding-down","writes":false,"since":"2027-01-15T08:00:00.000Z"}
 ```
 
-`battery` is there once a reading has been given, and `since` once a state
-has been set.
+`since` is there once a state has been set, and says since when it has been so: a
+supervisor that says `awake` every quarter of an hour does not move it. How full the
+battery is was here until 26 December 2026, and is not any more. It told strangers
+[where the box stands](#who-sees-them), and when it was nearly empty. A screen in the
+house, or whatever else went by it, can run `solarpds power store.db`.
 
 ## how a supervisor would use it
 
 A sketch, not tested on hardware. The supervisor, or a small program on
 the Pi that talks to it, runs:
 
-- every quarter of an hour: `solarpds power store.db --battery <percent>`,
-  and `thrifty` below 35%, `awake` above;
+- every quarter of an hour: `solarpds power store.db --battery <percent>`, with
+  `--sun` and `--draw` if it measures them, and `thrifty` below 35%, `awake` above;
 - at 15%: `solarpds wind-down store.db --retry-after <seconds until it
   expects to wake>`, then halts the Pi and cuts its power;
 - at boot, the server with `solarpds serve store.db --waking ...`, which
@@ -394,6 +482,16 @@ the Pi that talks to it, runs:
   down leaves the store saying awake;
 - once the Pi has the time: `solarpds wake store.db --crawl bsky.network
   --hostname pds.example.com`.
+
+Where [something else](battery.md) gives the readings, the supervisor gives the state
+and leaves `--battery` out, since only one thing can report.
+
+It goes by what it measures itself, on a wire of its own, and never by the readings.
+Those are for looking at. They may come through a socket that is open to a program of a
+stranger's making, which has them over the air from whatever passes for the power
+station. If something acted on that word alone, whoever stood near enough could put the
+server to sleep, or keep it awake until the battery is empty. Nothing that is built acts
+on them.
 
 ### with systemd
 
@@ -468,10 +566,16 @@ them.
   state and the battery kept apart and across opening the store again,
   the newest revision, the quick check and the checkpoint; the upgrade to
   version 10 is checked with the other upgrades.
+- [`crates/store/tests/readings.rs`](../crates/store/tests/readings.rs) and
+  [`crates/cli/tests/readings.rs`](../crates/cli/tests/readings.rs): readings cut at the
+  hours and at midnight, silences, a clock that goes back or ahead and one that changes
+  for the summer, what is dropped with age, and what is refused through `-`; and
+  [`crates/cli/tests/owner.rs`](../crates/cli/tests/owner.rs). A power station has not
+  told anything here yet: see [reading a battery](battery.md).
 - [`crates/server/tests/power.rs`](../crates/server/tests/power.rs):
   writes, uploads and preferences refused with 503 and `Retry-After` while
   winding down and waking, signing in and reading still answered, and
-  `_status` in each state.
+  `_status` in each state, which has nothing of the battery in it.
 - `one_export_at_a_time_while_thrifty` in
   [`crates/server/tests/serve.rs`](../crates/server/tests/serve.rs): a
   second export refused while thrifty, taken when awake again.
