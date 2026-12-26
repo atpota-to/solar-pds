@@ -1,0 +1,406 @@
+//! Getting in, and going about: who someone is on the pages of their account, and how
+//! that goes along from one place to the next.
+//!
+//! Whoever comes to a place by its address is asked for the account password. The page
+//! they get then carries a ticket that stands for it, and so does whatever they press
+//! there, so that ending four apps does not take the password four times. There is no
+//! cookie. The ticket is made with a secret this server had anew when it started, and is
+//! worth nothing once the password is changed. How old it may be is for the place to
+//! say: see [`Age`].
+
+use super::html::{Html, crumbs};
+use super::{
+    Field, Stop, Wrong, anybodys, check, field, name_of, named, only_account, tidy, who_fields,
+    wrong_first,
+};
+use crate::oauth::Office;
+use crate::respond::Response;
+use solarpds_oauth::tokens::TICKET_SECS;
+use solarpds_store::{Account, Store};
+
+/// How long a ticket is good for where [`Age::Week`] is taken, in seconds.
+const WEEK_SECS: u64 = 7 * 24 * 60 * 60;
+
+/// A place that is somebody's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "most of the places are not there yet")
+)]
+pub(in crate::oauth) enum Place {
+    /// The account.
+    Account,
+    /// The apps signed in to it.
+    Apps,
+    /// Its app passwords.
+    Passwords,
+    /// The battery and the panel, for the owner of the box.
+    Power,
+    /// The server itself, for the owner of the box.
+    TheBox,
+}
+
+impl Place {
+    /// Its address.
+    fn at(self) -> &'static str {
+        match self {
+            // The apps are still where the account is to be.
+            Place::Account | Place::Apps => "/account",
+            Place::Passwords => "/account/passwords",
+            Place::Power => "/power",
+            Place::TheBox => "/box",
+        }
+    }
+
+    /// What someone signs in for who comes to it.
+    fn what_for(self) -> &'static str {
+        match self {
+            Place::Account => "To see your account on this server.",
+            Place::Apps => "To see the apps signed in to your account.",
+            Place::Passwords => "To see the app passwords of your account.",
+            Place::Power => "To see the power of this server. That is for its owner.",
+            Place::TheBox => "To see how this server is. That is for its owner.",
+        }
+    }
+}
+
+/// How old a ticket may be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the places that take a week are not there yet")
+)]
+pub(super) enum Age {
+    /// Where anything can be changed, or is shown of the account.
+    TenMinutes,
+    /// Where there is only something to look at, in a tab that stays open.
+    Week,
+}
+
+/// Somebody who has shown who they are.
+pub(super) struct Let {
+    /// Their account.
+    pub account: Account,
+    /// What stands for their password from here on. It goes nowhere but into the form of
+    /// a page: see [`go`].
+    pub ticket: String,
+    /// Whether the box is theirs.
+    pub owner: bool,
+}
+
+/// Asks whoever comes to a place by its address who they are.
+pub(in crate::oauth) fn ask_who(office: Office<'_>, place: Place) -> Response {
+    let asked = || -> Result<Response, Stop> {
+        let app = office.app();
+        let store = app.store();
+        let only = only_account(store)?;
+        let name = only.as_ref().map_or("", name_of);
+        Ok(sign_in(office, store, place, name, None))
+    };
+    asked().unwrap_or_else(|stop| stop.page(office))
+}
+
+/// Who sent a form: by the ticket in it, or by the password if it has none. If neither is
+/// good, the page that asks again.
+pub(super) fn enter(
+    office: Office<'_>,
+    store: &Store,
+    form: &str,
+    place: Place,
+    age: Age,
+) -> Result<Result<Let, Response>, Stop> {
+    let name = tidy(&field(form, "handle")?);
+    let ticket = field(form, "ticket")?;
+    // By a clock that nobody sets, since the ticket is of no use to the
+    // next start of this server and need mean nothing to it.
+    let now_secs = office.memory.now_ms() / 1000;
+    let start = &office.memory.start;
+
+    let (account, ticket) = if ticket.is_empty() {
+        match check(store, &name, &field(form, "password")?)? {
+            Ok((account, hash)) => {
+                let ticket = start.ticket(account.id, &hash, now_secs);
+                (account, ticket)
+            }
+            Err(wrong) => return Ok(Err(sign_in(office, store, place, &name, Some(&wrong)))),
+        }
+    } else {
+        // It says when it was made, and is read as if it were so much earlier now.
+        let by = match age {
+            Age::TenMinutes => now_secs,
+            Age::Week => now_secs.saturating_sub(WEEK_SECS - TICKET_SECS),
+        };
+        let account = named(store, &name)?;
+        let good = match &account {
+            Some(account) => start.read_ticket(&ticket, by, |id| {
+                if id == account.id {
+                    store.account_password_hash(account)
+                } else {
+                    Ok(None)
+                }
+            })?,
+            None => None,
+        };
+        match account {
+            Some(account) if good.is_some() => (account, ticket.into_owned()),
+            account => {
+                let wrong = Wrong::new(
+                    Field::Password,
+                    match age {
+                        Age::TenMinutes => {
+                            "It is over ten minutes since you typed the password, or something \
+                             has changed since. Type it again."
+                        }
+                        Age::Week => {
+                            "It is over seven days since you typed the password, or something \
+                             has changed since. Type it again."
+                        }
+                    },
+                );
+                // A page's own form has the DID, which few would know
+                // for theirs in a field that asks for a handle.
+                let name = account.as_ref().map_or(&*name, name_of);
+                return Ok(Err(sign_in(office, store, place, name, Some(&wrong))));
+            }
+        }
+    };
+    let owner = store.owner()?.is_some_and(|owner| owner.id == account.id);
+    Ok(Ok(Let {
+        account,
+        ticket,
+        owner,
+    }))
+}
+
+/// The page that asks for the password, on the way to a place.
+fn sign_in(
+    office: Office<'_>,
+    store: &Store,
+    place: Place,
+    name: &str,
+    wrong: Option<&Wrong>,
+) -> Response {
+    let mut html = Html::new();
+    wrong_first(&mut html, "Nothing was changed.", wrong);
+    crumbs(&mut html, &office.memory.origin, "sign in");
+    html.put("<h1>Sign in</h1><p>")
+        .put(place.what_for())
+        .put("</p><form method=\"post\" action=\"")
+        .put(place.at())
+        .put("\">");
+    who_fields(&mut html, name, false, wrong);
+    html.put("<p><button class=\"go\">Sign in</button></p></form><p class=\"soft\">Accounts are made by whoever runs this server, and so are new passwords. This server sends no e-mail.</p>");
+    let (status, title) = match wrong {
+        Some(_) => (400, "Problem: Sign in"),
+        None => (200, "Sign in"),
+    };
+    let power = store.power().ok();
+    anybodys(office, power.as_ref(), status, title, place.at(), html)
+}
+
+/// Writes the one form of a page of somebody's own, with who they are and what stands for
+/// their password, and in it whatever `more` writes, whose answer comes back.
+///
+/// It goes to `at`, and there has to be one on every page of theirs: the places beside it
+/// are buttons of this form that send it to another address.
+pub(super) fn go<T>(
+    html: &mut Html,
+    at: &'static str,
+    who: &Let,
+    more: impl FnOnce(&mut Html) -> T,
+) -> T {
+    html.put("<form id=\"f\" method=\"post\" action=\"").put(at).fill(
+        "\"><input type=\"hidden\" name=\"handle\" value=\"\u{1}\"><input type=\"hidden\" name=\"ticket\" value=\"\u{1}\">",
+        &[&who.account.did, &who.ticket],
+    );
+    let answer = more(html);
+    html.put("</form>");
+    answer
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use crate::oauth::{Memory, unix_micros};
+    use crate::respond::{App, Body, Config};
+    use solarpds_repo::{Curve, SigningKey};
+    use std::sync::Mutex;
+
+    const PLACES: [Place; 5] = [
+        Place::Account,
+        Place::Apps,
+        Place::Passwords,
+        Place::Power,
+        Place::TheBox,
+    ];
+
+    /// Runs a test with a server that has these accounts, and their passwords.
+    fn with(name: &str, dids: &[&str], test: impl FnOnce(Office<'_>, &[String])) {
+        let dir = std::env::temp_dir().join(format!("solarpds-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir.join("s.db")).unwrap();
+        let now = unix_micros();
+        let passwords: Vec<String> = dids
+            .iter()
+            .map(|did| {
+                let key = SigningKey::from_bytes(Curve::K256, &[1; 32]).unwrap();
+                store.create_account(did, &key, now).unwrap();
+                let account = store.account(did).unwrap().unwrap();
+                store.set_account_password(&account, false, now).unwrap()
+            })
+            .collect();
+        let hostname = "pds.test".to_owned();
+        let app = Mutex::new(App::new(store, Config { hostname }).unwrap());
+        let memory = Memory::new("pds.test", &[1; 32], &[2; 32]);
+        test(Office::new(&app, &memory), &passwords);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Who a form is from, or the status and the text of the page that asks.
+    fn come(office: Office<'_>, form: &str, age: Age) -> Result<Let, (u16, String)> {
+        let app = office.app();
+        let Ok(who) = enter(office, app.store(), form, Place::Power, age) else {
+            panic!("{form} cannot be read");
+        };
+        who.map_err(|page| (page.status, text(page)))
+    }
+
+    fn text(page: Response) -> String {
+        let Body::Bytes(bytes) = page.body else {
+            panic!("a page that is not bytes");
+        };
+        String::from_utf8(bytes).unwrap()
+    }
+
+    #[test]
+    fn every_place_asks_who_it_is_and_says_what_for() {
+        with("places-ask", &["did:web:ada.test"], |office, _| {
+            for place in PLACES {
+                let page = ask_who(office, place);
+                assert_eq!(page.status, 200);
+                let page = text(page);
+                assert!(page.contains(place.what_for()));
+                let form = format!("<form method=\"post\" action=\"{}\">", place.at());
+                assert!(page.contains(&form), "{page}");
+                assert!(page.contains("value=\"did:web:ada.test\""));
+                assert!(page.contains("Not signed in.") && !page.contains("ticket"));
+            }
+        });
+    }
+
+    #[test]
+    fn a_ticket_is_good_for_as_long_as_the_place_says_and_the_password_lasts() {
+        const DID: &str = "did:web:ada.test";
+        with("places-age", &[DID], |office, passwords| {
+            let password = passwords.first().unwrap();
+            let who = come(
+                office,
+                &format!("handle={DID}&password={password}"),
+                Age::Week,
+            );
+            let form = format!("handle={DID}&ticket={}", who.unwrap().ticket);
+            let good = |age| come(office, &form, age).is_ok();
+            let mut gone = 0;
+            for (secs, ten, week) in [
+                (0, true, true),
+                (599, true, true),
+                (601, false, true),
+                (WEEK_SECS - 5, false, true),
+                (WEEK_SECS + 1, false, false),
+            ] {
+                office.memory.skip_ms((secs - gone) * 1_000);
+                gone = secs;
+                assert_eq!(
+                    (good(Age::TenMinutes), good(Age::Week)),
+                    (ten, week),
+                    "{secs}"
+                );
+            }
+            for (age, says) in [
+                (Age::TenMinutes, "It is over ten minutes"),
+                (Age::Week, "It is over seven days"),
+            ] {
+                let (status, page) = come(office, &form, age).err().unwrap();
+                assert_eq!(status, 400);
+                assert!(page.contains(says) && !page.contains("ticket"), "{page}");
+            }
+
+            let who = come(
+                office,
+                &format!("handle={DID}&password={password}"),
+                Age::Week,
+            );
+            let form = format!("handle={DID}&ticket={}", who.unwrap().ticket);
+            assert!(come(office, &form, Age::Week).is_ok());
+            {
+                let app = office.app();
+                let account = app.store().account(DID).unwrap().unwrap();
+                let now = unix_micros();
+                app.store()
+                    .set_account_password(&account, true, now)
+                    .unwrap();
+            }
+            assert!(come(office, &form, Age::Week).is_err());
+        });
+    }
+
+    #[test]
+    fn the_owner_of_the_box_is_whoever_the_store_names_now() {
+        let dids = ["did:web:ada.test", "did:web:bo.test"];
+        with("places-owner", &dids, |office, passwords| {
+            let forms: Vec<String> = dids
+                .iter()
+                .zip(passwords)
+                .map(|(did, password)| {
+                    let who = come(
+                        office,
+                        &format!("handle={did}&password={password}"),
+                        Age::Week,
+                    );
+                    format!("handle={did}&ticket={}", who.unwrap().ticket)
+                })
+                .collect();
+            for named in [
+                None,
+                Some("did:web:bo.test"),
+                Some("did:web:ada.test"),
+                None,
+            ] {
+                {
+                    let app = office.app();
+                    let account = named.map(|did| app.store().account(did).unwrap().unwrap());
+                    app.store().set_owner(account.as_ref()).unwrap();
+                }
+                for (did, form) in dids.iter().zip(&forms) {
+                    let who = come(office, form, Age::TenMinutes).unwrap();
+                    assert_eq!(who.account.did, *did);
+                    assert_eq!(who.owner, named == Some(*did), "{did} of {named:?}");
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn the_form_of_a_page_has_who_it_is_and_what_the_page_puts_in() {
+        with("places-form", &["did:web:ada.test"], |office, passwords| {
+            let password = passwords.first().unwrap();
+            let form = format!("handle=did:web:ada.test&password={password}");
+            let mut who = come(office, &form, Age::TenMinutes).unwrap();
+            who.ticket = "\"t".into();
+            let mut html = Html::new();
+            let answer = go(&mut html, "/power", &who, |html| {
+                html.put("<button>Again</button>");
+                7
+            });
+            assert_eq!(answer, 7);
+            assert_eq!(
+                html.text(),
+                "<form id=\"f\" method=\"post\" action=\"/power\"><input type=\"hidden\" \
+                 name=\"handle\" value=\"did:web:ada.test\"><input type=\"hidden\" \
+                 name=\"ticket\" value=\"&quot;t\"><button>Again</button></form>"
+            );
+        });
+    }
+}

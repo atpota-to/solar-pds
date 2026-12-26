@@ -1,18 +1,13 @@
 //! The page that lists the apps an account's owner has let in, and ends
 //! them.
 //!
-//! It asks for the account password first. What it shows then carries a
-//! ticket that stands for the password for ten minutes, so that ending four
-//! apps does not take it four times. The ticket is made with a secret this
-//! server had anew when it started, and is worth nothing once the password
-//! is changed.
+//! Who asks for it is shown by [`places`](super::places). It is a place like the others,
+//! and still where the account is to be.
 
-use super::html::{Html, cut, page};
-use super::{
-    Field, Stop, Wrong, check, field, form, host, name_of, named, only_account, tidy, who_fields,
-    wrong_first,
-};
-use crate::oauth::{Call, Office, hold};
+use super::html::{Frame, Html, Who, cut, page};
+use super::places::{Age, Let, Place, enter, go};
+use super::{Stop, field, form, name_of, power};
+use crate::oauth::{Call, Office, hold, unix_micros};
 use crate::respond::Response;
 use solarpds_oauth::client::ClientId;
 use solarpds_oauth::scope::Scope;
@@ -27,66 +22,19 @@ const ID_SHOWN: usize = 200;
 /// line has all of it, and one can be 32 KiB.
 const SCOPES_SHOWN: usize = 400;
 
-/// Asks who it is.
-pub(in crate::oauth) fn account(office: Office<'_>, _: &Call) -> Response {
-    let only = only_account(office.app().store());
-    match only {
-        Ok(only) => sign_in(office, only.as_ref().map_or("", name_of), None),
-        Err(error) => Stop::from(error).page(office),
-    }
-}
-
 /// Shows the list, once it has ended what it was asked to.
 pub(in crate::oauth) fn sessions(office: Office<'_>, call: &Call, body: &[u8]) -> Response {
     let listed = || {
         let form = form(office, call, body)?;
-        let name = tidy(&field(form, "handle")?);
-        let ticket = field(form, "ticket")?;
         let end = field(form, "end")?;
-        // By a clock that nobody sets, since the ticket is of no use to the
-        // next start of this server and need mean nothing to it.
-        let now_secs = office.memory.now_ms() / 1000;
-        let start = &office.memory.start;
-
         let app = office.app();
         let store = app.store();
-        let (account, ticket) = if ticket.is_empty() {
-            match check(store, &name, &field(form, "password")?)? {
-                Ok((account, hash)) => {
-                    let ticket = start.ticket(account.id, &hash, now_secs);
-                    (account, ticket)
-                }
-                Err(wrong) => return Ok(sign_in(office, &name, Some(&wrong))),
-            }
-        } else {
-            let account = named(store, &name)?;
-            let good = match &account {
-                Some(account) => start.read_ticket(&ticket, now_secs, |id| {
-                    if id == account.id {
-                        store.account_password_hash(account)
-                    } else {
-                        Ok(None)
-                    }
-                })?,
-                None => None,
-            };
-            match account {
-                Some(account) if good.is_some() => (account, ticket.into_owned()),
-                account => {
-                    let wrong = Wrong::new(
-                        Field::Password,
-                        "It is over ten minutes since you typed the password, or something has \
-                         changed since. Type it again.",
-                    );
-                    // The list's own form has the DID, which few would know
-                    // for theirs in a field that asks for a handle.
-                    let name = account.as_ref().map_or(&*name, name_of);
-                    return Ok(sign_in(office, name, Some(&wrong)));
-                }
-            }
+        let who = match enter(office, store, form, Place::Apps, Age::TenMinutes)? {
+            Ok(who) => who,
+            Err(asks) => return Ok(asks),
         };
-        let done = ended(office, store, &account, &end)?;
-        list(office, store, &account, &ticket, done.as_deref())
+        let done = ended(office, store, &who.account, &end)?;
+        list(office, store, &who, done.as_deref())
     };
     listed().unwrap_or_else(|stop: Stop| stop.page(office))
 }
@@ -125,62 +73,55 @@ fn ended(
     }))
 }
 
-/// The page that asks for the password.
-fn sign_in(office: Office<'_>, name: &str, wrong: Option<&Wrong>) -> Response {
-    let mut html = Html::new();
-    wrong_first(&mut html, "Nothing was changed.", wrong);
-    html.put("<h1>Apps signed in to your account</h1><p>See the apps you have let use your account, and end any of them.</p><form method=\"post\" action=\"/account\">");
-    who_fields(&mut html, name, false, wrong);
-    html.put("<div class=\"two\"><button class=\"go\">Show the apps</button></div></form>");
-    let (status, title) = match wrong {
-        Some(_) => (400, "Problem: Apps signed in to your account"),
-        None => (200, "Apps signed in to your account"),
-    };
-    page(status, host(office), title, html)
-}
-
 /// The page with the list. `done` is what was just done from it.
 fn list(
     office: Office<'_>,
     store: &Store,
-    account: &Account,
-    ticket: &str,
+    who: &Let,
     done: Option<&str>,
 ) -> Result<Response, Stop> {
+    let (account, me) = (&who.account, name_of(&who.account));
     let mut html = Html::new();
     if let Some(done) = done {
-        html.put("<p class=\"care\" role=\"status\">")
-            .say(done)
-            .put("</p>");
+        html.fill("<p class=\"care\" role=\"status\">\u{1}</p>", &[done]);
     }
-    html.put("<h1>Apps signed in to ")
-        .say(name_of(account))
-        .put("</h1>");
+    html.fill("<h1>Apps signed in to \u{1}</h1>", &[me]);
+    let time = office.memory.time(store)?;
     // One form with a button for each: whichever is pressed is the only one
     // that is sent.
-    html.put(
-        "<form method=\"post\" action=\"/account\"><input type=\"hidden\" name=\"handle\" value=\"",
-    )
-    .say(&account.did)
-    .put("\"><input type=\"hidden\" name=\"ticket\" value=\"")
-    .say(ticket)
-    .put("\"><ul class=\"apps\">");
-    let mut count = 0usize;
-    let now = office.memory.time(store)?;
-    store.list_oauth_sessions(account, now, |session| {
-        count += 1;
-        entry(&mut html, session, &account.did);
+    go(&mut html, "/account", who, |html| {
+        html.put("<ul class=\"f\">");
+        let mut count = 0usize;
+        store.list_oauth_sessions(account, time, |session| {
+            count += 1;
+            entry(html, session, &account.did);
+        })?;
+        html.put("</ul>");
+        if count == 0 {
+            html.put("<p>None.</p>");
+        }
+        if count > 1 {
+            html.put("<h2>All of them</h2><p>To use any of them again, you let it in again.</p><p><button class=\"b\" name=\"end\" value=\"all\">Sign out of all of them</button></p>");
+        }
+        Ok::<(), Stop>(())
     })?;
-    html.put("</ul>");
-    if count == 0 {
-        html.put("<p>None.</p>");
-    }
-    if count > 1 {
-        html.put("<h2>All of them</h2><p>To use any of them again, you let it in again.</p><p><button name=\"end\" value=\"all\">Sign out of all of them</button></p>");
-    }
-    html.put("</form><p class=\"soft\">Apps that sign in with an app password are not on this page. <code>solarpds app-password</code> lists those.</p>");
-    let title = format!("Apps signed in to {}", name_of(account));
-    Ok(page(200, host(office), &title, html))
+    html.put("<p class=\"soft\">Apps that sign in with an app password are not on this page. <code>solarpds app-password</code> lists those.</p>");
+    let span = if who.owner {
+        power::Span::Today
+    } else {
+        power::Span::None
+    };
+    let frame = Frame {
+        origin: &office.memory.origin,
+        title: &format!("Apps signed in to {me}"),
+        here: "/account",
+        power: Some(&store.power()?),
+        ahead: crate::clock::is_ahead(),
+        who: Who::Account(who),
+        now: &power::read(store, unix_micros(), span)?,
+        places: true,
+    };
+    Ok(page(200, &frame, html))
 }
 
 /// What a session's app is called: the host of its id, the one part of it
@@ -231,13 +172,13 @@ fn entry(html: &mut Html, session: &OauthSession, me: &str) {
             .say(&cut(&session.scope, SCOPES_SHOWN))
             .put("</code></p>");
     }
-    html.put("</details><p><button name=\"end\" value=\"")
+    html.put("</details><button name=\"end\" value=\"")
         .say(&SessionId::from_bytes(session.id).to_string())
         .put("\" aria-label=\"Sign out of ")
         .say(who)
         .put(", signed in on ")
         .say(&signed_in)
-        .put("\">Sign out</button></p></li>");
+        .put("\">Sign out</button></li>");
 }
 
 /// The day of a time in microseconds, by UTC, such as `22 Dec 2026`. Its

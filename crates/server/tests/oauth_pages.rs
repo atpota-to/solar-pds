@@ -409,6 +409,52 @@ fn every_page_and_every_redirect_has_the_same_guards() {
 }
 
 #[test]
+fn a_form_stays_at_this_server_but_where_it_is_the_answer_to_an_app() {
+    let server = start("pages-form-action");
+    let app = Client::public(1);
+    app.publish(&server.world, "atproto");
+    let asking = open(&server, &pushed(&server, &app, "atproto", &[]));
+    let allowed = allow(&server, &asking);
+    let policies = |reply: &Reply| -> Vec<String> {
+        let named = reply.headers.iter();
+        let named = named.filter(|(name, _)| name == "content-security-policy");
+        named.map(|(_, value)| value.clone()).collect()
+    };
+    for reply in [&asking, &allowed] {
+        assert_eq!(policies(reply).len(), 1, "{}", reply.status);
+    }
+    for reply in [
+        open(&server, "/account"),
+        apps(&server),
+        open(&server, "/oauth/authorize"),
+    ] {
+        let policies = policies(&reply);
+        assert_eq!(policies.len(), 2, "{}", reply.status);
+        assert_eq!(policies[1], "form-action 'self'");
+    }
+}
+
+#[test]
+fn the_places_that_are_not_there_yet_say_so() {
+    let server = start("pages-not-yet");
+    for path in ["/account/apps", "/account/passwords", "/power", "/box"] {
+        for reply in [
+            open(&server, path),
+            request(&server, "POST", path, FORM, "handle=x&password=y"),
+        ] {
+            assert_eq!(reply.status, 404, "{path}");
+            let text = reply.text();
+            assert!(text.contains("<h1>Not found</h1>") && !text.contains(path));
+            // Who opens it at an address of a handle's gets to this server by its name.
+            assert!(text.contains(&format!("<a href=\"{ORIGIN}/account\">Sign in</a>")));
+        }
+        let refused = request(&server, "PUT", path, "", "");
+        assert_eq!(refused.status, 405, "{path}");
+        assert_eq!(refused.header("allow"), Some("GET, HEAD, POST"));
+    }
+}
+
+#[test]
 fn what_strangers_wrote_is_text_and_nothing_else() {
     let server = start("pages-hostile");
     let nsid = "com.example.app.basic";
@@ -896,7 +942,9 @@ fn an_app_whose_document_cannot_be_read_just_then_can_be_tried_again() {
         assert!(text.contains("Not just now"), "{text}");
         // What this server can reach is not for a page to say.
         assert!(!text.contains("10.0.0.7"));
-        let link = text.split("<a href=\"").nth(1).unwrap();
+        // Above it is the bar, with a link of its own.
+        let (_, main) = text.split_once("<main>").unwrap();
+        let link = main.split("<a href=\"").nth(1).unwrap();
         let link = plain(link.split('"').next().unwrap());
         assert_eq!(link.strip_prefix(ORIGIN).unwrap(), address);
     }

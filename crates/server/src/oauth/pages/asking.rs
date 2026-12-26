@@ -14,14 +14,14 @@
 //! in this server's words, and what a publisher says of a permission set or a
 //! type of space is set apart, with a line beside it.
 
-use super::html::{Html, cut, go_to, page};
+use super::html::{Frame, Html, Who, cut, go_to, page};
 use super::{
-    Field, Stop, Wrong, check, field, form, host, name_of, named, only_account, tidy, who_fields,
-    wrong_first,
+    Field, Stop, Wrong, check, field, form, host_of, name_of, named, only_account, power, tidy,
+    who_fields, wrong_first,
 };
 use crate::oauth::outside::Errand;
 use crate::oauth::sets::{self, Granted, NotGranted};
-use crate::oauth::{Call, Fault, Memory, Office, clients};
+use crate::oauth::{Call, Fault, Memory, Office, clients, unix_micros};
 use crate::respond::Response;
 use solarpds_oauth::client::{ClientId, answer_url};
 use solarpds_oauth::include::dns_name;
@@ -498,7 +498,7 @@ impl Asking {
         typed: Option<&str>,
         problem: Option<Problem>,
     ) -> Result<Response, Stop> {
-        let (hinted, only, account, off, shut) = {
+        let (hinted, only, account, off, shut, state) = {
             let app = office.app();
             let store = app.store();
             let hinted = self.hinted(store)?;
@@ -521,7 +521,7 @@ impl Asking {
             } else {
                 Shut::Nobody
             };
-            (hinted.is_some(), only, account, off, shut)
+            (hinted.is_some(), only, account, off, shut, store.power()?)
         };
         let me = only.as_ref().map(|only| &*only.did);
         let name = match (&account, typed) {
@@ -545,9 +545,12 @@ impl Asking {
         let who = self.who_asks(&mut html);
         self.wants(&mut html, granted, me);
 
-        html.put("<h2>Let ")
-            .say(self.called())
-            .put(" use your account?</h2>");
+        // The name is not in the heading, which is in capitals: it is there to be
+        // compared letter by letter.
+        html.fill(
+            "<h2>Your answer</h2><p>Let <b>\u{1}</b> use your account?</p>",
+            &[self.called()],
+        );
         // Pressing Enter in a field presses the first button there is, so
         // that is Allow. Deny asks nothing of the fields.
         html.put("<form method=\"post\" action=\"/oauth/authorize\"><input type=\"hidden\" name=\"client_id\" value=\"")
@@ -560,7 +563,7 @@ impl Asking {
         // Some apps give the name of the server where a handle should be.
         let unknown = self.request.login_hint.as_deref().filter(|hint| {
             let server = hint.strip_prefix("did:web:").unwrap_or(hint);
-            !hinted && server != host(office)
+            !hinted && server != host_of(&office.memory.origin)
         });
         if let Some(hint) = unknown {
             html.put("<p class=\"care\">The app asked for ")
@@ -591,14 +594,24 @@ impl Asking {
             html.put(" <strong>Never copy the address you are sent to into another page.</strong>");
         }
         html.put("</p>");
-        html.put("<div class=\"two\"><button class=\"go\" name=\"action\" value=\"allow\">Allow</button><button name=\"action\" value=\"deny\" formnovalidate>Deny</button></div></form><p class=\"soft\">If nothing happens after Allow, go back to the app.</p><footer><a href=\"/account\">See the apps you have let in, and sign out of them</a></footer>");
+        html.put("<p><button class=\"go\" name=\"action\" value=\"allow\">Allow</button><button name=\"action\" value=\"deny\" formnovalidate>Deny</button></p></form><p class=\"soft\">If nothing happens after Allow, go back to the app.</p><footer><a href=\"/account\">See the apps you have let in, and sign out of them</a></footer>");
         let title = if problem.is_some() {
             format!("Problem: {who} asks to use your account")
         } else {
             format!("{who} asks to use your account")
         };
         let status = if problem.is_some() { 400 } else { 200 };
-        Ok(page(status, host(office), &title, html))
+        let frame = Frame {
+            origin: &office.memory.origin,
+            title: &title,
+            here: "",
+            power: Some(&state),
+            ahead: crate::clock::is_ahead(),
+            who: Who::Nobody,
+            now: &power::Now::at(unix_micros()),
+            places: false,
+        };
+        Ok(page(status, &frame, html))
     }
 
     /// The host the app's document is on, if it has one: the one part of what

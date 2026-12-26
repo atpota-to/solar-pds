@@ -175,6 +175,14 @@ pub(crate) enum Route {
     Authorize,
     /// The page that lists the apps they are signed in to.
     Account,
+    /// Where that list is to be. Nothing is there yet, nor at the three after it.
+    Apps,
+    /// Where the app passwords are to be.
+    Passwords,
+    /// Where the owner of the box is to see its battery and its panel.
+    Power,
+    /// Where the owner of the box is to see how the server is.
+    TheBox,
 }
 
 impl Route {
@@ -189,6 +197,10 @@ impl Route {
             "/oauth/revoke" => Route::Revoke,
             "/oauth/authorize" => Route::Authorize,
             "/account" => Route::Account,
+            "/account/apps" => Route::Apps,
+            "/account/passwords" => Route::Passwords,
+            "/power" => Route::Power,
+            "/box" => Route::TheBox,
             _ => return None,
         })
     }
@@ -198,14 +210,27 @@ impl Route {
         match self {
             Route::Resource | Route::Server | Route::Keys => "GET, HEAD, OPTIONS",
             Route::Push | Route::Token | Route::Revoke => "POST, OPTIONS",
-            Route::Authorize | Route::Account => "GET, HEAD, POST",
+            Route::Authorize
+            | Route::Account
+            | Route::Apps
+            | Route::Passwords
+            | Route::Power
+            | Route::TheBox => "GET, HEAD, POST",
         }
     }
 
     /// Whether it is a page for a person, which no other site's script may
     /// read or send to.
     fn is_page(self) -> bool {
-        matches!(self, Route::Authorize | Route::Account)
+        matches!(
+            self,
+            Route::Authorize
+                | Route::Account
+                | Route::Apps
+                | Route::Passwords
+                | Route::Power
+                | Route::TheBox
+        )
     }
 }
 
@@ -334,8 +359,12 @@ pub(crate) fn answer(office: Office<'_>, call: &Call, body: &[u8]) -> Response {
         (Route::Revoke, Method::Post) => desk::revoke(office, call, body),
         (Route::Authorize, Method::Get) => pages::ask(office, call),
         (Route::Authorize, Method::Post) => pages::decide(office, call, body),
-        (Route::Account, Method::Get) => pages::account(office, call),
+        (Route::Account, Method::Get) => pages::ask_who(office, pages::Place::Apps),
         (Route::Account, Method::Post) => pages::sessions(office, call, body),
+        (
+            Route::Apps | Route::Passwords | Route::Power | Route::TheBox,
+            Method::Get | Method::Post,
+        ) => pages::nothing_there(office),
         _ => not_that_way(call.route),
     }
 }

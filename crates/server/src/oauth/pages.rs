@@ -1,13 +1,16 @@
 //! What a person sees: the page that asks whether an app may use their
-//! account, and the one that lists the apps they let in.
+//! account, and the places where they look after it.
 //!
 //! There is no script, no cookie and nothing kept between one page and the
 //! next: what a form needs to know again is in the form. Every approval
 //! takes the account's password, and that password works on these pages and
 //! nowhere else.
 //!
-//! - [`asking`] is the first page, and [`apps`] the second.
-//! - [`html`] is what both are made of.
+//! - [`asking`] is the page that asks.
+//! - [`places`] is how someone gets in and goes about, and [`apps`] the one place
+//!   there is yet: the list of the apps they let in.
+//! - [`power`] is what is shown of the battery and the panel.
+//! - [`html`] is what all of them are made of.
 //!
 //! What goes wrong is told on a page too. An app is sent an error only once
 //! the request has been opened and its address found on the app's own list:
@@ -16,15 +19,18 @@
 mod apps;
 mod asking;
 mod html;
+mod places;
+mod power;
 
-pub(super) use apps::{account, sessions};
+pub(super) use apps::sessions;
 pub(super) use asking::{ask, decide};
+pub(super) use places::{Place, ask_who};
 
-use super::{Call, Fault, Office};
+use super::{Call, Fault, Office, unix_micros};
 use crate::respond::Response;
-use html::{Html, cut, page, unseen};
+use html::{Frame, Html, Who, cut, page, unseen};
 use solarpds_oauth::params::BodyKind;
-use solarpds_store::{Account, PasswordShape, Store, password_shape};
+use solarpds_store::{Account, PasswordShape, Power, Store, password_shape};
 use std::borrow::Cow;
 
 /// The most of a handle or a DID that is looked at, in characters. No DID is
@@ -63,7 +69,8 @@ impl Stop {
         )
     }
 
-    /// The page itself.
+    /// The page itself. It takes the store for a moment, so nobody calls this who has it
+    /// in hand: they would wait for themselves.
     fn page(self, office: Office<'_>) -> Response {
         let mut main = Html::new();
         main.put("<h1>").say(self.title).put("</h1>");
@@ -77,7 +84,12 @@ impl Stop {
                 .put(what)
                 .put("</a></p>");
         }
-        page(self.status, host(office), self.title, main)
+        // Where the store could not answer just now it is not asked again, which could
+        // take as long as it did the first time. The page has no state then.
+        let power = (self.status < 500)
+            .then(|| office.app().store().power().ok())
+            .flatten();
+        anybodys(office, power.as_ref(), self.status, self.title, "", main)
     }
 }
 
@@ -99,9 +111,32 @@ impl From<solarpds_store::Error> for Stop {
     }
 }
 
-/// This server's name.
-fn host(office: Office<'_>) -> &str {
-    let origin = &office.memory.origin;
+/// A page that anybody may see, in its frame: nothing on it is of an account, and nothing
+/// of the box but its state. `power` is that, as the store has it, if it could be read.
+/// `here` is the address of the place that the page is, if it is one.
+fn anybodys(
+    office: Office<'_>,
+    power: Option<&Power>,
+    status: u16,
+    title: &str,
+    here: &'static str,
+    main: Html,
+) -> Response {
+    let frame = Frame {
+        origin: &office.memory.origin,
+        title,
+        here,
+        power,
+        ahead: crate::clock::is_ahead(),
+        who: Who::Nobody,
+        now: &power::Now::at(unix_micros()),
+        places: true,
+    };
+    page(status, &frame, main)
+}
+
+/// The name of the server that is at `origin`.
+fn host_of(origin: &str) -> &str {
     origin.strip_prefix("https://").unwrap_or(origin)
 }
 
@@ -332,6 +367,11 @@ fn wrong_first(html: &mut Html, nothing_done: &'static str, wrong: Option<&Wrong
                 Field::Password => " <a href=\"#password\">Go to the password</a></p>",
             });
     }
+}
+
+/// Answers at the address of a place that is not there yet.
+pub(super) fn nothing_there(office: Office<'_>) -> Response {
+    Stop::new(404, "Not found", "Nothing is kept at this address.").page(office)
 }
 
 /// Answers a form that was too large to read.
