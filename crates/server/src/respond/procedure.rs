@@ -715,7 +715,14 @@ fn put_preferences(app: &App, auth: &Auth, body: &Value) -> Handled {
         let all = change(app.store.preferences(&auth.account)?.as_deref())?;
         app.store.bring_preferences(&auth.account, &all)?;
     } else {
-        app.store.change_preferences(&auth.account, change)?;
+        app.store.change_preferences(&auth.account, |kept| {
+            // Asked in the transaction of the change: an account that left while this
+            // waited for the store is not to hear that anything was kept.
+            if app.store.account_status(&auth.account)?.is_some() {
+                return Err(deactivated());
+            }
+            change(kept)
+        })?;
     }
     Ok(nothing())
 }

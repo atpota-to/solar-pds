@@ -161,6 +161,18 @@ fn a_deactivated_account_and_activated_again() {
         (status, json["error"].as_str()),
         (401, Some("AccountDeactivated"))
     );
+    // So are its settings: whoever saves them would hear that it was done, and the account
+    // lives elsewhere.
+    let settings = r#"{"preferences":[]}"#;
+    let settings_head = write_head.replace(
+        "com.atproto.repo.createRecord",
+        "app.bsky.actor.putPreferences",
+    );
+    let (status, json) = call(address, &settings_head, settings);
+    assert_eq!(
+        (status, json["error"].as_str()),
+        (401, Some("AccountDeactivated"))
+    );
 
     // A token that is no good, given to a sync call, is refused, as the
     // reference refuses it, rather than taken as no token.
@@ -189,4 +201,6 @@ fn a_deactivated_account_and_activated_again() {
     assert_eq!(status, 200);
     let (status, json) = call(address, &write_head, &post);
     assert_eq!(status, 200, "{json}");
+    let (status, _) = call(address, &settings_head, settings);
+    assert_eq!(status, 200);
 }
