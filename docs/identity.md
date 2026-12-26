@@ -217,23 +217,33 @@ given other rotation keys. It asks nobody but the directory. What it does, in or
    key of the store's, and whose later ones that key can still undo. Those are read from
    the directory's `/log/audit`, with their age by the directory's own clock. If the owner
    did something in between with a key as high, that stays. If the key can undo nothing and
-   is not listed any more, it says why, and which keys still count.
+   is not listed any more, it says why, and which keys still count. If the directory does
+   not say when an operation came, it says that, and not that it is too late.
 2. It shows what is undone, who did it with which key and who could undo this. It asks for
-   a yes if keys would go that rank above the one that signs, as they may be the owner's.
-   It asks as well if the DID still names the key here and only the rotation keys are
-   others than the store knew: then the owner may have done it. And it asks where the
-   account is to begin without a repo.
+   a yes if a rotation key goes that may be the owner's: any but this store's and, where
+   none of those is listed, the last one, which is the old server's. It asks as well if the
+   DID still names the key here and only the rotation keys are others than the store knew,
+   or than they were when the key that is given was the highest: then the owner may have
+   done it. A look may have seen all of that since, and does not count there. And it asks
+   where the account is to begin without a repo.
 3. If something was signed with one of the store's own keys and not here, somebody has a
-   copy of the store. That is whatever is undone, and whatever came after the DID was last
-   as it is here, if the account is still active: this store makes one inactive before it
-   signs that it leaves. The store gets another rotation key and other secrets, and the
-   account new keys, all in the one operation.
+   copy of the store. That is whatever is undone, and whatever came after all was last well,
+   if the account is still active: this store makes one inactive before it signs that it
+   leaves. All was well while the DID named the key here and had no rotation key but this
+   store's, those that are given, and those that the store knew with nothing to see to. The
+   store gets another rotation key and other secrets, and the account new keys, all in the
+   one operation.
 4. The repo comes from a file. It has to be this account's, signed by a key that the DID has
    named, and no older than what is here. Its pictures come from a folder, which may be a
    copy of the one beside a store.
 5. The operation goes as every other. The account is active once the directory shows it.
 
-On a machine that has no store yet it makes one, if it was given a key.
+On a machine that has no store yet it makes one, if it was given a key. If there is
+nothing to recover, it says so, and whether the last operation was signed with the store's
+own key and not known here. Then `plc change --new-keys` is what is needed.
+
+`plc change` asks for a yes too while somebody else's change of the rotation keys has not
+been seen to: what it sends goes on top of that, and the word of it ends there.
 
 For a `did:web` it prints the document that its owner has to publish, and goes on once
 that is there.

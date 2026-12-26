@@ -20,7 +20,7 @@
 mod tests;
 
 use super::keys::KeyFile;
-use super::look::{WINDOW, show_change, span, undoers};
+use super::look::{WINDOW, say_undoers, show_change, undoers};
 use crate::creating::{Internet, Led, Names, led};
 use crate::letting::{MOST_KEYS, host_of, is_below, key_given};
 use crate::moving::{handle_free, server_did, typed, writes_open};
@@ -31,8 +31,8 @@ use solarpds_drisl::{Cid, Value};
 use solarpds_repo::SigningKey;
 use solarpds_repo::plc::{self, PDS_KIND, PDS_SERVICE, Service, State};
 use solarpds_server::identity::{
-    self, End, Halt, Present, SPACES_METHOD, Settling, canonical, key_of_ours, names, same_address,
-    unended,
+    self, End, Halt, Present, SPACES_METHOD, Settling, canonical, has_other_keys, key_of_ours,
+    names, same_address, unended,
 };
 use solarpds_server::plc_directory::{self, DEFAULT};
 use solarpds_store::{By, Error, Here, Link, Maker, Store, Then};
@@ -210,7 +210,7 @@ impl<'a> Wish<'a> {
         let all = self.accounts(&store, &settling)?;
         self.can_be(&store, world, &all)?;
         if self.keys != Some(Keys::Make) {
-            self.may_drop(&store, world, &all)?;
+            self.may_send(&store, world, &all)?;
         }
         if matches!(self.keys, Some(Keys::Make | Keys::Both)) {
             self.make_keys(&store, &all)?;
@@ -433,30 +433,6 @@ impl<'a> Wish<'a> {
         pairs.position(can_be).unwrap_or(last)
     }
 
-    /// Says who can still undo that a key went, if there is anybody.
-    fn say_who_can_undo(&self, now: &Present) {
-        let (did, path) = (
-            &now.before.did,
-            typed(self.plain.first().copied().unwrap_or("")),
-        );
-        let ages = match plc_directory::ages(&now.directory, did, None) {
-            Ok(ages) => ages,
-            Err(why) => {
-                return println!("Whether somebody can still undo that is not known: {why}.");
-            }
-        };
-        let last = now.log.len().saturating_sub(1);
-        let (keys, left) = undoers(&now.log, now.seen.chain.links(), &ages, last);
-        if !keys.is_empty() {
-            println!(
-                "Whoever has one of these can still undo that, for {} more:{}\nUntil then look \
-                 now and then: `solarpds plc look {path} {did}`.",
-                span(left),
-                lines(&keys)
-            );
-        }
-    }
-
     /// The rotation keys that a DID is to have. Those above the store's stay as they are,
     /// and a new one goes below them: nobody's key is to be worth less than it was because
     /// another came.
@@ -572,13 +548,23 @@ impl<'a> Wish<'a> {
     }
 
     /// Asks before a key goes that ranks above the one that signs, since whoever has it can undo
-    /// that. Afterwards it is too late to sign with it.
-    fn may_drop(&self, store: &Store, world: &World<'_>, all: &[Present]) -> Result<(), String> {
-        let mut above = Vec::new();
+    /// that. Afterwards it is too late to sign with it. And before a DID is changed whose rotation
+    /// keys somebody else has changed: nobody would hear of that any more.
+    fn may_send(&self, store: &Store, world: &World<'_>, all: &[Present]) -> Result<(), String> {
+        let (mut above, mut asks) = (Vec::new(), false);
         for now in all {
             let Some((_, signer)) = self.wanted(store, now)? else {
                 continue;
             };
+            let known = store.known(&now.before.did).map_err(|e| e.to_string())?;
+            if known.found.is_some_and(|found| has_other_keys(&found)) {
+                println!(
+                    "What is sent for {} now goes on top of that, and nothing here tells of it \
+                     afterwards.",
+                    now.before.did
+                );
+                asks = true;
+            }
             let listed = now.seen.chain.rotation_keys();
             let signer = signer.public().to_did_key();
             for key in listed.iter().take_while(|key| **key != signer) {
@@ -587,16 +573,16 @@ impl<'a> Wish<'a> {
                 }
             }
         }
-        if above.is_empty() {
-            return Ok(());
+        if !above.is_empty() {
+            println!(
+                "These go, and rank above the key that signs that:{}\nFor 72 hours whoever has one \
+                 of them can undo it, and take the account. If you have its file, stop here and give \
+                 that with --key.",
+                lines(above)
+            );
+            asks = true;
         }
-        println!(
-            "These go, and rank above the key that signs that:{}\nFor 72 hours whoever has one of \
-             them can undo it, and take the account. If you have its file, stop here and give that \
-             with --key: nobody can undo what the highest key signs.",
-            lines(above)
-        );
-        if (world.agrees)() {
+        if !asks || (world.agrees)() {
             Ok(())
         } else {
             Err(UNCHANGED.into())
@@ -766,7 +752,7 @@ impl<'a> Wish<'a> {
         if let Some(now) = super::ended(path, did, end)?
             && !(self.drop.is_empty() && self.keys.is_none())
         {
-            self.say_who_can_undo(&now);
+            say_undoers(&now, path);
         }
         super::without_its_handle(store, path, did, handle.as_deref())?;
         Ok(!is_nothing)

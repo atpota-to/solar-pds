@@ -4,12 +4,15 @@
 use super::{Plan, Wish};
 use crate::activating::server_of;
 use crate::letting::{host_of, is_below, shown};
-use crate::moving::typed;
-use crate::plc::{our_keys, show_change, span};
+use crate::moving::{plc_flag, typed};
+use crate::plc::{our_keys, say_undoers, show_change, span};
+use solarpds_drisl::Cid;
 use solarpds_repo::plc;
-use solarpds_server::identity::{Present, same_address};
-use solarpds_store::{Error, Here, Store};
+use solarpds_server::identity::{Present, changed_by_others, same_address};
+use solarpds_server::plc_directory::DEFAULT;
+use solarpds_store::{Error, Here, Known, Link, Store};
 use std::io::Write;
+use std::time::Duration;
 
 /// What is said to whoever does not say yes. The flag `--yes` says it beforehand, with this and
 /// every other command that asks.
@@ -103,7 +106,13 @@ impl Wish<'_> {
 
     /// Whether whoever is at the machine has to say yes, and why: keys that this throws out may
     /// be the owner's, and with one that is lost the DID may be as well.
-    pub(super) fn has_to_agree(&self, now: &Present, plan: &Plan, rotation: &[String]) -> bool {
+    pub(super) fn has_to_agree(
+        &self,
+        now: &Present,
+        plan: &Plan,
+        rotation: &[String],
+        ours: &[String],
+    ) -> bool {
         if let Some(before) = &plan.before {
             println!(
                 "{} still names the key that this server has for the account, at {}, and its \
@@ -127,18 +136,23 @@ impl Wish<'_> {
                  are as shown above."
             );
         }
-        let above = lines(without(&plan.follow.above, rotation));
-        if !above.is_empty() {
+        // The last is a server's as a rule. If that is not this one, it goes with that server.
+        let mut keys = plan.base.rotation_keys.as_slice();
+        if !keys.iter().any(|key| ours.contains(key)) {
+            keys = keys.split_last().map_or(keys, |(_, others)| others);
+        }
+        let goes = lines(without(keys, rotation).filter(|key| !ours.contains(key)));
+        if !goes.is_empty() {
             println!(
-                "These rank above the key that signs, and go:{above}\nIf one of them is yours, stop \
-                 here and give it with --recovery-key as well, or sign with it."
+                "These go:{goes}\nIf one of them is yours, stop here and give it with \
+                 --recovery-key as well, or sign with it."
             );
         }
-        plan.before.is_some() || !above.is_empty()
+        plan.before.is_some() || !goes.is_empty()
     }
 
     /// Why nothing can be done with the key.
-    pub(super) fn no_way(&self, now: &Present) -> String {
+    pub(super) fn no_way(&self, now: &Present, ages: &[(Cid, Duration)]) -> String {
         let did = self.did;
         let mut listed: Vec<String> = Vec::new();
         for key in now.log.iter().rev().flat_map(plc::rotation_keys) {
@@ -161,6 +175,16 @@ impl Wish<'_> {
                 lines(&listed)
             );
         }
+        let links = now.seen.chain.links();
+        let is_known = |link: &Link| ages.iter().any(|(cid, _)| *cid == link.cid);
+        if !links.iter().skip(1).all(is_known) {
+            return format!(
+                "the PLC directory does not say when each of the operations of {did} came, and \
+                 without that it is not known whether they can still be undone with {}. It may be \
+                 in time: nothing was changed. Run this again",
+                file.name()
+            );
+        }
         format!(
             "{}, was a rotation key of {did}, and can do nothing for it any more: it was taken out by \
              a key that ranks above it, or longer ago than 72 hours. Nothing was changed. Whoever \
@@ -171,7 +195,12 @@ impl Wish<'_> {
     }
 
     /// Says that there is nothing to recover, and what else may be wanted.
-    pub(super) fn nothing(&self, now: &Present) {
+    pub(super) fn nothing(
+        &self,
+        store: &Store,
+        now: &Present,
+        known: &Known,
+    ) -> Result<(), String> {
         let (did, path) = (self.did, typed(self.path));
         let is_plc = !now.log.is_empty();
         let keys = if is_plc {
@@ -195,6 +224,35 @@ impl Wish<'_> {
                 self.hostname
             );
         }
+        let keys = now.log.iter().rev().nth(1).map(plc::rotation_keys);
+        let place = now.seen.chain.links().last();
+        let place = place.map_or(0, |link| usize::from(link.place));
+        let signer = keys.as_ref().and_then(|keys| keys.get(place));
+        let ours = our_keys(store)?;
+        if changed_by_others(now, known, now.before.operation.as_deref()).is_some()
+            && signer.is_some_and(|key| ours.contains(key))
+        {
+            println!(
+                "What was done with the DID last was signed with this server's own key. If it was \
+                 not sent from here, SOMEBODY HAS A COPY OF THIS STORE, and all accounts here need \
+                 new keys: `solarpds plc change {path} --new-keys`."
+            );
+        }
+        if let Some(file) = self.repo {
+            let (file, plc) = (typed(file), plc_flag(self.directory.unwrap_or(DEFAULT)));
+            let key = self.key.as_ref().map_or_else(
+                || " --recovery-key <your key>".to_owned(),
+                |key| format!(" --key {}", typed(key.file)),
+            );
+            println!(
+                "{file} was not used, since the account has a repo here. These put it in the place \
+                 of that, and whatever is only here is gone then:\n  \
+                 solarpds deactivate {path} {did}\n  \
+                 solarpds delete-account {path} {did} --still-named-here{plc}\n  \
+                 solarpds recover {path} {did} --hostname {}{key} --repo {file}{plc}",
+                self.hostname
+            );
+        }
         if let Some(kept) = &now.before.operation {
             println!("{did}: {}.", Error::OnItsWay(kept.maker));
         } else if matches!(now.before.account, Here::Inactive(_)) {
@@ -206,13 +264,31 @@ impl Wish<'_> {
                  server's name, its handle and its keys."
             );
         }
+        Ok(())
     }
 
     /// What is left to do for whoever has just got an account back.
-    pub(super) fn say_what_now(&self, now: &Present, plan: Option<&Plan>) {
+    pub(super) fn say_what_now(
+        &self,
+        store: &Store,
+        now: &Present,
+        plan: Option<&Plan>,
+        is_copied: bool,
+    ) -> Result<(), String> {
         let (did, path) = (self.did, typed(self.path));
-        if let Some(plan) = plan {
-            plan.say_who_can_undo();
+        match plan {
+            Some(plan) => plan.say_who_can_undo(),
+            None if !now.log.is_empty() => say_undoers(now, self.path),
+            None => {}
+        }
+        if let Some(first) = now.seen.chain.rotation_keys().first()
+            && our_keys(store)?.contains(first)
+        {
+            println!(
+                "No key ranks above this server's. If this machine or its disk is lost, so is the \
+                 account, for good: `solarpds plc key <key-file>` makes a key, and `solarpds plc \
+                 change {path} {did} --recovery-key <did:key>` puts it there."
+            );
         }
         let handle = now.seen.handle.as_deref().unwrap_or_default();
         let old = plan.and_then(|plan| plan.base.pds()).map(host_of);
@@ -228,7 +304,7 @@ impl Wish<'_> {
             "Do now:\n  Give the account a password, since it has none any more: `solarpds password \
              {path} {did}`. Every app has to be signed in anew."
         );
-        if plan.is_some_and(|plan| plan.is_copied) {
+        if is_copied {
             println!(
                 "  Restart the server: it has new secrets for its sessions. If there are other \
                  accounts here, give them new keys as well: `solarpds plc change {path} --new-keys`. \
@@ -242,6 +318,7 @@ impl Wish<'_> {
                 file.file
             );
         }
+        Ok(())
     }
 }
 

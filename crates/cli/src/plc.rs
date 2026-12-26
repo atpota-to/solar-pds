@@ -9,7 +9,7 @@ mod look;
 
 pub(crate) use change::{may_have, our_keys, present, signed};
 pub(crate) use keys::{KeyFile, new_secret_file, read_key_file};
-pub(crate) use look::{show_change, span, undoers};
+pub(crate) use look::{say_undoers, show_change, span, undoers};
 
 use crate::moving::typed;
 use crate::{SAME_KEY, USAGE, note, read_or_make_spaces_key};

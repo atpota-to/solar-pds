@@ -108,7 +108,7 @@ fn a_key_that_stood_below_the_servers_is_raised() {
     };
     scene.change(&did, &key(1), None, below).unwrap();
     let run = |more: &[&str]| scene.run(&change(&did, more));
-    run(&["--recovery-key", &did_key(3)]).done();
+    run(&["--recovery-key", &did_key(3), "--yes"]).done();
     assert_eq!(scene.keys(&did), [did_key(1), did_key(3), ours]);
 }
 
@@ -192,7 +192,7 @@ fn the_owners_key_signs_only_where_nobody_below_it_could_undo_that() {
     ]);
     run(&[&handle[..], &[&third]].concat()).stopped(&["ranks below this server's", "--key out"]);
     assert_eq!(scene.operations(&did), 2);
-    run(&[&handle[..], &[&first]].concat()).done();
+    run(&[&handle[..], &[&first, "--yes"]].concat()).done();
     // The first key signed, so the server's, which the thief may have, cannot undo it.
     let ours = scene.store_key("here.db");
     let refused = scene.change(&did, &ours, Some(1), stolen).unwrap_err();
@@ -220,7 +220,10 @@ fn a_did_that_lists_no_key_of_the_servers_gets_one_by_a_key_of_its_owners() {
     ]);
     let mine = scene.key_file(1);
     let said = scene
-        .run(&change(&did, &[&handle[..], &["--key", &mine]].concat()))
+        .run(&change(
+            &did,
+            &[&handle[..], &["--key", &mine, "--yes"]].concat(),
+        ))
         .done();
     let ours = scene.store_key("here.db").public().to_did_key();
     says(&said, &format!("key 2   {ours}: this server's, new"));

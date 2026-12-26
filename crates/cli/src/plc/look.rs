@@ -201,6 +201,26 @@ fn lately(now: &Present, ours: &[String]) {
     }
 }
 
+/// Says who can still undo what was done with a DID last, if there is anybody.
+pub(crate) fn say_undoers(now: &Present, path: &str) {
+    let did = &now.before.did;
+    let ages = match plc_directory::ages(&now.directory, did, None) {
+        Ok(ages) => ages,
+        Err(why) => return println!("Whether somebody can still undo that is not known: {why}."),
+    };
+    let last = now.log.len().saturating_sub(1);
+    let (keys, left) = undoers(&now.log, now.seen.chain.links(), &ages, last);
+    if !keys.is_empty() {
+        println!(
+            "Whoever has one of these can still undo that, for {} more:{}\nUntil then look now and \
+             then: `solarpds plc look {} {did}`.",
+            span(left),
+            lines(&keys),
+            typed(path)
+        );
+    }
+}
+
 /// How long something is, as one says it.
 pub(crate) fn span(time: Duration) -> String {
     let minutes = time.as_secs() / 60;

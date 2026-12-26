@@ -155,7 +155,7 @@ fn is_news(store: &Store, account: &Account, state: &State) -> Result<bool, Stri
 
 /// The flag that names a PLC directory to another command, if it is not the one that
 /// everybody goes by.
-fn plc_flag(directory: &str) -> String {
+pub(crate) fn plc_flag(directory: &str) -> String {
     if directory == plc_directory::DEFAULT {
         return String::new();
     }

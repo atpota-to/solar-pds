@@ -337,8 +337,9 @@ Do now:
 ```
 
 With no file of the repo, `--empty-repo` begins with nothing, once you have said yes to
-that: the DID, the handle and the followers stay, and posts, follows and likes are gone. Add `--handle` if the
-handle was the old name.
+that: the DID, the handle and the followers stay, and posts, follows and likes are gone.
+If a file turns up later, the same command with `--repo` prints the three lines that put
+it in, and what they cost. Add `--handle` if the handle was the old name.
 
 **What does not come back this way** is what was in spaces, the settings and the
 date of birth. Only a copy of the store has those.

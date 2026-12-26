@@ -22,7 +22,7 @@ mod tests;
 use crate::activating::{has_repo, left_to_do, server_of, take_up};
 use crate::creating::{Internet, Names};
 use crate::letting::{MOST_KEYS, key_given};
-use crate::moving::writes_open;
+use crate::moving::{typed, writes_open};
 use crate::plc::{KeyFile, ended, may_have, our_keys, present, signed, undoers};
 use crate::settling::{halted, settling};
 use crate::{USAGE, account_of, check_hostname, now_micros, open};
@@ -34,7 +34,7 @@ use solarpds_server::identity::{
     has_other_keys, keys_before, same_address, to_follow,
 };
 use solarpds_server::plc_directory;
-use solarpds_store::{By, Here, Known, Store};
+use solarpds_store::{By, Here, Known, Maker, Store};
 use solarpds_syntax::{Did, Handle};
 use std::path::Path;
 use std::time::Duration;
@@ -114,6 +114,23 @@ pub fn recover(args: &[String]) -> Result<(), String> {
     })
 }
 
+/// A key as a DID names it.
+fn name_of(key: &SigningKey) -> String {
+    key.public().to_did_key()
+}
+
+/// The commands that close the doors that are open here, each on a line of its own.
+fn closing(store: &Store, path: &str) -> Result<String, String> {
+    let (now, mut lines) = (now_micros()?, String::new());
+    for (did, _) in store.doors().map_err(|e| e.to_string())? {
+        if let Ok(Some(door)) = store.door(&did, now) {
+            let which = if door.is_out() { "let-out" } else { "let-in" };
+            lines += &format!("\n  solarpds {which} {} {did} --close", typed(path));
+        }
+    }
+    Ok(lines)
+}
+
 /// How the DID is to be had back.
 struct Plan {
     /// Signs the operation.
@@ -153,13 +170,21 @@ impl<'a> Wish<'a> {
         // Where the machine is gone, so is the store. Without the owner's key a new one could do
         // nothing for the account.
         let is_new = !Path::new(path).exists();
+        if is_new && self.key.is_none() {
+            return Err(format!(
+                "there is no store at {path}. A new machine needs the file of your own key, with \
+                 --key: a store that is made now has none that could change {did}"
+            ));
+        }
         let mut store = open(path, self.key.is_some())?;
         if is_new {
             println!("There was no store at {path}. A new one is made.");
         }
         writes_open(&store, path)?;
-        // As it was known before anything is read of the DID now.
+        // As it was known before anything is read of the DID now, and what was on its way.
         let known = store.known(did).map_err(|e| e.to_string())?;
+        let before = store.before(did).map_err(|e| e.to_string())?;
+        let begun = before.operation.filter(|kept| kept.maker == Maker::Recover);
         let now = present(&self.settling(&store, world), did, |_| true)?;
         let is_plc = !now.log.is_empty();
         let is_here = now.before.is_named_by(&now.seen) && !now.is_ended();
@@ -179,7 +204,12 @@ impl<'a> Wish<'a> {
         // Of a `did:web` that waited for its owner to publish it, only the account is left.
         let is_done = is_plc || now.before.account == Here::Active;
         if is_here && has_repo && plan.is_none() && is_done && self.is_at_address(&now) {
-            self.nothing(&now);
+            if let Some(begun) = begun.filter(|_| now.before.account == Here::Active) {
+                // A run before this one did it, and could not say so.
+                let is_copied = begun.new_key.is_some() && our_keys(&store)?.len() > 1;
+                return self.say_done(&store, &now, None, is_copied);
+            }
+            self.nothing(&store, &now, &known)?;
             return match self.blobs {
                 Some(folder) => self.bring_blobs(&store, folder),
                 None => Ok(()),
@@ -199,7 +229,7 @@ impl<'a> Wish<'a> {
         if let Some(plan) = &plan {
             let rotation = self.rotation(&store, plan)?;
             self.show(&store, &now, plan, &rotation)?;
-            asks |= self.has_to_agree(&now, plan, &rotation);
+            asks |= self.has_to_agree(&now, plan, &rotation, &our_keys(&store)?);
         }
         if asks && !(world.agrees)() {
             return Err(asking::UNCHANGED.into());
@@ -239,21 +269,33 @@ impl<'a> Wish<'a> {
             Some(now) => now,
             None => take_up(path, &settling, did).map_err(|why| halted(did, why))?,
         };
+        self.say_done(&store, &there, plan.as_ref(), is_copied)
+    }
+
+    /// Brings the pictures of an account that is here now, and says what is left to do.
+    fn say_done(
+        &self,
+        store: &Store,
+        now: &Present,
+        plan: Option<&Plan>,
+        is_copied: bool,
+    ) -> Result<(), String> {
         println!(
-            "{did} is active here, and its DID names {}.",
-            server_of(&there)
+            "{} is active here, and its DID names {}.",
+            self.did,
+            server_of(now)
         );
         if let Some(folder) = self.blobs {
             // What is missing is said next, and the account is here all the same.
-            if let Err(why) = self.bring_blobs(&store, folder) {
+            if let Err(why) = self.bring_blobs(store, folder) {
                 println!("{why}.");
             }
         }
         let mut given = self.recovery.clone();
-        given.extend(plan.as_ref().map(|plan| plan.key.public().to_did_key()));
-        left_to_do(&store, path, &there, &given)?;
-        self.say_what_now(&there, plan.as_ref());
-        Ok(())
+        let own = self.key.as_ref().map_or(&[][..], KeyFile::each);
+        given.extend(own.iter().map(|key| key.public().to_did_key()));
+        left_to_do(store, self.path, now, &given)?;
+        self.say_what_now(store, now, plan, is_copied)
     }
 
     /// Whether the DID names the address that this server is to have.
@@ -276,19 +318,31 @@ impl<'a> Wish<'a> {
             let found = changed_by_others(now, known, kept);
             // Of a DID that was never read here before nobody can say who changed it.
             let is_shut_out = known.chain.is_none() && ours.iter().all(|key| !listed.contains(key));
-            if !found.is_some_and(|found| has_other_keys(&found)) && !is_shut_out {
-                return Ok(None);
-            }
-            let known = known
-                .chain
-                .as_ref()
-                .filter(|chain| **chain != now.seen.chain);
             let mut lists = now.log.iter().rev().map(plc::rotation_keys);
-            // If a look has seen it since, what it was before is in its operations.
-            before = match known {
-                Some(chain) => Some(chain.rotation_keys().to_vec()),
-                None => lists.find(|keys| keys != listed),
+            // A key that was the highest, and is not any more, is not given for nothing. What this
+            // store knew does not count there: a look may have seen it all since.
+            let is_highest = |keys: &[String]| {
+                let place = self.key.as_ref().and_then(|file| file.within(keys));
+                place.is_some_and(|(place, _)| place == 0)
             };
+            before = lists
+                .clone()
+                .find(|keys| is_highest(keys))
+                .filter(|_| !is_highest(listed));
+            if before.is_none() {
+                if !found.is_some_and(|found| has_other_keys(&found)) && !is_shut_out {
+                    return Ok(None);
+                }
+                let known = known
+                    .chain
+                    .as_ref()
+                    .filter(|chain| **chain != now.seen.chain);
+                // If a look has seen it since, what it was before is in its operations.
+                before = match known {
+                    Some(chain) => Some(chain.rotation_keys().to_vec()),
+                    None => lists.find(|keys| keys != listed),
+                };
+            }
         }
 
         let did = self.did;
@@ -300,13 +354,12 @@ impl<'a> Wish<'a> {
         let own = store.plc_rotation_keys().map_err(|e| e.to_string())?;
         let keys = self.key.as_ref().map_or(own.as_slice(), KeyFile::each);
         let ways = keys.iter().filter_map(|key| {
-            let name = key.public().to_did_key();
-            let follow = to_follow(&now.log, links, &ages, &name, not_after)?;
+            let follow = to_follow(&now.log, links, &ages, &name_of(key), not_after)?;
             Some((key, follow))
         });
         let best = ways.max_by_key(|(_, follow)| (follow.above.is_empty(), follow.after));
         let Some((key, follow)) = best else {
-            return Err(self.no_way(now));
+            return Err(self.no_way(now, &ages));
         };
         let until = now.log.get(..=follow.after).unwrap_or_default();
         let base = plc::check_log(did, until).map_err(|e| format!("{did}: {e}"))?;
@@ -315,15 +368,34 @@ impl<'a> Wish<'a> {
         // and what this store knows nothing of was not signed in it either. So whatever came
         // after the DID was last as it is here counts, also if it stays.
         let signing = now.before.signing.as_ref().map(PublicKey::to_did_key);
-        let is_active = now.before.account == Here::Active;
-        let was_well = |op: &Value| match &before {
-            Some(keys) => plc::rotation_keys(op) == *keys,
-            None => {
-                let state = plc::state_of(op).ok();
-                is_active && state.is_some_and(|state| state.signing_key() == signing.as_deref())
-            }
+        let counts = now.before.account == Here::Active || before.is_some();
+        let names_ours = |op: &Value| {
+            let state = plc::state_of(op).ok();
+            counts && state.is_some_and(|state| state.signing_key() == signing.as_deref())
         };
-        let well = now.log.iter().rposition(was_well);
+        // Nor was all well after one that brought a key of nobody knows whom, however much it
+        // left as it was: a thief may have come by that one later.
+        let mut trusted = [
+            &ours[..],
+            &self.recovery,
+            std::slice::from_ref(&name_of(key)),
+        ]
+        .concat();
+        let as_known = known
+            .chain
+            .as_ref()
+            .filter(|chain| known.found.is_none() && chain.signing_key() == signing.as_deref());
+        trusted.extend(
+            as_known
+                .into_iter()
+                .flat_map(|chain| chain.rotation_keys().to_vec()),
+        );
+        let is_trusted = |op: &Value| {
+            let keys = plc::rotation_keys(op);
+            names_ours(op) && keys.iter().all(|key| trusted.contains(key))
+        };
+        let well = now.log.iter().rposition(is_trusted);
+        let well = well.or_else(|| now.log.iter().rposition(names_ours));
         let since = well.map_or(follow.after, |well| well.min(follow.after));
         let theirs = links.iter().skip(since.saturating_add(1));
         let mut signers = theirs.zip(now.log.iter().skip(since));
@@ -438,7 +510,8 @@ impl<'a> Wish<'a> {
         if is_out && let Err(why) = store.new_plc_rotation_key(&newest, now_micros()?) {
             return Err(format!(
                 "this server's own key for the DID is in other hands, and could not be changed: \
-                 {why}. Nothing was sent"
+                 {why}. Nothing was sent{}",
+                closing(store, self.path)?
             ));
         }
         store.new_secrets().map_err(|e| e.to_string())

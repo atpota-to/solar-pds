@@ -206,7 +206,7 @@ fn what_somebody_else_changed_is_said_by_whichever_command_comes_first() {
     says(&scene.run(&same).done(), words);
     says(&scene.looks(&did).unwrap(), words);
     let drop = ["plc", "change", "here.db", "--drop-key", &did_key(66)];
-    let said = scene.run(&drop).done();
+    let said = scene.run_saying(&drop, "yes\n").done();
     says(&said, words);
     says(&said, &format!("{}: it goes", did_key(66)));
     assert_eq!(scene.looks(&did), None);

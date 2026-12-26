@@ -190,7 +190,7 @@ fn a_key_above_the_one_that_signs_goes_only_if_its_owner_says_so() {
     };
     for answer in ["", "no\n", "y\n"] {
         run(&[], answer).stopped(&[
-            "rank above the key that signs, and go",
+            "These go:",
             &did_key(2),
             "--recovery-key",
             "nothing was sent",
@@ -357,7 +357,7 @@ fn a_thief_above_the_owner_is_undone_in_time_and_outranks_them_later() {
     let (scene, did, mine, ours) = here("ranks-late");
     scene.change(&did, &ours, None, above).unwrap();
     scene.later(HOUR * 80);
-    let words = ["For 72 hours whoever has one of these", "and go:"];
+    let words = ["For 72 hours whoever has one of these", "These go:"];
     let args = recover(&did, &["--key", &mine]);
     scene.run(&args).stopped(&words);
     scene.run_saying(&args, "yes\n").done();
@@ -413,6 +413,229 @@ fn rotation_keys_that_somebody_else_changed_are_shown_and_asked_about() {
         assert_eq!(scene.looks(&did), None);
         says(&scene.run(&args).done(), "nothing to recover");
     }
+}
+
+/// The server looks at the DID in between, and finds another thing that hides the keys: that the
+/// address is another, or, once the thief has given the DID back, nothing at all. Whoever gives
+/// the key that was the highest has it back all the same.
+#[test]
+fn a_key_that_was_the_highest_is_put_back_whatever_a_look_has_seen_since() {
+    let above = |state: &mut State| {
+        state.rotation_keys.insert(0, did_key(66));
+        state.services[0].1.endpoint = "https://thief.test".to_owned();
+    };
+    let gives_back = |scene: &Scene, did: &str, was: &State| {
+        scene.change(did, &key(66), None, |state| {
+            *state = was.clone();
+            state.rotation_keys[0] = did_key(66);
+        })
+    };
+    for is_given_back in [false, true] {
+        let (scene, did, mine, ours) = here("hidden");
+        let was = scene.directory.state(&did);
+        if is_given_back {
+            scene.change(&did, &ours, None, stolen).unwrap();
+            scene.looks(&did);
+            gives_back(&scene, &did, &was).unwrap();
+        } else {
+            scene.change(&did, &ours, None, above).unwrap();
+        }
+        scene.looks(&did);
+        let args = recover(&did, &["--key", &mine]);
+        scene.run(&args).stopped(&[
+            "rotation keys are not what they were",
+            &format!("These came:\n  {}", did_key(66)),
+        ]);
+        let said = scene.run_saying(&args, "yes\n").done();
+        says(&said, "SOMEBODY HAS A COPY OF THIS STORE");
+        let new = scene.store_key("here.db").public().to_did_key();
+        assert_ne!(new, ours.public().to_did_key());
+        assert_eq!(scene.keys(&did), [did_key(1), new]);
+        assert_eq!(scene.directory.state(&did).pds(), Some("https://here.test"));
+        assert!(scene.has("here.db", &did).1 && is_signed_as_named(&scene, &did));
+        says(&scene.run(&args).done(), "nothing to recover");
+    }
+}
+
+/// Another change on top would leave what somebody else did, and end the word of it.
+#[test]
+fn a_change_after_somebody_elses_takes_a_yes() {
+    let (scene, did, mine, ours) = here("on-top");
+    let above = |state: &mut State| state.rotation_keys.insert(0, did_key(66));
+    scene.change(&did, &ours, None, above).unwrap();
+    let args = ["plc", "change", "here.db", "--handle", "b.example.com"];
+    scene.run(&args).stopped(&[
+        "it has other rotation keys than before",
+        "goes on top of that, and nothing here tells of it",
+        "nothing was sent",
+    ]);
+    assert_eq!(scene.operations(&did), 2);
+    scene.run_saying(&args, "yes\n").done();
+    assert_eq!(scene.looks(&did), None);
+    // And whoever said that too soon still has the key.
+    scene.run(&recover(&did, &["--key", &mine, "--yes"])).done();
+    assert_eq!(scene.keys(&did)[0], did_key(1));
+}
+
+/// A thief who first puts a key of their own at the end, with the server's, and then takes the
+/// account with that one. The first of the two looks as if all were well after it.
+#[test]
+fn a_key_that_came_quietly_before_the_theft_tells_of_a_copy() {
+    for has_looked in [false, true] {
+        let (scene, did, mine, ours) = here("quietly");
+        let add = |state: &mut State| state.rotation_keys.push(did_key(66));
+        scene.change(&did, &ours, None, add).unwrap();
+        if has_looked {
+            scene.looks(&did);
+        }
+        scene.change(&did, &key(66), None, stolen).unwrap();
+        if has_looked {
+            scene.looks(&did);
+        }
+        let args = recover(&did, &["--key", &mine]);
+        // The quiet one goes, and it may be the owner's.
+        scene.run(&args).stopped(&[
+            "SOMEBODY HAS A COPY OF THIS STORE",
+            &format!("These go:\n  {}", did_key(66)),
+        ]);
+        scene.run(&[&args[..], &["--yes"]].concat()).done();
+        let new = scene.store_key("here.db").public().to_did_key();
+        assert_ne!(new, ours.public().to_did_key());
+        assert_eq!(scene.keys(&did), [did_key(1), new]);
+    }
+}
+
+/// Another key of the owner's goes only with a yes, wherever it stood. Whoever has none left
+/// but the server's is told so.
+#[test]
+fn a_second_key_of_the_owners_does_not_go_unasked() {
+    let scene = Scene::new("second");
+    let did = scene.account("here.db", "ann.example.com", HOST, &[1, 2]);
+    let ours = scene.store_key("here.db");
+    scene.change(&did, &ours, None, stolen).unwrap();
+    let (mine, second) = (scene.key_file(1), did_key(2));
+    let args = recover(&did, &["--key", &mine]);
+    scene
+        .run(&args)
+        .stopped(&[&format!("These go:\n  {second}"), "--recovery-key"]);
+    assert_eq!(scene.operations(&did), 2);
+    let args = [&args[..], &["--recovery-key", &second]].concat();
+    let said = scene.run(&args).done();
+    assert!(!said.contains("No key ranks above"), "{said}");
+    assert_eq!(scene.keys(&did)[..2], [did_key(1), second]);
+
+    let bob = scene.account("here.db", "bob.example.com", HOST, &[]);
+    let ours = scene.store_key("here.db");
+    let elsewhere = |state: &mut State| {
+        stolen(state);
+        state.rotation_keys = vec![ours.public().to_did_key()];
+    };
+    scene.change(&bob, &ours, None, elsewhere).unwrap();
+    let said = scene.run(&recover(&bob, &[])).done();
+    says(&said, "No key ranks above this server's");
+}
+
+/// Somebody who has the server's key may have changed no more than the handle. Then there is
+/// nothing to recover, and the key has to go.
+#[test]
+fn a_quiet_change_by_the_servers_key_is_said_where_nothing_is_to_recover() {
+    let (scene, did, mine, ours) = here("handle-only");
+    let renamed = |state: &mut State| state.also_known_as = vec!["at://b.example.com".to_owned()];
+    scene.change(&did, &ours, None, renamed).unwrap();
+    for _ in 0..2 {
+        let said = scene.run(&recover(&did, &["--key", &mine])).done();
+        says(&said, "nothing to recover");
+        says(&said, "signed with this server's own key");
+        says(&said, "`solarpds plc change here.db --new-keys`");
+        scene.looks(&did);
+    }
+}
+
+/// Where the directory does not say when something came, it may still be in time.
+#[test]
+fn an_age_that_is_not_known_is_not_taken_for_too_old() {
+    let (scene, did, mine, ours) = here("no-age");
+    scene.change(&did, &ours, None, stolen).unwrap();
+    scene.twist(|_, asked: &Asked| match asked.path.ends_with("/audit") {
+        true => How::Says(Answer::json(200, "[]")),
+        false => How::Usual,
+    });
+    let args = recover(&did, &["--key", &mine]);
+    let said = scene
+        .run(&args)
+        .stopped(&["does not say when", "Run this again"]);
+    assert!(!said.contains("can do nothing for it any more"), "{said}");
+    scene.straight();
+    scene.run(&args).done();
+}
+
+/// The server's key cannot be changed while a door is open for somebody.
+#[test]
+fn a_door_that_keeps_the_servers_key_is_named() {
+    let (scene, did, mine, ours) = here("door-of-bob");
+    let bob = scene.account("dead.db", "bob.example.com", "dead.test", &[1]);
+    let comes = ["let-in", "here.db", &bob, "--hostname", HOST];
+    scene
+        .run(&[&comes[..], &["--recovery-key", &did_key(1)]].concat())
+        .done();
+    scene.change(&did, &ours, None, stolen).unwrap();
+    let close = format!("solarpds let-in here.db {bob} --close");
+    scene
+        .run(&recover(&did, &["--key", &mine]))
+        .stopped(&[&close, "Nothing was sent"]);
+    scene
+        .plain(&close.split(' ').skip(1).collect::<Vec<_>>(), "")
+        .done();
+    scene.run(&recover(&did, &["--key", &mine])).done();
+}
+
+/// The operation lands, and the run that sent it is gone. The next one finds that, and says all
+/// that the first would have said.
+#[test]
+fn a_second_run_that_finds_it_done_says_what_is_left() {
+    let (scene, did, mine) = died("cut-off", &[1]);
+    let has_landed = std::sync::atomic::AtomicBool::new(false);
+    scene.twist(move |_, asked: &Asked| {
+        use std::sync::atomic::Ordering::Relaxed;
+        if asked.is_post() {
+            has_landed.store(true, Relaxed);
+            How::DoesAndSays(Answer::timeout())
+        } else if has_landed.load(Relaxed) {
+            How::HangsUp
+        } else {
+            How::Usual
+        }
+    });
+    let args = recover(&did, &["--key", &mine, "--repo", "ann.car"]);
+    scene
+        .run(&args)
+        .stopped(&["The same command goes on with it"]);
+    scene.straight();
+    let said = scene.run(&args).done();
+    says(&said, "has landed");
+    says(&said, "Do now:");
+    says(&said, "Give the account a password");
+    says(&said, "Take 1.key off this machine");
+    assert!(!said.contains("nothing to recover"), "{said}");
+    assert!(scene.has("here.db", &did).1);
+}
+
+/// A file that turns up after the account has begun without one is not passed over in silence.
+#[test]
+fn a_repo_that_is_not_used_is_said_with_the_way_to_have_it() {
+    let (scene, did, mine) = died("found-later", &[1]);
+    let args = recover(&did, &["--key", &mine, "--empty-repo", "--yes"]);
+    scene.run(&args).done();
+    let args = recover(&did, &["--key", &mine, "--repo", "ann.car"]);
+    let said = scene.run(&args).done();
+    says(&said, "ann.car was not used");
+    // Each of the lines that it prints, as it is.
+    for line in said.lines().filter(|l| l.starts_with("  solarpds ")) {
+        let words: Vec<&str> = line.split_whitespace().skip(1).collect();
+        scene.plain(&words, "yes\n").done();
+    }
+    assert_eq!(records(&scene, "here.db", &did), 2);
+    assert!(scene.has("here.db", &did).1);
 }
 
 /// A thief may leave the key that the account is signed with, and only have the DID name
