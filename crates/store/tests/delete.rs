@@ -715,3 +715,28 @@ fn the_folder_of_its_blobs_goes_and_what_somebody_else_put_there_stays() {
         .collect();
     assert_eq!(left, ["notes.txt"]);
 }
+
+#[test]
+fn of_a_did_that_was_deleted_only_what_is_to_be_seen_to_is_kept() {
+    let mut world = Moving::new("looked-deleted");
+    let op = world.next(&world.owner, away);
+    world.take(&op);
+    world.store.deactivate(&world.did, NOW).unwrap();
+    world
+        .store
+        .delete_account(&world.before(), false, NOW)
+        .unwrap();
+    world.store.clear_deleted().unwrap();
+    let look = |found: Option<&str>| {
+        world
+            .store
+            .looked(&world.before(), &world.seen(), found, NOW)
+            .unwrap();
+        world.store.known(&world.did).unwrap()
+    };
+    let known = look(None);
+    assert!(known.chain.is_none() && known.looked.is_none());
+    let known = look(Some("it names this server"));
+    assert_eq!(known.found.as_deref(), Some("it names this server"));
+    assert!(look(None).found.is_none());
+}

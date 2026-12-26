@@ -370,6 +370,9 @@ impl Store {
     /// ([`Why::Elsewhere`](crate::Why::Elsewhere)). An operation that is on its way changes
     /// nothing about that, and is settled first.
     ///
+    /// Of a DID that has no account here, as after it was deleted, nothing is kept but what
+    /// somebody has to see to.
+    ///
     /// Refused if anything changed since `before`, or the answer is older than one before.
     /// Not refused while writes are closed: a store that wakes looks before it opens them.
     pub fn looked(
@@ -381,7 +384,11 @@ impl Store {
     ) -> Result<(), Error> {
         let tx = self.beginning()?;
         let now = before.stands(&tx, seen, now_micros)?;
-        crate::chain::looked(&tx, &now.did, found, now_micros)?;
+        if now.id.is_none() && found.is_none() {
+            Row::remove(&tx, crate::chain::KNOWN, &now.did)?;
+        } else {
+            crate::chain::looked(&tx, &now.did, found, now_micros)?;
+        }
         self.finish(tx, false, before, &now)
     }
 }
