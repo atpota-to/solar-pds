@@ -42,11 +42,14 @@ fn url(base: &str, did: &str, path: &str) -> Result<String, String> {
     ))
 }
 
-/// The bounds of a question, all of which is over by `until` if that is given.
+/// The bounds of a question, all of which is over by `until` if that is given. Without that an
+/// answer has to keep coming all the same: a command would wait for one that comes a byte at a
+/// time for as long as whoever sends it likes.
 fn limits(until: Option<Instant>) -> solarpds_fetch::Limits {
     solarpds_fetch::Limits {
         max_answer: MAX_LOG,
         deadline: until,
+        paced: true,
         ..solarpds_fetch::Limits::default()
     }
 }
@@ -273,7 +276,13 @@ impl From<SubmitError> for String {
 
 #[cfg(test)]
 mod tests {
-    use super::time;
+    use super::{limits, time};
+
+    /// Nobody gives a command a time by which it is to be over.
+    #[test]
+    fn an_answer_has_to_keep_coming_where_nothing_else_ends_it() {
+        assert!(limits(None).paced);
+    }
 
     #[test]
     fn both_ways_to_write_a_time_are_read_as_the_same() {

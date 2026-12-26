@@ -406,7 +406,9 @@ Until that has landed it is a race with whoever has the old ones. If an account 
 no recovery key both runs refuse to begin, since then only this one machine could
 change its DID: give one along with `--recovery-key`, to each of the two. Afterwards
 delete the older copies, look at `solarpds app-password store.db <did> list` for
-what you did not make, and sign in to the apps anew. What was in the store, spaces
+what you did not make, and sign in to the apps anew. A [did:web](#a-didweb) is left as it
+is by this: for another signing key its account has to move to another server and come
+back. What was in the store, spaces
 and all, has been read, and nothing takes that back. [If a copy or the card is
 lost](power.md#if-a-copy-or-the-card-is-lost) says what each part of it was good
 for.

@@ -665,4 +665,17 @@ fn what_makes_no_sense_is_refused_before_anything_is_done() {
         .run(&change("", &["--recovery-key", &did_key(1)]))
         .done();
     says(&said, "did:web:ann.example has no operations");
+    let said = scene
+        .run(&[
+            "plc",
+            "change",
+            "here.db",
+            "--new-keys",
+            "--without-recovery-key",
+        ])
+        .done();
+    says(
+        &said,
+        "for another one it has to move to another server, and back",
+    );
 }

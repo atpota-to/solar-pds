@@ -158,7 +158,10 @@ fn is_this_server(address: &str, did: &str) -> Result<(), String> {
     if !its.eq_ignore_ascii_case(&ours) {
         return Err(format!("it says that it is {its}, and not {ours}"));
     }
-    let limits = solarpds_fetch::Limits::default();
+    let limits = solarpds_fetch::Limits {
+        paced: true,
+        ..solarpds_fetch::Limits::default()
+    };
     let url = format!("{address}/xrpc/com.atproto.sync.getRepoStatus?did={did}");
     let answer = solarpds_fetch::request("GET", &url, &[], &[], &limits);
     match answer.map_err(|e| e.to_string())?.status {
@@ -266,8 +269,16 @@ impl<'a> Wish<'a> {
             let now = if did.starts_with("did:plc:") {
                 present(settling, &did, |maker| maker == Maker::PlcChange)?
             } else {
+                let keys = match self.keys {
+                    Some(_) => {
+                        ". It keeps its key: for another one it has to move to another server, and \
+                         back"
+                    }
+                    None => "",
+                };
                 let why = format!(
-                    "{did} has no operations: its owner changes it by publishing another document"
+                    "{did} has no operations: its owner changes it by publishing another \
+                     document{keys}"
                 );
                 match given {
                     Some(_) => return Err(why),
