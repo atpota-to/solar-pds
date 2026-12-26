@@ -159,7 +159,12 @@ impl Store {
         retry_after: Option<u32>,
         now_micros: u64,
     ) -> Result<(), Error> {
-        self.ending(|_| self.put_power(state, retry_after, now_micros))?;
+        if self.conn.is_autocommit() {
+            self.ending(|_| self.put_power(state, retry_after, now_micros))?;
+        } else {
+            // Within a transaction of the caller's there can be no other.
+            self.put_power(state, retry_after, now_micros)?;
+        }
         // A server running on the store may have something to send now, or
         // has to stop sending.
         self.announce();
