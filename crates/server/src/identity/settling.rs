@@ -10,7 +10,7 @@
 //! No answer to the sending of an operation is taken for what became of it. The
 //! directory's own operations say that, read back as patiently as in [`super::PAUSES`].
 
-use super::{Answers, PAUSES, own_host};
+use super::{Answers, PAUSES, changed_by_others, own_host};
 use crate::oauth::hold;
 use crate::plc_directory::{self, SubmitError};
 use crate::respond::App;
@@ -218,9 +218,15 @@ pub fn told(did: &str, kept: &Operation, settled: &Settled, seen: &Seen) -> Stri
     };
     let maker = kept.maker.name();
     if stays(settled) {
+        let closing = match kept.maker {
+            Maker::PlcChange | Maker::SpacesOn => Maker::PlcChange,
+            Maker::LetOut | Maker::MoveOut => kept.maker,
+            Maker::LetIn | Maker::MoveIn | Maker::Recover => Maker::LetIn,
+        };
         return format!(
             "the operation of `solarpds {maker}` for {did} {what}. The same command goes on with it, \
-             and with `--close` takes it back"
+             and `solarpds {}` with `--close` takes it back",
+            closing.name()
         );
     }
     let server = seen.chain.server().unwrap_or("no server");
@@ -369,10 +375,25 @@ impl Settling<'_> {
     }
 
     /// The same for whoever is about to do something else with the account, and wants nothing
-    /// to be on its way: gives the DID as it is after that. What was settled is said.
+    /// to be on its way: gives the DID as it is after that. What was settled is said, and so
+    /// is that somebody else changed the DID: the look would find that no more, since what is
+    /// read here is known from then on.
     ///
     /// Refused if something is on its way still ([`Error::OnItsWay`]).
     pub fn ready(&self, did: &str) -> Result<Present, Halt> {
+        let (known, kept) = {
+            let store = self.place.store();
+            (store.known(did)?, store.before(did)?.operation)
+        };
+        let by_others = |now: Present| {
+            if let Some(found) = changed_by_others(&now, &known, kept.as_ref()) {
+                let time = (self.now)();
+                let store = self.place.store();
+                store.looked(&now.before, &now.seen, Some(&found), time)?;
+                (self.say)(&found);
+            }
+            Ok(now)
+        };
         for _ in 0..=TRIES {
             let (settled, now) = self.settle(did)?;
             match &now.before.operation {
@@ -383,7 +404,7 @@ impl Settling<'_> {
                 // Keys that had waited may be in use since.
                 None => {
                     if self.place.store().before(did)? == now.before {
-                        return Ok(now);
+                        return by_others(now);
                     }
                 }
             }
