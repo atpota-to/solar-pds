@@ -12,7 +12,7 @@ mod common;
 
 use common::TempDir;
 use solarpds_repo::{Curve, SigningKey};
-use solarpds_store::{Error, PowerState, Store};
+use solarpds_store::{Error, PasswordSessions, PowerState, Store};
 
 const DID: &str = "did:plc:ssssssssssssssssssssssss";
 const NOW: u64 = 1_800_000_000_000_000;
@@ -134,6 +134,124 @@ fn app_passwords() {
             .has_app_password(&account, "phone", &phone_key)
             .unwrap()
     );
+}
+
+#[test]
+fn an_account_has_a_hundred_app_passwords_at_most() {
+    let dir = TempDir::new("session-hundred");
+    let store = store(&dir);
+    let account = store.account(DID).unwrap().unwrap();
+    let make = |n: u64| store.create_app_password(&account, &format!("p{n}"), false, NOW + n);
+    for n in 0..100 {
+        make(n).unwrap();
+    }
+    let refused = make(100).unwrap_err();
+    assert!(matches!(refused, Error::TooMany), "{refused:?}");
+    assert_eq!(
+        refused.to_string(),
+        "this account has 100 app passwords, and that is the most: revoke one first"
+    );
+    // A name that is taken is said to be, though no other would do either.
+    assert!(matches!(make(7), Err(Error::NameTaken(name)) if name == "p7"));
+    assert_eq!(store.app_passwords(&account).unwrap().len(), 100);
+
+    // Another account has a hundred of its own, and one that is revoked makes room.
+    let key = SigningKey::from_bytes(Curve::K256, &[8; 32]).unwrap();
+    let other = "did:plc:oooooooooooooooooooooooo";
+    store.create_account(other, &key, NOW).unwrap();
+    let other = store.account(other).unwrap().unwrap();
+    store
+        .create_app_password(&other, "phone", false, NOW)
+        .unwrap();
+    assert!(store.revoke_app_password(&account, "p7").unwrap());
+    make(100).unwrap();
+    assert!(matches!(make(101), Err(Error::TooMany)));
+}
+
+#[test]
+fn an_app_password_is_revoked_by_the_time_it_was_made() {
+    let dir = TempDir::new("session-made");
+    let store = store(&dir);
+    let account = store.account(DID).unwrap().unwrap();
+    // Nobody can type this one, and it looks like the other.
+    let unseen = "phone\u{200b}\u{202e}";
+    for (n, name) in ["phone", unseen].into_iter().enumerate() {
+        let n = u64::try_from(n).unwrap();
+        store
+            .create_app_password(&account, name, false, NOW + n)
+            .unwrap();
+        store
+            .keep_refresh_token(&format!("s{n}"), &account, name, NOW + HOUR, NOW)
+            .unwrap();
+    }
+    let made = store.app_passwords(&account).unwrap()[1].created;
+    let revoke = |account, created| store.revoke_app_password_made(account, created).unwrap();
+
+    // Not by another account, and nothing for a time that none was made at.
+    let key = SigningKey::from_bytes(Curve::K256, &[8; 32]).unwrap();
+    let other = "did:plc:oooooooooooooooooooooooo";
+    store.create_account(other, &key, NOW).unwrap();
+    let other = store.account(other).unwrap().unwrap();
+    assert_eq!(revoke(&other, made), None);
+    for never in [0, made + 1, u64::MAX] {
+        assert_eq!(revoke(&account, never), None);
+    }
+    assert_eq!(store.app_passwords(&account).unwrap().len(), 2);
+
+    assert_eq!(revoke(&account, made).as_deref(), Some(unseen));
+    assert_eq!(revoke(&account, made), None);
+    let left = store.app_passwords(&account).unwrap();
+    let left: Vec<&str> = left.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(left, ["phone"]);
+    // Its session is gone with it, and the other's is not.
+    let used = |id| {
+        store
+            .use_refresh_token(id, "next", NOW, HOUR, NOW + HOUR)
+            .unwrap()
+            .is_some()
+    };
+    assert_eq!((used("s0"), used("s1")), (true, false));
+}
+
+#[test]
+fn the_sessions_of_each_app_password_are_counted() {
+    let dir = TempDir::new("session-counted");
+    let store = store(&dir);
+    let account = store.account(DID).unwrap().unwrap();
+    let sessions = |now| store.app_password_sessions(&account, now).unwrap();
+    for name in ["phone", "tablet", "unused"] {
+        store
+            .create_app_password(&account, name, false, NOW)
+            .unwrap();
+    }
+    assert_eq!(sessions(NOW), []);
+    let open = |id: &str, name: &str, expires| {
+        store
+            .keep_refresh_token(id, &account, name, expires, NOW)
+            .unwrap();
+    };
+    open("a", "phone", NOW + 90 * HOUR);
+    open("b", "phone", NOW + 95 * HOUR);
+    open("c", "tablet", NOW + 10 * HOUR);
+    let of = |name: &str, sessions, hours| PasswordSessions {
+        name: name.into(),
+        sessions,
+        expires: NOW + hours * HOUR,
+    };
+    assert_eq!(sessions(NOW), [of("phone", 2, 95), of("tablet", 1, 10)]);
+    // One that is refreshed is one still, though the token that was used is good for a
+    // while.
+    let later = NOW + 5 * HOUR;
+    store
+        .use_refresh_token("a", "d", later, 2 * HOUR, later + 95 * HOUR)
+        .unwrap()
+        .unwrap();
+    assert_eq!(sessions(later), [of("phone", 2, 100), of("tablet", 1, 10)]);
+    // One that is over is none, cleared away or not.
+    assert_eq!(sessions(NOW + 10 * HOUR), [of("phone", 2, 100)]);
+    assert_eq!(sessions(NOW + 95 * HOUR), [of("phone", 1, 100)]);
+    assert!(store.revoke_app_password(&account, "phone").unwrap());
+    assert_eq!(sessions(NOW), [of("tablet", 1, 10)]);
 }
 
 #[test]
