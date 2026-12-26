@@ -7,7 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 const APPLICATION_ID: i64 = 0x7350_4453;
 
 /// The newest schema this code understands.
-const VERSION: i64 = 15;
+const VERSION: i64 = 16;
 
 /// The modules this code knows, and the newest version of each one's tables
 /// it understands. A module's tables have a version of their own, in the
@@ -65,7 +65,7 @@ struct Migration {
 /// What takes a store from each version to the next: the first entry from 1
 /// to 2, and so on. A new store is made at version 1 and brought up through
 /// all of them, so there is one path to the newest schema, not two.
-const MIGRATIONS: [Migration; 14] = [
+const MIGRATIONS: [Migration; 15] = [
     // An export of what is new since a revision reads these, so its cost
     // follows the size of the difference and not of the repo. Each also
     // holds the table's own key, which is the order a piece resumes in.
@@ -437,6 +437,13 @@ CREATE TABLE box_owner (
     account INTEGER NOT NULL
 ) STRICT;
 ",
+        then: None,
+    },
+    // Nothing in the tables. What is kept of an identity on its way is in rows of `secret`
+    // that a program of version 15 does not look at: it would take a post for an account
+    // that is being copied away. So it is not to open a store that may have them.
+    Migration {
+        sql: "",
         then: None,
     },
 ];

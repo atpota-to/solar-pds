@@ -587,7 +587,7 @@ fn a_store_from_the_first_version_is_upgraded_in_place() {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 15);
+        assert_eq!(version, 16);
         let indexes: Vec<String> = conn
             .prepare("SELECT name FROM sqlite_schema WHERE type = 'index' AND name LIKE '%_by_rev' ORDER BY name")
             .unwrap()

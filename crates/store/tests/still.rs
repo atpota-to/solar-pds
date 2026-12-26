@@ -11,6 +11,7 @@
 mod common;
 #[path = "common/did.rs"]
 mod did;
+mod old_versions;
 mod space_support;
 
 use did::{HOUR, NOW, World, away, name_key, way_in, way_out};
@@ -75,6 +76,25 @@ fn refused(world: &World) -> usize {
         done.push(in_space(store.space_delete(&hosted, NOW)));
     }
     done.into_iter().filter(|refused| *refused).count()
+}
+
+/// A program from before these rows takes writes for an account that is still. It knows
+/// the schema up to version 15, and opens no store that a newer program had open: the
+/// version goes up although no table changed.
+#[test]
+fn a_program_from_before_still_accounts_does_not_open_the_store() {
+    let mut world = World::new("still-old");
+    let version = |world: &World| -> i64 {
+        rusqlite::Connection::open(world.path())
+            .unwrap()
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap()
+    };
+    old_versions::back_to(&rusqlite::Connection::open(world.path()).unwrap(), 15);
+    assert_eq!(version(&world), 15);
+    world.reopen();
+    assert!(version(&world) > 15);
+    world.post().unwrap();
 }
 
 /// Every reason, and every way to write, with nothing told to relays and all still read.

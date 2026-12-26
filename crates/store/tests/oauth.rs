@@ -1395,7 +1395,7 @@ fn a_store_from_version_10_is_upgraded_with_its_data_intact() {
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
     drop(conn);
     assert_eq!(store.secret("session").unwrap(), secret);
     // What is new is there, empty, and works.

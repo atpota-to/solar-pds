@@ -196,7 +196,7 @@ version 12 the last three in the table, which is all that spaces need of the
 rest of the store; version 13 two notes about the event log, now that [its
 numbers have gaps](#the-numbers-of-events); version 14 a third, how many bytes
 it has; version 15 the readings of the battery and the panel, which is two tables and
-six columns in `power`, and [the rows for an identity that is on its
+six columns in `power`; version 16 [the rows for an identity that is on its
 way](#an-identity-on-its-way), which need no table but a program that knows them. A
 store of a newer version, or with the tables of a part this program
 does not know, is refused. An older program that has the store open while a
@@ -312,7 +312,7 @@ end that was made by that time lies further away than any is made for, and count
 over.
 
 A program from before these rows does not look at them, and takes writes all the
-same. It cannot open a store that has them, since the schema has version 15 at
+same. It cannot open a store that has them, since the schema has version 16 at
 least by then, but one that still has the store open goes on. So here too the
 server is started anew once the program was replaced.
 
