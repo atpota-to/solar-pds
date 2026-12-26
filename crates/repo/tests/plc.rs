@@ -14,7 +14,7 @@
     clippy::indexing_slicing
 )]
 
-use solarpds_drisl::{Value, from_json, to_json};
+use solarpds_drisl::{Cid, Value, from_json, to_json};
 use solarpds_repo::plc::{self, PlcError, State};
 use solarpds_repo::{Curve, SigningKey};
 
@@ -142,6 +142,81 @@ fn a_chain_made_here() {
     assert_eq!(plc::check_log(&did, &[]), Err(PlcError::Misordered));
     let lone = plc::sign(&plc::tombstone(&prev), &recovery).unwrap();
     assert_eq!(plc::check_log(&did, &[lone]), Err(PlcError::Misordered));
+}
+
+/// Bytes in the digits of an alphabet, without its letter in front.
+fn digits(bytes: &[u8], alphabet: &[u8]) -> String {
+    let mut out = Vec::new();
+    let mut left = bytes.to_vec();
+    while left.iter().any(|b| *b != 0) {
+        let rest = left.iter_mut().fold(0, |rest, byte| {
+            let all = rest * 256 + usize::from(*byte);
+            *byte = (all / alphabet.len()) as u8;
+            all % alphabet.len()
+        });
+        out.insert(0, char::from(alphabet[rest]));
+    }
+    out.into_iter().collect()
+}
+
+/// The directory reads a CID in any base that the reference's library knows and compares what
+/// it names, and hashes the operation as it was written. One that is not read here would hide
+/// from an account's owner whatever was done to the DID with it.
+#[test]
+fn the_operation_before_may_be_named_in_any_base() {
+    let mine = key(1, Curve::K256);
+    let mut state = State::new(
+        vec![mine.public().to_did_key()],
+        &mine.public(),
+        "a.test",
+        "pds.test",
+    );
+    let genesis = plc::sign(&state.operation(None), &mine).unwrap();
+    let did = plc::did_for_genesis(&genesis).unwrap();
+    let before = plc::cid(&genesis).unwrap();
+    state.also_known_as = vec!["at://b.test".into()];
+    let base36 = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let base58 = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    // As that library writes one.
+    let known = Cid::parse("bafyreidykglsfhoixmivffc5uwhcgshx4j465xwqntbmu43nb2dzqwfvae").unwrap();
+    assert_eq!(
+        digits(known.as_bytes(), base58),
+        "dpuAtX7ZibcWdSKQwiDCkPjWwRvtcKCPku9H7LhgA4qJW4Wk"
+    );
+    let named = |name: String| {
+        let Value::Map(mut op) = state.operation(Some(&before)) else {
+            panic!()
+        };
+        op.insert(solarpds_drisl::Key("prev".into()), Value::Text(name));
+        let Some(Value::Map(mut op)) = plc::sign(&Value::Map(op), &mine) else {
+            panic!()
+        };
+        // An older version of the library takes a signature with its padding.
+        let Some(Value::Text(sig)) = op.get("sig") else {
+            panic!()
+        };
+        let sig = Value::Text(format!("{sig}=="));
+        op.insert(solarpds_drisl::Key("sig".into()), sig);
+        plc::check_log(&did, &[genesis.clone(), Value::Map(op)])
+    };
+    for name in [
+        before.to_string(),
+        format!("{before}=="),
+        format!("z{}", digits(before.as_bytes(), base58)),
+        format!("k{}", digits(before.as_bytes(), base36)),
+    ] {
+        assert_eq!(named(name.clone()), Ok(Some(state.clone())), "{name}");
+    }
+    // It has to be the one before all the same.
+    let other = format!("z{}", digits(known.as_bytes(), base58));
+    assert_eq!(named(other), Err(PlcError::Misordered));
+    for name in ["", "z", "k", "zdpu", "z0", "\u{e9}", &"z".repeat(4000)] {
+        assert_eq!(
+            named(name.into()),
+            Err(PlcError::Malformed("prev")),
+            "{name}"
+        );
+    }
 }
 
 /// What is sent to the directory is compared with what it gives back, so the

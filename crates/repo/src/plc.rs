@@ -14,7 +14,7 @@
 //! the directory's work, with its rule that a higher rotation key may undo
 //! a lower one's operation within 72 hours.
 
-use crate::keys::{PublicKey, SigningKey};
+use crate::keys::{PublicKey, SigningKey, multibase_decode};
 use crate::token::{base64url, from_base64url};
 use alloc::borrow::ToOwned;
 use alloc::string::{String, ToString};
@@ -328,14 +328,20 @@ fn texts(value: Option<&Value>, name: &'static str) -> Result<Vec<String>, PlcEr
         .collect()
 }
 
+/// The operation that this one follows. The directory compares CIDs and not how they are
+/// written, so it takes one in any base that the reference's library reads, and with padding.
+/// One that is not read here would hide from an account's owner what somebody did to its DID.
 fn prev_of(op: &Map) -> Result<Option<Cid>, PlcError> {
-    match op.get("prev") {
-        Some(Value::Null) => Ok(None),
-        Some(Value::Text(text)) => Cid::parse(text)
-            .map(Some)
-            .map_err(|_| PlcError::Malformed("prev")),
-        _ => Err(PlcError::Malformed("prev")),
-    }
+    let text = match op.get("prev") {
+        Some(Value::Null) => return Ok(None),
+        Some(Value::Text(text)) => text,
+        _ => return Err(PlcError::Malformed("prev")),
+    };
+    let usual = Cid::parse(text.trim_end_matches('=')).ok();
+    usual
+        .or_else(|| Cid::from_bytes(&multibase_decode(text)?).ok())
+        .map(Some)
+        .ok_or(PlcError::Malformed("prev"))
 }
 
 /// What a set of fields says a DID is: the four an operation sets, as a
@@ -441,7 +447,8 @@ pub fn signed_by<'k>(keys: &'k [String], op: &Value) -> Result<&'k str, PlcError
     let Value::Map(op) = op else {
         return Err(PlcError::Malformed("an operation is an object"));
     };
-    let sig = field_text(op, "sig")?;
+    // An older library of the reference takes the padding as well.
+    let sig = field_text(op, "sig")?.trim_end_matches('=');
     let sig = from_base64url(sig).ok_or(PlcError::Signature)?;
     let bytes = signed_bytes(op).ok_or(PlcError::Malformed("an operation holds a bad link"))?;
     keys.iter()

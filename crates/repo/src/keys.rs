@@ -71,16 +71,35 @@ impl core::error::Error for BadSignature {}
 /// The longest multikey string accepted, in bytes.
 const MAX_MULTIKEY_LEN: usize = 64;
 
-const BASE58: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+const BASE58: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+const BASE36: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
 
-/// Decodes base58 in the Bitcoin alphabet. Keys are short, so the simple
-/// quadratic method is fine.
+/// Decodes base58 in the Bitcoin alphabet.
 fn base58_decode(s: &str) -> Option<Vec<u8>> {
+    digits_decode(s, BASE58)
+}
+
+/// The bytes of a short text that says itself whether it is base58 or base36. A CID may be
+/// written so, though hardly anybody does.
+pub(crate) fn multibase_decode(text: &str) -> Option<Vec<u8>> {
+    if text.len() > MAX_MULTIKEY_LEN {
+        return None;
+    }
+    match text.split_at_checked(1)? {
+        ("z", digits) => base58_decode(digits),
+        ("k", digits) => digits_decode(digits, BASE36),
+        _ => None,
+    }
+}
+
+/// Decodes digits of an alphabet. Keys are short, so the simple quadratic method is fine.
+fn digits_decode(s: &str, alphabet: &[u8]) -> Option<Vec<u8>> {
+    let base = u32::try_from(alphabet.len()).ok()?;
     let mut out: Vec<u8> = Vec::new();
     for c in s.bytes() {
-        let mut carry = u32::try_from(BASE58.iter().position(|a| *a == c)?).ok()?;
+        let mut carry = u32::try_from(alphabet.iter().position(|a| *a == c)?).ok()?;
         for byte in out.iter_mut().rev() {
-            carry += u32::from(*byte) * 58;
+            carry += u32::from(*byte) * base;
             // Truncation is the point: keep the low byte, carry the rest.
             *byte = carry as u8;
             carry >>= 8;
@@ -90,8 +109,9 @@ fn base58_decode(s: &str) -> Option<Vec<u8>> {
             carry >>= 8;
         }
     }
-    // Each leading '1' stands for a leading zero byte.
-    let zeros = s.bytes().take_while(|c| *c == b'1').count();
+    // Each leading digit that is nothing stands for a leading zero byte.
+    let nothing = alphabet.first().copied();
+    let zeros = s.bytes().take_while(|c| Some(*c) == nothing).count();
     let mut result = alloc::vec![0u8; zeros];
     result.extend_from_slice(&out);
     Some(result)

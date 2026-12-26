@@ -5,7 +5,7 @@
 //! a chain of operations is checked whole, as [`plc::check_log`] checks it,
 //! so a directory that lied could only withhold, not forge.
 
-use solarpds_drisl::{Cid, Value, from_json};
+use solarpds_drisl::{Cid, Value, from_plain_json};
 use solarpds_repo::plc::{self, State};
 use std::time::{Duration, Instant};
 
@@ -75,7 +75,7 @@ fn operations(did: &str, answer: &solarpds_fetch::Answer) -> Result<Vec<Value>, 
             said(answer)
         ));
     }
-    match from_json(&answer.body) {
+    match from_plain_json(&answer.body) {
         Ok(Value::Array(ops)) => Ok(ops),
         _ => Err(format!(
             "the PLC directory, asked for {did}, did not give a list of operations"

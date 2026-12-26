@@ -76,13 +76,28 @@ impl core::error::Error for JsonError {}
 
 /// Reads one JSON value, with nothing but whitespace around it.
 pub fn from_json(json: &[u8]) -> Result<Value, JsonError> {
+    read(json, false)
+}
+
+/// Reads JSON that is not atproto's, as the operations of a `did:plc` are: `$link` and
+/// `$bytes` are names as any others there, and half of a surrogate pair is the replacement
+/// character, which is what stands for it wherever such text is written as UTF-8.
+pub fn from_plain_json(json: &[u8]) -> Result<Value, JsonError> {
+    read(json, true)
+}
+
+fn read(json: &[u8], is_plain: bool) -> Result<Value, JsonError> {
     if let Err(e) = core::str::from_utf8(json) {
         return Err(JsonError {
             at: e.valid_up_to(),
             kind: JsonErrorKind::Utf8,
         });
     }
-    let mut p = Parser { input: json, at: 0 };
+    let mut p = Parser {
+        input: json,
+        at: 0,
+        is_plain,
+    };
     p.space();
     let value = p.value(0)?;
     p.space();
@@ -95,6 +110,8 @@ pub fn from_json(json: &[u8]) -> Result<Value, JsonError> {
 struct Parser<'a> {
     input: &'a [u8],
     at: usize,
+    /// See [`from_plain_json`].
+    is_plain: bool,
 }
 
 impl Parser<'_> {
@@ -224,6 +241,9 @@ impl Parser<'_> {
                 });
             }
         };
+        if self.is_plain {
+            return Ok(Value::Map(map));
+        }
         special(map).map_err(|kind| JsonError { at: start, kind })
     }
 
@@ -231,10 +251,7 @@ impl Parser<'_> {
     fn second_place_of(&self, key: &str, places: &[usize], fallback: usize) -> usize {
         let mut seen = 0;
         for &at in places {
-            let mut p = Parser {
-                input: self.input,
-                at,
-            };
+            let mut p = Parser { at, ..*self };
             if p.string().is_ok_and(|k| k == key) {
                 seen += 1;
                 if seen == 2 {
@@ -319,27 +336,30 @@ impl Parser<'_> {
     /// must be followed by its other half.
     fn unicode_escape(&mut self) -> Result<char, JsonError> {
         let at = self.at;
-        let lone = JsonError {
-            at,
-            kind: JsonErrorKind::LoneSurrogate,
-        };
         let first = self.hex4()?;
-        let code = match first {
-            0xd800..=0xdbff => {
-                if self.input.get(self.at..self.at + 2) != Some(b"\\u".as_slice()) {
-                    return Err(lone);
-                }
-                self.at += 2;
-                let second = self.hex4()?;
-                if !(0xdc00..=0xdfff).contains(&second) {
-                    return Err(lone);
-                }
-                0x10000 + ((first - 0xd800) << 10) + (second - 0xdc00)
+        let after = self.at;
+        let mut code = first;
+        if (0xd800..=0xdbff).contains(&first)
+            && self.input.get(self.at..self.at + 2) == Some(b"\\u".as_slice())
+        {
+            self.at += 2;
+            let second = self.hex4()?;
+            if (0xdc00..=0xdfff).contains(&second) {
+                code = 0x10000 + ((first - 0xd800) << 10) + (second - 0xdc00);
             }
-            0xdc00..=0xdfff => return Err(lone),
-            other => other,
-        };
-        char::from_u32(code).ok_or(lone)
+        }
+        match char::from_u32(code) {
+            Some(c) => Ok(c),
+            None if self.is_plain => {
+                // What follows may be a character of its own.
+                self.at = after;
+                Ok(char::REPLACEMENT_CHARACTER)
+            }
+            None => Err(JsonError {
+                at,
+                kind: JsonErrorKind::LoneSurrogate,
+            }),
+        }
     }
 
     /// A number, which must have a whole value that fits in 64 bits.

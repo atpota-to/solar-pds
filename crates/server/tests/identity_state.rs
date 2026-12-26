@@ -21,7 +21,7 @@ use solarpds_repo::{PublicKey, SigningKey};
 use solarpds_server::identity::{End, Follow, Part, Settling, canonical, to_follow};
 use solarpds_server::plc_directory;
 use solarpds_store::{By, Here, Settled};
-use solarpds_testkit::plc::{Answer, How, Ledger, WINDOW_MS};
+use solarpds_testkit::plc::{Answer, How, Ledger, WINDOW_MS, json};
 use std::time::Duration;
 
 const HOUR: Duration = Duration::from_secs(3600);
@@ -459,6 +459,32 @@ fn a_look_says_what_somebody_has_to_see_to() {
     // The owner has done as was said.
     home.store.deactivate(&home.did, home.now.get()).unwrap();
     assert_eq!(look(&home), None);
+}
+
+/// Whoever has a rotation key can write what the directory takes and hardly anybody writes.
+/// That must not leave this server without an answer of what became of the DID.
+#[test]
+fn an_operation_that_is_written_oddly_does_not_hide_what_was_done() {
+    let home = Home::new("state-look-odd");
+    assert_eq!(look(&home), None);
+    home.by_others(&home.owner, |state| {
+        away(state);
+        state.verification_methods = vec![("$link".into(), did_key(&a_key(41)))];
+    });
+    finds(&home, "solarpds recover");
+
+    // A text that has no form in UTF-8 is hashed as the one with the mark that stands for it.
+    home.by_others(&home.owner, |state| {
+        state.also_known_as = vec!["at://\u{fffd}".into()];
+    });
+    let said = json(&Value::Array(home.log()));
+    let odd = String::from_utf8(said)
+        .unwrap()
+        .replace('\u{fffd}', "\\udfff");
+    assert!(odd.contains("udfff"));
+    home.plc
+        .twist(move |_, _| How::Says(Answer::json(200, odd.clone())));
+    finds(&home, "solarpds recover");
 }
 
 /// A command reads the DID before the daily look does, and from then on it is known as it is.
