@@ -33,8 +33,11 @@ fn at_its_start_the_server_says_in_one_line_that_spaces_are_not_on() {
     );
     let command = format!("`solarpds spaces on s.db {}`", alice.did);
     assert!(out.contains(&command), "{out}");
+    // The DID is left out of this: its letters are drawn by lot, and once they
+    // had "key" among them.
+    let words = out.replace(&alice.did, "").to_ascii_lowercase();
     for alarming in ["error", "warning", "fail", "wrong", "missing", "not", "key"] {
-        assert!(!out.to_ascii_lowercase().contains(alarming), "{out}");
+        assert!(!words.contains(alarming), "{out}");
     }
 
     // However many they are, it is one line.

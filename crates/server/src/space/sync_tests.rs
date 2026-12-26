@@ -1559,8 +1559,9 @@ fn a_restart_forgets_no_reader_and_lets_no_used_token_in() {
     let mut cast = cast();
     let space = cast.space("members", &by_members(false, false));
     cast.willing("reader.test");
-    // A token from the second the server started in would be refused by it.
-    std::thread::sleep(Duration::from_millis(1100));
+    // A token from the second the server started in would be refused by it, and
+    // that second is reckoned in whole ones, so it can come out one too late.
+    std::thread::sleep(Duration::from_millis(2100));
     let fresh = || sent(&cast.ben, &space, json!({"iat": now()}));
     let with = |home: &Here, token: &str| {
         let more = json!({"delegationToken": token, "notify": notify("secret")});
