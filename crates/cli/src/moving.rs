@@ -46,7 +46,7 @@ use crate::letting::{server_given, shown};
 use crate::now_micros;
 use remote::{Failed, Remote, text_of};
 use solarpds_drisl::Value;
-use solarpds_repo::plc::{self, PDS_KIND, PDS_SERVICE, Service, State};
+use solarpds_repo::plc::{self, PDS_KIND, PDS_SERVICE, PlcError, Service, State};
 use solarpds_server::identity::{Present, address, names};
 use solarpds_server::plc_directory;
 use solarpds_store::{Account, Seen, Store};
@@ -62,8 +62,20 @@ pub(crate) fn say(line: &str) {
 /// where it is, and the key it signs the account's repo with.
 fn recommended(server: &Remote) -> Result<State, Failed> {
     let said = server.get("com.atproto.identity.getRecommendedDidCredentials", &[])?;
-    plc::state_of(&said)
+    recommends(said)
         .map_err(|e| Failed::odd(format!("{}'s recommended credentials: {e}", server.base)))
+}
+
+/// The same as it was said. Of an account whose DID is a `did:web` no server says a word of
+/// rotation keys, since that has none.
+fn recommends(said: Value) -> Result<State, PlcError> {
+    plc::state_of(&match said {
+        Value::Map(mut said) if said.get("rotationKeys").is_none() => {
+            said.insert("rotationKeys".into(), Value::Array(Vec::new()));
+            Value::Map(said)
+        }
+        said => said,
+    })
 }
 
 /// The DID that the server at an address says is its own.
@@ -331,4 +343,23 @@ fn plain_address(state: &State, did: &str) -> Result<(), String> {
 /// Whether this is the address of a server and nothing else, with TLS or without.
 fn is_address(url: &str) -> bool {
     server_given("", &url.replacen("http:", "https:", 1)).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::recommends;
+    use solarpds_drisl::from_json;
+
+    /// As both this server and the reference answer for a `did:web`.
+    #[test]
+    fn a_server_that_names_no_rotation_keys_names_none() {
+        let said = br##"{"alsoKnownAs":["at://me.test"],
+            "verificationMethods":{"atproto":"did:key:zQ3shKey"},
+            "services":{"atproto_pds":{"type":"AtprotoPersonalDataServer",
+                "endpoint":"https://new.test"}}}"##;
+        let state = from_json(said).ok().and_then(|said| recommends(said).ok());
+        let state = state.as_ref();
+        assert_eq!(state.and_then(|it| it.pds()), Some("https://new.test"));
+        assert_eq!(state.map(|it| it.rotation_keys.len()), Some(0));
+    }
 }
