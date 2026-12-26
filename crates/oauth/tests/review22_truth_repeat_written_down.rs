@@ -11,7 +11,8 @@
 //! The first test is that. The second says that a repeat within a day of
 //! the last refresh writes nothing, which nothing else asks for either. The
 //! third is the control: once what was given has been used, the token from
-//! before does end the session.
+//! before does end the session. In the first minute it is told to come later, as
+//! one that others may have overtaken on its way.
 
 #![allow(clippy::unwrap_used, clippy::panic)]
 
@@ -41,6 +42,11 @@ fn row() -> Row<'static> {
 
 /// Brings the first refresh token again, a second after the server started.
 fn again(row: &Row<'_>, seen: u32, now: u64) -> Verdict<'static> {
+    again_after(1000, row, seen, now)
+}
+
+/// The same, so many milliseconds after the start.
+fn again_after(up: u64, row: &Row<'_>, seen: u32, now: u64) -> Verdict<'static> {
     let brought = RefreshBrought {
         client_id: "client",
         jkt: "key",
@@ -50,8 +56,8 @@ fn again(row: &Row<'_>, seen: u32, now: u64) -> Verdict<'static> {
     };
     let recall = Recall {
         seen,
-        given_ago: 1000,
-        brought_ago: 1000,
+        given_ago: up,
+        brought_ago: up,
         young_from: u32::MAX,
     };
     judge_refresh(row, &brought, recall, true, now)
@@ -83,10 +89,12 @@ fn a_repeat_within_a_day_of_the_last_refresh_writes_nothing() {
 }
 
 #[test]
-fn a_token_two_behind_ends_the_session_however_lately_the_server_started() {
+fn a_token_two_behind_ends_the_session_a_minute_after_the_server_started() {
     let mut row = row();
     row.generation = 3;
     row.brought = 2;
-    let answer = again(&row, 3, BEGAN + 2 * DAY);
+    let now = BEGAN + 2 * DAY;
+    assert_eq!(again(&row, 3, now), Verdict::Overtaken);
+    let answer = again_after(60_000, &row, 3, now);
     assert!(matches!(answer, Verdict::End(_)), "{answer:?}");
 }

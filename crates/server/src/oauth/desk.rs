@@ -498,6 +498,9 @@ fn exchanged(office: Office<'_>, call: &Call, body: &[u8]) -> Result<Vec<u8>, Fa
         }
         Verdict::Refuse(why) => return Err(over(why)),
         Verdict::Replayed => return Err(no_proof(UseError::Again.to_string())),
+        Verdict::Overtaken => {
+            return Err(Fault::later("a later refresh came before this one"));
+        }
         // With the clock to be trusted, only this is left to wait for.
         Verdict::Later if awake => {
             return Err(Fault::later(
