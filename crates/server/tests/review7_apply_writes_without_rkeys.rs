@@ -224,7 +224,10 @@ fn creates_without_rkeys_in_one_batch() {
         })
         .collect();
     let mut failures = Vec::new();
-    for _ in 0..20 {
+    // As many as an account may write in an hour. There were twenty before
+    // that was counted, and on a slow machine these are too few to meet the
+    // same microsecond: the test beside `next_rkey` does.
+    for _ in 0..8 {
         let reply = post(
             &server,
             "com.atproto.repo.applyWrites",

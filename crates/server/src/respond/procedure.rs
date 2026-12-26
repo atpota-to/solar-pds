@@ -1199,7 +1199,7 @@ pub(crate) fn body_refused(why: &str) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use super::read_then;
+    use super::{next_rkey, read_then};
     use std::sync::Mutex;
     use std::time::Duration;
 
@@ -1219,5 +1219,13 @@ mod tests {
             drop(turn);
             assert!(next.join().unwrap());
         });
+    }
+
+    /// Several writes of one batch are read within the same microsecond, and
+    /// the tree takes no path twice.
+    #[test]
+    fn a_key_that_is_made_is_later_than_every_one_before_it() {
+        let keys: Vec<String> = (0..20_000).map(|_| next_rkey()).collect();
+        assert!(keys.is_sorted_by(|one, next| one < next));
     }
 }
