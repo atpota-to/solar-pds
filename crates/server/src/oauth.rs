@@ -33,6 +33,7 @@ mod types;
 
 pub(crate) use desk::row;
 pub(crate) use memory::{EXPOSED, Memory, add};
+pub(crate) use outside::Said;
 pub use outside::{Ask, MAX_TOLD, Outside, Told, Trouble, Wanted};
 pub(crate) use outside::{Errand, Missing, NoTurn, SENDERS};
 

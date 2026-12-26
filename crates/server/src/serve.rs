@@ -13,7 +13,7 @@
 
 use crate::crawl;
 use crate::cursor::{self, Reader, Start, TurnedAway};
-use crate::oauth::{self, Memory};
+use crate::oauth::{self, Memory, Said};
 use crate::respond::{
     App, Auth, Body, Call, FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Needs, ProxyCall,
     Response, Takes, answer_procedure, authenticate_call, begin_upload, body_refused,
@@ -106,7 +106,8 @@ pub struct Limits {
     /// One that reads more slowly than that is given up on. It is a rate
     /// and not a pause between bytes, because a client that takes a few
     /// bytes now and then is never quite stalled and would otherwise hold
-    /// its connection for ever.
+    /// its connection for ever. Another service has as long to begin its
+    /// answer to a request that is passed on, and then for each 64 KiB of it.
     pub write: Duration,
     /// About how many bytes of a repo export to read from the store and
     /// send at a time.
@@ -271,6 +272,8 @@ struct Shared {
     /// for a turn wait.
     proxying: Mutex<usize>,
     proxy_turn: Condvar,
+    /// How much the log was told lately of what could not be passed on.
+    not_passed_on: Mutex<Said>,
 }
 
 /// A share of the memory for answers from other services: 2 MiB while the
@@ -326,6 +329,24 @@ impl Shared {
             self.oauth.mark(&mut response);
         }
         response
+    }
+
+    /// Writes to the log that `what` failed for want of another service, unless
+    /// the log has been told of enough of them lately. While a service is out
+    /// of reach, every app here asks for it again and again.
+    fn could_not_pass_on(&self, what: &str, why: &solarpds_fetch::Error) {
+        let said = self.not_passed_on.lock();
+        let line = said.unwrap_or_else(PoisonError::into_inner).one_more(
+            self.oauth.now_ms(),
+            || {
+                let why = solarpds_fetch::printable(why.to_string().as_bytes(), 300);
+                format!("{what}: {why}")
+            },
+            "passing requests on",
+        );
+        if let Some(line) = line {
+            log(format_args!("{line}"));
+        }
     }
 
     /// Waits for a turn to pass a request on, up to [`Limits::proxy_wait`].
@@ -858,6 +879,7 @@ fn serve_with(
         version: Mutex::new(None),
         proxying: Mutex::new(0),
         proxy_turn: Condvar::new(),
+        not_passed_on: Mutex::new(Said::new()),
     });
     listen_for_news(&shared);
     // What another server was to be told when this one stopped is still to be
@@ -2566,8 +2588,12 @@ fn run_proxy<'a>(
             None,
         ));
     };
+    // Each holds one of a few turns, and an answer that came a byte at a time
+    // would hold it for as long as the service liked.
     let fetch_limits = solarpds_fetch::Limits {
         max_answer: MAX_PROXY_ANSWER,
+        io: limits.write,
+        paced: true,
         ..solarpds_fetch::Limits::default()
     };
     // A custom feed's token is for its generator, found first in its record.
@@ -2576,7 +2602,7 @@ fn run_proxy<'a>(
         let generator = match found {
             Ok(answer) => feed_generator(answer),
             Err(e) => {
-                log(format_args!("looking up a feed's generator: {e}"));
+                shared.could_not_pass_on("looking up a feed's generator", &e);
                 Err(Box::new(not_passed_back(&e)))
             }
         };
@@ -2610,7 +2636,7 @@ fn run_proxy<'a>(
             passed_back(answer)
         }
         Err(e) => {
-            log(format_args!("passing on {}: {e}", call.nsid));
+            shared.could_not_pass_on(&format!("passing on {}", call.nsid), &e);
             turn.shrink(0);
             not_passed_back(&e)
         }

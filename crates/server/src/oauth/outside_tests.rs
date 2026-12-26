@@ -1130,3 +1130,15 @@ fn the_log_has_the_first_of_what_could_not_be_reached_and_is_not_filled() {
     );
     assert_eq!(said.lines, 1);
 }
+
+/// While a service is out of reach, each request for it would write a line.
+#[test]
+fn the_log_has_the_first_of_what_could_not_be_passed_on_and_is_told_that_more_is_left_out() {
+    let mut said = Said::new();
+    let lines: Vec<String> = (0..1000)
+        .filter_map(|n| said.one_more(5, || format!("line {n}"), "passing requests on"))
+        .collect();
+    assert_eq!(lines.len(), LINES as usize);
+    assert_eq!(lines[0], "line 0");
+    assert!(lines[lines.len() - 1].starts_with("passing requests on: too much of it"));
+}

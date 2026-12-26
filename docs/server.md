@@ -116,7 +116,16 @@ either.
 
 Revoking an app password ends every session it opened at once, access
 tokens included: each request checks that the password is still there.
-So does a token `getServiceAuth` made for an upload to this server.
+So does a token `getServiceAuth` made for an upload to this server. Signing out
+ends less: the refresh token is of no use from then on, and the access token is
+good until its two hours are over, as at the reference. Whoever may have either
+of them is shut out by revoking the password.
+
+An upload's service token can be used again until its time is over, an hour at
+most, by whoever has it: this server remembers none of them, as the reference
+does not. What can be done with it is to upload blobs as the account, of the
+kinds that whoever asked for it may, up to the gigabyte that blobs no record
+refers to may take.
 Errors are the reference's: 401 `AuthMissing` for no token, 400
 `InvalidToken` for a bad one, and 400 `ExpiredToken` for one past its time,
 which tells a client to refresh.
@@ -343,8 +352,11 @@ the client asked for that, and the headers `content-type`,
 `atproto-content-labelers` and `retry-after`. To a browser it is then this
 server that says it, whatever the service has it be, so a policy goes with it
 under which a page can do nothing (`default-src 'none'; sandbox`). A service that cannot be
-reached is 502 `UpstreamFailure`, one that takes longer than 30 s for any
-read is 504 `UpstreamTimeout`.
+reached is 502 `UpstreamFailure`. One that takes longer than 30 s to begin its
+answer, or then for any 64 KiB of it, is 504 `UpstreamTimeout`: that is the pace
+a client has to take answers at here, and without one a service that sent a byte
+now and then would keep its turn for as long as it liked. The log is told of
+the first nine of these in five minutes.
 
 The answer is held whole until it has been sent back, up to 2 MiB; a
 larger one is 502. Answers in transit share 16 MiB: each counts as 2 MiB
@@ -571,6 +583,7 @@ all 16 places come to well under a megabyte.
 | a new connection with no request on it | 10 s | a proxy opens a connection when it has something to send |
 | a connection with no request on it, after its first | 120 s | closed without a word |
 | the rate a client must take a response at | each 64 KiB within 30 s | one that reads more slowly is let go |
+| the rate another service must answer at | 30 s to begin, then each 64 KiB within 30 s | one that sends more slowly is [given up on](#passing-requests-on) |
 | the kernel's send buffer for a connection | 64 KiB, which Linux doubles | see below |
 | a listing's body | about 1 MiB | a page of a hundred large records would otherwise be a hundred megabytes; the page stops early and its cursor carries on |
 | a piece of an export | 64 KiB | the store is held for one piece, never while waiting on the client |
@@ -606,7 +619,11 @@ also bounds what an abandoned connection holds in the kernel, and costs no
 speed, since the proxy in front is on the same machine. Setting it needs
 `socket2`, which brought the crate count to its ceiling. The server still
 listens on this machine only, and expects a proxy to be the only thing that
-connects.
+connects. Told with `--listen` to take connections from a home network without
+one, it takes what a machine there writes in `X-Forwarded-For` for the word of a
+proxy, since it cannot tell the two apart. Whoever is on that network can then
+say they come from anywhere, and so get past what is counted by address: places
+at the firehose, and turns at having an app's document read.
 
 ## how it is checked
 
