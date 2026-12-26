@@ -320,6 +320,8 @@ impl Scene {
         // Only that one can change the identity from now on.
         let ours = store.plc_rotation_key().unwrap().public().to_did_key();
         assert_eq!(self.directory.state(&self.did).rotation_keys, [ours]);
+        // And there is nothing that somebody has to see to.
+        assert_eq!(store.known(&self.did).unwrap().found, None);
     }
 
     /// Something is changed at a machine, public and not.

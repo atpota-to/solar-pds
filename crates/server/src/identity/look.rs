@@ -134,6 +134,11 @@ pub fn changed_by_others(now: &Present, known: &Known, kept: Option<&Operation>)
             })
             .cloned();
     }
+    // An account that has come from elsewhere: a tool or its old server had that done, and what
+    // was done to the DID while it was there is nothing that this store was to know.
+    if known_as.server() != is.server() && known_as.signing_key() != is.signing_key() {
+        return None;
+    }
     let has_other_keys = known_as.rotation_keys() != is.rotation_keys();
     is_by_others(now, known, kept).then(|| by_others(did, has_other_keys))
 }

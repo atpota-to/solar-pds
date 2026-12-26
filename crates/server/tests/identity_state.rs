@@ -609,6 +609,11 @@ fn an_account_that_is_coming_in_or_has_left_is_nobodys_worry() {
     let signing = home.before().signing.unwrap();
     home.by_others(&a_key(40), |state| come_here(state, &signing, &home.ours));
     finds(&home, "solarpds activate");
+    // What brought it is no news to its owner either, and what is done to it later is.
+    home.with(|s| s.activate(&home.did, HERE)).unwrap();
+    assert_eq!(look(&home), None);
+    home.by_others(&home.owner, |state| state.rotation_keys.truncate(1));
+    finds(&home, "other rotation keys than before");
 }
 
 #[test]
