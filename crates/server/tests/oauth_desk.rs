@@ -1300,18 +1300,23 @@ fn answers_that_are_lost_within_the_minute_are_given_again_however_many() {
     app.refresh(&server, &first.refresh).tokens();
 }
 
+/// One that is only a few behind may have been overtaken on its way, and ends
+/// the session once a minute is over: see `overtaken_refresh.rs` and
+/// `desk_tests.rs`.
 #[test]
-fn a_refresh_token_two_behind_ends_the_session() {
+fn a_refresh_token_nine_behind_ends_the_session() {
     let server = start("desk-reuse");
     let app = Client::public(1);
     let first = app.sign_in(&server, SCOPE);
-    let second = app.refresh(&server, &first.refresh).tokens();
-    let third = app.refresh(&server, &second.refresh).tokens();
+    let mut last = first.clone();
+    for _ in 0..9 {
+        last = app.refresh(&server, &last.refresh).tokens();
+    }
     let reply = sound(app.refresh(&server, &first.refresh));
     assert_eq!(reply.error(), says(400, "invalid_grant"));
     assert_eq!(only_session(&server), None);
-    assert_eq!(me(&server, &app, &third.access), says(401, "invalid_token"));
-    let reply = sound(app.refresh(&server, &third.refresh));
+    assert_eq!(me(&server, &app, &last.access), says(401, "invalid_token"));
+    let reply = sound(app.refresh(&server, &last.refresh));
     assert_eq!(reply.error(), says(400, "invalid_grant"));
 }
 

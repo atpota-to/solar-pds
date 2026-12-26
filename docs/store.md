@@ -224,7 +224,8 @@ No app can write in the store before the command that gave the room up, but what
 command leaves of it is anybody's. So the next command gives up 2 MiB more, which is
 enough for eight of them, and a server that is started again before there is room
 leaves the file as it is. An upload that is on its way does not write in
-the store, and may take some of the room first. `wind-down` needs the most, since
+the store, and may take some of the room first, and so may somebody who reads such
+a large repo in a space as is told of below. `wind-down` needs the most, since
 what is in the write-ahead log goes into the store's own file: with the log as large
 as it was after posts of between 100 bytes and 900 KB, 16 MiB were enough with at
 least 10 to spare. A file by that name that does not begin as this one does is
@@ -233,8 +234,11 @@ somebody's own, and is never written to or deleted.
 What an app asks to be written on a full disk is refused with 503 and
 `NotEnoughResources`, "This server has no room left on its disk.", and the log
 says so too. The store is whole after that, and what was written before is still
-served. Signing in is refused as well, since a session is written down: with OAuth
-also with 503, and the code that it has for this, `temporarily_unavailable`. All this
+served, but for one thing: a repo in a space with more than 1 MiB of records is
+[put in a file first](spaces.md#what-is-bounded) when somebody asks for it whole,
+and that is refused in the same way. Signing in is refused as well, since a session
+is written down: with OAuth also with 503, and the code that it has for this,
+`temporarily_unavailable`. All this
 was tried on disks of 40 to 80 MB in memory, and on ones of 90 and 100 MB in a file,
 with ext4: one app signed out while it uploaded and wrote, two apps signed out one
 after the other while both wrote, and `wind-down` during four uploads, twenty times.
@@ -425,7 +429,7 @@ network](trying-it.md#what-was-tried-and-what-was-not):
   clock. That is each post written while the clock was further ahead than that,
   and each one written since, until it is within five minutes of the last such
   revision. None of them is taken later. The way out is `solarpds renew`, below,
-  and the server writes [nothing while it
+  which is for the public repo alone, and the server writes [nothing while it
   knows](server.md#a-clock-that-is-wrong) that its clock is ahead.
 - **A clock that was a few minutes ahead**, and then a copy from before that. The
   relay reads on, but drops what an account commits, and says nothing, until the
@@ -479,6 +483,15 @@ to fetch the repo to have them, as the specification says; whether Bluesky's
 AppView does is not known here. And whoever took the revisions from the future
 all the same, which a reader without such a rule may, takes nothing from this
 account until that time has come. No reader is known here to do so.
+
+There is no such way back for what was written in a [space](spaces.md) while the
+clock was ahead. It keeps its revision, and what is written in the same repo after
+it goes on from there: `solarpds spaces renew` gives it the next one after that, and
+is for something else. Until that time has come, a server that runs this program
+refuses word of it for a space that it is the host of, and after a week [is told no
+more](spaces.md#while-another-server-is-away) until something else is written there.
+And `wake` opens writes only [with `--trust-clock`](power.md#the-commands). The
+server says at its start if there is something of the kind.
 
 ## how an import works
 

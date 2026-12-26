@@ -683,6 +683,47 @@ fn renewal_with_a_clock_that_is_behind_says_so() {
 /// The way `docs` has it: the server is wound down, and its files are copied.
 /// The copy opens whole, and after it was put back everything passes what was
 /// written since the copy was made and read by others.
+/// What was written in a space while the clock was ahead has no way back: neither of the
+/// two that renew something brings it. So the server says at each start that it is there,
+/// and `wake` does not open without its flag.
+#[test]
+fn a_revision_from_the_future_stays_and_the_server_says_so_when_it_starts() {
+    let (dir, store, alice, _) = two("spaces-ahead");
+    let minute = 60_000_000;
+    let said = |dir: &TempDir| serve(dir, &[]).stop().1;
+    // Everybody bears a few minutes.
+    note(
+        &store,
+        &alice,
+        &uri(FAR, "near"),
+        "a",
+        now_micros() + 4 * minute,
+    );
+    assert_eq!(said(&dir), "");
+
+    let far = now_micros() + 365 * 24 * 60 * minute;
+    note(&store, &alice, &uri(FAR, "forum"), "a", far);
+    let revision = solarpds_repo::datetime(far);
+    let is_told = |said: &str| {
+        said.lines().count() == 1
+            && said.contains(revision.split('T').next().unwrap())
+            && said.contains("`solarpds wake s.db --trust-clock`")
+    };
+    let first = said(&dir);
+    assert!(is_told(&first), "{first}");
+    for renew in [
+        &["renew", "s.db", ALICE, "--trust-clock"][..],
+        &["spaces", "renew", "s.db", "--trust-clock"],
+    ] {
+        fine(&dir, renew);
+        let again = said(&dir);
+        assert!(is_told(&again), "{renew:?}: {again}");
+    }
+    fine(&dir, &["wind-down", "s.db"]);
+    assert!(refused(&dir, &["wake", "s.db"]).contains("--trust-clock"));
+    fine(&dir, &["wake", "s.db", "--trust-clock"]);
+}
+
 #[test]
 fn a_copy_of_the_store_comes_through_whole_and_passes_what_was_lost() {
     let (dir, store, alice, bob) = two("spaces-copy");

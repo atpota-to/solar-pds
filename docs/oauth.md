@@ -165,6 +165,13 @@ answer that was lost is of no more use: if it comes all the same, someone
 else may have had that answer. Then, and when a refresh token comes after
 its successor has been used, it is taken as stolen and the session ends. The
 access token in that answer is good until its own end at the latest.
+
+A token from before that need not be stolen either. An app can refresh twice
+within seconds while a refresh it sent before those is still on its way, on a
+bad line or at a server with too much to do. So for a minute after two
+refreshes in a row, a token that no more than eight have overtaken is answered
+503, which an app takes for a passing fault. Nothing is given for it and nothing
+changes, and if it comes again after the minute the session ends.
 [What this misses, and whom it can hit](#what-is-not-done), is said below.
 
 | | lasts |
@@ -335,8 +342,9 @@ On purpose, each for the reason given:
 2. ES256 is the only algorithm, the one the specification asks of everyone.
 3. The times in a proof are not looked at, only its nonce.
 4. A refresh that comes twice within a minute gets its answer again, and
-   one whose answer was lost gets another. One from another key is refused
-   and the session stays.
+   one whose answer was lost gets another. One that others overtook on its way
+   is told to come later. The reference ends the session at each of these. One
+   from another key is refused and the session stays.
 5. A session keeps the permissions it was approved with, whatever becomes
    of its permission sets and of the types of space it was given.
 6. The password is asked for each time.
@@ -477,10 +485,11 @@ for TLS and takes a fifth of the time `p256` does.
   same minute as the app, every time, is not noticed at once. Browsers do not
   let the key out; an app that keeps both in a file can lose both. In a model
   of it, the same program run on a copy of that file went unnoticed for
-  hours, and one that kept other times for two at the most. Ending the
-  session at `/account/apps` stops either here at once. A token for another
-  service, had from `getServiceAuth` before that, is good there until it runs
-  out, an hour at most.
+  hours, and one that kept other times for two at the most. One who refreshes
+  all the time has the app told to come later, for ten minutes at the most.
+  Ending the session at `/account/apps` stops any of them here at once. A token for
+  another service, had from `getServiceAuth` before that, is good there until
+  it runs out, an hour at most.
 - **An answer that is more than a minute late.** An app that is several
   programs with one place for its tokens, as a website can be, may ask again
   while the first answer is still on its way. If that arrives after all and
@@ -488,7 +497,9 @@ for TLS and takes a fifth of the time `p256` does.
   stolen, and people have to sign in to that app again. Giving the same
   tokens for longer than a minute would mend that and hide a thief for
   longer. Two servers over one store, which this program warns of, do the
-  same to such an app without any lateness.
+  same to such an app without any lateness. So does the app itself if it
+  refreshes twice within seconds and keeps the older of the two answers because
+  that came later.
 - **A used code that seems new.** A code that comes a second time within ten
   minutes ends its session, as the first may have been a thief's. With the
   clock before the sign-in, and nothing posted since that, only the session

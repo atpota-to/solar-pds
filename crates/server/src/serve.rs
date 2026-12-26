@@ -842,14 +842,23 @@ impl SubscriberPlace {
             entry.heard = Instant::now();
         }
     }
-}
 
-impl Drop for SubscriberPlace {
-    fn drop(&mut self) {
+    /// Gives the place back before the connection has ended: to be called
+    /// before the client is told that this is the end. It may come back the
+    /// moment it hears so, and would else find its own place still taken.
+    /// Until the client has gone, the connection is held to the limits that
+    /// every connection is held to.
+    fn give_back(&self) {
         self.shared
             .subscribers()
             .entries
             .retain(|s| s.id != self.id);
+    }
+}
+
+impl Drop for SubscriberPlace {
+    fn drop(&mut self) {
+        self.give_back();
     }
 }
 
@@ -1991,6 +2000,7 @@ fn subscription(
             }
             encode_error_frame(&mut out, "FutureCursor", "Cursor in the future.");
             websocket::write_close(&mut out, 1000, "FutureCursor");
+            held.give_back();
             let _ = send(&mut lock(&writer), &out, &limits);
             close_gently(&mut stream, place);
             return Ok(());
@@ -2083,6 +2093,7 @@ fn subscription(
                         }
                         websocket::CLOSE => {
                             websocket::write_close(&mut out, 1000, "");
+                            held.give_back();
                             send_close(&writer, &out, &limits, &stop);
                             break 'reading;
                         }

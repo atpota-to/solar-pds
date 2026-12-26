@@ -477,6 +477,36 @@ fn cursors_from_the_future_and_the_past() {
     assert_eq!(seq(&client.message().1), next);
 }
 
+/// An address has two places. A reader who is turned away, or who says that
+/// it goes, comes back the moment it has heard so, and leaves the old
+/// connection to end by itself: its own place must not be in its way then.
+#[test]
+fn whoever_is_told_that_this_is_the_end_can_come_back_at_once() {
+    let server = start("firehose-comes-back", Limits::default());
+    let last = write_posts(&server, 0, 3);
+    let ahead = at(clock() + HOUR).max(last + 1);
+    let from = "X-Forwarded-For: 198.51.100.20\r\n";
+    let mut gone = Vec::new();
+    for round in 0..6 {
+        let mut client = subscribe_as(&server, &format!("?cursor={ahead}"), from)
+            .unwrap_or_else(|said| panic!("round {round}: {said}"));
+        client.is_turned_away();
+        gone.push(client);
+    }
+    for round in 0..6 {
+        let mut client = subscribe_as(&server, &format!("?cursor={last}"), from)
+            .unwrap_or_else(|said| panic!("round {round}, after a close: {said}"));
+        client.send(0x8, &[]);
+        assert_eq!(client.frame().unwrap().0, 0x8);
+        gone.push(client);
+    }
+    // Two who stay have both places, and a third is told so.
+    let _first = subscribe_as(&server, "", from).unwrap();
+    let _second = subscribe_as(&server, "", from).unwrap();
+    let said = subscribe_as(&server, "", from).err().unwrap();
+    assert!(said.contains("from one address"), "{said}");
+}
+
 /// A relay goes on from the last number it read under this name. With a new
 /// store behind the name, or a copy put back, that is past every event here,
 /// and it hears of everything that is written from then on.

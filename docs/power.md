@@ -140,7 +140,11 @@ server's part goes:
    `wake --trust-clock`, which says so and goes on: revisions then follow on
    from the newest one, and relays take none of them until [`solarpds
    renew`](store.md#the-numbers-of-events) has been run for the account. After
-   that `wake` opens without it.
+   that `wake` opens without it, unless something was written in a
+   [space](spaces.md) while the clock was ahead. Nothing brings that back, so `wake`
+   needs the flag until the day it is dated has come, also where [a
+   service](#with-systemd) runs it in each boot. With the flag there, nothing stops
+   writes on a clock that is behind, so take it out again after that day.
 3. SQLite's quick check of the whole file finds nothing wrong. Opening the
    store has already replayed the write-ahead log.
 4. Writes open: the state is awake. This is done from waking; from asleep,

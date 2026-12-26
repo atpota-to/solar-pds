@@ -317,6 +317,31 @@ fn a_token_from_before_is_taken_for_a_minute_or_while_the_next_is_unused() {
 }
 
 #[test]
+fn a_token_from_before_two_others_is_told_to_wait_and_ends_the_session_after_a_minute() {
+    let mut desk = Desk::new("desk-overtaken");
+    let session = desk.session();
+    for generation in [1, 2] {
+        let token = desk.memory.kept.refresh(&session, generation);
+        assert_eq!(desk.refresh(&token).0, 200);
+    }
+    // Its request may have been on its way while the others went past, so
+    // nobody is signed out for it. It may be a thief's as well, so nothing is
+    // given for it.
+    let first = desk.memory.kept.refresh(&session, 1);
+    for _ in 0..3 {
+        let answer = desk.refresh(&first);
+        assert!(says(&answer, 503, "temporarily_unavailable"), "{answer:?}");
+        assert!(!answer.1.contains("_token\""), "{answer:?}");
+        assert_eq!(desk.generation(&session), Some(3));
+    }
+    // No request is that long on its way.
+    desk.memory.pass(Duration::from_secs(61));
+    let answer = desk.refresh(&first);
+    assert!(says(&answer, 400, "invalid_grant"), "{answer:?}");
+    assert_eq!(desk.generation(&session), None);
+}
+
+#[test]
 fn an_answer_that_went_astray_ends_the_session_for_whoever_brings_it_later() {
     let mut desk = Desk::new("desk-astray");
     let session = desk.session();

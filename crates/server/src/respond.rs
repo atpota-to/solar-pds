@@ -413,6 +413,12 @@ impl Failure {
         self
     }
 
+    /// Whether a write that failed so may have met writes closed. A full disk has the same
+    /// status, and is something else.
+    pub(crate) fn may_be_closed(&self) -> bool {
+        self.status == 503 && self.error == "ServiceUnavailable"
+    }
+
     /// The same, saying what the account has left to write.
     pub(crate) fn having(mut self, left: Left) -> Failure {
         self.0.left = Some(left);
@@ -499,12 +505,17 @@ impl From<solarpds_store::Error> for Failure {
 /// The answer when the disk is full. Not that something is wrong with the server or what
 /// it was sent: there is no room, and the owner can make some. A client of the reference
 /// knows this status by this name.
+///
+/// It says to come back in a minute. Each try takes points off what the account may write
+/// in an hour, so an app that tried every second would have used them up by the time that
+/// there is room.
 fn no_room() -> Failure {
-    Failure::new(
+    let refused = Failure::new(
         503,
         "NotEnoughResources",
         "This server has no room left on its disk.",
-    )
+    );
+    refused.after(60)
 }
 
 /// An answer with this status, type and body, which any page may read.
