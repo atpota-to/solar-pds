@@ -93,7 +93,7 @@ pub struct Settling<'a> {
 }
 
 /// A DID as it is now: what there was of it here, and what was read of it after that.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Present {
     /// What there was here.
     pub before: Before,
@@ -169,7 +169,7 @@ pub enum End {
 }
 
 /// The end of an operation that was on its way.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Ending {
     /// The operation.
     pub operation: Operation,
@@ -177,7 +177,7 @@ pub struct Ending {
     /// somebody else has settled it or let go of it meanwhile, and it is not among the DID's
     /// operations.
     pub settled: Settled,
-    /// What was read of the DID for that.
+    /// The DID as it was read last, for that or since. The operation is not in there.
     pub now: Present,
 }
 
@@ -214,6 +214,19 @@ pub fn told(did: &str, kept: &Operation, settled: &Settled, seen: &Seen) -> Stri
     let server = seen.chain.server().unwrap_or("no server");
     let server = solarpds_fetch::printable(server.as_bytes(), 200);
     format!("the operation of `solarpds {maker}` for {did} {what}. The DID names {server} now")
+}
+
+/// What is given for an operation that was settled so.
+fn ended_so(did: &str, operation: Operation, settled: Settled, mut now: Present) -> End {
+    if stays(&settled) {
+        return End::Stays(told(did, &operation, &settled, &now.seen));
+    }
+    now.before.operation = None;
+    End::Settled(Box::new(Ending {
+        operation,
+        settled,
+        now,
+    }))
 }
 
 /// The key among those of this store that ranks highest in a list of rotation keys, if one
@@ -372,9 +385,9 @@ impl Settling<'_> {
         make: &mut dyn FnMut(&Present) -> Result<Option<Value>, String>,
     ) -> Result<End, Halt> {
         let maker = by.maker();
-        let mut end = End::Nothing;
+        let mut ended = None;
         let mut kept = None;
-        self.acting(did, &mut |now| {
+        let now = self.acting(did, &mut |now| {
             if let Some(there) = &now.before.operation {
                 let settled = self.settle_by(now)?;
                 if !stays(&settled) {
@@ -382,10 +395,7 @@ impl Settling<'_> {
                     let is_over =
                         maker.then() != Then::Change && matches!(settled, Settled::Landed(_));
                     let is_own = there.maker == maker;
-                    end = match is_own {
-                        true => self.ended(did, there, settled, now.clone()),
-                        false => End::Nothing,
-                    };
+                    ended = is_own.then(|| (there.clone(), settled));
                     if is_own && is_over {
                         return Ok(());
                     }
@@ -406,39 +416,28 @@ impl Settling<'_> {
             kept = Some((new, is_first));
             Ok(())
         })?;
-        match kept {
-            None => Ok(end),
-            Some((kept, is_first)) => self.send(did, &kept, is_first),
-        }
+        Ok(match (kept, ended) {
+            (Some((kept, is_first)), _) => self.send(did, kept, is_first)?,
+            (None, Some((kept, settled))) => ended_so(did, kept, settled, now),
+            (None, None) => End::Nothing,
+        })
     }
 
     /// Goes on with what is on its way, whatever made it: settles it, or sends the same bytes
     /// again and reads back. One that somebody else has to send is not sent.
     pub fn go_on(&self, did: &str) -> Result<End, Halt> {
-        let (settled, now) = self.settle(did)?;
-        match &now.before.operation {
+        let (settled, mut now) = self.settle(did)?;
+        match now.before.operation.take() {
             None => Ok(End::Nothing),
             Some(kept) if !stays(&settled) || kept.is_handed_out() => {
-                Ok(self.ended(did, kept, settled, now.clone()))
+                Ok(ended_so(did, kept, settled, now))
             }
             Some(kept) => self.send(did, kept, false),
         }
     }
 
-    /// What is given for an operation that was settled so.
-    fn ended(&self, did: &str, kept: &Operation, settled: Settled, now: Present) -> End {
-        if stays(&settled) {
-            return End::Stays(told(did, kept, &settled, &now.seen));
-        }
-        End::Settled(Box::new(Ending {
-            operation: kept.clone(),
-            settled,
-            now,
-        }))
-    }
-
     /// Sends what is kept, and reads back.
-    fn send(&self, did: &str, kept: &Operation, is_first: bool) -> Result<End, Halt> {
+    fn send(&self, did: &str, kept: Operation, is_first: bool) -> Result<End, Halt> {
         let is_kept = is_first || {
             let store = self.place.store();
             let before = store.before(did)?;
@@ -446,17 +445,17 @@ impl Settling<'_> {
             before.operation.as_ref().is_some_and(is_it) && store.send_again(&before)?
         };
         // What is not kept any more is not sent. What became of it is read all the same.
-        let refused = match is_kept.then(|| self.submit(did, kept, kept.signed.bytes())) {
+        let refused = match is_kept.then(|| self.submit(did, &kept, kept.signed.bytes())) {
             None | Some(Ok(()) | Err(SubmitError::Unknown(_))) => None,
             Some(Err(SubmitError::Refused(why))) => Some(why),
             Some(Err(SubmitError::NotSent(why))) => return Ok(End::Stays(why)),
         };
-        let (settled, now) = match self.read_back(did, kept) {
+        let (settled, now) = match self.read_back(did, &kept) {
             Ok(found) => found,
             Err(why) => return Ok(End::Stays(refused.unwrap_or_else(|| why.to_string()))),
         };
         let Some(why) = refused.filter(|_| stays(&settled)) else {
-            return Ok(self.ended(did, kept, settled, now));
+            return Ok(ended_so(did, kept, settled, now));
         };
         if !is_first || settled != Settled::Waits {
             return Ok(End::Stays(why));
@@ -554,18 +553,18 @@ impl Settling<'_> {
         key: Option<&SigningKey>,
         forget: bool,
     ) -> Result<End, Halt> {
-        let (settled, now) = match self.settle(did) {
+        let (settled, mut now) = match self.settle(did) {
             Err(Halt::Unread(_) | Halt::Store(Error::Behind)) if forget => {
                 return self.let_go(did, is_change, true);
             }
             found => found?,
         };
-        let Some(kept) = &now.before.operation else {
+        let Some(kept) = now.before.operation.take() else {
             return self.let_go(did, is_change, false);
         };
         if !stays(&settled) {
             self.let_go(did, is_change, false)?;
-            return Ok(self.ended(did, kept, settled, now.clone()));
+            return Ok(ended_so(did, kept, settled, now));
         }
         if (kept.maker.then() == Then::Change) != is_change {
             return Err(Halt::Store(Error::OnItsWay(kept.maker)));
@@ -573,26 +572,26 @@ impl Settling<'_> {
         if kept.maker.then() == Then::Arrive {
             return self.let_go(did, is_change, false);
         }
-        let undoing = self.undoing(&now, kept, key);
+        let undoing = self.undoing(&now, &kept, key);
         let undoing = match undoing {
             Err(_) if forget => return self.let_go(did, is_change, true),
             undoing => undoing?,
         };
-        let sent = self.submit(did, kept, &undoing);
+        let sent = self.submit(did, &kept, &undoing);
         let found = match &sent {
-            Err(SubmitError::NotSent(_)) => Ok((settled, now.clone())),
-            _ => self.read_back(did, kept),
+            Err(SubmitError::NotSent(_)) => Ok((settled, now)),
+            _ => self.read_back(did, &kept),
         };
         match found {
             Ok((settled, now)) if !stays(&settled) => {
                 self.let_go(did, is_change, false)?;
-                Ok(self.ended(did, kept, settled, now))
+                Ok(ended_so(did, kept, settled, now))
             }
             _ if forget => self.let_go(did, is_change, true),
             Err(why) => Ok(End::Stays(why.to_string())),
             Ok((settled, now)) => Ok(End::Stays(match sent {
                 Err(why) => why.to_string(),
-                Ok(()) => told(did, kept, &settled, &now.seen),
+                Ok(()) => told(did, &kept, &settled, &now.seen),
             })),
         }
     }

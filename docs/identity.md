@@ -110,8 +110,10 @@ command says so.
 Whoever sends an operation to the directory may never hear whether it came. So
 one that moves an account, or changes what its DID says, is kept in the
 [store](store.md#an-identity-on-its-way) before it is sent, and stays there until
-the directory's own operations show what became of it. `Settling` does this, for
-the commands and for the server:
+the directory's own operations show what became of it. `Settling` does this. It is
+made for the commands and for the server, and neither uses it yet: moving, as it is
+[described below](#moving-in-and-out), still sends its operation and keeps
+nothing.
 
 - **What is here is read first, then the directory is asked, and then the store
   does what follows if nothing has changed since.** If something has, it is all
