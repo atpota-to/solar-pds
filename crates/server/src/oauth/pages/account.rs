@@ -8,7 +8,7 @@
 //! whoever runs the server.
 
 use super::html::{Html, crumbs, typed};
-use super::places::{Age, Let, Place, go, visit};
+use super::places::{Age, Let, Place, go, named_by, visit};
 use super::{Stop, host_of, name_of, only_account, theirs};
 use crate::oauth::{Call, Office};
 use crate::respond::Response;
@@ -82,7 +82,7 @@ fn shown(office: Office<'_>, store: &Store, who: &Let) -> Result<Response, Stop>
     // is more to see.
     if store.owner()?.is_none() && only_account(store)?.is_some() {
         html.put("<h2>Power</h2><p>This server can show its owner what it draws, and how full its battery is, if it has one. Nobody is named as the owner. Whoever runs it types:</p>");
-        typed(&mut html, "owner", None).fill(" \u{1}</pre>", &[me]);
+        named_by(&mut html, me);
     }
     go(&mut html, "/account", who, |_| {});
     let title = format!("Account of {me}");

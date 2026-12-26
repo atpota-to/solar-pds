@@ -272,7 +272,8 @@ fn an_account_is_shown_with_its_records_and_the_lines_to_type() {
     let path = server.path.to_str().unwrap();
     assert!(!text.contains(path), "{text}");
     assert!(text.contains(&format!("<pre>solarpds password &lt;store&gt; {DID}</pre>")));
-    assert!(text.contains("<pre>solarpds owner &lt;store&gt; owner.test</pre>"));
+    assert!(text.contains("<pre>solarpds owner &lt;store&gt; owner.test</pre><p class=\"soft\">"));
+    assert!(text.contains("/var/lib/solarpds/store.db"), "{text}");
     assert!(text.contains("Send them the line."));
 
     let (_, link) = text.split_once("<a href=\"/xrpc/").unwrap();

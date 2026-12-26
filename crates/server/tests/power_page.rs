@@ -230,14 +230,23 @@ fn whoever_is_not_the_owner_is_told_nothing_of_the_box() {
         }
     }
     let who = [("handle", "other.test"), ("password", &*password)];
+    // There is an owner, and the line that would name another is not for them to pass on.
+    let text = body(&send(&server, "/power", &who));
+    assert!(
+        text.contains(" not other.test.</p><form id=\"f\""),
+        "{text}"
+    );
+    assert!(!text.contains("solarpds owner"), "{text}");
+    name_owner(&store, None);
     let page = send(&server, "/power", &who);
     let title = "<title>Problem: This page is for the owner (pds.test)</title>";
     assert!(page.text().contains(title));
     let text = body(&page);
     for said in [
         "/ <b>power</b></code></p><h1>This page is for the owner</h1>",
-        "and that is not other.test.",
-        "<pre>solarpds owner &lt;store&gt; other.test</pre><form id=\"f\" method=\"post\" action=\"/account\">",
+        "to one account only, and none is named yet.",
+        "<pre>solarpds owner &lt;store&gt; other.test</pre><p class=\"soft\">",
+        "<form id=\"f\" method=\"post\" action=\"/account\">",
         "<p><button class=\"b\">Back to your account</button></p></form>",
     ] {
         assert!(text.contains(said), "no {said} in {text}");

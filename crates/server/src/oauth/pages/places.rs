@@ -142,7 +142,7 @@ pub(super) fn owners(
         if !who.owner {
             // Nothing of the box was read yet but whose it is.
             crumbs(&mut html, origin, &word);
-            not_yours(&mut html, place, who);
+            not_yours(&mut html, place, who, store.owner()?.is_some());
             let title = "Problem: This page is for the owner";
             return theirs(office, store, who, 403, title, "", html);
         }
@@ -189,7 +189,8 @@ fn again(html: &mut Html, place: Place, who: &Let, is_own: bool) {
 }
 
 /// Writes what somebody is told who is not the owner of the box, at a place of it.
-fn not_yours(html: &mut Html, place: Place, who: &Let) {
+/// `is_named`: whether somebody else is.
+fn not_yours(html: &mut Html, place: Place, who: &Let, is_named: bool) {
     let me = name_of(&who.account);
     html.put("<h1>This page is for the owner</h1><p>")
         .put(if place == Place::Power {
@@ -197,11 +198,27 @@ fn not_yours(html: &mut Html, place: Place, who: &Let) {
         } else {
             "What this server runs on and who has an account here is"
         })
-        .fill(" shown to one account only, and that is not \u{1}. Whoever runs this server can name it:</p>", &[me]);
-    typed(html, "owner", None).fill(" \u{1}</pre>", &[me]);
+        .put(" shown to one account only, and ");
+    if is_named {
+        // And no line that would take it from them.
+        html.fill("that is not \u{1}.</p>", &[me]);
+    } else {
+        html.put("none is named yet. Whoever runs this server can name yours:</p>");
+        named_by(html, me);
+    }
     go(html, "/account", who, |html| {
         html.put("<p><button class=\"b\">Back to your account</button></p>");
     });
+}
+
+/// Writes the line that makes this account the owner of the box, for whoever runs the
+/// server. Where the store is, is not told to somebody who is not that yet: only where the
+/// guide has it.
+pub(super) fn named_by(html: &mut Html, me: &str) {
+    typed(html, "owner", None).fill(
+        " \u{1}</pre><p class=\"soft\"><code>&lt;store&gt;</code> is this server&#39;s own file. Set up by the guide, it is <code>/var/lib/solarpds/store.db</code>, and the line begins with <code>sudo -u solarpds</code>.</p>",
+        &[me],
+    );
 }
 
 /// Who sent a form: by the ticket in it, or by the password if it has none. If neither is
