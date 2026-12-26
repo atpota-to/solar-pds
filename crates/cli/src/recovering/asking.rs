@@ -8,7 +8,7 @@ use crate::moving::typed;
 use crate::plc::{our_keys, show_change, span};
 use solarpds_repo::plc;
 use solarpds_server::identity::{Present, same_address};
-use solarpds_store::{Here, Store};
+use solarpds_store::{Error, Here, Store};
 use std::io::Write;
 
 /// Whether whoever is at the machine types yes.
@@ -192,11 +192,7 @@ impl Wish<'_> {
             );
         }
         if let Some(kept) = &now.before.operation {
-            println!(
-                "An operation of `solarpds {}` is on its way for it. The same command goes on with \
-                 it, and with `--close` takes it back.",
-                kept.maker.name()
-            );
+            println!("{did}: {}.", Error::OnItsWay(kept.maker));
         } else if matches!(now.before.account, Here::Inactive(_)) {
             println!("The account is not active here: `solarpds activate {path} {did}`.");
         }

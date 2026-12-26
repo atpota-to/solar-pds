@@ -113,8 +113,8 @@ fn delete(
 fn refused(did: &str, why: Error) -> String {
     match why {
         Error::OnItsWay(maker) => format!(
-            "{did}: {why}, or takes it back with `--close`. With --forget the account is deleted \
-             all the same, and whoever has the operation of `solarpds {}` can still send it",
+            "{did}: {why}. With --forget the account is deleted all the same, and whoever has the \
+             operation of `solarpds {}` can still send it",
             maker.name()
         ),
         why => format!("{did}: {why}"),

@@ -13,7 +13,7 @@ use crate::{USAGE, open};
 use solarpds_repo::plc::{self, State};
 use solarpds_server::identity::{Present, finding};
 use solarpds_server::plc_directory;
-use solarpds_store::Store;
+use solarpds_store::{Error, Store};
 use std::time::Duration;
 
 /// For how long an operation can be undone by a higher key.
@@ -91,13 +91,7 @@ fn at_one(store: &Store, path: &str, did: &str, directory: Option<&str>) -> Resu
 
     let mut to_see_to = Vec::new();
     let is_out = now.before.operation.as_ref();
-    if let Some(kept) = is_out {
-        to_see_to.push(format!(
-            "an operation of `solarpds {}` is kept here, and it is not known yet what became of \
-             it: the same command goes on with it",
-            kept.maker.name()
-        ));
-    }
+    to_see_to.extend(is_out.map(|kept| Error::OnItsWay(kept.maker).to_string()));
     // By which address the server goes is not in the store.
     let address = now.seen.chain.server().unwrap_or_default();
     to_see_to.extend(finding(&now, &known, is_out, address));

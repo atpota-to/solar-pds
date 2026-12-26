@@ -67,7 +67,8 @@ fn of_operation(kept: &Operation) -> String {
     };
     format!(
         "an operation of `solarpds {}` is on its way that has the DID {to} {server}. {who}. The \
-         same command goes on with it, or takes it back with `--close`",
-        kept.maker.name()
+         same command goes on with it, and `solarpds {}` with `--close` takes it back",
+        kept.maker.name(),
+        kept.maker.closed_by()
     )
 }

@@ -222,15 +222,10 @@ pub fn told(did: &str, kept: &Operation, settled: &Settled, seen: &Seen) -> Stri
     };
     let maker = kept.maker.name();
     if stays(settled) {
-        let closing = match kept.maker {
-            Maker::PlcChange | Maker::SpacesOn => Maker::PlcChange,
-            Maker::LetOut | Maker::MoveOut => kept.maker,
-            Maker::LetIn | Maker::MoveIn | Maker::Recover => Maker::LetIn,
-        };
         return format!(
             "the operation of `solarpds {maker}` for {did} {what}. The same command goes on with it, \
              and `solarpds {}` with `--close` takes it back",
-            closing.name()
+            kept.maker.closed_by()
         );
     }
     let server = seen.chain.server().unwrap_or("no server");

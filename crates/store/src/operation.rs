@@ -88,6 +88,16 @@ impl Maker {
             Maker::PlcChange | Maker::SpacesOn => Then::Change,
         }
     }
+
+    /// The command that takes back with `--close` what this one made.
+    pub fn closed_by(self) -> &'static str {
+        match self {
+            Maker::LetOut | Maker::MoveOut => self,
+            Maker::PlcChange | Maker::SpacesOn => Maker::PlcChange,
+            Maker::LetIn | Maker::MoveIn | Maker::Recover => Maker::LetIn,
+        }
+        .name()
+    }
 }
 
 /// An operation that is kept.

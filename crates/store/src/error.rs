@@ -230,8 +230,10 @@ impl fmt::Display for Error {
             Error::OnItsWay(maker) => write!(
                 f,
                 "an operation of `solarpds {}` is on its way for this DID, and what became of it \
-                 is not known yet. The same command goes on with it",
-                maker.name()
+                 is not known yet. The same command goes on with it, and `solarpds {}` with \
+                 `--close` takes it back",
+                maker.name(),
+                maker.closed_by()
             ),
             Error::BadOperation => {
                 f.write_str("the operation does not follow the DID's chain as it was read")
