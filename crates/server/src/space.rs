@@ -49,9 +49,10 @@ mod writes;
 
 pub(crate) use caller::ServiceToken;
 pub(crate) use memory::SpaceMemory;
-pub(crate) use moving::{receive, rewind, store_failed};
+pub(crate) use moving::{receive, rewind};
 pub(crate) use notifier::{Lines, Notifier, Room};
 
+use crate::busy::{self, to_write};
 use crate::moving::{Turn, refuse};
 use crate::oauth::{EXPOSED, Errand, Memory, Missing, NoTurn, Trouble, add, hold};
 use crate::respond::auth::{auth_failure, authenticate};
@@ -61,7 +62,7 @@ use crate::respond::{
     not_implemented, private, refusal, writes_closed,
 };
 use solarpds_http::Request;
-use solarpds_store::PowerState;
+use solarpds_store::{Error, PowerState};
 use solarpds_syntax::Nsid;
 use std::io::Read;
 use std::net::IpAddr;
@@ -537,6 +538,12 @@ impl<'a> Office<'a> {
     /// [`Errand`] is let go of first, whose turn others wait for.
     pub(crate) fn app(&self) -> MutexGuard<'a, App> {
         hold(self.app)
+    }
+
+    /// The same for a write that comes after something else was waited for, such as a body or
+    /// the directory: at a moment when no other program is writing to the store.
+    pub(crate) fn app_to_write(&self) -> Result<MutexGuard<'a, App>, Error> {
+        to_write(self.app, busy::REQUEST)
     }
 
     /// What `call` needs of other servers, with nothing asked yet.

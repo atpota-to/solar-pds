@@ -2,6 +2,7 @@
 
 use super::{Found, MOST_KEYS, Told, Whose, key_given, read, show, shown};
 use crate::moving::handle_free;
+use crate::plc::our_keys;
 use crate::{USAGE, check_hostname, open};
 use solarpds_drisl::Value;
 use solarpds_repo::{Curve, SigningKey};
@@ -128,7 +129,7 @@ fn say(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms, us: &str) -> Result<
 fn say_how(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms, us: &str) -> Result<(), String> {
     let did = &whose.did;
     let is_web = found.now.state.is_none();
-    let ours = whose.our_keys()?;
+    let ours = our_keys(&whose.store)?;
     show(did, found.state, &mut |key| {
         if terms.recovery_keys.contains(key) {
             "yours, and it stays above this server's"

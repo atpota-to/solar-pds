@@ -31,7 +31,7 @@ use solarpds_repo::plc::{self, State};
 use solarpds_repo::{PublicKey, SigningKey};
 use solarpds_server::identity::{
     Follow, Halt, Part, Present, Settling, at_its_host, canonical, changed_by_others,
-    has_other_keys, same_address, to_follow,
+    has_other_keys, keys_before, same_address, to_follow,
 };
 use solarpds_server::plc_directory;
 use solarpds_store::{By, Here, Known, Store};
@@ -128,21 +128,6 @@ struct Plan {
     is_copied: bool,
 }
 
-/// The signing keys that a DID's operations have named, the newest first.
-fn keys_named(now: &Present) -> Vec<PublicKey> {
-    let mut keys = Vec::new();
-    let states = now.log.iter().rev().filter_map(|op| plc::state_of(op).ok());
-    let named = states.filter_map(|state| state.signing_key().map(str::to_owned));
-    for key in named.chain(now.seen.chain.signing_key().map(str::to_owned)) {
-        if let Ok(key) = PublicKey::from_did_key(&key)
-            && !keys.contains(&key)
-        {
-            keys.push(key);
-        }
-    }
-    keys
-}
-
 impl<'a> Wish<'a> {
     fn address(&self) -> String {
         format!("https://{}", self.hostname.to_ascii_lowercase())
@@ -232,7 +217,7 @@ impl<'a> Wish<'a> {
         };
         let there = match there {
             Some(now) => now,
-            None => take_up(&store, path, &settling, did).map_err(|why| halted(did, why))?,
+            None => take_up(path, &settling, did).map_err(|why| halted(did, why))?,
         };
         println!(
             "{did} is active here, and its DID names {}.",
@@ -373,7 +358,7 @@ impl<'a> Wish<'a> {
         let signing = now.before.signing.as_ref();
         let signing = signing.ok_or("the account has no signing key here")?;
         // Never named by the DID, and so nobody's but this account's here.
-        let is_unused = !keys_named(now).contains(signing);
+        let is_unused = !keys_before(&now.log, usize::MAX).contains(signing);
         let is_named = now.before.is_named_by(&now.seen);
         let (signing, spaces) = if is_unused || is_named && !agreed.is_copied {
             let account = account_of(store, did)?;

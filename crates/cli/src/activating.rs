@@ -6,12 +6,12 @@
 //! once it is active, for `recover` as well.
 
 use crate::moving::{typed, without_their_space};
-use crate::plc::{our_keys, without_its_handle};
+use crate::plc::{our_keys, see_to};
 use crate::settling::{halted, settling};
 use crate::{USAGE, account_of, now_micros, open};
 use solarpds_drisl::Value;
 use solarpds_repo::{atproto_key, empty_tree, plc};
-use solarpds_server::identity::{End, Halt, Present, Settling, told, unended};
+use solarpds_server::identity::{self, End, Halt, Present, Settling, told, unended};
 use solarpds_store::{Account, Here, Store, Then};
 
 /// How many of the files that are missing are named, so that what stands above them stays to
@@ -65,24 +65,16 @@ pub fn activate(args: &[String]) -> Result<(), String> {
         why => halted(did, why),
     };
     settling.ready(did).map_err(unread)?;
-    let now = take_up(&store, path, &settling, did).map_err(unread)?;
+    let now = take_up(path, &settling, did).map_err(unread)?;
     println!("{did} is active, and its DID names {}.", server_of(&now));
     left_to_do(&store, path, &now, &[])
 }
 
 /// Has an account active whose DID says that it is here, with the handle and the document
 /// that the DID has. For one that is active those are taken over.
-pub(crate) fn take_up(
-    store: &Store,
-    path: &str,
-    settling: &Settling<'_>,
-    did: &str,
-) -> Result<Present, Halt> {
-    settling.acting(did, &mut |now| {
-        may_be(store, path, now).map_err(Halt::Unfit)?;
-        store.take_up(&now.before, &now.seen, (settling.now)())?;
-        Ok(())
-    })
+pub(crate) fn take_up(path: &str, settling: &Settling<'_>, did: &str) -> Result<Present, Halt> {
+    let may = |store: &Store, now: &Present| may_be(store, path, now).map_err(Halt::Unfit);
+    Ok(settling.take_up(did, &may)?.0)
 }
 
 /// Has an account active by what the store knows, with nobody asked.
@@ -187,9 +179,8 @@ pub(crate) fn has_repo(store: &Store, now: &Present) -> Result<bool, String> {
     )
 }
 
-/// Says what somebody has to see to of an account that is active: a handle that it did not
-/// get, spaces that nobody can check, keys that are neither this server's nor `given`, and
-/// blobs that are not here.
+/// Says what somebody has to see to of an account that is active: what [`identity::left_to_do`]
+/// has, but for the keys that are `given`, and the blobs that are not here.
 pub(crate) fn left_to_do(
     store: &Store,
     path: &str,
@@ -199,21 +190,8 @@ pub(crate) fn left_to_do(
     let did = &now.before.did;
     let account = account_of(store, did)?;
     let typed = typed(path);
-    without_its_handle(store, path, did, now.seen.handle.as_deref())?;
-    if !store.spaces_on(&account).map_err(|e| e.to_string())? {
-        println!(
-            "SPACES ARE OFF: the DID does not name the key that this server has for them, so nobody \
-             can check what {did} writes in one. This mends it: `solarpds spaces on {typed} {did}`."
-        );
-    }
-    let ours = our_keys(store)?;
-    let keys = now.state.iter().flat_map(|state| &state.rotation_keys);
-    for key in keys.filter(|key| !ours.contains(key) && !given.contains(key)) {
-        println!(
-            "WHOEVER HAS {key} CAN TAKE THIS ACCOUNT. If it is yours, nothing is to be done. If not: \
-             `solarpds plc change {typed} {did} --drop-key {key}`."
-        );
-    }
+    let told = identity::left_to_do(store, &typed, did, now.state.as_ref(), given);
+    told.map_err(|e| e.to_string())?.iter().for_each(see_to);
     let missing = store.missing_blobs(&account).map_err(|e| e.to_string())?;
     if !missing.is_empty() {
         println!(

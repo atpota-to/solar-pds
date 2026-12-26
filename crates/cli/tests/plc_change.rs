@@ -133,14 +133,14 @@ fn a_handle_that_another_account_here_has_is_not_taken_from_it() {
     for _ in 0..2 {
         let said = run(&["--recovery-key", &did_key(1)]).done();
         says(&said, "nothing was sent");
-        says(&said, "THE HANDLE IS MISSING HERE");
+        says(&said, "has no handle here");
         says(&said, &bob);
         assert_eq!(scene.has("here.db", &ann).0.handle, None);
     }
     let said = run(&["--recovery-key", &did_key(2)]).done();
-    says(&said, "THE HANDLE IS MISSING HERE");
+    says(&said, "has no handle here");
     let said = run(&["--handle", "ann.here.test"]).done();
-    assert!(!said.contains("MISSING"), "{said}");
+    assert!(!said.contains("SEE TO THIS"), "{said}");
     let (account, _) = scene.has("here.db", &ann);
     assert_eq!(account.handle.as_deref(), Some("ann.here.test"));
 }
@@ -289,7 +289,7 @@ fn a_change_that_is_on_its_way_goes_on_is_changed_or_taken_back() {
     };
     on_its_way(&scene, "a.example.com");
     let look = scene.run(&["plc", "look", "here.db", &did]).done();
-    says(&look, "an operation of `solarpds plc change` is kept here");
+    says(&look, "an operation of `solarpds plc change` is on its way");
     scene
         .run(&change(&did, &["--handle", "a.example.com"]))
         .done();

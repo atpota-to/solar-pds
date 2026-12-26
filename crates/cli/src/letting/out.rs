@@ -2,6 +2,7 @@
 
 use super::{Found, MOST_KEYS, Whose, key_given, read, show, shown};
 use crate::moving::{server_did, typed};
+use crate::plc::our_keys;
 use crate::{USAGE, now_micros};
 use solarpds_server::identity::{has_its_key, same_address};
 use solarpds_server::is_local;
@@ -143,7 +144,7 @@ fn may_go(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms) -> Result<(), Str
     if let Some(key) = terms.drop_keys.iter().find(|key| !keys.contains(key)) {
         return Err(format!("--drop-key {key}: {did} has no such rotation key"));
     }
-    let ours = whose.our_keys()?;
+    let ours = our_keys(&whose.store)?;
     let place = keys.iter().position(|key| ours.contains(key));
     // A `did:web` has none, and its owner alone can change it.
     if place.is_none() && !is_web(did) {
@@ -194,7 +195,7 @@ fn may_go(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms) -> Result<(), Str
 
 /// Says what follows for whoever opened it.
 fn say(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms) -> Result<(), String> {
-    let ours = whose.our_keys()?;
+    let ours = our_keys(&whose.store)?;
     let mut above = true;
     show(&whose.did, found.state, &mut |key| {
         if ours.contains(key) {

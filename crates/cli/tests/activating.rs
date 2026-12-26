@@ -35,8 +35,14 @@ fn an_account_is_active_again_with_the_handle_that_its_did_has_now() {
     scene.change(&did, &key(1), None, renamed).unwrap();
     let said = scene.run(&["activate", "here.db", &did]).done();
     says(&said, "is active, and its DID names https://here.test");
-    says(&said, &format!("WHOEVER HAS {} CAN TAKE", did_key(1)));
-    assert!(!said.contains("SPACES ARE OFF"), "{said}");
+    says(
+        &said,
+        &format!("SEE TO THIS: whoever has {} can take", did_key(1)),
+    );
+    assert!(
+        !said.contains("the key that this server has for its spaces"),
+        "{said}"
+    );
     let (account, is_active) = scene.has("here.db", &did);
     assert!(is_active);
     assert_eq!(account.handle.as_deref(), Some("new.example.com"));
@@ -187,13 +193,16 @@ fn a_wrong_key_for_spaces_and_a_handle_of_anothers_are_told() {
     };
     scene.change(&did, &key(1), None, wrong).unwrap();
     let said = scene.run(&["activate", "here.db", &did]).done();
-    says(&said, "SPACES ARE OFF");
-    says(&said, "THE HANDLE IS MISSING HERE");
+    says(&said, "the key that this server has for its spaces");
+    says(&said, "has no handle here");
     says(&said, &bob);
     says(&said, &format!("solarpds spaces on here.db {did}"));
     scene.run(&["spaces", "on", "here.db", &did]).done();
     let said = scene.run(&["activate", "here.db", &did]).done();
-    assert!(!said.contains("SPACES ARE OFF"), "{said}");
+    assert!(
+        !said.contains("the key that this server has for its spaces"),
+        "{said}"
+    );
     assert!(scene.has("here.db", &did).1);
 }
 

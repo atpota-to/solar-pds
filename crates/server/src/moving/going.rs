@@ -12,7 +12,9 @@ mod wish;
 
 use super::asking::{halted, settling};
 use super::{Call, door, json, name, not_for_a_move};
-use crate::identity::{Halt, Present, SPACES_METHOD, Settling, key_of_ours, same_address};
+use crate::identity::{
+    Halt, Present, SPACES_METHOD, Settling, key_of_ours, our_keys, same_address,
+};
 use crate::oauth::{unix_micros, unix_secs};
 use crate::respond::procedure::{nothing, text};
 use crate::respond::{
@@ -88,12 +90,6 @@ fn its_keys(store: &Store, account: &Account) -> Result<Vec<(&'static str, Strin
     Ok(signing.into_iter().chain(spaces).collect())
 }
 
-/// The rotation keys of this server's, as `did:key`s.
-fn rotation_keys(store: &Store) -> Result<Vec<String>, Error> {
-    let keys = store.plc_rotation_keys()?;
-    Ok(keys.iter().map(|key| key.public().to_did_key()).collect())
-}
-
 /// `com.atproto.identity.getRecommendedDidCredentials`: what this server is in the DID, so
 /// that a tool knows what to take out.
 pub(super) fn recommended(
@@ -110,7 +106,7 @@ pub(super) fn recommended(
     // A `did:web` has none, and no word for them.
     if !now.log.is_empty() {
         body.extend_from_slice(b"\"rotationKeys\":[");
-        for key in rotation_keys(app.store())? {
+        for key in our_keys(app.store())? {
             if listed.contains(&key) {
                 separate(&mut body);
                 json_string(&key, &mut body);
@@ -272,7 +268,7 @@ fn operation(app: &App, account: &Account, now: &Present, wish: &State) -> Resul
 /// What a wish is held against, by the door that there was when the DID was read.
 fn leaving<'a>(store: &Store, account: &Account, now: &'a Present) -> Result<Leaving<'a>, Error> {
     let door = now.before.door.as_ref().ok_or(Error::NoDoor)?;
-    let mut ours = rotation_keys(store)?;
+    let mut ours = our_keys(store)?;
     ours.extend(its_keys(store, account)?.into_iter().map(|(_, key)| key));
     // And those that wait to be the account's: nobody has any business with them there.
     if let Some(next) = store.next_keys(&account.did)? {
@@ -359,7 +355,7 @@ fn left(office: Office<'_>, s: &Settling<'_>, account: &Account) -> Result<Settl
     }
     let mut done = None;
     let act = &mut |now: &Present| {
-        let app = office.app();
+        let app = office.app_to_write()?;
         let here = our_address(&app);
         let is_here = |server| same_address(server, &here);
         if now.before.is_named_by(&now.seen) || now.seen.chain.server().is_none_or(is_here) {

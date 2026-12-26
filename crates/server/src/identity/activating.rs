@@ -8,25 +8,31 @@ use super::{Halt, Present, Settling, handle, key_of_ours, same_address};
 use solarpds_drisl::Value;
 use solarpds_repo::PublicKey;
 use solarpds_repo::plc::{self, State};
-use solarpds_store::{Error, Store};
+use solarpds_store::{Done, Error, Store};
 
 /// How many of the keys that signed an account's repo before may have signed what comes.
-const KEYS_BEFORE: usize = 16;
+pub const KEYS_BEFORE: usize = 16;
 
-/// The keys that a DID's operations have named for its account's repo, the newest first. A
-/// server that takes a repo in need not sign it anew, so until its owner writes something
-/// it is as the server before signed it.
-pub fn keys_before(log: &[Value]) -> Vec<PublicKey> {
+/// The keys that a DID's operations have named for its account's repo, the newest first, and
+/// `most` of them. A server that takes a repo in need not sign it anew, so until its owner
+/// writes something it is as the server before signed it.
+pub fn keys_before(log: &[Value], most: usize) -> Vec<PublicKey> {
     let mut keys = Vec::new();
     for state in log.iter().rev().filter_map(|op| plc::state_of(op).ok()) {
         if let Some(Ok(key)) = state.signing_key().map(PublicKey::from_did_key)
             && !keys.contains(&key)
-            && keys.len() < KEYS_BEFORE
+            && keys.len() < most
         {
             keys.push(key);
         }
     }
     keys
+}
+
+/// This store's own rotation keys, as `did:key`s, the newest first.
+pub fn our_keys(store: &Store) -> Result<Vec<String>, Error> {
+    let keys = store.plc_rotation_keys()?;
+    Ok(keys.iter().map(|key| key.public().to_did_key()).collect())
 }
 
 /// Whether a DID says that its account is at the server with this address and this store: it
@@ -59,70 +65,92 @@ pub fn is_at(store: &Store, now: &Present, address: &str) -> Result<Result<(), S
 }
 
 impl Settling<'_> {
-    /// Has an account active here whose DID says that it is ([`is_at`]), with the handle and
-    /// the document that the DID has. The DID is asked itself, whatever was heard of it a
-    /// moment ago. What is on its way is settled before, and if it stays so this is refused.
-    ///
-    /// For one that is active already the handle and the document are taken over. That its
-    /// repo has come is for the caller.
+    /// Has an account active that `may` be so by what its DID says now, with the handle and the
+    /// document that the DID has. For one that is active those are taken over. What is on its
+    /// way is not settled first: [`Settling::ready`] does that.
+    pub fn take_up(
+        &self,
+        did: &str,
+        may: &dyn Fn(&Store, &Present) -> Result<(), Halt>,
+    ) -> Result<(Present, Done), Halt> {
+        let mut done = Done::default();
+        let now = self.acting(did, &mut |now| {
+            let time = (self.now)();
+            let store = self.place.store();
+            may(&store, now)?;
+            done = store.take_up(&now.before, &now.seen, time)?;
+            Ok(())
+        })?;
+        Ok((now, done))
+    }
+
+    /// Has an account active here whose DID says that it is ([`is_at`]). The DID is asked
+    /// itself, whatever was heard of it a moment ago. What is on its way is settled before,
+    /// and if it stays so this is refused. That its repo has come is for the caller.
     pub fn activate(&self, did: &str, address: &str) -> Result<Present, Halt> {
         self.ask_anew();
         self.ready(did)?;
-        self.acting(did, &mut |now| {
-            let time = (self.now)();
-            let store = self.place.store();
-            is_at(&store, now, address)?.map_err(Halt::Unfit)?;
-            store.take_up(&now.before, &now.seen, time)?;
-            Ok(())
-        })
+        let may = |store: &Store, now: &Present| is_at(store, now, address)?.map_err(Halt::Unfit);
+        Ok(self.take_up(did, &may)?.0)
     }
+}
+
+/// That an account has not the handle here that its DID `names`, if so, in the words that
+/// [`left_to_do`] has for it.
+pub fn without_handle(
+    store: &Store,
+    path: &str,
+    did: &str,
+    names: Option<&str>,
+) -> Result<Option<String>, Error> {
+    let (Some(account), Some(named)) = (store.account(did)?, names) else {
+        return Ok(None);
+    };
+    let here = account.handle.as_deref();
+    if here.is_some_and(|here| here.eq_ignore_ascii_case(named)) {
+        return Ok(None);
+    }
+    let why = match store.account_by_handle(named)? {
+        Some(other) => format!("another account here has it, {}", other.did),
+        None => "it is not the one that this account was to come with".into(),
+    };
+    Ok(Some(format!(
+        "{did} has {} here: its DID says {}, and {why}. Nobody finds it by that at this server. To \
+         give it another: solarpds plc change {path} {did} --handle <handle>",
+        here.unwrap_or("no handle"),
+        solarpds_fetch::printable(named.as_bytes(), 253)
+    )))
 }
 
 /// What the owner of an account that is active here has to hear, each in a sentence or two
 /// without the last full stop: that it did not get the handle its DID has, that its DID has not
 /// the key for its spaces, and which rotation keys its DID has that are neither this store's
-/// nor among those that the owner has `given`. `state` is what its operations make of the DID,
-/// if it is known.
+/// nor among those that the owner has `given`. `path` is what the store is called in what is
+/// to be typed, and `state` what its operations make of the DID, if it is known.
 pub fn left_to_do(
     store: &Store,
+    path: &str,
     did: &str,
     state: Option<&State>,
     given: &[String],
 ) -> Result<Vec<String>, Error> {
     let account = store.account(did)?.ok_or(Error::NoSuchAccount)?;
-    let mut told = Vec::new();
     let document = store.did_doc(&account)?;
     let document = document.and_then(|document| Value::decode(&document).ok());
-    if let Some(named) = document.as_ref().and_then(handle)
-        && !account
-            .handle
-            .as_ref()
-            .is_some_and(|here| here.eq_ignore_ascii_case(named))
-    {
-        let why = match store.account_by_handle(named)? {
-            Some(_) => "another account here has it",
-            None => "it is not the one that this account was to come with",
-        };
-        let named = solarpds_fetch::printable(named.as_bytes(), 253);
-        told.push(format!(
-            "it has no handle here: its DID says {named}, and {why}. To give it one: \
-             solarpds plc change <store> {did} --handle <handle>"
-        ));
-    }
+    let named = document.as_ref().and_then(handle);
+    let mut told = Vec::from_iter(without_handle(store, path, did, named)?);
     if !store.spaces_on(&account)? {
         told.push(format!(
-            "its DID does not name the key that this server has for its spaces, so nobody can check \
-             what it writes in them: solarpds spaces on <store> {did}"
+            "the DID does not name the key that this server has for its spaces, so nobody can check \
+             what {did} writes in them: solarpds spaces on {path} {did}"
         ));
     }
-    let ours = store.plc_rotation_keys()?;
+    let ours = our_keys(store)?;
     for key in state.map_or(&[][..], |state| &state.rotation_keys) {
-        let is_ours = ours.iter().any(|ours| ours.public().to_did_key() == *key);
-        if !is_ours && !given.contains(key) {
-            let key = solarpds_fetch::printable(key.as_bytes(), 200);
+        if !ours.contains(key) && !given.contains(key) {
             told.push(format!(
                 "whoever has {key} can take this account. If it is yours, nothing is to be done; \
-                 if not: solarpds plc change <store> {did} --drop-key {key}"
+                 if not: solarpds plc change {path} {did} --drop-key {key}"
             ));
         }
     }

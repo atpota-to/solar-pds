@@ -313,7 +313,7 @@ pub(crate) fn receive(office: Office<'_>, auth: &Auth, given: Given<'_>) -> Resu
     let Given::Body(body) = given else {
         return Err(internal("an archive was not given as it comes"));
     };
-    let mut file = office.app().store().scratch().map_err(store_failed)?;
+    let mut file = office.app().store().scratch()?;
     let mut piece = vec![0; PIECE];
     let mut size = 0;
     loop {
@@ -324,17 +324,18 @@ pub(crate) fn receive(office: Office<'_>, auth: &Auth, given: Given<'_>) -> Resu
             Err(_) => return Err(invalid("The archive did not come whole.")),
         };
         let came = piece.get(..n).unwrap_or_default();
-        file.write_all(came).map_err(|e| store_failed(e.into()))?;
+        file.write_all(came).map_err(Error::Io)?;
         size += n as u64;
     }
     rewind(&mut file)?;
-    takes(&office.app(), auth, size)?;
+    let app = office.app_to_write()?;
+    takes(&app, auth, size)?;
     Ok(file)
 }
 
 /// Goes back to the start of a file.
 pub(crate) fn rewind(file: &mut File) -> Result<(), Failure> {
-    file.rewind().map_err(|e| store_failed(e.into()))
+    Ok(file.rewind().map_err(Error::Io)?)
 }
 
 /// An archive of a repo, read for as long as the session it came with is there.
@@ -474,7 +475,7 @@ fn meta_refused(e: SpaceError) -> Failure {
 fn refused(e: SpaceError, bad: &'static str) -> Failure {
     let busy = |message: &'static str| Failure::new(503, "ServiceUnavailable", message);
     match e {
-        SpaceError::Store(e) => store_failed(e),
+        SpaceError::Store(e) => e.into(),
         SpaceError::Overtaken => busy(
             "The repo was written to while the archive was being taken in, and nothing was taken \
              from it. Try again once whatever writes to it is done.",
@@ -515,18 +516,6 @@ fn too_many(bound: Bound) -> String {
             "There is more in the archive than can be kept here.".into()
         }
     }
-}
-
-/// The answer when the store fails.
-pub(crate) fn store_failed(e: Error) -> Failure {
-    if e.is_busy() {
-        return Failure::new(
-            503,
-            "ServiceUnavailable",
-            "Something else has had this server's store for too long. Try again shortly.",
-        );
-    }
-    e.into()
 }
 
 #[cfg(test)]

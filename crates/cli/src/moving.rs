@@ -47,7 +47,7 @@ use solarpds_drisl::Value;
 use solarpds_repo::plc::{self, PDS_KIND, PDS_SERVICE, Service, State};
 use solarpds_server::identity::{Present, address, names};
 use solarpds_server::plc_directory;
-use solarpds_store::{Account, Done, Seen, Store};
+use solarpds_store::{Account, Seen, Store};
 use solarpds_syntax::{Did, SpaceRef};
 use std::fmt;
 
@@ -297,18 +297,6 @@ fn keep_identity(store: &Store, did: &str, seen: &Seen) -> Result<(), String> {
     store
         .set_identity(did, handle, &seen.document, now_micros()?)
         .map_err(|e| e.to_string())
-}
-
-/// Says that an account has not got here the handle that its DID gives, if so.
-fn say_left_out(path: &str, did: &str, done: &Done) {
-    if let Some(handle) = &done.handle_left_out {
-        println!(
-            "{did} is here without its handle {}, which another account here has. `solarpds \
-             accounts {}` shows which",
-            shown(Some(handle), ""),
-            typed(path)
-        );
-    }
 }
 
 /// What a DID says, whether the directory has it or its own host.

@@ -9,11 +9,12 @@
 //! An operation for a DID that has an account here is kept before it is sent, and goes on
 //! until it is known what became of it: that is [`Settling`]. What a DID has to say for an
 //! account to be at a server is [`Part`], what an operation that has it back is to follow
-//! is [`to_follow`], and [`Settling::look`] says whether all is as it should be. What is
-//! in this file is from before all that, for the commands that send one and keep nothing.
+//! is [`to_follow`], and [`Settling::look`] says whether all is as it should be. Only
+//! `create-account` sends its operation by itself: there is no account yet whose operation it
+//! could be, and it keeps what it goes on with by itself.
 //!
-//! How the directory is asked is in [`plc_directory`]. What its answers may say
-//! is in [`plc`].
+//! How the directory is asked is in [`plc_directory`](crate::plc_directory). What its
+//! answers may say is in [`plc`].
 
 mod activating;
 mod answers;
@@ -24,7 +25,7 @@ mod settling;
 mod standing;
 mod wanted;
 
-pub use activating::{is_at, keys_before, left_to_do};
+pub use activating::{KEYS_BEFORE, is_at, keys_before, left_to_do, our_keys, without_handle};
 pub use answers::Answers;
 pub use follow::{Follow, to_follow};
 pub use look::{Look, changed_by_others, finding, has_other_keys};
@@ -35,12 +36,10 @@ pub use wanted::{Part, SPACES_METHOD};
 
 use crate::oauth::outside::Network;
 use crate::oauth::{Outside, Trouble, Wanted, sets};
-use crate::plc_directory::{self, SubmitError};
 use solarpds_drisl::{Value, from_json};
 use solarpds_repo::plc::{self, State};
 use solarpds_store::{Account, Seen, Store};
 use solarpds_syntax::Handle;
-use std::cell::Cell;
 use std::fmt::Display;
 use std::time::{Duration, Instant};
 
@@ -54,14 +53,6 @@ pub fn canonical(state: &State) -> State {
 /// words may have a full stop of their own.
 pub fn unended(why: &str) -> &str {
     why.trim_end_matches(['.', ' '])
-}
-
-/// What a DID is now, from the directory, checked; refused if tombstoned. Also gives
-/// the operations, for the next to follow.
-pub fn current(directory: &str, did: &str) -> Result<(State, Vec<Value>), String> {
-    let (state, log) = plc_directory::state(directory, did)?;
-    let state = state.ok_or_else(|| format!("{did} has been tombstoned"))?;
-    Ok((state, log))
 }
 
 /// A server's address, written as every other way to write it is.
@@ -183,120 +174,4 @@ pub fn read_back(
         found = ask();
     }
     found
-}
-
-/// Sends an operation that follows `log` to the directory, after checking
-/// that it does, and that it makes the DID `wanted`; then checks that the
-/// directory gives it back so. A refusal is not believed before that:
-/// something in between may have sent it twice, and pass on what came of the
-/// second.
-///
-/// `log` is the whole chain that the caller saw, as [`current`] gives it, and not
-/// only its last operation: what the directory gives back is held against it, to
-/// tell an answer that is late from a DID that was changed since. `say` and `pause`
-/// are for [`read_back`].
-pub fn send_operation(
-    directory: &str,
-    did: &str,
-    log: &[Value],
-    op: Value,
-    wanted: &State,
-    say: &dyn Fn(&str),
-    pause: &dyn Fn(Duration),
-) -> Result<State, Stop> {
-    let mut chain = log.to_vec();
-    chain.push(op.clone());
-    let made = plc::check_log(did, &chain)
-        .map_err(|e| format!("the operation for {did} does not follow its chain: {e}"))?;
-    if made.as_ref().map(canonical) != Some(canonical(wanted)) {
-        return Err(format!("the operation for {did} does not say what was asked of it").into());
-    }
-    let refused = match plc_directory::submit(directory, did, &op) {
-        Ok(()) => None,
-        Err(SubmitError::Refused(why)) => Some(why),
-        Err(SubmitError::NotSent(why)) => return Err(why.into()),
-        Err(SubmitError::Unknown(why)) => {
-            return Err(Stop {
-                why,
-                sent: Sent::Maybe,
-            });
-        }
-    };
-    // As patiently as a move asks for the rest, since it cannot go back from here.
-    // One that has only the operations from before, or not even all of those, is late. What
-    // it says is not taken for an answer: an account that goes back to where it was before
-    // has had the very state that is wanted now.
-    let is_late = Cell::new(false);
-    let ask = || {
-        let (state, ops) = plc_directory::state(directory, did)?;
-        is_late.set(log.starts_with(&ops));
-        Ok(state.filter(|_| !is_late.get()))
-    };
-    let found = read_back(&ask, did, wanted, say, pause);
-    let (sent, why) = match (found, refused) {
-        (Ok(Some(kept)), _) if canonical(&kept) == canonical(wanted) => return Ok(kept),
-        (Ok(_), Some(why)) => (Sent::No, why),
-        (Err(e), Some(why)) => (Sent::Maybe, format!("{}. And {e}", unended(&why))),
-        (Err(e), None) => (Sent::Yes, e),
-        (Ok(_), None) if is_late.get() => (
-            Sent::Yes,
-            format!("the PLC directory took {did}'s operation, and does not show it yet"),
-        ),
-        (Ok(other), None) => (
-            Sent::Changed,
-            format!(
-                "the PLC directory took {did}'s operation, and gives back something else: it was \
-                 changed since, or the directory is late. It names {}",
-                other.as_ref().and_then(State::pds).unwrap_or("no server")
-            ),
-        ),
-    };
-    Err(Stop { why, sent })
-}
-
-/// Whether the PLC directory may have taken an operation, when sending it
-/// stopped.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Sent {
-    /// It did not: the operation never reached it, or it said no and does not show it.
-    No,
-    /// It may have: there was no answer to say, or a no that could not be made sure of.
-    Maybe,
-    /// It did, and does not show it yet or cannot be asked.
-    Yes,
-    /// It did, and the DID is something else since.
-    Changed,
-}
-
-/// Why a change of a DID stopped, and whether the directory may have taken its
-/// operation by then.
-#[derive(Debug)]
-pub struct Stop {
-    /// What went wrong, in words for whoever asked for the change.
-    pub why: String,
-    /// Whether the directory may have the operation.
-    pub sent: Sent,
-}
-
-/// A failure before the operation is sent: only for those, since it says
-/// the directory cannot have taken it.
-impl From<String> for Stop {
-    fn from(why: String) -> Stop {
-        Stop {
-            why,
-            sent: Sent::No,
-        }
-    }
-}
-
-impl From<&str> for Stop {
-    fn from(why: &str) -> Stop {
-        why.to_owned().into()
-    }
-}
-
-impl From<Stop> for String {
-    fn from(stop: Stop) -> String {
-        stop.why
-    }
 }

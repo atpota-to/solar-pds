@@ -15,7 +15,7 @@ use crate::moving::typed;
 use crate::{SAME_KEY, USAGE, note, read_or_make_spaces_key};
 use solarpds_drisl::{Value, from_json};
 use solarpds_repo::{PublicKey, plc};
-use solarpds_server::identity::{End, Present, told, unended};
+use solarpds_server::identity::{End, Present, told, unended, without_handle};
 use solarpds_store::{Settled, Store};
 use solarpds_syntax::Handle;
 use std::fs::File;
@@ -80,26 +80,14 @@ pub(crate) fn without_its_handle(
     did: &str,
     handle: Option<&str>,
 ) -> Result<(), String> {
-    let account = store.account(did).map_err(|e| e.to_string())?;
-    let (Some(account), Some(handle)) = (account, handle) else {
-        return Ok(());
-    };
-    if account.handle.as_deref() == Some(handle) {
-        return Ok(());
-    }
-    let whose = store.account_by_handle(handle).map_err(|e| e.to_string())?;
-    let whose = whose.map_or_else(String::new, |other| {
-        format!(": another account here has it, {}", other.did)
-    });
-    let handle = solarpds_fetch::printable(handle.as_bytes(), handle.len());
-    println!(
-        "THE HANDLE IS MISSING HERE: {did} gives {handle}, and the account has {} here{whose}. \
-         Nobody finds {did} by that handle at this server. This gives it another: `solarpds plc \
-         change {} {did} --handle <handle>`.",
-        account.handle.as_deref().unwrap_or("none"),
-        typed(path)
-    );
+    let told = without_handle(store, &typed(path), did, handle);
+    told.map_err(|e| e.to_string())?.iter().for_each(see_to);
     Ok(())
+}
+
+/// Says one thing that the owner has to see to. The server's log says it in the same words.
+pub(crate) fn see_to(what: &String) {
+    println!("SEE TO THIS: {what}");
 }
 
 /// Checks a DID's operations, as the PLC directory's `/<did>/log` gives

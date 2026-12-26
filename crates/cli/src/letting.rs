@@ -323,12 +323,6 @@ impl Whose<'_> {
         }
         Ok(())
     }
-
-    /// What the store says its own rotation keys are, as `did:key`s.
-    fn our_keys(&self) -> Result<Vec<String>, String> {
-        let keys = self.store.plc_rotation_keys().map_err(|e| e.to_string())?;
-        Ok(keys.iter().map(|key| key.public().to_did_key()).collect())
-    }
 }
 
 /// The name of a door, as the server's log has it.

@@ -469,7 +469,7 @@ fn a_handle_that_another_account_here_has_stays_there() {
     let bob = scene.account("here.db", "ann.example.com", HOST, &[1]);
     let args = recover(&did, &["--key", &mine, "--repo", "ann.car"]);
     let said = scene.run(&args).done();
-    says(&said, "THE HANDLE IS MISSING HERE");
+    says(&said, "has no handle here");
     says(&said, &bob);
     assert_eq!(scene.has("here.db", &did).0.handle, None);
     let with = [&args[..], &["--handle", "ann.example.com"]].concat();

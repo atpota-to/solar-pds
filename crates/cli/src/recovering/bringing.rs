@@ -1,11 +1,11 @@
 //! What `recover` brings besides the DID: the repo from a file, and the files that its
 //! records name from a folder.
 
-use super::{Wish, keys_named};
+use super::Wish;
 use crate::moving::typed;
 use crate::{CLOCK_LEEWAY_MICROS, account_of, add_file, now_micros};
-use solarpds_repo::{CarReader, Commit};
-use solarpds_server::identity::Present;
+use solarpds_repo::{CarReader, Commit, PublicKey};
+use solarpds_server::identity::{Present, keys_before};
 use solarpds_store::{BlobAdded, Here, ImportOptions, Store};
 use std::fs::File;
 use std::io::Read;
@@ -83,7 +83,10 @@ impl Wish<'_> {
         }
         let account = account_of(store, did)?;
         let ours = store.signing_key_public(&account);
-        let mut keys = keys_named(now);
+        let mut keys = keys_before(&now.log, usize::MAX);
+        // Of a `did:web` there is only the one that its document has now.
+        let named = now.seen.chain.signing_key();
+        keys.extend(named.and_then(|key| PublicKey::from_did_key(key).ok()));
         keys.extend(ours.map_err(|e| e.to_string())?);
         let (key, before) = keys.split_first().ok_or("nobody has signed a repo of it")?;
         let options = ImportOptions {

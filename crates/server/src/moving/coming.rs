@@ -12,12 +12,14 @@
 
 use super::asking::{halted, seen, settling};
 use super::{Call, door, json, name, not_for_a_move, sign_in, tokens};
-use crate::identity::{End, Halt, Part, Present, is_at, keys_before, left_to_do, told};
+use crate::identity::{
+    End, Halt, KEYS_BEFORE, Part, Present, is_at, keys_before, left_to_do, told,
+};
 use crate::oauth::unix_micros;
 use crate::respond::auth::auth_failure;
 use crate::respond::procedure::{nothing, session_answer, text};
 use crate::respond::{App, Auth, Failure, JSON, Response, internal, invalid, log, named, with};
-use crate::space::{Given, Office, ServiceToken, receive, rewind, store_failed};
+use crate::space::{Given, Office, ServiceToken, receive, rewind};
 use solarpds_drisl::{Cid, Value, to_json};
 use solarpds_repo::plc::{self, State};
 use solarpds_repo::{CarReader, Commit, Curve, PublicKey, SigningKey, empty_tree};
@@ -143,7 +145,7 @@ fn make(
                 made = Some(Err(why));
                 Halt::Unfit(String::new())
             })?;
-            let app = office.app();
+            let app = office.app_to_write()?;
             let store = app.store();
             // The door may have been closed meanwhile, and another opened.
             let there = store.door(did, unix_micros())?;
@@ -274,11 +276,11 @@ pub(super) fn import_repo(
             "The account's DID names no key that a repo is signed with",
         ));
     };
-    let keys_before = keys_before(&now.log);
+    let keys_before = keys_before(&now.log, KEYS_BEFORE);
     let (door, mut store) = {
         let app = office.app();
         let (_, door) = at_the_door(&app, Some(auth))?;
-        (door, app.store().another().map_err(store_failed)?)
+        (door, app.store().another()?)
     };
     store.set_cache_kib(CACHE_KIB)?;
     let options = ImportOptions {
@@ -332,7 +334,7 @@ fn not_ready(why: Halt) -> Failure {
 fn root(file: &mut std::fs::File) -> Result<Cid, Failure> {
     let mut head = Vec::new();
     let read = file.by_ref().take(4096).read_to_end(&mut head);
-    read.map_err(|e| store_failed(e.into()))?;
+    read.map_err(Error::Io)?;
     rewind(file)?;
     let car = CarReader::new(&head).map_err(|e| invalid(e.to_string()))?;
     let root = car.roots().first().copied();
@@ -352,7 +354,7 @@ fn not_taken(did: &str, why: ImportError) -> Failure {
         _ => ". Nothing of it was kept",
     };
     match why {
-        ImportError::Store(why) => store_failed(why),
+        ImportError::Store(why) => why.into(),
         why => invalid(format!("The repo of {did} was not taken in: {why}{more}")),
     }
 }
@@ -644,7 +646,13 @@ fn say_it_is_here(
 ) -> Result<(), Failure> {
     note(door, did, format_args!("the account is active here"));
     let app = office.app();
-    for line in left_to_do(app.store(), did, state, &door.terms.recovery_keys)? {
+    for line in left_to_do(
+        app.store(),
+        "<store>",
+        did,
+        state,
+        &door.terms.recovery_keys,
+    )? {
         note(door, did, format_args!("SEE TO THIS: {line}"));
     }
     Ok(())

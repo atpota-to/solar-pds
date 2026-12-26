@@ -14,30 +14,26 @@ use super::posts::{Posts, stand};
 use super::remote::{Failed, Remote, object, text_of};
 use super::{
     activates, address_given, either_goes_or_stays, handle_free, is_address, is_news, known_as,
-    password_from_stdin, plain_address, plc_flag, said_by, say_left_out, space_given, typed,
-    writes_open,
+    password_from_stdin, plain_address, plc_flag, said_by, space_given, typed, writes_open,
 };
 use crate::letting::shown;
+use crate::plc::without_its_handle;
 use crate::settling::{halted, settling};
 use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_kem_key, new_signing_key, now_micros, open};
 use solarpds_drisl::{Cid, Key, Map, Value};
 use solarpds_repo::plc::{self, State};
 use solarpds_repo::{Curve, PublicKey, SigningKey, datetime};
 use solarpds_server::identity::{
-    End, Ending, Halt, Part, Present, SPACES_METHOD, canonical, has_its_key, names, same_address,
-    told, unended,
+    End, Ending, Halt, KEYS_BEFORE, Part, Present, SPACES_METHOD, canonical, has_its_key,
+    keys_before, names, same_address, told, unended,
 };
 use solarpds_server::plc_directory;
 use solarpds_store::{
-    Account, BlobAdded, BlobError, By, Done, Here, ImportOptions, Maker, SPARE_BYTES, Settled,
-    Stand, Store,
+    Account, BlobAdded, BlobError, By, Here, ImportOptions, Maker, SPARE_BYTES, Settled, Stand,
+    Store,
 };
 use solarpds_syntax::{Did, Handle, Tid};
 use std::cell::OnceCell;
-
-/// How many of the keys that an account had before its repo is held against, the
-/// newest first.
-const KEYS_BEFORE: usize = 16;
 
 /// How many of the accounts that are deactivated here the directory is asked
 /// about, when the old server cannot say whose move is to be finished.
@@ -629,7 +625,7 @@ impl MoveIn<'_> {
                 let options = ImportOptions {
                     expect_did: Some(&did),
                     key: Some(&key),
-                    keys_before: &keys_before(&log),
+                    keys_before: &keys_before(&log, KEYS_BEFORE),
                     latest_rev_micros: Some(now_micros()? + CLOCK_LEEWAY_MICROS),
                     deactivated: true,
                 };
@@ -1267,7 +1263,7 @@ impl MoveIn<'_> {
         self.say_moved(did);
         self.say_who_can_undo(end)?;
         if let Settled::Landed(done) = &end.settled {
-            say_left_out(self.store, did, done);
+            without_its_handle(store, self.store, did, done.handle_left_out.as_deref())?;
         }
         self.let_go(old, did)
     }
@@ -1746,18 +1742,13 @@ impl MoveIn<'_> {
 
     /// Makes the account active here, whose DID leads here already.
     fn take_up(&self, store: &Store, did: &str) -> Result<(), String> {
-        let mut done = Done::default();
-        let taken = settling(store, Some(self.directory)).acting(did, &mut |now| {
-            if !self.leads_here(now) {
-                return Err(Halt::Unfit(format!("{did} names another server by now")));
-            }
-            let time = now_micros().map_err(Halt::Unfit)?;
-            done = store.take_up(&now.before, &now.seen, time)?;
-            Ok(())
-        });
-        taken.map_err(|why| self.not_yet(store, did, halted(did, why)))?;
-        say_left_out(self.store, did, &done);
-        Ok(())
+        let may = |_: &Store, now: &Present| {
+            let elsewhere = || Halt::Unfit(format!("{did} names another server by now"));
+            self.leads_here(now).then_some(()).ok_or_else(elsewhere)
+        };
+        let taken = settling(store, Some(self.directory)).take_up(did, &may);
+        let (_, done) = taken.map_err(|why| self.not_yet(store, did, halted(did, why)))?;
+        without_its_handle(store, self.store, did, done.handle_left_out.as_deref())
     }
 
     /// Says of what kept the account from becoming active here that its identity leads
@@ -1848,22 +1839,6 @@ fn is_at(account: &Account, written: Option<Tid>, latest: &Value) -> bool {
     there == Some(account.rev)
         || (there.is_some() && there == written)
         || text_of(latest, "cid") == Some(account.commit.to_string().as_str())
-}
-
-/// The keys that a DID's operations have named for the account's repo, the newest
-/// first.
-fn keys_before(log: &[Value]) -> Vec<PublicKey> {
-    let mut keys: Vec<PublicKey> = Vec::new();
-    let states = log.iter().rev().filter_map(|op| plc::state_of(op).ok());
-    for state in states {
-        if let Some(Ok(key)) = state.signing_key().map(PublicKey::from_did_key)
-            && !keys.contains(&key)
-            && keys.len() < KEYS_BEFORE
-        {
-            keys.push(key);
-        }
-    }
-    keys
 }
 
 /// The public half of the account's key for spaces, made and kept first if the

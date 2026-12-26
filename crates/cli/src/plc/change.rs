@@ -30,7 +30,7 @@ use solarpds_drisl::Value;
 use solarpds_repo::SigningKey;
 use solarpds_repo::plc::{self, PDS_KIND, PDS_SERVICE, Service, State};
 use solarpds_server::identity::{
-    End, Halt, Present, SPACES_METHOD, Settling, canonical, key_of_ours, names, same_address,
+    self, End, Halt, Present, SPACES_METHOD, Settling, canonical, key_of_ours, names, same_address,
     unended,
 };
 use solarpds_server::plc_directory::DEFAULT;
@@ -169,8 +169,7 @@ fn lists(now: &Present, ours: &[String]) -> (bool, bool) {
 
 /// This store's own rotation keys as `did:key`s, the newest first.
 pub(crate) fn our_keys(store: &Store) -> Result<Vec<String>, String> {
-    let keys = store.plc_rotation_keys().map_err(|e| e.to_string())?;
-    Ok(keys.iter().map(|key| key.public().to_did_key()).collect())
+    identity::our_keys(store).map_err(|e| e.to_string())
 }
 
 impl<'a> Wish<'a> {
