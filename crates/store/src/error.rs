@@ -8,7 +8,7 @@ use std::fmt;
 #[derive(Debug)]
 pub enum Error {
     /// SQLite reported an error.
-    Sqlite(rusqlite::Error),
+    Sqlite(Box<rusqlite::Error>),
     /// Reading or writing a file failed.
     Io(std::io::Error),
     /// The file is a SQLite database, but not one this code made.
@@ -202,7 +202,7 @@ impl std::error::Error for Error {}
 
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
-        Error::Sqlite(e)
+        Error::Sqlite(Box::new(e))
     }
 }
 
@@ -307,7 +307,7 @@ impl From<Error> for ImportError {
 
 impl From<rusqlite::Error> for ImportError {
     fn from(e: rusqlite::Error) -> Self {
-        ImportError::Store(Error::Sqlite(e))
+        ImportError::Store(e.into())
     }
 }
 

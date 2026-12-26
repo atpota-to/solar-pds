@@ -362,9 +362,9 @@ fn a_full_disk_is_told_from_any_other_failure() {
     conn.execute_batch("PRAGMA max_page_count = 4; CREATE TABLE t (b BLOB)")
         .unwrap();
     let full = conn.execute("INSERT INTO t VALUES (zeroblob(100000))", []);
-    assert!(Error::Sqlite(full.unwrap_err()).is_full());
+    assert!(Error::from(full.unwrap_err()).is_full());
     let other = conn.execute("INSERT INTO nowhere VALUES (1)", []);
-    assert!(!Error::Sqlite(other.unwrap_err()).is_full());
+    assert!(!Error::from(other.unwrap_err()).is_full());
 }
 
 /// Fails after some bytes, as a full disk does.

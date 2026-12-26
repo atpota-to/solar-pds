@@ -729,6 +729,6 @@ fn write_ahead_logging(conn: &Connection) -> Result<(), Error> {
     }
     Err(last.map_or(
         Error::Corrupt("the store could not be put in write-ahead mode"),
-        Error::Sqlite,
+        Error::from,
     ))
 }
