@@ -129,7 +129,7 @@ class Units(unittest.TestCase):
             for f in files:
                 shutil.copy(f, units)
                 # systemd looks whether what is to run is there.
-                for program in re.findall(r"(?m)^ExecStart=(\S+)", f.read_text()):
+                for program in re.findall(r"(?m)^ExecStart=-?(\S+)", f.read_text()):
                     program = pathlib.Path(d, program.lstrip("/"))
                     program.parent.mkdir(parents=True, exist_ok=True)
                     program.touch(0o755)
@@ -537,9 +537,15 @@ class AgainstTheStandIn(unittest.TestCase):
         self.door.next()
         self.tell("mute")
         p.log.wait(lambda line: "it says nothing" in line)
-        self.happened("asked to disconnect")
+        # That goes on for a night, or for ever. It is tried again, and the log has it once.
+        for _ in range(2):
+            self.happened("asked to disconnect")
+            self.happened("connected")
+        self.assertEqual(sum("it says nothing" in line for line in p.log.all), 1, p.log.all)
+        self.assertEqual(p.log.all.count("connected to the station"), 1, p.log.all)
+        self.door.forget()
         self.tell("allow")
-        self.connected(p)
+        self.door.next()
 
     def test_bluetooth_that_hangs(self):
         """bluetoothd is there and answers nothing any more, as one that is stopped."""

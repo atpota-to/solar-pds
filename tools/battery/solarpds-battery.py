@@ -189,7 +189,8 @@ class Watch:
             await asyncio.sleep(wait)
 
     async def visit(self):
-        """Finds the station, connects, and listens. Ends by raising why it ended.
+        """Finds the station, connects, and listens. Ends by raising why it ended, or by
+        returning if the station said nothing.
 
         bluetoothd can be there and answer nothing. Where the library has no limit of its
         own it would then wait for ever, so there is one here round each thing asked of it.
@@ -237,7 +238,11 @@ class Watch:
                 look()
                 silence = time.monotonic() - heard
                 if silence > self.patience:
-                    raise ConnectionError("connected, but it says nothing")
+                    # Under a name of its own, so that it is logged once: with a station that
+                    # never answers this comes every few minutes, all night.
+                    self.say("silence", "connected, but it says nothing. It is tried again, "
+                                        "now and each time that this happens")
+                    return
                 # Asked at first, so that the first figures do not wait for a change, and
                 # after a minute of silence.
                 silent = heard == opened or silence > self.quiet

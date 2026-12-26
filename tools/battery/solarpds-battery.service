@@ -21,10 +21,11 @@ ExecStart=/opt/solarpds-battery/bin/python -I /opt/solarpds-battery/solarpds-bat
 Type=exec
 User=solarpds-battery
 Group=solarpds-battery
-# It goes on by itself when the station is away. This is for a fault in it, and
-# settings that are wrong (2) are not tried again.
+# It goes on by itself when the station is away. This is for a fault in it, such as a
+# Python that has changed under it, which is ten lines in the log each time. Settings that
+# are wrong (2) are not tried again.
 Restart=on-failure
-RestartSec=60
+RestartSec=300
 RestartPreventExitStatus=2
 # To stop is to let the station go, which takes a second or so.
 TimeoutStopSec=20
