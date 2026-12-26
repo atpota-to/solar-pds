@@ -119,7 +119,7 @@ pub fn archive_settings(archive: &mut dyn Read) -> Result<[u8; 32], SpaceError> 
 }
 
 /// Whether the table is there.
-fn present(conn: &Connection) -> Result<bool, Error> {
+pub(super) fn present(conn: &Connection) -> Result<bool, Error> {
     Ok(conn
         .prepare_cached("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'same_at'")?
         .exists([])?)

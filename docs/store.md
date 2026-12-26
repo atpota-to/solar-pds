@@ -257,11 +257,13 @@ DRISL, and a field that a version of the program does not know stays in it.
 | row | holds | goes |
 | --- | --- | --- |
 | `operation:<did>` | an operation, kept before it is sent, with what made it, whether the account was active and the chain that it followed | once the directory shows that it landed or never can |
-| `known:<did>` | the newest chain that the store has seen of the DID, when somebody looked last and what they found, and the commit that the last import kept | never |
+| `known:<did>` | the newest chain that the store has seen of the DID, when somebody looked last and what they found, and the commit that the last import kept | with the account, when it is deleted |
 | `next:<did>` | a signing key and a key for spaces that are not in use yet | when the DID names them, whoever had it do so |
 | `still:<did>` | that no writes to the account are taken while a door out or `move-out` has it copied, with a place and an end for each | with what it was for |
 | `door:<did>` | a door that the owner opened for a move: its terms, its end, and its pass and code as SHA-256 | when it is closed, is over, or the account has left |
+| `going:<did>` | that the account was deleted and not all of it is gone yet | when it is |
 | `plc-rotation:<number>` | the store's own rotation keys from before the newest, which is `plc-rotation` | never |
+| `served` | the address of the last server on this store and the PLC directory that it asks, for `wake` and `delete-account` | never |
 
 What the directory said is acted on only in a transaction that finds all as it
 was when the directory was asked: the same operation, the same door, the same
@@ -303,6 +305,39 @@ server is started anew once the program was replaced.
 A row that does not read, as when a file is damaged or a later version of the
 program wrote it, stops all that is done with its account. `--close --forget`
 takes such a row away, and none that can be read.
+
+## an account that is deleted
+
+`solarpds delete-account` takes an account out of the store. It has to be one that is
+not active, with no door open for it and nothing on its way.
+
+One short transaction does what others can see. After it nobody is signed in to the
+account, its keys, its handle, its document and the rows above are gone, its repo is
+empty, and an `#account` event says that it was deleted. The rest goes a little at a
+time: transactions of a tenth of a second, with a pause between them for anybody else
+who writes. A run can be cut off anywhere, and the same command goes on.
+
+- **What there is to clear is read from the schema**: every table with a column `account`,
+  and every table with a column `space` for the spaces that are the account's own. A
+  table that comes later is cleared without anybody thinking of it.
+  [A test](../crates/store/tests/delete.rs) reads the schema as well. It fails for a table
+  that it has put nothing in, and looks for the account's number and its DID in every
+  table, and for what it wrote in the file itself.
+- **Rows go one by one, by their key.** Told to delete those that are among fifty others,
+  SQLite reads the whole table each time.
+- **The row in `account` stays**, with the status `deleted`. Its number would go to the
+  next account otherwise, and with it whatever somebody still has by that number. For
+  whoever asks for the account there is none. If the DID comes here again, what is
+  left of the old one is cleared first, and it gets the same row and new keys.
+- **The last event stays** as long as events do, since relays are told by it.
+- **`secure_delete` is on meanwhile**, so what goes is written over in the file. That
+  says nothing of a flash card, which writes elsewhere and keeps the old for as long as
+  it likes, nor of any copy.
+- **The file gets no smaller.** What is free in it is used again by whatever is written
+  next.
+
+What the account wrote in a space of somebody else's here goes with it. What others
+wrote in a space of the account's own is their own, and stays with them.
 
 ## apps signed in with OAuth
 

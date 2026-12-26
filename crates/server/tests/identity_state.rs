@@ -20,7 +20,7 @@ use solarpds_repo::plc::{self, Service, State};
 use solarpds_repo::{PublicKey, SigningKey};
 use solarpds_server::identity::{End, Follow, Part, Settling, canonical, to_follow};
 use solarpds_server::plc_directory;
-use solarpds_store::{By, Settled};
+use solarpds_store::{By, Here, Settled};
 use solarpds_testkit::plc::{Answer, How, Ledger, WINDOW_MS};
 use std::time::Duration;
 
@@ -418,7 +418,9 @@ fn look(home: &Home) -> Option<String> {
     let look = home.with(|s| s.look(&home.did, HERE)).unwrap();
     let known = home.store.known(&home.did).unwrap();
     assert_eq!(known.found, look.found);
-    assert_eq!(known.looked, Some(home.now.get()));
+    // Of a DID without an account nothing is kept but what is to be seen to.
+    let is_kept = home.before().account != Here::No || look.found.is_some();
+    assert_eq!(known.looked, is_kept.then(|| home.now.get()));
     look.found
 }
 
@@ -579,4 +581,34 @@ fn an_account_that_is_coming_in_or_has_left_is_nobodys_worry() {
     let signing = home.before().signing.unwrap();
     home.by_others(&a_key(40), |state| come_here(state, &signing, &home.ours));
     finds(&home, "solarpds activate");
+}
+
+#[test]
+fn of_a_deleted_account_it_is_asked_only_whether_its_did_names_this_server() {
+    let home = Home::new("state-look-deleted");
+    home.by_others(&home.owner, away);
+    home.store.deactivate(&home.did, home.now.get()).unwrap();
+    home.store
+        .delete_account(&home.before(), false, home.now.get())
+        .unwrap();
+    home.store.clear_deleted().unwrap();
+    assert_eq!(look(&home), None);
+    home.by_others(&home.owner, |state| {
+        state.services[0].1.endpoint = HERE.into()
+    });
+    finds(&home, "deleted here: solarpds recover");
+    home.by_others(&home.owner, away);
+    assert_eq!(look(&home), None);
+}
+
+#[test]
+fn nothing_is_said_of_the_address_where_nobody_knows_this_servers() {
+    let home = Home::new("state-look-no-address");
+    assert_eq!(home.with(|s| s.look(&home.did, "")).unwrap().found, None);
+    home.by_others(&home.owner, |state| {
+        state.services[0].1.endpoint = "https://old.example.com".into();
+    });
+    let look = home.with(|s| s.look(&home.did, "")).unwrap();
+    // But that somebody else changed it is.
+    assert!(look.found.unwrap().contains("knows nothing of"));
 }

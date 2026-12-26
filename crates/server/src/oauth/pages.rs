@@ -334,6 +334,11 @@ fn wrong_first(html: &mut Html, nothing_done: &'static str, wrong: Option<&Wrong
     }
 }
 
+/// Answers a form that the store could not be had for.
+pub(super) fn no_store(office: Office<'_>, why: solarpds_store::Error) -> Response {
+    Stop::from(why).page(office)
+}
+
 /// Answers a form that was too large to read.
 pub(super) fn too_large(office: Office<'_>) -> Response {
     Stop::new(

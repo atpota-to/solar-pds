@@ -18,13 +18,17 @@
 mod answers;
 mod follow;
 mod look;
+mod round;
 mod settling;
+mod standing;
 mod wanted;
 
 pub use answers::Answers;
 pub use follow::{Follow, to_follow};
 pub use look::Look;
+pub use round::{EACH, everybody, is_asked, say_standing};
 pub use settling::{End, Ending, Halt, Place, Present, Settling, key_of_ours, told};
+pub use standing::standing;
 pub use wanted::{Part, SPACES_METHOD};
 
 use crate::oauth::outside::Network;

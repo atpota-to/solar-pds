@@ -106,7 +106,13 @@ pub(super) fn clear_some(tx: &Transaction<'_>, now_micros: u64, most: i64) -> Re
     };
     // From here on nobody may take it up again.
     leave(tx, account, rows)?;
+    clear(tx, rows, account, most)?;
+    Ok(true)
+}
 
+/// Clears up to `most` of the rows under a number that is left to be cleared, and the number
+/// itself once there are none.
+pub(super) fn clear(tx: &Transaction<'_>, rows: i64, account: i64, most: i64) -> Result<(), Error> {
     let mut left = most;
     let mut records = Vec::new();
     {
@@ -130,7 +136,7 @@ pub(super) fn clear_some(tx: &Transaction<'_>, now_micros: u64, most: i64) -> Re
         delete.execute([id])?;
     }
     if left <= 0 {
-        return Ok(true);
+        return Ok(());
     }
 
     let mut ops = Vec::new();
@@ -150,7 +156,7 @@ pub(super) fn clear_some(tx: &Transaction<'_>, now_micros: u64, most: i64) -> Re
         delete.execute((rows, rev, idx))?;
     }
     if left <= 0 {
-        return Ok(true);
+        return Ok(());
     }
 
     let mut named = Vec::new();
@@ -175,21 +181,21 @@ pub(super) fn clear_some(tx: &Transaction<'_>, now_micros: u64, most: i64) -> Re
     }
     links::let_go(tx, account, rows, &gone)?;
     if left <= 0 {
-        return Ok(true);
+        return Ok(());
     }
 
     tx.prepare_cached("DELETE FROM space_state WHERE repo = ?1")?
         .execute([rows])?;
     tx.prepare_cached("DELETE FROM space_spare WHERE rows = ?1")?
         .execute([rows])?;
-    Ok(true)
+    Ok(())
 }
 
 /// Waits as long as the last of many transactions took. Somebody else who
 /// wants to write looks every so often whether the store is free, and does not
 /// stand in a queue: without a pause they might find it taken for seconds on
 /// end.
-pub(super) fn let_others_in(took: Duration) {
+pub(crate) fn let_others_in(took: Duration) {
     std::thread::sleep(took.min(MAX_PAUSE));
 }
 

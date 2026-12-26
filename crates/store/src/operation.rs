@@ -163,7 +163,7 @@ pub(crate) fn refuse(conn: &Connection, did: &str) -> Result<(), Error> {
 /// Whether a DID has an account here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Here {
-    /// It has none.
+    /// It has none, or had one that was deleted.
     No,
     /// It has one, which is active.
     Active,
@@ -196,7 +196,10 @@ impl Before {
     pub(crate) fn read(conn: &Connection, did: &str) -> Result<Before, Error> {
         type Found = (i64, Option<Vec<u8>>, Option<String>);
         let found: Option<Found> = conn
-            .prepare_cached("SELECT id, signing_key, status FROM account WHERE did = ?1")?
+            .prepare_cached(
+                "SELECT id, signing_key, status FROM account
+                 WHERE did = ?1 AND status IS NOT 'deleted'",
+            )?
             .query_row([did], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
             .optional()?;
         let (id, key, account) = match found {

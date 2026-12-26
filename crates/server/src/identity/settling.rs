@@ -11,6 +11,7 @@
 //! directory's own operations say that, read back as patiently as in [`super::PAUSES`].
 
 use super::{Answers, PAUSES, own_host};
+use crate::busy::{self, to_write};
 use crate::oauth::hold;
 use crate::plc_directory::{self, SubmitError};
 use crate::respond::App;
@@ -66,7 +67,10 @@ impl<'a> Place<'a> {
     pub(super) fn store(self) -> Held<'a> {
         match self {
             Place::Store(store) => Held::Store(store),
-            Place::Server(app) => Held::Server(hold(app)),
+            // If it cannot be had for a write, whoever only reads can still have it.
+            Place::Server(app) => {
+                Held::Server(to_write(app, busy::REQUEST).unwrap_or_else(|_| hold(app)))
+            }
         }
     }
 }

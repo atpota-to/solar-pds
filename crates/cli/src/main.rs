@@ -31,7 +31,7 @@
 //! solarpds birth-date <store> <did> [<yyyy-mm-dd>|remove]
 //! solarpds activate <store> <did> [--without-asking] [--plc <url>]
 //! solarpds deactivate <store> <did>
-//! solarpds delete-account <store> <did> [--still-named-here]
+//! solarpds delete-account <store> <did> [--still-named-here] [--forget] [--plc <url>]
 //! solarpds power <store> [awake|thrifty] [--battery <percent>]
 //! solarpds wind-down <store> [--retry-after <seconds>]
 //! solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
@@ -146,6 +146,18 @@
 //! `activate` makes it active again, or for the first time, as when it has
 //! moved in, once its DID document names the key the store signs with;
 //! relays are told it is active, who it is and where its repo stands.
+//!
+//! `delete-account` takes an account that is not active, and all that is kept of it, out of
+//! the store for good. It refuses while a door is open for the account or an operation of
+//! its DID is on its way, which `--forget` lets go of; and while the DID names the account
+//! here, or nobody can say, unless `--still-named-here`. A run that was cut off is gone on
+//! with by the same command. The PLC directory that is asked is the one that the server on
+//! this store went by last, unless `--plc` names one.
+//!
+//! `accounts` lists the accounts, each with whether it is active and how it stands: an open
+//! door, an operation on its way, why nothing can be written to it, and what the server
+//! found when it last looked at its DID. After them come DIDs that somebody is let in as,
+//! and accounts that were deleted.
 //!
 //! `move-in` moves an account here from another PDS, in two runs. The
 //! first signs in there with the account's password (a full one, not an
@@ -322,6 +334,7 @@
 //! pages, in KiB. The default is 2048. It is here for measuring how small
 //! the store can run; it will move into the server's settings.
 
+mod accounts;
 mod activating;
 mod birth_date;
 mod creating;
@@ -380,7 +393,7 @@ const USAGE: &str = "usage:
   solarpds birth-date <store> <did> [<yyyy-mm-dd>|remove]
   solarpds activate <store> <did> [--without-asking] [--plc <url>]
   solarpds deactivate <store> <did>
-  solarpds delete-account <store> <did> [--still-named-here]
+  solarpds delete-account <store> <did> [--still-named-here] [--forget] [--plc <url>]
   solarpds power <store> [awake|thrifty] [--battery <percent>]
   solarpds wind-down <store> [--retry-after <seconds>]
   solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
@@ -608,23 +621,6 @@ fn export(args: &[String]) -> Result<(), String> {
         "exported {did}: {} records, {} tree nodes, {} bytes",
         report.records, report.nodes, report.bytes
     );
-    Ok(())
-}
-
-fn accounts(args: &[String]) -> Result<(), String> {
-    let [store] = args else {
-        return Err(USAGE.into());
-    };
-    let store = open(store, false)?;
-    for did in store.account_dids().map_err(|e| e.to_string())? {
-        if let Some(account) = store.account(&did).map_err(|e| e.to_string())? {
-            let handle = account.handle.as_deref().unwrap_or("(no handle)");
-            println!(
-                "{did}  {handle}  revision {}  commit {}",
-                account.rev, account.commit
-            );
-        }
-    }
     Ok(())
 }
 
@@ -1462,7 +1458,7 @@ fn run() -> ExitCode {
         Ok(Some((command, rest))) => match command.as_str() {
             "import" => import(rest),
             "export" => export(rest),
-            "accounts" => accounts(rest),
+            "accounts" => accounts::accounts(rest),
             "record" => record(rest),
             "identity" => identity(rest),
             "blobs" => blobs(rest),

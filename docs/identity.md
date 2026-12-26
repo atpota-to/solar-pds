@@ -146,6 +146,9 @@ these that is so: the DID names this server, which has no key for the account; i
 was ended; it names another key while the account is active, which stops its
 writes; it names this server, and the account is not active; it names this server
 by another address; it was changed by an operation that this store knows nothing of.
+Of an account that was deleted here it is only asked whether its DID names this
+server. Who looks, and when, is under
+[looking at the identities](server.md#looking-at-the-identities).
 
 `crates/server/tests/identity_trails.rs` runs all of this in random orders: the
 commands one after the other and one inside another, cut off anywhere, with
@@ -286,6 +289,22 @@ active, since whatever is moving it needs one; and its writes are refused,
 [`crates/server/tests/deactivated.rs`](../crates/server/tests/deactivated.rs)
 and `review11_deactivated_answers.rs`, the last against what the reference
 PDS answered when the review of 53edacf ran it.
+
+`solarpds delete-account <store> <did>` takes a deactivated account out of the store
+for good, as [described there](store.md#an-account-that-is-deleted). First it settles
+what is on its way for the DID, and then it asks the directory. It refuses
+
+- while a door is open for the account, or an operation is on its way still:
+  `--forget` lets go of that one, and whoever has it can send it all the same;
+- while the DID names the account's key here, or the directory cannot be asked:
+  nobody could write to the account anywhere once it is gone. With
+  `--still-named-here` nobody is asked.
+
+The directory is the one that the server on the store went by last, unless `--plc`
+names another. Where none of the DID's operations ever named the account here, or
+somebody used a door in for it, the command says that its old server may have signed
+one that does. That one can be sent at any time, and then the DID names a server that
+has nothing of the account.
 
 ## moving in and out
 
@@ -836,8 +855,10 @@ its own domain's document.
   repo in the place of a newer one. Its records keep the older revision, so
   whoever then asks `getRepo` for what is new since the newer one is not given
   them, and has to read the whole repo once.
-- **Looking up the documents of the accounts here** by itself.
+- **Keeping the documents of the accounts here up to date** by itself.
   `create-account`, `spaces on` and the moves keep what the directory gives
-  them, and any other change is given to the store with `solarpds identity`.
+  them, and any other change is given to the store with `solarpds identity`. The
+  server looks at the operations of its accounts once a day, but only for what
+  somebody has to see to.
   The documents of other people are looked up where spaces and
   [OAuth](oauth.md) need them, `did:web` among them.

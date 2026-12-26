@@ -12,6 +12,7 @@ mod ahead;
 mod begun;
 mod blob;
 mod chain;
+mod delete;
 mod door;
 mod elsewhere;
 mod error;
@@ -23,6 +24,7 @@ mod operation;
 mod power;
 mod row;
 mod schema;
+mod served;
 mod session;
 mod settle;
 pub mod space;
@@ -48,6 +50,7 @@ pub use oauth::{
 };
 pub use operation::{Before, By, Copied, Here, Maker, Operation, Then};
 pub use power::{Power, PowerState};
+pub use served::Served;
 pub use session::{AppPassword, Refreshed, random};
 pub use settle::{Done, Settled};
 pub use spare::SPARE_BYTES;
@@ -245,14 +248,29 @@ impl Store {
     }
 
     /// Whether one of the files beside the store can only be read. SQLite finds that
-    /// out as it begins a write, before it asks for the lock. So nothing is waited for
-    /// here, and that somebody else is writing says nothing.
+    /// out as it begins a write, before it asks for the lock.
     fn is_closed_beside(&self) -> Result<bool, Error> {
+        let is_closed =
+            |e: &rusqlite::Error| e.sqlite_error_code() == Some(rusqlite::ErrorCode::ReadOnly);
+        Ok(matches!(self.ready_to_write(), Err(Error::Sqlite(e)) if is_closed(&e)))
+    }
+
+    /// Whether a write could begin at this moment, found out without waiting. The error is
+    /// one of [`Error::is_busy`] while another program, or another connection of this one,
+    /// is writing.
+    pub fn ready_to_write(&self) -> Result<(), Error> {
         self.conn.busy_timeout(std::time::Duration::ZERO)?;
         let begun = self.conn.execute_batch("BEGIN IMMEDIATE; ROLLBACK");
         self.conn.busy_timeout(schema::WAIT)?;
-        let code = begun.err().and_then(|e| e.sqlite_error_code());
-        Ok(code == Some(rusqlite::ErrorCode::ReadOnly))
+        Ok(begun?)
+    }
+
+    /// Gives back the memory of statements and pages that SQLite keeps for the next time, for
+    /// whoever has asked much that is not asked again soon.
+    pub fn give_memory_back(&self) {
+        self.conn.flush_prepared_statement_cache();
+        // It has them all still if this fails, and nothing else is wrong.
+        let _ = self.conn.execute_batch("PRAGMA shrink_memory");
     }
 
     /// Refuses a store that has something else in the place of one of SQLite's own files.
@@ -434,10 +452,12 @@ impl Store {
         Ok(result)
     }
 
-    /// The account with this DID, if the store has it.
+    /// The account with this DID, if the store has it. One that was deleted it has not:
+    /// see [`Store::deleted_accounts`].
     pub fn account(&self, did: &str) -> Result<Option<Account>, Error> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT id, did, commit_cid, rev, data_cid, handle FROM account WHERE did = ?1",
+            "SELECT id, did, commit_cid, rev, data_cid, handle FROM account
+             WHERE did = ?1 AND status IS NOT 'deleted'",
         )?;
         let mut rows = stmt.query([did])?;
         rows.next()?.map(account_row).transpose()
@@ -502,7 +522,7 @@ impl Store {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let mut stmt = self.conn.prepare_cached(
             "SELECT id, did, commit_cid, rev, data_cid, handle FROM account
-             WHERE did > ?1 ORDER BY did LIMIT ?2",
+             WHERE did > ?1 AND status IS NOT 'deleted' ORDER BY did LIMIT ?2",
         )?;
         // No DID is the empty string, so it stands for the place before the
         // first.
@@ -518,7 +538,7 @@ impl Store {
     pub fn account_dids(&self) -> Result<Vec<String>, Error> {
         let mut stmt = self
             .conn
-            .prepare_cached("SELECT did FROM account ORDER BY did")?;
+            .prepare_cached("SELECT did FROM account WHERE status IS NOT 'deleted' ORDER BY did")?;
         let dids = stmt
             .query_map([], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
@@ -656,7 +676,8 @@ fn identity_in(
         }
     }
     let changed = tx.execute(
-        "UPDATE account SET handle = ?2, did_doc = ?3 WHERE did = ?1",
+        "UPDATE account SET handle = ?2, did_doc = ?3
+         WHERE did = ?1 AND status IS NOT 'deleted'",
         (did, &handle, did_doc),
     )?;
     if changed == 0 {

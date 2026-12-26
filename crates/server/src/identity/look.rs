@@ -66,7 +66,9 @@ fn finding(
     let server = solarpds_fetch::printable(server.unwrap_or("no server").as_bytes(), 200);
     let is_active = now.before.account == Here::Active;
     if now.before.account == Here::No {
-        return None;
+        return is_address.then(|| {
+            format!("{did} names this server, and its account was deleted here: solarpds recover")
+        });
     }
     if now.before.signing.is_none() {
         return is_address.then(|| {
@@ -98,7 +100,7 @@ fn finding(
             "{did} names this server, where its account is not active: solarpds activate"
         ));
     }
-    if !is_address {
+    if !is_address && !address.is_empty() {
         return Some(format!(
             "{did} names this server as {server}, and here it is {address}: solarpds plc change \
              --hostname"
@@ -117,7 +119,9 @@ fn finding(
 impl Settling<'_> {
     /// Looks at the DID of an account: settles what is on its way, unless writes are closed,
     /// holds what the DID says against what there is here, and writes down what somebody has
-    /// to see to. `address` is this server's, with its `https://`.
+    /// to see to. `address` is this server's, with its `https://`, or nothing where nobody
+    /// knows that. Of an account that was deleted here it is asked whether its DID names
+    /// this server.
     ///
     /// What is known of the DID after this decides whether the account takes writes. Only an
     /// answer counts: if the DID cannot be read, or the answer is older than one before,

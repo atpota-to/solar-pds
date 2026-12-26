@@ -68,9 +68,13 @@ impl Directory {
         directory
     }
 
-    /// What has come since this was last called.
-    fn came(&self) -> Vec<String> {
-        std::mem::take(&mut self.came.lock().unwrap())
+    /// What has come since this was last called, but for the server's own look at the
+    /// identity of the account that it has.
+    fn came(&self, account: &Person) -> Vec<String> {
+        let look = format!("GET /{}/log HTTP/1.1", account.did);
+        let mut came = std::mem::take(&mut *self.came.lock().unwrap());
+        came.retain(|line| *line != look);
+        came
     }
 }
 
@@ -169,13 +173,13 @@ fn strangers_are_looked_up_at_the_directory_that_was_given_and_lead_nobody_there
     directory.documents.lock().unwrap().insert(at, document);
     let reply = server.told_by(&ben, &ann);
     assert_eq!(reply.error(), (400, "SpaceNotFound".into()));
-    assert_eq!(directory.came(), [format!("GET /{} HTTP/1.1", ben.did)]);
+    assert_eq!(directory.came(&ann), [format!("GET /{} HTTP/1.1", ben.did)]);
 
     // Nobody knows of Cat, and that was asked there too.
     let cat = Person::new("cat", "two.test");
     let reply = server.told_by(&cat, &ann);
     assert_eq!(reply.error().0, 401, "{}", reply.text());
-    assert_eq!(directory.came(), [format!("GET /{} HTTP/1.1", cat.did)]);
+    assert_eq!(directory.came(&ann), [format!("GET /{} HTTP/1.1", cat.did)]);
 
     // DIDs that are a domain, of which each says that it is this machine or the
     // directory itself.
@@ -209,7 +213,7 @@ fn strangers_are_looked_up_at_the_directory_that_was_given_and_lead_nobody_there
     let reply = send(server.address, "home.test", "GET", ask, "", "");
     assert_eq!(reply.status, 400, "{}", reply.text());
 
-    assert!(directory.came().is_empty());
+    assert!(directory.came(&ann).is_empty());
 }
 
 #[test]

@@ -3,8 +3,22 @@
 //! before the power is cut, and `wake` when it comes back. See
 //! docs/power.md.
 
+use crate::settling::settling;
 use crate::{USAGE, check_hostname, now_micros, open, open_to_end, request_crawl};
+use solarpds_server::identity::{Settling, everybody, is_asked};
 use solarpds_store::{PowerState, Store};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+/// How long `wind-down` waits for a write that somebody else is at.
+const WRITER: Duration = Duration::from_secs(60);
+
+/// How long `wake` looks at the identities of the accounts, all of them together.
+const LOOK: Duration = Duration::from_secs(10);
+
+/// How many of them it looks at at once: each answer takes some time to come, however small
+/// it is.
+const AT_ONCE: usize = 4;
 
 /// The `power` command: shows the state, or sets it to awake or thrifty,
 /// and keeps the battery's charge if given.
@@ -110,10 +124,7 @@ pub fn wind_down(args: &[String]) -> Result<(), String> {
     // a wind-down that is still emptying the log. A second wind-down waits.
     let held = wind_down_lock(&store)?;
     held.lock().map_err(|e| e.to_string())?;
-    let since = now_micros()?;
-    store
-        .set_power(PowerState::WindingDown, retry_after, since)
-        .map_err(|e| e.to_string())?;
+    let since = close_writes(&store, retry_after)?;
     println!("writes are closed: a write is told to come back later");
     // Every commit in the log is synced: the store is whole without the
     // checkpoint, and only takes longer to open. Writes stay closed,
@@ -156,6 +167,36 @@ pub fn wind_down(args: &[String]) -> Result<(), String> {
         ),
     }
     Ok(())
+}
+
+/// Closes writes, and gives the time that is noted with that. A write that is under way
+/// elsewhere, as of a repo that is taken in whole, is waited for.
+fn close_writes(store: &Store, retry_after: Option<u32>) -> Result<u64, String> {
+    let until = Instant::now() + WRITER;
+    let mut is_said = false;
+    loop {
+        let since = now_micros()?;
+        match store.set_power(PowerState::WindingDown, retry_after, since) {
+            Ok(()) => return Ok(since),
+            Err(e) if e.is_busy() && Instant::now() < until => {
+                if !is_said {
+                    println!(
+                        "something else is being written to the store, as when a repo is taken in: \
+                         waiting for that, for a minute at most"
+                    );
+                }
+                is_said = true;
+            }
+            Err(e) if e.is_busy() => {
+                return Err(
+                    "another program has been writing to the store for a minute. Writes are open \
+                     still, and the power should not go: run wind-down again"
+                        .into(),
+                );
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
 }
 
 /// Moves the write-ahead log into the database file. A write already under
@@ -222,8 +263,9 @@ fn changed(store: &Store) -> Result<String, String> {
 
 /// The `wake` command: the wake checklist. Writes stay closed until the
 /// clock is no earlier than the newest commit, event or revision in a space
-/// and the store's quick check finds nothing wrong; then writes open, and
-/// relays are asked to read the server again.
+/// and the store's quick check finds nothing wrong, and until the accounts'
+/// identities were looked at, for ten seconds at most; then writes open,
+/// and relays are asked to read the server again.
 pub fn wake(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
     let mut crawl = Vec::new();
@@ -295,6 +337,10 @@ pub fn wake(args: &[String]) -> Result<(), String> {
         ));
     }
     println!("the store's quick check found nothing wrong");
+    // Before anybody can write. If this is a copy that was put back, an account may have moved
+    // away since it was made, and what is written to that one here would be lost.
+    let until = Instant::now() + LOOK;
+    look(&store, everybody(&store).map_err(|e| e.to_string())?, until);
     // Open from waking; or asleep, as `wind-down` leaves a box it has
     // finished with, if it was asleep when this run began; or from a
     // winding down an earlier boot left, as a box whose power went before it
@@ -338,6 +384,12 @@ pub fn wake(args: &[String]) -> Result<(), String> {
         .renew_unused_uploads(now_micros()?)
         .map_err(|e| e.to_string())?;
     println!("writes are open");
+    // What is on its way can be settled only now. Without the time for it the server does that.
+    if Instant::now() < until {
+        let operations = store.operations().map_err(|e| e.to_string())?;
+        let out = operations.into_iter().map(|(did, _)| did).collect();
+        look(&store, out, until);
+    }
     // Relays that marked the server gone while it slept read it again from
     // their cursors. Asked once writes are open, so that a relay slow to
     // answer, or not there, keeps nothing closed.
@@ -353,4 +405,55 @@ pub fn wake(args: &[String]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Looks at the identities of these accounts, by the directory that the server of this store
+/// goes by, until then and no longer. What somebody has to see to is said, and that writes
+/// open without an answer if there was none. A store that no server has run on since it could
+/// say what it goes by is not looked at: the server does that as it starts.
+fn look(store: &Store, dids: Vec<String>, until: Instant) {
+    let Ok(Some(served)) = store.served() else {
+        return;
+    };
+    if dids.is_empty() || !is_asked(&served) {
+        return;
+    }
+    let (all, mut left) = (dids.len(), dids.len());
+    let (done, ends) = mpsc::channel();
+    for part in dids.chunks(all.div_ceil(AT_ONCE)) {
+        let (part, served, done) = (part.to_vec(), served.clone(), done.clone());
+        let path = store.path().to_owned();
+        std::thread::spawn(move || {
+            let count = part.len();
+            let looked = Store::open_existing(&path).map(|store| {
+                let settling = Settling {
+                    until: Some(until),
+                    ..settling(&store, Some(&served.directory))
+                };
+                settling.round(part, &served.address)
+            });
+            let (left, why) = match looked {
+                Ok((left, why)) => (left.len(), why),
+                Err(why) => (count, Some(why.to_string())),
+            };
+            let _ = done.send((count - left, why));
+        });
+    }
+    drop(done);
+    let mut reason = None;
+    // Whoever has not ended by then is not waited for, whatever it is at.
+    while let Ok((seen, why)) = ends.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        left -= seen;
+        reason = why.or(reason);
+    }
+    if left == 0 {
+        println!("the identities of the accounts here were looked at");
+        return;
+    }
+    println!(
+        "the identities of {left} of {all} accounts could not be looked at in {} seconds: {}. \
+         Writes open all the same. The server looks as well, as it starts and once a day",
+        LOOK.as_secs(),
+        reason.unwrap_or_else(|| "the answers did not come in time".to_owned())
+    );
 }

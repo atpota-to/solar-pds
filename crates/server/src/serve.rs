@@ -11,13 +11,14 @@
 //! connection that is only waiting for its next request does not keep its
 //! place when someone new needs it.
 
+use crate::busy::{self, to_write};
 use crate::crawl;
 use crate::cursor::{self, Reader, Start, TurnedAway};
 use crate::moving::{self, Turn};
 use crate::oauth::{self, Memory, Said};
 use crate::respond::{
     App, Auth, Body, Call, FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Needs, ProxyCall,
-    Response, Takes, answer_procedure, authenticate_call, begin_upload, body_refused,
+    Response, Takes, answer_procedure, authenticate_call, begin_upload, body_refused, failed,
     feed_generator, finish_upload, forwarded_for, log, not_passed_back, passed_back, prepare_proxy,
     private, procedure_call, proxy_call, refusal, respond_with, sign_proxy, upload_failed,
     write_response_head, write_whole_response, writes_closed,
@@ -33,6 +34,10 @@ use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+mod looking;
+
+use looking::Looking;
 
 /// The bounds a connection is held to.
 #[derive(Debug, Clone, Copy)]
@@ -276,6 +281,8 @@ struct Shared {
     proxy_turn: Condvar,
     /// How much the log was told lately of what could not be passed on.
     not_passed_on: Mutex<Said>,
+    /// When the identities of the accounts are looked at.
+    looking: Mutex<Looking>,
 }
 
 /// A share of the memory for answers from other services: 2 MiB while the
@@ -321,6 +328,14 @@ impl Shared {
     /// on: the store's own transactions see to that.
     fn app(&self) -> MutexGuard<'_, App> {
         self.app.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The refusal of a request that writes, if another program has been writing to the store
+    /// for as long as is waited for. Asked right before the request is answered, and with
+    /// nothing held.
+    fn no_store(&self) -> Option<Response> {
+        let why = to_write(&self.app, busy::REQUEST).err()?;
+        Some(failed(&why.into()))
     }
 
     /// Tells a client that uses DPoP its next nonce, with the answer. Every
@@ -883,11 +898,10 @@ fn serve_with(
         proxying: Mutex::new(0),
         proxy_turn: Condvar::new(),
         not_passed_on: Mutex::new(Said::new()),
+        looking: Mutex::new(Looking::new(Instant::now())),
     });
     listen_for_news(&shared);
-    // Nothing goes through a door that is over, whether its row is there or not. While
-    // writes are closed it stays, for the next time.
-    let _ = shared.app().store().clear_doors(oauth::unix_micros());
+    shared.begin_looking();
     // What another server was to be told when this one stopped is still to be
     // told.
     shared.notifier.heard(shared.app().store());
@@ -1185,6 +1199,7 @@ fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, place: &Place, first: bool) -
                 if !place.busy() {
                     return Ok(Next::Close);
                 }
+                shared.look();
                 let dpop = oauth::brings_proof(&request);
                 if let Some(mut call) = oauth::call(&request) {
                     call.from = client_key(
@@ -2257,6 +2272,9 @@ fn run_procedure(
                 Ok(bytes) => bytes,
                 Err(refused) => return Ok((*refused, false)),
             };
+            if let Some(refused) = shared.no_store() {
+                return Ok((refused, true));
+            }
             let answer = answer_procedure(|| shared.app(), call, auth.as_ref(), &bytes);
             Ok((answer, true))
         }
@@ -2280,6 +2298,9 @@ fn run_procedure(
             }
             // Begun, or refused, as when too much waits unused, before the
             // client is told to go on.
+            if let Some(refused) = shared.no_store() {
+                return Ok((refused, false));
+            }
             let begun = begin_upload(&shared.app(), &auth);
             let mut intake = match begun {
                 Ok(intake) => intake,
@@ -2309,6 +2330,9 @@ fn run_procedure(
             }
             if gives_way && !place.busy() {
                 return Err(body_error("the place was taken"));
+            }
+            if let Some(refused) = shared.no_store() {
+                return Ok((refused, true));
             }
             let answer = finish_upload(&shared.app(), call, &auth, intake);
             Ok((answer, true))
@@ -2360,7 +2384,11 @@ fn run_oauth(
         return Err(body_error("the place was taken"));
     }
     Ok(match read {
-        Ok(body) => (oauth::answer(office, call, &body), true),
+        // The store is let go of again before the answer, which takes it by itself.
+        Ok(body) => match to_write(&shared.app, busy::REQUEST).err() {
+            Some(why) => (oauth::no_store(office, call, why), true),
+            None => (oauth::answer(office, call, &body), true),
+        },
         Err(_) => (oauth::too_large(office, call), false),
     })
 }
@@ -2413,6 +2441,9 @@ fn run_moving(
     };
     if !kept {
         return Err(body_error("the place was taken"));
+    }
+    if let Some(refused) = shared.no_store() {
+        return Ok((refused, false));
     }
     let deadline = deadline.map(|most| Instant::now() + most);
     let mut body = Coming {
@@ -2478,6 +2509,11 @@ fn run_space<'a>(
         Ok(caller) => caller,
         Err(refused) => return Ok((*refused, no_body, (None, None))),
     };
+    if !call.method.reads
+        && let Some(refused) = shared.no_store()
+    {
+        return Ok((space::dressed(call, refused), no_body, (None, None)));
+    }
     let too_large = |max: u64| {
         let why = format!("the body is larger than {max} bytes");
         space::dressed(call, refusal(413, "PayloadTooLarge", &why))
