@@ -424,7 +424,7 @@ network](trying-it.md#what-was-tried-and-what-was-not):
   clock. That is each post written while the clock was further ahead than that,
   and each one written since, until it is within five minutes of the last such
   revision. None of them is taken later. The way out is `solarpds renew`, below,
-  and the server writes [nothing while it
+  which is for the public repo alone, and the server writes [nothing while it
   knows](server.md#a-clock-that-is-wrong) that its clock is ahead.
 - **A clock that was a few minutes ahead**, and then a copy from before that. The
   relay reads on, but drops what an account commits, and says nothing, until the
@@ -478,6 +478,15 @@ to fetch the repo to have them, as the specification says; whether Bluesky's
 AppView does is not known here. And whoever took the revisions from the future
 all the same, which a reader without such a rule may, takes nothing from this
 account until that time has come. No reader is known here to do so.
+
+There is no such way back for what was written in a [space](spaces.md) while the
+clock was ahead. It keeps its revision, and what is written in the same repo after
+it goes on from there: `solarpds spaces renew` gives it the next one after that, and
+is for something else. Until that time has come, a server that runs this program
+refuses word of it for a space that it is the host of, and after a week [is told no
+more](spaces.md#while-another-server-is-away) until something else is written there.
+And `wake` opens writes only [with `--trust-clock`](power.md#the-commands). The
+server says at its start if there is something of the kind.
 
 ## how an import works
 

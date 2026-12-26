@@ -346,6 +346,8 @@ once more. Only what accounts that are not active here have written stays at the
 revision it has, which tells that it is older than what they took along. If the
 clock is ahead, nobody takes anything from here until that time has come, so
 without the flag the command shows the time it would go by and changes nothing.
+Nor does it help after a clock that was ahead: what is ahead goes on from where it
+is. [Nothing brings that back](store.md#the-numbers-of-events).
 
 It does not put right who is in the spaces kept here, which is as it was on the
 day of the copy. That is another of the steps, and
