@@ -24,6 +24,7 @@ mod operation;
 mod power;
 mod row;
 mod schema;
+mod served;
 mod session;
 mod settle;
 pub mod space;
@@ -49,6 +50,7 @@ pub use oauth::{
 };
 pub use operation::{Before, By, Copied, Here, Maker, Operation, Then};
 pub use power::{Power, PowerState};
+pub use served::Served;
 pub use session::{AppPassword, Refreshed, random};
 pub use settle::{Done, Settled};
 pub use spare::SPARE_BYTES;
@@ -246,14 +248,21 @@ impl Store {
     }
 
     /// Whether one of the files beside the store can only be read. SQLite finds that
-    /// out as it begins a write, before it asks for the lock. So nothing is waited for
-    /// here, and that somebody else is writing says nothing.
+    /// out as it begins a write, before it asks for the lock.
     fn is_closed_beside(&self) -> Result<bool, Error> {
+        let is_closed =
+            |e: &rusqlite::Error| e.sqlite_error_code() == Some(rusqlite::ErrorCode::ReadOnly);
+        Ok(matches!(self.ready_to_write(), Err(Error::Sqlite(e)) if is_closed(&e)))
+    }
+
+    /// Whether a write could begin at this moment, found out without waiting. The error is
+    /// one of [`Error::is_busy`] while another program, or another connection of this one,
+    /// is writing.
+    pub fn ready_to_write(&self) -> Result<(), Error> {
         self.conn.busy_timeout(std::time::Duration::ZERO)?;
         let begun = self.conn.execute_batch("BEGIN IMMEDIATE; ROLLBACK");
         self.conn.busy_timeout(schema::WAIT)?;
-        let code = begun.err().and_then(|e| e.sqlite_error_code());
-        Ok(code == Some(rusqlite::ErrorCode::ReadOnly))
+        Ok(begun?)
     }
 
     /// Refuses a store that has something else in the place of one of SQLite's own files.
