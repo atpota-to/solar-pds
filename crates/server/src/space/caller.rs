@@ -25,6 +25,7 @@ use crate::oauth::{Memory, gate, hold};
 use crate::respond::auth::auth_failure;
 use crate::respond::{App, Auth, Credentials, named};
 use solarpds_drisl::{Value, from_json};
+use solarpds_repo::PublicKey;
 use solarpds_repo::token::{from_base64url, verify_service_either};
 use solarpds_space::{
     Access, CLOCK_SKEW_SECS, CredentialUse, Decision, Kind, MAX_TOKEN_LEN, Member, Policy, Token,
@@ -370,25 +371,28 @@ const OTHER_KINDS: [&str; 8] = [
 
 /// A service token that was read. Nothing it says is so until its signature
 /// has been checked.
-struct ServiceToken<'t> {
+pub(crate) struct ServiceToken<'t> {
     /// The token.
     jwt: &'t str,
     /// Who made it: a DID, which may have a `#` and the name of a service.
-    iss: String,
+    pub iss: String,
     /// Whom it is for.
-    aud: Option<String>,
+    pub aud: Option<String>,
     /// When it was made, in seconds, if it says.
     iat: Option<u64>,
 }
 
 impl<'t> ServiceToken<'t> {
-    /// The token a request for one of the methods came with, with all that
-    /// can be told from it alone: that it is one, for this method and for
-    /// now.
-    fn of(memory: &Memory, call: &'t Call) -> Result<ServiceToken<'t>, Failure> {
+    /// The token a request for this method came with, with all that can be told
+    /// from it alone: that it is one, for this method and for now.
+    pub(crate) fn of(
+        memory: &Memory,
+        credentials: &'t Credentials,
+        method: &str,
+    ) -> Result<ServiceToken<'t>, Failure> {
         let now_secs = memory.spaces.now_secs();
         let missing = || refused("MissingJwt", "missing jwt");
-        let Credentials::Header(authorization) = &call.credentials else {
+        let Credentials::Header(authorization) = credentials else {
             return Err(missing());
         };
         let jwt = one_token(authorization, "bearer")?.ok_or_else(missing)?;
@@ -426,7 +430,7 @@ impl<'t> ServiceToken<'t> {
         };
         // The part of a method's name that is a domain may be in capitals. No
         // sender writes it so, and the reference would not take it.
-        if text("lxm") != Some(call.name) {
+        if text("lxm") != Some(method) {
             return Err(refused(
                 "BadJwtLexiconMethod",
                 "bad jwt lexicon method (\"lxm\")",
@@ -450,6 +454,13 @@ impl<'t> ServiceToken<'t> {
         })
     }
 
+    /// Whether it was signed with this key. Of the two signatures there are for
+    /// each, both are good: a token is not kept, and one made elsewhere may have
+    /// either.
+    pub(crate) fn is_by(&self, key: &PublicKey) -> bool {
+        verify_service_either(self.jwt, key).is_ok()
+    }
+
     /// Checks that `iss` signed it, whose DID the token has as its issuer.
     /// Nobody who has sent as many as they may costs a look-up, and none is
     /// counted that is not theirs.
@@ -465,9 +476,7 @@ impl<'t> ServiceToken<'t> {
             return Err(too_many(wait));
         }
         let mut errand = office.errand(call);
-        // Of the two signatures there are for each, both are good: this is
-        // not kept, and a token made elsewhere may have either.
-        let good = |key: &_| verify_service_either(self.jwt, key).is_ok();
+        let good = |key: &_| self.is_by(key);
         signed(office, &mut errand, iss, self.iat, &good)
             .map_err(|why| not_signed(why, "AuthenticationRequired"))
     }
@@ -487,7 +496,7 @@ fn too_many(wait: u64) -> Failure {
 /// Checks what the service token of a request says for itself, for a notice
 /// whose body is not one: whoever has no such token hears that first.
 pub(crate) fn is_notice(office: Office<'_>, call: &Call) -> Result<(), Failure> {
-    ServiceToken::of(office.memory, call).map(drop)
+    ServiceToken::of(office.memory, &call.credentials, call.name).map(drop)
 }
 
 /// The refusal of a notice that is signed for something else than it says.
@@ -537,7 +546,7 @@ pub(crate) fn repo_notice(
 ) -> Result<RepoNotice, Failure> {
     let memory = office.memory;
     let now_secs = memory.spaces.now_secs();
-    let token = ServiceToken::of(memory, call)?;
+    let token = ServiceToken::of(memory, &call.credentials, call.name)?;
     if token.iss != repo.as_str() {
         return Err(forbidden("Notification iss does not match the repo"));
     }
@@ -616,7 +625,7 @@ pub(crate) fn revocation_notice(
     space: SpaceRef<'_>,
 ) -> Result<bool, Failure> {
     let memory = office.memory;
-    let token = ServiceToken::of(memory, call)?;
+    let token = ServiceToken::of(memory, &call.credentials, call.name)?;
     let authority = space.authority();
     if token.iss != authority.as_str() {
         return Err(forbidden("Revocation issuer is not the space authority"));

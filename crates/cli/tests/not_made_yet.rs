@@ -7,22 +7,13 @@ use std::path::Path;
 use std::process::Command;
 
 /// The ways to come to something that is not made yet, with as little as gets there.
-const NAMED: [&[&str]; 2] = [
-    &[
-        "let-in",
-        "s.db",
-        "did:web:me.test",
-        "--hostname",
-        "here.test",
-    ],
-    &[
-        "let-out",
-        "s.db",
-        "did:web:me.test",
-        "--to",
-        "http://127.0.0.1:1",
-    ],
-];
+const NAMED: [&[&str]; 1] = [&[
+    "let-out",
+    "s.db",
+    "did:web:me.test",
+    "--to",
+    "http://127.0.0.1:1",
+]];
 
 #[test]
 fn what_is_not_made_yet_says_so_and_does_nothing() {

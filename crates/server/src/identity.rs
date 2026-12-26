@@ -15,6 +15,7 @@
 //! How the directory is asked is in [`plc_directory`]. What its answers may say
 //! is in [`plc`].
 
+mod activating;
 mod answers;
 mod follow;
 mod look;
@@ -23,6 +24,7 @@ mod settling;
 mod standing;
 mod wanted;
 
+pub use activating::{is_at, keys_before, left_to_do};
 pub use answers::Answers;
 pub use follow::{Follow, to_follow};
 pub use look::{Look, changed_by_others, finding, has_other_keys};
@@ -120,16 +122,20 @@ fn own_host(did: &str, read: &dyn Fn(&str) -> Result<Vec<u8>, String>) -> Result
     if document.get("id") != Some(&Value::Text(did.to_owned())) {
         return Err(bad(&"it is another DID's"));
     }
-    let names = match document.get("alsoKnownAs") {
-        Some(Value::Array(names)) => names.as_slice(),
-        _ => &[],
-    };
-    let handle = names.iter().find_map(|name| match name {
-        Value::Text(name) => name.strip_prefix("at://"),
-        _ => None,
-    });
+    let handle = handle(&document);
     let server = sets::host(&document, did).map(|host| format!("https://{host}"));
     Seen::of_document(&document, server.as_deref(), handle).ok_or_else(|| bad(&"it cannot be kept"))
+}
+
+/// The handle that a DID's document has, if it has any.
+fn handle(document: &Value) -> Option<&str> {
+    let Some(Value::Array(names)) = document.get("alsoKnownAs") else {
+        return None;
+    };
+    names.iter().find_map(|name| match name {
+        Value::Text(name) => name.strip_prefix("at://"),
+        _ => None,
+    })
 }
 
 /// A DID's document as the store keeps it.

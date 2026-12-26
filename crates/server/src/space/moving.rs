@@ -309,7 +309,7 @@ fn nobody_could_check(
 
 /// Puts a body in a file as it comes, to its end, and gives the file at its
 /// start. The store is not held meanwhile. What came through a door is counted there.
-fn receive(office: Office<'_>, auth: &Auth, given: Given<'_>) -> Result<File, Failure> {
+pub(crate) fn receive(office: Office<'_>, auth: &Auth, given: Given<'_>) -> Result<File, Failure> {
     let Given::Body(body) = given else {
         return Err(internal("an archive was not given as it comes"));
     };
@@ -333,7 +333,7 @@ fn receive(office: Office<'_>, auth: &Auth, given: Given<'_>) -> Result<File, Fa
 }
 
 /// Goes back to the start of a file.
-fn rewind(file: &mut File) -> Result<(), Failure> {
+pub(crate) fn rewind(file: &mut File) -> Result<(), Failure> {
     file.rewind().map_err(|e| store_failed(e.into()))
 }
 
@@ -518,7 +518,7 @@ fn too_many(bound: Bound) -> String {
 }
 
 /// The answer when the store fails.
-fn store_failed(e: Error) -> Failure {
+pub(crate) fn store_failed(e: Error) -> Failure {
     if e.is_busy() {
         return Failure::new(
             503,

@@ -366,6 +366,65 @@ somebody used a door in for it, the command says that its old server may have si
 one that does. That one can be sent at any time, and then the DID names a server that
 has nothing of the account.
 
+## an account that a tool brings
+
+A tool that moves an account here, such as goat or PDS MOOver, asks this server for
+what the reference answers to it. The methods are there only for whoever has the pass
+of [a door](store.md#an-identity-on-its-way) that `solarpds let-in` opened, for one
+account and a time. This is in
+[`crates/server/src/moving/coming.rs`](../crates/server/src/moving/coming.rs).
+
+| call | what it does here |
+| --- | --- |
+| `createAccount` | makes the account, not active and with keys of its own, and gives a session of the door. It takes the pass as the password, and a service token that the key in the DID signed. A second call gives another session |
+| `importRepo` | puts the repo that is sent in the place of the one here |
+| `listMissingBlobs`, `uploadBlob` | which files the records name that are not here, page by page; and one that is brought |
+| `getPreferences`, `putPreferences` | as for an app, and the birth date with them if the tool has it |
+| `checkAccountStatus` | how much is here, and whether the DID names this server. A tool reads from the number of records whether it has to begin with the repo |
+| `getRecommendedDidCredentials` | the whole of what the DID is to be: as it is, with this server's part put in |
+| `submitPlcOperation` | sends the operation that the old server signed |
+| `activateAccount` | has the account active if its DID says that it is here |
+
+What holds:
+
+- **The pass is looked at first.** Without it there is one answer, whether there is a
+  door or an account and whatever else is wrong with the request.
+- **The pass alone brings nothing.** The account is made for whoever has a token by the
+  key that the DID names as well, which is the old server's to sign. The old server
+  alone brings nothing either.
+- **Only the account's own repo is taken**: of that DID, signed by the key that it names
+  or one that its operations named before, and no more than some minutes from the
+  future. An account that came from somewhere before and has not written since is still
+  signed by the server before the last. What the import then does is in
+  [the store's page](store.md#how-an-import-works).
+- **An operation is held against what this server would have.** It has to name this
+  server's address, this store's keys for the account and its rotation key, and no
+  other rotation key but those that the owner gave to `let-in`. What does not is refused
+  with what is wrong, before it goes anywhere. The handle is not looked at: an account
+  whose DID has another one than it was to come with has none here until its owner gives
+  it one.
+- **It is sent only once all is here**: a repo, and every file that its records name,
+  unless the owner opened the door with `--leave-missing-blobs`. An operation cannot be
+  taken back by the old server, and what has not been copied by then may be gone.
+- **It is kept before it is sent**, as [every other](#an-operation-on-its-way). A tool
+  that hears nothing asks again, begins again, or goes on with `activateAccount`; each
+  of them ends with the account active, or with why not.
+- **Only the DID makes an account active.** `activateAccount` asks the directory itself,
+  whatever was heard a moment before. So an account that was sent past this
+  server, by a tool that asks the directory itself, is active with that call too.
+
+What the owner has to see to stands in the log once the account is active: that it did
+not get its handle, and why, that the DID does not name the key for its spaces, and
+every rotation key that is neither this store's nor given to `let-in`. The tool is told
+none of that, since none shows it.
+
+A `did:web` has no operations. `submitPlcOperation` refuses with the document that the
+owner has to publish, and where. Once that is there, `activateAccount` does the rest. All
+else of the document stays as it was.
+
+One repo is taken in at a time, and a second is told to come back. Everybody else is
+answered meanwhile: [limits](server.md#limits) has what it takes.
+
 ## moving in and out
 
 Moving an account is the migration the reference describes, done by the
@@ -945,6 +1004,23 @@ the command is run once more before the document is published.
   answer and says six times that there is no such DID: the first run gives up, the
   second sends the same operation again, which the directory refuses since it has
   it, and finishes with the same DID.
+- **An account that a tool brings.**
+  [`crates/cli/tests/coming_in.rs`](../crates/cli/tests/coming_in.rs) goes the way of goat
+  against the server as a process, with a second one as the old server: once whole, then
+  stopped after every step, the server killed before and after it sends the operation,
+  with a directory that loses its answer, says it late or refuses, with every call twice
+  and two tools at once. Each time the same tool, begun again, ends with the account
+  active here, and once.
+  [`coming_in_refused.rs`](../crates/cli/tests/coming_in_refused.rs) has those who have no
+  right to it: the pass without the old server, a key from before, another's repo, one
+  that is cut short, older or only a part, and operations with a key or a server that is
+  not to be there.
+  On 26 December 2026 goat 0.2.9 and the class that the page of PDS MOOver 1.2.0 runs
+  each took an account from the reference PDS to here, with the reference directory, by
+  the lines that `let-in` prints, once at a go and once after a first run that failed at
+  the code. That was done by hand, on one machine and without TLS. A `did:web` was not
+  taken by either: its document is read only over HTTPS, and there are stand-ins for that
+  in [`coming_tests.rs`](../crates/server/src/moving/coming_tests.rs).
 - **The directory that the tests have.** The tests of moving, of new accounts and of
   switching spaces on have a PLC directory of their own,
   [`tools/testkit/src/plc.rs`](../tools/testkit/src/plc.rs). It judges an operation as

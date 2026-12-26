@@ -134,7 +134,8 @@ fn a_door_in_is_opened_changed_shown_and_closed() {
     assert!(!door.is_out());
     assert_eq!(door.terms.recovery_keys, std::slice::from_ref(&mine));
     assert_eq!(door.terms.directory, scene.directory.url);
-    assert_eq!(door.terms.handle, None);
+    // The handle that was shown is the one that comes, whatever the DID says by then.
+    assert_eq!(door.terms.handle.as_deref(), Some("ann.example.org"));
     let end = micros() + 24 * HOUR;
     assert!((end - HOUR / 6..=end).contains(&door.end));
     says(&said, &format!("{:032x}", u128::from_be_bytes(door.id)));
@@ -149,6 +150,19 @@ fn a_door_in_is_opened_changed_shown_and_closed() {
     says(&said, &format!("{}: it goes", did_key(2)));
     says(&said, "If one of them is yours, give it");
     says(&said, "has to be running");
+    // Whole lines to copy, for each tool.
+    says(
+        &said,
+        &format!("move-out <store> {did} --to https://here.test --password {pass}"),
+    );
+    says(
+        &said,
+        &format!(
+            "goat account migrate --pds-host https://here.test --new-handle ann.example.org \
+             --new-password {pass}"
+        ),
+    );
+    says(&said, "rotation key stays empty");
 
     // The same command again changes what is named and keeps the rest.
     let said = scene
@@ -159,6 +173,10 @@ fn a_door_in_is_opened_changed_shown_and_closed() {
         .done();
     assert!(!said.contains(PASS), "{said}");
     says(&said, "the one from before");
+    says(
+        &said,
+        "--new-handle ann.here.test --new-password '<the pass",
+    );
     assert!(opens(&scene, &did, &pass));
     let changed = scene.door(&did).unwrap();
     assert_eq!(changed.id, door.id);
@@ -252,6 +270,27 @@ fn a_door_in_is_not_opened_for_what_makes_no_sense() {
         .stopped(&["404"]);
     is_no_use(scene.run(&["let-in", "here.db", &did], &[]));
     assert!(scene.here().doors().unwrap().is_empty());
+}
+
+/// Whoever comes to a new machine by a tool of others has nothing there before.
+#[test]
+fn a_door_in_may_be_the_first_thing_at_a_new_machine() {
+    let scene = Scene::new("in-first");
+    let did = scene.account("other.db", "ann.example.org", "other.test", &[]);
+    let path = scene.dir.file("first.db");
+    let no = &["no store"];
+    scene
+        .run(&["let-in", "first.db", &did, "--close"], &[])
+        .stopped(no);
+    let out = ["let-out", "first.db", &did, "--to", "https://x.test"];
+    scene.run(&out, &[]).stopped(no);
+    let args = ["let-in", "first.db", "nobody", "--hostname", "here.test"];
+    scene.run(&args, &[]).stopped(no);
+    assert!(!path.exists());
+    let args = ["let-in", "first.db", &did, "--hostname", "here.test"];
+    scene.run(&args, &[]).done();
+    let doors = Store::open_existing(&path).unwrap().doors().unwrap();
+    assert_eq!(doors.len(), 1);
 }
 
 #[test]

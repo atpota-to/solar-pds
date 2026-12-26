@@ -140,7 +140,7 @@
 //! path is too long for one, the events go out the next time each
 //! subscriber's client sends anything: a relay pings every 30 seconds.
 //!
-//! Only `import` and `create-account` create a store. The other commands
+//! Only `import`, `create-account` and `let-in` create a store. The other commands
 //! need one that exists.
 //!
 //! `deactivate` deactivates an account, as when it has moved away: its repo

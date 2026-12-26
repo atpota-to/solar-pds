@@ -594,18 +594,42 @@ what path a record sits at.
 2. **Check the commit.** It must decode strictly, and its revision must leave
    room for a later one. If the caller gave a DID, a signing key or a latest
    allowed revision, each is checked.
-3. **Walk the tree, in one transaction.** The strict walk from the core reads
-   nodes from the scratch file. Each node goes into `node`. For each key the
-   path must be valid, the record must be there, and the record must be
-   canonical DRISL and a map; then it goes into `record`. Because the walk is
-   in key order, records are appended to their table and each page is written
-   once.
-4. **Commit, and throw the scratch file away.** Blocks the walk never reached
+3. **Walk the tree, with the store left alone.** The strict walk from the core
+   reads nodes from the scratch file. For each key the path must be valid, the
+   record must be there, and the record must be canonical DRISL and a map. Which
+   blocks are nodes, which record is at which path and which blobs it names are
+   written down in the scratch file too, in the order of the tables they are for.
+4. **Put it in its place, in one transaction.** Only now is the write lock taken.
+   What the store has of the account is read, and so is whether the repo may take
+   the place of one that is here. Then each table is filled by one statement, in
+   the order of its key, so that each page is written once.
+5. **Commit, and throw the scratch file away.** Blocks the walk never reached
    are dropped with it.
 
-If any check fails, the transaction is rolled back and the store is exactly
-as it was. An import cut short by a power failure leaves a scratch file, which
-is removed the next time the store is opened.
+If any check fails, nothing was written, or the transaction is rolled back, and the
+store is exactly as it was. An import cut short by a power failure leaves a scratch
+file, which is removed the next time the store is opened.
+
+Others who write have to wait for the fourth step alone. With 100,000 made-up records,
+17 MB, another writer waited 0.9 s for it on an x86-64 machine on 26 December 2026,
+and 1.6 s while the walk was inside the transaction. With 400,000, 70 MB, it was
+some 2.5 s of the 9 that the import took. A board may take longer than the five
+seconds that a writer waits by itself.
+
+There are three ways in. `import_repo` takes no account that is here already.
+`replace_repo` is for `move-in`, which has compared the two repos before.
+`bring_repo` is for a tool that [brings one over the
+network](identity.md#an-account-that-a-tool-brings), where nobody has:
+
+- The door that it comes through has to be open in the transaction that puts the
+  repo in its place, not only before.
+- Every record that is here has to be in the one that comes, the same. If not, it is
+  refused with how many are not and the path of the first, unless the owner opened
+  the door with `--replace-posts`.
+- That is not asked if the repo here is as an earlier import left it and what comes is
+  no older. Nobody writes to an account that is not active, so nothing in it is from
+  here, and a post that was deleted at the old server between two tries stops
+  nobody.
 
 The commit is kept as it came, signed by whoever signed it. That is right for
 serving a copy of a repo. When an account is made active here, a commit that is
@@ -686,7 +710,9 @@ needs under half a megabyte of heap: the table is in
   header, on records that average 243 bytes, and 12% of its pages are
   unused. The node table is 30.2 MiB for 16.9 MiB of nodes, with a third of
   its pages unused, because rows keyed by a hash land all over the table.
-- *An import writes about 4.3 times the size of the export.* Once into the
+- *An import writes about 4.3 times the size of the export*, and since 26 December
+  2026, when what the repo is made of went to the scratch file as well, a tenth more:
+  5.2 times where it was 4.7, with the made-up repo of `tools/budget.py`. Once into the
   scratch file, once into the write-ahead log, once more when the log is
   folded into the database, and the database is larger than the export to
   begin with. For the largest repo that is 346 MiB sent to storage. On an SD
