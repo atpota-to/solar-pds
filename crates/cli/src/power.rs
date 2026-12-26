@@ -38,8 +38,7 @@ pub fn power(args: &[String]) -> Result<(), String> {
     let store = open_untidied(store)?;
     let now = now_micros()?;
     // Before the state, so that it is kept where that is refused.
-    let is_reading = reading != Reading::default();
-    if is_reading {
+    if reading != Reading::default() {
         store
             .keep_reading(&reading, now)
             .map_err(|e| e.to_string())?;
@@ -59,9 +58,6 @@ pub fn power(args: &[String]) -> Result<(), String> {
         }
     }
     show(&store)?;
-    if is_reading || wanted.is_some() {
-        return Ok(());
-    }
     show_reading(&store, now)
 }
 
@@ -156,9 +152,6 @@ fn show(store: &Store) -> Result<(), String> {
         "closed"
     };
     print!("{}: writes {writes}", power.state.name());
-    if let Some(battery) = power.battery {
-        print!(", battery {battery}%");
-    }
     if power.since_micros > 0 {
         print!(", since {}", solarpds_repo::datetime(power.since_micros));
     }

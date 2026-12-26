@@ -184,7 +184,7 @@ solarpds power store.db
 ```
 
 ```text
-awake: writes open, battery 72%, since 2026-12-14T09:20:11.000Z
+awake: writes open, since 2026-12-14T09:20:11.000Z
 battery 72%, sun 7.7 W, draw 4.1 W, read 2 min ago (2026-12-26T13:40:05.210Z)
 ```
 

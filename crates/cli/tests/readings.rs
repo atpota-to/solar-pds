@@ -226,10 +226,11 @@ fn the_newest_reading_is_shown_and_how_long_ago_it_was() {
         "--draw",
         "4.95",
     ];
-    // What was set is said as before, on one line.
+    // Whoever types figures sees at once what was kept of them.
     let ran = solarpds(&dir, &typed);
     let said = String::from_utf8(ran.stdout).unwrap();
-    assert_eq!(said, "awake: writes open, battery 65%\n");
+    let kept = "awake: writes open\nbattery 65%, sun 27 W, draw 5 W, read just now (20";
+    assert!(said.starts_with(kept), "{said}");
     for (secs, ago) in [
         (0, "just now"),
         (130, "2 min ago"),
@@ -240,7 +241,7 @@ fn the_newest_reading_is_shown_and_how_long_ago_it_was() {
         age(&dir, secs);
         let said = show();
         let (first, second) = said.trim_end().split_once('\n').unwrap();
-        assert_eq!(first, "awake: writes open, battery 65%");
+        assert_eq!(first, "awake: writes open");
         let start = format!("battery 65%, sun 27 W, draw 5 W, read {ago} (20");
         assert!(second.starts_with(&start), "{second}");
         assert!(second.ends_with("Z)"), "{second}");
