@@ -308,6 +308,13 @@ impl Settling<'_> {
         }
     }
 
+    /// Counts something that goes to the directory past its last answer, where others can have
+    /// it asked.
+    fn may_ask(&self, did: &str) -> Result<(), String> {
+        let count = |answers: &Answers| answers.count(did, (self.now)());
+        self.answers.map_or(Ok(()), count)
+    }
+
     /// Reads a DID and has `act` do something on that. If the store tells it that something
     /// changed here meanwhile, or that the answer is older than one before, it is all done
     /// anew, three times at most. Gives what was acted on.
@@ -355,7 +362,9 @@ impl Settling<'_> {
             return Ok(settled);
         };
         // Without an answer it stays as it is: that says no more than that nobody knows.
-        let ages = plc_directory::ages(&now.directory, &now.before.did, self.until);
+        let did = &now.before.did;
+        let ages = self.may_ask(did);
+        let ages = ages.and_then(|()| plc_directory::ages(&now.directory, did, self.until));
         let is_past = |(one, age): &(Cid, Duration)| one == cid && *age > WINDOW + TO_SPARE;
         if ages.is_ok_and(|ages| ages.iter().any(is_past)) {
             return Ok(settle(true)?);
@@ -562,6 +571,7 @@ impl Settling<'_> {
     /// Sends an operation to the directory that another is for.
     fn submit(&self, did: &str, kept: &Operation, bytes: &[u8]) -> Result<(), SubmitError> {
         let operation = Value::decode(bytes).map_err(|e| SubmitError::NotSent(e.to_string()))?;
+        self.may_ask(did).map_err(SubmitError::NotSent)?;
         plc_directory::submit_by(&kept.directory, did, &operation, self.until)
     }
 

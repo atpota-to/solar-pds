@@ -6,6 +6,9 @@
 //!
 //! An answer from before is no worse than one of a directory that is a little late. The store
 //! knows it by the operations that are missing in it, and then it is asked anew.
+//!
+//! Some calls of a move have it asked anew each time, since a tool may just have sent
+//! something to it. So all that goes to it is counted besides, for each DID.
 
 use crate::oauth::hold;
 use crate::plc_directory;
@@ -16,9 +19,18 @@ use std::time::Instant;
 /// How long an answer is good, in microseconds.
 const GOOD: u64 = 60_000_000;
 
-/// The last answer. It is held while the next question is asked.
+/// How often the directory hears from this server of one DID in a minute at the most. A move
+/// that goes well takes four such questions, and one that a tool begins again as many more.
+const MOST: u32 = 30;
+
+/// What was asked, and the last answer.
 #[derive(Debug, Default)]
-pub struct Answers(Mutex<Option<Answer>>);
+pub struct Answers {
+    /// The answer. It is held while the next question is asked.
+    last: Mutex<Option<Answer>>,
+    /// The DIDs that the directory heard of in the last minute, since when, and how often.
+    asked: Mutex<Vec<(String, u64, u32)>>,
+}
 
 /// One answer.
 #[derive(Debug)]
@@ -36,12 +48,36 @@ struct Answer {
 impl Answers {
     /// Nothing yet.
     pub const fn new() -> Answers {
-        Answers(Mutex::new(None))
+        Answers {
+            last: Mutex::new(None),
+            asked: Mutex::new(Vec::new()),
+        }
     }
 
     /// Has the directory itself asked next.
     pub(super) fn forget(&self) {
-        *hold(&self.0) = None;
+        *hold(&self.last) = None;
+    }
+
+    /// Counts something that is about to go to the directory about a DID, or says that there
+    /// was too much of it.
+    pub(super) fn count(&self, did: &str, now: u64) -> Result<(), String> {
+        let mut asked = hold(&self.asked);
+        asked.retain(|(_, since, _)| now.abs_diff(*since) < GOOD);
+        match asked.iter_mut().find(|(one, ..)| one == did) {
+            Some((.., MOST..)) => Err("The PLC directory was asked about this account more \
+                                       often than it should be in a minute: try again in \
+                                       another"
+                .into()),
+            Some((.., count)) => {
+                *count += 1;
+                Ok(())
+            }
+            None => {
+                asked.push((did.to_owned(), now, 1));
+                Ok(())
+            }
+        }
     }
 
     /// The operations of a DID, as the directory gives them and not yet checked. It may have
@@ -53,7 +89,7 @@ impl Answers {
         until: Option<Instant>,
         now: u64,
     ) -> Result<Vec<Value>, String> {
-        let mut last = hold(&self.0);
+        let mut last = hold(&self.last);
         if let Some(answer) = last.as_ref()
             && (answer.directory.as_str(), answer.did.as_str()) == (directory, did)
             && now.abs_diff(answer.asked) < GOOD
@@ -61,6 +97,7 @@ impl Answers {
             return Ok(answer.log.clone());
         }
         *last = None;
+        self.count(did, now)?;
         let log = plc_directory::log_by(directory, did, until)?;
         *last = Some(Answer {
             directory: directory.to_owned(),

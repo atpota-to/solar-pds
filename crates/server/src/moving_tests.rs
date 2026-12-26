@@ -1314,6 +1314,29 @@ fn the_directory_is_asked_once_a_minute_for_a_did_and_at_once_after_something_wa
     ask(&two, false);
     assert_eq!(asked.load(Ordering::SeqCst), 4);
 
+    // Whoever has a pass can say again and again that something was sent.
+    now.set(now.get() + 120_000_000);
+    let again = |did: &str| {
+        asking::settling(office, |it| {
+            let it = Settling {
+                now: &|| now.get(),
+                ..*it
+            };
+            it.ask_anew();
+            it.seen(did).map(drop).map_err(|why| why.to_string())
+        })
+    };
+    let before = asked.load(Ordering::SeqCst);
+    let answers: Vec<_> = (0..100).map(|_| again(&one)).collect();
+    let questions = asked.load(Ordering::SeqCst) - before;
+    assert!((10..=30).contains(&questions), "asked {questions} times");
+    assert_eq!(answers.iter().filter(|it| it.is_ok()).count(), questions);
+    assert!(answers[99].as_ref().unwrap_err().contains("in a minute"));
+    // That is for those who say so, and for as long.
+    again(&two).unwrap();
+    now.set(now.get() + 60_000_000);
+    again(&one).unwrap();
+
     // What does not answer is a reason to wait.
     let nowhere = "http://127.0.0.1:1";
     let failed = asking::settling(office, |it| {
