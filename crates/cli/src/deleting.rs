@@ -90,6 +90,7 @@ fn delete(
         before = now.before;
     }
     let kept = before.operation.as_ref().map(|kept| kept.maker);
+    let owner = store.owner().map_err(words)?;
     store
         .delete_account(&before, forget, now_micros()?)
         .map_err(|e| refused(did, e))?;
@@ -98,6 +99,12 @@ fn delete(
         println!(
             "the operation of `solarpds {}` is let go of. Whoever has it can still send it",
             maker.name()
+        );
+    }
+    if owner.is_some_and(|owner| owner.did == did) {
+        println!(
+            "it was the owner of this box, so Power and The box are shown to nobody until \
+             `solarpds owner` names another"
         );
     }
     if came_in {

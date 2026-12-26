@@ -510,8 +510,7 @@ pub(super) fn submit_plc_operation(
         s.carry_out(did, By::LetIn, &mut |_| {
             let app = office.app();
             // The owner may have said something else at the machine since.
-            let (_, door) =
-                at_the_door(&app, Some(auth)).map_err(|why| why.message.into_owned())?;
+            let (_, door) = at_the_door(&app, Some(auth)).map_err(|why| why.message.to_string())?;
             is_over = is_active(&app, did).map_err(|e| e.to_string())?;
             if is_over {
                 return Ok(None);

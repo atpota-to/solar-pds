@@ -6,7 +6,7 @@
 //! - `power <store> thrifty` (or `awake`) with no `--battery` inserts the
 //!   row with this boot, as if `wake` had opened writes in it. `serve
 //!   --waking` then leaves writes open with no wake checklist. With
-//!   `--battery`, `set_battery` inserts the row first with no boot, and
+//!   `--battery`, the reading inserts the row first with no boot, and
 //!   `serve --waking` closes writes. Which of the two a supervisor's
 //!   script does decides whether the checklist runs. A store is never told
 //!   until the supervisor's first command: the first boot after the power

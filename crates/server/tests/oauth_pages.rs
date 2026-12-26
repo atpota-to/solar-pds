@@ -373,9 +373,9 @@ fn every_page_and_every_redirect_has_the_same_guards() {
         page,
         allowed,
         open(&server, "/oauth/authorize"),
-        open(&server, "/account"),
-        request(&server, "POST", "/account", "", ""),
-        request(&server, "POST", "/account", FORM, &too_large),
+        open(&server, "/account/apps"),
+        request(&server, "POST", "/account/apps", "", ""),
+        request(&server, "POST", "/account/apps", FORM, &too_large),
         request(&server, "POST", "/oauth/authorize", FORM, &too_large),
     ] {
         let has = |name: &str| reply.header(name).unwrap_or_default();
@@ -405,6 +405,32 @@ fn every_page_and_every_redirect_has_the_same_guards() {
         if reply.status != 303 {
             assert_eq!(has("content-type"), "text/html; charset=utf-8");
         }
+    }
+}
+
+#[test]
+fn a_form_stays_at_this_server_but_where_it_is_the_answer_to_an_app() {
+    let server = start("pages-form-action");
+    let app = Client::public(1);
+    app.publish(&server.world, "atproto");
+    let asking = open(&server, &pushed(&server, &app, "atproto", &[]));
+    let allowed = allow(&server, &asking);
+    let policies = |reply: &Reply| -> Vec<String> {
+        let named = reply.headers.iter();
+        let named = named.filter(|(name, _)| name == "content-security-policy");
+        named.map(|(_, value)| value.clone()).collect()
+    };
+    for reply in [&asking, &allowed] {
+        assert_eq!(policies(reply).len(), 1, "{}", reply.status);
+    }
+    for reply in [
+        open(&server, "/account/apps"),
+        apps(&server),
+        open(&server, "/oauth/authorize"),
+    ] {
+        let policies = policies(&reply);
+        assert_eq!(policies.len(), 2, "{}", reply.status);
+        assert_eq!(policies[1], "form-action 'self'");
     }
 }
 
@@ -722,7 +748,7 @@ fn allow_pressed_twice_is_answered_twice_with_the_same_code() {
     let back = open(&server, &address);
     assert_eq!(back.status, 400);
     assert!(back.text().contains("This has been answered already"));
-    assert!(back.text().contains("href=\"/account\""));
+    assert!(back.text().contains("href=\"/account/apps\""));
 
     app.exchange(&server, &code(&first)).tokens();
     let third = allow(&server, &page);
@@ -896,7 +922,9 @@ fn an_app_whose_document_cannot_be_read_just_then_can_be_tried_again() {
         assert!(text.contains("Not just now"), "{text}");
         // What this server can reach is not for a page to say.
         assert!(!text.contains("10.0.0.7"));
-        let link = text.split("<a href=\"").nth(1).unwrap();
+        // Above it is the bar, with a link of its own.
+        let (_, main) = text.split_once("<main>").unwrap();
+        let link = main.split("<a href=\"").nth(1).unwrap();
         let link = plain(link.split('"').next().unwrap());
         assert_eq!(link.strip_prefix(ORIGIN).unwrap(), address);
     }
@@ -946,7 +974,7 @@ fn others_are_served_while_the_page_waits_for_the_apps_server() {
         }
         let began = Instant::now();
         // This one reads the store.
-        assert_eq!(open(&server, "/account").status, 200);
+        assert_eq!(open(&server, "/account/apps").status, 200);
         assert!(began.elapsed() < Duration::from_millis(1000));
         assert!(!waits.is_finished());
         assert_eq!(waits.join().unwrap().status, 200);
@@ -1076,7 +1104,7 @@ fn a_form_from_another_site_is_refused_whatever_is_in_it() {
         format!("{own}Sec-Fetch-Site: none\r\n"),
         "Origin: https://evil.example.com\r\nSec-Fetch-Site: same-origin\r\n".to_owned(),
     ] {
-        for path in ["/oauth/authorize", "/account"] {
+        for path in ["/oauth/authorize", "/account/apps"] {
             let refused = send(&headers, path);
             assert_eq!(refused.status, 403, "{headers}");
             assert_eq!(refused.header("location"), None);
@@ -1092,7 +1120,7 @@ fn a_form_from_another_site_is_refused_whatever_is_in_it() {
         "Origin: null\r\nSec-Fetch-Site: same-origin\r\n".to_owned(),
     ] {
         assert_eq!(send(&headers, "/oauth/authorize").status, 303, "{headers}");
-        assert_eq!(send(&headers, "/account").status, 200, "{headers}");
+        assert_eq!(send(&headers, "/account/apps").status, 200, "{headers}");
     }
 }
 
@@ -1191,7 +1219,7 @@ fn a_page_answers_head_and_refuses_other_methods_with_no_word_to_other_sites() {
     assert_eq!(head.status, 200);
     assert_eq!(head.header("content-length"), page.header("content-length"));
     assert_eq!(head.body, b"");
-    for path in ["/oauth/authorize", "/account"] {
+    for path in ["/oauth/authorize", "/account/apps"] {
         for method in ["PUT", "DELETE", "OPTIONS"] {
             let reply = request(&server, method, path, "Origin: https://a.example\r\n", "");
             assert_eq!(reply.status, 405);
@@ -1201,7 +1229,7 @@ fn a_page_answers_head_and_refuses_other_methods_with_no_word_to_other_sites() {
     }
     // A form is a form.
     let json = "Content-Type: application/json\r\n";
-    let reply = request(&server, "POST", "/account", json, "{}");
+    let reply = request(&server, "POST", "/account/apps", json, "{}");
     assert_eq!(reply.status, 400);
 }
 
@@ -1311,7 +1339,7 @@ fn a_request_as_long_as_any_goes_through_the_page() {
 /// Opens the page of apps as an account's owner.
 fn apps(server: &Server) -> Reply {
     let fields = form(&[("handle", HANDLE), ("password", &server.password)]);
-    request(server, "POST", "/account", FORM, &fields)
+    request(server, "POST", "/account/apps", FORM, &fields)
 }
 
 /// Presses a button on the page of apps.
@@ -1322,7 +1350,7 @@ fn end(server: &Server, page: &Reply, what: &str) -> Reply {
         ("ticket", &value(&text, "ticket")),
         ("end", what),
     ]);
-    request(server, "POST", "/account", FORM, &fields)
+    request(server, "POST", "/account/apps", FORM, &fields)
 }
 
 #[test]
@@ -1345,7 +1373,7 @@ fn the_apps_an_owner_let_in_are_listed_and_ended() {
     // One that was let in and never came for its tokens.
     server.approve(&Client::public(4), "atproto");
 
-    let ask = open(&server, "/account");
+    let ask = open(&server, "/account/apps");
     assert_eq!(ask.status, 200);
     assert_eq!(value(&ask.text(), "handle"), HANDLE);
     let page = apps(&server);
@@ -1415,7 +1443,7 @@ fn a_ticket_is_for_one_account_and_one_password() {
     let ticket = value(&text, "ticket");
     let send = |handle: &str, ticket: &str, end: &str| {
         let fields = form(&[("handle", handle), ("ticket", ticket), ("end", end)]);
-        request(&server, "POST", "/account", FORM, &fields)
+        request(&server, "POST", "/account/apps", FORM, &fields)
     };
     assert_eq!(send(DID, &ticket, "").status, 200);
     let mut forged = ticket.clone();
@@ -1428,7 +1456,8 @@ fn a_ticket_is_for_one_account_and_one_password() {
     ] {
         let refused = send(handle, ticket, "all");
         assert_eq!(refused.status, 400, "{handle}");
-        assert!(refused.text().contains("Type it again."));
+        assert!(refused.text().contains("Type the password again."));
+        assert!(refused.text().contains("Nothing was changed."));
         // The form knows the account by its DID, and people by its handle.
         let name = match handle {
             DID => HANDLE,
@@ -1444,10 +1473,10 @@ fn a_ticket_is_for_one_account_and_one_password() {
         .unwrap();
     assert_eq!(send(DID, &ticket, "all").status, 400);
     assert_eq!(rows(&server), 1);
-    // Another account's session is not there to be ended.
+    // Nothing was pressed here, so there is nothing that was not done.
     let wrong = apps(&server);
     assert_eq!(wrong.status, 400);
-    assert!(wrong.text().contains("Nothing was changed."));
+    assert!(!wrong.text().contains("Nothing was changed."));
 }
 
 #[test]
@@ -1462,7 +1491,7 @@ fn an_account_whose_did_has_capitals_has_a_page_that_works() {
         .unwrap();
     for name in ["other.test", did] {
         let fields = form(&[("handle", name), ("password", &password)]);
-        let page = request(&server, "POST", "/account", FORM, &fields);
+        let page = request(&server, "POST", "/account/apps", FORM, &fields);
         assert_eq!(page.status, 200, "{name}");
         let ended = end(&server, &page, "all");
         assert_eq!(ended.status, 200, "{}", ended.text());
@@ -1470,7 +1499,7 @@ fn an_account_whose_did_has_capitals_has_a_page_that_works() {
     // Any other DID is all in small letters, however it is typed.
     let shouted = DID.to_uppercase();
     let fields = form(&[("handle", &shouted), ("password", &server.password)]);
-    let page = request(&server, "POST", "/account", FORM, &fields);
+    let page = request(&server, "POST", "/account/apps", FORM, &fields);
     assert_eq!(page.status, 200, "{}", page.text());
 }
 
@@ -1488,7 +1517,7 @@ fn one_accounts_page_does_not_end_anothers_app() {
     let mine = apps(&server).text();
     let id = value(&mine, "end");
     let fields = form(&[("handle", "other.test"), ("password", &password)]);
-    let theirs = request(&server, "POST", "/account", FORM, &fields);
+    let theirs = request(&server, "POST", "/account/apps", FORM, &fields);
     assert!(theirs.text().contains("<p>None.</p>"));
     let text = end(&server, &theirs, &id).text();
     assert!(text.contains("That app was signed out already."), "{text}");

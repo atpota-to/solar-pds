@@ -29,9 +29,8 @@ pub(crate) fn open_for_writes(conn: &Connection) -> Result<(), Error> {
     }
 }
 
-/// The power table's row as it is read: state, battery, retry_after,
-/// since and boot.
-type PowerRow = (String, Option<i64>, Option<i64>, i64, Option<String>);
+/// The power table's row as it is read: state, retry_after, since and boot.
+type PowerRow = (String, Option<i64>, i64, Option<String>);
 
 /// This boot of the machine, as the kernel names it, where it does: a state
 /// set since the machine last started is told from one left from before.
@@ -91,18 +90,17 @@ impl PowerState {
     }
 }
 
-/// The power state with what came with it.
+/// The power state with what came with it. How the battery is, [`Store::last_reading`]
+/// says, which not everybody is told.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Power {
     /// The state.
     pub state: PowerState,
-    /// The battery's charge in percent, as last given, if it was.
-    pub battery: Option<u8>,
     /// How long a client refused a write should wait, in seconds, as the
     /// supervisor last said, if it did.
     pub retry_after: Option<u32>,
-    /// When the state was last set, in microseconds since the Unix epoch;
-    /// 0 for a store that has never been told.
+    /// Since when it has been so, in microseconds since the Unix epoch; 0 for a
+    /// store that has never been told.
     pub since_micros: u64,
     /// Whether the state was set since the machine last started, as far as
     /// can be told: false where the kernel does not name its boots. Moving
@@ -131,23 +129,14 @@ impl Store {
     pub fn power(&self) -> Result<Power, Error> {
         let row: Option<PowerRow> = self
             .conn
-            .prepare_cached(
-                "SELECT state, battery, retry_after, since, boot FROM power WHERE id = 1",
-            )?
+            .prepare_cached("SELECT state, retry_after, since, boot FROM power WHERE id = 1")?
             .query_row([], |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                ))
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
             })
             .optional()?;
-        let Some((state, battery, retry_after, since, boot)) = row else {
+        let Some((state, retry_after, since, boot)) = row else {
             return Ok(Power {
                 state: PowerState::Awake,
-                battery: None,
                 retry_after: None,
                 since_micros: 0,
                 set_this_boot: false,
@@ -155,7 +144,6 @@ impl Store {
         };
         Ok(Power {
             state: PowerState::parse(&state).ok_or(Error::Corrupt("an unknown power state"))?,
-            battery: battery.and_then(|b| u8::try_from(b).ok()),
             retry_after: retry_after.and_then(|r| u32::try_from(r).ok()),
             since_micros: u64::try_from(since).unwrap_or(0),
             set_this_boot: boot.is_some() && boot == boot_id(),
@@ -163,8 +151,11 @@ impl Store {
     }
 
     /// Sets the power state, and how long a refused client should wait. The
-    /// battery's charge is kept as it was, and so is the boot writes were
-    /// opened in when the state only moves between awake and thrifty. The
+    /// newest reading is kept as it was, and so is the boot writes were
+    /// opened in when the state only moves between awake and thrifty. Awake or
+    /// thrifty set once more is no change: it has been so since it was first
+    /// set, unless that is later than now. Each of the others says when it was
+    /// last set, since that is how one wind-down is told from the next. The
     /// first row, on a store never told, is given no boot for those: writes
     /// were not opened by `wake` in this boot, and the store may have been
     /// left awake by a battery that ran out.
@@ -198,7 +189,9 @@ impl Store {
             .prepare_cached(
                 "INSERT INTO power (id, state, retry_after, since, boot)
                  VALUES (1, ?1, ?2, ?3, CASE WHEN ?1 IN ('awake', 'thrifty') THEN NULL ELSE ?4 END)
-                 ON CONFLICT (id) DO UPDATE SET state = ?1, retry_after = ?2, since = ?3,
+                 ON CONFLICT (id) DO UPDATE SET state = ?1, retry_after = ?2,
+                   since = CASE WHEN ?1 IN ('awake', 'thrifty') AND state = ?1
+                                  AND since BETWEEN 1 AND ?3 THEN since ELSE ?3 END,
                    boot = CASE WHEN ?1 IN ('awake', 'thrifty') AND state IN ('awake', 'thrifty')
                                THEN boot ELSE ?4 END",
             )?
@@ -244,19 +237,6 @@ impl Store {
                                    WHERE h.account = blob.account AND h.cid = blob.cid)",
             )?
             .execute([now])?;
-        Ok(())
-    }
-
-    /// Keeps the battery's charge, in percent, as the supervisor read it.
-    /// The state is kept as it was.
-    pub fn set_battery(&self, percent: u8) -> Result<(), Error> {
-        let percent = percent.min(100);
-        self.conn
-            .prepare_cached(
-                "INSERT INTO power (id, state, battery, since) VALUES (1, 'awake', ?1, 0)
-                 ON CONFLICT (id) DO UPDATE SET battery = ?1",
-            )?
-            .execute([percent])?;
         Ok(())
     }
 

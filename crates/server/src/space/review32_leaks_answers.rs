@@ -5,6 +5,7 @@
 //! space that never was.
 
 use super::caller::tests::{Here, start};
+use super::notifier::{is_running, settle};
 use super::review32_leaks_forged::{Whole, network, whole};
 use super::sync::tests::{app, attested, authorize_from, echo, managed, manager, says, sent};
 use crate::oauth_support::{Client, Reply, now};
@@ -213,11 +214,25 @@ impl Cast {
         assert_eq!(reply.status, 200, "{}", reply.text());
     }
 
+    /// Waits until the server has told those who listen to a space, and whoever
+    /// else is to be told something of its own accord, all that there is to tell.
+    /// It does so once an answer is on its way, and however much later on a busy
+    /// machine.
+    fn has_told_all(&self) {
+        if is_running(&self.here) {
+            settle(&self.here);
+        }
+    }
+
     /// Asks one thing of one space, and gives the answer with the space's name
-    /// taken out and the questions it cost.
+    /// taken out and the questions it cost. What the server tells others because of
+    /// this answer is among them, and nothing that it tells because of the one
+    /// before, which was about another space.
     fn ask(&self, ask: Way, who: Option<&Person>, space: &str) -> (Whole, usize) {
+        self.has_told_all();
         self.world.asked();
         let reply = ask(self, who, space);
+        self.has_told_all();
         let nobody = &self.people["nobody"];
         let (status, headers, text) = whole(&reply, who.unwrap_or(nobody));
         let text = text.replace(space, "a space");

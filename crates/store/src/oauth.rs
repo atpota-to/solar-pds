@@ -270,7 +270,7 @@ fn read_session(conn: &Connection, id: &SessionId) -> Result<Option<OauthSession
 
 /// The time a session of an app with a key must have been refreshed after not
 /// to be over by `now`.
-fn idle_since(now: u64) -> Result<i64, Error> {
+pub(crate) fn idle_since(now: u64) -> Result<i64, Error> {
     micros(now.saturating_sub(KEYED_IDLE))
 }
 

@@ -331,13 +331,9 @@ const questions = {
     const { refresh_token } = await s.tokens()
     return s.post('/oauth/token', { client_id: 'http://localhost', grant_type: 'refresh_token', refresh_token })
   },
-  'an old refresh token, long after': async (s) => {
-    const first = await s.tokens()
-    const second = (await s.refresh(first.refresh_token)).json
-    const third = (await s.refresh(second.refresh_token)).json
-    const old = await s.refresh(first.refresh_token)
-    return [old.status, old.json.error, (await s.use(third.access_token)).status, (await s.refresh(third.refresh_token)).json.error]
-  },
+  // Nine behind is more than a request can be that was only late.
+  'an old refresh token, long after': (s) => old(s, 9),
+  'an old refresh token that two others went past': (s) => old(s, 2),
   'the same refresh token twice at once': async (s) => {
     const { refresh_token } = await s.tokens()
     const both = await Promise.all([s.refresh(refresh_token), s.refresh(refresh_token)])
@@ -402,6 +398,13 @@ const questions = {
     return answer.status
   },
 }
+const old = async (s, behind) => {
+  const first = await s.tokens()
+  let last = first
+  for (let n = 0; n < behind; n++) last = (await s.refresh(last.refresh_token)).json
+  const again = await s.refresh(first.refresh_token)
+  return [again.status, again.json.error, (await s.use(last.access_token)).status, (await s.refresh(last.refresh_token)).json.error]
+}
 const call = async (s, name, body) =>
   s.use((await s.tokens()).access_token, {
     method: 'POST',
@@ -451,6 +454,8 @@ const differs = {
   'no verifier': 'a parameter is missing',
   'a refresh with no token': 'a parameter is missing',
   'a refresh with another key': 'whoever has only the token cannot end the session; the reference ends it',
+  'an old refresh token that two others went past':
+    'it may have been late on its way, so for a minute it is told to come later; the reference ends the session',
   'the same refresh token twice at once': 'both get the same answer; the reference fails at one of them',
   'the access token from before a refresh': 'good until it expires, or its session ends',
   'signing out with no proof': 'the token is enough to end the session; the reference says yes and does not',

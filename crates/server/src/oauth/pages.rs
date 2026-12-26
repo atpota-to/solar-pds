@@ -1,38 +1,61 @@
 //! What a person sees: the page that asks whether an app may use their
-//! account, and the one that lists the apps they let in.
+//! account, and the places where they look after it.
 //!
 //! There is no script, no cookie and nothing kept between one page and the
 //! next: what a form needs to know again is in the form. Every approval
 //! takes the account's password, and that password works on these pages and
 //! nowhere else.
 //!
-//! - [`asking`] is the first page, and [`apps`] the second.
-//! - [`html`] is what both are made of.
+//! - [`asking`] is the page that asks.
+//! - [`places`] is how someone gets in and goes about, and the places are
+//!   [`account`], [`apps`], the list of the apps they let in, and [`passwords`],
+//!   for the apps that ask for a password themselves.
+//! - [`power`] is what is shown of the battery and the panel, and [`the_box`] of the
+//!   machine and the server, to the owner of the box.
+//! - [`door`] is what anybody sees who opens the server's address.
+//! - [`html`] is what all of them are made of.
 //!
 //! What goes wrong is told on a page too. An app is sent an error only once
 //! the request has been opened and its address found on the app's own list:
 //! until then there is nobody to trust with one.
 
+mod account;
 mod apps;
 mod asking;
+mod door;
 mod html;
+mod passwords;
+mod places;
+mod power;
+mod the_box;
 
-pub(super) use apps::{account, sessions};
+pub(super) use account::account;
+pub(super) use apps::sessions;
 pub(super) use asking::{ask, decide};
+pub(crate) use door::{front_door, not_found};
+pub(super) use passwords::passwords;
+pub(super) use places::{Place, ask_who};
+pub(super) use power::power;
+pub(super) use the_box::the_box;
 
-use super::{Call, Fault, Office};
+use super::{Call, Fault, Office, unix_micros};
 use crate::respond::Response;
-use html::{Html, cut, page, unseen};
+use html::{Frame, Html, Who, cut, page, unseen};
+use places::Let;
 use solarpds_oauth::params::BodyKind;
-use solarpds_store::{Account, PasswordShape, Store, password_shape};
+use solarpds_store::{Account, PasswordShape, Power, Store, password_shape};
 use std::borrow::Cow;
 
 /// The most of a handle or a DID that is looked at, in characters. No DID is
 /// longer.
 const MAX_NAME: usize = 2048;
 
-/// A page that says why there is not the page that was wanted.
-struct Stop {
+/// A page that says why there is not the page that was wanted. It is handed on from one
+/// function to the next, so what it says is behind one pointer.
+struct Stop(Box<Says>);
+
+/// What such a page says.
+struct Says {
     /// The status it is answered with.
     status: u16,
     /// What has happened, in a few words.
@@ -46,12 +69,12 @@ struct Stop {
 impl Stop {
     /// A page with this status and title, which says one thing.
     fn new(status: u16, title: &'static str, says: &'static str) -> Stop {
-        Stop {
+        Stop(Box::new(Says {
             status,
             title,
             says: vec![says.into()],
             link: None,
-        }
+        }))
     }
 
     /// Something went wrong here, whatever was asked.
@@ -59,25 +82,40 @@ impl Stop {
         Stop::new(
             500,
             "Something went wrong here",
-            "This server could not do that, and its log says why. Go back and try again.",
+            "This server could not do that, and its log says why. Load this page again to try \
+             once more.",
         )
     }
 
-    /// The page itself.
+    /// The page itself. It takes the store for a moment, so nobody calls this who has it
+    /// in hand: they would wait for themselves.
     fn page(self, office: Office<'_>) -> Response {
+        let Says {
+            status,
+            title,
+            says,
+            link,
+        } = *self.0;
         let mut main = Html::new();
-        main.put("<h1>").say(self.title).put("</h1>");
-        for says in &self.says {
+        main.put("<h1>").say(title).put("</h1>");
+        for says in &says {
             main.put("<p>").say(says).put("</p>");
         }
-        if let Some((to, what)) = &self.link {
+        if let Some((to, what)) = &link {
             main.put("<p><a href=\"")
                 .say(to)
                 .put("\">")
                 .put(what)
                 .put("</a></p>");
         }
-        page(self.status, host(office), self.title, main)
+        // Where the store could not answer just now it is not asked again, which could
+        // take as long as it did the first time. The page has no state then.
+        let power = (status < 500)
+            .then(|| office.app().store().power().ok())
+            .flatten();
+        let title = format!("Problem: {title}");
+        let origin = &office.memory.origin;
+        anybodys(origin, power.as_ref(), status, &title, "", main)
     }
 }
 
@@ -89,8 +127,8 @@ impl From<solarpds_store::Error> for Stop {
             return Stop::new(
                 503,
                 "Not just now",
-                "Another program is using this server's store. Nothing was changed: wait a minute, \
-                 go back and try again.",
+                "Another program is using this server's store. Nothing was changed: wait a minute \
+                 and load this page again.",
             );
         }
         // Only for the log, which this writes to.
@@ -99,9 +137,64 @@ impl From<solarpds_store::Error> for Stop {
     }
 }
 
-/// This server's name.
-fn host(office: Office<'_>) -> &str {
-    let origin = &office.memory.origin;
+/// A page that anybody may see, in its frame: nothing on it is of an account, and nothing
+/// of the box but its state. `power` is that, as the store has it, if it could be read.
+/// `here` is the address of the place that the page is, if it is one.
+///
+/// It takes the server's address and not the [`Office`], since the front door is drawn
+/// with the store in hand.
+fn anybodys(
+    origin: &str,
+    power: Option<&Power>,
+    status: u16,
+    title: &str,
+    here: &'static str,
+    main: Html,
+) -> Response {
+    let frame = Frame {
+        origin,
+        title,
+        here,
+        power,
+        ahead: crate::clock::is_ahead(),
+        who: Who::Nobody,
+        now: &power::Now::at(unix_micros()),
+        places: true,
+    };
+    page(status, &frame, main)
+}
+
+/// A page of somebody's own, in its frame, which has today's figures if they are the owner
+/// of the box.
+fn theirs(
+    office: Office<'_>,
+    store: &Store,
+    who: &Let,
+    status: u16,
+    title: &str,
+    here: &'static str,
+    main: Html,
+) -> Result<Response, Stop> {
+    let span = if who.owner {
+        power::Span::Today
+    } else {
+        power::Span::None
+    };
+    let frame = Frame {
+        origin: &office.memory.origin,
+        title,
+        here,
+        power: Some(&store.power()?),
+        ahead: crate::clock::is_ahead(),
+        who: Who::Account(who),
+        now: &power::read(store, unix_micros(), span)?,
+        places: true,
+    };
+    Ok(page(status, &frame, main))
+}
+
+/// The name of the server that is at `origin`.
+fn host_of(origin: &str) -> &str {
     origin.strip_prefix("https://").unwrap_or(origin)
 }
 
@@ -206,9 +299,11 @@ fn only_account(store: &Store) -> Result<Option<Account>, solarpds_store::Error>
     Ok(accounts.pop().filter(|_| accounts.is_empty()))
 }
 
-/// A field of the form that has the account in it.
+/// A field that someone fills in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Field {
+    /// The name of a new app password.
+    New,
     /// The handle.
     Handle,
     /// The password.
@@ -279,19 +374,19 @@ fn check(
 }
 
 /// Writes the two fields that say who someone is. `fixed` is for an account
-/// that was settled before they came here.
-fn who_fields(html: &mut Html, name: &str, fixed: bool, wrong: Option<&Wrong>) {
+/// that was settled before they came here, and what there is to say of that.
+/// The handle is there to be seen all the same, before the password: it is what
+/// a password manager goes by.
+fn who_fields(html: &mut Html, name: &str, fixed: Option<&'static str>, wrong: Option<&Wrong>) {
     html.put("<label for=\"handle\">Your handle</label>");
     let wrong_handle = say_wrong(html, Field::Handle, wrong);
     html.put("<input id=\"handle\" name=\"handle\" autocomplete=\"username\" autocapitalize=\"none\" autocorrect=\"off\" spellcheck=\"false\" required value=\"")
         .say(name)
         .put("\"")
         .put(wrong_handle)
-        .put(if fixed { " readonly" } else { "" })
-        .put(">");
-    if fixed {
-        html.put("<p class=\"soft\">The app asked for this account. To use another, go back to the app.</p>");
-    }
+        .put(if fixed.is_some() { " readonly" } else { "" })
+        .put(">")
+        .put(fixed.unwrap_or_default());
     html.put("<label for=\"password\">Account password</label>");
     let wrong_password = say_wrong(html, Field::Password, wrong);
     html.put("<input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required")
@@ -305,7 +400,7 @@ fn who_fields(html: &mut Html, name: &str, fixed: bool, wrong: Option<&Wrong>) {
 
 /// Writes what is wrong with a field, before the field itself, and returns
 /// what the field has to say of it. A screen reader reads it with the field,
-/// and the cursor is there: the page can be long, and both fields are at its
+/// and the cursor is there: the page can be long, and its fields are at the
 /// foot.
 fn say_wrong(html: &mut Html, field: Field, wrong: Option<&Wrong>) -> &'static str {
     let Some(wrong) = wrong.filter(|wrong| wrong.at == field) else {
@@ -315,22 +410,24 @@ fn say_wrong(html: &mut Html, field: Field, wrong: Option<&Wrong>) -> &'static s
         .say(&wrong.says)
         .put("</p>");
     match field {
-        Field::Handle => " aria-invalid=\"true\" aria-describedby=\"wrong\" autofocus",
+        Field::New | Field::Handle => " aria-invalid=\"true\" aria-describedby=\"wrong\" autofocus",
         Field::Password => " aria-invalid=\"true\" aria-describedby=\"wrong which\" autofocus",
     }
 }
 
-/// Writes what is wrong at the head of a page, with a way to the field.
-fn wrong_first(html: &mut Html, nothing_done: &'static str, wrong: Option<&Wrong>) {
+/// Writes what is wrong at the head of a page, with a way to the field. What was
+/// not done for that is said first, unless nothing was to be done.
+fn wrong_first(html: &mut Html, nothing_done: Option<&'static str>, wrong: Option<&Wrong>) {
     if let Some(wrong) = wrong {
-        html.put("<p class=\"bad\" role=\"alert\"><strong>")
-            .put(nothing_done)
-            .put("</strong> ")
-            .say(&wrong.says)
-            .put(match wrong.at {
-                Field::Handle => " <a href=\"#handle\">Go to the handle</a></p>",
-                Field::Password => " <a href=\"#password\">Go to the password</a></p>",
-            });
+        html.put("<p class=\"bad\" role=\"alert\">");
+        if let Some(nothing_done) = nothing_done {
+            html.put("<strong>").put(nothing_done).put("</strong> ");
+        }
+        html.say(&wrong.says).put(match wrong.at {
+            Field::New => " <a href=\"#new\">Go to the name</a></p>",
+            Field::Handle => " <a href=\"#handle\">Go to the handle</a></p>",
+            Field::Password => " <a href=\"#password\">Go to the password</a></p>",
+        });
     }
 }
 

@@ -38,7 +38,7 @@ Around them:
 | [`budgets.toml`](../budgets.toml), [`tools/budget.py`](../tools/budget.py) | Ceilings for what the core may cost, and the script that measures them |
 | [`tests/vectors`](../tests/vectors) | A pinned copy of the official interop test files, and a list of the ones not used yet with the reason for each |
 | [`tests/oracles`](../tests/oracles), [`tools/compare-reference.sh`](../tools/compare-reference.sh) | The reference implementation's tree, fetched from npm and run next to ours on the same random operations. Test use only |
-| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Formatting, lints, tests, the bare-metal build, the vector check, the budgets, and the comparison with the reference |
+| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Formatting, lints, tests, the bare-metal build, the vector check, the budgets, the comparison with the reference, and the tests of [the helper that reads a battery](battery.md) |
 
 ## how it is checked
 

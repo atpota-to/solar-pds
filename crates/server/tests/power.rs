@@ -19,6 +19,7 @@ use common::TempDir;
 use serde_json::{Value, json};
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_server::{App, Config, Limits, serve};
+use solarpds_store::readings::Reading;
 use solarpds_store::{PowerState, Store};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -154,6 +155,41 @@ impl Server {
     }
 }
 
+/// When a battery stops being full says when the sun sets, and so where the box stands.
+#[test]
+fn nobody_is_told_how_the_battery_is() {
+    let server = start("power-battery");
+    let reading = Reading {
+        battery: Some(88),
+        sun: Some(27_000),
+        draw: Some(5_000),
+        capacity: Some(288_000),
+        zone: Some(3_600),
+        measured_secs: None,
+    };
+    server.owner.keep_reading(&reading, NOW).unwrap();
+    assert_eq!(
+        server.get("_status").json,
+        json!({"state": "awake", "writes": true})
+    );
+    for state in [
+        PowerState::Thrifty,
+        PowerState::WindingDown,
+        PowerState::Asleep,
+        PowerState::Waking,
+        PowerState::Awake,
+    ] {
+        server.owner.set_power(state, Some(600), NOW).unwrap();
+        let last = server.owner.last_reading().unwrap().unwrap();
+        assert_eq!(last.reading.battery, Some(88));
+        assert_eq!(
+            server.get("_status").json,
+            json!({"state": state.name(), "writes": state.writes_open(),
+                   "since": "2027-01-15T08:00:00.000Z"})
+        );
+    }
+}
+
 #[test]
 fn writes_close_while_winding_down_and_waking() {
     let server = start("power");
@@ -168,7 +204,11 @@ fn writes_close_while_winding_down_and_waking() {
         .owner
         .set_power(PowerState::WindingDown, Some(7200), NOW)
         .unwrap();
-    server.owner.set_battery(14).unwrap();
+    let reading = Reading {
+        battery: Some(14),
+        ..Reading::default()
+    };
+    server.owner.keep_reading(&reading, NOW).unwrap();
     let refused = server.create("winding down");
     assert_eq!(
         (refused.status, refused.json["error"].as_str()),
@@ -194,8 +234,7 @@ fn writes_close_while_winding_down_and_waking() {
     assert_eq!(listed.json["records"].as_array().unwrap().len(), 1);
     assert_eq!(
         server.get("_status").json,
-        json!({"state": "winding-down", "writes": false, "battery": 14,
-               "since": "2027-01-15T08:00:00.000Z"})
+        json!({"state": "winding-down", "writes": false, "since": "2027-01-15T08:00:00.000Z"})
     );
 
     // Waking: still closed, with a shorter wait when none was given.

@@ -3,7 +3,7 @@
 //! While another program has the store's write lock, as `solarpds import` or
 //! `move-in` has for as long as it takes to put a repo in, an app that comes
 //! for tokens is told 503 with `Retry-After`, that the store is busy and to
-//! come again. A person who presses Allow, or Sign out at `/account`, at the
+//! come again. A person who presses Allow, or Sign out at `/account/apps`, at the
 //! same moment is told something else: a page with status 500, "Something
 //! went wrong here. This server could not do that, and its log says why."
 //! The log says nothing at all.
@@ -80,6 +80,13 @@ fn says_later(page: &Reply) {
         page.status
     );
     assert_eq!(page.status, 503, "{says}");
+    // Where the page came from is an answer to a form, which a browser does not keep: to go
+    // back to it ends at an error of the browser's own.
+    assert!(!says.contains("go back"), "{says}");
+    assert!(
+        says.contains("wait a minute and load this page again"),
+        "{says}"
+    );
 }
 
 #[test]
@@ -103,7 +110,7 @@ fn sign_out_pressed_while_another_program_has_the_store_is_told_to_try_again() {
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
     let page = send(
         &server,
-        "/account",
+        "/account/apps",
         &[
             ("handle", HANDLE),
             ("password", &server.password),

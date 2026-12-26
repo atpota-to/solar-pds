@@ -37,6 +37,7 @@ fn an_account_that_moved_away_is_deleted_and_the_rest_stays() {
     says(&said, &format!("{gone} is deleted"));
     says(&said, "Copies of this store have it all still");
     says_not(&said, "old server");
+    says_not(&said, "owner of this box");
     let listed = scene.bare(&["accounts", "s.db"]).done();
     says(&listed, &format!("{gone}  (deleted)"));
     says(&listed, &format!("{stays}  bob.example.org"));
@@ -52,6 +53,20 @@ fn an_account_that_moved_away_is_deleted_and_the_rest_stays() {
             .bare(&[command, "s.db", &gone])
             .stopped(&["no", &gone]);
     }
+}
+
+#[test]
+fn whose_box_it_was_is_told_that_it_is_nobodys() {
+    let scene = Scene::new("delete-owner");
+    let gone = moved(&scene, "ann.example.org");
+    scene.bare(&["owner", "s.db", &gone]).done();
+    let said = scene.run(&["delete-account", "s.db", &gone]).done();
+    says(&said, "it was the owner of this box");
+    let said = scene.bare(&["owner", "s.db"]).done();
+    says(&said, "nobody is the owner of this box");
+    scene
+        .bare(&["owner", "s.db", &gone])
+        .stopped(&["no account", &gone]);
 }
 
 #[test]

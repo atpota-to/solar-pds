@@ -1,8 +1,8 @@
 //! Deleting an account: all that the store has of it goes, but for its row.
 //!
 //! First comes one transaction. After it nobody is signed in to the account, its keys, its
-//! handle, its document and what is kept of its identity are gone, its repo is empty, and
-//! relays are to be told that it was deleted. What it had besides goes a little at a time,
+//! handle, its document and what is kept of its identity are gone, it is not the owner of
+//! the box, its repo is empty, and relays are to be told that it was deleted. What it had besides goes a little at a time,
 //! so that no transaction is as large as an account and others get in between. That can be
 //! cut off anywhere and gone on with. Until it is done the row `going:<did>` of `secret`
 //! says so.
@@ -312,6 +312,8 @@ fn delete_in(tx: &Transaction<'_>, id: i64, did: &str, now_micros: u64) -> Resul
     crate::oauth::end_sign_ins(tx, id)?;
     space::leave_all(tx, id)?;
     tx.execute("DELETE FROM account_key WHERE account = ?1", [id])?;
+    // Nobody is the owner of the box then, until somebody else is named.
+    tx.execute("DELETE FROM box_owner WHERE account = ?1", [id])?;
     // Whatever kind it is of: the door, what holds writes back, what is known of the DID,
     // keys that wait and an operation that is on its way.
     tx.execute(

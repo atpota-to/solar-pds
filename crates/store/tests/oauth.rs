@@ -1353,18 +1353,23 @@ fn a_store_from_version_10_is_upgraded_with_its_data_intact() {
     // Every row of every table, as version 10 had them.
     let conn = rusqlite::Connection::open(&path).unwrap();
     old_versions::back_to(&conn, 10);
-    let tables: Vec<String> = conn
-        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
+    let tables: Vec<(String, String)> = conn
+        .prepare(
+            "SELECT name, (SELECT group_concat(name) FROM pragma_table_info(t.name))
+             FROM sqlite_schema t WHERE type = 'table' ORDER BY name",
+        )
         .unwrap()
-        .query_map([], |row| row.get(0))
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
     assert_eq!(tables.len(), 12, "{tables:?}");
     let rows = |conn: &rusqlite::Connection| -> Vec<String> {
         let mut all = Vec::new();
-        for table in &tables {
-            let mut stmt = conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
+        // In the columns that it had: a later version has more in some.
+        for (table, columns) in &tables {
+            let select = format!("SELECT {columns} FROM {table}");
+            let mut stmt = conn.prepare(&select).unwrap();
             let columns = stmt.column_count();
             let mut rows = stmt.query([]).unwrap();
             while let Some(row) = rows.next().unwrap() {
@@ -1390,7 +1395,7 @@ fn a_store_from_version_10_is_upgraded_with_its_data_intact() {
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 14);
+    assert_eq!(version, 15);
     drop(conn);
     assert_eq!(store.secret("session").unwrap(), secret);
     // What is new is there, empty, and works.

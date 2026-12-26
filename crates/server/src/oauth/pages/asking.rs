@@ -14,14 +14,14 @@
 //! in this server's words, and what a publisher says of a permission set or a
 //! type of space is set apart, with a line beside it.
 
-use super::html::{Html, cut, go_to, page};
+use super::html::{Frame, Html, Who, cut, go_to, page};
 use super::{
-    Field, Stop, Wrong, check, field, form, host, name_of, named, only_account, tidy, who_fields,
-    wrong_first,
+    Field, Stop, Wrong, check, field, form, host_of, name_of, named, only_account, power, tidy,
+    who_fields, wrong_first,
 };
 use crate::oauth::outside::Errand;
 use crate::oauth::sets::{self, Granted, NotGranted};
-use crate::oauth::{Call, Fault, Memory, Office, clients};
+use crate::oauth::{Call, Fault, Memory, Office, clients, unix_micros};
 use crate::respond::Response;
 use solarpds_oauth::client::{ClientId, answer_url};
 use solarpds_oauth::include::dns_name;
@@ -184,9 +184,10 @@ fn used() -> Stop {
         "An app was let in with this page before, and each page does that once. If the app has \
          not noticed, go back to it and start again.",
     );
-    stop.says
+    stop.0
+        .says
         .push("If it was not you who let it in, you can end it here:".into());
-    stop.link = Some(("/account".into(), "The apps you have let in"));
+    stop.0.link = Some(("/account/apps".into(), "The apps you have let in"));
     stop
 }
 
@@ -365,7 +366,7 @@ impl Asking {
             "What the app says of itself on its own site is not what it was when it sent you \
              here. No app was let in. Go back to the app and start again.",
         );
-        stop.says.push(for_the_app(&why).into());
+        stop.0.says.push(for_the_app(&why).into());
         stop
     }
 
@@ -394,7 +395,7 @@ impl Asking {
             "The app asks for too much at once",
             "No app was let in. Whoever makes the app has to ask for less.",
         );
-        stop.says.push(for_the_app(&why).into());
+        stop.0.says.push(for_the_app(&why).into());
         stop
     }
 
@@ -422,10 +423,10 @@ impl Asking {
             )
         } else {
             let mut stop = Stop::new(503, TITLE, says);
-            stop.says.push(for_the_app(why).into());
+            stop.0.says.push(for_the_app(why).into());
             stop
         };
-        stop.says.push(
+        stop.0.says.push(
             "Wait a minute, then try again. This page is good for five minutes from when the app \
              sent you here."
                 .into(),
@@ -438,7 +439,7 @@ impl Asking {
                 ("request_uri", &self.request_uri),
             ],
         );
-        stop.link = again.map(|again| (again, "Try again"));
+        stop.0.link = again.map(|again| (again, "Try again"));
         stop
     }
 
@@ -498,7 +499,7 @@ impl Asking {
         typed: Option<&str>,
         problem: Option<Problem>,
     ) -> Result<Response, Stop> {
-        let (hinted, only, account, off, shut) = {
+        let (hinted, only, account, off, shut, state) = {
             let app = office.app();
             let store = app.store();
             let hinted = self.hinted(store)?;
@@ -521,7 +522,7 @@ impl Asking {
             } else {
                 Shut::Nobody
             };
-            (hinted.is_some(), only, account, off, shut)
+            (hinted.is_some(), only, account, off, shut, store.power()?)
         };
         let me = only.as_ref().map(|only| &*only.did);
         let name = match (&account, typed) {
@@ -536,7 +537,7 @@ impl Asking {
         };
 
         let mut html = Html::new();
-        wrong_first(&mut html, "No app was let in.", wrong);
+        wrong_first(&mut html, Some("No app was let in."), wrong);
         if let Some(notice) = notice {
             html.put("<p class=\"bad\" role=\"alert\">")
                 .put(notice)
@@ -545,9 +546,12 @@ impl Asking {
         let who = self.who_asks(&mut html);
         self.wants(&mut html, granted, me);
 
-        html.put("<h2>Let ")
-            .say(self.called())
-            .put(" use your account?</h2>");
+        // The name is not in the heading, which is in capitals: it is there to be
+        // compared letter by letter.
+        html.fill(
+            "<h2>Your answer</h2><p>Let <b>\u{1}</b> use your account?</p>",
+            &[self.called()],
+        );
         // Pressing Enter in a field presses the first button there is, so
         // that is Allow. Deny asks nothing of the fields.
         html.put("<form method=\"post\" action=\"/oauth/authorize\"><input type=\"hidden\" name=\"client_id\" value=\"")
@@ -560,14 +564,15 @@ impl Asking {
         // Some apps give the name of the server where a handle should be.
         let unknown = self.request.login_hint.as_deref().filter(|hint| {
             let server = hint.strip_prefix("did:web:").unwrap_or(hint);
-            !hinted && server != host(office)
+            !hinted && server != host_of(&office.memory.origin)
         });
         if let Some(hint) = unknown {
             html.put("<p class=\"care\">The app asked for ")
                 .say(&cut(hint, 300))
                 .put(", which this server does not know.</p>");
         }
-        who_fields(&mut html, name, hinted, wrong);
+        let fixed = hinted.then_some("<p class=\"soft\">The app asked for this account. To use another, go back to the app.</p>");
+        who_fields(&mut html, name, fixed, wrong);
         if let Some(account) = account.as_ref().filter(|_| off) {
             html.put("<p class=\"care\">This account is switched off on this server. An app that signs in to it can read every record and file in it, whatever it asks for. It cannot change the records until the account is switched on again")
                 .put(if brings_copies(&granted.scope) {
@@ -591,14 +596,24 @@ impl Asking {
             html.put(" <strong>Never copy the address you are sent to into another page.</strong>");
         }
         html.put("</p>");
-        html.put("<div class=\"two\"><button class=\"go\" name=\"action\" value=\"allow\">Allow</button><button name=\"action\" value=\"deny\" formnovalidate>Deny</button></div></form><p class=\"soft\">If nothing happens after Allow, go back to the app.</p><footer><a href=\"/account\">See the apps you have let in, and sign out of them</a></footer>");
+        html.put("<p><button class=\"go\" name=\"action\" value=\"allow\">Allow</button><button name=\"action\" value=\"deny\" formnovalidate>Deny</button></p></form><p class=\"soft\">If nothing happens after Allow, go back to the app.</p><footer><a href=\"/account/apps\">See the apps you have let in, and sign out of them</a></footer>");
         let title = if problem.is_some() {
             format!("Problem: {who} asks to use your account")
         } else {
             format!("{who} asks to use your account")
         };
         let status = if problem.is_some() { 400 } else { 200 };
-        Ok(page(status, host(office), &title, html))
+        let frame = Frame {
+            origin: &office.memory.origin,
+            title: &title,
+            here: "",
+            power: Some(&state),
+            ahead: crate::clock::is_ahead(),
+            who: Who::Nobody,
+            now: &power::Now::at(unix_micros()),
+            places: false,
+        };
+        Ok(page(status, &frame, html))
     }
 
     /// The host the app's document is on, if it has one: the one part of what
@@ -934,7 +949,10 @@ mod tests {
         let Err(stop) = opened(memory.now_ms() / 1000) else {
             panic!("it is over");
         };
-        assert_eq!((stop.status, stop.title), (400, "This request is too old"));
+        assert_eq!(
+            (stop.0.status, stop.0.title),
+            (400, "This request is too old")
+        );
     }
 
     #[test]

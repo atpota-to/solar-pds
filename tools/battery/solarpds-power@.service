@@ -1,0 +1,54 @@
+# One reading, handed over through solarpds-power.socket. The `-` has the command read
+# its figures from there, and take nothing but figures.
+
+[Unit]
+Description=Takes a reading of the battery for Solar PDS
+CollectMode=inactive-or-failed
+# One that is under way when the server is stopped is stopped with it.
+PartOf=solarpds.service
+
+[Service]
+# With the `-` in front, a reading that is refused is no failure of this unit, which would
+# be two lines in the log each time. What was wrong the command says to the one who asked.
+ExecStart=-/usr/local/bin/solarpds power /var/lib/solarpds/store.db -
+User=solarpds
+Group=solarpds
+StandardInput=socket
+StandardOutput=null
+StandardError=socket
+RuntimeMaxSec=60
+# Otherwise every reading is two lines more in the log, 576 a day.
+LogLevelMax=notice
+MemoryMax=64M
+TasksMax=8
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/solarpds
+ProtectHome=yes
+UMask=0077
+LimitCORE=0
+InaccessiblePaths=-/var/lib/solarpds.before -/var/lib/solarpds.newer
+NoExecPaths=/
+ExecPaths=/usr/local/bin/solarpds /usr/lib -/usr/lib64 -/lib -/lib64
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM

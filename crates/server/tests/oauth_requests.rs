@@ -313,7 +313,7 @@ fn marked(reply: &Reply, what: &str) {
         ("access-control-expose-headers", None),
         ("access-control-allow-origin", Some("*")),
         ("cache-control", None),
-        ("vary", Some("Authorization")),
+        ("vary", None),
     ] {
         let all: Vec<&str> = reply
             .headers
@@ -326,6 +326,12 @@ fn marked(reply: &Reply, what: &str) {
             assert_eq!(all[0], value, "{what}: {name}");
         }
     }
+    // The front door is another for a browser, so its answer varies by more.
+    let varies = reply.header("vary").unwrap();
+    assert!(
+        varies.split(", ").any(|by| by == "Authorization"),
+        "{what}: {varies}"
+    );
     let kept = reply.header("cache-control").unwrap();
     assert!(
         ["private", "private, no-store"].contains(&kept),

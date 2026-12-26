@@ -337,6 +337,9 @@ fn a_refusal_says_what_does_the_work_here_if_anything_does() {
     for (name, words) in [
         ("server.createAppPassword", "`solarpds app-password`"),
         ("server.listAppPasswords", "`solarpds app-password`"),
+        ("server.createAppPassword", "at /account/passwords"),
+        ("server.revokeAppPassword", "at /account/passwords"),
+        ("server.requestPasswordReset", "at /account/passwords"),
         ("server.requestPasswordReset", "`solarpds password`"),
         ("server.deactivateAccount", "`solarpds deactivate`"),
         ("server.activateAccount", "`solarpds activate`"),

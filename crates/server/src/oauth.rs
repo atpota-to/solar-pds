@@ -38,8 +38,10 @@ pub(crate) use memory::{EXPOSED, Memory, add};
 pub(crate) use outside::Said;
 pub use outside::{Ask, MAX_TOLD, Outside, Told, Trouble, Wanted};
 pub(crate) use outside::{Errand, Missing, NoTurn, SENDERS};
+pub(crate) use pages::{front_door, not_found};
 
 use crate::respond::{App, Body, Response};
+use pages::Place;
 use solarpds_http::Request;
 use solarpds_oauth::metadata;
 use solarpds_oauth::params::OAuthError;
@@ -175,8 +177,16 @@ pub(crate) enum Route {
     Revoke,
     /// The page that asks the person.
     Authorize,
-    /// The page that lists the apps they are signed in to.
+    /// The page of their account.
     Account,
+    /// The page that lists the apps they are signed in to.
+    Apps,
+    /// The page of their app passwords.
+    Passwords,
+    /// The page where the owner of the box sees its battery and its panel.
+    Power,
+    /// The page where they see how the machine and the server are.
+    TheBox,
 }
 
 impl Route {
@@ -191,6 +201,10 @@ impl Route {
             "/oauth/revoke" => Route::Revoke,
             "/oauth/authorize" => Route::Authorize,
             "/account" => Route::Account,
+            "/account/apps" => Route::Apps,
+            "/account/passwords" => Route::Passwords,
+            "/power" => Route::Power,
+            "/box" => Route::TheBox,
             _ => return None,
         })
     }
@@ -200,14 +214,27 @@ impl Route {
         match self {
             Route::Resource | Route::Server | Route::Keys => "GET, HEAD, OPTIONS",
             Route::Push | Route::Token | Route::Revoke => "POST, OPTIONS",
-            Route::Authorize | Route::Account => "GET, HEAD, POST",
+            Route::Authorize
+            | Route::Account
+            | Route::Apps
+            | Route::Passwords
+            | Route::Power
+            | Route::TheBox => "GET, HEAD, POST",
         }
     }
 
     /// Whether it is a page for a person, which no other site's script may
     /// read or send to.
     fn is_page(self) -> bool {
-        matches!(self, Route::Authorize | Route::Account)
+        matches!(
+            self,
+            Route::Authorize
+                | Route::Account
+                | Route::Apps
+                | Route::Passwords
+                | Route::Power
+                | Route::TheBox
+        )
     }
 }
 
@@ -336,8 +363,16 @@ pub(crate) fn answer(office: Office<'_>, call: &Call, body: &[u8]) -> Response {
         (Route::Revoke, Method::Post) => desk::revoke(office, call, body),
         (Route::Authorize, Method::Get) => pages::ask(office, call),
         (Route::Authorize, Method::Post) => pages::decide(office, call, body),
-        (Route::Account, Method::Get) => pages::account(office, call),
-        (Route::Account, Method::Post) => pages::sessions(office, call, body),
+        (Route::Account, Method::Get) => pages::ask_who(office, Place::Account),
+        (Route::Account, Method::Post) => pages::account(office, call, body),
+        (Route::Apps, Method::Get) => pages::ask_who(office, Place::Apps),
+        (Route::Apps, Method::Post) => pages::sessions(office, call, body),
+        (Route::Passwords, Method::Get) => pages::ask_who(office, Place::Passwords),
+        (Route::Passwords, Method::Post) => pages::passwords(office, call, body),
+        (Route::Power, Method::Get) => pages::ask_who(office, Place::Power),
+        (Route::Power, Method::Post) => pages::power(office, call, body),
+        (Route::TheBox, Method::Get) => pages::ask_who(office, Place::TheBox),
+        (Route::TheBox, Method::Post) => pages::the_box(office, call, body),
         _ => not_that_way(call.route),
     }
 }

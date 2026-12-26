@@ -76,7 +76,8 @@ impl Archives {
     /// `network` is where whoever asks is, by the name it is counted under. If
     /// it has had as much written lately as it may, none is made for it. One
     /// that is there already costs nothing, and anybody has it. There is no
-    /// network for an account's own app: what that writes has no end either.
+    /// network for an account's own app, and nothing is counted for it: a move is
+    /// one, and reads all that the account has, however much that is.
     fn get(
         &self,
         of: String,

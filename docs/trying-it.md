@@ -337,8 +337,10 @@ sudo -u solarpds solarpds password /var/lib/solarpds/store.db "$did"
 Give the app the handle. It should open a page at
 `https://pds.example.com/oauth/authorize` that names the app and says what
 it asks for; the password and Allow bring the browser back to the app.
-`https://pds.example.com/account` lists the apps let in and signs them out.
-[OAuth](oauth.md) says what is known to be missing.
+`https://pds.example.com/account`, with the same password, has [what else there
+is](oauth.md#the-places): the apps let in, each with a button that signs it out, and
+the app passwords, which can be made there too. [OAuth](oauth.md) says what is known
+to be missing.
 
 If the app keeps things in [spaces](spaces.md), such as an album for a few or
 a room for members, the same page says which and what it may do there. An
@@ -350,6 +352,15 @@ again. To see what is there afterwards:
 ```sh
 sudo -u solarpds solarpds spaces list /var/lib/solarpds/store.db "$did"
 ```
+
+Two more pages, Power and The box, are for one account: the one that you name.
+
+```sh
+sudo -u solarpds solarpds owner /var/lib/solarpds/store.db pds.example.com
+```
+
+The box has how the machine and the server are, and who has an account here. Power says
+that nothing has been read yet, until something [reads a battery](battery.md).
 
 ## keeping it running
 
@@ -377,14 +388,19 @@ opens as little as can be.
   and `sudo systemctl restart solarpds`.
 - **A full disk** stops all writing, and signing in. Apps are told so, and the
   log says `database or disk is full`. Find what fills it, with `df -h` and `sudo
-  du -xh / | sort -h | tail`. If it is an app, sign it out: `sudo -u solarpds
+  du -xh / | sort -h | tail`. What the server has open for somebody who is reading a
+  [large repo in a space](spaces.md#what-is-bounded) is not in that list, and goes
+  when they have read it or when the server is restarted. If it is an app that fills
+  it, sign it out: `sudo -u solarpds
   solarpds app-password /var/lib/solarpds/store.db "$did" revoke phone`. If more
   than one may be at it, or you do not know which, run `sudo -u solarpds solarpds
   wind-down /var/lib/solarpds/store.db` first, which closes writes for all of them,
   and the same with `wake` once it is over and there is room. The server [keeps a
   little room](store.md#what-is-there) for commands that end something, enough for
   several; the account's page has no use of it. Once there is room again, start the
-  server again, so that it keeps as much for the next time.
+  server again, so that it keeps as much for the next time. That also gives back
+  what an app's tries have used up meanwhile of [what may be written in an
+  hour](server.md#how-much-may-be-written).
 - **An update** is another program in the place of the old one. The first
   command of a newer one, even one that only shows something, may change the store
   so that the older one refuses it from then on. So keep both the program and the
@@ -419,6 +435,10 @@ opens as little as can be.
   not [by the clock](store.md#the-numbers-of-events). If it takes the place of a
   newer one, Bluesky's relay says `idle` and reads nothing until the newer one is
   back.
+- **Readings of a battery**, if you have [the helper](battery.md) for them or the
+  timer, need nothing more in either: both shut and open with the server, so that
+  nothing is written while the store is copied. After going back to a program from
+  before 26 December 2026, stop the helper as well: that program refuses each reading.
 - **Pictures on another disk.** `/var/lib/solarpds/store.db.blobs` can be a link
   to a folder there. The service may write in its own folder only, so the other
   has to be named: `sudo systemctl edit solarpds`, and under `[Service]`
@@ -503,7 +523,9 @@ All of it on one machine, on 25 December 2026:
 
 Every block of commands on this page was run, in this order, by a script that
 reads them from the page. The three which are not for everybody, putting the
-owner right, an update and going back from it, were run by hand.
+owner right, an update and going back from it, were run by hand. The one that names
+whose box it is came a day later, and was run on [another machine like
+it](battery.md#how-it-is-checked).
 
 What can go wrong was brought about as well:
 

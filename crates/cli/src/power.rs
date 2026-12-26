@@ -1,12 +1,15 @@
 //! The commands a box's supervisor runs as the battery rises and falls:
-//! `power` to show or set the state and the battery's charge, `wind-down`
-//! before the power is cut, and `wake` when it comes back. See
-//! docs/power.md.
+//! `power` to show or set the state, and to keep what is read of the battery
+//! and the panel, `wind-down` before the power is cut, and `wake` when it
+//! comes back. See docs/power.md.
 
 use crate::settling::settling;
-use crate::{USAGE, check_hostname, now_micros, open, open_to_end, request_crawl};
+use crate::{USAGE, check_hostname, now_micros, open, open_to_end, request_crawl, with_cache};
 use solarpds_server::identity::{Settling, everybody, is_asked};
+use solarpds_store::readings::{Reading, flag, tenths};
 use solarpds_store::{PowerState, Store};
+use std::io::Read;
+use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -20,46 +23,41 @@ const LOOK: Duration = Duration::from_secs(10);
 /// it is.
 const AT_ONCE: usize = 4;
 
-/// The `power` command: shows the state, or sets it to awake or thrifty,
-/// and keeps the battery's charge if given.
+/// The most that `power <store> -` reads: a line of every figure there is has less than
+/// a hundred bytes.
+const MOST_INPUT: u64 = 500;
+
+/// The `power` command: shows the state, or sets it to awake or thrifty, and keeps a
+/// reading if there is one.
 pub fn power(args: &[String]) -> Result<(), String> {
-    let mut plain = Vec::new();
-    let mut battery = None;
-    let mut rest = args.iter();
+    if let [store, input] = args
+        && input == "-"
+    {
+        return from_input(store);
+    }
+    let (mut reading, mut any, mut plain) = (Reading::default(), false, Vec::new());
+    let mut rest = args.iter().map(String::as_str).peekable();
     while let Some(arg) = rest.next() {
-        match arg.as_str() {
-            "--battery" => {
-                let value = rest.next().ok_or("--battery needs a percentage")?;
-                let percent: u8 = value
-                    .parse()
-                    .ok()
-                    .filter(|p| *p <= 100)
-                    .ok_or_else(|| format!("{value:?} is not a percentage from 0 to 100"))?;
-                battery = Some(percent);
-            }
-            _ => plain.push(arg.as_str()),
+        if flag(&mut reading, &mut any, arg, rest.peek().copied())? {
+            rest.next();
+        } else {
+            plain.push(arg);
         }
     }
     let (store, wanted) = match plain.as_slice() {
         [store] => (*store, None),
-        [store, state] => (*store, Some(*state)),
+        [store, state] => (*store, Some(open_state(state)?)),
         _ => return Err(USAGE.into()),
     };
-    let store = open(store, false)?;
-    if let Some(percent) = battery {
-        store.set_battery(percent).map_err(|e| e.to_string())?;
+    let store = open_untidied(store)?;
+    let now = now_micros()?;
+    // Before the state, so that it is kept where that is refused.
+    if reading != Reading::default() {
+        store
+            .keep_reading(&reading, now)
+            .map_err(|e| e.to_string())?;
     }
-    if let Some(wanted) = wanted {
-        let state = match PowerState::parse(wanted) {
-            Some(state @ (PowerState::Awake | PowerState::Thrifty)) => state,
-            Some(_) => {
-                return Err(format!(
-                    "{wanted} is set by `solarpds wind-down`, `wake` or `serve --waking`, \
-                     which do what it takes"
-                ));
-            }
-            None => return Err(format!("{wanted:?} is not a power state: awake or thrifty")),
-        };
+    if let Some(state) = wanted {
         // Writes closed open only through the wake checklist; looked at and
         // set under the write lock, so that a `wind-down` meanwhile stands.
         let set = store
@@ -73,26 +71,111 @@ pub fn power(args: &[String]) -> Result<(), String> {
             ));
         }
     }
-    show(&store)
+    // As one: whoever reads the first line may be gone before a second is written, as
+    // `head -1` is.
+    let lines = state_line(&store)? + &reading_line(&store, now)?;
+    print!("{lines}");
+    Ok(())
 }
 
-/// Says what the state is.
-fn show(store: &Store) -> Result<(), String> {
+/// The store for a command that is run every few minutes: it leaves what others have left
+/// there for whoever opens it next.
+fn open_untidied(path: &str) -> Result<Store, String> {
+    with_cache(Store::open_untidied(Path::new(path)))
+}
+
+/// The states with this name that this command sets.
+fn open_state(name: &str) -> Result<PowerState, String> {
+    match PowerState::parse(name) {
+        Some(state @ (PowerState::Awake | PowerState::Thrifty)) => Ok(state),
+        Some(_) => Err(format!(
+            "{name} is set by `solarpds wind-down`, `wake` or `serve --waking`, \
+             which do what it takes"
+        )),
+        None => Err(format!("{name:?} is not a power state: awake or thrifty")),
+    }
+}
+
+/// `power <store> -`: keeps a reading whose flags come from standard input, and says
+/// nothing if all is well.
+///
+/// It is for something that may tell how the battery is and is trusted with no more. So
+/// it takes figures and nothing else, not much of them, and none within a minute of the
+/// last: each writes to the disk.
+fn from_input(store: &str) -> Result<(), String> {
+    let mut input = Vec::new();
+    std::io::stdin()
+        .take(MOST_INPUT + 1)
+        .read_to_end(&mut input)
+        .map_err(|e| format!("standard input: {e}"))?;
+    if input.len() as u64 > MOST_INPUT {
+        return Err(format!("a reading has {MOST_INPUT} bytes at most"));
+    }
+    let input = std::str::from_utf8(&input).map_err(|_| "a reading is plain text")?;
+    let (mut reading, mut any) = (Reading::default(), false);
+    let mut words = input.split_whitespace();
+    while let Some(word) = words.next() {
+        let value = words.next();
+        if !flag(&mut reading, &mut any, word, value)? {
+            return Err(format!("{word:?} is no figure of a reading"));
+        }
+    }
+    if !any {
+        return Err("there is no figure in what was read".into());
+    }
+    let store = open_untidied(store)?;
+    let now = now_micros()?;
+    if store.just_read(now).map_err(|e| e.to_string())? {
+        return Err("a reading was kept less than a minute ago: this one is not".into());
+    }
+    store.keep_reading(&reading, now).map_err(|e| e.to_string())
+}
+
+/// The line that says what the newest reading was. Empty if there was none.
+fn reading_line(store: &Store, now: u64) -> Result<String, String> {
+    let Some(last) = store.last_reading().map_err(|e| e.to_string())? else {
+        return Ok(String::new());
+    };
+    let reading = last.reading;
+    let mut line = String::new();
+    if let Some(battery) = reading.battery {
+        line += &format!("battery {battery}%, ");
+    }
+    for (what, watts) in [("sun", reading.sun), ("draw", reading.draw)] {
+        if let Some(watts) = watts {
+            let watts = tenths(watts.into());
+            line += &format!("{what} {} W, ", watts.strip_suffix(".0").unwrap_or(&watts));
+        }
+    }
+    let minutes = now
+        .checked_sub(last.at_micros)
+        .map(|since| since / 60_000_000);
+    line += &match minutes {
+        None => "read later than now, by the clock".to_owned(),
+        Some(0) => "read just now".to_owned(),
+        Some(n @ ..120) => format!("read {n} min ago"),
+        Some(n @ ..2_880) => format!("read {} h ago", n / 60),
+        Some(n) => format!("read {} d ago", n / 1_440),
+    };
+    Ok(format!(
+        "{line} ({})\n",
+        solarpds_repo::datetime(last.at_micros)
+    ))
+}
+
+/// The line that says what the state is.
+fn state_line(store: &Store) -> Result<String, String> {
     let power = store.power().map_err(|e| e.to_string())?;
     let writes = if power.state.writes_open() {
         "open"
     } else {
         "closed"
     };
-    print!("{}: writes {writes}", power.state.name());
-    if let Some(battery) = power.battery {
-        print!(", battery {battery}%");
-    }
+    let mut line = format!("{}: writes {writes}", power.state.name());
     if power.since_micros > 0 {
-        print!(", since {}", solarpds_repo::datetime(power.since_micros));
+        line += &format!(", since {}", solarpds_repo::datetime(power.since_micros));
     }
-    println!();
-    Ok(())
+    Ok(line + "\n")
 }
 
 /// The `wind-down` command: closes writes, then moves the write-ahead log

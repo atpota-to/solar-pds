@@ -8,7 +8,7 @@ use std::fmt;
 #[derive(Debug)]
 pub enum Error {
     /// SQLite reported an error.
-    Sqlite(rusqlite::Error),
+    Sqlite(Box<rusqlite::Error>),
     /// Reading or writing a file failed.
     Io(std::io::Error),
     /// The file is a SQLite database, but not one this code made.
@@ -63,6 +63,8 @@ pub enum Error {
     BadKey,
     /// The account already has something by this name.
     NameTaken(String),
+    /// The account has as many app passwords as one may have.
+    TooMany,
     /// The write-ahead log could not be emptied: a reader or a writer held
     /// part of it.
     Busy,
@@ -213,6 +215,11 @@ impl fmt::Display for Error {
             Error::TooLong => f.write_str("that is too long to keep"),
             Error::BadKey => f.write_str("the bytes given are not a P-256 key"),
             Error::NameTaken(name) => write!(f, "the account already has one named {name:?}"),
+            Error::TooMany => write!(
+                f,
+                "this account has {} app passwords, and that is the most: revoke one first",
+                crate::session::MAX_APP_PASSWORDS
+            ),
             Error::Busy => f.write_str(
                 "the write-ahead log is in use by a reader or writer, and could not be emptied",
             ),
@@ -268,7 +275,7 @@ impl std::error::Error for Error {}
 
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
-        Error::Sqlite(e)
+        Error::Sqlite(Box::new(e))
     }
 }
 
@@ -386,7 +393,7 @@ impl From<Error> for ImportError {
 
 impl From<rusqlite::Error> for ImportError {
     fn from(e: rusqlite::Error) -> Self {
-        ImportError::Store(Error::Sqlite(e))
+        ImportError::Store(e.into())
     }
 }
 

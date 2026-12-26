@@ -120,10 +120,15 @@ fn the_state_shown_and_set() {
     assert_eq!(text(&shown).trim(), "awake: writes open");
     let set = solarpds(&dir, &["power", "s.db", "thrifty", "--battery", "30"]);
     assert!(set.status.success(), "{}", text(&set));
+    let said = text(&set);
+    let (state_of, reading) = said.split_once('\n').unwrap();
     assert!(
-        text(&set).starts_with("thrifty: writes open, battery 30%, since "),
-        "{}",
-        text(&set)
+        state_of.starts_with("thrifty: writes open, since "),
+        "{said}"
+    );
+    assert!(
+        reading.starts_with("battery 30%, read just now ("),
+        "{said}"
     );
     // Neither a state the commands below set, nor a charge past full.
     for args in [

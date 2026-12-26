@@ -458,7 +458,7 @@ fn judge(office: Office<'_>, job: u64, owed: &Owed) -> End {
             }
             end
         }
-        Err(Refused::Here(why)) => ours(office, "judging a write", why.message),
+        Err(Refused::Here(why)) => ours(office, "judging a write", &why.message),
     }
 }
 

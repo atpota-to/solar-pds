@@ -7,11 +7,21 @@
 //! markup, and only what is written in this program's own source.
 //! [`Html::say`] takes anything at all and makes it harmless. A stranger's
 //! text given to the first is not a mistake to be found later: it does not
-//! compile.
+//! compile. [`Html::fill`] is the two in turn.
+//!
+//! The frame is a bar at the top, with this server's name and how it is, and
+//! the places one can go to. For the owner of the box it has the battery as
+//! well, and a column with more of it. Nobody else is given any of that: see
+//! [`page`].
 
+use super::places::Let;
+use super::power::Said;
+use super::{host_of, name_of, power};
 use crate::respond::{Body, Response};
 use solarpds_oauth::include;
+use solarpds_store::{Power, PowerState};
 use std::borrow::Cow;
+use std::path::Path;
 
 /// HTML being written.
 pub(super) struct Html(String);
@@ -24,6 +34,9 @@ impl Html {
 
     /// Adds markup. It must live as long as the program, which text that
     /// came from outside does not.
+    ///
+    /// It is called from some two hundred places, so it is kept out of each.
+    #[inline(never)]
     pub(super) fn put(&mut self, markup: &'static str) -> &mut Html {
         self.0.push_str(markup);
         self
@@ -46,7 +59,47 @@ impl Html {
         }
         self
     }
+
+    /// Adds markup with a value wherever it has the character U+0001, in their
+    /// order: the markup as [`Html::put`] does, and each value as [`Html::say`]
+    /// does. A line with four of them is one call and not nine.
+    pub(super) fn fill(&mut self, markup: &'static str, values: &[&str]) -> &mut Html {
+        self.each(markup, values.len(), &|html, n| {
+            if let Some(value) = values.get(n) {
+                html.say(value);
+            }
+        });
+        self
+    }
+
+    /// The same with `value` to write each, which is told how many went before it.
+    pub(super) fn each(
+        &mut self,
+        markup: &'static str,
+        values: usize,
+        value: &dyn Fn(&mut Html, usize),
+    ) {
+        let marks = markup.matches(MARK).count();
+        debug_assert_eq!(marks, values, "marks and values: {markup}");
+        for (n, part) in markup.split(MARK).enumerate() {
+            if let Some(n) = n.checked_sub(1) {
+                value(self, n);
+            }
+            self.0.push_str(part);
+        }
+    }
 }
+
+#[cfg(test)]
+impl Html {
+    /// What was written.
+    pub(super) fn text(&self) -> &str {
+        &self.0
+    }
+}
+
+/// What stands in markup where a value goes, for [`Html::fill`].
+const MARK: char = '\u{1}';
 
 /// Whether a character is not to go on a page: one that is not seen, or that
 /// moves what comes after it.
@@ -70,53 +123,83 @@ pub(super) fn cut(text: &str, most: usize) -> Cow<'_, str> {
 /// zoom out. Every pair of colours used for words is at least 4.5 to 1, and
 /// what marks a field or a button out at least 3 to 1, which the same tests
 /// work out. Nothing moves.
+///
+/// Headings are in capitals, so nothing goes in one that is to be compared
+/// letter by letter, as the name of an app is. Those are in an `h1`, an `h3`
+/// or a list.
 const STYLE: &str = "\
 :root{color-scheme:light dark;\
---paper:#fffefb;--ink:#1d1c19;--soft:#5a574f;--line:#858176;--wash:#f3f0e7;\
---go:#1d1c19;--go-ink:#ffd84d;--link:#7a4a00;--bad:#9c1f0c;--bad-wash:#fdece7;--care:#fff3c4}\
+--paper:#f2f0e9;--ink:#141414;--soft:#55524a;--line:#141414;--hair:#bdb9ac;--wash:#e6e3d8;\
+--go:#141414;--go-ink:#f2f0e9;--link:#141414;--bad:#9c1f0c;--bad-wash:#fbe5de;--care:#fff0b3}\
 @media(prefers-color-scheme:dark){:root{\
---paper:#171612;--ink:#efece3;--soft:#b5b1a5;--line:#827e72;--wash:#24221d;\
---go:#ffd84d;--go-ink:#1d1c19;--link:#ffd84d;--bad:#ffa391;--bad-wash:#3a1b15;--care:#3a3110}}\
-*{box-sizing:border-box}\
-body{margin:0 auto;padding:1rem 1.25rem 3rem;max-width:38rem;background:var(--paper);\
-color:var(--ink);font:1rem/1.5 system-ui,sans-serif;overflow-wrap:anywhere}\
-header{color:var(--soft);border-bottom:1px solid var(--line);padding-bottom:.75rem}\
-h1{font-size:1.25rem;line-height:1.35;margin:1.5rem 0 .75rem;font-weight:600}\
-h1 b{display:block;font-size:1.75rem;line-height:1.2;font-weight:700}\
-h2{font-size:1.25rem;line-height:1.3;margin:2rem 0 .5rem}\
-h3{font-size:1rem;margin:1.25rem 0 .25rem}\
-h4{font-size:1rem;font-weight:500;margin:.75rem 0 .25rem}\
+--paper:#141412;--ink:#eceae2;--soft:#aeaa9e;--line:#8c887c;--hair:#45433b;--wash:#24231f;\
+--go:#eceae2;--go-ink:#141412;--link:#ffd21f;--bad:#ffa391;--bad-wash:#3a1b15;--care:#3a3110}\
+svg{fill-opacity:.4}}\
+*{box-sizing:border-box;min-width:0;--l:1px solid var(--line)}\
+body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.5 system-ui,sans-serif;overflow-wrap:break-word}\
+header,code,pre,label,h2,thead,footer,.r b{font:.8125rem/1.5 ui-monospace,monospace}\
+header,.r,.m{display:flex;gap:0 1rem}\
+header{flex-wrap:wrap;align-items:center;padding:.3rem 1rem;border-bottom:var(--l)}\
+time{margin-left:auto;padding:.4rem 0}\
+main,aside{padding:1rem 1rem 2rem;max-width:42rem}\
+h1,.n{font-size:1.75rem;line-height:1.2;font-weight:600}\
+h1{margin:1.25rem 0 .75rem}\
+h2,label,thead,header mark{font-weight:700;text-transform:uppercase;letter-spacing:.06em}\
+h2{border-top:var(--l);margin:2rem 0 .75rem;padding-top:.6rem}\
+li h2{all:unset;font-weight:600}\
+h3,h4{font-size:1rem;margin:1rem 0 0}\
 p{margin:.5rem 0}\
-ul{margin:.25rem 0;padding-left:1.25rem}\
-code{font:.875rem/1.5 ui-monospace,monospace}\
-a{color:var(--link)}\
-.soft{color:var(--soft)}\
-.care,.bad,.set{padding:.75rem 1rem;border-radius:.5rem;margin:1rem 0}\
+ul,ol{margin:.25rem 0;padding-left:1.25rem}\
+ul{list-style:square}\
+pre,blockquote{margin:.75rem 0;padding-left:.75rem;border-left:.25rem solid var(--line);white-space:pre-wrap}\
+pre *{display:inline-block}\
+pre,.n{-webkit-user-select:all;user-select:all}\
+a{color:inherit;padding:.8rem 0}\
+.soft,footer,summary,thead{color:var(--soft)}\
+mark{background:#ffd21f;color:#141414;padding:0 .4em}\
+.care,.bad,.set,.shut{padding:.6rem .875rem;margin:1rem 0;border:1px solid}\
 .care{background:var(--care)}\
 .bad{background:var(--bad-wash);color:var(--bad)}\
-.bad a{color:inherit}\
-.set{background:var(--wash)}\
-.set h3{margin-top:0}\
+.set{background:var(--wash);border:0}\
+.set h3{margin:0}\
 .set p,.set blockquote{overflow:hidden}\
-blockquote{margin:.5rem 0;padding-left:.75rem;border-left:.25rem solid var(--line)}\
-summary{cursor:pointer;padding:.5rem 0;color:var(--soft)}\
-details ul{list-style:none;padding:0;margin-bottom:1rem}\
-details li{margin:.5rem 0}\
-label{display:block;font-weight:600;margin:1rem 0 .25rem}\
-input,button{font:inherit;font-size:max(1rem,16px);min-height:3rem;border-radius:.5rem;\
-border:2px solid var(--line);color:inherit;background:var(--paper)}\
-input{display:block;width:100%;padding:.5rem .75rem}\
-input[readonly]{background:var(--wash)}\
-input[aria-invalid]{border-color:var(--bad)}\
-button{padding:.5rem 1.25rem;font-weight:600;cursor:pointer;border-color:var(--ink)}\
-.go{background:var(--go);color:var(--go-ink)}\
-.two{display:flex;gap:.75rem;margin:1.5rem 0 1rem}\
-.two button{flex:1}\
-.apps{list-style:none;padding:0}\
-.apps>li{border-top:1px solid var(--line);padding:1rem 0}\
-.apps h2{margin:0;font-size:1.125rem}\
+summary{cursor:pointer;padding:.65rem 0}\
+label{display:block;margin-top:1.25rem}\
+input{width:100%;max-width:24rem;padding:.6rem;font:inherit;font-size:max(1rem,16px);border:var(--l)}\
+input[aria-invalid]{border:2px solid var(--bad)}\
+button{all:unset;box-sizing:border-box;display:inline-block;padding:.65rem 0;text-decoration:underline;cursor:pointer}\
+.go,.b,.go+button{border:1px solid;padding:.6rem 1rem;margin:.5rem .75rem .5rem 0;font-weight:600;text-decoration:none}\
+.go,.shut,[aria-current]{background:var(--go);color:var(--go-ink)}\
+.f{list-style:none;padding:0}\
+td,th,.f>li{padding:.5rem 0;border-bottom:1px solid var(--hair);text-align:left}\
+.g>li{display:grid}\
+.r{flex-wrap:wrap;justify-content:space-between;align-items:baseline}\
+.r b{flex:none}\
+.m{gap:1px;margin:.3rem 0}\
+.m *{flex:1;height:.875rem;border:1px solid}\
+.m b{background:var(--ink)}\
+.m u{background:#ffd21f}\
+mark,.m{forced-color-adjust:none}\
+header .m{display:none}\
+table{width:100%;border-collapse:collapse;overflow-wrap:anywhere}\
+nav{display:grid;border-top:var(--l)}\
+nav *{padding:.65rem 1rem}\
+nav h2,aside h2{border:0;margin:0}\
+footer{border-top:1px solid;margin-top:2.5rem;padding-top:.75rem}\
 :focus-visible{outline:3px solid var(--link);outline-offset:2px}\
-footer{margin-top:2.5rem;border-top:1px solid var(--line);padding-top:.75rem}";
+@media(min-width:70rem){\
+body{display:grid;grid-template:auto 1fr/13rem 1fr 19rem;min-height:100vh}\
+header{grid-column:1/4}\
+header a{padding:.5rem 0}\
+header .m{display:flex;width:9rem}\
+time+a:not(:focus){position:absolute;left:-99rem}\
+nav{grid-area:2/1;align-content:start;padding:.8rem 0;border:0;border-right:var(--l)}\
+nav *{padding:.2rem 1rem}\
+main{grid-area:2/2;padding:1rem 3rem;max-width:46rem}\
+aside{border-left:var(--l);padding-top:.6rem}\
+.g>li{grid-template-columns:8rem 1fr auto;gap:0 1rem}\
+.g button{padding:0}\
+}";
 
 /// The headers of every answer to a person's browser, the ones that send it
 /// on to an app among them.
@@ -124,7 +207,8 @@ footer{margin-top:2.5rem;border-top:1px solid var(--line);padding-top:.75rem}";
 /// The policy lets a page have its own style sheet and nothing else: no
 /// script, no picture, no frame, nothing from anywhere. It says nothing of
 /// where the form may go, since browsers hold that against wherever the form
-/// is sent on to, which is the app.
+/// is sent on to, which is the app. A page that sends nobody on to one has
+/// that in a policy of its own beside this one: see [`page`].
 ///
 /// `strict-origin` tells whoever a page leads to the name of this server and
 /// not the page's address, which has a whole request in it. Told nothing at
@@ -139,7 +223,7 @@ footer{margin-top:2.5rem;border-top:1px solid var(--line);padding-top:.75rem}";
 const HEADERS: [(&str, &str); 9] = [
     (
         "content-security-policy",
-        "default-src 'none'; style-src 'sha256-R6HR0dzVpyij6QdqbmzMK/6amB3QsBE3M2t129JK8r0='; \
+        "default-src 'none'; style-src 'sha256-fTeTuSnwi2jokQcfuYVMNfGnmGHRErh6tEzZqjcx+Ww='; \
          frame-ancestors 'none'; base-uri 'none'",
     ),
     ("x-frame-options", "DENY"),
@@ -152,22 +236,99 @@ const HEADERS: [(&str, &str); 9] = [
     ("x-robots-tag", "noindex"),
 ];
 
-/// A whole page. `host` is this server's name, `title` what the browser and
-/// a screen reader say the page is, and `main` all that is on it.
-pub(super) fn page(status: u16, host: &str, title: &str, main: Html) -> Response {
+/// Who looks at a page.
+pub(super) enum Who<'a> {
+    /// Anybody: nothing on it may be of an account, or of the box.
+    Nobody,
+    /// Somebody who has just shown who they are.
+    Account(&'a Let),
+}
+
+/// What goes round a page.
+pub(super) struct Frame<'a> {
+    /// Where this server is: `https://` and its name.
+    pub origin: &'a str,
+    /// What the browser and a screen reader say the page is.
+    pub title: &'a str,
+    /// The address of the place that this is, which is marked among the others,
+    /// or nothing if it is none of them.
+    pub here: &'static str,
+    /// The power state, or `None` if it could not be read just now. The page is
+    /// shown all the same.
+    pub power: Option<&'a Power>,
+    /// Whether the clock is known to be ahead, which closes writes too.
+    pub ahead: bool,
+    /// Who looks at it.
+    pub who: Who<'a>,
+    /// The time, and what was read of the battery, for the owner.
+    pub now: &'a power::Now,
+    /// Whether it has the places one can go to, and the line at its foot. The page
+    /// that asks whether an app is let in has neither: nothing there leads away
+    /// from the question.
+    pub places: bool,
+}
+
+/// A whole page. `main` is all that is in the frame.
+///
+/// When the sun shines on the panel says where this server stands, and the zone does
+/// so too. So the figures in [`Frame::now`] are looked at here only if the owner of
+/// the box is the one who looks. The time is by UTC for everybody else.
+///
+/// Where there are places, a form can only be sent to this server. Where there are
+/// none, the answer to it sends the browser on to an app.
+pub(super) fn page(status: u16, frame: &Frame<'_>, main: Html) -> Response {
+    let host = host_of(frame.origin);
+    let owners = matches!(frame.who, Who::Account(who) if who.owner);
     let mut html = Html::new();
-    html.put("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>")
-        .say(title)
-        .put(" (")
-        .say(host)
-        .put(")</title><style>")
+    html.fill("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>\u{1} (\u{1})</title><style>", &[frame.title, host])
         .put(STYLE)
-        .put("</style></head><body><header>")
-        .say(host)
-        .put("</header><main>");
-    html.0.push_str(&main.0);
-    html.put("</main></body></html>");
+        .put("</style></head><body><header>");
+    html.fill(
+        match frame.who {
+            Who::Nobody => "<a href=\"/\">\u{1}</a>",
+            // The front door knows nobody, and only the password leads back from it.
+            Who::Account(_) => "<span>\u{1}</span>",
+        },
+        &[host],
+    );
+    if let Some(power) = frame.power {
+        let state = power.state.name().replace('-', " ");
+        html.fill("<mark>\u{1}</mark>", &[&state]);
+        if frame.ahead || !power.state.writes_open() {
+            html.put("<span>writes closed</span>");
+        }
+    }
+    if owners {
+        power::bar(&mut html, frame.now);
+    }
+    let zone = frame.now.zone().filter(|_| owners);
+    let wall = frame.now.wall(zone);
+    power::tell(
+        &mut html,
+        "<time>\u{1} <strong>\u{1}</strong> \u{1}</time>",
+        &[Said::Day(wall), Said::Clock(wall), Said::Zone(zone)],
+    );
+    if frame.places {
+        html.put("<a href=\"#places\">Places</a>");
+    }
+    html.put("</header><main>").0.push_str(&main.0);
+    if frame.places {
+        html.put("<footer>Solar PDS. This page: one request, no script, no pictures, no cookies.</footer>");
+    }
+    html.put("</main>");
+    if owners {
+        power::side(&mut html, frame.now);
+    }
+    if frame.places {
+        places(&mut html, frame);
+    }
+    html.put("</body></html>");
     let mut response = bare(status, html.0.into_bytes());
+    if frame.places {
+        response
+            .headers
+            .push(("content-security-policy", "form-action 'self'".into()));
+    }
     response
         .headers
         .push(("content-type", "text/html; charset=utf-8".into()));
@@ -175,6 +336,134 @@ pub(super) fn page(status: u16, host: &str, title: &str, main: Html) -> Response
         response.headers.push(("retry-after", seconds.into()));
     }
     response
+}
+
+/// Writes where on this server a page is: its name, and what the page is called in a word
+/// or two.
+pub(super) fn crumbs(html: &mut Html, origin: &str, here: &str) {
+    html.fill(
+        "<p><code>\u{1} / <b>\u{1}</b></code></p>",
+        &[host_of(origin), here],
+    );
+}
+
+/// Writes why nothing can be written to this server just now, on black at the head of a
+/// page, if that is so: the state it is in, or its clock. A server that is thrifty takes
+/// writes, and has a quiet line that says what that is.
+pub(super) fn closed(html: &mut Html, power: &Power, ahead: bool) {
+    // The clock is said first. It is what somebody has to put right.
+    let why = if ahead {
+        "The clock of this server is wrong.</strong> Writes are closed until it is right: another server says it is more than five minutes ahead. Everything can be read"
+    } else {
+        match power.state {
+            PowerState::Awake => return,
+            PowerState::Thrifty => {
+                html.put("<p class=\"set\"><strong>Thrifty.</strong> To save power, whole accounts and videos are sent out one at a time. Reading and writing go on as always.</p>");
+                return;
+            }
+            PowerState::WindingDown => {
+                "Winding down.</strong> Writes are closed. The store is being put in order so that the power can go. Everything can still be read"
+            }
+            PowerState::Asleep => {
+                "Asleep.</strong> Writes are closed. The store is in order, and the power can go. Until it does, everything can still be read"
+            }
+            PowerState::Waking => {
+                "Waking.</strong> Writes are closed until the clock and the store have been checked. Everything can be read"
+            }
+        }
+    };
+    html.put("<p class=\"shut\"><strong>")
+        .put(why)
+        .put(", and apps can be let in and signed out.</p>");
+}
+
+/// Begins a line for somebody to type on the machine this server is on: the program, what
+/// it is to do, and where the store is. The caller writes what comes after, and `</pre>`.
+///
+/// `store` is where the store is, and is given for the owner of the box alone. Nobody else
+/// is told where anything is on it, and has a line to send to whoever runs it.
+pub(super) fn typed<'a>(
+    html: &'a mut Html,
+    command: &'static str,
+    store: Option<&Path>,
+) -> &'a mut Html {
+    html.put("<pre>");
+    let store = match store {
+        Some(path) => {
+            let path = path.to_string_lossy();
+            if path.starts_with("/var/lib/solarpds/") {
+                // Where the service has it, which runs as somebody of its own.
+                html.put("sudo -u solarpds ");
+            }
+            quoted(&path)
+        }
+        None => "<store>".into(),
+    };
+    html.put("solarpds ").put(command).put(" ").say(&store)
+}
+
+/// A path as a shell takes it for one word.
+pub(super) fn quoted(path: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
+    if path.chars().all(plain) {
+        path.into()
+    } else {
+        format!("'{}'", path.replace('\'', "'\\''"))
+    }
+}
+
+/// The day of a time in microseconds, by UTC, such as `2 Dec 2026`. Its parts stay on one
+/// line.
+pub(super) fn day(micros: u64) -> String {
+    let mut date = Vec::new();
+    solarpds_http::http_date(micros / 1_000_000, &mut date);
+    let day = String::from_utf8_lossy(date.get(5..16).unwrap_or_default());
+    day.trim_start_matches('0').replace(' ', "\u{a0}")
+}
+
+/// Writes the places one can go to from a page.
+///
+/// For somebody who is signed in each is a button of the one form that
+/// [`go`](super::places::go) puts on every page of theirs, since what stands for their
+/// password goes along, and no address may have that in it. For anybody else they are
+/// links, with this server's own name: the page may have been opened at the address of
+/// somebody's handle, and a form that is sent from there is refused.
+fn places(html: &mut Html, frame: &Frame<'_>) {
+    html.put("<nav id=\"places\"><h2>Places</h2>");
+    let mut place = |at: &'static str, word: &'static str| {
+        if at == frame.here {
+            html.put("<b aria-current=\"page\">").put(word).put("</b>");
+            return;
+        }
+        match frame.who {
+            Who::Nobody => html
+                .fill("<a href=\"\u{1}", &[frame.origin])
+                .put(at)
+                .put("\">")
+                .put(word)
+                .put("</a>"),
+            Who::Account(_) => html
+                .put("<button form=\"f\" formaction=\"")
+                .put(at)
+                .put("\">")
+                .put(word)
+                .put("</button>"),
+        };
+    };
+    let Who::Account(who) = frame.who else {
+        place("/", "Front door");
+        place("/account", "Sign in");
+        html.put("<p class=\"soft\">Not signed in.</p></nav>");
+        return;
+    };
+    place("/account", "Account");
+    place("/account/apps", "Apps");
+    place("/account/passwords", "App passwords");
+    if who.owner {
+        place("/power", "Power");
+        place("/box", "The box");
+    }
+    html.fill("<p class=\"soft\">Signed in as<br>\u{1}</p><p class=\"soft\">To sign out, close this tab. On a machine others use, close the browser.</p></nav>", &[name_of(&who.account)]);
 }
 
 /// Sends the browser on to `url`, which has been checked to be fit for a
@@ -201,7 +490,11 @@ fn bare(status: u16, body: Vec<u8>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use solarpds_drisl::Cid;
     use solarpds_repo::token::base64url;
+    use solarpds_store::readings::{LastReading, Reading};
+    use solarpds_store::{Account, PowerState};
+    use solarpds_syntax::Tid;
 
     /// The page's bytes as text.
     fn text(response: &Response) -> &str {
@@ -223,8 +516,190 @@ mod tests {
         );
         // Between the tags there is the style sheet and nothing more, since
         // the hash is of all that is there.
-        let page = page(200, "pds.test", "A page", Html::new());
-        assert!(text(&page).contains(&format!("<style>{STYLE}</style>")));
+        let page = text(&drawn(Who::Nobody, &|_| {})).to_owned();
+        assert!(page.contains(&format!("<style>{STYLE}</style>")));
+    }
+
+    /// The box of these tests: a reading of seven minutes ago, by a clock that is an
+    /// hour ahead of UTC.
+    fn now() -> power::Now {
+        let micros = 1_798_292_520_000_000;
+        power::Now {
+            micros,
+            last: Some(LastReading {
+                at_micros: micros - 420_000_000,
+                reading: Reading {
+                    battery: Some(65),
+                    zone: Some(3_600),
+                    ..Reading::default()
+                },
+            }),
+            ..power::Now::at(micros)
+        }
+    }
+
+    /// A page in its frame, as it is for whoever looks, or as `otherwise` has it.
+    fn drawn(who: Who<'_>, otherwise: &dyn Fn(&mut Frame<'_>)) -> Response {
+        let power = Power {
+            state: PowerState::Awake,
+            retry_after: None,
+            since_micros: 0,
+            set_this_boot: false,
+        };
+        let mut frame = Frame {
+            origin: "https://pds.test",
+            title: "A <page>",
+            here: "",
+            power: Some(&power),
+            ahead: false,
+            who,
+            now: &now(),
+            places: true,
+        };
+        otherwise(&mut frame);
+        let mut main = Html::new();
+        main.put("<p>All of it.</p>");
+        page(200, &frame, main)
+    }
+
+    /// Somebody who is signed in.
+    fn somebody(owner: bool) -> Let {
+        let cid = Cid::of_raw(b"x");
+        let account = Account {
+            id: 1,
+            did: "did:web:ada.test".into(),
+            commit: cid,
+            rev: Tid::from_parts(1, 0).unwrap(),
+            data: cid,
+            handle: Some("ada.<i>.test".into()),
+        };
+        Let {
+            account,
+            ticket: "the ticket".into(),
+            owner,
+        }
+    }
+
+    #[test]
+    fn anybody_gets_a_page_with_ways_in_and_nothing_of_the_box() {
+        let page = drawn(Who::Nobody, &|_| {});
+        let page = text(&page);
+        assert!(page.contains("<title>A &lt;page&gt; (pds.test)</title>"));
+        let (_, body) = page.split_once("</style></head><body>").unwrap();
+        assert_eq!(
+            body,
+            "<header><a href=\"/\">pds.test</a><mark>awake</mark><time>Sat\u{a0}26\u{a0}Dec \
+             <strong>13:42</strong> UTC</time><a href=\"#places\">Places</a></header><main>\
+             <p>All of it.</p><footer>Solar PDS. This page: one request, no script, no \
+             pictures, no cookies.</footer></main><nav id=\"places\"><h2>Places</h2>\
+             <a href=\"https://pds.test/\">Front door</a>\
+             <a href=\"https://pds.test/account\">Sign in</a>\
+             <p class=\"soft\">Not signed in.</p></nav></body></html>"
+        );
+    }
+
+    #[test]
+    fn who_is_signed_in_goes_about_by_buttons_and_only_the_owner_to_the_box() {
+        let [owner, other] = [true, false].map(somebody);
+        let page = |who| {
+            let page = drawn(Who::Account(who), &|frame| frame.here = "/account/apps");
+            text(&page).to_owned()
+        };
+        let (owners, others) = (page(&owner), page(&other));
+        for page in [&owners, &others] {
+            assert!(page.contains("<b aria-current=\"page\">Apps</b>"), "{page}");
+            assert!(!page.contains("formaction=\"/account/apps\""), "{page}");
+            for (at, word) in [
+                ("/account", "Account"),
+                ("/account/passwords", "App passwords"),
+            ] {
+                let button = format!("<button form=\"f\" formaction=\"{at}\">{word}</button>");
+                assert!(page.contains(&button), "{button}: {page}");
+            }
+            assert!(page.contains("Signed in as<br>ada.&lt;i&gt;.test</p>"));
+            // The front door knows nobody, and there is no way back from it but the
+            // password.
+            assert!(
+                page.contains("<header><span>pds.test</span><mark>"),
+                "{page}"
+            );
+            assert!(!page.contains("href=\"/\""), "{page}");
+            // It is in a form, where it has to be, and not said on the way there.
+            assert!(!page.contains("the ticket"));
+        }
+        for at in ["\"/power\"", "\"/box\""] {
+            assert!(owners.contains(at) && !others.contains(at), "{at}");
+        }
+        // The time of the readings is for the owner as well: it says the longitude.
+        assert!(owners.contains("<strong>14:42</strong> UTC+1</time>"));
+        assert!(others.contains("<strong>13:42</strong> UTC</time>"));
+    }
+
+    #[test]
+    fn the_bar_says_when_writes_are_closed_and_nothing_that_is_not_known() {
+        let closed = "<span>writes closed</span>";
+        let ahead = drawn(Who::Nobody, &|frame| frame.ahead = true);
+        assert!(text(&ahead).contains(&format!("<mark>awake</mark>{closed}")));
+        let unread = drawn(Who::Nobody, &|frame| frame.power = None);
+        assert!(!text(&unread).contains("<mark>"));
+        for (state, says) in [
+            (PowerState::Thrifty, "<mark>thrifty</mark><time>"),
+            (PowerState::Asleep, "<mark>asleep</mark><span>"),
+            (PowerState::WindingDown, "<mark>winding down</mark><span>"),
+        ] {
+            let power = Power {
+                state,
+                retry_after: None,
+                since_micros: 0,
+                set_this_boot: false,
+            };
+            let now = power::Now::at(0);
+            let frame = Frame {
+                origin: "https://pds.test",
+                title: "",
+                here: "",
+                power: Some(&power),
+                ahead: false,
+                who: Who::Nobody,
+                now: &now,
+                places: true,
+            };
+            let page = page(200, &frame, Html::new());
+            assert!(text(&page).contains(says), "{says}");
+        }
+    }
+
+    #[test]
+    fn a_form_stays_here_but_on_the_page_that_sends_people_on() {
+        let policies = |places: bool| {
+            let page = drawn(Who::Nobody, &|frame| frame.places = places);
+            let policies = page.headers.iter();
+            let policies = policies.filter(|(name, _)| *name == "content-security-policy");
+            let policies: Vec<String> = policies.map(|(_, value)| value.to_string()).collect();
+            (policies, text(&page).to_owned())
+        };
+        let (with, _) = policies(true);
+        assert_eq!(with, [HEADERS[0].1, "form-action 'self'"]);
+        let (without, page) = policies(false);
+        assert_eq!(without, [HEADERS[0].1]);
+        for part in ["<nav", "#places", "<footer>"] {
+            assert!(!page.contains(part), "{part}");
+        }
+    }
+
+    #[test]
+    fn a_line_is_filled_in_with_what_is_harmless() {
+        let mut html = Html::new();
+        html.fill("<a href=\"\u{1}\">\u{1}</a>", &["\"x", "<b>\u{1}\u{202e}"])
+            .fill("\u{1}\u{1}", &["", "1"])
+            .fill("<hr>", &[]);
+        assert_eq!(html.0, "<a href=\"&quot;x\">&lt;b&gt;</a>1<hr>");
+    }
+
+    #[test]
+    #[should_panic(expected = "marks and values")]
+    fn a_line_with_a_value_too_few_is_found_by_whatever_test_draws_it() {
+        Html::new().fill("\u{1} of \u{1}", &["one"]);
     }
 
     #[test]
@@ -244,6 +719,103 @@ mod tests {
         let mut html = Html::new();
         html.say("a\u{0}b\n\u{202e}c\u{2066}\u{200b}\u{85}\u{feff}\u{e0041}d caf\u{e9} \u{65e5}");
         assert_eq!(html.0, "abcd caf\u{e9} \u{65e5}");
+    }
+
+    #[test]
+    fn a_day_is_written_as_people_write_one() {
+        assert_eq!(day(1_798_000_000_000_000), "23\u{a0}Dec\u{a0}2026");
+        assert_eq!(day(0), "1\u{a0}Jan\u{a0}1970");
+    }
+
+    #[test]
+    fn a_line_to_type_is_whole_for_the_owner_and_names_no_place_to_anybody_else() {
+        let line = |store: Option<&str>| {
+            let mut html = Html::new();
+            typed(&mut html, "accounts", store.map(Path::new)).put("</pre>");
+            html.0
+        };
+        for (store, says) in [
+            (
+                Some("/var/lib/solarpds/store.db"),
+                "sudo -u solarpds solarpds accounts /var/lib/solarpds/store.db",
+            ),
+            (Some("s.db"), "solarpds accounts s.db"),
+            (
+                Some("/my disk/<it's>.db"),
+                "solarpds accounts &#39;/my disk/&lt;it&#39;\\&#39;&#39;s&gt;.db&#39;",
+            ),
+            (None, "solarpds accounts &lt;store&gt;"),
+        ] {
+            assert_eq!(line(store), format!("<pre>{says}</pre>"));
+        }
+    }
+
+    #[test]
+    fn a_page_begins_with_why_nothing_can_be_written() {
+        for (state, ahead, says) in [
+            (PowerState::Awake, false, ""),
+            (
+                PowerState::Awake,
+                true,
+                "The clock of this server is wrong.",
+            ),
+            (
+                PowerState::Asleep,
+                true,
+                "The clock of this server is wrong.",
+            ),
+            (PowerState::Asleep, false, "Asleep."),
+            (PowerState::WindingDown, false, "Winding down."),
+            (PowerState::Waking, false, "Waking."),
+        ] {
+            let power = Power {
+                state,
+                retry_after: None,
+                since_micros: 0,
+                set_this_boot: false,
+            };
+            let mut html = Html::new();
+            closed(&mut html, &power, ahead);
+            if says.is_empty() {
+                assert_eq!(html.0, "", "{state:?}");
+                continue;
+            }
+            let begins = format!("<p class=\"shut\"><strong>{says}</strong> Writes are closed");
+            assert!(html.0.starts_with(&begins), "{}", html.0);
+            assert!(
+                html.0
+                    .ends_with(" read, and apps can be let in and signed out.</p>")
+            );
+        }
+    }
+
+    #[test]
+    fn a_page_says_what_thrifty_is_and_that_writes_are_open() {
+        let power = Power {
+            state: PowerState::Thrifty,
+            retry_after: None,
+            since_micros: 0,
+            set_this_boot: false,
+        };
+        let mut html = Html::new();
+        closed(&mut html, &power, false);
+        assert_eq!(
+            html.0,
+            "<p class=\"set\"><strong>Thrifty.</strong> To save power, whole accounts and videos \
+             are sent out one at a time. Reading and writing go on as always.</p>"
+        );
+        // A clock that is wrong closes them all the same.
+        let mut html = Html::new();
+        closed(&mut html, &power, true);
+        assert!(html.0.contains("The clock") && !html.0.contains("Thrifty"));
+    }
+
+    #[test]
+    fn a_place_is_named_without_a_way_out_of_it() {
+        let mut html = Html::new();
+        crumbs(&mut html, "https://pds.test", "app <passwords>");
+        let says = "<p><code>pds.test / <b>app &lt;passwords&gt;</b></code></p>";
+        assert_eq!(html.0, says);
     }
 
     #[test]
@@ -302,5 +874,31 @@ mod tests {
                 assert!(ratio(edge, "paper") >= 3.0, "{edge}: {scheme}");
             }
         }
+        // The line of what is drawn, where it crosses the bars of the sun. They are of the
+        // same yellow by day and by night, and let the paper through as the sheet has it.
+        for scheme in STYLE.split(":root{").skip(1) {
+            let colour = |name: &str| {
+                let at = scheme.find(&format!("--{name}:")).unwrap() + name.len() + 3;
+                scheme[at..at + 7].to_owned()
+            };
+            let (_, opacity) = scheme.split_once("svg{fill-opacity:").unwrap_or(("", "1}"));
+            let opacity: f64 = opacity.split('}').next().unwrap().parse().unwrap();
+            let bar: String = [1, 3, 5]
+                .map(|at| {
+                    let part =
+                        |of: &str| f64::from(u8::from_str_radix(&of[at..at + 2], 16).unwrap());
+                    let mixed =
+                        part("#ffd21f") * opacity + part(&colour("paper")) * (1.0 - opacity);
+                    format!("{:02x}", mixed.round() as u8)
+                })
+                .concat();
+            let (bar, line) = (luminance(&format!("#{bar}")), luminance(&colour("ink")));
+            let ratio = (bar.max(line) + 0.05) / (bar.min(line) + 0.05);
+            assert!(ratio >= 4.5, "{ratio}: {scheme}");
+        }
+        // The state, which is on yellow by day and by night.
+        let (_, mark) = STYLE.split_once("mark{background:").unwrap();
+        let (on, words) = mark.split_once(";color:").unwrap();
+        assert!((luminance(on) + 0.05) / (luminance(words) + 0.05) >= 4.5);
     }
 }

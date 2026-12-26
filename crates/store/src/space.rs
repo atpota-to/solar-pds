@@ -357,7 +357,7 @@ impl From<Error> for SpaceError {
 
 impl From<rusqlite::Error> for SpaceError {
     fn from(e: rusqlite::Error) -> Self {
-        SpaceError::Store(Error::Sqlite(e))
+        SpaceError::Store(e.into())
     }
 }
 

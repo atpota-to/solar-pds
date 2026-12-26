@@ -74,6 +74,11 @@ fn somebody_elses_file_is_not_given_up() {
     on_a_small_disk("somebody_elses");
 }
 
+#[test]
+fn a_reading_is_not_worth_the_room_that_is_kept() {
+    on_a_small_disk("a_reading");
+}
+
 /// The small disk, with a store on it.
 struct Disk {
     folder: PathBuf,
@@ -454,4 +459,51 @@ fn somebody_elses() {
     let server = disk.serve();
     assert_eq!(size(&disk.spare()), SPARE);
     assert_eq!(server.end(), "");
+}
+
+#[test]
+#[ignore = "run by a test above, on a small disk"]
+fn a_reading() {
+    let disk = Disk::new();
+    let typed = |battery| disk.run(&["power", disk.store(), "--battery", battery]);
+    let handed = |line: &str| {
+        let mut child = run::command(PROGRAM)
+            .args(["power", disk.store(), "-"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        input.write_all(line.as_bytes()).unwrap();
+        drop(input);
+        child.wait_with_output().unwrap()
+    };
+    let is_refused = |ran: Output| {
+        assert_eq!(ran.status.code(), Some(1), "{ran:?}");
+        assert_eq!(ran.stdout, b"");
+        assert_eq!(
+            String::from_utf8(ran.stderr).unwrap(),
+            "solarpds: database: database or disk is full\n"
+        );
+        assert_eq!(size(&disk.spare()), SPARE);
+    };
+    // With a server that has the store open, and without one.
+    let server = disk.serve();
+    disk.fill();
+    is_refused(typed("50"));
+    is_refused(handed("--battery 50"));
+    server.end();
+    disk.make_room();
+    disk.done(&["accounts", disk.store()]);
+    assert!(!disk.folder.join("s.db-shm").exists());
+    disk.fill();
+    is_refused(typed("50"));
+    is_refused(handed("--battery 50"));
+    disk.make_room();
+    // None was kept, or this would come too soon.
+    let ran = handed("--battery 50");
+    assert!(ran.status.success(), "{ran:?}");
+    let shown = disk.done(&["power", disk.store()]);
+    assert!(shown.contains("\nbattery 50%, read just now ("), "{shown}");
 }

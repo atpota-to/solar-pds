@@ -14,6 +14,10 @@ use solarpds_drisl::sha256;
 /// How app passwords are written: lowercase base32, as the reference's are.
 const BASE32: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 
+/// How many app passwords an account may have at once. The page that makes them is open
+/// to whoever has the account password, and the list of them is read as a whole.
+pub const MAX_APP_PASSWORDS: u32 = 100;
+
 /// Random bytes from the operating system, for whatever nobody may guess: every key,
 /// password and token that is made here or in the server.
 ///
@@ -66,6 +70,19 @@ pub struct AppPassword {
     /// What the access tokens of the sessions it opens carry, to tell it
     /// from a later app password given the same name. Not secret.
     pub token_key: String,
+}
+
+/// The sessions that an app password has open: those that can still be refreshed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PasswordSessions {
+    /// The app password's name.
+    pub name: String,
+    /// How many there are.
+    pub sessions: u32,
+    /// When the last of them ends unless it is refreshed before, in microseconds since
+    /// 1970. A session is given the same time at each refresh, so this less that is when
+    /// one was last refreshed or opened.
+    pub expires: u64,
 }
 
 /// A refresh token that was used: who it was for, and the token that
@@ -159,7 +176,8 @@ impl Store {
     }
 
     /// Makes an app password for the account and returns it: the only time
-    /// it is ever seen. A name may be used once per account.
+    /// it is ever seen. A name may be used once per account, and an account may have a
+    /// hundred.
     pub fn create_app_password(
         &self,
         account: &Account,
@@ -177,9 +195,11 @@ impl Store {
         let added = self
             .conn
             .prepare_cached(
+                // Counted here, so that no two at once can both be the last.
                 "INSERT OR IGNORE INTO app_password
                  (account, name, hash, privileged, created, token_key)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6
+                 WHERE (SELECT count(*) FROM app_password WHERE account = ?1) < ?7",
             )?
             .execute((
                 account.id,
@@ -188,11 +208,17 @@ impl Store {
                 privileged,
                 micros(now_micros)?,
                 token_key,
+                MAX_APP_PASSWORDS,
             ))?;
-        if added == 0 {
-            return Err(Error::NameTaken(name.to_owned()));
+        if added > 0 {
+            return Ok(letters);
         }
-        Ok(letters)
+        let is_taken = self.app_passwords(account)?.iter().any(|p| p.name == name);
+        Err(if is_taken {
+            Error::NameTaken(name.to_owned())
+        } else {
+            Error::TooMany
+        })
     }
 
     /// The account's app passwords, oldest first.
@@ -264,6 +290,50 @@ impl Store {
             .execute((account.id, name))?;
             Ok(gone > 0)
         })
+    }
+
+    /// The same for the one that was made at this time, in microseconds since 1970: a name
+    /// may have characters that nobody can type or see. Gives back its name, or `None` if
+    /// there is none.
+    pub fn revoke_app_password_made(
+        &self,
+        account: &Account,
+        created: u64,
+    ) -> Result<Option<String>, Error> {
+        // One, if a clock that stood still ever gave two the same time.
+        let mut all = self.app_passwords(account)?.into_iter();
+        let Some(one) = all.find(|one| one.created == created) else {
+            return Ok(None);
+        };
+        // If somebody else has taken it away by now, there is none.
+        let was_there = self.revoke_app_password(account, &one.name)?;
+        Ok(was_there.then_some(one.name))
+    }
+
+    /// The sessions that are open with each of the account's app passwords, by name. One
+    /// that has none is not there.
+    pub fn app_password_sessions(
+        &self,
+        account: &Account,
+        now_micros: u64,
+    ) -> Result<Vec<PasswordSessions>, Error> {
+        // A token that was used is still there for its grace, and the one that took its
+        // place is the session.
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT app_password, count(*), max(expires) FROM refresh_token
+             WHERE account = ?1 AND next_id IS NULL AND expires > ?2
+             GROUP BY app_password",
+        )?;
+        let mut rows = stmt.query((account.id, micros(now_micros)?))?;
+        let mut sessions = Vec::new();
+        while let Some(row) = rows.next()? {
+            sessions.push(PasswordSessions {
+                name: row.get(0)?,
+                sessions: row.get(1)?,
+                expires: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+            });
+        }
+        Ok(sessions)
     }
 
     /// Keeps a refresh token that has been given out, and clears away the

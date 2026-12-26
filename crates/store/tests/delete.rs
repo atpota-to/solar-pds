@@ -110,6 +110,7 @@ fn post(store: &Store, who: &str, rkey: &str, text: &str, now: u64) {
 /// which it writes too.
 fn fill(w: &World, who: &Account, other: &str) {
     let store = &w.store;
+    store.set_owner(Some(who)).unwrap();
     let did = who.did.as_str();
     let mine = format!("the words of {did}");
     post(store, did, "one", &mine, START);
@@ -236,8 +237,8 @@ fn nothing_is_left_of_it_in_any_table_and_others_have_all_that_they_had() {
     let w = world("delete-all");
     // Each writes in a space of the other's.
     let (alices, bobs) = (uri(ALICE, "own"), uri(BOB, "own"));
-    fill(&w, &w.alice, &uri(FAR, "first"));
     fill(&w, &w.bob, &alices);
+    fill(&w, &w.alice, &uri(FAR, "first"));
     let bytes = record("com.example.note", "of alice, in bob's", &[]);
     w.store
         .space_write(
@@ -256,7 +257,9 @@ fn nothing_is_left_of_it_in_any_table_and_others_have_all_that_they_had() {
     for who in [&w.alice, &w.bob] {
         for table in &of_accounts {
             let there = rows(&w.conn, table, &format!("account = {}", who.id));
-            assert!(!there.is_empty(), "{} has nothing in {table}", who.did);
+            // The box has one owner, who was named last.
+            let is_there = table != "box_owner" || who.did == ALICE;
+            assert_eq!(!there.is_empty(), is_there, "{} in {table}", who.did);
         }
         for table in tables(&w.conn, "space") {
             let own = format!("space = {}", w.id(&uri(&who.did, "own")));
@@ -390,10 +393,13 @@ fn from_the_first_moment_there_is_no_such_account() {
         .create_app_password(&w.account(), "phone", false, NOW)
         .unwrap();
     let was = w.account();
+    w.store.set_owner(Some(&was)).unwrap();
     w.store.deactivate(&w.did, NOW).unwrap();
     delete(&w.store, &w.did, NOW).unwrap();
 
     assert_eq!(w.store.account(&w.did).unwrap(), None);
+    assert_eq!(w.store.owner().unwrap(), None);
+    assert!(w.store.here(NOW, 10).unwrap().accounts.is_empty());
     assert_eq!(w.store.account_by_handle(did::HANDLE).unwrap(), None);
     assert!(w.store.account_dids().unwrap().is_empty());
     assert!(w.store.accounts_page(None, 10).unwrap().is_empty());
@@ -404,6 +410,7 @@ fn from_the_first_moment_there_is_no_such_account() {
     let no_account = |done: Result<(), Error>| assert!(matches!(done, Err(Error::NoSuchAccount)));
     no_account(w.store.activate(&w.did, NOW));
     no_account(w.store.deactivate(&w.did, NOW));
+    no_account(w.store.set_owner(Some(&was)));
     no_account(w.store.set_signing_key(&w.did, &a_key(9)));
     no_account(w.store.set_identity(&w.did, None, b"\xa0", NOW));
     no_account(w.store.activate_as(&w.did, None, b"\xa0", NOW));

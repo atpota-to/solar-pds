@@ -17,7 +17,7 @@
 | `CarStream` in [`crates/repo`](../crates/repo) | A CAR reader that takes its input in pieces, so a file never has to be in memory whole |
 | [`tools/measure-store.py`](../tools/measure-store.py) | Imports and exports real repos and reports what each step cost |
 
-The tables follow the build plan. There are seventeen, and twelve more once
+The tables follow the build plan. There are nineteen, and twelve more once
 something is written in a space:
 
 | table | holds | key |
@@ -32,7 +32,9 @@ something is written in a space:
 | `refresh_token` | the refresh tokens given out and not used up, and the token each used one was replaced by | the token's id |
 | `secret` | secrets only this server knows, such as what session tokens are signed with, and the keys and first operation of each [new DID](identity.md#a-new-did) whose account is not made yet, which nothing but going on with it can make. Also [what is known of an identity that is on its way](#an-identity-on-its-way). What sessions are signed with is let go of when [an account gets new keys](identity.md#changing-a-did-at-the-machine-and-having-it-back) since somebody else may have a copy of the store, and the server makes it anew as it starts | name |
 | `preference` | each account's preferences for the app | account |
-| `power` | the [power state](power.md) the supervisor last set, in one row | none |
+| `power` | the [power state](power.md) the supervisor last set, and the newest [reading](power.md#readings-of-the-battery-and-the-panel) of the battery and the panel, in one row | none |
+| `power_sum` | what the readings come to by the hour and by the day: the battery's last, lowest and highest charge, and what came in and went out, each with the seconds that it was measured over. The newest 840 hours and 3,660 days | hour or day, when it began by the clock on the wall |
+| `box_owner` | whose box this is: the account that is [shown](power.md#who-sees-them) those figures, in one row | none |
 | `account_password` | the one password an account approves apps with on this server's own page, as a SHA-256 of the DID and the password, and when it was made | account |
 | `oauth_session` | each app the owner has approved: whose it is, what it asked for and was given, the key its proofs are signed with, and its times | sixteen random bytes |
 | `oauth_challenge` | what each approval of the last day was asked with, so that an account approves a request once | the account's DID and the challenge |
@@ -177,7 +179,9 @@ alone. The finished file goes into place and its row in under the store's write
 lock, and an unused blob's row and file go together under the same lock, so the
 two cannot cross. A crash part way through removing one can leave a row whose
 file is gone; such a row counts as a blob that is not here, so no record can
-take it up, and it goes at the next opening.
+take it up, and it goes at the next opening. `solarpds power` clears nothing of this
+when it opens the store, since it may be run every few minutes, and to look for it took
+a tenth of a second of the processor in a store with 200,000 files.
 
 The schema has a version, and a store made by older code is brought up to date
 when it is opened, a step at a time, each in a transaction of its own. Version 2
@@ -191,9 +195,10 @@ session a refresh token belongs to; version 10 the power state; version 11 what
 version 12 the last three in the table, which is all that spaces need of the
 rest of the store; version 13 two notes about the event log, now that [its
 numbers have gaps](#the-numbers-of-events); version 14 a third, how many bytes
-it has. It also came with [the rows for an identity that is on its
-way](#an-identity-on-its-way), which need no table, but a program that knows
-them. A store of a newer version, or with the tables of a part this program
+it has; version 15 the readings of the battery and the panel, which is two tables and
+six columns in `power`, and [the rows for an identity that is on its
+way](#an-identity-on-its-way), which need no table but a program that knows them. A
+store of a newer version, or with the tables of a part this program
 does not know, is refused. An older program that has the store open while a
 newer one brings it up to date goes on as it was, and a trigger on `blob` sees
 to it that it removes no blob a space needs. Five on `event` keep the notes
@@ -224,7 +229,8 @@ No app can write in the store before the command that gave the room up, but what
 command leaves of it is anybody's. So the next command gives up 2 MiB more, which is
 enough for eight of them, and a server that is started again before there is room
 leaves the file as it is. An upload that is on its way does not write in
-the store, and may take some of the room first. `wind-down` needs the most, since
+the store, and may take some of the room first, and so may somebody who reads such
+a large repo in a space as is told of below. `wind-down` needs the most, since
 what is in the write-ahead log goes into the store's own file: with the log as large
 as it was after posts of between 100 bytes and 900 KB, 16 MiB were enough with at
 least 10 to spare. A file by that name that does not begin as this one does is
@@ -238,8 +244,11 @@ that stop, and the others who live here have that room again.
 What an app asks to be written on a full disk is refused with 503 and
 `NotEnoughResources`, "This server has no room left on its disk.", and the log
 says so too. The store is whole after that, and what was written before is still
-served. Signing in is refused as well, since a session is written down: with OAuth
-also with 503, and the code that it has for this, `temporarily_unavailable`. All this
+served, but for one thing: a repo in a space with more than 1 MiB of records is
+[put in a file first](spaces.md#what-is-bounded) when somebody asks for it whole,
+and that is refused in the same way. Signing in is refused as well, since a session
+is written down: with OAuth also with 503, and the code that it has for this,
+`temporarily_unavailable`. All this
 was tried on disks of 40 to 80 MB in memory, and on ones of 90 and 100 MB in a file,
 with ext4: one app signed out while it uploaded and wrote, two apps signed out one
 after the other while both wrote, and `wind-down` during four uploads, twenty times.
@@ -303,7 +312,7 @@ end that was made by that time lies further away than any is made for, and count
 over.
 
 A program from before these rows does not look at them, and takes writes all the
-same. It cannot open a store that has them, since the schema has version 14 at
+same. It cannot open a store that has them, since the schema has version 15 at
 least by then, but one that still has the store open goes on. So here too the
 server is started anew once the program was replaced.
 
@@ -318,7 +327,8 @@ not active, with no door open for it and nothing on its way.
 
 One short transaction does what others can see. After it nobody is signed in to the
 account, its keys, its handle, its document and the rows above are gone, its repo is
-empty, and an `#account` event says that it was deleted. The rest goes a little at a
+empty, and an `#account` event says that it was deleted. If it was the [owner of the
+box](power.md#who-sees-them), there is none any more, and the command says so. The rest goes a little at a
 time: transactions of a tenth of a second, with a pause between them for anybody else
 who writes. A run can be cut off anywhere, and the same command goes on.
 
@@ -523,7 +533,7 @@ network](trying-it.md#what-was-tried-and-what-was-not):
   clock. That is each post written while the clock was further ahead than that,
   and each one written since, until it is within five minutes of the last such
   revision. None of them is taken later. The way out is `solarpds renew`, below,
-  and the server writes [nothing while it
+  which is for the public repo alone, and the server writes [nothing while it
   knows](server.md#a-clock-that-is-wrong) that its clock is ahead.
 - **A clock that was a few minutes ahead**, and then a copy from before that. The
   relay reads on, but drops what an account commits, and says nothing, until the
@@ -579,6 +589,15 @@ to fetch the repo to have them, as the specification says; whether Bluesky's
 AppView does is not known here. And whoever took the revisions from the future
 all the same, which a reader without such a rule may, takes nothing from this
 account until that time has come. No reader is known here to do so.
+
+There is no such way back for what was written in a [space](spaces.md) while the
+clock was ahead. It keeps its revision, and what is written in the same repo after
+it goes on from there: `solarpds spaces renew` gives it the next one after that, and
+is for something else. Until that time has come, a server that runs this program
+refuses word of it for a space that it is the host of, and after a week [is told no
+more](spaces.md#while-another-server-is-away) until something else is written there.
+And `wake` opens writes only [with `--trust-clock`](power.md#the-commands). The
+server says at its start if there is something of the kind.
 
 ## how an import works
 

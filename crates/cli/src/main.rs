@@ -32,7 +32,10 @@
 //! solarpds activate <store> <did> [--without-asking] [--plc <url>]
 //! solarpds deactivate <store> <did>
 //! solarpds delete-account <store> <did> [--still-named-here] [--forget] [--plc <url>]
-//! solarpds power <store> [awake|thrifty] [--battery <percent>]
+//! solarpds power <store> [awake|thrifty] [--battery <percent>] [--sun <watts>] [--draw <watts>]
+//!                [--for <seconds>] [--capacity <watt-hours>] [--zone <+0100>]
+//! solarpds power <store> -
+//! solarpds owner <store> [<handle or DID> | --nobody]
 //! solarpds wind-down <store> [--retry-after <seconds>]
 //! solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
 //! solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
@@ -313,6 +316,18 @@
 //! are told only whether they are 13, 16 and 18 or older, which the server works
 //! out each time.
 //!
+//! `power` keeps what is read of a battery and a panel, for something that runs it
+//! every few minutes. The watts are the mean since the reading before, or over `--for`
+//! seconds. What a reading leaves out is not known, but for what the battery holds and
+//! how far the clock on the wall is from UTC, which stay as they were last given. With `-`
+//! it takes the same flags from standard input, no state, nothing else, and no more than
+//! one reading a minute, and says nothing if all is well: for something that may tell how
+//! the battery is and no more. With nothing to keep or set it shows how things are.
+//! Nothing acts on a reading. See docs/power.md.
+//!
+//! `owner` names the account whose pages show those figures and how the box is, or with
+//! `--nobody` takes the name off. Nobody has them until then.
+//!
 //! `request-crawl` asks a relay, by its host name, to read this server's
 //! firehose: one HTTPS request, after which the relay keeps coming back of
 //! its own accord. `--hostname` is this server's name, as with `serve`.
@@ -375,6 +390,7 @@ mod deleting;
 mod letting;
 mod moving;
 mod number_past;
+mod owner;
 mod plc;
 mod power;
 mod recovering;
@@ -427,7 +443,10 @@ const USAGE: &str = "usage:
   solarpds activate <store> <did> [--without-asking] [--plc <url>]
   solarpds deactivate <store> <did>
   solarpds delete-account <store> <did> [--still-named-here] [--forget] [--plc <url>]
-  solarpds power <store> [awake|thrifty] [--battery <percent>]
+  solarpds power <store> [awake|thrifty] [--battery <percent>] [--sun <watts>] [--draw <watts>]
+                 [--for <seconds>] [--capacity <watt-hours>] [--zone <+0100>]
+  solarpds power <store> -
+  solarpds owner <store> [<handle or DID> | --nobody]
   solarpds wind-down <store> [--retry-after <seconds>]
   solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
   solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
@@ -1221,6 +1240,17 @@ fn password(args: &[String]) -> Result<(), String> {
             } else {
                 println!("apps approved before are signed out");
             }
+            // They are made with it as well, on this server's own page.
+            if !store
+                .app_passwords(&account)
+                .map_err(|e| e.to_string())?
+                .is_empty()
+            {
+                println!(
+                    "app passwords go on: revoke those you do not know, if somebody else had the \
+                     old password"
+                );
+            }
         }
         [store, did, "remove"] if !keep_sessions => {
             let store = open_to_end(store)?;
@@ -1438,11 +1468,12 @@ fn serve(args: &[String]) -> Result<(), String> {
     Err(solarpds_server::serve(listener, app, Limits::default()).to_string())
 }
 
-/// Says something on standard error while the server runs. `eprintln!`
-/// panics if the write fails, as when whatever read the server's errors has
-/// gone, and a panic ends the whole process: a log line is not worth that.
+/// Says something on standard error. `eprintln!` panics if the write fails, as
+/// when whatever read the errors has gone, and a panic ends the whole process:
+/// a line is not worth that. It goes in one piece, since whoever reads only what
+/// comes first should have the reason too.
 fn note(what: std::fmt::Arguments<'_>) {
-    let _ = writeln!(std::io::stderr(), "solarpds: {what}");
+    let _ = std::io::stderr().write_all(format!("solarpds: {what}\n").as_bytes());
 }
 
 /// One number from a `/proc/self` file whose lines look like `name: value`.
@@ -1513,6 +1544,7 @@ fn run() -> ExitCode {
                 "deactivate" => deactivate,
                 "delete-account" => deleting::delete_account,
                 "power" => power::power,
+                "owner" => owner::owner,
                 "wind-down" => power::wind_down,
                 "wake" => power::wake,
                 _ => return failed(USAGE),
@@ -1529,7 +1561,7 @@ fn run() -> ExitCode {
 
 /// Says why a command came to nothing.
 fn failed(why: &str) -> ExitCode {
-    eprintln!("solarpds: {why}");
+    note(format_args!("{why}"));
     ExitCode::FAILURE
 }
 

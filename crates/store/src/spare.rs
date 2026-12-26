@@ -57,7 +57,7 @@ pub(crate) enum Spare {
 
 /// Where the file is: beside the store's own, wherever a link to that leads, since
 /// it is for room on that disk.
-fn beside(store: &Path) -> PathBuf {
+pub(crate) fn beside(store: &Path) -> PathBuf {
     let mut name = fs::canonicalize(store)
         .unwrap_or_else(|_| store.to_owned())
         .into_os_string();

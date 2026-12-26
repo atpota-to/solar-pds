@@ -79,7 +79,7 @@ fn state(dir: &TempDir) -> PowerState {
         .state
 }
 
-/// Takes the write lock (a battery reading in a transaction left open),
+/// Takes the write lock (a fresh hour for the uploads, in a transaction left open),
 /// holds it for `held`, then writes what `solarpds wind-down` writes and
 /// commits. Returns once the lock is held.
 fn hold_then_wind_down(path: PathBuf, held: Duration, wind: bool) -> JoinHandle<()> {
@@ -88,7 +88,7 @@ fn hold_then_wind_down(path: PathBuf, held: Duration, wind: bool) -> JoinHandle<
         let holder = Store::open_existing(&path).unwrap();
         holder
             .snapshot(|s| -> Result<(), solarpds_store::Error> {
-                s.set_battery(15)?;
+                s.renew_unused_uploads(now_micros())?;
                 tx.send(()).unwrap();
                 std::thread::sleep(held);
                 if wind {

@@ -35,7 +35,7 @@ use std::time::Duration;
 /// How long an access token lasts: two hours.
 const ACCESS_SECS: u64 = 2 * 60 * 60;
 /// How long a refresh token lasts: ninety days.
-const REFRESH_SECS: u64 = 90 * 24 * 60 * 60;
+pub(crate) const REFRESH_SECS: u64 = 90 * 24 * 60 * 60;
 /// How long a used refresh token stays good, for a second request that
 /// raced the first: two hours.
 const GRACE_SECS: u64 = 2 * 60 * 60;
@@ -329,7 +329,7 @@ pub(crate) fn answer_json(app: &App, call: &Call, auth: Option<&Auth>, sent: Sen
     answered.unwrap_or_else(|failure| {
         // A write the store refused because writes closed while it came
         // in: told when to come back, as one turned away at its head is.
-        if failure.status == 503
+        if failure.may_be_closed()
             && let Some(refused) = super::writes_closed(app, &call.nsid)
         {
             return refused;

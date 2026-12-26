@@ -272,7 +272,7 @@ pub enum Body {
     Bytes(Vec<u8>),
     /// A repo export, to be taken from the store a piece at a time with
     /// [`Store::export_next`] and sent as it comes.
-    Repo(Export),
+    Repo(Box<Export>),
     /// A blob: its file, to be read and sent as it comes, and its size.
     Blob(std::path::PathBuf, u64),
     /// A file that is open already, to be sent from its beginning as it is
@@ -388,9 +388,14 @@ pub(crate) fn listing(start: &[u8]) -> Vec<u8> {
     body
 }
 
-/// A request that cannot be answered, in the shape XRPC reports errors.
+/// A request that cannot be answered. Nearly every function here can end in one and makes
+/// room for it, so it is one pointer.
 #[derive(Debug, Clone)]
-pub(crate) struct Failure {
+pub(crate) struct Failure(Box<Refusal>);
+
+/// What it says, in the shape XRPC reports errors.
+#[derive(Debug, Clone)]
+pub(crate) struct Refusal {
     /// The status code.
     pub status: u16,
     /// The name of what is wrong, for a program to read.
@@ -399,9 +404,16 @@ pub(crate) struct Failure {
     pub message: Cow<'static, str>,
     /// In how many seconds to come back, where that is known.
     wait: Option<u64>,
-    /// What the account has left to write, where that is counted. Few have it,
-    /// and every function that can fail makes room for one of these.
-    left: Option<Box<Left>>,
+    /// What the account has left to write, where that is counted.
+    left: Option<Left>,
+}
+
+impl std::ops::Deref for Failure {
+    type Target = Refusal;
+
+    fn deref(&self) -> &Refusal {
+        &self.0
+    }
 }
 
 impl Failure {
@@ -411,29 +423,31 @@ impl Failure {
         error: &'static str,
         message: impl Into<Cow<'static, str>>,
     ) -> Failure {
-        Failure {
+        Failure(Box::new(Refusal {
             status,
             error,
             message: message.into(),
             wait: None,
             left: None,
-        }
+        }))
     }
 
     /// The same, saying in how many seconds to come back.
-    pub(crate) fn after(self, secs: u64) -> Failure {
-        Failure {
-            wait: Some(secs),
-            ..self
-        }
+    pub(crate) fn after(mut self, secs: u64) -> Failure {
+        self.0.wait = Some(secs);
+        self
+    }
+
+    /// Whether a write that failed so may have met writes closed. A full disk has the same
+    /// status, and is something else.
+    pub(crate) fn may_be_closed(&self) -> bool {
+        self.status == 503 && self.error == "ServiceUnavailable"
     }
 
     /// The same, saying what the account has left to write.
-    pub(crate) fn having(self, left: Left) -> Failure {
-        Failure {
-            left: Some(Box::new(left)),
-            ..self
-        }
+    pub(crate) fn having(mut self, left: Left) -> Failure {
+        self.0.left = Some(left);
+        self
     }
 }
 
@@ -556,12 +570,17 @@ fn went_wrong(what: &dyn std::fmt::Display, is_full: bool) -> Failure {
 /// The answer when the disk is full. Not that something is wrong with the server or what
 /// it was sent: there is no room, and the owner can make some. A client of the reference
 /// knows this status by this name.
+///
+/// It says to come back in a minute. Each try takes points off what the account may write
+/// in an hour, so an app that tried every second would have used them up by the time that
+/// there is room.
 fn no_room() -> Failure {
-    Failure::new(
+    let refused = Failure::new(
         503,
         "NotEnoughResources",
         "This server has no room left on its disk.",
-    )
+    );
+    refused.after(60)
 }
 
 /// An answer with this status, type and body, which any page may read.
@@ -787,7 +806,7 @@ fn get_repo(app: &App, params: &Params<'_>) -> Handled {
     };
     let account = available_repo(app, params, &did)?;
     let mut response = with(200, CAR, Vec::new());
-    response.body = Body::Repo(app.store.export_start(&account, since));
+    response.body = Body::Repo(Box::new(app.store.export_start(&account, since)));
     Ok(response)
 }
 
@@ -1201,9 +1220,10 @@ fn preflight(request: &Request<'_>) -> Response {
     response
 }
 
-/// The power state, for the front door, a status screen, or anyone asking:
-/// the state, whether writes are taken, the battery's charge if the
-/// supervisor gave it, and since when.
+/// The power state, for anyone asking: the state, whether writes are taken, and
+/// since when. Not how the battery is: when it stops being full says when the sun
+/// sets, and so where the box stands. `solarpds power` has it for whoever has the box,
+/// a screen in the house for one.
 fn power_status(app: &App, _: &Params<'_>) -> Handled {
     let power = app.store.power()?;
     let mut body = b"{".to_vec();
@@ -1214,9 +1234,6 @@ fn power_status(app: &App, _: &Params<'_>) -> Handled {
     } else {
         b"false"
     });
-    if let Some(battery) = power.battery {
-        body.extend_from_slice(format!(",\"battery\":{battery}").as_bytes());
-    }
     if power.since_micros > 0 {
         body.push(b',');
         field(
@@ -1406,14 +1423,35 @@ fn route(
     }
     match request.path {
         "/.well-known/atproto-did" => atproto_did(app, request),
-        "/" => Ok(with(
-            200,
-            TEXT,
-            b"This is an atproto personal data server.\n\nMost of what it serves is under /xrpc/\n"
-                .to_vec(),
-        )),
+        "/" => {
+            let mut door = if takes_a_page(request) {
+                oauth::front_door(app)
+            } else {
+                let says: &[u8] = b"This is an atproto personal data server.\n\nMost of what it \
+                                   serves is under /xrpc/\n";
+                with(200, TEXT, says.to_vec())
+            };
+            oauth::add(&mut door.headers, "vary", "Accept");
+            Ok(door)
+        }
+        // What is asked for there is asked for by a program, or by somebody who writes one
+        // and wants to see what it would get.
+        path if !path.starts_with("/.well-known/")
+            && !path.starts_with("/oauth/")
+            && takes_a_page(request) =>
+        {
+            Ok(oauth::not_found(app))
+        }
         _ => Err(Failure::new(404, "NotFound", "Not Found")),
     }
+}
+
+/// Whether this comes from a browser that somebody looks at. It says so by asking for HTML
+/// by its name. A program that takes whatever there is does not, and gets no page.
+fn takes_a_page(request: &Request<'_>) -> bool {
+    request
+        .header("accept")
+        .is_some_and(|accept| accept.to_ascii_lowercase().contains("text/html"))
 }
 
 /// The firehose: the WebSocket handshake, answered. What the cursor means

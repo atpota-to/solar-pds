@@ -53,16 +53,26 @@ pub fn renew(args: &[String]) -> Result<(), String> {
 }
 
 /// Says when the server starts that relays take nothing of an account, since nothing
-/// else shows it.
+/// else shows it, and that something in a space is dated ahead, which stays so.
 pub fn say_ahead(store: &Store, path: &str) {
-    let ahead = now_micros().and_then(|now| store.repos_ahead(now).map_err(|e| e.to_string()));
-    let Ok(ahead) = ahead else { return };
-    for (did, revision) in ahead {
+    let Ok(now) = now_micros() else { return };
+    for (did, revision) in store.repos_ahead(now).unwrap_or_default() {
         note(format_args!(
             "the revision of {did} is of {}, which is ahead of the clock, and relays take nothing \
              that is written there until then. If the clock is right and was ahead before, `solarpds \
              renew {} {did} --trust-clock` puts that right",
             datetime(revision),
+            typed(path)
+        ));
+    }
+    let newest = store.space_newest_micros().ok().flatten();
+    if let Some(newest) = newest.filter(|at| *at > now.saturating_add(CLOCK_LEEWAY_MICROS)) {
+        note(format_args!(
+            "a revision in a space here is of {}, which is ahead of the clock. If the clock is right \
+             and was ahead before, nothing puts that right, and it is over when that time has come. \
+             Until then other servers may not take what is written there, and once the box has slept \
+             only `solarpds wake {} --trust-clock` opens writes",
+            datetime(newest),
             typed(path)
         ));
     }

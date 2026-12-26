@@ -30,8 +30,9 @@ pub(crate) const MAC_LEN: usize = 32;
 /// DID of 2,048 characters and a host of 253, twice, and is under 3,800.
 const MAX_ACCESS: usize = 4096;
 
-/// How long the account page's ticket is good for, in seconds.
-const TICKET_SECS: u64 = 10 * 60;
+/// How long the account page's ticket is good for, in seconds. A page that takes
+/// an older one reads it with a time that is so much earlier.
+pub const TICKET_SECS: u64 = 10 * 60;
 
 /// The type an access token is given in its header, by RFC 9068.
 const ACCESS_TYPE: &str = "at+jwt";

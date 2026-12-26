@@ -18,10 +18,12 @@ use solarpds_store::Store;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const DID: &str = "did:plc:rrrrrrrrrrrrrrrrrrrrrrrr";
 const DAY: u64 = 24 * 60 * 60 * 1_000_000;
+/// How long anything here is waited for.
+const LONG: Duration = Duration::from_secs(30);
 
 /// The command to run the program with, under an emulator if there is one.
 fn program() -> Command {
@@ -63,13 +65,42 @@ fn announce(store: &Store, handle: &str, now: u64) -> i64 {
     store.newest_event().unwrap()
 }
 
-/// Asks for the firehose after `cursor`, as a relay of this name behind a
-/// proxy. Its answer is left to be read.
-fn relay(address: &str, cursor: i64) -> TcpStream {
+/// A relay that reads the firehose.
+struct Relay {
+    /// Its connection.
+    stream: TcpStream,
+    /// What has come on it and was not looked for yet.
+    got: Vec<u8>,
+}
+
+/// Has a relay of this name behind a proxy read the firehose after `cursor`.
+///
+/// An address has two places. One that has just been hung up on has its own until
+/// the server sees that it has gone, which takes a moment on a busy machine. Whoever
+/// comes back within that moment is told that there are too many from its address. A
+/// relay tries again then, and so does this one, but not for ever: a place that is
+/// never given back is found.
+fn relay(address: &str, cursor: i64) -> Relay {
+    let began = Instant::now();
+    loop {
+        let mut relay = asks(address, cursor);
+        let head = relay.hears("\r\n\r\n");
+        if head.starts_with("HTTP/1.1 101 ") {
+            return relay;
+        }
+        relay.hears("Too many firehose subscribers from one address");
+        assert!(
+            head.starts_with("HTTP/1.1 503 ") && began.elapsed() < LONG,
+            "{head}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Asks for the firehose after `cursor` once. The answer is left to be read.
+fn asks(address: &str, cursor: i64) -> Relay {
     let mut stream = TcpStream::connect(address).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(30)))
-        .unwrap();
+    stream.set_read_timeout(Some(LONG)).unwrap();
     write!(
         stream,
         "GET /xrpc/com.atproto.sync.subscribeRepos?cursor={cursor} HTTP/1.1\r\nHost: pds.test\r\n\
@@ -78,17 +109,29 @@ fn relay(address: &str, cursor: i64) -> TcpStream {
          Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
     )
     .unwrap();
-    stream
+    Relay {
+        stream,
+        got: Vec::new(),
+    }
 }
 
-/// Reads until `what` has come.
-fn hears(stream: &mut TcpStream, what: &str) {
-    let mut got = Vec::new();
-    let mut piece = [0u8; 4096];
-    while !got.windows(what.len()).any(|w| w == what.as_bytes()) {
-        let n = stream.read(&mut piece).unwrap();
-        assert!(n > 0, "ended before {what}");
-        got.extend_from_slice(&piece[..n]);
+impl Relay {
+    /// Reads until `what` has come, and gives all up to its end.
+    fn hears(&mut self, what: &str) -> String {
+        let mut piece = [0u8; 4096];
+        loop {
+            let mut windows = self.got.windows(what.len());
+            if let Some(at) = windows.position(|w| w == what.as_bytes()) {
+                let heard: Vec<u8> = self.got.drain(..at + what.len()).collect();
+                return String::from_utf8_lossy(&heard).into_owned();
+            }
+            let n = self.stream.read(&mut piece).unwrap_or_else(|why| {
+                let got = String::from_utf8_lossy(&self.got);
+                panic!("{why} while waiting for {what:?} after {got:?}")
+            });
+            assert!(n > 0, "ended before {what:?}");
+            self.got.extend_from_slice(&piece[..n]);
+        }
     }
 }
 
@@ -126,17 +169,15 @@ fn a_relay_goes_on_after_a_copy_is_put_back_and_the_log_says_when_it_cannot() {
     let address = line.trim().strip_prefix("listening on ").unwrap();
 
     let mut goes_on = relay(address, read);
-    hears(&mut goes_on, "HTTP/1.1 101");
     let store = Store::open_existing(&dir.file("copy.db")).unwrap();
     announce(&store, "after.test", now);
-    hears(&mut goes_on, "after.test");
+    goes_on.hears("after.test");
 
     // What is said of one that stands where the clock was wrong is written
     // before it is told. It comes back each time it is asked to, and is no news
     // then.
     for _ in 0..3 {
-        let mut turned_away = relay(address, ahead);
-        hears(&mut turned_away, "FutureCursor");
+        relay(address, ahead).hears("FutureCursor");
     }
     // What the line says to do, while the server runs.
     let output = program()
@@ -146,9 +187,8 @@ fn a_relay_goes_on_after_a_copy_is_put_back_and_the_log_says_when_it_cannot() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     let mut led_on = relay(address, ahead);
-    hears(&mut led_on, "HTTP/1.1 101");
     announce(&store, "then.test", now);
-    hears(&mut led_on, "then.test");
+    led_on.hears("then.test");
     let _ = running.0.kill();
     let mut said = String::new();
     let mut errors = running.0.stderr.take().unwrap();

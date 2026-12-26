@@ -17,11 +17,13 @@ mod door;
 mod elsewhere;
 mod error;
 mod export;
+mod here;
 mod import;
 mod keys;
 mod oauth;
 mod operation;
 mod power;
+pub mod readings;
 mod row;
 mod schema;
 mod served;
@@ -42,6 +44,7 @@ pub use door::{
 pub use elsewhere::{Compared, Difference, Differs, Elsewhere, Since, Stand, preferences_digest};
 pub use error::{Error, ImportError};
 pub use export::{Export, ExportReport};
+pub use here::{AccountHere, AllHere};
 pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
 pub use keys::Keys;
 pub use oauth::{
@@ -51,7 +54,7 @@ pub use oauth::{
 pub use operation::{Before, By, Copied, Here, Maker, Operation, Then};
 pub use power::{Power, PowerState};
 pub use served::Served;
-pub use session::{AppPassword, Refreshed, random};
+pub use session::{AppPassword, MAX_APP_PASSWORDS, PasswordSessions, Refreshed, random};
 pub use settle::{Done, Settled};
 pub use spare::SPARE_BYTES;
 pub use status::DEACTIVATED;
@@ -107,6 +110,17 @@ pub struct Store {
     revoked: space::Revoked,
     /// Whether what ends something may use the room that is kept for a full disk.
     spare: std::cell::Cell<spare::Spare>,
+}
+
+/// How a store is to be opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Opening {
+    /// Made, if it is not there.
+    OrMake,
+    /// It has to be there.
+    Existing,
+    /// The same, and nothing is cleared away.
+    Untidied,
 }
 
 /// Reads a CID out of a column.
@@ -202,24 +216,33 @@ impl Store {
     /// Refuses a file that is not a store, and one written by a newer version
     /// of this code. A file that is refused is not changed in any way.
     pub fn open(path: &Path) -> Result<Store, Error> {
-        Self::open_with(path, true)
+        Self::open_with(path, Opening::OrMake)
     }
 
     /// Opens the store at `path`, which must already be there. Use this for
     /// anything that only reads, so that a mistyped path is an error and not
     /// a new, empty store.
     pub fn open_existing(path: &Path) -> Result<Store, Error> {
-        Self::open_with(path, false)
+        Self::open_with(path, Opening::Existing)
     }
 
-    fn open_with(path: &Path, create: bool) -> Result<Store, Error> {
+    /// Opens the store as [`Store::open_existing`] does, and leaves alone what that
+    /// clears away as it goes: what an import, an upload or a deletion that was cut short
+    /// has left, and what nobody has taken up. To look for it takes longer the more files
+    /// there are, so this is for a command that is run every few minutes. Whatever else
+    /// opens the store clears it.
+    pub fn open_untidied(path: &Path) -> Result<Store, Error> {
+        Self::open_with(path, Opening::Untidied)
+    }
+
+    fn open_with(path: &Path, how: Opening) -> Result<Store, Error> {
         // An absolute path is never mistaken by SQLite for a `file:` URI, and
         // it must be UTF-8 because the scratch database is attached by name.
         let path = std::path::absolute(path)?;
         if path.to_str().is_none() {
             return Err(Error::Path);
         }
-        Self::open_at(path.clone(), create).map_err(|e| match e {
+        Self::open_at(path.clone(), how).map_err(|e| match e {
             Error::Io(why) => Error::NotOpened { path, why },
             // Opening can take a write too, as with a store of an older version.
             Error::Sqlite(why)
@@ -291,7 +314,8 @@ impl Store {
     }
 
     /// Opens the store at a path that is absolute and UTF-8.
-    fn open_at(path: PathBuf, create: bool) -> Result<Store, Error> {
+    fn open_at(path: PathBuf, how: Opening) -> Result<Store, Error> {
+        let create = how == Opening::OrMake;
         let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         if create {
             flags |= OpenFlags::SQLITE_OPEN_CREATE;
@@ -302,9 +326,6 @@ impl Store {
         Self::has_files_beside(&path)?;
         let conn = Connection::open_with_flags(&path, flags)?;
         let spaces = schema::prepare(&conn, create)?;
-        // Now that the file is known to be a store: an import or a blob that
-        // was cut short leaves its scratch file behind.
-        import::clear_stale(&path);
         let store = Store {
             conn,
             path,
@@ -313,6 +334,12 @@ impl Store {
             revoked: space::Revoked::default(),
             spare: std::cell::Cell::default(),
         };
+        if how == Opening::Untidied {
+            return Ok(store);
+        }
+        // Now that the file is known to be a store: an import or a blob that
+        // was cut short leaves its scratch file behind.
+        import::clear_stale(&store.path);
         blob::clear_stale(&store.blob_root(), &store.path);
         // Blobs no record took up. This is tidying: if another process holds
         // the write lock, it waits for the next time.
