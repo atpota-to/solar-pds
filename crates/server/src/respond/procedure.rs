@@ -716,11 +716,9 @@ fn put_preferences(app: &App, auth: &Auth, body: &Value) -> Handled {
         app.store.bring_preferences(&auth.account, &all)?;
     } else {
         app.store.change_preferences(&auth.account, |kept| {
-            // Asked in the transaction of the change: an account that left while this
-            // waited for the store is not to hear that anything was kept.
-            if app.store.account_status(&auth.account)?.is_some() {
-                return Err(deactivated());
-            }
+            // Once more, in the transaction of the change: an account that left while this
+            // waited for the store has everybody signed out, and what they save is lost.
+            auth.still_there(app)?;
             change(kept)
         })?;
     }
@@ -1309,6 +1307,10 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+    use crate::Body;
+    use crate::respond::auth::authenticate;
+    use solarpds_repo::{Curve, SigningKey};
+    use solarpds_store::Store;
 
     #[test]
     fn a_record_key_is_later_than_the_last_but_for_one_from_a_clock_that_was_ahead() {
@@ -1325,6 +1327,54 @@ mod tests {
         assert_eq!(made(Some(NOW + 4 * MINUTE)), NOW + 4 * MINUTE + 1);
         assert_eq!(made(Some(NOW + 6 * MINUTE)), NOW);
         assert_eq!(made(Some(NOW + 2_000_000 * MINUTE)), NOW);
+    }
+
+    /// An account that leaves has everybody signed out. An app that was let in before that,
+    /// and waits for the store with its settings, is not to hear that they were kept.
+    #[test]
+    fn settings_that_waited_while_the_account_left_are_refused() {
+        const DID: &str = "did:web:left.test";
+        let dir = crate::oauth_support::common::TempDir::new("settings-left");
+        let path = dir.file("s.db");
+        let store = Store::open(&path).unwrap();
+        let key = SigningKey::from_bytes(Curve::K256, &[1; 32]).unwrap();
+        let now = crate::oauth::unix_micros();
+        store.create_account(DID, &key, now).unwrap();
+        let account = store.account(DID).unwrap().unwrap();
+        let password = store.create_app_password(&account, "app", true, now);
+        let hostname = "pds.test".to_owned();
+        let app = App::new(store, crate::Config { hostname }).unwrap();
+        let sign_in = format!(
+            "{{\"identifier\":\"{DID}\",\"password\":\"{}\"}}",
+            password.unwrap()
+        );
+        let session = create_session(&app, &json_body(sign_in.as_bytes()).unwrap()).unwrap();
+        let Body::Bytes(session) = session.body else {
+            unreachable!()
+        };
+        let session = json_body(&session).unwrap();
+        let token = format!("Bearer {}", text(&session, "accessJwt").unwrap());
+        let auth = authenticate(
+            &app,
+            PUT_PREFERENCES,
+            &Credentials::Header(token),
+            Needs::Access,
+        );
+        let auth = auth.unwrap().unwrap();
+        let settings = json_body(b"{\"preferences\":[]}").unwrap();
+        assert!(put_preferences(&app, &auth, &settings).is_ok());
+
+        let other = rusqlite::Connection::open(&path).unwrap();
+        other
+            .execute_batch("BEGIN IMMEDIATE; DELETE FROM app_password")
+            .unwrap();
+        let leaves = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            other.execute_batch("COMMIT").unwrap();
+        });
+        let refused = put_preferences(&app, &auth, &settings).unwrap_err();
+        assert_eq!((refused.status, &*refused.error), (400, "InvalidToken"));
+        leaves.join().unwrap();
     }
 
     /// What was read of one body is let go of before the next is read, and not
