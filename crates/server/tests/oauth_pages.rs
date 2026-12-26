@@ -437,7 +437,7 @@ fn a_form_stays_at_this_server_but_where_it_is_the_answer_to_an_app() {
 #[test]
 fn the_places_that_are_not_there_yet_say_so() {
     let server = start("pages-not-yet");
-    for path in ["/account/passwords", "/power", "/box"] {
+    for path in ["/power", "/box"] {
         for reply in [
             open(&server, path),
             request(&server, "POST", path, FORM, "handle=x&password=y"),

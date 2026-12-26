@@ -7,8 +7,9 @@
 //! nowhere else.
 //!
 //! - [`asking`] is the page that asks.
-//! - [`places`] is how someone gets in and goes about, and the places
-//!   there are yet are [`account`] and [`apps`], the list of the apps they let in.
+//! - [`places`] is how someone gets in and goes about, and the places are
+//!   [`account`], [`apps`], the list of the apps they let in, and [`passwords`],
+//!   for the apps that ask for a password themselves.
 //! - [`power`] is what is shown of the battery and the panel.
 //! - [`door`] is what anybody sees who opens the server's address.
 //! - [`html`] is what all of them are made of.
@@ -22,6 +23,7 @@ mod apps;
 mod asking;
 mod door;
 mod html;
+mod passwords;
 mod places;
 mod power;
 
@@ -29,6 +31,7 @@ pub(super) use account::account;
 pub(super) use apps::sessions;
 pub(super) use asking::{ask, decide};
 pub(crate) use door::{front_door, not_found};
+pub(super) use passwords::passwords;
 pub(super) use places::{Place, ask_who};
 
 use super::{Call, Fault, Office, unix_micros};
@@ -281,9 +284,11 @@ fn only_account(store: &Store) -> Result<Option<Account>, solarpds_store::Error>
     Ok(accounts.pop().filter(|_| accounts.is_empty()))
 }
 
-/// A field of the form that has the account in it.
+/// A field that someone fills in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Field {
+    /// The name of a new app password.
+    New,
     /// The handle.
     Handle,
     /// The password.
@@ -390,7 +395,7 @@ fn say_wrong(html: &mut Html, field: Field, wrong: Option<&Wrong>) -> &'static s
         .say(&wrong.says)
         .put("</p>");
     match field {
-        Field::Handle => " aria-invalid=\"true\" aria-describedby=\"wrong\" autofocus",
+        Field::New | Field::Handle => " aria-invalid=\"true\" aria-describedby=\"wrong\" autofocus",
         Field::Password => " aria-invalid=\"true\" aria-describedby=\"wrong which\" autofocus",
     }
 }
@@ -404,6 +409,7 @@ fn wrong_first(html: &mut Html, nothing_done: Option<&'static str>, wrong: Optio
             html.put("<strong>").put(nothing_done).put("</strong> ");
         }
         html.say(&wrong.says).put(match wrong.at {
+            Field::New => " <a href=\"#new\">Go to the name</a></p>",
             Field::Handle => " <a href=\"#handle\">Go to the handle</a></p>",
             Field::Password => " <a href=\"#password\">Go to the password</a></p>",
         });

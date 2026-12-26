@@ -179,9 +179,10 @@ pub(crate) enum Route {
     Account,
     /// The page that lists the apps they are signed in to.
     Apps,
-    /// Where the app passwords are to be. Nothing is there yet, nor at the two after it.
+    /// The page of their app passwords.
     Passwords,
-    /// Where the owner of the box is to see its battery and its panel.
+    /// Where the owner of the box is to see its battery and its panel. Nothing is there
+    /// yet, nor at the one after it.
     Power,
     /// Where the owner of the box is to see how the server is.
     TheBox,
@@ -365,9 +366,9 @@ pub(crate) fn answer(office: Office<'_>, call: &Call, body: &[u8]) -> Response {
         (Route::Account, Method::Post) => pages::account(office, call, body),
         (Route::Apps, Method::Get) => pages::ask_who(office, Place::Apps),
         (Route::Apps, Method::Post) => pages::sessions(office, call, body),
-        (Route::Passwords | Route::Power | Route::TheBox, Method::Get | Method::Post) => {
-            pages::nothing_there(office)
-        }
+        (Route::Passwords, Method::Get) => pages::ask_who(office, Place::Passwords),
+        (Route::Passwords, Method::Post) => pages::passwords(office, call, body),
+        (Route::Power | Route::TheBox, Method::Get | Method::Post) => pages::nothing_there(office),
         _ => not_that_way(call.route),
     }
 }

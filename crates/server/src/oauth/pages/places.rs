@@ -25,7 +25,7 @@ const WEEK_SECS: u64 = 7 * 24 * 60 * 60;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "some of the places are not there yet")
+    expect(dead_code, reason = "the places of the box are not there yet")
 )]
 pub(in crate::oauth) enum Place {
     /// The account.
@@ -178,7 +178,8 @@ pub(super) fn enter(
                 },
             );
             // Whoever pressed a button that ends something has to know that it did not.
-            let nothing_done = (!field(form, "end")?.is_empty()).then_some("Nothing was changed.");
+            let pressed = !field(form, "end")?.is_empty() || !field(form, "revoke")?.is_empty();
+            let nothing_done = pressed.then_some("Nothing was changed.");
             // A page's own form has the DID, which few would know
             // for theirs in a field that asks for a handle.
             let name = account.as_ref().map_or(&*name, name_of);
@@ -196,7 +197,7 @@ pub(super) fn enter(
 
 /// Who has this handle and this account password, or what is wrong with the two. A ticket
 /// that stands for the password is made on the way.
-fn by_password(
+pub(super) fn by_password(
     office: Office<'_>,
     store: &Store,
     name: &str,
@@ -403,7 +404,7 @@ mod tests {
     fn the_places_of_an_account_ask_for_the_password_again_after_ten_minutes() {
         const DID: &str = "did:web:ada.test";
         with("places-ten", &[DID], |office, passwords| {
-            for route in [Route::Account, Route::Apps] {
+            for route in [Route::Account, Route::Apps, Route::Passwords] {
                 let call = Call {
                     route,
                     method: Method::Post,

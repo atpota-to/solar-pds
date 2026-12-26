@@ -117,7 +117,7 @@ fn list(
 /// Writes how many are signed in with an app password, and when the last of them was heard
 /// of: whatever is signed in comes for a new token every few hours that it is used, and
 /// that is good for as long from then on.
-fn signed_in(html: &mut Html, open: &PasswordSessions) {
+pub(super) fn signed_in(html: &mut Html, open: &PasswordSessions) {
     let often = match open.sessions {
         1 => "once",
         2 => "twice",
