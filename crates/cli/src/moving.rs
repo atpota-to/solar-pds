@@ -46,7 +46,7 @@ use solarpds_drisl::Value;
 use solarpds_repo::plc::{self, PDS_SERVICE, State};
 use solarpds_server::identity::{address, document, names};
 use solarpds_store::{Account, Store};
-use solarpds_syntax::SpaceRef;
+use solarpds_syntax::{Did, SpaceRef};
 use std::fmt;
 
 /// Says something to whoever runs the command: where the library's words go.
@@ -63,6 +63,14 @@ fn recommended(server: &Remote) -> Result<State, Failed> {
         error: None,
         words: format!("{}'s recommended credentials: {e}", server.base),
     })
+}
+
+/// The DID that the server at an address says is its own.
+pub(crate) fn server_did(address: &str) -> Result<String, String> {
+    let said = Remote::new(address).get("com.atproto.server.describeServer", &[])?;
+    let did = text_of(&said, "did").filter(|did| Did::new(did).is_ok());
+    did.map(str::to_owned)
+        .ok_or_else(|| format!("{address} does not say which server it is"))
 }
 
 /// Whether two states name the same key for an account's repo, which only the

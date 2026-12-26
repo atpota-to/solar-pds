@@ -7,7 +7,7 @@ use super::{
     either_goes_or_stays, handle_free, is_news, keep_identity, known_as, password_from_stdin, say,
     space_given, typed, writes_open,
 };
-use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_kem_key, new_signing_key, now_micros, open};
+use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_kem_key, new_signing_key, not_made, now_micros, open};
 use solarpds_drisl::{Cid, Key, Map, Value};
 use solarpds_repo::plc::{self, PDS_KIND, PDS_SERVICE, Service, State};
 use solarpds_repo::{Curve, PublicKey, SigningKey};
@@ -191,6 +191,7 @@ pub fn move_in(args: &[String]) -> Result<(), String> {
             "--plc" => directory = value("--plc")?,
             "--recovery-key" => recovery.push(value("--recovery-key")?.to_owned()),
             "--token" => token = Some(value("--token")?),
+            "--allow-http" => return Err(not_made("move-in --allow-http")),
             _ => plain.push(arg.as_str()),
         }
     }
