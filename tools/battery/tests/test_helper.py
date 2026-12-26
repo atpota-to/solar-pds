@@ -262,12 +262,37 @@ class Figures(unittest.TestCase):
         self.assertEqual(helper.figure(s, "power_out", helper.MOST_WATTS), 0)
         self.assertEqual(helper.figure(s, "battery_percentage", 100), 0)
 
+    def test_what_comes_from_the_wall_is_no_sun(self):
+        """For a panel on a USB-C port all that comes in is taken, less what the mains give."""
+        # As the library's own recordings have them: on the mains (403 W), and on USB-C (29 W).
+        for data, sun in ((dict(a5="029301", ac="020000", ad="029301"), 0),
+                          (dict(a5="020000", ac="020000", ad="021d00"), 29),
+                          (dict(a5="029301", ac="020000", ad="02b001"), 29),
+                          (dict(a5="029301", ac="020000", ad="029001"), 0),
+                          (dict(a5="02ffff", ac="020000", ad="021d00"), None),
+                          (dict(ac="020000", ad="021d00"), None),
+                          (dict(a5="020000", ac="020000"), None)):
+            self.assertEqual(helper.panel(self.station(**data), "power_in"), sun, data)
+        self.assertEqual(helper.panel(self.station(a5="029301", ac="020700", ad="029a01"),
+                                      "solar_power_in"), 7)
+        # The one without a mains input has no figure for it either.
+        s = SolixBLE.C300DC(FOUND)
+        with mock.patch.object(SolixBLE.C300DC, "power_in", 29):
+            self.assertEqual(helper.panel(s, "power_in"), 29)
+
     def test_every_model_named_is_there_with_battery_and_sun(self):
         for name in helper.MODELS:
             for wanted in ("battery_percentage", "solar_power_in"):
                 self.assertIsInstance(getattr(getattr(SolixBLE, name), wanted), property)
         without = [n for n in helper.MODELS if not hasattr(getattr(SolixBLE, n), "power_out")]
         self.assertEqual(without, ["F2000"])
+        # docs/battery.md, "other models", goes by these.
+        without = [n for n in helper.MODELS if not hasattr(getattr(SolixBLE, n), "power_in")]
+        self.assertEqual(without, ["C1000G2", "F2000", "F3800"])
+        without = [n for n in helper.MODELS if not hasattr(getattr(SolixBLE, n), "ac_power_in")]
+        self.assertEqual(without, ["C300DC"])
+        without = [n for n in helper.MODELS if not hasattr(getattr(SolixBLE, n), "get_status_update")]
+        self.assertEqual(without, ["C300DC", "C1000G2", "F2000", "F3800"])
 
 
 class OnlyWatching(unittest.IsolatedAsyncioTestCase):
@@ -674,8 +699,10 @@ class AgainstTheStandIn(unittest.TestCase):
 
     def test_settings_that_are_wrong_end_it(self):
         for words in (["watch", "somewhere", "--model", "C300"], ["watch", "F4:9D:8A:00:00:01"],
-                      ["watch", "F4:9D:8A:00:00:01", "--model", "SolixBLEDevice"], []):
-            p = subprocess.run([sys.executable, "-I", PROGRAM, *words], capture_output=True)
+                      ["watch", "F4:9D:8A:00:00:01", "--model", "SolixBLEDevice"],
+                      ["watch", "F4:9D:8A:00:00:01", "--model", "F3800", "--sun", "power_in"], []):
+            p = subprocess.run([sys.executable, "-I", PROGRAM, *words], capture_output=True,
+                               env=self.env, timeout=20)
             self.assertEqual(p.returncode, 2, words)
 
 

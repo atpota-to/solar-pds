@@ -133,6 +133,16 @@ def figure(station, name, most, least=0):
     return value if known else None
 
 
+def panel(station, name):
+    """What the panel gives, or None. One on a USB-C port has no figure for itself, only the
+    one for all that comes in. What comes from the wall is taken off that: it is no sun."""
+    watts = figure(station, name, MOST_WATTS)
+    if name == "power_in" and watts is not None and hasattr(type(station), "ac_power_in"):
+        wall = figure(station, "ac_power_in", MOST_WATTS)
+        watts = None if wall is None else max(0, watts - wall)
+    return watts
+
+
 def reading(battery, means, zone):
     """The line that is handed over, or None if there is nothing to say."""
     words = [] if battery is None else [f"--battery {round(battery)}"]
@@ -216,8 +226,8 @@ class Watch:
             if opened and heard - opened > self.quiet:
                 self.failed = 0
             self.battery = figure(station, "battery_percentage", 100)
-            watts = {"sun": self.sun, "draw": "power_out"}
-            self.means.heard(heard, {n: figure(station, p, MOST_WATTS) for n, p in watts.items()})
+            draw = figure(station, "power_out", MOST_WATTS)
+            self.means.heard(heard, {"sun": panel(station, self.sun), "draw": draw})
             if self.show:
                 show(station)
 
@@ -362,11 +372,14 @@ def main():
         c.add_argument("address", type=address)
         c.add_argument("--model", choices=MODELS, required=True)
         c.add_argument("--sun", choices=("solar_power_in", "power_in"), default="solar_power_in",
-                       help="which figure is the sun: power_in for a panel on a USB-C port")
+                       help="which figure is the sun: power_in for a panel on a USB-C port, "
+                       "which is all that comes in but for the mains")
         c.add_argument("--every", type=float, default=300, help="seconds between readings")
         if name == "watch":
             c.add_argument("--to", metavar="SOCKET", help="where readings go; else the screen")
     options = parser.parse_args()
+    if options.command != "scan" and not hasattr(getattr(SolixBLE, options.model), options.sun):
+        parser.error(f"the library has no {options.sun} for the {options.model}")
     logging.basicConfig(format="%(message)s", level=logging.INFO)
     # The library logs a page at every failed try, and at debug the station's
     # serial number and the key of the session.

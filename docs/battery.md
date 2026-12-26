@@ -101,7 +101,9 @@ session. Close the app on the phone.
    session", go by the first line of [the table](#what-to-look-for-on-a-real-station).
 
 5. **Write it down.** `sudo install -m 644 solarpds-battery.conf /etc/`, and the address and
-   the model go in there. For a panel on a USB-C port, `MORE=--sun power_in`.
+   the model go in there. For a panel on a USB-C port, `MORE=--sun power_in`: that is all
+   that comes in, less what comes from the wall. A charger on another of those ports would
+   count as sun.
 
 6. **Start it.**
 
@@ -132,7 +134,7 @@ nobody has seen any of it yet.
 | --- | --- | --- | --- |
 | 1 | `look`, as in step 4 above | `connected to the station`, within half a minute, and a line of figures | "Would not open a session": run it again and press the station's Bluetooth button quickly several times. If that fails as well, the firmware is too new for this version, and no other step is worth trying. Until there is a newer helper, [something else](#something-else-than-an-anker) has to read, such as a plug between the wall and the station. "It is not found": the button until its light blinks, the app closed, a metre away |
 | 2 | Watch the station while `look` runs. End it and start it again, five times | Nothing on it changes: the sockets, the 12 V, the light, the display, the timers | Stop here, [take the helper away](#afterwards), and say what changed in an [issue](https://github.com/atpota-to/solar-pds/issues). This is the most important one |
-| 3 | Plug in a lamp, then the panel | Battery, in and out are those on the display. The panel moves `solar_power_in`. | The panel moves a `usb_c` figure and `power_in`: `MORE=--sun power_in`. Figures that fit nothing: another `--model` |
+| 3 | Plug in a lamp, then the panel, then the station's own mains cable | Battery, in and out are those on the display. The panel moves `solar_power_in`. The mains move `ac_power_in`, and `power_in` by as much | The panel moves a `usb_c` figure and `power_in`: `MORE=--sun power_in`. Figures that fit nothing: another `--model` |
 | 4 | Leave `look` running for ten minutes with a steady load | A line every two minutes at the latest, by itself | "Connected, but it says nothing": this station does not answer when it is asked. The helper connects anew each time, which it does not log again, and the hours will have gaps |
 | 5 | Steps 5 and 6 above. After ten minutes `sudo systemctl kill -s KILL solarpds-battery` | The log has `connected to the station` again after five minutes or a little more | "It is not found", and goes on so: Linux still holds the old connection. `sudo systemctl restart bluetooth` lets it go |
 | 6 | `sudo systemctl stop solarpds-battery` for a night, and `scan` in the morning | The station is still found | The button brings it back, or only switching it off and on does. If it is the latter, never leave the helper stopped for long, and keep in mind what else that switches off |
