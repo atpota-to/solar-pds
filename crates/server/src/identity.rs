@@ -31,8 +31,8 @@ pub use follow::{Follow, to_follow};
 pub use look::{Look, changed_by_others, finding, has_other_keys};
 pub use round::{EACH, everybody, is_asked, say_standing};
 pub use settling::{End, Ending, Halt, Place, Present, Settling, key_of_ours, told};
-pub(crate) use standing::LEFT_THERE;
 pub use standing::standing;
+pub(crate) use standing::{LEFT_THERE, elsewhere};
 pub use wanted::{Part, SPACES_METHOD};
 
 use crate::oauth::outside::Network;

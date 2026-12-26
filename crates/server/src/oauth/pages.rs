@@ -39,6 +39,7 @@ pub(super) use power::power;
 pub(super) use the_box::the_box;
 
 use super::{Call, Fault, Office, unix_micros};
+use crate::identity::elsewhere;
 use crate::respond::Response;
 use html::{Frame, Html, Who, cut, page};
 use places::Let;
@@ -199,6 +200,26 @@ fn host_of(origin: &str) -> &str {
     origin.strip_prefix("https://").unwrap_or(origin)
 }
 
+/// How an account is, in a few words without a full stop, and whether there is any use in
+/// switching it on or off here.
+fn how_it_is(
+    store: &Store,
+    did: &str,
+    is_active: bool,
+    here: &str,
+) -> Result<(String, bool), solarpds_store::Error> {
+    if is_active {
+        // As while a tool copies it to another server.
+        let no = store.no_writes(did, unix_micros())?;
+        let but = no.map(|why| format!("Active, but {why}"));
+        return Ok((but.unwrap_or_else(|| "Active".to_owned()), true));
+    }
+    Ok(match elsewhere(store, did, here)? {
+        Some(there) => (there, false),
+        None => ("Switched off".to_owned(), true),
+    })
+}
+
 /// Refuses a form that another site sent.
 ///
 /// It would do that site no good without the password, and is refused all the
@@ -357,6 +378,14 @@ fn check(
         return Ok(Ok((account, hash)));
     }
     if store.account_password_hash(&account)?.is_none() {
+        // One that has moved away has none any more.
+        if store.account_status(&account)?.is_some() {
+            return wrong(
+                "This account is not active on this server, and has no password here. If it has \
+                 moved, sign in where it lives now. If not, whoever runs this server can make a \
+                 password, with the command solarpds password.",
+            );
+        }
         return wrong(
             "This account has no account password yet. Whoever runs this server can make one, \
              with the command solarpds password.",

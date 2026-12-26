@@ -5,6 +5,7 @@
 
 mod wishes;
 
+use crate::identity::elsewhere;
 use crate::moving::tests::known::{self, HANDLE, HERE, THERE, World, a_key, did_key, see};
 use crate::oauth_support::{Reply, common, now};
 use crate::space_support::send;
@@ -828,10 +829,14 @@ fn whoever_was_signed_in_is_not_once_the_account_has_left() {
     // The tool is done before the directory shows it. What was signed is as good as sent.
     assert_eq!(home.post(DEACTIVATE, &token, &json!({})).status, 200);
     assert!(home.before().operation.is_some());
+    let store = &home.world.store;
+    let is_where = || elsewhere(store, home.did(), "https://old.example.com").unwrap();
+    assert_eq!(is_where().unwrap(), "On its way to new.example.net");
     assert!(is_in(&app) && is_in(&token));
     home.directory.take(home.did(), &operation);
     assert_eq!(home.post(DEACTIVATE, &token, &json!({})).status, 200);
     assert!(!is_in(&app) && !is_in(&token));
+    assert_eq!(is_where().unwrap(), "Lives at new.example.net now");
     assert_eq!(home.try_password(&password).status, 401);
     assert!(home.before().operation.is_none() && home.before().door.is_none());
 }

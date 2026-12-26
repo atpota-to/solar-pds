@@ -2,6 +2,7 @@
 //! way for its DID, and why nothing can be written to it. By what the store has: nobody is
 //! asked.
 
+use super::same_address;
 use solarpds_repo::datetime;
 use solarpds_store::{Door, Error, Operation, Store, Then};
 
@@ -27,6 +28,26 @@ pub fn standing(store: &Store, did: &str, now_micros: u64) -> Result<Vec<String>
         ));
     }
     Ok(lines)
+}
+
+/// Where an account that is not active here is, or is going, for a page of the server at this
+/// address: in a few words, without a full stop. `None` for one that is only switched off, as
+/// far as the store knows.
+pub(crate) fn elsewhere(store: &Store, did: &str, here: &str) -> Result<Option<String>, Error> {
+    let tell = |before: &str, server: &str, after: &str| {
+        let server = solarpds_fetch::printable(server.as_bytes(), 200);
+        let host = server.strip_prefix("https://").unwrap_or(&server);
+        Some([before, host, after].concat())
+    };
+    let kept = store.before(did)?.operation;
+    if let Some(kept) = kept.filter(|kept| kept.maker.then() == Then::Leave) {
+        let to = kept.signed.state().pds().unwrap_or("no server");
+        return Ok(tell("On its way to ", to, ""));
+    }
+    let known = store.known(did)?.chain;
+    let server = known.as_ref().and_then(|chain| chain.server());
+    let server = server.filter(|server| !same_address(server, here));
+    Ok(server.and_then(|server| tell("Lives at ", server, " now")))
 }
 
 /// What there is to say of a door.

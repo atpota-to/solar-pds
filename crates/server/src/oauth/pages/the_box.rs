@@ -8,13 +8,14 @@
 //! How much room is left on the disk is not here. The standard library does not ask for
 //! that, so the page has the line that does.
 
+use super::how_it_is;
 use super::html::{Html, day, typed};
 use super::places::{Place, owners};
 use super::power::{Said, Span, tell};
 use crate::oauth::{Call, Office};
 use crate::respond::Response;
 use solarpds_fetch::clock::{Wrong, wrong};
-use solarpds_store::AllHere;
+use solarpds_store::{AccountHere, AllHere};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -42,7 +43,13 @@ pub(in crate::oauth) fn the_box(office: Office<'_>, call: &Call, body: &[u8]) ->
             let here = store.here(now.micros, MOST)?;
             server(html, is_open, now.wall(None), wrong().as_ref(), up_secs);
             room(html, store.path(), &here);
-            accounts(html, &here);
+            html.put("<h2>Accounts</h2><ul class=\"f\">");
+            let origin = &office.memory.origin;
+            for account in &here.accounts {
+                let (says, _) = how_it_is(store, &account.did, account.active, origin)?;
+                one_account(html, account, &says);
+            }
+            html.put("</ul>");
             if here.more {
                 html.put("<p class=\"soft\">The first 100. This prints all of them:</p>");
                 typed(html, "accounts", Some(store.path())).put("</pre>");
@@ -170,38 +177,29 @@ fn room(html: &mut Html, store: &Path, here: &AllHere) {
     );
 }
 
-/// Writes who has an account.
-fn accounts(html: &mut Html, here: &AllHere) {
-    html.put("<h2>Accounts</h2><ul class=\"f\">");
-    for account in &here.accounts {
-        let wrote = account.wrote.map_or("No records".into(), |at| {
-            "Last wrote on ".to_owned() + &day(at)
-        });
-        tell(
-            html,
-            "<li><strong>\u{1}</strong><p class=\"soft\"><code>\u{1}</code><br>\u{1}. \u{1}. Apps: \u{1}. Pictures and videos: \u{1}.</p></li>",
-            &[
-                Said::Text(account.handle.as_deref().unwrap_or("no handle")),
-                Said::Text(&account.did),
-                Said::Text(if account.active {
-                    "Active"
-                } else {
-                    "Switched off"
-                }),
-                Said::Text(&wrote),
-                Said::Number(account.apps),
-                Said::Bytes(account.file_bytes),
-            ],
-        );
-    }
-    html.put("</ul>");
+/// Writes who has an account, and how it is.
+fn one_account(html: &mut Html, account: &AccountHere, says: &str) {
+    let wrote = account.wrote.map_or("No records".into(), |at| {
+        "Last wrote on ".to_owned() + &day(at)
+    });
+    tell(
+        html,
+        "<li><strong>\u{1}</strong><p class=\"soft\"><code>\u{1}</code><br>\u{1}. \u{1}. Apps: \u{1}. Pictures and videos: \u{1}.</p></li>",
+        &[
+            Said::Text(account.handle.as_deref().unwrap_or("no handle")),
+            Said::Text(&account.did),
+            Said::Text(says),
+            Said::Text(&wrote),
+            Said::Number(account.apps),
+            Said::Bytes(account.file_bytes),
+        ],
+    );
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use solarpds_store::AccountHere;
     use std::time::Duration;
 
     /// What is to be read of the lines that this writes.
@@ -401,16 +399,17 @@ mod tests {
         }
 
         let mut html = Html::new();
-        accounts(&mut html, &here);
+        for account in &here.accounts {
+            one_account(&mut html, account, "Active");
+        }
         assert_eq!(
             html.text().replace('\u{a0}', "_"),
-            "<h2>Accounts</h2><ul class=\"f\">\
-             <li><strong>ada.example.com</strong><p class=\"soft\">\
+            "<li><strong>ada.example.com</strong><p class=\"soft\">\
              <code>did:web:ada.example.com</code><br>Active. Last wrote on 26_Dec_2026. \
              Apps: 3. Pictures and videos: 2900_MB.</p></li>\
              <li><strong>no handle</strong><p class=\"soft\">\
-             <code>did:web:&lt;b&gt;.example.com</code><br>Switched off. No records. \
-             Apps: 0. Pictures and videos: under 1_MB.</p></li></ul>"
+             <code>did:web:&lt;b&gt;.example.com</code><br>Active. No records. \
+             Apps: 0. Pictures and videos: under 1_MB.</p></li>"
         );
 
         // The folder is the one that the store is in, as a shell takes it.

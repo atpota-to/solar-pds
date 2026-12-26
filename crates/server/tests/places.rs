@@ -17,9 +17,9 @@ use oauth_support::{
     read_reply, request, start,
 };
 use serde_json::json;
-use solarpds_drisl::sha256;
+use solarpds_drisl::{from_json, sha256};
 use solarpds_repo::token::base64url;
-use solarpds_store::{AppPassword, PowerState, Store};
+use solarpds_store::{AppPassword, PowerState, Seen, Store};
 use std::io::Write;
 
 /// What a browser sends with a form.
@@ -300,6 +300,7 @@ fn an_account_is_shown_with_its_records_and_the_lines_to_type() {
     assert!(!text.contains("solarpds owner"), "{text}");
 
     // It is active while it is copied to another server, and yet nothing can be written.
+    store.set_owner(Some(&account)).unwrap();
     let run = [7; 16];
     store
         .hold_writes(DID, &run, false, now() * 1_000_000)
@@ -307,6 +308,10 @@ fn an_account_is_shown_with_its_records_and_the_lines_to_type() {
     let text = body(&enter(&server, "/account"));
     let copied = "<span>Active, but this account is being copied to another server, and nothing";
     assert!(text.contains(copied), "{text}");
+    let text = body(&enter(&server, "/box"));
+    let copied = "<br>Active, but this account is being copied to another server, and nothing";
+    assert!(text.contains(copied), "{text}");
+    store.set_owner(None).unwrap();
     store.let_writes(DID, &run).unwrap();
 
     store.deactivate(DID, now() * 1_000_000).unwrap();
@@ -314,6 +319,44 @@ fn an_account_is_shown_with_its_records_and_the_lines_to_type() {
     assert!(text.contains("<span>Switched off. Relays have been told"));
     assert!(text.contains(&format!("<pre>solarpds activate &lt;store&gt; {DID}</pre>")));
     assert!(!text.contains("getRepo"), "{text}");
+}
+
+/// Whoever has moved looks here once more, and hears where their account is.
+#[test]
+fn an_account_that_lives_elsewhere_is_not_said_to_be_switched_off() {
+    let mut server = start("places-moved-away");
+    let store = server.store();
+    let account = store.account(DID).unwrap().unwrap();
+    store.set_owner(Some(&account)).unwrap();
+    store.deactivate(DID, now() * 1_000_000).unwrap();
+    // It has left, and whoever found that out noted it.
+    let document = from_json(json!({"id": DID}).to_string().as_bytes()).unwrap();
+    let there = Some("https://new.example.net");
+    let seen = Seen::of_document(&document, there, None).unwrap();
+    let time = now() * 1_000_000;
+    let before = store.before(DID).unwrap();
+    store.left(&before, &seen, time).unwrap();
+    // The password has gone with it, and whoever runs the server may make another.
+    let text = body(&enter(&server, "/account"));
+    assert!(
+        text.contains("This account is not active on this server, and has no password here."),
+        "{text}"
+    );
+    server.password = store.set_account_password(&account, false, time).unwrap();
+
+    let text = body(&enter(&server, "/account"));
+    assert!(
+        text.contains("<span>Lives at new.example.net now. "),
+        "{text}"
+    );
+    for wrong in ["Hosted on", "Switched off", "solarpds activate"] {
+        assert!(!text.contains(wrong), "{wrong} in {text}");
+    }
+    let text = body(&enter(&server, "/box"));
+    assert!(
+        text.contains("<br>Lives at new.example.net now. "),
+        "{text}"
+    );
 }
 
 #[test]

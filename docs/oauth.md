@@ -55,11 +55,11 @@ With the account password, in a browser, at this server's own address:
 
 | | |
 | --- | --- |
-| `/account` | who you are here, all your records as a file to download, and the command for a new password and for switching the account off, for whoever runs the server |
+| `/account` | who you are here, all your records as a file to download, and the command for a new password and for switching the account off, for whoever runs the server. An account that has moved away, or is about to, has the server it is at or going to, and no such command |
 | `/account/apps` | the apps let in, each with a button that signs it out, and how often each app password is in use |
 | `/account/passwords` | the app passwords, each with a button that revokes it, and a form that makes one |
 | `/power` | the battery, the panel and what is drawn: the last reading, 24 hours and seven days, from [the readings](power.md#readings-of-the-battery-and-the-panel) |
-| `/box` | the machine and the server as they are just now, and everybody who has an account here: when each last wrote, how many apps are signed in, how much room the pictures and videos take |
+| `/box` | the machine and the server as they are just now, and everybody who has an account here: whether it is active or where it lives now, when each last wrote, how many apps are signed in, how much room the pictures and videos take |
 
 The last two are for [the owner of the box](power.md#who-sees-them) only, and
 anybody else who signs in there is told so. `/`, the front door, is for everybody:
