@@ -451,15 +451,20 @@ only now and then where an account is.
 **Run the same command again.** That holds for every one on this page, whatever
 stopped it: the line, the power, Ctrl-C, or a directory that did not answer. Each
 keeps what it has sent until it knows what became of it, and never sends a second
-one in its place. An account is active at one server at a time or, while nobody
-knows, at none.
+one in its place. Once a move is made, that command also does the last step, which is
+at the other server: one that is stopped just before it leaves the account active at
+neither server after `move-out`, and at both after `move-in`.
 
 - `solarpds accounts store.db` says what is under way for each account, and which
   command goes on with it.
 - **To call it off** there is `--close`: `solarpds move-out store.db <did> --close`,
   the same with `let-in` and `let-out`, and `solarpds plc change store.db <did>
   --close`. If something was sent, it has the directory take back what it can. Where
-  that is refused, `--forget` lets go of it, and says who could still send it.
+  that is refused, `--forget` lets go of it, and says who could still send it. Where
+  the move is made already it says that this is too late, and what finishes it.
+- **A `move-in` after its first run** has sent nothing. The account is as it was at the
+  old server, and there is only a copy of it here, which `solarpds delete-account
+  store.db <did>` removes.
 - An account whose DID names this server and that is not active here: `solarpds
   activate store.db <did>`, which asks the directory first.
 - `this account is being copied to another server`, in an app: a move is under way.

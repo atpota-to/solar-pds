@@ -158,6 +158,81 @@ fn an_account_that_moved_unseen_is_made_active_nowhere_until_it_is_seen() {
     assert_eq!(notes(&scene.other.store(), &scene.did, &own), ["one"]);
 }
 
+/// Whoever calls off a move that is made already is told so, and what is left to do: nobody
+/// serves the account until then.
+#[test]
+fn a_move_out_that_has_landed_is_not_called_off() {
+    let scene = Scene::going("too-late-out");
+    let accounts = || pasted(&scene.dir, "solarpds accounts here.db").done();
+    stale(&scene);
+    scene.leave(&[]).stopped(&["is inactive here until it is"]);
+    // As long as nobody knows where it is, there is one thing to do and not two.
+    let said = accounts();
+    says(&said, "`solarpds move-out` is on its way");
+    says(&said, "unless the directory has taken it");
+    assert!(!said.contains("solarpds activate"), "{said}");
+    straight(&scene);
+    let args = ["move-out", "here.db", &scene.did, "--close", "--plc"];
+    let args = [&args[..], &[&scene.directory.url]].concat();
+    let activate = format!("solarpds activate <store> {}", scene.did);
+    scene.run(args, &[]).stopped(&[
+        "has landed",
+        "too late to call off",
+        "is active at neither server",
+        "without --close finishes it",
+        &activate,
+    ]);
+    let so = whereabouts(&scene);
+    assert!(!so.here && !so.there && so.named_there, "{so:?}");
+    let said = accounts();
+    says(&said, &format!("its DID names {}", scene.other.url));
+    says(&said, "If it is not active there");
+    scene.leave(&[]).done();
+    assert!(whereabouts(&scene).there);
+}
+
+/// The other way round it may be active at both.
+#[test]
+fn a_move_in_that_has_landed_is_not_called_off() {
+    let scene = Scene::coming("too-late-in");
+    taken_unanswered(&scene);
+    let args = ["let-in", "here.db", &scene.did, "--close", "--plc"];
+    let args = [&args[..], &[&scene.directory.url]].concat();
+    let said = scene.run(args, &[]).stopped(&[
+        "has landed",
+        "too late to call off",
+        "is active here now, and may be so still at the server that it came from",
+        "The same `solarpds move-in` once more",
+    ]);
+    assert!(!said.contains("no door"), "{said}");
+    let so = whereabouts(&scene);
+    assert!(so.here && so.there, "{so:?}");
+    scene.finish().done();
+    let so = whereabouts(&scene);
+    assert!(so.here && !so.there, "{so:?}");
+}
+
+/// What the first run of a `move-in` leaves is no account that is in use, and whoever looks
+/// is told what it is and how to be rid of it.
+#[test]
+fn a_move_in_that_was_begun_is_listed_with_the_way_to_give_it_up() {
+    let scene = Scene::coming("begun");
+    scene.copy().done();
+    let said = pasted(&scene.dir, "solarpds accounts here.db").done();
+    let gives_up = format!("solarpds delete-account here.db {}", scene.did);
+    says(
+        &said,
+        "its DID names https://other.test. It was copied here",
+    );
+    says(&said, &gives_up);
+    let gives_up = format!("{gives_up} --yes --plc {}", scene.directory.url);
+    pasted(&scene.dir, &gives_up).done();
+    scene.copy().done();
+    scene.finish().done();
+    let said = pasted(&scene.dir, "solarpds accounts here.db").done();
+    assert!(!said.contains("was copied here"), "{said}");
+}
+
 /// The directory took the operation, a 400 came back for it, and then nobody can be asked:
 /// whoever made the account active here again could have it active in two places.
 #[test]

@@ -1,17 +1,18 @@
 //! The `accounts` command: who is here, who was, and what is on its way for each.
 
+use crate::moving::typed;
 use crate::{USAGE, now_micros, open};
 use solarpds_repo::datetime;
 use solarpds_server::identity::standing;
-use solarpds_store::{Error, Here, Store};
+use solarpds_store::{Account, Error, Here, Store};
 
 /// The command. Nobody is asked for anything: what it says of a DID is what the last look at
 /// it found, which the server does.
 pub fn accounts(args: &[String]) -> Result<(), String> {
-    let [store] = args else {
+    let [path] = args else {
         return Err(USAGE.into());
     };
-    let store = open(store, false)?;
+    let store = open(path, false)?;
     let now = now_micros()?;
     let words = |e: Error| e.to_string();
     for did in store.account_dids().map_err(words)? {
@@ -24,7 +25,7 @@ pub fn accounts(args: &[String]) -> Result<(), String> {
             account.rev, account.commit
         );
         // What is kept of one that cannot be read is no reason to say nothing of the others.
-        if let Err(why) = say_more(&store, &did, now) {
+        if let Err(why) = say_more(&store, path, &account, now) {
             println!("  {why}");
         }
     }
@@ -74,7 +75,8 @@ fn say_standing(store: &Store, did: &str, now: u64) -> Result<(), Error> {
 }
 
 /// Says of an account what is not in its first line.
-fn say_more(store: &Store, did: &str, now: u64) -> Result<(), Error> {
+fn say_more(store: &Store, path: &str, account: &Account, now: u64) -> Result<(), Error> {
+    let did = &account.did;
     let before = store.before(did)?;
     let is_active = before.account == Here::Active;
     println!(
@@ -87,18 +89,35 @@ fn say_more(store: &Store, did: &str, now: u64) -> Result<(), Error> {
     );
     say_standing(store, did, now)?;
     let known = store.known(did)?;
-    let ours = before.signing_key();
-    let names_it = known.chain.is_some_and(|chain| {
-        chain.signing_key().is_some() && chain.signing_key() == ours.as_deref()
-    });
     match (known.looked, known.found) {
+        // It has been made active since.
+        (Some(_), Some(found)) if is_active && found.ends_with("solarpds activate") => {}
         (Some(at), Some(found)) => println!("  looked at on {}: {found}", datetime(at)),
-        // It may have become inactive since.
-        (Some(at), None) if is_active || !names_it => {
-            println!("  looked at on {}: nothing to see to", datetime(at));
-        }
-        (None, None) if is_active || !names_it => {}
-        _ => println!("  its DID names it here: `solarpds activate` has it active"),
+        (Some(at), None) => println!("  looked at on {}: nothing to see to", datetime(at)),
+        _ => {}
+    }
+    // What is on its way says by itself what goes on with it.
+    let Some(chain) = known
+        .chain
+        .filter(|_| !is_active && before.operation.is_none())
+    else {
+        return Ok(());
+    };
+    let server = chain.server().unwrap_or("no server");
+    let server = solarpds_fetch::printable(server.as_bytes(), 200);
+    if chain.signing_key().is_some() && chain.signing_key() == before.signing_key().as_deref() {
+        println!("  its DID names it here: `solarpds activate` has it active");
+    } else if known.import == Some(account.commit) {
+        println!(
+            "  its DID names {server}. It was copied here, and is not in use here. If it is to come, \
+             the same command as before goes on with that. If not: `solarpds delete-account {} {did}`",
+            typed(path)
+        );
+    } else {
+        println!(
+            "  its DID names {server}. If it is not active there, the same `solarpds move-out` as \
+             before finishes that, or `solarpds activate` at that machine if it is a Solar PDS"
+        );
     }
     Ok(())
 }

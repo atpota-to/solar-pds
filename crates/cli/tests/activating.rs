@@ -91,7 +91,8 @@ fn an_account_whose_did_was_ended_or_has_no_key_of_the_servers_stays_as_it_is() 
         "--recovery-key",
         &did_key(1),
     ];
-    scene.run(&change).done();
+    // Somebody has changed the keys, and that is not looked past unasked.
+    scene.run_saying(&change, "yes\n").done();
     scene.run(&activate).done();
     assert!(scene.has("here.db", &did).1);
 
