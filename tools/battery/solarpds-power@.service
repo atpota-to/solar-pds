@@ -8,7 +8,9 @@ CollectMode=inactive-or-failed
 PartOf=solarpds.service
 
 [Service]
-ExecStart=/usr/local/bin/solarpds power /var/lib/solarpds/store.db -
+# With the `-` in front, a reading that is refused is no failure of this unit, which would
+# be two lines in the log each time. What was wrong the command says to the one who asked.
+ExecStart=-/usr/local/bin/solarpds power /var/lib/solarpds/store.db -
 User=solarpds
 Group=solarpds
 StandardInput=socket

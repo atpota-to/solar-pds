@@ -86,22 +86,30 @@ class Means:
     """Means over time of figures that are told now and then, at uneven times.
 
     A figure holds from the moment it was told until the next is told, and up to now
-    while the connection stands, since a station tells what changes. What came after the
-    last word before a connection was lost is left out, and never guessed.
+    while the connection stands, since a station tells what changes. But it holds for no
+    more than `holds` seconds without another word, whatever the reason. What came after
+    the last word before a connection was lost is left out, and never guessed.
     """
 
-    def __init__(self):
+    def __init__(self, holds):
+        self.holds = holds
         self.sums = {}
         self.last = None
 
     def heard(self, now, figures):
+        self.count(now)
+        self.last = (now, now + self.holds, figures)
+
+    def count(self, now):
+        """Adds what was told last, from where it was added up to until now."""
         if self.last:
-            since, held = self.last
+            since, until, held = self.last
+            more = min(now, until) - since
             for name, value in held.items():
                 if value is not None:
                     total, seconds = self.sums.get(name, (0.0, 0.0))
-                    self.sums[name] = (total + value * (now - since), seconds + now - since)
-        self.last = (now, figures)
+                    self.sums[name] = (total + value * more, seconds + more)
+            self.last = (now, until, held) if now < until else None
 
     def lost(self):
         """The connection is gone: what was told last holds no longer."""
@@ -109,8 +117,7 @@ class Means:
 
     def take(self, now):
         """Each mean with the seconds that it covers, up to now, and starts again."""
-        if self.last:
-            self.heard(now, self.last[1])
+        self.count(now)
         means = {n: (total / s, s) for n, (total, s) in self.sums.items() if s > 0}
         self.sums = {}
         return means
@@ -124,6 +131,23 @@ def figure(station, name, most, least=0):
         return None
     known = isinstance(value, (int, float)) and least <= value <= most
     return value if known else None
+
+
+def panel(station, name):
+    """What the panel gives, or None. One on a USB-C port has no figure for itself, only the
+    one for all that comes in. What comes from the wall is taken off that: it is no sun."""
+    watts = figure(station, name, MOST_WATTS)
+    if name == "power_in" and watts is not None and hasattr(type(station), "ac_power_in"):
+        wall = figure(station, "ac_power_in", MOST_WATTS)
+        watts = None if wall is None else max(0, watts - wall)
+    return watts
+
+
+def zone_now():
+    """How far the clock on the wall is from UTC. Without the first line it would be what it
+    was when this program started, whatever somebody has set since."""
+    time.tzset()
+    return time.strftime("%z")
 
 
 def reading(battery, means, zone):
@@ -152,12 +176,13 @@ class Watch:
         self.to = getattr(options, "to", None)
         self.every = options.every
         # The library calls at every change. Between, at 300 s: look every 30 s, ask after
-        # 60 s of silence, give up after 120 s.
+        # 60 s of silence, give up after 120 s, or 300 s if there is no question.
         self.tick = min(30, options.every / 10)
         self.quiet = options.every / 5
+        self.patience = 2 * self.quiet if self.question else options.every
         self.failed = 0
         self.battery = None
-        self.means = Means()
+        self.means = Means(self.patience + self.tick)
         self.said = {}
 
     def say(self, about, text):
@@ -171,6 +196,9 @@ class Watch:
         while True:
             try:
                 await self.visit()
+            except TimeoutError:
+                self.say("station", "no word from the station: "
+                                    "Bluetooth on this machine does not answer")
             except Exception as e:
                 self.say("station", f"no word from the station: {short(str(e)) or repr(e)}")
             wait = WAITS[min(self.failed, len(WAITS) - 1)]
@@ -178,11 +206,17 @@ class Watch:
             await asyncio.sleep(wait)
 
     async def visit(self):
-        """Finds the station, connects, and listens. Ends by raising why it ended."""
+        """Finds the station, connects, and listens. Ends by raising why it ended, or by
+        returning if the station said nothing.
+
+        bluetoothd can be there and answer nothing. Where the library has no limit of its
+        own it would then wait for ever, so there is one here round each thing asked of it.
+        """
         # BlueZ keeps the connection of a program that was killed, and a station
         # that is connected cannot be found.
         await close_stale_connections_by_address(self.address)
-        found = await BleakScanner.find_device_by_address(self.address, timeout=20)
+        async with asyncio.timeout(60):
+            found = await BleakScanner.find_device_by_address(self.address, timeout=20)
         if found is None:
             raise ConnectionError("it is not found (off, too far, or the phone has it?)")
         station = self.model(found)
@@ -199,15 +233,16 @@ class Watch:
             if opened and heard - opened > self.quiet:
                 self.failed = 0
             self.battery = figure(station, "battery_percentage", 100)
-            watts = {"sun": self.sun, "draw": "power_out"}
-            self.means.heard(heard, {n: figure(station, p, MOST_WATTS) for n, p in watts.items()})
+            draw = figure(station, "power_out", MOST_WATTS)
+            self.means.heard(heard, {"sun": panel(station, self.sun), "draw": draw})
             if self.show:
                 show(station)
 
         station.add_callback(look)
         try:
-            with contextlib.suppress(BleakError):  # it hung up in the middle
-                await station.connect(max_attempts=2)
+            async with asyncio.timeout(240):  # its own limits, where it has any, come to less
+                with contextlib.suppress(BleakError):  # it hung up in the middle
+                    await station.connect(max_attempts=2)
             if not station.negotiated:
                 raise ConnectionError("it is there, but would not open a session")
             if not isinstance(station._client, WatchOnly):
@@ -219,22 +254,28 @@ class Watch:
             while station.negotiated:
                 look()
                 silence = time.monotonic() - heard
-                if silence > (2 * self.quiet if self.question else self.every):
-                    raise ConnectionError("connected, but it says nothing")
+                if silence > self.patience:
+                    # Under a name of its own, so that it is logged once: with a station that
+                    # never answers this comes every few minutes, all night.
+                    self.say("silence", "connected, but it says nothing. It is tried again, "
+                                        "now and each time that this happens")
+                    return
                 # Asked at first, so that the first figures do not wait for a change, and
                 # after a minute of silence.
                 silent = heard == opened or silence > self.quiet
                 if silent and asked < heard and self.question:
                     asked = time.monotonic()
-                    await station._send_command(
-                        bytes.fromhex(self.question), bytes.fromhex("a10121")
-                    )
+                    async with asyncio.timeout(self.quiet):
+                        await station._send_command(
+                            bytes.fromhex(self.question), bytes.fromhex("a10121")
+                        )
                 await asyncio.sleep(self.tick)
             raise ConnectionError("the connection is gone")
         finally:
             self.means.lost()
             with contextlib.suppress(Exception):
-                await station.disconnect()
+                async with asyncio.timeout(10):  # systemd gives 20 s to stop in
+                    await station.disconnect()
 
     async def report(self):
         """One reading every five minutes, of what was heard in them."""
@@ -243,8 +284,8 @@ class Watch:
             due += self.every
             await asyncio.sleep(due - time.monotonic())
             means = self.means.take(time.monotonic())
-            line = reading(self.battery, means, time.strftime("%z"))
-            if not self.means.last:  # the connection is gone, and this was from before
+            line = reading(self.battery, means, zone_now())
+            if not self.means.last:  # nothing is known any more, and this was from before
                 self.battery = None
             if line:
                 await self.hand_over(line)
@@ -259,8 +300,9 @@ class Watch:
                 with contextlib.closing(door):
                     door.write(line.encode() + b"\n")
                     door.write_eof()
-                    # The command says nothing if all is well.
-                    answer = (await answers.read(500)).decode(errors="replace").strip()
+                    # The command says nothing if all is well. Read to the end, since what
+                    # it says may come in pieces.
+                    answer = (await answers.read()).decode(errors="replace").strip()
         except (OSError, TimeoutError) as e:
             answer = repr(e)
         refused = f"reading refused: {short(answer)}"
@@ -337,11 +379,14 @@ def main():
         c.add_argument("address", type=address)
         c.add_argument("--model", choices=MODELS, required=True)
         c.add_argument("--sun", choices=("solar_power_in", "power_in"), default="solar_power_in",
-                       help="which figure is the sun: power_in for a panel on a USB-C port")
+                       help="which figure is the sun: power_in for a panel on a USB-C port, "
+                       "which is all that comes in but for the mains")
         c.add_argument("--every", type=float, default=300, help="seconds between readings")
         if name == "watch":
             c.add_argument("--to", metavar="SOCKET", help="where readings go; else the screen")
     options = parser.parse_args()
+    if options.command != "scan" and not hasattr(getattr(SolixBLE, options.model), options.sun):
+        parser.error(f"the library has no {options.sun} for the {options.model}")
     logging.basicConfig(format="%(message)s", level=logging.INFO)
     # The library logs a page at every failed try, and at debug the station's
     # serial number and the key of the session.

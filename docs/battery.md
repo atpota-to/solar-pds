@@ -37,9 +37,10 @@ them.
 
 ## what it can be trusted with
 
-The packages run as a user of their own, `solarpds-battery`, that owns nothing, sees
-nothing of the store and has no network. What it reads goes through a socket to
-`solarpds power <store> -`, which takes figures and nothing else.
+The packages run as a user of their own, `solarpds-battery`, that owns nothing and sees
+nothing of the store. They have no network either: the service gives them none, and
+`unshare -n` takes it from what is started by hand below. What the helper reads goes
+through a socket to `solarpds power <store> -`, which takes figures and nothing else.
 
 It only watches: everything but the opening of a session and two questions is refused
 before it is sent. That guards against a mistake. It does not guard against a package
@@ -58,7 +59,8 @@ On Raspberry Pi OS, 64 bits, with Python 3.11 to 3.13, and with the server [set 
 service](trying-it.md). **Have the machine on a wall plug until all of this works**: the
 cure for a station that cannot be found is to switch it off and on. Do not update the
 station's firmware first: newer firmware is said to refuse the way this version opens a
-session. Close the app on the phone.
+session. Close the app on the phone. On another Debian or Ubuntu, `sudo apt install bluez
+python3-venv` first: a small one has neither.
 
 1. **The files.** Copy the folder [`tools/battery`](../tools/battery) of this repository
    to the machine, and go into it. `bluetoothctl show` should say `Powered: yes`; if not,
@@ -67,7 +69,8 @@ session. Close the app on the phone.
 2. **The user and the program.**
 
    ```sh
-   sudo useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin solarpds-battery
+   sudo groupadd --system --force solarpds-battery
+   sudo useradd --system -g solarpds-battery --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin solarpds-battery
    sudo usermod -aG bluetooth solarpds-battery
    sudo python3 -m venv /opt/solarpds-battery
    sudo env PIP_CONFIG_FILE=/dev/null /opt/solarpds-battery/bin/pip install \
@@ -78,11 +81,12 @@ session. Close the app on the phone.
    sudo systemctl daemon-reload
    ```
 
-3. **Which station.** Always with `sudo -u solarpds-battery`: started as yourself, a dozen
-   packages run with whatever you may do, and on a Raspberry Pi that is everything.
+3. **Which station.** Always with `sudo unshare -n sudo -u solarpds-battery` in front:
+   started as yourself, a dozen packages run with whatever you may do, and on a Raspberry
+   Pi that is everything.
 
    ```sh
-   sudo -u solarpds-battery solarpds-battery scan
+   sudo unshare -n sudo -u solarpds-battery solarpds-battery scan
    ```
 
    A line with an address and a name. If there is none, press the station's Bluetooth
@@ -92,7 +96,7 @@ session. Close the app on the phone.
 4. **Is it yours, and does it let the helper in?**
 
    ```sh
-   sudo -u solarpds-battery solarpds-battery look F4:9D:8A:00:00:01 --model C300
+   sudo unshare -n sudo -u solarpds-battery solarpds-battery look F4:9D:8A:00:00:01 --model C300
    ```
 
    With the address from step 3. Within half a minute there is a line of figures, and
@@ -100,8 +104,13 @@ session. Close the app on the phone.
    device its name. Ctrl+C ends it. If it says that the station "would not open a
    session", go by the first line of [the table](#what-to-look-for-on-a-real-station).
 
+   Later, when the service runs, `sudo systemctl stop solarpds-battery` before a `scan` or a
+   `look`. The station speaks to one at a time, and the two would take it from each other.
+
 5. **Write it down.** `sudo install -m 644 solarpds-battery.conf /etc/`, and the address and
-   the model go in there. For a panel on a USB-C port, `MORE=--sun power_in`.
+   the model go in there. For a panel on a USB-C port, `MORE=--sun power_in`: that is all
+   that comes in, less what comes from the wall. A charger on another of those ports would
+   count as sun.
 
 6. **Start it.**
 
@@ -132,9 +141,9 @@ nobody has seen any of it yet.
 | --- | --- | --- | --- |
 | 1 | `look`, as in step 4 above | `connected to the station`, within half a minute, and a line of figures | "Would not open a session": run it again and press the station's Bluetooth button quickly several times. If that fails as well, the firmware is too new for this version, and no other step is worth trying. Until there is a newer helper, [something else](#something-else-than-an-anker) has to read, such as a plug between the wall and the station. "It is not found": the button until its light blinks, the app closed, a metre away |
 | 2 | Watch the station while `look` runs. End it and start it again, five times | Nothing on it changes: the sockets, the 12 V, the light, the display, the timers | Stop here, [take the helper away](#afterwards), and say what changed in an [issue](https://github.com/atpota-to/solar-pds/issues). This is the most important one |
-| 3 | Plug in a lamp, then the panel | Battery, in and out are those on the display. The panel moves `solar_power_in` | The panel moves a `usb_c` figure and `power_in`: `MORE=--sun power_in`. Figures that fit nothing: another `--model` |
-| 4 | Leave `look` running for ten minutes with a steady load | A line every two minutes at the latest, by itself | "Connected, but it says nothing": this station does not answer when it is asked. The helper connects anew each time, and the hours will have gaps |
-| 5 | Steps 5 and 6 above. After ten minutes `sudo systemctl kill -s KILL solarpds-battery` | The log has `connected to the station` again after a minute or two | "It is not found", and goes on so: Linux still holds the old connection. `sudo systemctl restart bluetooth` lets it go |
+| 3 | Plug in a lamp, then the panel, then the station's own mains cable | Battery, in and out are those on the display. The panel moves `solar_power_in`. The mains move `ac_power_in`, and `power_in` by as much | The panel moves a `usb_c` figure and `power_in`: `MORE=--sun power_in`. Figures that fit nothing: another `--model` |
+| 4 | Leave `look` running for ten minutes with a steady load | A line every two minutes at the latest, by itself | "Connected, but it says nothing": this station does not answer when it is asked. The helper connects anew each time, which it does not log again, and the hours will have gaps |
+| 5 | Steps 5 and 6 above. After ten minutes `sudo systemctl kill -s KILL solarpds-battery` | The log has `connected to the station` again after five minutes or a little more | "It is not found", and goes on so: Linux still holds the old connection. `sudo systemctl restart bluetooth` lets it go |
 | 6 | `sudo systemctl stop solarpds-battery` for a night, and `scan` in the morning | The station is still found | The button brings it back, or only switching it off and on does. If it is the latter, never leave the helper stopped for long, and keep in mind what else that switches off |
 | 7 | Now the machine on a USB-C port of the station. `sudo reboot` | Connected again without a hand, and a reading after some seven minutes | `systemctl status solarpds-battery solarpds-power.socket` says which of the two is not there |
 | 8 | The battery full while the panel is in the sun | What sun and draw say then: write it down | A sun of 0 W at noon would be the station's own way to say that it takes nothing. The hours then have too little sun, and nothing here can mend that |
@@ -142,9 +151,11 @@ nobody has seen any of it yet.
 
 ## afterwards
 
-- The socket opens and shuts with the server, so an update or putting back a copy goes [as
-  written](trying-it.md#keeping-it-running). A reading that falls into that time is
-  refused, and its five minutes are missing from the hours. After going back to an older
+- The socket opens after the server and shuts with it, so an update or putting back a copy
+  goes [as written](trying-it.md#keeping-it-running). A reading that falls into that time is
+  refused, and its five minutes are missing from the hours. So it is after the machine was
+  started, for as long as the server [waits for the
+  clock](trying-it.md#the-program-its-user-and-the-clock). After going back to an older
   program that does not know `-`, stop the helper too: each reading would be refused.
 - **To update the helper is to make it anew**: `sudo systemctl stop solarpds-battery`,
   `sudo rm -r /opt/solarpds-battery`, then step 2 from `python3 -m venv` on, and start it.
@@ -166,10 +177,11 @@ nobody has seen any of it yet.
 
 | the log says | |
 | --- | --- |
-| it is not found (off, too far, or the phone has it?) | it tries again every five minutes at the latest |
+| it is not found (off, too far, or the phone has it?) | it tries again every five minutes at the latest. If that goes on while the station's light blinks, `sudo systemctl restart bluetooth`: before version 5.88, BlueZ can get into a state in which it finds nothing until then |
+| Bluetooth on this machine does not answer | `bluetoothd` is there, and hangs. `sudo systemctl restart bluetooth`. Nothing is handed over meanwhile |
 | it is there, but would not open a session | the button, or firmware that is too new |
-| connected, but it says nothing | it does not answer when asked: the wrong model, or one that does not |
-| reading refused: … | what `solarpds power` had against it, or that the socket is shut because the server is stopped. If the store is on another disk, `solarpds-power@.service` needs the same [`ReadWritePaths=`](trying-it.md#keeping-it-running) as the server |
+| connected, but it says nothing. … | it does not answer when asked: the wrong model, or one that does not. This is said once, however often it happens after that |
+| reading refused: … | what `solarpds power` had against it, or that the socket is shut because the server is stopped, or has not started yet. If the store is on another disk, `solarpds-power@.service` needs the same [`ReadWritePaths=`](trying-it.md#keeping-it-running) as the server |
 | a packet was not understood | once for each connection; `--debug` says more |
 
 ## something else than an Anker
@@ -187,10 +199,11 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now solarpds-reading.timer
 ```
 
-It runs as the user that has the keys of every account, so it is for lines that you can
-read in full. Leave the quotes: without them what a plug answers would become words of the
-command. If you put the line into a unit instead of a script, `date +%z` has to be
-`date +%%z` there.
+`sudo journalctl -u solarpds-reading` has what it complains of. If it hangs, it is ended
+after a minute. It runs as the user that has the keys of every account, so it is for lines
+that you can read in full. Leave the quotes: without them what a plug answers would become
+words of the command. If you put the line into a unit instead of a script, `date +%z` has
+to be `date +%%z` there.
 
 A plug does well for a small PC of 10 W or more. For a Raspberry Pi it is coarse: people
 who measured theirs report that the figure wanders by 0.2 W and that the plug draws up to
@@ -201,7 +214,7 @@ A program that needs packages belongs in a user of its own, in the group
 socket is there without the helper too:
 
 ```sh
-sudo groupadd --system solarpds-battery
+sudo groupadd --system --force solarpds-battery
 sudo install -m 644 solarpds-power.socket solarpds-power@.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now solarpds-power.socket
@@ -211,13 +224,35 @@ One line, such as `--battery 72 --draw 4.1 --for 300 --zone +0100`, and then the
 what is written. No answer means that it was taken, and an answer says what was wrong. One
 that comes less than a minute after the last is refused.
 
+To take away the script and its timer:
+
+```sh
+sudo systemctl disable --now solarpds-reading.timer
+sudo rm /usr/local/bin/solarpds-reading \
+     /etc/systemd/system/solarpds-reading.service /etc/systemd/system/solarpds-reading.timer
+sudo systemctl daemon-reload
+```
+
+And the socket, where the helper was never put in:
+
+```sh
+sudo systemctl disable --now solarpds-power.socket
+sudo rm /etc/systemd/system/solarpds-power.socket /etc/systemd/system/solarpds-power@.service
+sudo groupdel solarpds-battery
+sudo systemctl daemon-reload
+```
+
 ## other models
 
 `MODEL=` in the settings. The C300 (and C300X), C800, C1000 and F2600 are asked when they
-fall silent, and so is the C1000 of the second generation, which has no total for what
-comes in. The C300DC and the F3800 are not known to answer, so a silent one is connected
-anew every five minutes. The F2000 has no total for what goes out. All of this is from the
-library's source. The wrong model gives wrong figures, and perhaps no error.
+fall silent, and so is the C1000 of the second generation. The C300DC, the F2000 and the
+F3800 are not known to answer, so a silent one is connected anew every five minutes. The
+second C1000, the F2000 and the F3800 have no total for what comes in, and the helper does
+not start for them with `--sun power_in`. The F2000 has none for what goes out either.
+
+The library says of the F2000 and the F3800 that nobody has tried them with it, and of the
+second C1000 that where its sun stands in what it tells is inferred and not confirmed. All
+of this is from its source. The wrong model gives wrong figures, and perhaps no error.
 
 ## how it is checked
 
@@ -225,8 +260,8 @@ library's source. The wrong model gives wrong figures, and perhaps no error.
   arithmetic, every method of every model that would change something on a station, 113
   calls, none of which was sent, the units by `systemd-analyze`, the script for others,
   and the helper itself against a stand-in for a C300X and for Linux's Bluetooth: gone and
-  back, silent, one that hangs up at the opening, packets that make no sense, killed and
-  stopped.
+  back, silent, one that hangs up at the opening, Bluetooth that hangs, packets that make
+  no sense, killed and stopped.
 - **All of it together, on 26 December 2026**, on x86-64: a fresh Ubuntu 24.04 in namespaces
   of its own, with systemd 255, Python 3.12, the D-Bus rules of BlueZ, and the stand-in as
   its Bluetooth. Every block of commands on this page was run there, with the packages from
@@ -238,6 +273,13 @@ library's source. The wrong model gives wrong figures, and perhaps no error.
   guide and going back from it left whole stores, a reading that was due while the server
   was stopped changed nothing, and after the plug was pulled all of it came back by itself.
   That machine cannot hold a program to a limit of memory, so `MemoryMax=` was not tried.
+- **Again on the same day**, after some things were mended, in a machine like that one with
+  the packages copied into it: every block of commands above but the line with `pip`; a
+  clock that was set 25 seconds after the start, for which the server, the socket, the
+  timer and the helper waited; Bluetooth that hung, when nothing more was handed over, the
+  log said why, and to stop the helper took ten seconds; three readings that were refused,
+  which left nothing in systemd's log; a script that hung; and another time zone, set while
+  the helper ran. The 66 minutes were not run again.
 - The packages are pinned by hash in
   [`requirements.txt`](../tools/battery/requirements.txt), and none was younger than 30
   days when it was. [`pins.py`](../tools/battery/pins.py) makes that file.

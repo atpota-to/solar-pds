@@ -5,7 +5,7 @@
     <folder>/bin/pip install --require-hashes --only-binary :all: --no-deps -r requirements.txt
     <folder>/bin/python -I tests/test_helper.py
 
-It takes three minutes. The second half runs the program itself against a stand-in for
+It takes four minutes. The second half runs the program itself against a stand-in for
 the station and for Linux's Bluetooth (standin.py) on a D-Bus of its own; it needs
 dbus-daemon. Nothing here speaks to the machine's own Bluetooth, or to the internet.
 """
@@ -46,7 +46,7 @@ FOUND = BLEDevice("F4:9D:8A:00:00:01", "SOLIX C300X", {"path": "/x", "props": {}
 
 class Arithmetic(unittest.TestCase):
     def test_a_figure_holds_until_the_next(self):
-        m = helper.Means()
+        m = helper.Means(holds=150)
         m.heard(0, {"draw": 4})
         m.heard(10, {"draw": 10})  # 4 W for 10 s
         m.heard(12, {"draw": 4})  # 10 W for 2 s
@@ -57,7 +57,7 @@ class Arithmetic(unittest.TestCase):
 
     def test_every_second_is_in_one_reading_and_in_no_other(self):
         """`solarpds power` counts none that the reading before spoke for."""
-        m = helper.Means()
+        m = helper.Means(holds=150)
         m.heard(0, {"draw": 5})
         m.heard(60, {"draw": 7})
         self.assertEqual(m.take(100), {"draw": ((300 + 280) / 100, 100)})
@@ -67,7 +67,7 @@ class Arithmetic(unittest.TestCase):
         self.assertEqual(m.take(150), {"draw": (9, 30)})
 
     def test_a_gap_is_left_out(self):
-        m = helper.Means()
+        m = helper.Means(holds=150)
         m.heard(0, {"sun": 50})
         m.heard(10, {"sun": 50})
         m.lost()
@@ -77,8 +77,20 @@ class Arithmetic(unittest.TestCase):
         self.assertEqual(m.take(1020), {"sun": (25, 20)})
         self.assertEqual(m.take(1300), {})
 
+    def test_a_figure_that_no_word_comes_after_does_not_hold_for_ever(self):
+        """Whatever it is that hangs: what nobody has said for so long nobody knows."""
+        m = helper.Means(holds=150)
+        m.heard(0, {"draw": 5})
+        self.assertEqual(m.take(100), {"draw": (5, 100)})
+        self.assertEqual(m.take(400), {"draw": (5, 50)})
+        self.assertIsNone(m.last)
+        self.assertEqual(m.take(700), {})
+        m.heard(700, {"draw": 5})
+        m.heard(1000, {"draw": 9})
+        self.assertEqual(m.take(1010), {"draw": ((5 * 150 + 9 * 10) / 160, 160)})
+
     def test_what_is_not_known_is_left_out_of_its_own_mean_only(self):
-        m = helper.Means()
+        m = helper.Means(holds=150)
         m.heard(0, {"sun": None, "draw": 4})
         m.heard(10, {"sun": 8, "draw": 4})
         m.heard(20, {"sun": 8, "draw": 4})
@@ -99,6 +111,13 @@ class Arithmetic(unittest.TestCase):
         self.assertIn("--for 3600 ", line)
         self.assertLess(len(line), 200)  # `power -` takes 500 bytes
 
+    def test_the_zone_is_that_of_now_and_not_of_the_start(self):
+        """Somebody may set it while this runs. The C library looks again only if it is told to."""
+        self.addCleanup(time.tzset)
+        for name, wanted in (("UTC0", "+0000"), ("IST-5:30", "+0530"), ("NST3:30", "-0330")):
+            with mock.patch.dict(os.environ, TZ=name):
+                self.assertEqual(helper.zone_now(), wanted)
+
 
 class Units(unittest.TestCase):
     maxDiff = None
@@ -117,7 +136,7 @@ class Units(unittest.TestCase):
             for f in files:
                 shutil.copy(f, units)
                 # systemd looks whether what is to run is there.
-                for program in re.findall(r"(?m)^ExecStart=(\S+)", f.read_text()):
+                for program in re.findall(r"(?m)^ExecStart=-?(\S+)", f.read_text()):
                     program = pathlib.Path(d, program.lstrip("/"))
                     program.parent.mkdir(parents=True, exist_ok=True)
                     program.touch(0o755)
@@ -137,6 +156,20 @@ class Units(unittest.TestCase):
         helper = (HERE.parent / "solarpds-battery.service").read_text()
         for word in ("Requires", "Wants", "BindsTo", "Upholds"):
             self.assertNotRegex(helper, rf"(?m)^{word}=.*solarpds-power")
+
+    def test_a_reading_by_a_clock_that_is_not_set_is_not_taken(self):
+        """The server waits for the clock where something is told to. What takes readings waits
+        for the server, and so for the clock too."""
+        for name in ("solarpds-power.socket", "other/solarpds-reading.timer"):
+            unit = (HERE.parent / name).read_text()
+            self.assertRegex(unit, r"(?m)^After=solarpds\.service$", name)
+
+    def test_what_a_script_complains_of_is_not_thrown_away(self):
+        """Without a word on it, errors go where the rest goes, which is nowhere."""
+        unit = (HERE.parent / "other/solarpds-reading.service").read_text()
+        self.assertIn("\nStandardOutput=null\nStandardError=journal\n", unit)
+        # A service that is run once has no limit of its own.
+        self.assertRegex(unit, r"(?m)^TimeoutStartSec=\d+$")
 
     def test_the_settings_name_every_model(self):
         said = (HERE.parent / "solarpds-battery.conf").read_text()
@@ -250,12 +283,37 @@ class Figures(unittest.TestCase):
         self.assertEqual(helper.figure(s, "power_out", helper.MOST_WATTS), 0)
         self.assertEqual(helper.figure(s, "battery_percentage", 100), 0)
 
+    def test_what_comes_from_the_wall_is_no_sun(self):
+        """For a panel on a USB-C port all that comes in is taken, less what the mains give."""
+        # As the library's own recordings have them: on the mains (403 W), and on USB-C (29 W).
+        for data, sun in ((dict(a5="029301", ac="020000", ad="029301"), 0),
+                          (dict(a5="020000", ac="020000", ad="021d00"), 29),
+                          (dict(a5="029301", ac="020000", ad="02b001"), 29),
+                          (dict(a5="029301", ac="020000", ad="029001"), 0),
+                          (dict(a5="02ffff", ac="020000", ad="021d00"), None),
+                          (dict(ac="020000", ad="021d00"), None),
+                          (dict(a5="020000", ac="020000"), None)):
+            self.assertEqual(helper.panel(self.station(**data), "power_in"), sun, data)
+        self.assertEqual(helper.panel(self.station(a5="029301", ac="020700", ad="029a01"),
+                                      "solar_power_in"), 7)
+        # The one without a mains input has no figure for it either.
+        s = SolixBLE.C300DC(FOUND)
+        with mock.patch.object(SolixBLE.C300DC, "power_in", 29):
+            self.assertEqual(helper.panel(s, "power_in"), 29)
+
     def test_every_model_named_is_there_with_battery_and_sun(self):
         for name in helper.MODELS:
             for wanted in ("battery_percentage", "solar_power_in"):
                 self.assertIsInstance(getattr(getattr(SolixBLE, name), wanted), property)
         without = [n for n in helper.MODELS if not hasattr(getattr(SolixBLE, n), "power_out")]
         self.assertEqual(without, ["F2000"])
+        # docs/battery.md, "other models", goes by these.
+        without = [n for n in helper.MODELS if not hasattr(getattr(SolixBLE, n), "power_in")]
+        self.assertEqual(without, ["C1000G2", "F2000", "F3800"])
+        without = [n for n in helper.MODELS if not hasattr(getattr(SolixBLE, n), "ac_power_in")]
+        self.assertEqual(without, ["C300DC"])
+        without = [n for n in helper.MODELS if not hasattr(getattr(SolixBLE, n), "get_status_update")]
+        self.assertEqual(without, ["C300DC", "C1000G2", "F2000", "F3800"])
 
 
 class OnlyWatching(unittest.IsolatedAsyncioTestCase):
@@ -390,7 +448,9 @@ class Door:
                 line = c.makefile().read()
                 self.taken.put((time.monotonic(), line))
                 with contextlib.suppress(OSError):
-                    c.sendall(self.answer)
+                    for piece in self.answer.splitlines(keepends=True):
+                        c.sendall(piece)
+                        time.sleep(0.2)
 
     def next(self, seconds=30):
         try:
@@ -525,9 +585,38 @@ class AgainstTheStandIn(unittest.TestCase):
         self.door.next()
         self.tell("mute")
         p.log.wait(lambda line: "it says nothing" in line)
-        self.happened("asked to disconnect")
+        # That goes on for a night, or for ever. It is tried again, and the log has it once.
+        for _ in range(2):
+            self.happened("asked to disconnect")
+            self.happened("connected")
+        self.assertEqual(sum("it says nothing" in line for line in p.log.all), 1, p.log.all)
+        self.assertEqual(p.log.all.count("connected to the station"), 1, p.log.all)
+        self.door.forget()
         self.tell("allow")
+        self.door.next()
+
+    def test_bluetooth_that_hangs(self):
+        """bluetoothd is there and answers nothing any more, as one that is stopped."""
+        p = self.helper()
         self.connected(p)
+        self.door.next()
+        self.station.send_signal(signal.SIGSTOP)
+        self.addCleanup(self.station.send_signal, signal.SIGCONT)
+        # What was heard before is handed over, and then nothing: not the last figures again.
+        time.sleep(EVERY + 1)
+        self.door.forget()
+        time.sleep(2 * EVERY)
+        self.assertTrue(self.door.taken.empty(), "a reading of what nobody has heard")
+        p.log.wait(lambda line: "Bluetooth on this machine does not answer" in line)
+        self.assertEqual(len(p.log.all), 3, p.log.all)
+        self.station.send_signal(signal.SIGCONT)
+        self.connected(p)
+        self.door.next()
+        # And to stop it takes no longer than systemd waits, 20 s.
+        self.station.send_signal(signal.SIGSTOP)
+        time.sleep(1)
+        p.send_signal(signal.SIGTERM)
+        self.assertEqual(p.wait(15), 0)
 
     def test_firmware_that_refuses_the_plain_opening(self):
         self.tell("refuse")
@@ -593,6 +682,9 @@ class AgainstTheStandIn(unittest.TestCase):
         self.connected(p)
         p.log.wait(lambda line: line == "reading refused: solarpds: the store is busy")
         self.door.next()
+        # A command may write what it has to say in pieces.
+        self.door.answer = b"solarpds:\n\"x\" is not\na percentage\n"
+        p.log.wait(lambda line: line == 'reading refused: solarpds: "x" is not a percentage')
         self.door.answer = b""
         p.log.wait(lambda line: line == "readings are taken")
         self.door.server.close()
@@ -628,8 +720,10 @@ class AgainstTheStandIn(unittest.TestCase):
 
     def test_settings_that_are_wrong_end_it(self):
         for words in (["watch", "somewhere", "--model", "C300"], ["watch", "F4:9D:8A:00:00:01"],
-                      ["watch", "F4:9D:8A:00:00:01", "--model", "SolixBLEDevice"], []):
-            p = subprocess.run([sys.executable, "-I", PROGRAM, *words], capture_output=True)
+                      ["watch", "F4:9D:8A:00:00:01", "--model", "SolixBLEDevice"],
+                      ["watch", "F4:9D:8A:00:00:01", "--model", "F3800", "--sun", "power_in"], []):
+            p = subprocess.run([sys.executable, "-I", PROGRAM, *words], capture_output=True,
+                               env=self.env, timeout=20)
             self.assertEqual(p.returncode, 2, words)
 
 
