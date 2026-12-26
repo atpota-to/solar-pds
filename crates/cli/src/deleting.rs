@@ -7,7 +7,7 @@
 use crate::letting::shown;
 use crate::recovering::asking::{UNCHANGED, agrees};
 use crate::settling::{halted, settling};
-use crate::{USAGE, now_micros, open_to_end};
+use crate::{USAGE, no_account, now_micros, open_to_end};
 use solarpds_repo::plc;
 use solarpds_server::identity::{Halt, Present, address};
 use solarpds_server::plc_directory::DEFAULT;
@@ -78,7 +78,7 @@ fn delete(
     let mut before = store.before(did).map_err(words)?;
     // What needs nobody's answer is said without one.
     match before.account {
-        Here::No => return Err(format!("no account {did} in that store")),
+        Here::No => return Err(no_account(did)),
         Here::Active => return Err(words(Error::StillActive)),
         Here::Inactive(_) => {}
     }

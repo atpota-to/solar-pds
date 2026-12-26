@@ -5,7 +5,7 @@
 //! is another thing: that is for spaces, after a copy was put back.
 
 use crate::moving::{typed, writes_open};
-use crate::{CLOCK_LEEWAY_MICROS, USAGE, note, now_micros, open};
+use crate::{CLOCK_LEEWAY_MICROS, USAGE, account_of, note, now_micros, open};
 use solarpds_repo::datetime;
 use solarpds_store::Store;
 
@@ -17,10 +17,7 @@ pub fn renew(args: &[String]) -> Result<(), String> {
         return Err(USAGE.into());
     };
     let store = open(path, false)?;
-    let account = store
-        .account(did)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("no account {did} in that store"))?;
+    let account = account_of(&store, did)?;
     writes_open(&store, path)?;
     let now = now_micros()?;
     let clock = datetime(now);

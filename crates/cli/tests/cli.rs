@@ -305,7 +305,7 @@ fn only_import_creates_a_store() {
     assert_eq!(files(&dir), Vec::<String>::new());
     // No arguments, and a command that does not exist.
     assert!(!solarpds(&dir, &[]).status.success());
-    assert!(text(&solarpds(&dir, &["frobnicate"])).contains("usage"));
+    assert!(text(&solarpds(&dir, &["frobnicate"])).contains("no command"));
 }
 
 #[test]
@@ -1019,4 +1019,84 @@ fn an_account_with_a_new_did_plc() {
     );
     let listed = solarpds(&dir, &["accounts", "other.db"]);
     assert!(!text(&listed).contains("did:plc"), "{}", text(&listed));
+}
+
+/// Whoever slips is shown what is wrong and how that one command is given, and whoever asks
+/// for help has it where it can be read a page at a time.
+#[test]
+fn a_command_that_was_given_wrong_is_answered_with_its_own_lines() {
+    let dir = TempDir::new("usage");
+    let said = |args: &[&str]| {
+        let output = solarpds(&dir, args);
+        let out = String::from_utf8(output.stdout).unwrap();
+        (
+            output.status.success(),
+            out,
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    let (well, out, error) = said(&["move-in", "s.db", "--tokn", "x"]);
+    assert!(!well && out.is_empty());
+    let mut lines = error.lines();
+    assert_eq!(lines.next(), Some("solarpds: there is no --tokn here"));
+    assert!(error.contains("solarpds move-in <store>"), "{error}");
+    assert!(!error.contains("solarpds move-out"), "{error}");
+    let (_, _, error) = said(&["spaces", "list"]);
+    assert!(error.contains("solarpds spaces list <store>"), "{error}");
+    assert!(!error.contains("solarpds import"), "{error}");
+    let (_, _, error) = said(&["frobnicate"]);
+    assert!(error.contains("there is no command frobnicate"), "{error}");
+
+    for (args, has, has_not) in [
+        (&["help"][..], "solarpds import", "nothing"),
+        (&["--help"], "solarpds let-in", "nothing"),
+        (&["help", "let-in"], "solarpds let-in", "solarpds import"),
+        (&["let-in", "--help"], "solarpds let-in", "solarpds import"),
+    ] {
+        let (well, out, error) = said(args);
+        assert!(well && error.is_empty(), "{args:?}: {error}");
+        assert!(out.contains(has) && !out.contains(has_not), "{out}");
+    }
+    assert!(files(&dir).is_empty());
+}
+
+/// Two commands take a handle, and so people give one to the others.
+#[test]
+fn a_handle_in_the_place_of_a_did_is_answered_with_where_the_did_is() {
+    let (dir, _) = with_store("handle-for-did");
+    for args in [
+        &["password", "s.db", "ann.test"][..],
+        &["export", "s.db", "ann.test", "a.car"],
+        &["app-password", "s.db", "ann.test", "list"],
+        &["birth-date", "s.db", "ann.test"],
+        &["delete-account", "s.db", "ann.test"],
+        &["plc", "change", "s.db", "ann.test", "--handle", "b.test"],
+        &["renew", "s.db", "ann.test"],
+        &[
+            "move-out",
+            "s.db",
+            "ann.test",
+            "--to",
+            "https://b.test",
+            "--password",
+            "x",
+        ],
+        &[
+            "bring-posts",
+            "s.db",
+            "ann.test",
+            "--from",
+            "https://b.test",
+            "--password",
+            "x",
+        ],
+    ] {
+        let said = solarpds(&dir, args);
+        assert!(!said.status.success());
+        assert!(
+            text(&said).contains("`solarpds accounts <store>` shows"),
+            "{args:?}: {}",
+            text(&said)
+        );
+    }
 }

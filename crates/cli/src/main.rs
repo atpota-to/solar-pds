@@ -81,6 +81,7 @@
 //! solarpds spaces import <store> <did> <space> <in.star> [--replace]
 //! solarpds spaces check <store>
 //! solarpds spaces renew <store> [--trust-clock]
+//! solarpds help [<command>]
 //! ```
 //!
 //! `import` takes a repo export from any PDS and stores it as a new account,
@@ -402,6 +403,7 @@ mod recovering;
 mod renew;
 mod settling;
 mod spaces;
+mod usage;
 
 use solarpds_drisl::{Value, from_json};
 use solarpds_repo::token::{base64url, from_base64url};
@@ -496,7 +498,8 @@ const USAGE: &str = "usage:
   solarpds spaces export <store> <did> <space> <out.star>
   solarpds spaces import <store> <did> <space> <in.star> [--replace]
   solarpds spaces check <store>
-  solarpds spaces renew <store> [--trust-clock]";
+  solarpds spaces renew <store> [--trust-clock]
+  solarpds help [<command>]";
 
 /// The largest record `write` takes, as JSON.
 const MAX_RECORD_JSON: u64 = 2 * 1024 * 1024;
@@ -649,9 +652,7 @@ fn export(args: &[String]) -> Result<(), String> {
         return Err(USAGE.into());
     };
     let store = open(store, false)?;
-    if store.account(did).map_err(|e| e.to_string())?.is_none() {
-        return Err(format!("no account {did} in that store"));
-    }
+    account_of(&store, did)?;
     // Write beside the target and move it into place at the end, so a failed
     // export never leaves half a file, and never empties a file that was
     // already there.
@@ -693,10 +694,7 @@ fn record(args: &[String]) -> Result<(), String> {
         return Err(USAGE.into());
     };
     let store = open(store, false)?;
-    let account = store
-        .account(did)
-        .map_err(|e| e.to_string())?
-        .ok_or("no account with that DID")?;
+    let account = account_of(&store, did)?;
     let record = store
         .record(&account, collection, rkey)
         .map_err(|e| e.to_string())?
@@ -740,10 +738,7 @@ fn identity(args: &[String]) -> Result<(), String> {
         return Err(format!("{file}: a DID document needs an id"));
     };
     let store = open(store, false)?;
-    let account = store
-        .account(did)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("no account {did} in that store"))?;
+    let account = account_of(&store, did)?;
 
     let given = match doc.get("alsoKnownAs") {
         Some(Value::Array(names)) => names.iter().find_map(|name| match name {
@@ -849,10 +844,7 @@ fn blobs(args: &[String]) -> Result<(), String> {
         return Err(USAGE.into());
     }
     let store = open(store, false)?;
-    let account = store
-        .account(did)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("no account {did} in that store"))?;
+    let account = account_of(&store, did)?;
     let mut failed = 0;
     for file in files {
         match add_file(&store, &account, Path::new(file), mime) {
@@ -1011,10 +1003,7 @@ fn signing_key(args: &[String]) -> Result<(), String> {
     };
     let key = plc::read_key_file(file)?;
     let store = open(store, false)?;
-    let account = store
-        .account(did)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("no account {did} in that store"))?;
+    let account = account_of(&store, did)?;
     if !any_key && let Some(doc) = store.did_doc(&account).map_err(|e| e.to_string())? {
         let named = Value::decode(&doc)
             .ok()
@@ -1174,10 +1163,7 @@ fn app_password(args: &[String]) -> Result<(), String> {
         ["revoke", _] => open_to_end(store)?,
         _ => ToEnd(open(store, false)?),
     };
-    let account = store
-        .account(did)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("no account {did} in that store"))?;
+    let account = account_of(&store, did)?;
     match rest {
         ["create", name] => {
             let password = store
@@ -1214,10 +1200,18 @@ fn app_password(args: &[String]) -> Result<(), String> {
 
 /// The account with this DID, or what to say if the store has none.
 fn account_of(store: &Store, did: &str) -> Result<Account, String> {
-    store
-        .account(did)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("no account {did} in that store"))
+    let account = store.account(did).map_err(|e| e.to_string())?;
+    account.ok_or_else(|| no_account(did))
+}
+
+/// What to say to whoever names an account that a store does not have: many type the handle,
+/// which two of the commands take.
+fn no_account(did: &str) -> String {
+    let hint = match did.starts_with("did:") {
+        true => "",
+        false => ". This wants the DID, did:…, which `solarpds accounts <store>` shows",
+    };
+    format!("no account {did} in that store{hint}")
 }
 
 /// The `password` command.
@@ -1511,6 +1505,16 @@ fn run() -> ExitCode {
         .skip(1)
         .map(|a| a.into_string())
         .collect();
+    if let Some(usage) = args.as_deref().ok().and_then(usage::asked) {
+        // Whoever reads it may have seen enough before its end.
+        let _ = writeln!(std::io::stdout(), "{usage}");
+        return ExitCode::SUCCESS;
+    }
+    // Whoever got one command wrong is not helped by the lines of all the others.
+    let fails = |why: String| match why == USAGE {
+        true => failed(&usage::misused(args.as_deref().unwrap_or_default())),
+        false => failed(&why),
+    };
     // Each is called by its address. Called by name they were all made part of this one
     // function, and every command then held as much of the stack as the hungriest needs.
     let result = match args.as_deref().map(<[String]>::split_first) {
@@ -1536,10 +1540,7 @@ fn run() -> ExitCode {
                 "birth-date" => birth_date::birth_date,
                 "plc" => plc::plc,
                 "recover" => recovering::recover,
-                "spaces" => match spaces::spaces(rest) {
-                    Ok(code) => return code,
-                    Err(message) => return failed(&message),
-                },
+                "spaces" => return spaces::spaces(rest).unwrap_or_else(fails),
                 "move-in" => moving::move_in,
                 "move-out" => moving::move_out,
                 "bring-posts" => moving::bring_posts,
@@ -1552,16 +1553,13 @@ fn run() -> ExitCode {
                 "owner" => owner::owner,
                 "wind-down" => power::wind_down,
                 "wake" => power::wake,
-                _ => return failed(USAGE),
+                _ => |_| Err(USAGE.into()),
             };
             command(rest)
         }
         Ok(None) => Err(USAGE.into()),
     };
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(message) => failed(&message),
-    }
+    result.map_or_else(fails, |()| ExitCode::SUCCESS)
 }
 
 /// Says why a command came to nothing.

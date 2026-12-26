@@ -3,10 +3,10 @@
 use super::{Found, MOST_KEYS, Whose, key_given, read, show, shown};
 use crate::moving::{server_did, typed};
 use crate::plc::our_keys;
-use crate::{USAGE, now_micros};
+use crate::{USAGE, account_of, now_micros};
 use solarpds_server::identity::{has_its_key, same_address};
 use solarpds_server::is_local;
-use solarpds_store::{Account, Destination, Here, Terms};
+use solarpds_store::{Destination, Here, Terms};
 use solarpds_syntax::Handle;
 use std::net::IpAddr;
 
@@ -110,15 +110,13 @@ pub(crate) fn is_below(handle: &str, host: &str) -> bool {
         .is_some_and(|before| before.is_empty() || before.ends_with('.'))
 }
 
-/// The account that is to go.
-fn account(whose: &Whose<'_>) -> Result<Account, String> {
-    let account = whose.store.account(&whose.did).map_err(|e| e.to_string())?;
-    account.ok_or_else(|| format!("no account {} in that store", whose.did))
-}
-
 /// Refuses an account that cannot go through a door, or would come to harm by it.
 fn may_go(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms) -> Result<(), String> {
-    let (did, state, account) = (&whose.did, found.state, account(whose)?);
+    let (did, state, account) = (
+        &whose.did,
+        found.state,
+        account_of(&whose.store, &whose.did)?,
+    );
     if found.now.before.account != Here::Active && found.now.before.operation.is_none() {
         return Err(format!(
             "{did} is not active here, so it does not go from here"
@@ -233,7 +231,7 @@ fn say(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms) -> Result<(), String
     let earlier = found.now.before.door.as_ref();
     let used = earlier.filter(|_| found.door.is_none());
     if let Some(used) = used.and_then(|door| door.signed_in)
-        && account(whose)?.rev.timestamp_micros() > used
+        && account_of(&whose.store, &whose.did)?.rev.timestamp_micros() > used
     {
         println!(
             "Somebody signed in at an earlier door, and something was written to the account since. \
