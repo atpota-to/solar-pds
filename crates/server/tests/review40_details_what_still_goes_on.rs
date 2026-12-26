@@ -96,7 +96,7 @@ fn an_oauth_app_is_told_what_to_do_instead_as_any_other_is() {
         .access;
     let mut without = Vec::new();
     for (name, words) in [
-        ("identity.updateHandle", "`solarpds identity`"),
+        ("identity.updateHandle", "`solarpds plc change`"),
         ("server.createAppPassword", "`solarpds app-password`"),
         ("server.listAppPasswords", "`solarpds app-password`"),
         ("server.revokeAppPassword", "`solarpds app-password`"),

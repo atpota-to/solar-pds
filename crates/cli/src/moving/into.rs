@@ -720,7 +720,7 @@ impl MoveIn<'_> {
                 )
             })?;
         if let Some(dropped) = self.dropped(&did, &state, &self.rotation_keys(&store)?) {
-            println!("{dropped}. Give one of your own with --recovery-key when you finish");
+            println!("{dropped}. If one is yours, give it with --recovery-key when you finish");
         }
         if self.recovery.is_empty() {
             println!(

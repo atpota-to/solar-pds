@@ -1036,7 +1036,7 @@ fn whoever_leaves_is_told_what_stays_here() {
             "a copy of what {} had in 2 spaces stays in here.db",
             scene.did
         ),
-        "no command removes it",
+        "`solarpds delete-account` takes it away",
         &format!("if {} comes home with move-in, what", scene.did),
     ] {
         says(&last, words);

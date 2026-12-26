@@ -157,12 +157,15 @@ fn say_how(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms, us: &str) -> Res
     }
     let handle = terms.handle.as_deref().unwrap_or("<handle>");
     let pass = found.pass.as_deref().unwrap_or("'<the pass from before>'");
+    let has_other = found.state.handle() != Some(handle);
+    let with = if has_other { " --handle " } else { "" };
+    let another = if has_other { handle } else { "" };
     println!(
         "\nIt comes with the handle {handle}. A name that is the old server's stops working once \
          the account has left: give another with --handle. The new password for whatever tool \
          brings it is the pass. `solarpds serve` has to be running, and to be reached at {us}.\n\n\
          From a Solar PDS, at the machine that it runs on:\n  \
-         solarpds move-out <store> {did} --to {us} --password {pass}\n\
+         solarpds move-out <store> {did} --to {us} --password {pass}{with}{another}\n\
          From any server, with goat:\n  \
          goat account login -u {did} -p '<password at the old server>'\n  \
          goat account plc request-token\n  \

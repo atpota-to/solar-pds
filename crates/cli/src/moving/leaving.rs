@@ -811,8 +811,8 @@ impl Leaving<'_> {
         if went + lacks.all != 0 {
             println!(
                 "a copy of what {did} had in {} spaces stays in {path} and {path}.blobs. Nobody is \
-                 served it, and no command removes it: it goes only with those and with every copy \
-                 made of them",
+                 served it. `solarpds delete-account` takes it away with the rest of the account, but \
+                 for the copies made of those",
                 went + lacks.all
             );
         }

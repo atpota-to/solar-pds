@@ -406,10 +406,10 @@ without a token, and the message says what to do instead, for an app to show:
 | making, listing or revoking an app password | `solarpds app-password` |
 | a new password | `solarpds app-password`, `solarpds password` |
 | activating or deactivating the account | `solarpds activate`, `solarpds deactivate` |
-| a new account | `solarpds create-account`, `solarpds move-in` |
-| moving, and signing what the directory is told | `solarpds move-in`, `solarpds move-out`, and that an account cannot yet go [from one Solar PDS to another](identity.md#not-done) |
-| another handle | that it cannot be changed here, and `solarpds identity` once it is changed |
-| deleting the account | that this server cannot, and `solarpds deactivate` |
+| a new account | `solarpds create-account`, `solarpds move-in`, and `solarpds let-in` for a tool |
+| moving, and signing what the directory is told, for whoever has no [door](identity.md#an-account-that-a-tool-brings) | `solarpds move-in`, `solarpds move-out`, and `solarpds let-in` and `solarpds let-out` for a tool |
+| another handle | `solarpds plc change`, and `solarpds identity` for a `did:web` |
+| deleting the account | `solarpds delete-account`, and `solarpds deactivate` before that |
 | an email address, or anything sent by email | that there is none |
 | invite codes | that there are none, and `solarpds create-account` |
 | a relay's visit | `solarpds serve --crawl`, `solarpds request-crawl` |

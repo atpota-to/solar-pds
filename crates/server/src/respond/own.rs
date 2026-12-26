@@ -122,17 +122,17 @@ fn instead(nsid: &str) -> Option<&'static str> {
         "com.atproto.server.requestaccountdelete"
         | "com.atproto.server.deleteaccount"
         | "com.atproto.admin.deleteaccount" => {
-            "This server cannot delete an account. `solarpds deactivate`, on the machine it \
-             runs on, stops it from being served"
+            "Accounts are deleted on the machine this server runs on, with `solarpds \
+             delete-account`, once they have moved away or been stopped with `solarpds deactivate`"
         }
         "com.atproto.identity.updatehandle" | "com.atproto.admin.updateaccounthandle" => {
-            "This server cannot change a handle. One that has been changed in the account's DID \
-             document is taken over with `solarpds identity`, on the machine it runs on"
+            "Handles are changed on the machine this server runs on, with `solarpds plc change`, \
+             or for a did:web with `solarpds identity` once its document has another"
         }
         "com.atproto.server.createaccount" => {
             "Accounts are made on the machine this server runs on, with `solarpds \
-             create-account`, or brought from another server with `solarpds move-in`. An \
-             account cannot yet go from one Solar PDS to another"
+             create-account`, or brought from another server with `solarpds move-in`, or by any \
+             other tool once `solarpds let-in` has let it in"
         }
         "com.atproto.identity.getrecommendeddidcredentials"
         | "com.atproto.identity.requestplcoperationsignature"
@@ -144,8 +144,8 @@ fn instead(nsid: &str) -> Option<&'static str> {
         | "com.atproto.server.reservekemkey"
         | "com.atproto.server.reservesigningkey" => {
             "Accounts are moved on the machine this server runs on, here with `solarpds \
-             move-in` and away with `solarpds move-out`. An account cannot yet go from one \
-             Solar PDS to another"
+             move-in` and away with `solarpds move-out`, or by any other tool once `solarpds \
+             let-in` or `solarpds let-out` has let it"
         }
         "com.atproto.server.confirmemail"
         | "com.atproto.server.requestemailconfirmation"
