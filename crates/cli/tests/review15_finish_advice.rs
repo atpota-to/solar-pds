@@ -395,6 +395,6 @@ fn control_a_finish_the_directory_answers_leaves_the_account_active_here() {
     assert_eq!(named(&plc_url, &did), "https://pds.solar.test");
     assert!(active_here(&dir, &did));
     // And the store has what `activate` checks.
-    let again = solarpds(&dir, &["activate", "s.db", &did]);
+    let again = solarpds(&dir, &["activate", "s.db", &did, "--plc", &plc_url]);
     assert!(again.status.success(), "{}", text(&again));
 }

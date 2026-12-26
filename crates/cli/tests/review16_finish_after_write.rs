@@ -384,7 +384,7 @@ fn a_post_at_the_old_server_before_the_run_again_leaves_no_way_to_finish() {
         said.push(format!("move-in without --token:\n{}", text(&copy)));
         if !copy.status.success() && text(&copy).contains("solarpds activate") {
             // ...then what that says.
-            let activate = solarpds(&dir, &["activate", "s.db", &old.did]);
+            let activate = solarpds(&dir, &["activate", "s.db", &old.did, "--plc", &old.plc]);
             said.push(format!("activate:\n{}", text(&activate)));
         }
     }

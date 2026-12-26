@@ -461,6 +461,34 @@ fn a_look_says_what_somebody_has_to_see_to() {
     assert_eq!(look(&home), None);
 }
 
+/// A command reads the DID before the daily look does, and from then on it is known as it is.
+/// So the command writes down what the look would have found, and the look goes on saying it.
+#[test]
+fn what_somebody_else_changed_is_found_by_whichever_reads_the_did_first() {
+    let home = Home::new("state-look-first");
+    assert_eq!(look(&home), None);
+    home.by_others(&home.owner, |state| state.rotation_keys.truncate(1));
+    home.with(|s| s.ready(&home.did)).unwrap();
+    let known = home.store.known(&home.did).unwrap();
+    let words = "knows nothing of, and it has other rotation keys than before";
+    assert!(known.found.unwrap().contains(words));
+    finds(&home, words);
+    // What was sent from here is no news to anybody.
+    home.with(|s| {
+        s.carry_out(&home.did, By::PlcChange, &mut |now| {
+            let is_done = now.seen.handle.as_deref() == Some(NAME);
+            Ok((!is_done).then(|| {
+                let mut state = now.state.clone().unwrap();
+                call(&mut state, NAME);
+                follow(&now.log, &home.owner, &state)
+            }))
+        })
+    })
+    .unwrap();
+    home.with(|s| s.ready(&home.did)).unwrap();
+    assert_eq!(home.store.known(&home.did).unwrap().found, None);
+}
+
 #[test]
 fn a_look_tells_a_server_with_another_name_from_an_account_that_was_taken() {
     let home = Home::new("state-look-name");

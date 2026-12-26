@@ -61,12 +61,13 @@
 //!                      [--signing-key <did:key>] [--rotation-key <did:key>]...
 //!                      [--spaces-key <key-file>]
 //! solarpds plc key <key-file>
-//! solarpds plc look <store> [<did>]
+//! solarpds plc look <store> [<did>] [--plc <url>]
 //! solarpds plc change <store> [<did>] [--hostname <name>] [--handle <handle>]
 //!                     [--recovery-key <did:key>]... [--drop-key <did:key>]...
 //!                     [--new-keys [--send | --no-copy]] [--without-recovery-key]
 //!                     [--key <key-file>] [--plc <url>]
-//! solarpds plc change <store> [<did>] --close [--forget]
+//! solarpds plc change <store> [<did>] --close [--forget] [--key <key-file>]
+//!                     [--plc <url>]
 //! solarpds recover <store> <did> --hostname <name> [--key <key-file>] [--handle <handle>]
 //!                  [--repo <file.car>] [--empty-repo] [--blobs <folder>]
 //!                  [--recovery-key <did:key>]... [--plc <url>]
@@ -143,9 +144,10 @@
 //!
 //! `deactivate` deactivates an account, as when it has moved away: its repo
 //! stays, it takes no writes, and its repo is not served; relays are told.
-//! `activate` makes it active again, or for the first time, as when it has
-//! moved in, once its DID document names the key the store signs with;
-//! relays are told it is active, who it is and where its repo stands.
+//! `activate` makes it active again, or for the first time, once its DID names
+//! the key the store signs with, which it asks for; relays are told it is
+//! active, who it is and where its repo stands. `--without-asking` goes by the
+//! DID document that the store has.
 //!
 //! `delete-account` takes an account that is not active, and all that is kept of it, out of
 //! the store for good. It refuses while a door is open for the account or an operation of
@@ -233,6 +235,21 @@
 //! `--signing-key`, or the file's. `--spaces-key` has it name a key for spaces
 //! as well, the one in that file, which is made if it is not there. Give the
 //! same file to `create-account`.
+//!
+//! `plc key` makes a rotation key for whoever has an account: the secret half goes to a
+//! new file, and the public half, which `--recovery-key` takes, is printed. `plc look`
+//! shows what a DID says of an account here, whose each of its rotation keys is as far as
+//! the store knows, and what was done with it lately and can still be undone. It changes
+//! nothing. `plc change` changes the DID of one account here, or of all: to another name
+//! of this server, to another handle, and to other rotation keys. `--new-keys` is for a
+//! store of which somebody else may have a copy. It makes new keys and sends nothing, so
+//! that the store can be copied first, and with `--send` puts them in the place of the old
+//! ones. `--close` takes back what is on its way.
+//!
+//! `recover` has an account here that is somewhere else by its DID, with a rotation key of
+//! its owner's: from a server that is no more, or from somebody who took it. It undoes what
+//! was done with the DID as far as a key that ranks high enough can within 72 hours, takes
+//! the repo from a file and what is in `--blobs`, and makes the account active.
 //!
 //! `spaces` is about spaces, where apps keep what is not public. `spaces on`
 //! switches them on for an account that was made without: it makes the key that
@@ -423,12 +440,13 @@ const USAGE: &str = "usage:
                        [--signing-key <did:key>] [--rotation-key <did:key>]...
                        [--spaces-key <key-file>]
   solarpds plc key <key-file>
-  solarpds plc look <store> [<did>]
+  solarpds plc look <store> [<did>] [--plc <url>]
   solarpds plc change <store> [<did>] [--hostname <name>] [--handle <handle>]
                       [--recovery-key <did:key>]... [--drop-key <did:key>]...
                       [--new-keys [--send | --no-copy]] [--without-recovery-key]
                       [--key <key-file>] [--plc <url>]
-  solarpds plc change <store> [<did>] --close [--forget]
+  solarpds plc change <store> [<did>] --close [--forget] [--key <key-file>]
+                      [--plc <url>]
   solarpds recover <store> <did> --hostname <name> [--key <key-file>] [--handle <handle>]
                    [--repo <file.car>] [--empty-repo] [--blobs <folder>]
                    [--recovery-key <did:key>]... [--plc <url>]
@@ -740,8 +758,8 @@ fn identity(args: &[String]) -> Result<(), String> {
 
 /// The MIME type a file's name suggests, for the kinds of blob records
 /// usually refer to.
-fn mime_from_name(file: &str) -> Option<&'static str> {
-    let extension = Path::new(file).extension()?.to_str()?.to_ascii_lowercase();
+fn mime_from_name(file: &Path) -> Option<&'static str> {
+    let extension = file.extension()?.to_str()?.to_ascii_lowercase();
     Some(match extension.as_str() {
         "jpg" | "jpeg" => "image/jpeg",
         "png" => "image/png",
@@ -750,6 +768,22 @@ fn mime_from_name(file: &str) -> Option<&'static str> {
         "mp4" => "video/mp4",
         _ => return None,
     })
+}
+
+/// Takes in a file for an account as a blob of this kind, or of the one that its name or what
+/// is in it says.
+fn add_file(
+    store: &Store,
+    account: &Account,
+    file: &Path,
+    mime: Option<&str>,
+) -> Result<BlobAdded, String> {
+    let mut input = File::open(file).map_err(|e| e.to_string())?;
+    let added = match mime.or_else(|| mime_from_name(file)) {
+        Some(mime) => store.upload_blob(account, &mut input, mime, now_micros()?),
+        None => store.add_blob(account, &mut input),
+    };
+    added.map_err(|e| e.to_string())
 }
 
 /// Takes in blob files for an account.
@@ -774,19 +808,9 @@ fn blobs(args: &[String]) -> Result<(), String> {
         .account(did)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("no account {did} in that store"))?;
-    let now = now_micros()?;
     let mut failed = 0;
     for file in files {
-        let added = File::open(file)
-            .map_err(|e| e.to_string())
-            .and_then(|mut f| {
-                match mime.or_else(|| mime_from_name(file)) {
-                    Some(mime) => store.upload_blob(&account, &mut f, mime, now),
-                    None => store.add_blob(&account, &mut f),
-                }
-                .map_err(|e| e.to_string())
-            });
-        match added {
+        match add_file(&store, &account, Path::new(file), mime) {
             Ok(BlobAdded::Added(info)) => {
                 let referred = store
                     .blob_needed(&account, &info.cid)
@@ -910,30 +934,13 @@ fn read_spaces_key(file: &str) -> Result<([u8; 32], PublicKey), String> {
 /// The same, making the key and the file if there is no such file. Only its
 /// owner can read it, and it is on the disk before anything names the key.
 fn read_or_make_spaces_key(file: &str) -> Result<([u8; 32], PublicKey), String> {
-    let mut options = File::options();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut made = match options.open(file) {
-        Ok(made) => made,
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return read_spaces_key(file),
-        Err(e) => return Err(format!("{file}: {e}")),
-    };
-    let written = new_kem_key().and_then(|(secret, public)| {
-        let hex: String = secret.iter().map(|b| format!("{b:02x}")).collect();
-        // And the name of the file, which its directory has.
-        let within = Path::new(file).parent().filter(|p| *p != Path::new(""));
-        writeln!(made, "p256:{hex}")
-            .and_then(|()| made.sync_all())
-            .and_then(|()| File::open(within.unwrap_or(Path::new(".")))?.sync_all())
-            .map_err(|e| format!("{file}: {e}"))?;
-        Ok((secret, public))
-    });
-    if written.is_err() {
-        // Half a key would be taken for a file that is there the next time.
-        let _ = std::fs::remove_file(file);
+    let (secret, public) = new_kem_key()?;
+    let hex: String = secret.iter().map(|b| format!("{b:02x}")).collect();
+    match plc::new_secret_file(file, &format!("p256:{hex}")) {
+        Ok(()) => Ok((secret, public)),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => read_spaces_key(file),
+        Err(e) => Err(format!("{file}: {e}")),
     }
-    written
 }
 
 /// The `deactivate` command.
@@ -1505,3 +1512,7 @@ fn run() -> ExitCode {
 
 #[cfg(test)]
 mod request_crawl_tests;
+/// A folder for a store, as the tests of the store have it.
+#[cfg(test)]
+#[path = "../../store/tests/common/mod.rs"]
+mod store_common;

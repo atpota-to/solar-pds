@@ -18,7 +18,7 @@ const WAIT: Duration = Duration::from_secs(10);
 const MAX_PAGE: usize = 64 * 1024;
 
 /// How names are asked. The internet, but for a test.
-pub(super) trait Names {
+pub(crate) trait Names {
     /// The TXT records of a name, each in one piece. An error means that nobody could
     /// say which there are.
     fn texts(&self, name: &str) -> Result<Vec<String>, String>;
@@ -30,7 +30,7 @@ pub(super) trait Names {
 }
 
 /// The real ones.
-pub(super) struct Internet;
+pub(crate) struct Internet;
 
 impl Names for Internet {
     fn texts(&self, name: &str) -> Result<Vec<String>, String> {
@@ -54,7 +54,7 @@ impl Names for Internet {
 
 /// Whom a handle leads to.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Led {
+pub(crate) enum Led {
     /// To this DID, or to these where there are records for several, and what says so.
     To(String, String),
     /// To nobody.
@@ -66,7 +66,7 @@ pub(super) enum Led {
 /// Finds out whom a handle leads to. Where it is this server's own host name, nothing is
 /// made of a page that cannot be had, since it is this server's to give, and it is not
 /// running yet as a rule.
-pub(super) fn led(names: &dyn Names, handle: &str, hostname: &str) -> Led {
+pub(crate) fn led(names: &dyn Names, handle: &str, hostname: &str) -> Led {
     let record = format!("_atproto.{handle}");
     let mut unknown = Vec::new();
     match names.texts(&record) {

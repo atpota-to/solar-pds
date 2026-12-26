@@ -37,6 +37,27 @@ fn the_secret_is_made_once_and_kept() {
     assert_eq!(again.secret("jwt").unwrap(), first);
 }
 
+/// Whoever has a copy of the store has these, and could sign in with them. The store's keys
+/// for DIDs are let go of in a way of their own.
+#[test]
+fn a_server_gets_other_secrets_once_the_ones_before_are_let_go_of() {
+    let dir = TempDir::new("session-new-secrets");
+    let store = store(&dir);
+    let names = ["session", "oauth", "moving"];
+    let before = names.map(|name| store.secret(name).unwrap());
+    let rotation = store.plc_rotation_key().unwrap();
+    store.set_power(PowerState::Asleep, None, NOW).unwrap();
+    assert!(matches!(store.new_secrets(), Err(Error::WritesClosed)));
+    assert_eq!(names.map(|name| store.secret(name).unwrap()), before);
+    store.set_power(PowerState::Awake, None, NOW).unwrap();
+    store.new_secrets().unwrap();
+    let after = names.map(|name| store.secret(name).unwrap());
+    assert!(after.iter().zip(&before).all(|(new, old)| new != old));
+    assert_eq!(names.map(|name| store.secret(name).unwrap()), after);
+    let same = store.plc_rotation_key().unwrap();
+    assert_eq!(same.to_bytes(), rotation.to_bytes());
+}
+
 #[test]
 fn app_passwords() {
     let dir = TempDir::new("session-app-passwords");

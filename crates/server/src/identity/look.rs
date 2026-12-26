@@ -17,13 +17,22 @@ pub struct Look {
     pub found: Option<String>,
 }
 
+/// Is in what is said of a DID that somebody else changed if its rotation keys are others.
+const KEYS_TOO: &str = ", and it has other rotation keys than before";
+
 /// What is said if the DID was changed by an operation that this store knows nothing of. It
 /// may have been sent from here all the same, and let go of.
-fn by_others(did: &str) -> String {
+fn by_others(did: &str, has_other_keys: bool) -> String {
+    let keys = if has_other_keys { KEYS_TOO } else { "" };
     format!(
-        "{did} was changed by an operation that this store knows nothing of. `solarpds plc look` \
-         shows what it is now. If that was not you: solarpds recover"
+        "{did} was changed by an operation that this store knows nothing of{keys}. \
+         `solarpds plc look` shows what it is now. If that was not you: solarpds recover"
     )
+}
+
+/// Whether [`changed_by_others`] said that the rotation keys are others.
+pub fn has_other_keys(found: &str) -> bool {
+    found.contains(KEYS_TOO)
 }
 
 /// Whether anything is in the DID's operations that was not known and is not of the one that
@@ -54,7 +63,7 @@ fn is_by_others(now: &Present, known: &Known, kept: Option<&Operation>) -> bool 
 }
 
 /// What somebody has to see to, the worst first. `address` is this server's.
-fn finding(
+pub fn finding(
     now: &Present,
     known: &Known,
     kept: Option<&Operation>,
@@ -106,14 +115,27 @@ fn finding(
              --hostname"
         ));
     }
-    // This is said until the DID changes again: nobody is there to see it each time.
-    let by_others = by_others(did);
-    let is_so = if known.chain.as_ref() == Some(&now.seen.chain) {
-        known.found.as_ref() == Some(&by_others)
-    } else {
-        is_by_others(now, known, kept)
-    };
-    is_so.then_some(by_others)
+    changed_by_others(now, known, kept)
+}
+
+/// What somebody has to see to if a DID was changed by an operation that this store knows
+/// nothing of, as far as it knew the DID before. That is so until the DID changes again:
+/// nobody is there to see what each look finds.
+pub fn changed_by_others(now: &Present, known: &Known, kept: Option<&Operation>) -> Option<String> {
+    let did = &now.before.did;
+    let (known_as, is) = (known.chain.as_ref()?, &now.seen.chain);
+    if known_as == is {
+        let found = known.found.as_ref();
+        return found
+            .filter(|found| {
+                [false, true]
+                    .map(|keys| by_others(did, keys))
+                    .contains(found)
+            })
+            .cloned();
+    }
+    let has_other_keys = known_as.rotation_keys() != is.rotation_keys();
+    is_by_others(now, known, kept).then(|| by_others(did, has_other_keys))
 }
 
 impl Settling<'_> {

@@ -1268,9 +1268,12 @@ impl<'t> History<'t> {
         let home = self.world.people[who].home;
         let word = if on { "activate" } else { "deactivate" };
         let did = self.world.people[who].did.clone();
-        let said = self
-            .world
-            .command(home, &[word, &format!("s{home}.db"), &did]);
+        let (db, plc) = (format!("s{home}.db"), self.world.directory.url.clone());
+        let mut args = vec![word, &db, &did];
+        if on {
+            args.extend(["--plc", &plc]);
+        }
+        let said = self.world.command(home, &args);
         self.say(format!("{word} {}: {said:?}", self.name(who)));
         match said {
             Ok(_) => {

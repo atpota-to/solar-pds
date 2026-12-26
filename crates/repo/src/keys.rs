@@ -23,6 +23,14 @@ impl Curve {
             Curve::P256 => 0x1200,
         }
     }
+
+    /// The one that marks a private key of this curve.
+    const fn private_multicodec(self) -> u64 {
+        match self {
+            Curve::K256 => 0x1301,
+            Curve::P256 => 0x1306,
+        }
+    }
 }
 
 /// Why a key could not be read.
@@ -120,6 +128,16 @@ fn base58_encode(bytes: &[u8]) -> String {
     out
 }
 
+/// A key as text: `z`, then base58 of a curve marker and the key.
+fn multibase(codec: u64, key: &[u8]) -> String {
+    let mut bytes = Vec::with_capacity(35);
+    varint::write(codec, &mut bytes);
+    bytes.extend_from_slice(key);
+    let mut out = String::from("z");
+    out.push_str(&base58_encode(&bytes));
+    out
+}
+
 /// A public key, used to check signatures.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PublicKey {
@@ -202,15 +220,11 @@ impl PublicKey {
 
     /// The key in multikey form.
     pub fn to_multikey(&self) -> String {
-        let mut bytes = Vec::with_capacity(35);
-        varint::write(self.curve().multicodec(), &mut bytes);
+        let codec = self.curve().multicodec();
         match self {
-            PublicKey::K256(k) => bytes.extend_from_slice(k.to_encoded_point(true).as_bytes()),
-            PublicKey::P256(k) => bytes.extend_from_slice(k.to_encoded_point(true).as_bytes()),
+            PublicKey::K256(k) => multibase(codec, k.to_encoded_point(true).as_bytes()),
+            PublicKey::P256(k) => multibase(codec, k.to_encoded_point(true).as_bytes()),
         }
-        let mut out = String::from("z");
-        out.push_str(&base58_encode(&bytes));
-        out
     }
 
     /// The key as a `did:key:` identifier.
@@ -300,6 +314,29 @@ impl SigningKey {
             Curve::P256 => p256::ecdsa::SigningKey::from_slice(bytes).map(SigningKey::P256),
         }
         .map_err(|_| KeyError::InvalidKey)
+    }
+
+    /// Reads a key as other programs for atproto write one down: `z`, then base58 of a
+    /// marker of its curve and the 32 secret bytes.
+    pub fn from_multibase(s: &str) -> Result<SigningKey, KeyError> {
+        // As short as a public key, and refused as early.
+        if s.len() > MAX_MULTIKEY_LEN {
+            return Err(KeyError::Encoding);
+        }
+        let body = s.strip_prefix('z').ok_or(KeyError::Encoding)?;
+        let bytes = base58_decode(body).ok_or(KeyError::Encoding)?;
+        let (codec, n) = varint::read(&bytes).ok_or(KeyError::Encoding)?;
+        let secret = bytes.get(n..).ok_or(KeyError::Encoding)?;
+        let curve = [Curve::K256, Curve::P256]
+            .into_iter()
+            .find(|curve| curve.private_multicodec() == codec)
+            .ok_or(KeyError::UnsupportedCurve)?;
+        SigningKey::from_bytes(curve, secret)
+    }
+
+    /// The key itself as text, which [`SigningKey::from_multibase`] takes back.
+    pub fn to_multibase(&self) -> String {
+        multibase(self.curve().private_multicodec(), &self.to_bytes())
     }
 
     /// The curve the key is on.
@@ -411,6 +448,45 @@ mod tests {
         // Characters outside the alphabet: zero, capital O, capital I, lowercase l.
         for bad in ["0", "O", "I", "l", "ab cd"] {
             assert!(base58_decode(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_private_key_is_read_as_others_write_it() {
+        for curve in [Curve::K256, Curve::P256] {
+            let key = SigningKey::from_bytes(curve, &[7; 32]).unwrap();
+            let text = key.to_multibase();
+            let back = SigningKey::from_multibase(&text).unwrap();
+            assert_eq!(back.public(), key.public());
+            // Each begins with what tells its kind at sight.
+            let begins = match curve {
+                Curve::K256 => "z3vL",
+                Curve::P256 => "z42t",
+            };
+            assert!(text.starts_with(begins), "{text}");
+            // A public key is none, nor is one that is cut short or has a letter too many.
+            assert_eq!(
+                SigningKey::from_multibase(&key.public().to_multikey()).err(),
+                Some(KeyError::UnsupportedCurve)
+            );
+            assert!(SigningKey::from_multibase(&text[..text.len() - 1]).is_err());
+            assert!(SigningKey::from_multibase(&alloc::format!("{text}1")).is_err());
+            assert!(PublicKey::from_multikey(&text).is_err());
+        }
+        assert!(SigningKey::from_multibase(&"z".repeat(10_000)).is_err());
+        // Two that indigo's own tests have.
+        for (curve, text) in [
+            (
+                Curve::P256,
+                "z42tvqQS5sVhaV1jLZ5P6ZKEPEbSpYavNVmT88YDYV3MEZ8D",
+            ),
+            (
+                Curve::K256,
+                "z3vLWgA9nXoPzxsJJafDY9BPrZd3EDWjvcCtYfrFxZ7xbMVi",
+            ),
+        ] {
+            let key = SigningKey::from_multibase(text).unwrap();
+            assert_eq!((key.curve(), key.to_multibase().as_str()), (curve, text));
         }
     }
 

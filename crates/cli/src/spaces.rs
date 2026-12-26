@@ -10,6 +10,7 @@
 //! All of it works beside a running server, which sees what is done at once.
 
 mod on;
+pub(crate) use on::public_half;
 
 use crate::{USAGE, account_of, now_micros, open};
 use solarpds_fetch::printable;

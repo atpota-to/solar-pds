@@ -1,38 +1,25 @@
 //! The `plc` command: what a `did:plc` is, looked at and changed at the machine.
 //!
 //! `check` and `genesis` ask nobody and send nothing. The files that hold a key of somebody's
-//! are read here, for the other commands too.
+//! are read in `keys`, for the other commands too.
 
-use crate::{SAME_KEY, USAGE, not_made, note, read_or_make_spaces_key};
+mod change;
+mod keys;
+mod look;
+
+pub(crate) use change::{may_have, our_keys, present, signed};
+pub(crate) use keys::{KeyFile, new_secret_file, read_key_file};
+pub(crate) use look::{show_change, span};
+
+use crate::moving::typed;
+use crate::{SAME_KEY, USAGE, note, read_or_make_spaces_key};
 use solarpds_drisl::{Value, from_json};
-use solarpds_repo::{Curve, PublicKey, SigningKey, plc};
+use solarpds_repo::{PublicKey, plc};
+use solarpds_server::identity::{End, Present, told, unended};
+use solarpds_store::{Settled, Store};
 use solarpds_syntax::Handle;
 use std::fs::File;
 use std::io::{Read, Write};
-
-/// Reads a private key from a file: 64 hexadecimal digits, with `p256:` in
-/// front for a P-256 key, and `k256:` or nothing for secp256k1.
-pub(crate) fn read_key_file(file: &str) -> Result<SigningKey, String> {
-    let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
-    let text = text.trim();
-    let (curve, hex) = match text.strip_prefix("p256:") {
-        Some(hex) => (Curve::P256, hex),
-        None => (Curve::K256, text.strip_prefix("k256:").unwrap_or(text)),
-    };
-    let secret: Option<Vec<u8>> = (hex.len() == 64)
-        .then(|| {
-            (0..32)
-                .map(|i| {
-                    hex.get(2 * i..2 * i + 2)
-                        .and_then(|b| u8::from_str_radix(b, 16).ok())
-                })
-                .collect()
-        })
-        .flatten();
-    secret
-        .and_then(|secret| SigningKey::from_bytes(curve, &secret).ok())
-        .ok_or_else(|| format!("{file}: not a key: 64 hexadecimal digits, after p256: for P-256"))
-}
 
 /// The largest list of a DID's operations taken. Each is about a kilobyte.
 const MAX_PLC_LOG: u64 = 1024 * 1024;
@@ -42,11 +29,77 @@ pub(crate) fn plc(args: &[String]) -> Result<(), String> {
     match args.split_first() {
         Some((command, rest)) if command == "check" => plc_check(rest),
         Some((command, rest)) if command == "genesis" => plc_genesis(rest),
-        Some((command, _)) if ["key", "look", "change"].contains(&command.as_str()) => {
-            Err(not_made(&format!("plc {command}")))
-        }
+        Some((command, rest)) if command == "key" => keys::key(rest),
+        Some((command, rest)) if command == "look" => look::look(rest),
+        Some((command, rest)) if command == "change" => change::change(rest),
         _ => Err(USAGE.into()),
     }
+}
+
+/// Says how an operation ended that a command had for a DID, and gives the DID as it was read
+/// last if it landed. An error if it did not come to what it was for.
+pub(crate) fn ended(path: &str, did: &str, end: End) -> Result<Option<Present>, String> {
+    match end {
+        End::Nothing | End::LetGo(_) => Ok(None),
+        End::Settled(ending) => {
+            let (kept, seen) = (&ending.operation, &ending.now.seen);
+            let told = told(did, kept, &ending.settled, seen);
+            if matches!(ending.settled, Settled::Landed(_)) {
+                println!("{told}.");
+                return Ok(Some(ending.now));
+            }
+            let again = match ending.settled {
+                Settled::Overtaken | Settled::Dead { .. } => {
+                    " what somebody else did meanwhile. Run this again if it is still wanted"
+                }
+                _ => " more",
+            };
+            Err(format!(
+                "{told}. `solarpds plc look {} {did}` shows{again}",
+                typed(path)
+            ))
+        }
+        End::Refused(why) => Err(format!(
+            "{}. Nothing was changed, and nothing is kept of it",
+            unended(&why)
+        )),
+        End::Stays(why) if why.contains("The same command goes on with it") => Err(why),
+        End::Stays(why) => Err(format!(
+            "{}. What became of the operation for {did} is not known yet, and it is kept here. The \
+             same command goes on with it",
+            unended(&why)
+        )),
+    }
+}
+
+/// Says so if the handle that a DID gives is not the account's here, as where another account
+/// here has it. The identity is as it was wanted all the same.
+pub(crate) fn without_its_handle(
+    store: &Store,
+    path: &str,
+    did: &str,
+    handle: Option<&str>,
+) -> Result<(), String> {
+    let account = store.account(did).map_err(|e| e.to_string())?;
+    let (Some(account), Some(handle)) = (account, handle) else {
+        return Ok(());
+    };
+    if account.handle.as_deref() == Some(handle) {
+        return Ok(());
+    }
+    let whose = store.account_by_handle(handle).map_err(|e| e.to_string())?;
+    let whose = whose.map_or_else(String::new, |other| {
+        format!(": another account here has it, {}", other.did)
+    });
+    let handle = solarpds_fetch::printable(handle.as_bytes(), handle.len());
+    println!(
+        "THE HANDLE IS MISSING HERE: {did} gives {handle}, and the account has {} here{whose}. \
+         Nobody finds {did} by that handle at this server. This gives it another: `solarpds plc \
+         change {} {did} --handle <handle>`.",
+        account.handle.as_deref().unwrap_or("none"),
+        typed(path)
+    );
+    Ok(())
 }
 
 /// Checks a DID's operations, as the PLC directory's `/<did>/log` gives

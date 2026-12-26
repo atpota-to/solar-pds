@@ -118,7 +118,8 @@ fn an_account_that_was_moved_after_all_can_be_put_right() {
     assert!(!first.ok && !whereabouts(&scene).named_there);
     let activate = format!("solarpds activate here.db {}", scene.did);
     says(&first.said, &activate);
-    pasted(&scene.dir, &activate).done();
+    let plc = format!(" --plc {}", scene.directory.url);
+    pasted(&scene.dir, &(activate + &plc)).done();
     let op = late.lock().unwrap().take().unwrap();
     scene
         .directory
@@ -160,7 +161,10 @@ fn a_move_in_is_finished_when_the_old_server_is_gone_by_then() {
     let again = scene.finish_by_did();
     let activate = pasted(
         &scene.dir,
-        &format!("solarpds activate here.db {}", scene.did),
+        &format!(
+            "solarpds activate here.db {} --plc {}",
+            scene.did, scene.directory.url
+        ),
     );
     assert!(
         whereabouts(&scene).here || again.said.contains("solarpds identity"),

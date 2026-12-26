@@ -122,16 +122,15 @@ impl State {
     /// is equal to the one that was sent.
     pub fn with_method(mut self, name: &str, key: &PublicKey) -> State {
         let key = key.to_did_key();
-        match self
-            .verification_methods
-            .iter_mut()
-            .find(|(known, _)| known == name)
-        {
+        let methods = &mut self.verification_methods;
+        match methods.iter_mut().find(|(known, _)| known == name) {
             Some((_, old)) => *old = key,
-            None => self.verification_methods.push((name.to_owned(), key)),
+            None => {
+                let is_before = |known: &str| (known.len(), known) < (name.len(), name);
+                let place = methods.iter().position(|(known, _)| !is_before(known));
+                methods.insert(place.unwrap_or(methods.len()), (name.to_owned(), key));
+            }
         }
-        self.verification_methods
-            .sort_by(|(a, _), (b, _)| (a.len(), a.as_bytes()).cmp(&(b.len(), b.as_bytes())));
         self
     }
 
