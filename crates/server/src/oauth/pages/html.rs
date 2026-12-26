@@ -133,12 +133,13 @@ const STYLE: &str = "\
 --go:#141414;--go-ink:#f2f0e9;--link:#141414;--bad:#9c1f0c;--bad-wash:#fbe5de;--care:#fff0b3}\
 @media(prefers-color-scheme:dark){:root{\
 --paper:#141412;--ink:#eceae2;--soft:#aeaa9e;--line:#8c887c;--hair:#45433b;--wash:#24231f;\
---go:#eceae2;--go-ink:#141412;--link:#ffd21f;--bad:#ffa391;--bad-wash:#3a1b15;--care:#3a3110}}\
+--go:#eceae2;--go-ink:#141412;--link:#ffd21f;--bad:#ffa391;--bad-wash:#3a1b15;--care:#3a3110}\
+svg{fill-opacity:.4}}\
 *{box-sizing:border-box;min-width:0;--l:1px solid var(--line)}\
 body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.5 system-ui,sans-serif;overflow-wrap:break-word}\
 header,code,pre,label,h2,thead,footer,.r b{font:.8125rem/1.5 ui-monospace,monospace}\
 header,.r,.m{display:flex;gap:0 1rem}\
-header{flex-wrap:wrap;align-items:center;padding:0 1rem;border-bottom:var(--l)}\
+header{flex-wrap:wrap;align-items:center;padding:.3rem 1rem;border-bottom:var(--l)}\
 time{margin-left:auto;padding:.4rem 0}\
 main,aside{padding:1rem 1rem 2rem;max-width:42rem}\
 h1,.n{font-size:1.75rem;line-height:1.2;font-weight:600}\
@@ -179,7 +180,7 @@ td,th,.f>li{padding:.5rem 0;border-bottom:1px solid var(--hair);text-align:left}
 .m b{background:var(--ink)}\
 .m u{background:#ffd21f}\
 mark,.m{forced-color-adjust:none}\
-header .m{width:9rem}\
+header .m{display:none}\
 table{width:100%;border-collapse:collapse;overflow-wrap:anywhere}\
 nav{display:grid;border-top:var(--l)}\
 nav *{padding:.65rem 1rem}\
@@ -190,6 +191,7 @@ footer{border-top:1px solid;margin-top:2.5rem;padding-top:.75rem}\
 body{display:grid;grid-template:auto 1fr/13rem 1fr 19rem;min-height:100vh}\
 header{grid-column:1/4}\
 header a{padding:.5rem 0}\
+header .m{display:flex;width:9rem}\
 time+a:not(:focus){position:absolute;left:-99rem}\
 nav{grid-area:2/1;align-content:start;padding:.8rem 0;border:0;border-right:var(--l)}\
 nav *{padding:.2rem 1rem}\
@@ -221,7 +223,7 @@ aside{border-left:var(--l);padding-top:.6rem}\
 const HEADERS: [(&str, &str); 9] = [
     (
         "content-security-policy",
-        "default-src 'none'; style-src 'sha256-8I8EXl7i4L8Y/StR/T4+JYHormrZJT0aRnSuvbfwhVc='; \
+        "default-src 'none'; style-src 'sha256-fTeTuSnwi2jokQcfuYVMNfGnmGHRErh6tEzZqjcx+Ww='; \
          frame-ancestors 'none'; base-uri 'none'",
     ),
     ("x-frame-options", "DENY"),
@@ -871,6 +873,28 @@ mod tests {
             for edge in ["line", "bad", "go", "link"] {
                 assert!(ratio(edge, "paper") >= 3.0, "{edge}: {scheme}");
             }
+        }
+        // The line of what is drawn, where it crosses the bars of the sun. They are of the
+        // same yellow by day and by night, and let the paper through as the sheet has it.
+        for scheme in STYLE.split(":root{").skip(1) {
+            let colour = |name: &str| {
+                let at = scheme.find(&format!("--{name}:")).unwrap() + name.len() + 3;
+                scheme[at..at + 7].to_owned()
+            };
+            let (_, opacity) = scheme.split_once("svg{fill-opacity:").unwrap_or(("", "1}"));
+            let opacity: f64 = opacity.split('}').next().unwrap().parse().unwrap();
+            let bar: String = [1, 3, 5]
+                .map(|at| {
+                    let part =
+                        |of: &str| f64::from(u8::from_str_radix(&of[at..at + 2], 16).unwrap());
+                    let mixed =
+                        part("#ffd21f") * opacity + part(&colour("paper")) * (1.0 - opacity);
+                    format!("{:02x}", mixed.round() as u8)
+                })
+                .concat();
+            let (bar, line) = (luminance(&format!("#{bar}")), luminance(&colour("ink")));
+            let ratio = (bar.max(line) + 0.05) / (bar.min(line) + 0.05);
+            assert!(ratio >= 4.5, "{ratio}: {scheme}");
         }
         // The state, which is on yellow by day and by night.
         let (_, mark) = STYLE.split_once("mark{background:").unwrap();
