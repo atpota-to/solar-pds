@@ -18,8 +18,8 @@ use super::places::Let;
 use super::power::Said;
 use super::{host_of, name_of, power};
 use crate::respond::{Body, Response};
-use solarpds_oauth::include;
 use solarpds_store::{Power, PowerState};
+use solarpds_syntax::is_unseen;
 use std::borrow::Cow;
 use std::path::Path;
 
@@ -53,7 +53,7 @@ impl Html {
                 '>' => self.0.push_str("&gt;"),
                 '"' => self.0.push_str("&quot;"),
                 '\'' => self.0.push_str("&#39;"),
-                c if unseen(c) => {}
+                c if is_unseen(c) => {}
                 c => self.0.push(c),
             }
         }
@@ -100,12 +100,6 @@ impl Html {
 
 /// What stands in markup where a value goes, for [`Html::fill`].
 const MARK: char = '\u{1}';
-
-/// Whether a character is not to go on a page: one that is not seen, or that
-/// moves what comes after it.
-pub(super) fn unseen(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') || include::unseen(c)
-}
 
 /// The first `most` characters of a text, with a mark if there were more.
 pub(super) fn cut(text: &str, most: usize) -> Cow<'_, str> {
@@ -395,21 +389,11 @@ pub(super) fn typed<'a>(
                 // Where the service has it, which runs as somebody of its own.
                 html.put("sudo -u solarpds ");
             }
-            quoted(&path)
+            crate::quoted(&path)
         }
         None => "<store>".into(),
     };
     html.put("solarpds ").put(command).put(" ").say(&store)
-}
-
-/// A path as a shell takes it for one word.
-pub(super) fn quoted(path: &str) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
-    if path.chars().all(plain) {
-        path.into()
-    } else {
-        format!("'{}'", path.replace('\'', "'\\''"))
-    }
 }
 
 /// The day of a time in microseconds, by UTC, such as `2 Dec 2026`. Its parts stay on one

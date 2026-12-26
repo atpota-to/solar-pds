@@ -12,12 +12,13 @@ use super::apps::signed_in;
 use super::html::{Html, crumbs, day};
 use super::places::{Age, Let, Place, by_password, enter, go};
 use super::{
-    Field, Stop, Wrong, anybodys, field, form, garbled, name_of, theirs, tidy, unseen, who_fields,
+    Field, Stop, Wrong, anybodys, field, form, garbled, name_of, theirs, tidy, who_fields,
     wrong_first,
 };
 use crate::oauth::{Call, Office, unix_micros};
 use crate::respond::{Response, log};
 use solarpds_store::{Error, MAX_APP_PASSWORDS, Store};
+use solarpds_syntax::is_unseen;
 
 /// Its address.
 const HERE: &str = "/account/passwords";
@@ -65,7 +66,7 @@ pub(in crate::oauth) fn passwords(office: Office<'_>, call: &Call, body: &[u8]) 
 /// Makes one, if the account password came with the name, and shows it. This is the only
 /// time that anybody sees it.
 fn make(office: Office<'_>, store: &Store, form: &str, name: &str) -> Result<Response, Stop> {
-    let name: String = name.chars().filter(|&c| !unseen(c)).collect();
+    let name: String = name.chars().filter(|&c| !is_unseen(c)).collect();
     let name: String = name.trim().chars().take(MOST_NAME).collect();
     let handle = tidy(&field(form, "handle")?);
     let who = match by_password(office, store, &handle, &field(form, "password")?)? {

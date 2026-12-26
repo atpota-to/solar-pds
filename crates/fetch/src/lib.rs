@@ -365,21 +365,13 @@ fn connect(target: &Target<'_>, limits: &Limits, reach: &Reach) -> Result<Timed,
     Err(Error::Connect(last))
 }
 
-/// Whether a character is not seen itself, or has others shown in another order than they
-/// come in. With one of them a name or an address can look like another.
-fn is_unseen(c: char) -> bool {
-    matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
-        | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
-        | '\u{e0000}'..='\u{e007f}')
-}
-
 /// Text another server sent, made safe to show: at most `max` characters,
-/// with control characters, which a terminal could take as commands, and those
-/// that nobody sees written as escapes.
+/// with those that [nobody sees](solarpds_syntax::is_unseen), or that a terminal could take
+/// as commands, written as escapes.
 pub fn printable(text: &[u8], max: usize) -> String {
     let mut out = String::new();
     for c in String::from_utf8_lossy(text).chars().take(max) {
-        if c.is_control() || is_unseen(c) {
+        if solarpds_syntax::is_unseen(c) {
             out.extend(c.escape_default());
         } else {
             out.push(c);

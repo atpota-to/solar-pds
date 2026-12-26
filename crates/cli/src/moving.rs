@@ -39,6 +39,8 @@ pub(crate) use arriving::without_their_space;
 pub use into::move_in;
 pub use out::move_out;
 pub use posts::bring_posts;
+/// A word as it is typed.
+pub(crate) use solarpds_server::quoted as typed;
 
 use crate::letting::{server_given, shown};
 use crate::now_micros;
@@ -137,17 +139,6 @@ fn is_news(store: &Store, account: &Account, state: &State) -> Result<bool, Stri
     });
     let kept = pds.and_then(|pds| text_of(pds, "serviceEndpoint"));
     Ok(!kept.is_some_and(|kept| names(state, kept)))
-}
-
-/// A word as it is typed into a shell: as it is, unless there is something in it
-/// that a shell takes for more than itself.
-pub(crate) fn typed(word: &str) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:@%+=,~".contains(c);
-    if !word.is_empty() && !word.starts_with(['~', '=']) && word.chars().all(plain) {
-        word.to_owned()
-    } else {
-        format!("'{}'", word.replace('\'', "'\\''"))
-    }
 }
 
 /// The flag that names a PLC directory to another command, if it is not the one that

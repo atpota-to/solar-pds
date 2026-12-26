@@ -21,7 +21,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 use solarpds_drisl::Value;
-use solarpds_syntax::Nsid;
+use solarpds_syntax::{Nsid, is_unseen};
 
 /// The most permission sets one request may ask for. Each can cost a DNS
 /// query and two fetches, and a stranger may send a request. Two is the most
@@ -334,16 +334,6 @@ fn texts(value: &Value) -> Option<Vec<Cow<'_, str>>> {
         .collect()
 }
 
-/// Whether a character is drawn as nothing, or changes how those after it
-/// are drawn. White space and control characters are not among them.
-pub fn unseen(c: char) -> bool {
-    matches!(c,
-        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
-        | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
-        | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}'
-        | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
-}
-
 /// A stranger's words as they may go on the page: at most `most` characters,
 /// spaces and all, on one line, and without those that cannot be seen or
 /// that change how the rest is read, such as the ones that turn text around.
@@ -354,9 +344,12 @@ pub(crate) fn shown(text: &str, most: usize) -> Option<String> {
     let mut out = String::new();
     let mut left = most;
     let mut gap = false;
-    for c in text.chars().filter(|c| !unseen(*c)) {
+    for c in text.chars() {
         if c.is_whitespace() || c.is_control() {
             gap = !out.is_empty();
+            continue;
+        }
+        if is_unseen(c) {
             continue;
         }
         let taken = 1 + usize::from(gap);

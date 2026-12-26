@@ -8,7 +8,7 @@
 //! How much room is left on the disk is not here. The standard library does not ask for
 //! that, so the page has the line that does.
 
-use super::html::{Html, day, quoted, typed};
+use super::html::{Html, day, typed};
 use super::places::{Place, owners};
 use super::power::{Said, Span, tell};
 use crate::oauth::{Call, Office};
@@ -166,7 +166,7 @@ fn room(html: &mut Html, store: &Path, here: &AllHere) {
     let folder = Path::new(".").join(store.parent().unwrap_or(store));
     html.fill(
         "<p>How much of the disk is free, the system says:</p><pre>df -h \u{1}</pre>",
-        &[&quoted(&folder.to_string_lossy())],
+        &[&crate::quoted(&folder.to_string_lossy())],
     );
 }
 

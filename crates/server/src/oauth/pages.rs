@@ -40,10 +40,11 @@ pub(super) use the_box::the_box;
 
 use super::{Call, Fault, Office, unix_micros};
 use crate::respond::Response;
-use html::{Frame, Html, Who, cut, page, unseen};
+use html::{Frame, Html, Who, cut, page};
 use places::Let;
 use solarpds_oauth::params::BodyKind;
 use solarpds_store::{Account, PasswordShape, Power, Store, password_shape};
+use solarpds_syntax::is_unseen;
 use std::borrow::Cow;
 
 /// The most of a handle or a DID that is looked at, in characters. No DID is
@@ -266,7 +267,7 @@ fn garbled() -> Stop {
 fn tidy(typed: &str) -> String {
     let name: String = typed
         .chars()
-        .filter(|&c| !c.is_whitespace() && !unseen(c))
+        .filter(|&c| !c.is_whitespace() && !is_unseen(c))
         .take(MAX_NAME)
         .collect();
     let name = name.strip_prefix(['@', '\u{ff20}']).unwrap_or(&name);

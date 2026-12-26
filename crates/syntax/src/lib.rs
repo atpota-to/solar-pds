@@ -10,6 +10,8 @@
 //! spaces are held to what the reference makes of them, in
 //! `tests/vectors/spaces/uris.json`.
 //!
+//! [`is_unseen`] is for text that is no identifier and is shown to somebody.
+//!
 //! Not covered here, because the base server never parses them: `at://` URIs,
 //! datetimes, language tags, generic URIs and the loose `cid` string format.
 //! Those belong with Lexicon validation.
@@ -22,6 +24,19 @@ pub use space::{MAX_SPACE_REF_LEN, SpaceRef, space_record_uri};
 pub use tid::Tid;
 
 use core::fmt;
+
+/// Whether a character is not seen itself, or changes how those after it are shown: a control
+/// character, which a terminal can take for a command, one that ends a line in another way,
+/// one that is drawn as nothing, or one that turns text around. With one of them a name or an
+/// address can look like another.
+pub fn is_unseen(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
+            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+            | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}'
+            | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
+}
 
 /// Why a string is not a valid identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

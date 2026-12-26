@@ -46,3 +46,14 @@ pub use respond::{
     write_whole_response,
 };
 pub use serve::{Limits, is_local, serve};
+
+/// A word as it is typed into a shell: as it is, unless there is something in it
+/// that a shell takes for more than itself.
+pub fn quoted(word: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:@%+=,~".contains(c);
+    if !word.is_empty() && !word.starts_with(['~', '=']) && word.chars().all(plain) {
+        word.to_owned()
+    } else {
+        format!("'{}'", word.replace('\'', "'\\''"))
+    }
+}
