@@ -632,6 +632,18 @@ impl Store {
             count("SELECT count(*) FROM record")?,
         ))
     }
+
+    /// How many tree nodes and records the store holds of one account.
+    pub fn counts_of(&self, account: &Account) -> Result<(u64, u64), Error> {
+        let counts: (i64, i64) = self
+            .conn
+            .prepare_cached(
+                "SELECT (SELECT count(*) FROM node WHERE account = ?1),
+                        (SELECT count(*) FROM record WHERE account = ?1)",
+            )?
+            .query_row([account.id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok((counts.0.unsigned_abs(), counts.1.unsigned_abs()))
+    }
 }
 
 /// Sets an account's handle and DID document in the caller's transaction.

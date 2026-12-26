@@ -1,5 +1,6 @@
 //! Taking in a whole repo from a CAR file.
 
+use crate::door::DoorId;
 use crate::{Account, Error, ImportError, Store, rev_value, session};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_drisl::{Cid, Codec};
@@ -253,6 +254,18 @@ impl BlockStore for Parked<'_> {
     }
 }
 
+/// What a repo that comes is made of, by the blocks that are parked: worked out before the
+/// store is written to, so that nobody else has to wait for that.
+const SORTED: &str = "
+    CREATE TABLE staging.node (cid BLOB PRIMARY KEY) STRICT, WITHOUT ROWID;
+    CREATE TABLE staging.record (
+        collection TEXT NOT NULL, rkey TEXT NOT NULL, cid BLOB NOT NULL,
+        PRIMARY KEY (collection, rkey)) STRICT, WITHOUT ROWID;
+    CREATE TABLE staging.reference (
+        cid BLOB NOT NULL, collection TEXT NOT NULL, rkey TEXT NOT NULL,
+        mime TEXT NOT NULL, size INTEGER,
+        PRIMARY KEY (cid, collection, rkey)) STRICT, WITHOUT ROWID;";
+
 const SELECT_PARKED: &str = "SELECT bytes FROM staging.block WHERE cid = ?1";
 
 impl Store {
@@ -276,8 +289,8 @@ impl Store {
         input: &mut dyn Read,
         options: &ImportOptions<'_>,
     ) -> Result<ImportReport, ImportError> {
-        let staging = Staging::attach(&self.conn, &self.path, self.cache_kib, "")?;
-        let result = import(&self.conn, input, options, false);
+        let staging = Staging::attach(&self.conn, &self.path, self.cache_kib, SORTED)?;
+        let result = import(&self.conn, input, options, Instead::Never);
         drop(staging);
         result
     }
@@ -295,11 +308,43 @@ impl Store {
         input: &mut dyn Read,
         options: &ImportOptions<'_>,
     ) -> Result<ImportReport, ImportError> {
-        let staging = Staging::attach(&self.conn, &self.path, self.cache_kib, "")?;
-        let result = import(&self.conn, input, options, true);
+        let staging = Staging::attach(&self.conn, &self.path, self.cache_kib, SORTED)?;
+        let result = import(&self.conn, input, options, Instead::Always);
         drop(staging);
         result
     }
+
+    /// The same for a repo that a tool brings through the door in with this id. It is taken in
+    /// only if that door is open still as it takes the place of the one here
+    /// ([`Error::NoDoor`]).
+    ///
+    /// Nobody has compared the two. So it is refused with [`ImportError::OnlyHere`] if the
+    /// repo here has a record which the one that comes has not, or has otherwise, unless the
+    /// door is one that replaces posts. A repo that an earlier import kept is not compared
+    /// with a later one of the same account: nobody writes to one that is not active, so
+    /// there is nothing in it but what came from there.
+    pub fn bring_repo(
+        &mut self,
+        input: &mut dyn Read,
+        options: &ImportOptions<'_>,
+        door: &DoorId,
+        now_micros: u64,
+    ) -> Result<ImportReport, ImportError> {
+        let staging = Staging::attach(&self.conn, &self.path, self.cache_kib, SORTED)?;
+        let instead = Instead::ByDoor(door, now_micros);
+        let result = import(&self.conn, input, options, instead);
+        drop(staging);
+        result
+    }
+}
+
+/// Whether a repo may take the place of one that is here.
+#[derive(Clone, Copy)]
+enum Instead<'a> {
+    Never,
+    Always,
+    /// If this door is open at this time, and as its owner said.
+    ByDoor(&'a DoorId, u64),
 }
 
 /// What parking found.
@@ -370,11 +415,42 @@ pub(crate) fn park(
     })
 }
 
+/// Refuses if an account has a record here that is not among those that came, or is there
+/// otherwise. Not asked if an earlier import kept what is here and what comes is no older.
+fn nothing_is_lost(
+    tx: &Transaction<'_>,
+    account: i64,
+    did: &str,
+    rev: i64,
+) -> Result<(), ImportError> {
+    let kept = crate::chain::known(tx, did)?.import;
+    let (lost, path): (i64, Option<String>) = tx.query_row(
+        "SELECT count(*), min(r.collection || '/' || r.rkey) FROM record r
+         WHERE r.account = ?1
+           AND NOT EXISTS (SELECT 1 FROM account WHERE id = ?1 AND commit_cid IS ?2 AND rev <= ?3)
+           AND NOT EXISTS (SELECT 1 FROM staging.record n WHERE n.collection = r.collection
+                               AND n.rkey = r.rkey AND n.cid = r.cid)",
+        (
+            account,
+            kept.as_ref().map(|cid| cid.as_bytes().as_slice()),
+            rev,
+        ),
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    match path {
+        None => Ok(()),
+        Some(path) => Err(ImportError::OnlyHere {
+            path,
+            records: lost.unsigned_abs(),
+        }),
+    }
+}
+
 fn import(
     conn: &Connection,
     input: &mut dyn Read,
     options: &ImportOptions<'_>,
-    replace: bool,
+    instead: Instead<'_>,
 ) -> Result<ImportReport, ImportError> {
     let parked = park(conn, input, PARK)?;
     let root = parked.root;
@@ -409,62 +485,7 @@ fn import(
         return Err(ImportError::RevOutOfRange);
     }
 
-    // From here on, one transaction: all of the repo or none of it. It takes
-    // the write lock at the start, so that if another writer holds it this
-    // waits its turn, where a transaction that began by reading would fail
-    // the moment it tried to write.
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
-    crate::power::open_for_writes(&tx)?;
-    let existing: Option<(i64, Option<String>, Option<String>)> = tx
-        .query_row(
-            "SELECT id, status, handle FROM account WHERE did = ?1",
-            [&commit.did],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()?;
-    let mut replaced = false;
-    let (account, handle) = match existing {
-        None => {
-            crate::begun::refuse(&tx, &commit.did)?;
-            tx.execute(
-                "INSERT INTO account (did, commit_cid, commit_bytes, rev, data_cid, status)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                (
-                    &commit.did,
-                    root.as_bytes().as_slice(),
-                    &scratch,
-                    rev,
-                    commit.data.as_bytes().as_slice(),
-                    options.deactivated.then_some(crate::DEACTIVATED),
-                ),
-            )?;
-            (tx.last_insert_rowid(), None)
-        }
-        // The repo goes, and the new one takes its place; the account and
-        // what is kept beside the repo stay.
-        Some((id, Some(_), handle)) if replace => {
-            replaced = true;
-            crate::operation::refuse(&tx, &commit.did)?;
-            crate::still::takes_writes(&tx, &commit.did, None)?;
-            for table in ["node", "record", "record_blob"] {
-                tx.execute(&format!("DELETE FROM {table} WHERE account = ?1"), [id])?;
-            }
-            tx.execute(
-                "UPDATE account SET commit_cid = ?2, commit_bytes = ?3, rev = ?4, data_cid = ?5
-                 WHERE id = ?1",
-                (
-                    id,
-                    root.as_bytes().as_slice(),
-                    &scratch,
-                    rev,
-                    commit.data.as_bytes().as_slice(),
-                ),
-            )?;
-            (id, handle)
-        }
-        Some(_) => return Err(ImportError::AccountExists(commit.did)),
-    };
-
+    let sorting = conn.unchecked_transaction()?;
     // Records are stored once per path, each with its whole name, of which a node has
     // only what the one before it does not begin with. A file that names one large
     // record at thousands of paths would otherwise turn a megabyte into gigabytes, so
@@ -475,14 +496,16 @@ fn import(
         .saturating_add(REPETITION_SLACK);
     let (mut nodes, mut records, mut untyped, mut stored) = (0u64, 0u64, 0u64, 0u64);
     let mut failure: Option<ImportError> = None;
+    let mut record = Vec::new();
     {
-        let mut tree = Parked::new(&tx)?;
-        let mut put_node =
-            tx.prepare("INSERT INTO node (account, cid, bytes, rev) VALUES (?1, ?2, ?3, ?4)")?;
-        let mut put_record = tx.prepare(
-            "INSERT INTO record (account, collection, rkey, cid, bytes, rev) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        let mut tree = Parked::new(conn)?;
+        let mut put_node = conn.prepare("INSERT INTO staging.node (cid) VALUES (?1)")?;
+        let mut put_record =
+            conn.prepare("INSERT INTO staging.record (collection, rkey, cid) VALUES (?1, ?2, ?3)")?;
+        let mut put_reference = conn.prepare(
+            "INSERT OR IGNORE INTO staging.reference (cid, collection, rkey, mime, size)
+             VALUES (?2, ?3, ?4, ?5, ?6)",
         )?;
-        let mut put_reference = tx.prepare(crate::blob::INSERT_REFERENCE)?;
         // Each block was checked against its hash when it was parked.
         let options = WalkOptions {
             check_hashes: false,
@@ -491,7 +514,7 @@ fn import(
             let step = (|| -> Result<(), ImportError> {
                 match visit {
                     Visit::Node { cid, bytes, .. } => {
-                        put_node.execute((account, cid.as_bytes().as_slice(), bytes, rev))?;
+                        put_node.execute([cid.as_bytes().as_slice()])?;
                         nodes += 1;
                         stored += bytes.len() as u64;
                     }
@@ -502,13 +525,13 @@ fn import(
                             .ok_or_else(|| {
                                 ImportError::InvalidPath(String::from_utf8_lossy(key).into_owned())
                             })?;
-                        if !lookup.get(value, &mut scratch)? {
+                        if !lookup.get(value, &mut record)? {
                             return Err(ImportError::MissingRecord {
                                 path: path.as_str().to_owned(),
                                 cid: *value,
                             });
                         }
-                        let kind = record_type(&scratch).map_err(|error| ImportError::Record {
+                        let kind = record_type(&record).map_err(|error| ImportError::Record {
                             path: path.as_str().to_owned(),
                             error,
                         })?;
@@ -516,22 +539,19 @@ fn import(
                             untyped += 1;
                         }
                         put_record.execute((
-                            account,
                             path.collection(),
                             path.rkey(),
                             value.as_bytes().as_slice(),
-                            &scratch,
-                            rev,
                         ))?;
                         stored += crate::blob::note_references(
                             &mut put_reference,
-                            account,
+                            0,
                             path.collection(),
                             path.rkey(),
-                            &scratch,
+                            &record,
                         )?;
                         records += 1;
-                        stored += (scratch.len() + key.len()) as u64;
+                        stored += (record.len() + key.len()) as u64;
                     }
                 }
                 if stored > allowance {
@@ -559,6 +579,91 @@ fn import(
         }
     }
     drop(lookup);
+    sorting.commit()?;
+
+    // From here on, one transaction: all of the repo or none of it. It takes
+    // the write lock at the start, so that if another writer holds it this
+    // waits its turn, where a transaction that began by reading would fail
+    // the moment it tried to write.
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    crate::power::open_for_writes(&tx)?;
+    let existing: Option<(i64, Option<String>, Option<String>)> = tx
+        .query_row(
+            "SELECT id, status, handle FROM account WHERE did = ?1",
+            [&commit.did],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let mut replaced = false;
+    let (account, handle) = match existing {
+        // Its account was made at the door, with keys. One without any is no use to it.
+        None if matches!(instead, Instead::ByDoor(..)) => {
+            return Err(Error::NoSuchAccount.into());
+        }
+        None => {
+            crate::begun::refuse(&tx, &commit.did)?;
+            tx.execute(
+                "INSERT INTO account (did, commit_cid, commit_bytes, rev, data_cid, status)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                (
+                    &commit.did,
+                    root.as_bytes().as_slice(),
+                    &scratch,
+                    rev,
+                    commit.data.as_bytes().as_slice(),
+                    options.deactivated.then_some(crate::DEACTIVATED),
+                ),
+            )?;
+            (tx.last_insert_rowid(), None)
+        }
+        // The repo goes, and the new one takes its place; the account and
+        // what is kept beside the repo stay.
+        Some((id, Some(_), handle)) if !matches!(instead, Instead::Never) => {
+            replaced = true;
+            crate::operation::refuse(&tx, &commit.did)?;
+            crate::still::takes_writes(&tx, &commit.did, None)?;
+            if let Instead::ByDoor(door, now_micros) = instead {
+                let there = crate::door::open(&tx, &commit.did, now_micros)?;
+                let there = there.filter(|it| it.id == *door && !it.is_out());
+                if !there.ok_or(Error::NoDoor)?.terms.replace_posts {
+                    nothing_is_lost(&tx, id, &commit.did, rev)?;
+                }
+            }
+            for table in ["node", "record", "record_blob"] {
+                tx.execute(&format!("DELETE FROM {table} WHERE account = ?1"), [id])?;
+            }
+            tx.execute(
+                "UPDATE account SET commit_cid = ?2, commit_bytes = ?3, rev = ?4, data_cid = ?5
+                 WHERE id = ?1",
+                (
+                    id,
+                    root.as_bytes().as_slice(),
+                    &scratch,
+                    rev,
+                    commit.data.as_bytes().as_slice(),
+                ),
+            )?;
+            (id, handle)
+        }
+        Some(_) => return Err(ImportError::AccountExists(commit.did)),
+    };
+
+    // In the order of each table's key, which is quickest, and is all that others wait for.
+    // Each statement is given both numbers, and the last has no use for the second.
+    for sql in [
+        "INSERT INTO node (account, cid, bytes, rev)
+         SELECT ?1, n.cid, b.bytes, ?2 FROM staging.node n CROSS JOIN staging.block b
+             ON b.cid = n.cid ORDER BY n.cid",
+        "INSERT INTO record (account, collection, rkey, cid, bytes, rev)
+         SELECT ?1, r.collection, r.rkey, r.cid, b.bytes, ?2
+         FROM staging.record r CROSS JOIN staging.block b ON b.cid = r.cid
+         ORDER BY r.collection, r.rkey",
+        "INSERT INTO record_blob (account, cid, collection, rkey, mime, size)
+         SELECT ?1, cid, collection, rkey, mime, size FROM staging.reference
+         WHERE ?2 IS NOT NULL ORDER BY cid, collection, rkey",
+    ] {
+        tx.execute(sql, (account, rev))?;
+    }
     if replaced {
         crate::elsewhere::taken_in(&tx, account, &root, commit.rev)?;
     }

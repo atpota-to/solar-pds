@@ -855,6 +855,31 @@ impl Store {
         Ok(out)
     }
 
+    /// Up to `limit` of the same, from just past `after`, each with the path of one
+    /// record that refers to it: for a tool that has another server's list of them.
+    pub fn missing_blobs_after(
+        &self,
+        account: &Account,
+        after: Option<&Cid>,
+        limit: u32,
+    ) -> Result<Vec<(Cid, String)>, Error> {
+        // An empty value sorts before every CID.
+        let after: &[u8] = after.map_or(&[], |cid| cid.as_bytes().as_slice());
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT r.cid, min(r.collection || '/' || r.rkey) FROM record_blob r
+             WHERE r.account = ?1 AND r.cid > ?2
+               AND NOT EXISTS (SELECT 1 FROM blob b WHERE b.account = r.account AND b.cid = r.cid)
+             GROUP BY r.cid ORDER BY r.cid LIMIT ?3",
+        )?;
+        let mut rows = stmt.query((account.id, after, limit))?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            let bytes = row.get_ref(0)?.as_blob().map_err(rusqlite::Error::from)?;
+            out.push((crate::cid_column(bytes)?, row.get(1)?));
+        }
+        Ok(out)
+    }
+
     /// The bytes of the account's blobs that no record refers to and nothing
     /// holds: uploads not yet taken up, and those left behind.
     pub fn unused_blob_bytes(&self, account: &Account) -> Result<u64, Error> {

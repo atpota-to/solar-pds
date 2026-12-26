@@ -325,6 +325,14 @@ pub enum ImportError {
     /// Two files that were to be of one commit are of two: the repo was written to
     /// between them. See [`Store::compare_repo`](crate::Store::compare_repo).
     Changed,
+    /// The repo here has records that the one that comes has not, or has otherwise. See
+    /// [`Store::bring_repo`](crate::Store::bring_repo).
+    OnlyHere {
+        /// One of them.
+        path: String,
+        /// How many there are.
+        records: u64,
+    },
 }
 
 impl fmt::Display for ImportError {
@@ -352,6 +360,11 @@ impl fmt::Display for ImportError {
                 write!(f, "record {path} ({cid}) is not in the file")
             }
             ImportError::Record { path, error } => write!(f, "record {path}: {error}"),
+            ImportError::OnlyHere { path, records } => write!(
+                f,
+                "the repo here has {records} records that this one has not, or not like this: \
+                 {path} is one"
+            ),
         }
     }
 }
