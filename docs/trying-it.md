@@ -52,12 +52,24 @@ Then, on the machine:
 
 ```sh
 sudo tee /etc/caddy/Caddyfile <<'end'
+{
+	admin off
+}
 pds.example.com {
-	reverse_proxy 127.0.0.1:2583
+	reverse_proxy 127.0.0.1:583
 }
 end
-sudo systemctl reload caddy
+sudo systemctl restart caddy
 ```
+
+Every password goes through Caddy, and from there to whatever listens on that
+port. Two things here keep both out of the hands of anybody else who has a login
+on the machine, and of another service on it that has a hole. One is `admin
+off`: without it, Caddy takes a whole new configuration from anybody who asks it
+on the machine itself. With it `systemctl reload caddy` does not work, so after
+a change it is `restart`. The other is the port: one below 1024 can be taken
+only with leave from the system, which the service file below gives to the
+server and to nobody else.
 
 Now look at it from outside: from a computer somewhere else, since from the
 same machine or the same home it can seem to work when it does not.
@@ -225,7 +237,7 @@ sudo systemctl enable --now solarpds
 sudo systemctl status solarpds
 ```
 
-It should say `active (running)`, with `listening on 127.0.0.1:2583` among the
+It should say `active (running)`, with `listening on 127.0.0.1:583` among the
 last lines. From now on it starts at boot, and again five seconds after it ends
 for whatever reason. If it does not run,
 [the log](#keeping-it-running) says why. From outside:
@@ -238,9 +250,10 @@ curl https://pds.example.com/.well-known/atproto-did
 The first prints a version, the second the DID, which is how others find out
 whose handle `pds.example.com` is.
 
-The service does nothing that a terminal could not: `sudo -u solarpds solarpds
-serve /var/lib/solarpds/store.db --hostname pds.example.com --crawl bsky.network`
-is the same server until the terminal is closed.
+In a terminal, `sudo -u solarpds solarpds serve /var/lib/solarpds/store.db
+--hostname pds.example.com` is the same server until the terminal is closed, but
+it listens on port 2583, where nothing comes from outside: the leave for the
+other one is the service's.
 
 ## the relay
 
@@ -352,6 +365,12 @@ opens as little as can be.
   `/var/log/journal`, the journal is gone after a restart.
 - **After a restart** of the machine the server is there without anybody
   signing in. Try it once, with `sudo reboot`, and look from outside.
+- **Set up before 26 December 2026?** Then the server listens on port 2583, and
+  Caddy's admin address is open to everybody on the machine. Put the service
+  file there again, [as above](#the-server), and the Caddyfile, [as
+  above](#the-name-the-ports-and-the-certificate), with whatever you had changed
+  in either. Then restart both, one after the other: with only one of them
+  changed, Caddy answers 502.
 - **Other options**, such as a second `--crawl`: change the line in
   `/etc/systemd/system/solarpds.service`, then `sudo systemctl daemon-reload`
   and `sudo systemctl restart solarpds`.
@@ -413,6 +432,8 @@ opens as little as can be.
 Only Caddy has been tried in front. Another one has to:
 
 - get the certificate for the name, and renew it;
+- pass requests on to `127.0.0.1:583`, where the service file has the server
+  listen, and take no orders from others on the machine;
 - leave the `Host` header as the client wrote it, or the server does not know
   its own name and answers 404 when others look up the handle;
 - pass WebSocket connections on, which the firehose is;
@@ -511,8 +532,21 @@ post. What can go wrong was brought about again a few small changes earlier, and
 store on a disk that may not be written on as well. Not tried again since the first
 time: waiting, after `idle`, for the time that the log names.
 
+On 26 December 2026 the page was followed again, since the port, Caddy's file
+and the service file had changed, with the program built for that machine and
+with an older one as a single static file. The account, the relay, the app's
+part, the OAuth client, an update, the way back, pictures on another disk, `sudo
+reboot`, the plug, and the two units for [a box with a
+supervisor](power.md#with-systemd) went as before. So did the change from the
+service file of the day before to this one. Somebody else with a login on the
+machine, and no rights, tried to get the owner's password on its way. With the
+files as they had been that worked in two ways, by way of Caddy's admin address
+and by being first at the server's port while it was started again. With these
+files neither did.
+
 Not tried there: the relay's `throttled` and `banned`, which are read from its
-code.
+code; and the two `SocketBind` settings of the service file, which that kernel
+cannot see to and systemd passed over without a word.
 
 Not tried at all: a phone, the Bluesky app, a real name server, Let's Encrypt,
 `plc.directory`, `bsky.network` and the services behind it, a home line, a Pi, and

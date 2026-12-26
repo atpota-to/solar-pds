@@ -105,6 +105,38 @@ fn the_units_for_a_box_with_a_supervisor_are_those_of_the_service_file() {
 }
 
 #[test]
+fn nobody_else_on_the_machine_can_stand_between_the_proxy_and_the_server() {
+    let service = read("deploy/solarpds.service");
+    let guide = read("docs/trying-it.md");
+    let (_, after) = of(&service, "ExecStart").split_once(" --listen ").unwrap();
+    let listens = after.split(' ').next().unwrap();
+    // A higher one can be taken by anybody with a login while the server is started
+    // again, and gets every password from the proxy then.
+    let port: u16 = listens
+        .strip_prefix("127.0.0.1:")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(port < 1024, "{port}");
+    for set in ["AmbientCapabilities", "CapabilityBoundingSet"] {
+        assert_eq!(of(&service, set), "CAP_NET_BIND_SERVICE", "{set}");
+    }
+    assert!(service.contains(&format!("\nSocketBindAllow=tcp:{port}\n")));
+
+    let given = blocks(&guide, "sh");
+    let sets_caddy = given
+        .iter()
+        .find(|block| block.contains("/etc/caddy/Caddyfile"))
+        .unwrap();
+    assert!(sets_caddy.contains(&format!("\treverse_proxy {listens}\n")));
+    assert!(guide.contains(&format!("`listening on {listens}`")));
+    // Anybody with a login may change what Caddy does at its admin address, which is
+    // also what `reload` goes by.
+    assert!(sets_caddy.contains("\n{\n\tadmin off\n}\n"));
+    assert!(!given.iter().any(|block| block.contains("reload caddy")));
+}
+
+#[test]
 fn the_line_that_puts_the_name_in_changes_the_name_and_nothing_else() {
     let service = read("deploy/solarpds.service");
     let guide = read("docs/trying-it.md");

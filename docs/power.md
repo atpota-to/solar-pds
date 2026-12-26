@@ -361,7 +361,7 @@ empty one takes the line of the service file away:
 ```text
 [Service]
 ExecStart=
-ExecStart=/usr/local/bin/solarpds serve /var/lib/solarpds/store.db --hostname pds.example.com --crawl bsky.network --waking
+ExecStart=/usr/local/bin/solarpds serve /var/lib/solarpds/store.db --hostname pds.example.com --listen 127.0.0.1:583 --crawl bsky.network --waking
 ```
 
 The checklist is a service of its own, `/etc/systemd/system/solarpds-wake.service`,
