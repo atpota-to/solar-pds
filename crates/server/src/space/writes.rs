@@ -108,8 +108,8 @@ fn counted(
     (office, call): (Office<'_>, &Call),
     caller: &Caller,
     given: Given<'_>,
-    points: impl FnOnce(&Value) -> u64,
-    change: impl FnOnce(Writer<'_, '_>, &Value) -> Changed,
+    points: fn(&Value) -> u64,
+    change: fn(Writer<'_, '_>, &Value) -> Changed,
 ) -> Result<Response, Failure> {
     let Given::Json(sent) = given else {
         return Err(internal("a write in a space came with no JSON"));
