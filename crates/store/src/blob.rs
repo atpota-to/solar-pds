@@ -195,7 +195,9 @@ pub(crate) fn clear_stale(root: &Path, store: &Path) {
                 .file_name()
                 .to_str()
                 .is_some_and(|name| name.starts_with(".incoming-"));
-            if !scratch {
+            // Opening a pipe waits for whoever writes into it, and whoever the server
+            // runs as could put one here.
+            if !scratch || !file.file_type().is_ok_and(|kind| kind.is_file()) {
                 continue;
             }
             // A file that cannot be opened or locked is left as it is.

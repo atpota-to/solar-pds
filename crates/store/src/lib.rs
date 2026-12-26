@@ -329,17 +329,43 @@ impl Store {
     }
 
     /// Refuses unless the store and its `-wal` and `-shm` files are their
-    /// owner's alone. Checked before a signing key goes in.
+    /// owner's alone, and so is the folder that they are in. Checked before a
+    /// signing key goes in, and before a secret is given out, as the server asks for
+    /// when it starts.
+    ///
+    /// The folder may be root's as well. If the store is root's, it may be anybody's,
+    /// since that is how it is in a container that runs as root on a folder from
+    /// outside. A group may write in it that has the number of its owner, of the
+    /// store's or of root: on many systems everybody has a group of their own, and may
+    /// have folders made so without knowing it.
     pub(crate) fn check_private(&self) -> Result<(), Error> {
         #[cfg(unix)]
-        for suffix in ["", "-wal", "-shm"] {
-            use std::os::unix::fs::PermissionsExt;
-            let mut name = self.path.clone().into_os_string();
-            name.push(suffix);
-            if let Ok(meta) = std::fs::metadata(&name)
-                && meta.permissions().mode() & 0o077 != 0
-            {
-                return Err(Error::NotPrivate(name.into()));
+        {
+            use std::os::unix::fs::MetadataExt;
+            // The store can be a link. The files beside it are where it leads to then.
+            let real = std::fs::canonicalize(&self.path).unwrap_or_else(|_| self.path.clone());
+            let mut owner = 0;
+            for suffix in ["-wal", "-shm", ""] {
+                let mut name = real.clone().into_os_string();
+                name.push(suffix);
+                let Ok(meta) = std::fs::metadata(&name) else {
+                    continue;
+                };
+                if meta.mode() & 0o077 != 0 {
+                    return Err(Error::NotPrivate(name.into()));
+                }
+                owner = meta.uid();
+            }
+            for folder in [real.parent(), self.path.parent()].into_iter().flatten() {
+                let Ok(meta) = std::fs::metadata(folder) else {
+                    continue;
+                };
+                let (whose, group) = (meta.uid(), meta.gid());
+                let theirs = [0, whose, owner].contains(&group);
+                let others = meta.mode() & if theirs { 0o002 } else { 0o022 } != 0;
+                if others || !(whose == owner || whose == 0 || owner == 0) {
+                    return Err(Error::OpenFolder(folder.to_owned()));
+                }
             }
         }
         Ok(())

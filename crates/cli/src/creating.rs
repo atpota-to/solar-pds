@@ -605,7 +605,7 @@ impl<'a> Going<'a> {
                  first. ",
                 self.begun.handle
             ),
-            Err(e @ StoreError::NotPrivate(_)) => {
+            Err(e @ (StoreError::NotPrivate(_) | StoreError::OpenFolder(_))) => {
                 return Err(format!(
                     "{why}. {did} was given up with --forget while this ran, and its keys are gone: \
                      this run had the last of them and could not put them back, since {e}. If {did} \

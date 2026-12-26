@@ -107,9 +107,17 @@ refuses no upload, and its type counts only where the upload names none. One
 that is here already stays the type it is.
 
 The store file is made readable and writable by its owner alone, and SQLite
-gives its `-wal` and `-shm` files the same mode. A signing key is refused in
-a store that other users can read, such as one that an older version made, and
-so is a write; `chmod 600` on the three files puts that right.
+gives its `-wal` and `-shm` files the same mode. A signing key is refused in a
+store that other users can read, such as one that an older version made, and so
+is a write; `chmod 600` on the three files puts that right. The folder counts
+too, since whoever can write in it can put another store in the place of this
+one: it has to belong to whoever has the store, or to root, and nobody else may
+write in it. If the store is root's, it may be anybody's, as in a container that
+runs as root on a folder from outside. A group may write in it if its number is
+that of the folder's owner, the store's or root, since on many systems everybody
+has a group of their own and has folders made like that. Folders further up are
+not looked at. A server does not start on a store that is not closed in this
+way, and says what to do.
 
 What is taken out of the store is written over with zeros where it was, if it
 was in a page that has something else in it still (`PRAGMA secure_delete =
@@ -669,10 +677,12 @@ there. And a record without a `$type` is accepted, for the reason given above.
 - **One connection.** The plan calls for a second, read-only connection so a
   long export never holds up a write. Now that there are writes, a long
   export is stopped by the first one to the same account.
-- **Cleaning up after a crash leans on Unix.** Opening a store removes
-  scratch files left by imports that were cut short. If another process is
-  importing at that moment, its scratch file loses its name too. On Linux
-  that does no harm, since an open file stays usable. It would on Windows.
+- **Cleaning up after a crash leans on Unix.** Opening a store removes scratch
+  files left by imports that were cut short, which are those called
+  `<store>.import-<process>-<n>` and `<store>.import-<16 hexadecimal digits>`.
+  If another process is importing at that moment, its scratch file loses its
+  name too. On Linux that does no harm, since an open file stays usable. It
+  would on Windows.
 - **The sequence floor.** The plan asks that event numbers never go back, even
   after a restore from backup, and has a command raise them. [The clock does
   it](#the-numbers-of-events), and the two commands there are, `number-past` and

@@ -116,8 +116,12 @@ fn session_of(id: &str) -> &str {
 
 impl Store {
     /// The secret by this name, made the first time it is asked for: 32
-    /// random bytes that never leave the store.
+    /// random bytes that never leave the store. With the ones that a server asks for
+    /// as it starts, anybody could sign in to every account.
+    ///
+    /// Refused if the store's files can be read by other users.
     pub fn secret(&self, name: &str) -> Result<[u8; 32], Error> {
+        self.check_private()?;
         let read = |store: &Store| -> Result<Option<Vec<u8>>, Error> {
             Ok(store
                 .conn
@@ -147,7 +151,6 @@ impl Store {
     ///
     /// Refused if the store's files can be read by other users.
     pub fn plc_rotation_key(&self) -> Result<SigningKey, Error> {
-        self.check_private()?;
         let bytes = self.secret("plc-rotation")?;
         SigningKey::from_bytes(Curve::K256, &bytes)
             .map_err(|_| Error::Corrupt("the PLC rotation key is not a key"))

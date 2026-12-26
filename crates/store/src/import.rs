@@ -61,9 +61,25 @@ pub struct ImportReport {
     pub unused_blocks: u64,
 }
 
-/// The start of the name of every scratch file belonging to a store.
+/// The start of the name of every scratch file belonging to a store. What follows is
+/// a dash and what [`is_scratch`] says.
 pub(crate) fn staging_prefix(store: &Path) -> Option<String> {
     Some(format!("{}.import", store.file_name()?.to_str()?))
+}
+
+/// Whether a file has one of the two names that scratch files are made by: the process
+/// and a count, as [`scratch_path`] makes them, or 16 digits, as [`Store::scratch`] does.
+/// Anything else that begins as they do is somebody's own, such as a copy that they
+/// have called `store.db.import-2026-12-24.car`.
+fn is_scratch(name: &str, prefix: &str) -> bool {
+    let Some(rest) = name.strip_prefix(prefix).and_then(|n| n.strip_prefix('-')) else {
+        return false;
+    };
+    let count = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    match rest.split_once('-') {
+        Some((process, n)) => count(process) && count(n),
+        None => rest.len() == 16 && rest.bytes().all(|b| b.is_ascii_hexdigit()),
+    }
 }
 
 /// Removes scratch files that imports into this store left behind.
@@ -84,7 +100,7 @@ pub(crate) fn clear_stale(store: &Path) {
         if entry
             .file_name()
             .to_str()
-            .is_some_and(|name| name.starts_with(&prefix))
+            .is_some_and(|name| is_scratch(name, &prefix))
         {
             let _ = std::fs::remove_file(entry.path());
         }

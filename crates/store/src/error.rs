@@ -51,6 +51,9 @@ pub enum Error {
     /// The store, or its `-wal` or `-shm` file, can be read or changed by
     /// users other than its owner, so it may not hold a signing key.
     NotPrivate(std::path::PathBuf),
+    /// The folder that the store is in is somebody else's, or others can write in it.
+    /// They could put another store in its place, so it may not hold a signing key.
+    OpenFolder(std::path::PathBuf),
     /// A name that is empty, longer than 64 characters, or holds a control
     /// character.
     BadName,
@@ -162,6 +165,12 @@ impl fmt::Display for Error {
                 f,
                 "{} can be read by other users, and a signing key must not be; \
                  make the store and its -wal and -shm files its owner's alone (chmod 600)",
+                path.display()
+            ),
+            Error::OpenFolder(path) => write!(
+                f,
+                "others can write in the folder {}, and could put another store in the place of \
+                 this one; make it whoever's the store is, and theirs alone (chown and chmod 700)",
                 path.display()
             ),
             Error::BadName => {
