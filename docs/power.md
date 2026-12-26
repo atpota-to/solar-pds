@@ -223,9 +223,14 @@ stay. So one thing only can report. If two do, each takes away what the other sa
 What is kept is the last reading, what they come to by the hour for the last 840 hours
 that have any, which is five weeks, and by the day for 3,660 days, ten years. Older ones
 go as new ones come. Nothing wakes the server for it: it looks when a page is asked for.
-Readings are taken while writes are closed too, and not on a full disk. On a disk with
-ext4 here, x86-64, each wrote between 40 and 70 KB, so one every five minutes comes to
-12 to 20 MB a day. An SD card was not measured.
+Readings are taken while writes are closed too, and not on a full disk. The Power page
+shows the last 24 hours and seven days. The rest is kept for later, and nothing shows it
+yet.
+
+On a disk with ext4 here, x86-64, each reading wrote between 40 and 70 KB while a server
+had the store open, so one every five minutes comes to 12 to 20 MB a day. Without one it
+was some 100 KB, since the command then empties the store's log each time as it ends. An
+SD card was not measured.
 
 With `-` in the place of the flags, the same words come on standard input, 500 bytes at
 the most. This is what a program that is trusted with less than the store is given, as
@@ -248,9 +253,9 @@ solarpds owner store.db --nobody
 The second says who it is. When the sun begins to shine on a panel and when it ends says
 where the panel stands, to some hundreds of kilometres, and so does a battery that is
 full on most days. That is why it is one account's, and why [the status
-endpoint](#the-status-endpoint) says nothing of it. It is no more of a secret than the
-address of the server: if the name leads to a line at home, that alone tells the town,
-more or less.
+endpoint](#the-status-endpoint) no longer says how full it is. It is no more of a secret
+than the address of the server: if the name leads to a line at home, that alone tells the
+town, more or less.
 
 ## making a copy
 
@@ -471,6 +476,11 @@ supervisor that says `awake` every quarter of an hour does not move it. How full
 battery is was here until 26 December 2026, and is not any more. It told strangers
 [where the box stands](#who-sees-them), and when it was nearly empty. A screen in the
 house, or whatever else went by it, can run `solarpds power store.db`.
+
+Where a supervisor goes [by the battery](#how-a-supervisor-would-use-it), the state still
+tells a little of that: on which side of its marks the battery is, and in `since` when it
+came there. The server's front page says the same to whoever opens it. Where nobody sets
+the state it is awake, and there is nothing to read in it.
 
 ## how a supervisor would use it
 
