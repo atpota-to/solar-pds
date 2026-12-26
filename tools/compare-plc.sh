@@ -14,6 +14,10 @@
 # them through something that loses an answer and shows the DID late, so that it
 # takes `create-account` two runs.
 #
+# Then `plc change`, `recover` and `activate` are run against it while others change the
+# same DIDs with keys of every rank, up to 72 hours before and after that. What they do
+# it has to take, and what they say of who can undo what has to be so.
+#
 # Last, the directory that the tests have in the place of that one
 # (`tools/testkit/src/plc.rs`) and the reference are asked the same, some two
 # thousand times, and must answer the same.
@@ -153,6 +157,11 @@ key = re.search(r"signing key (did:key:\S+)", second).group(1)
 assert log[0]["verificationMethods"]["atproto"] == key, (log, key)
 print("an account whose first run lost the directory's answer was finished by the second, with the same DID")
 PY
+
+# A dead machine, somebody with a copy of the store, keys above and below each other, and
+# the 72 hours. The directory's times are moved, and nothing waits.
+mkdir "$work/recover"
+node --no-warnings "$oracle/plc-recover.mjs" "$bin" "$work/recover"
 
 # The PLC directory of the tests, on random histories of forty DIDs and on every way
 # that was thought of to put an operation together wrongly.

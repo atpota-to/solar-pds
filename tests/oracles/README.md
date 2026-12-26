@@ -44,7 +44,10 @@ commit the client's writes made.
 operations, some tampered with, and `solarpds plc check` must come to the
 same end on each (`reference-ts/plc-oracle.mjs`). Then the reference must
 take a genesis operation `solarpds plc genesis` made, and make the same one
-from the same key. Last, the PLC directory that the tests of moving and of new
+from the same key. `solarpds plc change`, `recover` and `activate` change DIDs at the
+reference directory while others do the same with keys of every rank, up to and after
+the 72 hours, and what they do and say has to be so there
+(`reference-ts/plc-recover.mjs`). Last, the PLC directory that the tests of moving and of new
 accounts have in the place of the real one, `tools/testkit/src/plc.rs`, and the
 reference directory are put the same two thousand requests, with the clock moved
 on between them, and must give the same answers (`reference-ts/plc-replay.mjs`).
