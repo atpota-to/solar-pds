@@ -189,7 +189,17 @@ would be at another address. It refuses to leave an account with no key above th
 store's, and to sign with a key that ranks below the store's, since whoever has the
 store could undo that. If a key goes that ranks above the one that signs, whoever has it
 can undo that too, so it asks for a yes first, and names the way round it: to sign with
-that very key. Before `--hostname` it asks the new address whether this very
+that very key.
+
+That alone is not enough. A key can undo what a lower one signed within the 72 hours, and
+with it all that came after, so also the change that took it out. So a change by which a
+key goes that could do that does not follow the last operation. It follows the earliest
+that its own key can follow, says all that the DID says by then, and so undoes only the
+signatures of the lower keys. Nobody can get behind it after that but by a key that ranks
+above the one that signed. Where there is one, or the first of these operations is within
+an hour of the 72, the run says who can still undo it and for how long, and so does `plc
+look` of each operation. If it is taken back with `--close`, the DID says what it said
+when the change was made. Before `--hostname` it asks the new address whether this very
 server answers there and has the account.
 
 **New keys** are for a store that somebody else may have a copy of. With `--new-keys`

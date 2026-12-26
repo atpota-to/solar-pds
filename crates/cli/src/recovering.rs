@@ -23,7 +23,7 @@ use crate::activating::{has_repo, left_to_do, server_of, take_up};
 use crate::creating::{Internet, Names};
 use crate::letting::{MOST_KEYS, key_given};
 use crate::moving::writes_open;
-use crate::plc::{KeyFile, ended, may_have, our_keys, present, signed};
+use crate::plc::{KeyFile, ended, may_have, our_keys, present, signed, undoers};
 use crate::settling::{halted, settling};
 use crate::{USAGE, account_of, check_hostname, now_micros, open};
 use solarpds_drisl::{Cid, Value};
@@ -122,6 +122,8 @@ struct Plan {
     follow: Follow,
     /// How long ago each of the DID's operations came.
     ages: Vec<(Cid, Duration)>,
+    /// The keys whose holders can undo the one that is followed, and for how long.
+    earlier: (Vec<String>, Duration),
     /// What the DID was after the one that is followed.
     base: State,
     /// The rotation keys that the DID had when all was well, if they were changed and little
@@ -332,6 +334,7 @@ impl<'a> Wish<'a> {
         });
         Ok(Some(Plan {
             key: key.clone(),
+            earlier: undoers(&now.log, links, &ages, follow.after),
             follow,
             ages: ages.clone(),
             base,

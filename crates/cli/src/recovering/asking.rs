@@ -255,5 +255,14 @@ impl Plan {
                 lines(&self.follow.above)
             );
         }
+        let (keys, left) = &self.earlier;
+        if !keys.is_empty() {
+            println!(
+                "What was done just before that can still be undone, and this with it, for {} \
+                 more, by whoever has one of these:{}",
+                span(*left),
+                lines(keys)
+            );
+        }
     }
 }

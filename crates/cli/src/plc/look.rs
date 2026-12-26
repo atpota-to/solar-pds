@@ -8,16 +8,42 @@
 
 use crate::letting::{show, shown};
 use crate::moving::typed;
+use crate::recovering::asking::lines;
 use crate::settling::settling;
 use crate::{USAGE, open};
+use solarpds_drisl::{Cid, Value};
 use solarpds_repo::plc::{self, State};
 use solarpds_server::identity::{Present, finding};
 use solarpds_server::plc_directory;
-use solarpds_store::{Error, Store};
+use solarpds_store::{Error, Link, Store};
 use std::time::Duration;
 
 /// For how long an operation can be undone by a higher key.
-const WINDOW: Duration = Duration::from_secs(72 * 60 * 60);
+pub(super) const WINDOW: Duration = Duration::from_secs(72 * 60 * 60);
+
+/// The keys whose holders can still undo the operation of a DID that stands at this place in
+/// its log, and for how long the last of them can. Not only those that rank above its signer:
+/// whoever can undo one before it undoes it as well. One without an age may have come just now.
+pub(crate) fn undoers(
+    log: &[Value],
+    links: &[Link],
+    ages: &[(Cid, Duration)],
+    place: usize,
+) -> (Vec<String>, Duration) {
+    let (mut keys, mut left) = (Vec::new(), Duration::ZERO);
+    for (before, link) in log.iter().zip(links.iter().skip(1)).take(place) {
+        let age = ages.iter().find(|(cid, _)| *cid == link.cid);
+        let more = WINDOW.saturating_sub(age.map_or(Duration::ZERO, |(_, age)| *age));
+        let above = plc::rotation_keys(before);
+        for key in above.into_iter().take(usize::from(link.place)) {
+            if !more.is_zero() && !keys.contains(&key) {
+                keys.push(key);
+            }
+            left = left.max(more);
+        }
+    }
+    (keys, left)
+}
 
 /// The command.
 pub(super) fn look(args: &[String]) -> Result<(), String> {
@@ -162,12 +188,14 @@ fn lately(now: &Present, ours: &[String]) {
             place + 1,
             shown(signer.map(String::as_str), "none")
         );
-        if place == 0 {
+        let (keys, left) = undoers(&now.log, links, &ages, n);
+        if keys.is_empty() {
             println!("Nobody can undo that.");
         } else {
             println!(
-                "A key above that one can undo it for {} more: `solarpds recover`.",
-                span(WINDOW.saturating_sub(*age))
+                "Whoever has one of these can undo it for {} more, with `solarpds recover`:{}",
+                span(left),
+                lines(&keys)
             );
         }
     }

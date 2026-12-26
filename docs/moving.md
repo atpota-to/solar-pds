@@ -418,10 +418,10 @@ solarpds plc change store.db <did> --drop-key <the old key> \
   --recovery-key <the new key> --key recovery.key
 ```
 
-`--key` has the old key itself sign that it goes. Nobody can undo that. Without it
-the server's own key signs, which ranks below, and whoever has the old one could
-undo it for 72 hours. The command asks before it does that, which is for a key that
-you have lost and nobody has.
+`--key` has the old key itself sign that it goes. Nobody can undo that, unless the
+command names who can and for how long. Without it the server's own key signs, which
+ranks below, and whoever has the old one could undo it for 72 hours. The command asks
+before it does that, which is for a key that you have lost and nobody has.
 
 ## another name, or another handle
 

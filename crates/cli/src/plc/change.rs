@@ -20,22 +20,22 @@
 mod tests;
 
 use super::keys::KeyFile;
-use super::look::show_change;
+use super::look::{WINDOW, show_change, span, undoers};
 use crate::creating::{Internet, Led, Names, led};
 use crate::letting::{MOST_KEYS, host_of, is_below, key_given};
 use crate::moving::{handle_free, server_did, typed, writes_open};
 use crate::recovering::asking::{UNCHANGED, agrees, lines};
 use crate::settling::{halted, settling, taken_back};
 use crate::{ToEnd, USAGE, account_of, check_hostname, now_micros, open, open_to_end};
-use solarpds_drisl::Value;
+use solarpds_drisl::{Cid, Value};
 use solarpds_repo::SigningKey;
 use solarpds_repo::plc::{self, PDS_KIND, PDS_SERVICE, Service, State};
 use solarpds_server::identity::{
     self, End, Halt, Present, SPACES_METHOD, Settling, canonical, key_of_ours, names, same_address,
     unended,
 };
-use solarpds_server::plc_directory::DEFAULT;
-use solarpds_store::{By, Error, Here, Maker, Store, Then};
+use solarpds_server::plc_directory::{self, DEFAULT};
+use solarpds_store::{By, Error, Here, Link, Maker, Store, Then};
 use solarpds_syntax::Handle;
 use std::time::Duration;
 
@@ -145,6 +145,9 @@ pub(super) fn change(args: &[String]) -> Result<(), String> {
         pause: &std::thread::sleep,
     })
 }
+
+/// An hour.
+const HOUR: Duration = Duration::from_secs(60 * 60);
 
 /// Asks the server at an address whether it goes by that name and has an account.
 fn is_this_server(address: &str, did: &str) -> Result<(), String> {
@@ -304,6 +307,11 @@ impl<'a> Wish<'a> {
                 solarpds_fetch::printable(server.as_bytes(), 200)
             ));
         }
+        // Where all is as it is wanted there is nothing to sign, and a key that went is not
+        // asked for once more.
+        if self.keys.is_none() && matches!(self.wished(store, now), Ok(None)) {
+            return Ok(());
+        }
         self.signer(store, now.seen.chain.rotation_keys(), did)
             .map(|_| ())
     }
@@ -345,11 +353,20 @@ impl<'a> Wish<'a> {
 
     /// What the DID is to say, and the key that signs that. Nothing if it says so already.
     fn wanted(&self, store: &Store, now: &Present) -> Result<Option<(State, SigningKey)>, String> {
-        let did = now.before.did.as_str();
         self.is_ours(store, now)?;
+        let Some(wanted) = self.wished(store, now)? else {
+            return Ok(None);
+        };
+        let listed = now.seen.chain.rotation_keys();
+        let key = self.signer(store, listed, &now.before.did)?;
+        Ok(Some((wanted, key)))
+    }
+
+    /// What the DID is to say. Nothing if it says so already.
+    fn wished(&self, store: &Store, now: &Present) -> Result<Option<State>, String> {
+        let did = now.before.did.as_str();
         let state = now.state.as_ref();
         let state = state.ok_or_else(|| format!("{did} has been ended"))?;
-        let key = self.signer(store, &state.rotation_keys, did)?;
         let mut wanted = state.clone();
 
         let is_new = matches!(self.keys, Some(Keys::Send | Keys::Both));
@@ -382,7 +399,62 @@ impl<'a> Wish<'a> {
                 None => names.insert(0, handle),
             }
         }
-        Ok((canonical(&wanted) != canonical(state)).then_some((wanted, key)))
+        Ok((canonical(&wanted) != canonical(state)).then_some(wanted))
+    }
+
+    /// Which of the DID's operations a change is to follow, by its place in the log. That is the
+    /// last one, but where a key goes that could still undo one before it, and with that the
+    /// change as well. Then it is the earliest that the key that signs can follow: what comes
+    /// after that is undone, and the change says all that it had said.
+    fn follows(now: &Present, wanted: &State, key: &SigningKey) -> usize {
+        let last = now.log.len().saturating_sub(1);
+        let goes = |key: &String| !wanted.rotation_keys.contains(key);
+        if !now.seen.chain.rotation_keys().iter().any(goes) {
+            return last;
+        }
+        // Without an answer it is as it would be otherwise, and is said at the end.
+        let Ok(ages) = plc_directory::ages(&now.directory, &now.before.did, None) else {
+            return last;
+        };
+        let links = now.seen.chain.links();
+        if !undoers(&now.log, links, &ages, last).0.iter().any(goes) {
+            return last;
+        }
+        let key = key.public().to_did_key();
+        let can_be = |(before, link): (&Value, &Link)| {
+            let place = plc::rotation_keys(before)
+                .iter()
+                .position(|one| *one == key);
+            // With an hour to spare: it may be a while on its way.
+            let is_young = |(cid, age): &(Cid, Duration)| *cid == link.cid && *age + HOUR < WINDOW;
+            place.is_some_and(|place| place < usize::from(link.place)) && ages.iter().any(is_young)
+        };
+        let mut pairs = now.log.iter().zip(links.iter().skip(1));
+        pairs.position(can_be).unwrap_or(last)
+    }
+
+    /// Says who can still undo that a key went, if there is anybody.
+    fn say_who_can_undo(&self, now: &Present) {
+        let (did, path) = (
+            &now.before.did,
+            typed(self.plain.first().copied().unwrap_or("")),
+        );
+        let ages = match plc_directory::ages(&now.directory, did, None) {
+            Ok(ages) => ages,
+            Err(why) => {
+                return println!("Whether somebody can still undo that is not known: {why}.");
+            }
+        };
+        let last = now.log.len().saturating_sub(1);
+        let (keys, left) = undoers(&now.log, now.seen.chain.links(), &ages, last);
+        if !keys.is_empty() {
+            println!(
+                "Whoever has one of these can still undo that, for {} more:{}\nUntil then look \
+                 now and then: `solarpds plc look {path} {did}`.",
+                span(left),
+                lines(&keys)
+            );
+        }
     }
 
     /// The rotation keys that a DID is to have. Those above the store's stay as they are,
@@ -504,8 +576,10 @@ impl<'a> Wish<'a> {
     fn may_drop(&self, store: &Store, world: &World<'_>, all: &[Present]) -> Result<(), String> {
         let mut above = Vec::new();
         for now in all {
+            let Some((_, signer)) = self.wanted(store, now)? else {
+                continue;
+            };
             let listed = now.seen.chain.rotation_keys();
-            let signer = self.signer(store, listed, &now.before.did)?;
             let signer = signer.public().to_did_key();
             for key in listed.iter().take_while(|key| **key != signer) {
                 if self.drop.contains(key) && !above.contains(&key) {
@@ -669,7 +743,8 @@ impl<'a> Wish<'a> {
             if let Some(new) = &self.handle {
                 handle = Some(new.clone());
             }
-            let operation = signed(now.log.last(), &wanted, &key)?;
+            let after = Self::follows(now, &wanted, &key);
+            let operation = signed(now.log.get(after), &wanted, &key)?;
             if shown.as_ref() != Some(&operation) {
                 if let Some(was) = &now.state {
                     show_change(did, was, &wanted, &our_keys(store)?);
@@ -688,7 +763,11 @@ impl<'a> Wish<'a> {
         } else if is_nothing {
             println!("{did} says all of that already, and nothing was sent.");
         }
-        super::ended(path, did, end)?;
+        if let Some(now) = super::ended(path, did, end)?
+            && !(self.drop.is_empty() && self.keys.is_none())
+        {
+            self.say_who_can_undo(&now);
+        }
         super::without_its_handle(store, path, did, handle.as_deref())?;
         Ok(!is_nothing)
     }

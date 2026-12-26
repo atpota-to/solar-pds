@@ -316,7 +316,10 @@ for (const [hours, inTime] of [[71, true], [73, false]]) {
   const signed = last(did)
   await done(['plc', 'change', store, did, '--drop-key', first.did(), '--key', first.file])
   assert.deepEqual(last(did).rotationKeys, [second.did(), ours])
-  await refused(KEY, did, second, at('thief.test'), signed)
+  // What the store's key signed just before could have been undone by the one that went. The
+  // change is in its place, and the key gets behind nothing any more.
+  await refused(GONE, did, second, at('thief.test'), signed)
+  for (const one of standing(did)) await refused(KEY, did, first, stolen, one.operation)
   await done(['spaces', 'on', store, did])
   await done(['plc', 'change', store, did, '--handle', 'other.example.com'])
   await done(['plc', 'change', store, did, '--handle', 'other.example.com'])

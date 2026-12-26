@@ -6,7 +6,7 @@ use crate::creating::Names;
 use crate::store_common::TempDir;
 use solarpds_repo::atproto_key;
 use solarpds_store::Store;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 const DID: &str = "did:web:ann.example.com";
 const HOST: &str = "here.test";
@@ -42,6 +42,7 @@ fn a_did_web_comes_back_once_its_owner_has_published_what_is_printed() {
     let old = "zDnaembgSGUhZULN2Caob4HLJPaxBh92N7rtH21TErzqf8HQo";
     let published = RefCell::new(document(old, "https://dead.test"));
     let path = dir.file("s.db");
+    let asked = Cell::new(0);
     let run = |hostname: &str| {
         let wish = Wish {
             path: path.to_str().unwrap(),
@@ -53,7 +54,10 @@ fn a_did_web_comes_back_once_its_owner_has_published_what_is_printed() {
         };
         wish.run(&World {
             names: &Nobody,
-            agrees: &|| panic!("nothing is to be asked"),
+            agrees: &|| {
+                asked.set(asked.get() + 1);
+                true
+            },
             read: &|url| {
                 assert_eq!(url, "https://ann.example.com/.well-known/did.json");
                 Ok(published.borrow().clone().into_bytes())
@@ -72,6 +76,8 @@ fn a_did_web_comes_back_once_its_owner_has_published_what_is_printed() {
         "{said}"
     );
     assert!(!is_active());
+    // That it begins without a repo is asked, and only now.
+    assert_eq!(asked.get(), 1);
 
     // With the key of the account that waits here, and at another server still.
     let store = Store::open_existing(&path).unwrap();
@@ -90,4 +96,5 @@ fn a_did_web_comes_back_once_its_owner_has_published_what_is_printed() {
     assert!(is_active());
     // Once more, there is nothing to do.
     run(HOST).unwrap();
+    assert_eq!(asked.get(), 1);
 }

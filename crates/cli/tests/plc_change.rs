@@ -13,10 +13,12 @@ mod common;
 mod machine;
 
 use machine::{Asked, How, Scene, did_key, key, now, says, stolen};
-use solarpds_repo::Commit;
+use solarpds_repo::{Commit, SigningKey, plc};
 use solarpds_testkit::plc::Answer;
+use std::time::Duration;
 
 const HOST: &str = "here.test";
+const HOUR: Duration = Duration::from_secs(60 * 60);
 
 /// A scene with one account that has these keys above the store's.
 fn one(name: &str, keys: &[u8]) -> (Scene, String) {
@@ -77,8 +79,13 @@ fn a_recovery_key_goes_above_the_servers_and_below_those_that_are_there() {
         "--key",
         &second,
     ];
-    run(&args).done();
+    let said = run(&args).done();
     assert_eq!(scene.keys(&did), std::slice::from_ref(&ours));
+    // It is in the place of the three that the server signed since that key came, which it
+    // could have undone. The first key could still undo that the second came.
+    assert_eq!(scene.operations(&did), 3);
+    let left = said.split("can still undo that, for ").nth(1).unwrap();
+    says(left, &format!(" hours more:\n  {first}\n"));
     run(&["--drop-key", &ours]).stopped(&["this server's own key"]);
     run(&["--recovery-key", &ours, "--drop-key", &ours]).stopped(&["and to --drop-key"]);
 
@@ -87,7 +94,7 @@ fn a_recovery_key_goes_above_the_servers_and_below_those_that_are_there() {
     run(&all).stopped(&["would have 6 rotation keys", "takes 5"]);
     run(&all[..8]).done();
     assert_eq!(scene.keys(&did).len(), 5);
-    assert_eq!(scene.operations(&did), 7);
+    assert_eq!(scene.operations(&did), 4);
 }
 
 /// A key below the server's comes above it if it is given: nobody could use it otherwise
@@ -330,6 +337,87 @@ fn a_change_that_is_on_its_way_goes_on_is_changed_or_taken_back() {
     let said = scene.run(&change(&did, &["--close"])).done();
     says(&said, "No change of");
     says(&scene.run(&change("", &["--close"])).done(), "No change");
+}
+
+/// Somebody who tries a key after each operation of a DID. Gives after which ones the
+/// directory would take it.
+fn can_follow(scene: &Scene, did: &str, by: &SigningKey) -> Vec<usize> {
+    let ledger = scene.directory.ledger().clone();
+    let log = ledger.log(did);
+    let can = |after: &usize| {
+        let mut state = plc::state_of(&log[*after]).unwrap();
+        stolen(&mut state);
+        let prev = plc::cid(&log[*after]).unwrap();
+        let op = plc::sign(&state.operation(Some(&prev)), by).unwrap();
+        ledger.clone().take(did, &op).is_ok()
+    };
+    (0..log.len()).filter(can).collect()
+}
+
+/// The highest key can undo what a lower one signed within three days, and all that came
+/// after that, so also that it was itself taken out. The change that takes it out is put in
+/// the place of the first of those.
+#[test]
+fn a_recovery_key_that_goes_cannot_come_back_by_what_the_server_signed_before() {
+    let (scene, did) = one("exchanged", &[1]);
+    let run = |more: &[&str]| scene.run(&change(&did, more));
+    run(&["--handle", "a.example.com"]).done();
+    scene.later(HOUR);
+    run(&["--handle", "b.example.com"]).done();
+    assert_eq!(can_follow(&scene, &did, &key(1)), [0, 1, 2]);
+    let file = scene.key_file(1);
+    let (old, new) = (did_key(1), did_key(2));
+    let args = ["--drop-key", &old, "--recovery-key", &new, "--key", &file];
+
+    // The first run hears nothing. What is taken back then is the exchange and no more.
+    scene.twist(|_, asked: &Asked| match asked.is_post() {
+        true => How::HangsUp,
+        false => How::Usual,
+    });
+    run(&args).stopped(&["The same command goes on with it"]);
+    scene.straight();
+    says(&run(&["--close", "--key", &file]).done(), "can never land");
+    let state = scene.directory.state(&did);
+    assert_eq!(state.handle(), Some("b.example.com"));
+    assert_eq!(state.rotation_keys[0], old);
+
+    run(&["--handle", "c.example.com"]).done();
+    let said = run(&args).done();
+    assert!(!said.contains("can still undo"), "{said}");
+    let state = scene.directory.state(&did);
+    assert_eq!(state.handle(), Some("c.example.com"));
+    let ours = scene.store_key("here.db").public().to_did_key();
+    assert_eq!(state.rotation_keys, [did_key(2), ours]);
+    assert_eq!(can_follow(&scene, &did, &key(1)), [0usize; 0]);
+    assert_eq!(scene.looks(&did), None);
+    assert!(scene.has("here.db", &did).1);
+    let said = scene.run(&["plc", "look", "here.db", &did]).done();
+    says(&said, "Nobody can undo that.");
+    says(&run(&args).done(), "nothing was sent");
+}
+
+/// Where the first of those is almost three days old the directory may not take one in its
+/// place any more. Then the rest of the three days is said, and so it is by a look.
+#[test]
+fn a_key_that_can_undo_that_it_went_is_named_with_the_time_that_is_left() {
+    let (scene, did) = one("left", &[1]);
+    let run = |more: &[&str]| scene.run(&change(&did, more));
+    run(&["--handle", "a.example.com"]).done();
+    scene.later(HOUR * 71 + HOUR / 2);
+    let file = scene.key_file(1);
+    let (old, new) = (did_key(1), did_key(2));
+    let said = run(&["--drop-key", &old, "--recovery-key", &new, "--key", &file]).done();
+    let left = said.split("can still undo that, for ").nth(1).unwrap();
+    let left = left.split(" minutes more").next().unwrap();
+    assert!((28..=30).contains(&left.parse().unwrap()), "{said}");
+    says(&said, &old);
+    assert_eq!(can_follow(&scene, &did, &key(1)), [0]);
+    let look = scene.run(&["plc", "look", "here.db", &did]).done();
+    assert!(!look.contains("Nobody can undo that."), "{look}");
+    says(&look, "can undo it for");
+    scene.later(HOUR);
+    let look = scene.run(&["plc", "look", "here.db", &did]).done();
+    says(&look, "Nobody can undo that.");
 }
 
 /// The commit that an account's repo stands at.

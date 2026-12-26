@@ -292,6 +292,34 @@ fn whoever_left_and_comes_back_is_not_told_of_a_thief() {
     assert_eq!(scene.store_key("here.db").public(), ours.public());
 }
 
+/// What is followed may itself be undone by a key that went just before, and then so is this.
+#[test]
+fn whoever_can_undo_what_came_before_is_named_as_well() {
+    let scene = Scene::new("before-that");
+    let did = scene.account("here.db", "ann.here.test", "here.test", &[1]);
+    let ours = scene.store_key("here.db");
+    let args = [
+        "plc",
+        "change",
+        "here.db",
+        &did,
+        "--handle",
+        "a.example.com",
+    ];
+    scene.run(&args).done();
+    // Another program has the new key follow what this server signed.
+    let exchanged = |state: &mut State| state.rotation_keys[0] = did_key(2);
+    scene.change(&did, &key(1), None, exchanged).unwrap();
+    scene.change(&did, &ours, None, stolen).unwrap();
+    let mine = scene.key_file(2);
+    let said = scene.run(&recover(&did, &["--key", &mine])).done();
+    says(&said, "What was done just before that can still be undone");
+    says(
+        &said,
+        &format!("by whoever has one of these:\n  {}", did_key(1)),
+    );
+}
+
 /// One of these was undone in time, one too late. The first key of a list can undo for three
 /// days what a lower one signed, and no longer.
 #[test]
