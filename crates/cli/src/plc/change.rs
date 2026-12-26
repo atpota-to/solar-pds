@@ -24,6 +24,7 @@ use super::look::show_change;
 use crate::creating::{Internet, Led, Names, led};
 use crate::letting::{MOST_KEYS, host_of, is_below, key_given};
 use crate::moving::{handle_free, server_did, typed, writes_open};
+use crate::recovering::asking::{UNCHANGED, agrees, lines};
 use crate::settling::{halted, settling, taken_back};
 use crate::{ToEnd, USAGE, account_of, check_hostname, now_micros, open, open_to_end};
 use solarpds_drisl::Value;
@@ -44,6 +45,8 @@ pub(super) struct World<'a> {
     pub(super) names: &'a dyn Names,
     /// Whether the server at this address says that it goes by this name, and has this account.
     pub(super) server: &'a dyn Fn(&str, &str) -> Result<(), String>,
+    /// Whether whoever is at the machine says yes.
+    pub(super) agrees: &'a dyn Fn() -> bool,
     /// Waits.
     pub(super) pause: &'a dyn Fn(Duration),
 }
@@ -135,6 +138,7 @@ pub(super) fn change(args: &[String]) -> Result<(), String> {
     wish.run(&World {
         names: &Internet,
         server: &is_this_server,
+        agrees: &agrees,
         pause: &std::thread::sleep,
     })
 }
@@ -199,6 +203,9 @@ impl<'a> Wish<'a> {
         };
         let all = self.accounts(&store, &settling)?;
         self.can_be(&store, world, &all)?;
+        if self.keys != Some(Keys::Make) {
+            self.may_drop(&store, world, &all)?;
+        }
         if matches!(self.keys, Some(Keys::Make | Keys::Both)) {
             self.make_keys(&store, &all)?;
         }
@@ -487,6 +494,36 @@ impl<'a> Wish<'a> {
             may_have(store, world.names, now, handle, host)?;
         }
         Ok(())
+    }
+
+    /// Asks before a key goes that ranks above the one that signs, since whoever has it can undo
+    /// that. Afterwards it is too late to sign with it.
+    fn may_drop(&self, store: &Store, world: &World<'_>, all: &[Present]) -> Result<(), String> {
+        let mut above = Vec::new();
+        for now in all {
+            let listed = now.seen.chain.rotation_keys();
+            let signer = self.signer(store, listed, &now.before.did)?;
+            let signer = signer.public().to_did_key();
+            for key in listed.iter().take_while(|key| **key != signer) {
+                if self.drop.contains(key) && !above.contains(&key) {
+                    above.push(key);
+                }
+            }
+        }
+        if above.is_empty() {
+            return Ok(());
+        }
+        println!(
+            "These go, and rank above the key that signs that:{}\nFor 72 hours whoever has one of \
+             them can undo it, and take the account. If you have its file, stop here and give that \
+             with --key: nobody can undo what the highest key signs.",
+            lines(above)
+        );
+        if (world.agrees)() {
+            Ok(())
+        } else {
+            Err(UNCHANGED.into())
+        }
     }
 
     /// Refuses a name at which this server is not to be found yet: the accounts would be

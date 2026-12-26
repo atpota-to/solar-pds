@@ -48,15 +48,33 @@ fn a_recovery_key_goes_above_the_servers_and_below_those_that_are_there() {
     says(&said, "says all of that already, and nothing was sent");
     says(&said, "has no rotation key");
     assert_eq!(scene.operations(&did), 2);
-    let said = run(&["--drop-key", &did_key(1)]).done();
-    says(&said, &format!("{}: it goes", did_key(1)));
+    // Whoever has a key that ranks above the one that signs can undo that it goes. So this asks.
+    let first = did_key(1);
+    let drop = ["--drop-key", first.as_str()];
+    let said = run(&drop).stopped(&["nothing was sent"]);
+    says(
+        &said,
+        &format!("rank above the key that signs that:\n  {first}"),
+    );
+    assert_eq!(scene.operations(&did), 2);
+    let said = scene.run_saying(&change(&did, &drop), "yes\n").done();
+    says(&said, &format!("{first}: it goes"));
     assert_eq!(scene.keys(&did), [did_key(2), ours.clone()]);
 
     // The last one that is above goes only for whoever says that they know.
     let drop = ["--drop-key", &did_key(2)];
     run(&drop).stopped(&["if this machine or its disk is lost", "lost for good"]);
     assert_eq!(scene.operations(&did), 3);
-    run(&["--drop-key", &did_key(2), "--without-recovery-key"]).done();
+    // Nobody can undo what the key itself signs, and nothing is asked.
+    let second = scene.key_file(2);
+    let args = [
+        "--drop-key",
+        &did_key(2),
+        "--without-recovery-key",
+        "--key",
+        &second,
+    ];
+    run(&args).done();
     assert_eq!(scene.keys(&did), std::slice::from_ref(&ours));
     run(&["--drop-key", &ours]).stopped(&["this server's own key"]);
     run(&["--recovery-key", &ours, "--drop-key", &ours]).stopped(&["and to --drop-key"]);

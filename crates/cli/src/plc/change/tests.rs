@@ -95,6 +95,7 @@ impl Scene {
                 self.asked.borrow_mut().push(format!("{address} {did}"));
                 server.map_err(str::to_owned)
             },
+            agrees: &|| panic!("nothing is to be asked"),
             pause: &|_| {},
         })
     }

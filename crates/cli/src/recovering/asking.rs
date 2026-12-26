@@ -11,8 +11,11 @@ use solarpds_server::identity::{Present, same_address};
 use solarpds_store::{Error, Here, Store};
 use std::io::Write;
 
+/// What is said to whoever does not say yes.
+pub(crate) const UNCHANGED: &str = "nothing was changed, and nothing was sent";
+
 /// Whether whoever is at the machine types yes.
-pub(super) fn agrees() -> bool {
+pub(crate) fn agrees() -> bool {
     print!("Type yes to go on, or anything else to leave all as it is: ");
     let mut answer = String::new();
     let _ = std::io::stdout().flush();
@@ -22,7 +25,7 @@ pub(super) fn agrees() -> bool {
 }
 
 /// Keys, each on a line of its own.
-fn lines<'k>(keys: impl IntoIterator<Item = &'k String>) -> String {
+pub(crate) fn lines<'k>(keys: impl IntoIterator<Item = &'k String>) -> String {
     let each = keys.into_iter().map(|key| shown(Some(key), ""));
     each.fold(String::new(), |all, key| all + "\n  " + &key)
 }

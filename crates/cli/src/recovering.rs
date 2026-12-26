@@ -8,7 +8,7 @@
 //! [`Settling::carry_out`](solarpds_server::identity::Settling::carry_out). All is found
 //! out, shown and if need be asked before anything is changed here or sent.
 
-mod asking;
+pub(crate) mod asking;
 mod bringing;
 #[cfg(test)]
 #[allow(
@@ -188,7 +188,7 @@ impl<'a> Wish<'a> {
             let rotation = self.rotation(&store, plan)?;
             self.show(&store, &now, plan, &rotation)?;
             if self.has_to_agree(&now, plan, &rotation) && !(world.agrees)() {
-                return Err("nothing was changed, and nothing was sent".into());
+                return Err(asking::UNCHANGED.into());
             }
         }
         let is_copied = plan.as_ref().is_some_and(|plan| plan.is_copied);
