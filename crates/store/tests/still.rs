@@ -17,7 +17,7 @@ use did::{HOUR, NOW, World, away, name_key, way_in, way_out};
 use solarpds_space::Policy;
 use solarpds_store::space::SpaceError;
 use solarpds_store::{
-    By, Error, ImportError, Keys, NoWrites, PowerState, RUN_MICROS, Why, WriteError,
+    By, Error, ImportError, Keys, NoWrites, PowerState, RUN_MICROS, RecordWrite, Why, WriteError,
 };
 use space_support::{PERSONAL, put, record, space};
 
@@ -280,6 +280,49 @@ fn what_was_held_back_while_the_clock_was_ahead_is_not_held_back_for_as_long() {
     assert!(why(&world, ahead).is_some());
     assert_eq!(why(&world, NOW), None);
     world.post().unwrap();
+}
+
+/// To bring a repo back to the present signs a commit and takes a revision back, which is
+/// as much a change as a write.
+#[test]
+fn a_still_account_is_not_brought_back_from_the_future() {
+    let ahead = NOW + 365 * 24 * HOUR;
+    let record = common::record_bytes("from next year");
+    let write = RecordWrite::Create {
+        collection: "app.bsky.feed.post",
+        rkey: "a",
+        record: &record,
+    };
+    let is_refused = |world: &World, why: Why| match world.store.bring_back(&world.did, NOW) {
+        Err(WriteError::Store(Error::NoWrites(no))) => assert_eq!(no.why, why),
+        other => panic!("{other:?}"),
+    };
+    // One that is being copied.
+    let world = World::new("still-back-run");
+    world
+        .store
+        .write(&world.did, std::slice::from_ref(&write), ahead)
+        .unwrap();
+    let run = [1; 16];
+    world
+        .store
+        .hold_writes(&world.did, &run, false, ahead)
+        .unwrap();
+    let head = world.account();
+    is_refused(&world, Why::MoveOut);
+    assert_eq!(world.account(), head);
+    world.store.let_writes(&world.did, &run).unwrap();
+    assert!(world.store.bring_back(&world.did, NOW).unwrap().is_some());
+
+    // One whose DID may name another key by now.
+    let world = World::new("still-back-keys");
+    world.store.write(&world.did, &[write], ahead).unwrap();
+    let next = world.store.next_keys_or_new(&world.did).unwrap();
+    let new = world.signed(&world.ours, |state| {
+        name_key(state, &next.signing.public());
+    });
+    world.keep(&new, By::PlcChange).unwrap();
+    is_refused(&world, Why::NewKeys);
 }
 
 /// An account whose identity is elsewhere takes writes again once it is activated here, or

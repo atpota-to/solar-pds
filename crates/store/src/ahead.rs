@@ -43,6 +43,8 @@ impl Store {
     ///
     /// What was written at a revision from the future counts as written at the new one, so
     /// that whoever asks for what is new since an earlier one is given it.
+    ///
+    /// Refused as a write is while the account takes none ([`Error::NoWrites`]).
     pub fn bring_back(&self, did: &str, now_micros: u64) -> Result<Option<(Tid, Tid)>, WriteError> {
         self.check_private()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)
@@ -89,6 +91,9 @@ fn bring_back(
     if doc.is_some_and(|doc| atproto_key(&doc) != Some(key.public())) {
         return Err(WriteError::KeyNotInDocument);
     }
+    // It signs a commit and takes the revision back: what is copied meanwhile would be of
+    // one that there is no more, and after a change of keys nobody would believe it.
+    crate::still::takes_writes_by(tx, did, Some(&key.public()), Some(now_micros))?;
     // One that is a little ahead, as a relay bears it, may have been taken.
     let taken: Option<i64> = tx
         .query_row(

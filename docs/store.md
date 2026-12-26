@@ -524,7 +524,9 @@ tells it what the repo is now. What was written meanwhile gets the new revision
 as well, so that whoever asks for what is new since an earlier one is given it.
 The server says at its start if an account needs this. The command wants
 `--trust-clock`, since a clock that is behind looks the same from here, and it
-may run beside the server.
+may run beside the server. It is refused as a write is while the account takes
+none: what copies the account is closed first, with `let-out <store> <did>
+--close`.
 
 It was tried in the closed network, with the relay's code: two posts written
 with the clock five years ahead and one after it was right again were refused,
