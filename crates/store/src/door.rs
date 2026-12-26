@@ -357,18 +357,20 @@ impl Store {
     /// taken back: whoever has it can still send it. An account that is inactive for it
     /// stays so.
     pub fn close_door(&self, before: &Before, forget: bool) -> Result<(), Error> {
-        let tx = self.changing()?;
-        let now = before.is_as_it_was(&tx)?;
-        if let Some(operation) = now.operation {
-            if !forget && operation.maker.then() != Then::Arrive {
-                return Err(Error::OnItsWay(operation.maker));
+        self.check_private()?;
+        // What came through a door may have filled the disk.
+        self.ending(|tx| {
+            crate::power::open_for_writes(tx)?;
+            let now = before.is_as_it_was(tx)?;
+            if let Some(operation) = now.operation {
+                if !forget && operation.maker.then() != Then::Arrive {
+                    return Err(Error::OnItsWay(operation.maker));
+                }
+                Operation::remove(tx, &before.did)?;
             }
-            Operation::remove(&tx, &before.did)?;
-        }
-        remove(&tx, &before.did)?;
-        still::let_go(&tx, &before.did, still::RUN)?;
-        tx.commit()?;
-        Ok(())
+            remove(tx, &before.did)?;
+            still::let_go(tx, &before.did, still::RUN)
+        })
     }
 
     /// Takes away the doors that are over, and gives their DIDs. The next door that is

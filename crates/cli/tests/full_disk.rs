@@ -13,12 +13,14 @@
     clippy::indexing_slicing
 )]
 
+use solarpds_store::Store;
 use solarpds_testkit::run;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_solarpds");
 const DID: &str = "did:web:a.example.com";
@@ -60,6 +62,11 @@ fn and_so_is_a_second_one_that_fills_what_was_given_up_for_the_first() {
 #[test]
 fn a_store_that_nobody_has_open_is_opened_on_a_full_disk_to_end_something() {
     on_a_small_disk("opened_to_end");
+}
+
+#[test]
+fn what_a_move_holds_back_is_let_go_of_on_a_full_disk() {
+    on_a_small_disk("let_go_of");
 }
 
 #[test]
@@ -394,6 +401,23 @@ fn opened_to_end() {
     assert!(!disk.spare().exists());
     let log = server.end();
     assert!(log.contains(not_all), "{log}");
+}
+
+#[test]
+#[ignore = "run by a test above, on a small disk"]
+fn let_go_of() {
+    let disk = Disk::new();
+    let server = disk.serve();
+    let store = Store::open_existing(Path::new(disk.store())).unwrap();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let now = u64::try_from(now.as_micros()).unwrap();
+    store.hold_writes(DID, &[1; 16], false, now).unwrap();
+    disk.fill();
+    assert!(store.no_writes(DID, now).unwrap().is_some());
+    let said = disk.done(&["let-out", disk.store(), DID, "--close"]);
+    assert!(said.contains("14 are left"), "{said}");
+    assert_eq!(store.no_writes(DID, now).unwrap(), None);
+    server.end();
 }
 
 #[test]

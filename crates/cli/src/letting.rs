@@ -19,7 +19,7 @@ pub use out::let_out;
 
 use crate::moving::{handle_free, typed, writes_open};
 use crate::settling::{halted, settling, taken_back};
-use crate::{USAGE, creating, not_made, now_micros, open};
+use crate::{ToEnd, USAGE, creating, not_made, now_micros, open, open_to_end};
 use solarpds_repo::PublicKey;
 use solarpds_repo::plc::State;
 use solarpds_server::identity::{Halt, Present, same_address};
@@ -111,7 +111,12 @@ impl<'a> Told<'a> {
         let [path, who] = self.plain.as_slice() else {
             return Err(USAGE.into());
         };
-        let store = open(path, false)?;
+        // What came through a door may have filled the disk.
+        let store = if self.close {
+            open_to_end(path)?
+        } else {
+            ToEnd(open(path, false)?)
+        };
         let did = if Did::new(who).is_ok() {
             (*who).to_owned()
         } else {
@@ -158,7 +163,7 @@ struct Whose<'a> {
     /// The path of the store.
     path: &'a str,
     /// The store.
-    store: Store,
+    store: ToEnd,
     /// The DID.
     did: String,
 }

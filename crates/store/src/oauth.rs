@@ -672,10 +672,7 @@ impl Store {
     /// among them. What a running server remembers by the ids of those says nothing about any
     /// other session, and is forgotten in its turn.
     pub fn end_sign_ins(&self, account: &Account) -> Result<(), Error> {
-        let tx = self.beginning()?;
-        end_sign_ins(&tx, account.id)?;
-        tx.commit()?;
-        Ok(())
+        self.ending(|tx| end_sign_ins(tx, account.id))
     }
 
     /// Ends all of the account's sessions, codes not yet brought among them,

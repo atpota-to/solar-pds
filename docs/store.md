@@ -213,9 +213,11 @@ store without writing first, so an app that had filled the disk could not be
 signed out: nor could anything else be ended until somebody had found something
 to delete. `serve` fills the file up when it starts, if there is room. Whoever
 runs one of the commands that end or take away something (`app-password revoke`,
-`password`, `sessions revoke`, `deactivate`, `wind-down`) on a full disk has it
-made shorter by 2 MiB by that command, which then goes on, and does so again if
-that was not enough. It says how much is left, also if it ends in an error.
+`password`, `sessions revoke`, `deactivate`, `let-in --close`, `let-out --close`,
+`wind-down`) on a full disk has it made shorter by 2 MiB by that command, which
+then goes on, and does so again if that was not enough. It says how much is left,
+also if it ends in an error. A door is closed so if nothing that was signed or
+sent at it is on its way: what the directory says of that has to be kept first.
 Nothing that an app or somebody at the door can ask for does this.
 
 No app can write in the store before the command that gave the room up, but what the
