@@ -350,6 +350,16 @@ pub(super) fn deactivate_account(
              the machine, does that",
         ));
     }
+    let is_so = {
+        let app = office.app();
+        let there = app.store().door(&account.did, unix_micros())?;
+        there.is_none_or(|there| there.id != *door)
+            && app.store().account_status(account)?.is_some()
+    };
+    if is_so {
+        // It has left, and what follows was done when somebody else found that out.
+        return Ok(nothing());
+    }
     let settled = settling(office, |s| left(office, s, account))?;
     office.app().events().poke();
     let what = match settled {

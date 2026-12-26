@@ -836,6 +836,31 @@ fn whoever_was_signed_in_is_not_once_the_account_has_left() {
     assert!(home.before().operation.is_none() && home.before().door.is_none());
 }
 
+/// The look that the server takes by itself may find out first that the account has left, and
+/// closes the door. The tool's last call is not an error then.
+#[test]
+fn a_tool_that_says_that_it_is_done_after_the_door_was_closed_is_told_yes() {
+    let home = Home::new("done-late");
+    let (token, code) = (home.enter(), home.code());
+    let done = || home.post(DEACTIVATE, &token, &json!({}));
+    let operation = home.signed(&token, &code, &wish());
+    home.directory.take(home.did(), &operation);
+    assert_eq!(done().status, 200);
+    assert!(home.before().door.is_none() && !home.world.is_active());
+    let again = done();
+    assert_eq!((again.status, again.body.as_slice()), (200, &b""[..]));
+    // Nothing else can be asked with that token, and not that either of an account that is
+    // active here.
+    let session = "com.atproto.server.getSession";
+    let other = home.ask("GET", session, &token, &Json::Null);
+    assert_eq!(other.status, 400, "{}", other.text());
+    let behind = rusqlite::Connection::open(home.world.path()).unwrap();
+    behind
+        .execute("UPDATE account SET status = NULL", [])
+        .unwrap();
+    assert_eq!(done().status, 400);
+}
+
 #[test]
 fn a_tool_has_nothing_deleted() {
     let home = Home::new("delete-after");

@@ -167,6 +167,9 @@ impl std::fmt::Debug for Line {
     }
 }
 
+/// What a tool asks at the old server when it is done.
+const DEACTIVATE: &str = "com.atproto.server.deactivateAccount";
+
 /// All that a session of the move may ask, which is what this server does for one. What
 /// is not here is refused: whatever writes a record, passwords, OAuth, a token to be let
 /// into a space with, the end of a space, and passing anything on. A method that is
@@ -228,8 +231,7 @@ pub(crate) static TABLE: [Line; 28] = {
         .by(Json, going::request_plc_operation_signature),
         Line::of("com.atproto.identity.signPlcOperation", None, true)
             .by(Json, going::sign_plc_operation),
-        Line::of("com.atproto.server.deactivateAccount", None, true)
-            .by(Json, going::deactivate_account),
+        Line::of(DEACTIVATE, None, true).by(Json, going::deactivate_account),
     ]
 };
 
@@ -417,7 +419,15 @@ pub(crate) fn session(
     };
     let account = app.store().account(did)?.ok_or_else(bad_token)?;
     let line = line(nsid);
-    stands(app, &account, (way, &id), line)?;
+    match stands(app, &account, (way, &id), line) {
+        // Somebody else found out that the account has left, which closed the door. What the
+        // tool asks for is so, and an error would have it say that the move failed.
+        Err(_)
+            if way == Way::Out
+                && line.name == DEACTIVATE
+                && app.store().account_status(&account)?.is_some() => {}
+        door => drop(door?),
+    }
     let turn = doors.turn(id)?;
     let grant = Grant::Moving {
         way,
