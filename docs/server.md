@@ -559,6 +559,11 @@ place still in use is never taken this way, or clients behind one address,
 or neighbours in one block of addresses, would throw each other out for
 ever.
 
+A place is given back before its reader is told that this is the end: that
+its cursor is in the future, or that its close was heard. Whoever comes back
+at once then finds it free, though the old connection may take two seconds
+more to end.
+
 When all 16 places are taken, a newcomer takes the place of the subscriber
 whose client has said nothing for longest, if that is over a minute. A
 relay pings every 30 seconds and the reference consumer every 10, so
