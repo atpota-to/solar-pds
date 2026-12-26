@@ -1136,9 +1136,10 @@ fn preflight(request: &Request<'_>) -> Response {
     response
 }
 
-/// The power state, for the front door, a status screen, or anyone asking:
-/// the state, whether writes are taken, the battery's charge if the
-/// supervisor gave it, and since when.
+/// The power state, for anyone asking: the state, whether writes are taken, and
+/// since when. Not how the battery is: when it stops being full says when the sun
+/// sets, and so where the box stands. `solarpds power` has it for whoever has the box,
+/// a screen in the house for one.
 fn power_status(app: &App, _: &Params<'_>) -> Handled {
     let power = app.store.power()?;
     let mut body = b"{".to_vec();
@@ -1149,9 +1150,6 @@ fn power_status(app: &App, _: &Params<'_>) -> Handled {
     } else {
         b"false"
     });
-    if let Some(battery) = power.battery {
-        body.extend_from_slice(format!(",\"battery\":{battery}").as_bytes());
-    }
     if power.since_micros > 0 {
         body.push(b',');
         field(

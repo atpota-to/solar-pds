@@ -75,8 +75,8 @@ struct Server {
     _dir: TempDir,
 }
 
-fn start() -> Server {
-    let dir = TempDir::new("power");
+fn start(name: &str) -> Server {
+    let dir = TempDir::new(name);
     let path = dir.file("s.db");
     let store = Store::open(&path).unwrap();
     let key = SigningKey::from_bytes(Curve::K256, &[0x6f; 32]).unwrap();
@@ -154,9 +154,43 @@ impl Server {
     }
 }
 
+/// When a battery stops being full says when the sun sets, and so where the box stands.
+#[test]
+fn nobody_is_told_how_the_battery_is() {
+    let server = start("power-battery");
+    let reading = Reading {
+        battery: Some(88),
+        sun: Some(27_000),
+        draw: Some(5_000),
+        capacity: Some(288_000),
+        zone: Some(3_600),
+        measured_secs: None,
+    };
+    server.owner.keep_reading(&reading, NOW).unwrap();
+    assert_eq!(
+        server.get("_status").json,
+        json!({"state": "awake", "writes": true})
+    );
+    for state in [
+        PowerState::Thrifty,
+        PowerState::WindingDown,
+        PowerState::Asleep,
+        PowerState::Waking,
+        PowerState::Awake,
+    ] {
+        server.owner.set_power(state, Some(600), NOW).unwrap();
+        assert_eq!(server.owner.power().unwrap().battery, Some(88));
+        assert_eq!(
+            server.get("_status").json,
+            json!({"state": state.name(), "writes": state.writes_open(),
+                   "since": "2027-01-15T08:00:00.000Z"})
+        );
+    }
+}
+
 #[test]
 fn writes_close_while_winding_down_and_waking() {
-    let server = start();
+    let server = start("power");
     assert_eq!(server.create("awake").status, 200);
     assert_eq!(
         server.get("_status").json,
@@ -198,8 +232,7 @@ fn writes_close_while_winding_down_and_waking() {
     assert_eq!(listed.json["records"].as_array().unwrap().len(), 1);
     assert_eq!(
         server.get("_status").json,
-        json!({"state": "winding-down", "writes": false, "battery": 14,
-               "since": "2027-01-15T08:00:00.000Z"})
+        json!({"state": "winding-down", "writes": false, "since": "2027-01-15T08:00:00.000Z"})
     );
 
     // Waking: still closed, with a shorter wait when none was given.
