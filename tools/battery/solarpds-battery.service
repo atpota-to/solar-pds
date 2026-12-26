@@ -1,0 +1,74 @@
+# Watches an Anker SOLIX power station over Bluetooth, and hands Solar PDS a
+# reading every five minutes. Optional: the server knows nothing of it.
+# docs/battery.md has the steps to put it in and to take it away.
+#
+# It runs as a user of its own, `solarpds-battery`, that has nothing: a dozen
+# packages from PyPI run in here, and the store has the keys of every account.
+# What it reads goes through /run/solarpds-power.sock (solarpds-power.socket), which
+# comes and goes with the server. This unit does not ask for it: to start the helper
+# while the store is being copied must not open the door.
+
+[Unit]
+Description=Reads the power station for Solar PDS
+Documentation=https://github.com/atpota-to/solar-pds
+Wants=bluetooth.service
+After=bluetooth.service solarpds-power.socket
+
+[Service]
+EnvironmentFile=/etc/solarpds-battery.conf
+# $MORE without braces, so that nothing in it is no word at all.
+ExecStart=/opt/solarpds-battery/bin/python -I /opt/solarpds-battery/solarpds-battery.py watch ${ADDRESS} --model ${MODEL} --to /run/solarpds-power.sock $MORE
+Type=exec
+User=solarpds-battery
+Group=solarpds-battery
+# It goes on by itself when the station is away. This is for a fault in it, and
+# settings that are wrong (2) are not tried again.
+Restart=on-failure
+RestartSec=60
+RestartPreventExitStatus=2
+# To stop is to let the station go, which takes a second or so.
+TimeoutStopSec=20
+# About 45 MB in use. More than this is a fault. It holds only where the kernel's memory
+# control is on: `memory` is in /sys/fs/cgroup/cgroup.controllers.
+MemoryMax=150M
+TasksMax=16
+Nice=10
+
+# What it has no use for is closed to it, as in solarpds.service.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+LimitCORE=0
+RemoveIPC=yes
+InaccessiblePaths=-/var/lib/solarpds
+# It runs its own Python, and bluetoothctl once, which Bleak asks for its version.
+NoExecPaths=/
+ExecPaths=/opt/solarpds-battery /usr/lib -/usr/lib64 -/lib -/lib64
+ExecPaths=-/usr/bin/python3.11 -/usr/bin/python3.12 -/usr/bin/python3.13 -/usr/bin/bluetoothctl
+PrivateTmp=yes
+PrivateDevices=yes
+# No network at all: Bluetooth is spoken by bluetoothd, over D-Bus.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

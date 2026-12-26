@@ -1,0 +1,19 @@
+#!/bin/sh
+# /usr/local/bin/solarpds-reading: one reading for Solar PDS, for whoever has something else
+# than a power station that solarpds-battery knows. The timer beside it runs this every five
+# minutes. Two examples: keep one, and change it.
+#
+# What a command prints here has to be one number and nothing else. If it is not, `solarpds
+# power` refuses it, and the reading on the page grows old, as it should. The quotes see to it
+# that it stays one word whatever it prints.
+#
+# This runs as the user that has the keys of every account. Keep it to lines that you can read
+# in full. docs/battery.md says what to do with a program that needs packages.
+
+# An old laptop as the server: its own battery is the battery.
+exec solarpds power /var/lib/solarpds/store.db --zone "$(date +%z)" \
+	--battery "$(cat /sys/class/power_supply/BAT0/capacity)"
+
+# A small computer on a smart plug, here a Shelly of the second generation or later.
+#exec solarpds power /var/lib/solarpds/store.db --zone "$(date +%z)" \
+#	--draw "$(curl -sm 10 'http://192.168.1.50/rpc/Switch.GetStatus?id=0' | grep -o '"apower":[0-9.]*' | cut -d: -f2)"

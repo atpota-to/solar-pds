@@ -173,3 +173,22 @@ jobs:
       # away.
       - name: Ask both about spaces
         run: tools/compare-spaces.sh
+
+  # The helper that reads an Anker power station, against a stand-in for the station and
+  # for Linux's Bluetooth, and its units, as systemd reads them. The packages come from
+  # PyPI, each held against its hash; the tests ask nobody anything.
+  battery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The packages it needs, as docs/battery.md has them installed
+        run: |
+          python3 -m venv "$RUNNER_TEMP/battery"
+          "$RUNNER_TEMP/battery/bin/pip" install --quiet --require-hashes \
+            --only-binary :all: --no-deps -r tools/battery/requirements.txt
+
+      - name: Test
+        run: >
+          "$RUNNER_TEMP/battery/bin/python" -I tools/battery/tests/test_helper.py
