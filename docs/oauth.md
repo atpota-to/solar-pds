@@ -26,17 +26,18 @@ solarpds password store.db "$did"
 
 It is made by the program, four groups of five letters and digits, and
 shown once. It is typed on this server's own pages only: at
-`https://<hostname>/oauth/authorize`, where an app sends you, and at
-`https://<hostname>/account`. An app that asks for a password itself is
+`https://<hostname>/oauth/authorize`, where an app sends you, and at [the
+places](#the-places) that are your own, of which `https://<hostname>/account` is
+the first. An app that asks for a password itself is
 given an [app password](server.md#signing-in-and-writing), as before; the
 server refuses the account password there, and says which of the two is
 meant when it is given the wrong one.
 
 | | |
 | --- | --- |
-| `https://<hostname>/account` | the apps signed in, with that password: what each asked for and was given, when it signed in and last refreshed, and a button to end it |
+| `https://<hostname>/account/apps` | the apps signed in, with that password: what each asked for and was given, when it signed in and last refreshed, and a button to end it |
 | `solarpds sessions <store> <did> list`, `revoke <id>`, `revoke-all` | the same from the command line, with all of what an app was given, which the page may cut short |
-| `solarpds password <store> <did>` again | a new password, and every app signed out; `--keep-sessions` leaves them |
+| `solarpds password <store> <did>` again | a new password, and every app signed out that was approved here; `--keep-sessions` leaves them. App passwords go on, and what signed in with one: if somebody else had the old password, revoke the ones you do not know |
 | `solarpds password <store> <did> remove` | no app can be approved, and those that were are signed out |
 
 After putting back an older copy of a store, make a new password. It is one of
@@ -48,6 +49,41 @@ a request travels in the page's address (see
 2.11 and nginx 1.24 both do as they come, tried with an address of 7,926;
 nginx refuses one of 8,180.
 
+## the places
+
+With the account password, in a browser, at this server's own address:
+
+| | |
+| --- | --- |
+| `/account` | who you are here, all your records as a file to download, and the command for a new password and for switching the account off, for whoever runs the server |
+| `/account/apps` | the apps let in, each with a button that signs it out, and how often each app password is in use |
+| `/account/passwords` | the app passwords, each with a button that revokes it, and a form that makes one |
+| `/power` | the battery, the panel and what is drawn: the last reading, 24 hours and seven days, from [the readings](power.md#readings-of-the-battery-and-the-panel) |
+| `/box` | the machine and the server as they are just now, and everybody who has an account here: when each last wrote, how many apps are signed in, how much room the pictures and videos take |
+
+The last two are for [the owner of the box](power.md#who-sees-them) only, and
+anybody else who signs in there is told so. `/`, the front door, is for everybody:
+whether writes are open, and what this is. It has no figure of the battery.
+
+**An app password from the page cannot read private messages.** One that can is made
+with `solarpds app-password` and `--privileged`. Making one takes the password again,
+since it is a way in that stays. It is shown once, and the server's log has a line
+that says that it was made, with its name and the account.
+
+**What signs you in on these pages is in the page, and not in the browser.** There is
+no cookie. Each page has a ticket that stands for the password: for ten minutes, or
+until the server starts again or the password is changed. On Power and The box it is
+good for seven days, so that a tab can stay open on them. With one that is older than
+ten minutes nothing can be changed, and nothing else be looked at but those two. The
+page that you sign in on has the password in it for as long as its tab is there, since
+to load it again is to send the form again. So Power and The box have a button, "Keep
+open in a tab of its own": that tab never had the password, and the first can be closed.
+To sign out is to close the tabs.
+
+These pages were looked at in Chromium only, as wide as a computer and as narrow as a
+phone. Nobody has tried them on a phone, in another browser, with a screen reader or
+with a password manager.
+
 ## what it answers
 
 | path | what |
@@ -58,7 +94,7 @@ nginx refuses one of 8,180.
 | `POST /oauth/token` | tokens for a code, and new tokens for a refresh token |
 | `POST /oauth/revoke` | an app signing out |
 | `/oauth/jwks` | an empty set of keys. This server signs nothing that anyone else checks |
-| `/account` | the apps signed in |
+| `/account`, `/account/apps`, `/account/passwords`, `/power`, `/box` | [the places](#the-places). A `GET` is asked for the password, and all else is a form |
 
 What clients see is the reference's (`@atproto/oauth-provider`) unless
 [the list below](#where-it-differs-from-the-reference) says otherwise.
@@ -442,7 +478,7 @@ for TLS and takes a fifth of the time `p256` does.
   let the key out; an app that keeps both in a file can lose both. In a model
   of it, the same program run on a copy of that file went unnoticed for
   hours, and one that kept other times for two at the most. Ending the
-  session at `/account` stops either here at once. A token for another
+  session at `/account/apps` stops either here at once. A token for another
   service, had from `getServiceAuth` before that, is good there until it runs
   out, an hour at most.
 - **An answer that is more than a minute late.** An app that is several
@@ -469,8 +505,12 @@ for TLS and takes a fifth of the time `p256` does.
   minutes, between the first time a code comes and the second, the second is
   refused as old and the session goes on. A thief who came first keeps it
   then until it ends by itself, after 14 days for an app without a key, or is
-  ended at `/account`. For that they need the app's verifier too, and an app
+  ended at `/account/apps`. For that they need the app's verifier too, and an app
   that asked without a proof.
+- **Signing out of a tab from somewhere else.** Whoever gets at a tab that was left
+  open on Power or The box can read those two for seven days from when somebody signed
+  in, and one on any other place for ten minutes. A new account password or a start of
+  the server ends all of them. No list says which tabs there are.
 - **Second factors, passkeys, a password of one's own choosing.** The
   password is the one the program made.
 - **Email.** `transition:email` is granted and there is no address to give.

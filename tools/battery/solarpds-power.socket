@@ -1,0 +1,27 @@
+# The door for readings: who may write to this socket may say how the battery is,
+# and nothing else about the store is open to them. One line, such as
+#
+#   --battery 72 --sun 7.7 --draw 4.1 --for 300 --zone +0100
+#
+# is given to `solarpds power <store> -`, run by solarpds-power@.service as the user
+# that has the store. No answer means that it was taken. One less than a minute after
+# the last is refused, before anything is written.
+
+[Unit]
+Description=Where a reading of the battery is handed to Solar PDS
+# It opens and shuts with the server. While that is stopped, somebody may be copying the
+# store or putting a copy back, and a reading would write into it.
+PartOf=solarpds.service
+
+[Socket]
+ListenStream=/run/solarpds-power.sock
+Accept=yes
+# Only the group of the helper. Somebody else's program can be put in it.
+SocketUser=root
+SocketGroup=solarpds-battery
+SocketMode=0660
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=solarpds.service

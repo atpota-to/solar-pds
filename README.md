@@ -47,12 +47,14 @@ the only thing that changes between them is how it learns about its power.
 | [`docs/store.md`](docs/store.md) | Storage: how a repo is imported into one SQLite file and exported again with flat memory, what that costs on seven real repos, and what is not done |
 | [`docs/server.md`](docs/server.md) | The server: what it answers, the firehose, what it refuses and why, its limits, how it is tested, what it costs at rest and under load, and what building it turned up |
 | [`docs/power.md`](docs/power.md) | The solar part, as far as the server goes: the power states, writes closed from winding down until the wake checklist has passed, the status endpoint, and what is not built |
+| [`docs/battery.md`](docs/battery.md) | Reading a battery: a helper that has an Anker SOLIX power station tell the server how it is, over Bluetooth, and a script for anything else. No such station and no Raspberry Pi 5 has run it yet, and the page has what to try first |
 | [`docs/oauth.md`](docs/oauth.md) | Signing in to apps with OAuth: how to use it, what the page shows, how a session works, where it differs from the reference and why, and what is not done |
 | [`docs/spaces.md`](docs/spaces.md) | Spaces, atproto's permissioned data: who can read what is written in one, how to turn them on, the two parts this server plays, where it differs from the reference, what they cost, and what is not done |
 | [`docs/identity.md`](docs/identity.md) | An account's DID and keys: making one, the key for spaces, and moving an account in from another PDS and out again |
 | [`docs/trying-it.md`](docs/trying-it.md) | The steps from an empty machine to an account in the Bluesky app and in an app that uses OAuth: the name and the certificate, the account, the service, the relay, and how to keep it running |
 | [`docs/targets.md`](docs/targets.md) | Where it builds and what was checked there: ARM under emulation, the static binaries and their size, the heap and stack the store needs at small cache sizes, and what the measurements say about an ESP32-S3 |
 | [`deploy/solarpds.service`](deploy/solarpds.service) | The systemd service that starts the server at boot and keeps it running |
+| [`tools/battery/`](tools/battery) | That helper, in Python, with its units for systemd, the script for others, and the stand-in for a station that it is tested against |
 | [`crates/`](crates) | The core, in four crates that need no operating system: `syntax`, `drisl`, `mst` and `repo`. `http`, which reads requests and writes responses, `lexicon`, which checks records, `oauth`, the rules of signing in to apps, and `space`, those of spaces, need none either. Then `store`, which puts repos in a SQLite file, `fetch`, which asks other servers, `server`, which answers requests, and `cli`, the `solarpds` command |
 | [`tools/`](tools), [`probes/`](probes), [`budgets.toml`](budgets.toml) | `repocheck` verifies and measures real repo exports; the footprint probe and the budget script keep size, memory and idle wake-ups from creeping up, and CI fails a change that pushes one over |
 | [`tests/vectors`](tests/vectors) | A pinned copy of the official atproto interop test files, and what the reference answers about OAuth and spaces |
@@ -100,7 +102,9 @@ This part is a first sketch. The PDS core doesn't know about panels or
 batteries. A small power-source adapter reports what it can (on wall power or
 not, how full the battery is, whether it's charging), and a policy turns that
 into one of the five power states from the study: awake, thrifty, winding down,
-asleep and waking.
+asleep and waking. So far there is the command that takes a report, `solarpds
+power`, and the pages that show it to the owner. Nothing acts on one yet: there
+is no policy.
 
 | setup | how the PDS hears about its power | what changes |
 | --- | --- | --- |
@@ -108,7 +112,7 @@ asleep and waking.
 | solar and battery | a power board or supervisor microcontroller with a fuel gauge | all five states, a wide gap between the sleep and wake thresholds, and waking only while the panel is charging |
 | UPS | [Network UPS Tools](https://networkupstools.org/), which reports whether the UPS is on battery and how much charge is left | thrifty on battery, winding down at low battery, awake again when wall power returns |
 | battery pack | a power board that reports charge, since most USB power banks don't tell the computer how full they are | thrifty, then winding down as the charge falls |
-| anything else | a local hook: a file, a socket or a CLI command (not decided) | whatever that setup reports |
+| anything else | a command, [`solarpds power`](docs/power.md#readings-of-the-battery-and-the-panel), run by whatever can read it, or through a socket by what is trusted with less | whatever that setup reports |
 
 Thresholds belong to the setup, not the code. The study's numbers (thrifty below
 35%, winding down at 15%, waking above 45% while charging) are tuned for a

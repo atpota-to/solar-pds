@@ -17,7 +17,7 @@
 | `CarStream` in [`crates/repo`](../crates/repo) | A CAR reader that takes its input in pieces, so a file never has to be in memory whole |
 | [`tools/measure-store.py`](../tools/measure-store.py) | Imports and exports real repos and reports what each step cost |
 
-The tables follow the build plan. There are seventeen, and twelve more once
+The tables follow the build plan. There are nineteen, and twelve more once
 something is written in a space:
 
 | table | holds | key |
@@ -32,7 +32,9 @@ something is written in a space:
 | `refresh_token` | the refresh tokens given out and not used up, and the token each used one was replaced by | the token's id |
 | `secret` | secrets only this server knows, such as what session tokens are signed with, and the keys and first operation of each [new DID](identity.md#a-new-did) whose account is not made yet, which nothing but going on with it can make | name |
 | `preference` | each account's preferences for the app | account |
-| `power` | the [power state](power.md) the supervisor last set, in one row | none |
+| `power` | the [power state](power.md) the supervisor last set, and the newest [reading](power.md#readings-of-the-battery-and-the-panel) of the battery and the panel, in one row | none |
+| `power_sum` | what the readings come to by the hour and by the day: the battery's last, lowest and highest charge, and what came in and went out, each with the seconds that it was measured over. The newest 840 hours and 3,660 days | hour or day, when it began by the clock on the wall |
+| `box_owner` | whose box this is: the account that is [shown](power.md#who-sees-them) those figures, in one row | none |
 | `account_password` | the one password an account approves apps with on this server's own page, as a SHA-256 of the DID and the password, and when it was made | account |
 | `oauth_session` | each app the owner has approved: whose it is, what it asked for and was given, the key its proofs are signed with, and its times | sixteen random bytes |
 | `oauth_challenge` | what each approval of the last day was asked with, so that an account approves a request once | the account's DID and the challenge |
@@ -176,7 +178,9 @@ alone. The finished file goes into place and its row in under the store's write
 lock, and an unused blob's row and file go together under the same lock, so the
 two cannot cross. A crash part way through removing one can leave a row whose
 file is gone; such a row counts as a blob that is not here, so no record can
-take it up, and it goes at the next opening.
+take it up, and it goes at the next opening. `solarpds power` clears nothing of this
+when it opens the store, since it may be run every few minutes, and to look for it took
+a tenth of a second of the processor in a store with 200,000 files.
 
 The schema has a version, and a store made by older code is brought up to date
 when it is opened, a step at a time, each in a transaction of its own. Version 2
@@ -190,7 +194,8 @@ session a refresh token belongs to; version 10 the power state; version 11 what
 version 12 the last three in the table, which is all that spaces need of the
 rest of the store; version 13 two notes about the event log, now that [its
 numbers have gaps](#the-numbers-of-events); version 14 a third, how many bytes
-it has. A store of a newer version, or with the tables of a part this program
+it has; version 15 the readings of the battery and the panel, which is two tables and six
+columns in `power`. A store of a newer version, or with the tables of a part this program
 does not know, is refused. An older program that has the store open while a
 newer one brings it up to date goes on as it was, and a trigger on `blob` sees
 to it that it removes no blob a space needs. Five on `event` keep the notes
