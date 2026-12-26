@@ -101,8 +101,8 @@ pub struct Power {
     /// How long a client refused a write should wait, in seconds, as the
     /// supervisor last said, if it did.
     pub retry_after: Option<u32>,
-    /// When the state was last set, in microseconds since the Unix epoch;
-    /// 0 for a store that has never been told.
+    /// Since when it has been so, in microseconds since the Unix epoch; 0 for a
+    /// store that has never been told.
     pub since_micros: u64,
     /// Whether the state was set since the machine last started, as far as
     /// can be told: false where the kernel does not name its boots. Moving
@@ -164,7 +164,10 @@ impl Store {
 
     /// Sets the power state, and how long a refused client should wait. The
     /// battery's charge is kept as it was, and so is the boot writes were
-    /// opened in when the state only moves between awake and thrifty. The
+    /// opened in when the state only moves between awake and thrifty. Awake or
+    /// thrifty set once more is no change: it has been so since it was first
+    /// set, unless that is later than now. Each of the others says when it was
+    /// last set, since that is how one wind-down is told from the next. The
     /// first row, on a store never told, is given no boot for those: writes
     /// were not opened by `wake` in this boot, and the store may have been
     /// left awake by a battery that ran out.
@@ -198,7 +201,9 @@ impl Store {
             .prepare_cached(
                 "INSERT INTO power (id, state, retry_after, since, boot)
                  VALUES (1, ?1, ?2, ?3, CASE WHEN ?1 IN ('awake', 'thrifty') THEN NULL ELSE ?4 END)
-                 ON CONFLICT (id) DO UPDATE SET state = ?1, retry_after = ?2, since = ?3,
+                 ON CONFLICT (id) DO UPDATE SET state = ?1, retry_after = ?2,
+                   since = CASE WHEN ?1 IN ('awake', 'thrifty') AND state = ?1
+                                  AND since BETWEEN 1 AND ?3 THEN since ELSE ?3 END,
                    boot = CASE WHEN ?1 IN ('awake', 'thrifty') AND state IN ('awake', 'thrifty')
                                THEN boot ELSE ?4 END",
             )?

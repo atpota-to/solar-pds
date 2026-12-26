@@ -75,6 +75,43 @@ fn the_state_and_the_battery_are_kept_apart() {
 }
 
 #[test]
+fn a_state_that_is_set_again_has_been_so_since_the_first_time() {
+    let dir = TempDir::new("power-since");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    let set = |state, now| {
+        store.set_power(state, None, NOW + now).unwrap();
+        store.power().unwrap().since_micros
+    };
+    // A reading makes the row, and says nothing of since when.
+    store.set_battery(50).unwrap();
+    assert_eq!(store.power().unwrap().since_micros, 0);
+    assert_eq!(set(PowerState::Awake, 1), NOW + 1);
+    assert_eq!(set(PowerState::Awake, 2), NOW + 1);
+    assert_eq!(set(PowerState::Thrifty, 3), NOW + 3);
+    assert_eq!(set(PowerState::Thrifty, 4), NOW + 3);
+    // What closes writes is told from the one before by this, so it moves each time.
+    for (state, now) in [
+        (PowerState::WindingDown, 5),
+        (PowerState::WindingDown, 6),
+        (PowerState::Asleep, 7),
+        (PowerState::Asleep, 8),
+        (PowerState::Waking, 9),
+        (PowerState::Waking, 10),
+        (PowerState::Awake, 11),
+    ] {
+        assert_eq!(set(state, now), NOW + now, "{}", state.name());
+    }
+    // The clock was ahead, and has been put right.
+    assert_eq!(set(PowerState::Awake, 8), NOW + 8);
+    // Set again all the same: the wait that went with it is what was said last.
+    store
+        .set_power(PowerState::Awake, Some(60), NOW + 12)
+        .unwrap();
+    let power = store.power().unwrap();
+    assert_eq!((power.retry_after, power.since_micros), (Some(60), NOW + 8));
+}
+
+#[test]
 fn names_go_both_ways() {
     for state in [
         PowerState::Awake,
