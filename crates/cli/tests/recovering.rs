@@ -195,6 +195,8 @@ fn a_thief_who_had_the_servers_key_is_undone_and_locked_out() {
     says(&said, "operation 2, 70 hours ago");
     says(&said, "https://thief.test");
     says(&said, "SOMEBODY HAS A COPY OF THIS STORE");
+    // The one that somebody has a copy of is not shown as what stays.
+    says(&said, "key 2   one that this server makes now: new");
     says(&said, "Restart the server");
     let new = scene.store_key("here.db");
     assert_ne!(new.public(), stolen_key.public());

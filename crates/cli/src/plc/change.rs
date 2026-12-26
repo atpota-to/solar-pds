@@ -314,7 +314,7 @@ impl<'a> Wish<'a> {
         };
         let (place, key) = file.within(listed).ok_or_else(|| {
             format!(
-                "{} is not among the rotation keys of {did}: {}",
+                "{}, is not among the rotation keys of {did}: {}",
                 file.name(),
                 listed.join(", ")
             )
@@ -326,7 +326,7 @@ impl<'a> Wish<'a> {
             .any(|key| Some(key) == ours.as_ref())
         {
             return Err(format!(
-                "{} ranks below this server's among the rotation keys of {did}, so whoever has \
+                "{}, ranks below this server's among the rotation keys of {did}, so whoever has \
                  this server's could undo what it signs. Leave --key out: this server signs",
                 file.name()
             ));
@@ -551,13 +551,47 @@ impl<'a> Wish<'a> {
         let did = did.map(|did| format!(" {did}")).unwrap_or_default();
         println!(
             "Nothing was sent, and the server goes on with the old keys. Make a copy of the store \
-             now: once the new keys count, no older copy can bring an account back. Then run this \
-             again with --send, and with whatever else was given:\n  \
-             solarpds plc change {}{did} --new-keys --send\n\
+             now: once the new keys count, no older copy can bring an account back. Then run \
+             this:\n  \
+             solarpds plc change {}{did} --new-keys --send{}\n\
              Until that has landed it is a race with whoever else has the old keys. Afterwards the \
              old ones can do nothing.",
-            typed(path)
+            typed(path),
+            self.given()
         );
+    }
+
+    /// What else was given beside the new keys, as it is typed. The second run needs it too.
+    fn given(&self) -> String {
+        let mut words = String::new();
+        let mut put = |flag: &str, value: &str| {
+            for word in [flag, value] {
+                words.push(' ');
+                words.push_str(&typed(word));
+            }
+        };
+        for (flag, value) in [
+            ("--hostname", self.hostname),
+            ("--handle", self.handle.as_deref()),
+            ("--key", self.key.as_ref().map(|key| key.file)),
+            ("--plc", self.directory),
+        ] {
+            if let Some(value) = value {
+                put(flag, value);
+            }
+        }
+        for (flag, keys) in [
+            ("--recovery-key", &self.recovery),
+            ("--drop-key", &self.drop),
+        ] {
+            for key in keys {
+                put(flag, key);
+            }
+        }
+        if self.is_alone {
+            words.push_str(" --without-recovery-key");
+        }
+        words
     }
 
     /// What is said once new keys are in use.

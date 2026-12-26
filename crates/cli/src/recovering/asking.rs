@@ -42,8 +42,13 @@ impl Wish<'_> {
         plan: &Plan,
         rotation: &[String],
     ) -> Result<(), String> {
-        // The account's keys are not shown, and may not be made yet.
-        let wanted = self.wanted(plan, rotation, &plan.key.public(), None);
+        // Neither the account's keys nor another one for the store are made before the yes.
+        let mut wanted = self.wanted(plan, rotation, &plan.key.public(), None);
+        if plan.is_copied
+            && let Some(own) = wanted.rotation_keys.last_mut()
+        {
+            *own = "one that this server makes now".to_owned();
+        }
         if now.is_ended() {
             println!("{} has been ended. This undoes that. It was:", self.did);
         }
@@ -146,14 +151,14 @@ impl Wish<'_> {
         };
         if file.within(&listed).is_none() {
             return format!(
-                "{} is no rotation key of {did}, and never was. Nothing was changed. See whether the \
+                "{}, is no rotation key of {did}, and never was. Nothing was changed. See whether the \
                  file is the right one. These are the DID's keys, or were:{}",
                 file.name(),
                 lines(&listed)
             );
         }
         format!(
-            "{} was a rotation key of {did}, and can do nothing for it any more: it was taken out by \
+            "{}, was a rotation key of {did}, and can do nothing for it any more: it was taken out by \
              a key that ranks above it, or longer ago than 72 hours. Nothing was changed. Whoever \
              has one of these can change the DID:{}",
             file.name(),

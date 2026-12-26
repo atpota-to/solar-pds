@@ -318,6 +318,24 @@ fn head(scene: &Scene, did: &str) -> Commit {
     Commit::decode(&store.commit_bytes(&account).unwrap()).unwrap()
 }
 
+/// The line for the second run is there to be pasted, and has all that the first one had.
+#[test]
+fn the_line_that_sends_new_keys_has_whatever_else_was_given() {
+    let (scene, did) = one("given", &[1]);
+    let (more, handle) = (did_key(2), "b.example.com");
+    let args = change(
+        &did,
+        &["--new-keys", "--handle", handle, "--recovery-key", &more],
+    );
+    let said = scene.run(&args).done();
+    let line = said.lines().find(|line| line.contains("--send")).unwrap();
+    let line: Vec<&str> = line.split_whitespace().skip(1).collect();
+    scene.plain(&line, "").done();
+    assert_eq!(scene.directory.state(&did).handle(), Some(handle));
+    let new = scene.store_key("here.db").public().to_did_key();
+    assert_eq!(scene.keys(&did), [did_key(1), more, new]);
+}
+
 #[test]
 fn new_keys_are_made_in_one_run_and_sent_in_another() {
     let (scene, ann) = one("new", &[1]);
