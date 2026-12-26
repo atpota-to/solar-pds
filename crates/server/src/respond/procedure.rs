@@ -513,6 +513,10 @@ fn get_service_auth(app: &App, auth: &Auth, params: &Params<'_>) -> Handled {
                 "insufficient access to request a service auth token for the following method: {lxm}"
             )));
         }
+    } else if auth.lacks_privilege_at(did) {
+        return Err(invalid(format!(
+            "insufficient access to request a service auth token for every method of {did}"
+        )));
     }
     auth.may_call(&aud, lxm.as_deref().unwrap_or("*"))?;
     let now = unix_secs();

@@ -753,6 +753,9 @@ fn service_tokens() {
             "aud=did:web:api.bsky.chat&lxm=chat.bsky.convo.listConvos",
             "InvalidRequest",
         ),
+        // Unlike the reference: without a method it would do for all of them.
+        ("aud=did:web:api.bsky.chat", "InvalidRequest"),
+        ("aud=did:web:API.bsky.chat%23bsky_chat", "InvalidRequest"),
         (
             &format!("aud=did:web:x.test&lxm=a.b.c&exp={}", now - 10),
             "BadExpiration",
@@ -795,6 +798,11 @@ fn service_tokens() {
         &json!({"identifier": DID, "password": chat}),
     );
     let privileged = reply.json()["accessJwt"].as_str().unwrap().to_owned();
+    let made = ask("aud=did:web:api.bsky.chat", &privileged);
+    assert_eq!(made.status, 200);
+    // For any other service a token without a method is given to both.
+    let made = ask("aud=did:web:x.test", &access);
+    assert_eq!(made.status, 200);
     let made = ask(
         "aud=did:web:api.bsky.chat%23bsky_chat&lxm=chat.bsky.convo.listConvos",
         &privileged,
