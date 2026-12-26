@@ -632,6 +632,31 @@ fn a_run_that_is_overtaken_forgets_nothing() {
     assert_eq!(world.is_made(), did);
 }
 
+/// The store got another key for its operations between the reading of it and the keeping of
+/// what was signed with it: somebody has a copy of the old one. Nothing is kept with that, and
+/// what is begun after it goes by the new one.
+#[test]
+fn an_account_is_not_begun_with_a_key_that_the_store_has_let_go_of() {
+    let world = World::new("old-key");
+    let (path, store) = (world.path(), world.store());
+    let asked = Asked {
+        path: &path,
+        handle: HANDLE.to_owned(),
+        hostname: HOST.to_owned(),
+        directory: "http://127.0.0.1:1".to_owned(),
+        recovery: Vec::new(),
+        any_handle: false,
+    };
+    let old = store.plc_rotation_key().unwrap();
+    let new = store.new_plc_rotation_key(&old.public(), 1).unwrap();
+    assert!(asked.begin_with(&store, &old).unwrap().is_none());
+    assert!(world.begun().is_empty());
+    let (begun, again) = asked.begin(&store).unwrap();
+    assert!(!again);
+    let state = plc::state_of(&solarpds_drisl::Value::decode(&begun.operation).unwrap()).unwrap();
+    assert_eq!(state.rotation_keys, [new.public().to_did_key()]);
+}
+
 /// What the first run began, as it goes on with it, for a directory where nobody is.
 fn going_nowhere<'a>(store: &'a Store, path: &'a str) -> Going<'a> {
     let asked = Asked {

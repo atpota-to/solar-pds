@@ -34,10 +34,10 @@ mod tests;
 
 use crate::moving::{say, typed, writes_open};
 use crate::{USAGE, check_hostname, new_kem_key, new_signing_key, now_micros, open};
-use led::{Internet, Led, Names, led};
+pub(crate) use led::{Internet, Led, Names, led};
 use solarpds_drisl::Value;
-use solarpds_repo::PublicKey;
 use solarpds_repo::plc::{self, State};
+use solarpds_repo::{PublicKey, SigningKey};
 use solarpds_server::identity::{document, read_back, unended};
 use solarpds_server::plc_directory::{self, SubmitError};
 use solarpds_store::{Begun, Error as StoreError, Store};
@@ -310,7 +310,23 @@ impl Asked<'_> {
     /// on the disk, and is another run's if that has begun one for this handle in the
     /// meantime, which the flag says.
     fn begin(&self, store: &Store) -> Result<(Begun, bool), String> {
-        let rotation = store.plc_rotation_key().map_err(|e| e.to_string())?;
+        loop {
+            let rotation = store.plc_rotation_key().map_err(|e| e.to_string())?;
+            // It may get a newer key at this very moment, and then goes by that one.
+            if let Some(begun) = self.begin_with(store, &rotation)? {
+                return Ok(begun);
+            }
+        }
+    }
+
+    /// The same with this for the store's own key among those of the DID: nothing if that is
+    /// not the newest any more. Whoever takes a copy of the store afterwards would have it
+    /// among the old ones, which are let go of.
+    fn begin_with(
+        &self,
+        store: &Store,
+        rotation: &SigningKey,
+    ) -> Result<Option<(Begun, bool)>, String> {
         let signing = new_signing_key()?;
         // In the first operation, so that the account's spaces are on from the
         // start and nothing has to be published for them later.
@@ -326,7 +342,7 @@ impl Asked<'_> {
             &format!("https://{}", self.hostname),
         )
         .with_method("atproto_kem", &kem_public);
-        let op = plc::sign(&state.operation(None), &rotation)
+        let op = plc::sign(&state.operation(None), rotation)
             .ok_or("the operation could not be signed")?;
         let did = plc::did_for_genesis(&op).ok_or("the operation could not be written")?;
         let mut operation = Vec::new();
@@ -344,6 +360,7 @@ impl Asked<'_> {
         };
         let other = match store.begin_account(&begun) {
             Ok(other) => other,
+            Err(StoreError::OldStoreKey) => return Ok(None),
             Err(e) => {
                 // Another run may have begun one and finished it since this one looked.
                 if let Ok(Some(account)) = store.account_by_handle(&self.handle) {
@@ -354,10 +371,10 @@ impl Asked<'_> {
                 ));
             }
         };
-        Ok(match other {
+        Ok(Some(match other {
             Some(other) => (other, true),
             None => (begun, false),
-        })
+        }))
     }
 
     /// Refuses to go on with an account that was begun otherwise than is asked now. Which
