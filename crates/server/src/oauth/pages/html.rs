@@ -328,7 +328,7 @@ pub(super) fn crumbs(html: &mut Html, origin: &str, here: &str) {
 pub(super) fn closed(html: &mut Html, power: &Power, ahead: bool) {
     // The clock is said first. It is what somebody has to put right.
     let why = if ahead {
-        "The clock of this server is wrong.</strong> Writes are closed until it is right: another server says it is an hour and more ahead. Everything can be read"
+        "The clock of this server is wrong.</strong> Writes are closed until it is right: another server says it is more than five minutes ahead. Everything can be read"
     } else {
         match power.state {
             PowerState::Awake | PowerState::Thrifty => return,
