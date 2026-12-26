@@ -1,0 +1,555 @@
+//! `recover`, against a directory that judges as the reference does: an account whose server
+//! has died, and one that somebody else has taken, come here by a key of their owner's.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+#[path = "../../store/tests/common/mod.rs"]
+mod common;
+mod machine;
+
+use machine::{Asked, HOUR, How, Scene, did_key, key, says, stolen};
+use solarpds_repo::plc::State;
+use solarpds_repo::{Commit, SigningKey};
+use solarpds_testkit::plc::Answer;
+
+const HOST: &str = "here.test";
+
+/// The command for a DID, with these besides.
+fn recover<'a>(did: &'a str, more: &[&'a str]) -> Vec<&'a str> {
+    let mut args = vec!["recover", "here.db", did, "--hostname", HOST];
+    args.extend(more);
+    args
+}
+
+/// Writes a record to an account that is active in a store.
+fn write(scene: &Scene, db: &str, did: &str, n: u8) {
+    let record = format!("{{\"$type\":\"com.example.note\",\"n\":{n}}}");
+    std::fs::write(scene.dir.file("a.json"), record).unwrap();
+    let note = ["write", db, did, "create", "com.example.note", "a.json"];
+    scene.plain(&note, "").done();
+}
+
+/// How many records an account has in a store.
+fn records(scene: &Scene, db: &str, did: &str) -> usize {
+    let store = scene.store(db);
+    let account = store.account(did).unwrap().unwrap();
+    let list = store.list_records(&account, "com.example.note", None, false, 100, |_, _, _| {
+        true
+    });
+    list.unwrap()
+}
+
+/// Whether the head of an account's repo is signed with the key that its DID names.
+fn is_signed_as_named(scene: &Scene, did: &str) -> bool {
+    let store = scene.store("here.db");
+    let account = store.account(did).unwrap().unwrap();
+    let key = store.signing_key_public(&account).unwrap().unwrap();
+    let commit = Commit::decode(&store.commit_bytes(&account).unwrap()).unwrap();
+    commit.verify(&key).is_ok()
+        && scene.directory.state(did).signing_key() == Some(key.to_did_key().as_str())
+}
+
+/// An account at a server that has died, with a file of its repo and another with the owner's
+/// key.
+fn died(name: &str, keys: &[u8]) -> (Scene, String, String) {
+    let scene = Scene::new(name);
+    let did = scene.account("dead.db", "ann.example.com", "dead.test", keys);
+    write(&scene, "dead.db", &did, 1);
+    write(&scene, "dead.db", &did, 2);
+    scene
+        .plain(&["export", "dead.db", &did, "ann.car"], "")
+        .done();
+    let mine = scene.key_file(1);
+    (scene, did, mine)
+}
+
+/// An account here, with the owner's key 1 above the server's.
+fn here(name: &str) -> (Scene, String, String, SigningKey) {
+    let scene = Scene::new(name);
+    let did = scene.account("here.db", "ann.example.com", HOST, &[1]);
+    write(&scene, "here.db", &did, 1);
+    let (mine, ours) = (scene.key_file(1), scene.store_key("here.db"));
+    (scene, did, mine, ours)
+}
+
+#[test]
+fn an_account_whose_server_has_died_comes_here_with_its_repo() {
+    let (scene, did, mine) = died("died", &[1]);
+    // First without what it takes: it says what that is, and nothing is done.
+    let said = scene.run(&recover(&did, &["--key", &mine])).stopped(&[
+        "there is no repo",
+        "--repo",
+        "--empty-repo",
+        "com.atproto.sync.getRepo",
+    ]);
+    assert!(!said.contains("https://dead.test/xrpc"), "{said}");
+    scene.run(&recover(&did, &["--repo", "ann.car"])).stopped(&[
+        "none of this store's keys",
+        "--key",
+        &did_key(1),
+    ]);
+    let other = scene.key_file(9);
+    scene
+        .run(&recover(&did, &["--repo", "ann.car", "--key", &other]))
+        .stopped(&["the key in 9.key", &did_key(9), "never was", &did_key(1)]);
+    assert!(scene.store("here.db").account(&did).unwrap().is_none());
+
+    let args = recover(&did, &["--key", &mine, "--repo", "ann.car"]);
+    let said = scene.run(&args).done();
+    says(&said, "2 records have come");
+    says(&said, "is active here");
+    says(&said, "solarpds password here.db");
+    assert!(!said.contains("undoes"), "{said}");
+    let ours = scene.store_key("here.db").public().to_did_key();
+    assert_eq!(scene.keys(&did), [did_key(1), ours.clone()]);
+    let state = scene.directory.state(&did);
+    assert_eq!(state.pds(), Some("https://here.test"));
+    assert_eq!(state.handle(), Some("ann.example.com"));
+    let (account, is_active) = scene.has("here.db", &did);
+    assert!(is_active && is_signed_as_named(&scene, &did));
+    assert_eq!(account.handle.as_deref(), Some("ann.example.com"));
+    assert_eq!(records(&scene, "here.db", &did), 2);
+    write(&scene, "here.db", &did, 3);
+
+    // The same again has nothing to do.
+    let said = scene.run(&args).done();
+    says(&said, "nothing to recover");
+    assert_eq!(scene.operations(&did), 2);
+    assert_eq!(records(&scene, "here.db", &did), 3);
+}
+
+/// There is no copy of the repo. The account begins with nothing, and is none the less an
+/// account that can be stopped and started.
+#[test]
+fn an_account_without_a_copy_of_its_repo_begins_with_nothing() {
+    let (scene, did, mine) = died("empty", &[1]);
+    let args = recover(&did, &["--key", &mine, "--empty-repo"]);
+    scene.run(&args).done();
+    assert!(is_signed_as_named(&scene, &did));
+    scene.plain(&["deactivate", "here.db", &did], "").done();
+    scene.run(&["activate", "here.db", &did]).done();
+    assert!(scene.has("here.db", &did).1);
+    says(&scene.run(&args).done(), "nothing to recover");
+}
+
+#[test]
+fn a_repo_that_is_another_accounts_or_none_is_refused_before_anything_is_done() {
+    let (scene, did, mine) = died("other", &[1]);
+    let bob = scene.account("dead.db", "bob.example.com", "dead.test", &[1]);
+    scene
+        .plain(&["export", "dead.db", &bob, "bob.car"], "")
+        .done();
+    std::fs::write(scene.dir.file("no.car"), "nothing of the kind").unwrap();
+    let run = |file: &str| scene.run(&recover(&did, &["--key", &mine, "--repo", file]));
+    run("bob.car").stopped(&["has the repo of", &bob]);
+    run("no.car").stopped(&["no.car"]);
+    run("gone.car").stopped(&["gone.car"]);
+    assert!(scene.store("here.db").account(&did).unwrap().is_none());
+    assert_eq!(scene.operations(&did), 1);
+}
+
+/// The owner's key is not the first: another recovery key of theirs would go, and so this
+/// asks, and says what to give along.
+#[test]
+fn a_key_above_the_one_that_signs_goes_only_if_its_owner_says_so() {
+    let (scene, did, _) = died("above", &[2, 1]);
+    let mine = scene.key_file(1);
+    let run = |more: &[&str], answer: &str| {
+        let args = [&["--key", mine.as_str(), "--repo", "ann.car"], more].concat();
+        scene.run_saying(&recover(&did, &args), answer)
+    };
+    for answer in ["", "no\n", "y\n"] {
+        run(&[], answer).stopped(&[
+            "rank above the key that signs, and go",
+            &did_key(2),
+            "--recovery-key",
+            "nothing was sent",
+        ]);
+    }
+    assert!(scene.store("here.db").account(&did).unwrap().is_none());
+    let said = run(&["--recovery-key", &did_key(2)], "").done();
+    says(&said, "For 72 hours whoever has one of these can undo it");
+    let ours = scene.store_key("here.db").public().to_did_key();
+    assert_eq!(scene.keys(&did), [did_key(1), did_key(2), ours]);
+}
+
+#[test]
+fn a_thief_who_had_the_servers_key_is_undone_and_locked_out() {
+    let (scene, did, mine, stolen_key) = here("thief");
+    let bob = scene.account("here.db", "bob.here.test", HOST, &[1]);
+    let before = scene.signs_with("here.db", &did);
+    let session = scene.store("here.db").secret("session").unwrap();
+    scene.change(&did, &stolen_key, None, stolen).unwrap();
+    scene.later(HOUR * 70);
+    // The server's own key cannot undo what it signed, and the owner's can.
+    scene
+        .run(&recover(&did, &[]))
+        .stopped(&["none of this store's keys can change", "--key"]);
+    let said = scene.run(&recover(&did, &["--key", &mine])).done();
+    says(&said, "This undoes what was done with the DID since:");
+    says(&said, "operation 2, 70 hours ago");
+    says(&said, "https://thief.test");
+    says(&said, "SOMEBODY HAS A COPY OF THIS STORE");
+    says(&said, "Restart the server");
+    let new = scene.store_key("here.db");
+    assert_ne!(new.public(), stolen_key.public());
+    assert_eq!(scene.keys(&did), [did_key(1), new.public().to_did_key()]);
+    assert_eq!(scene.operations(&did), 2);
+    assert_ne!(scene.signs_with("here.db", &did), before);
+    assert_ne!(scene.store("here.db").secret("session").unwrap(), session);
+    assert!(scene.has("here.db", &did).1 && is_signed_as_named(&scene, &did));
+    assert_eq!(records(&scene, "here.db", &did), 1);
+    // The thief tries all there is.
+    for by in [&stolen_key, &key(66)] {
+        for after in [None, Some(0)] {
+            scene.change(&did, by, after, stolen).unwrap_err();
+        }
+    }
+    // The other account gets new keys by the command that was named, and no other key is made.
+    scene
+        .run(&["plc", "change", "here.db", "--new-keys", "--no-copy"])
+        .done();
+    assert_eq!(scene.store_key("here.db").public(), new.public());
+    assert_eq!(scene.keys(&bob)[1], new.public().to_did_key());
+}
+
+/// One of these was undone in time, one too late. The first key of a list can undo for three
+/// days what a lower one signed, and no longer.
+#[test]
+fn what_was_done_longer_than_three_days_ago_stays() {
+    let (scene, did, mine, ours) = here("late");
+    scene.change(&did, &ours, None, stolen).unwrap();
+    scene.later(HOUR * 73);
+    let run = recover(&did, &["--key", &mine]);
+    scene.run(&run).stopped(&[
+        "can do nothing for it any more",
+        "longer ago than 72 hours",
+        &did_key(66),
+    ]);
+    assert_eq!(scene.operations(&did), 2);
+    let (_, is_active) = scene.has("here.db", &did);
+    assert!(is_active, "nothing was changed here");
+}
+
+/// A thief who left the owner's key in, below their own. In time the owner is first again,
+/// and later the thief could undo it for three days, which is said.
+#[test]
+fn a_thief_above_the_owner_is_undone_in_time_and_outranks_them_later() {
+    let above = |state: &mut State| {
+        stolen(state);
+        state.rotation_keys.push(did_key(1));
+    };
+    let (scene, did, mine, ours) = here("ranks");
+    scene.change(&did, &ours, None, above).unwrap();
+    scene.later(HOUR);
+    let said = scene.run(&recover(&did, &["--key", &mine])).done();
+    assert!(!said.contains("can undo it, and nobody can"), "{said}");
+    assert_eq!(scene.operations(&did), 2);
+    scene.change(&did, &key(66), Some(0), stolen).unwrap_err();
+
+    let (scene, did, mine, ours) = here("ranks-late");
+    scene.change(&did, &ours, None, above).unwrap();
+    scene.later(HOUR * 80);
+    let words = ["For 72 hours whoever has one of these", "and go:"];
+    let args = recover(&did, &["--key", &mine]);
+    scene.run(&args).stopped(&words);
+    scene.run_saying(&args, "yes\n").done();
+    assert_eq!(scene.operations(&did), 3);
+    // It is so: the thief undoes it, and then the owner can do nothing more.
+    scene.change(&did, &key(66), Some(1), stolen).unwrap();
+    scene
+        .run(&recover(&did, &["--key", &mine]))
+        .stopped(&["can do nothing for it any more"]);
+}
+
+#[test]
+fn a_did_that_a_thief_has_ended_is_had_back() {
+    let (scene, did, mine, ours) = here("ended");
+    scene.end(&did, &ours);
+    let args = recover(&did, &["--key", &mine]);
+    let said = scene.run(&args).done();
+    says(&said, "has been ended. This undoes that");
+    says(&said, "the end of the DID");
+    assert!(scene.has("here.db", &did).1 && is_signed_as_named(&scene, &did));
+    assert_eq!(scene.operations(&did), 2);
+}
+
+/// A thief who changed no more than the rotation keys, so that all goes on as before until
+/// the day that they use them. Whoever runs this may have done that themselves, so it asks.
+#[test]
+fn rotation_keys_that_somebody_else_changed_are_shown_and_asked_about() {
+    for has_looked in [false, true] {
+        let (scene, did, mine, ours) = here("quiet");
+        scene
+            .run(&["plc", "change", "here.db", "--recovery-key", &did_key(1)])
+            .done();
+        let add = |state: &mut State| state.rotation_keys = vec![did_key(66), did_key(1)];
+        scene.change(&did, &ours, None, add).unwrap();
+        if has_looked {
+            scene.looks(&did);
+        }
+        let args = recover(&did, &["--key", &mine]);
+        let gone = ours.public().to_did_key();
+        scene.run(&args).stopped(&[
+            "its rotation keys are not what they were",
+            &format!("These came:\n  {}", did_key(66)),
+            &format!("These went:\n  {gone}"),
+            "nothing was sent",
+        ]);
+        assert_eq!(scene.operations(&did), 2);
+        scene.run_saying(&args, "yes\n").done();
+        let new = scene.store_key("here.db").public().to_did_key();
+        assert_ne!(new, gone);
+        assert_eq!(scene.keys(&did), [did_key(1), new]);
+        assert!(scene.has("here.db", &did).1 && is_signed_as_named(&scene, &did));
+        assert_eq!(scene.looks(&did), None);
+        says(&scene.run(&args).done(), "nothing to recover");
+    }
+}
+
+/// What the owner changed with this program, or what is not about the rotation keys, is
+/// nothing to recover.
+#[test]
+fn a_did_that_is_as_it_was_has_nothing_to_recover() {
+    let (scene, did, mine, _) = here("nothing");
+    let args = recover(&did, &["--key", &mine]);
+    let change = ["plc", "change", "here.db", "--recovery-key", &did_key(2)];
+    scene.run(&change).done();
+    says(&scene.run(&args).done(), "nothing to recover");
+    scene
+        .change(&did, &key(1), None, |state| {
+            state.also_known_as = vec!["at://b.example.com".to_owned()];
+        })
+        .unwrap();
+    says(&scene.run(&args).done(), "nothing to recover");
+    scene.plain(&["deactivate", "here.db", &did], "").done();
+    let said = scene.run(&args).done();
+    says(&said, "not active here: `solarpds activate here.db");
+    assert_eq!(scene.operations(&did), 3);
+}
+
+/// Back at a server that it left long ago, with the repo that has grown since. An older one
+/// than the one here is not taken.
+#[test]
+fn an_account_that_was_here_before_gets_the_newer_repo() {
+    let (scene, did, mine, _) = here("before");
+    scene
+        .plain(&["export", "here.db", &did, "old.car"], "")
+        .done();
+    scene.copy("here.db", "there.db");
+    write(&scene, "there.db", &did, 2);
+    scene
+        .plain(&["export", "there.db", &did, "new.car"], "")
+        .done();
+    write(&scene, "here.db", &did, 3);
+    let elsewhere = |state: &mut State| {
+        stolen(state);
+        state.rotation_keys.insert(0, did_key(1));
+    };
+    scene.change(&did, &key(1), None, elsewhere).unwrap();
+    let run = |more: &[&str]| {
+        let args = [&["--key", mine.as_str()], more].concat();
+        scene.run(&recover(&did, &args))
+    };
+    run(&["--repo", "old.car"]).stopped(&["is newer than the one in old.car"]);
+    run(&["--empty-repo"]).stopped(&["has a repo here, and keeps it"]);
+    write(&scene, "there.db", &did, 4);
+    write(&scene, "there.db", &did, 5);
+    scene
+        .plain(&["export", "there.db", &did, "new.car"], "")
+        .done();
+    let said = run(&["--repo", "new.car"]).done();
+    says(&said, "4 records have come");
+    assert!(is_signed_as_named(&scene, &did));
+    assert_eq!(records(&scene, "here.db", &did), 4);
+}
+
+/// The directory cannot be reached at the moment that counts, or says no. The account is
+/// inactive here until it is known what became of it, and the same command goes on.
+#[test]
+fn a_recovery_that_is_cut_off_goes_on() {
+    let (scene, did, mine) = died("cut", &[1]);
+    scene.twist(|_, asked: &Asked| {
+        if asked.is_post() {
+            How::HangsUp
+        } else {
+            How::Usual
+        }
+    });
+    let args = recover(&did, &["--key", &mine, "--repo", "ann.car"]);
+    let said = scene
+        .run(&args)
+        .stopped(&["`solarpds recover`", "The same command goes on with it"]);
+    says(&said, "`solarpds let-in` with `--close`");
+    assert!(!scene.has("here.db", &did).1);
+    let signs = scene.store("here.db").operations().unwrap();
+    assert_eq!(signs.len(), 1);
+    scene.straight();
+    scene.run(&args).done();
+    assert!(scene.has("here.db", &did).1 && is_signed_as_named(&scene, &did));
+    assert_eq!(scene.operations(&did), 2);
+
+    let (scene, did, mine) = died("refused", &[1]);
+    let no = Answer::json(400, r#"{"message":"not today"}"#);
+    scene.twist(move |_, asked: &Asked| {
+        if asked.is_post() {
+            How::Says(no.clone())
+        } else {
+            How::Usual
+        }
+    });
+    let args = recover(&did, &["--key", &mine, "--repo", "ann.car"]);
+    scene.run(&args).stopped(&["not today"]);
+    scene.straight();
+    scene.run(&args).done();
+    assert!(scene.has("here.db", &did).1);
+}
+
+/// The answer is lost, and the operation has landed: it is read back.
+#[test]
+fn a_recovery_whose_answer_is_lost_is_read_back() {
+    let (scene, did, mine) = died("unsaid", &[1]);
+    scene.twist(|_, asked: &Asked| {
+        if asked.is_post() {
+            How::DoesAndSays(Answer::timeout())
+        } else {
+            How::Usual
+        }
+    });
+    let args = recover(&did, &["--key", &mine, "--repo", "ann.car"]);
+    says(&scene.run(&args).done(), "has landed");
+    assert!(scene.has("here.db", &did).1);
+}
+
+/// Another account here has the handle: the account comes without one, and that is said.
+#[test]
+fn a_handle_that_another_account_here_has_stays_there() {
+    let (scene, did, mine) = died("handle", &[1]);
+    let bob = scene.account("here.db", "ann.example.com", HOST, &[1]);
+    let args = recover(&did, &["--key", &mine, "--repo", "ann.car"]);
+    let said = scene.run(&args).done();
+    says(&said, "THE HANDLE IS MISSING HERE");
+    says(&said, &bob);
+    assert_eq!(scene.has("here.db", &did).0.handle, None);
+    let with = [&args[..], &["--handle", "ann.example.com"]].concat();
+    scene.run(&with).done();
+    let (scene, did, mine) = died("handle-given", &[1]);
+    scene.account("here.db", "bob.example.com", HOST, &[1]);
+    let run = |handle: &str| {
+        let more = ["--key", &mine, "--repo", "ann.car", "--handle", handle];
+        scene.run(&recover(&did, &more))
+    };
+    run("bob.example.com").stopped(&["another account here"]);
+    assert!(scene.store("here.db").account(&did).unwrap().is_none());
+    run("new.here.test").done();
+    assert_eq!(scene.directory.state(&did).handle(), Some("new.here.test"));
+    let handle = scene.has("here.db", &did).0.handle;
+    assert_eq!(handle.as_deref(), Some("new.here.test"));
+}
+
+/// A recovery is stronger than whatever is on its way or open here.
+#[test]
+fn a_door_that_is_open_is_closed_and_old_sign_ins_go() {
+    let (scene, did, mine, ours) = here("door");
+    let password = ["app-password", "here.db", &did, "create", "app"];
+    scene.plain(&password, "").done();
+    let out = ["let-out", "here.db", &did, "--to", "http://127.0.0.1:1"];
+    let is_open = scene.run(&out).ok;
+    scene.change(&did, &ours, None, stolen).unwrap();
+    scene.run(&recover(&did, &["--key", &mine])).done();
+    let store = scene.store("here.db");
+    assert!(
+        store.door(&did, machine::now()).unwrap().is_none(),
+        "{is_open}"
+    );
+    let account = store.account(&did).unwrap().unwrap();
+    assert!(store.app_passwords(&account).unwrap().is_empty());
+}
+
+#[test]
+fn pictures_come_from_a_folder_and_what_is_missing_is_named() {
+    let scene = Scene::new("blobs");
+    let did = scene.account("dead.db", "ann.example.com", "dead.test", &[1]);
+    std::fs::create_dir(scene.dir.file("pictures")).unwrap();
+    let mut names = Vec::new();
+    for (n, text) in ["one", "two", "none"].iter().enumerate() {
+        let file = format!("pictures/{n}.png");
+        std::fs::write(scene.dir.file(&file), text).unwrap();
+        let said = scene.plain(&["blobs", "dead.db", &did, &file], "").done();
+        let cid = said
+            .split_whitespace()
+            .find(|word| word.starts_with("bafk"));
+        names.push(cid.unwrap().to_owned());
+    }
+    for (cid, size) in [(&names[0], 3), (&names[1], 3)] {
+        let record = format!(
+            "{{\"$type\":\"com.example.note\",\"picture\":{{\"$type\":\"blob\",\"ref\":\
+             {{\"$link\":\"{cid}\"}},\"mimeType\":\"image/png\",\"size\":{size}}}}}"
+        );
+        std::fs::write(scene.dir.file("a.json"), record).unwrap();
+        let note = [
+            "write",
+            "dead.db",
+            &did,
+            "create",
+            "com.example.note",
+            "a.json",
+        ];
+        scene.plain(&note, "").done();
+    }
+    scene
+        .plain(&["export", "dead.db", &did, "ann.car"], "")
+        .done();
+    let mine = scene.key_file(1);
+    std::fs::rename(scene.dir.file("pictures/1.png"), scene.dir.file("two.png")).unwrap();
+    let args = ["--key", &mine, "--repo", "ann.car", "--blobs", "pictures"];
+    let said = scene.run(&recover(&did, &args)).done();
+    says(&said, "1 have come that records name");
+    says(&said, "1 are named by none");
+    says(&said, "1 files that its records name are not here");
+    says(&said, &names[1]);
+    // The other is found later, and nothing else is to be done.
+    std::fs::rename(scene.dir.file("two.png"), scene.dir.file("pictures/1.png")).unwrap();
+    let said = scene.run(&recover(&did, &args)).done();
+    says(&said, "nothing to recover");
+    says(&said, "1 have come that records name");
+    let store = scene.store("here.db");
+    let account = store.account(&did).unwrap().unwrap();
+    assert!(store.missing_blobs(&account).unwrap().is_empty());
+}
+
+/// A repo that somebody took in by hand, with no key: nothing could be written to it.
+#[test]
+fn an_account_that_was_imported_without_a_key_gets_one() {
+    let (scene, did, mine) = died("imported", &[1]);
+    scene.plain(&["import", "here.db", "ann.car"], "").done();
+    scene.run(&recover(&did, &["--key", &mine])).done();
+    assert!(scene.has("here.db", &did).1 && is_signed_as_named(&scene, &did));
+    assert_eq!(records(&scene, "here.db", &did), 2);
+}
+
+#[test]
+fn what_makes_no_sense_is_refused_before_anything_is_asked() {
+    let scene = Scene::new("sense");
+    let did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+    for args in [
+        &["recover", "here.db", did][..],
+        &["recover", "here.db", "--hostname", HOST],
+        &recover(did, &["--repo", "a.car", "--empty-repo"]),
+        &recover(did, &["--without-asking"]),
+    ] {
+        scene.plain(args, "").stopped(&["usage:"]);
+    }
+    scene
+        .plain(&["recover", "here.db", "ann.test", "--hostname", HOST], "")
+        .stopped(&["is not a DID"]);
+    scene
+        .plain(&recover(did, &["--key", "gone.key"]), "")
+        .stopped(&["gone.key"]);
+    scene.run(&recover(did, &["--empty-repo"])).stopped(&[did]);
+}

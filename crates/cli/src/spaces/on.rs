@@ -31,7 +31,7 @@ use solarpds_store::{Account, Store};
 const METHOD: &str = "atproto_kem";
 
 /// The public half of an account's key for spaces.
-fn public_half(secret: &[u8; 32]) -> Result<PublicKey, String> {
+pub(crate) fn public_half(secret: &[u8; 32]) -> Result<PublicKey, String> {
     SigningKey::from_bytes(Curve::P256, secret)
         .map(|key| key.public())
         .map_err(|_| "the key for spaces that the store has is not a key".to_owned())
