@@ -738,18 +738,18 @@ library checks the data, not the manners.
 Measured by [`tools/measure-server.py`](../tools/measure-server.py) on the
 static x86-64 build, with the made-up 20,001-record repo, and held to
 ceilings in [`budgets.toml`](../budgets.toml), which has the story of each
-number. Last measured on 25 December 2026, at 7710da9, five times: a figure here
-is the highest of the five. This is a server nobody uses spaces on: what they
+number. Last measured on 26 December 2026, at 7e76b83, ten times: a figure here
+is the highest of them. This is a server nobody uses spaces on: what they
 cost one that does is in [spaces.md](spaces.md).
 
 | | measured | the plan's target |
 | --- | --- | --- |
-| resident after 200 requests, nothing connected | 3.5 MiB (3,596 KiB), of which 376 KiB is what the server allocated | 8 MiB idle |
-| resident with 16 connections open, after each has taken a listing and a whole export | 6.1 MiB (6,272 KiB), of which 2,984 KiB is what the server allocated, and about 2 MiB of that SQLite's cache | |
+| resident after 200 requests, nothing connected | 3.8 MiB (3,892 KiB), of which 392 KiB is what the server allocated | 8 MiB idle |
+| resident with 16 connections open, after each has taken a listing and a whole export | 6.3 MiB (6,484 KiB), of which 2,980 KiB is what the server allocated, and about 2 MiB of that SQLite's cache | |
 | times any thread ran in 20 s idle, 16 connections and a firehose subscriber open | 0 | none |
-| most ever resident, after 50 whole-repo exports | 6.3 MiB (6,440 KiB) | 64 MiB peak |
+| most ever resident, after 50 whole-repo exports | 6.6 MiB (6,716 KiB) | 64 MiB peak |
 | growth in memory from the 5th round of exports to the 25th | 4 KiB | |
-| the static binary for 64-bit ARM | 3,320,904 bytes | 6 MB |
+| the static binary for 64-bit ARM | 3,660,744 bytes | 6 MB |
 
 The rest of what is resident is pages of the program's own file, which the
 kernel can drop and read again. How many of them it has mapped depends on how

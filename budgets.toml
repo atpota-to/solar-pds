@@ -36,22 +36,21 @@ server_crates = 48
 # links every part of the core. Firehose frames came into the probe with
 # step 3 and added 15,248 bytes; they are built as a sorted map, and written
 # field by field in order they would be smaller. Keeping a map as a sorted
-# list rather than a tree took 7,248 bytes off. Measured: 152,680.
+# list rather than a tree took 7,248 bytes off. Measured: 152,790.
 riscv32_flash_bytes = 160000
 
 # The same image with the HTTP layer linked in as well: reading a request,
 # writing a response in chunks, and a record as JSON. That is everything
 # between the network stack and the store that a microcontroller would run
 # unchanged. With step 3 the probe also answers a WebSocket handshake and
-# writes and reads a frame, which brings SHA-1. Measured: 174,254.
+# writes and reads a frame, which brings SHA-1. Measured: 174,364.
 riscv32_with_http_flash_bytes = 183000
 
 # The `solarpds` program as it is copied onto a board: one static file for
 # 64-bit ARM Linux, with SQLite, musl, TLS and the server inside. The plan's
 # ceiling for the finished server is 6 MB. This one sits just above what was
 # measured, so that each thing added has to raise it on purpose. The 32-bit
-# ARM build is larger, 3,535,776 bytes at f91b9e4 and 3,630,880 since: its
-# unwinding tables stay
+# ARM build is larger, 4,136,224 bytes at 7e76b83: its unwinding tables stay
 # (tools/build-static.sh). Handles, blobs and the JSON reader added 53,888
 # bytes. Writes, the firehose, WebSocket and the commands that write added
 # 119,040, which is what this ceiling was set low to make visible. The fixes
@@ -105,7 +104,19 @@ riscv32_with_http_flash_bytes = 183000
 # opened. By symbol 44,308 of it is code: 21,840 the command line's, 10,640 of
 # that `create-account`, 5,684 the store's, 5,452 the server's and 3,212 what
 # asks other servers. The rest is mostly text and tables.
-# Measured: 3,320,904.
+# Measured: 3,320,904. What the security audit had changed took it to 3,357,256
+# at b891ea7. The pages for whoever has an account here and for the owner of the
+# box, with what is kept of a battery, are some 55 KB, and keeping large errors
+# behind a pointer won some 35 KB back: 3,377,480 at 37df5bd. Every way of moving
+# an account, deleting one, and having a DID back added 283,264 to that, with no
+# crate added and 22 KB already taken off again by handing what is known of a DID
+# about as a pointer. By symbol 232,860 of it is code: 86,308 the command line's
+# (`recover`, `plc key`, `look` and `change`, `let-in` and `let-out`,
+# `delete-account`), 78,552 the server's (what a tool asks at a door, and what
+# goes on with an identity that something stopped), 46,696 the store's, and most of
+# the rest the standard library's and SQLite's. The other 50 KB are text and tables.
+# Measured: 3,660,744, at 7e76b83. That is over the ceiling, which has not been
+# raised for it.
 aarch64_static_bytes = 3350000
 
 [walk]
@@ -141,18 +152,22 @@ peak_heap_bytes_max = 64000
 # 8.6 MiB and export between 4.5 and 6.1 MiB.
 #
 # Measured: 9,952, and 9,544 at f91b9e4. With the program as it was just before
-# spaces, the same day, 9,004 to 9,264.
+# spaces, the same day, 9,004 to 9,264. 9,972 at 7e76b83.
 import_peak_kib = 14000
 # Measured: 7,072, 6,864 at f91b9e4, and 6,736 to 6,768 just before spaces.
+# 7,528 at 7e76b83. How much of that is pages of a larger program was not looked into.
 export_peak_kib = 9000
 # Bytes the store takes on disk for each byte of the export it holds. The
 # indexes on revision, which let a diff read only what it holds, took this
-# from 1.44 to 1.66. Measured: 1.68.
+# from 1.44 to 1.66. Putting the rows in by the order of their keys took a little
+# off. Measured: 1.64.
 store_bytes_per_file_byte = 1.8
 # Bytes sent to storage during an import, for each byte of the export. Most of
 # it is the write-ahead log and then the same pages again in the database.
 # This is the number to bring down before imports run from an SD card.
-# The indexes on revision took it from 4.22. Measured: 4.72.
+# The indexes on revision took it from 4.22 to 4.72. What the repo is made of is
+# written to the scratch file as well since then, so that nobody else has to wait
+# while that is worked out. Measured: 5.26.
 import_written_per_file_byte = 5.5
 
 [server]
@@ -201,12 +216,15 @@ import_written_per_file_byte = 5.5
 # own memory was some 8 KiB more, and the rest is more of the program's pages:
 # the file is 74,880 bytes larger. Which pages those are was not looked into. The
 # ceilings of the totals went up so as to leave the same 300 KiB.
+# At 7e76b83, ten times, 3,860 to 3,892. With the pages alone it was 3,420 to 3,540:
+# the moves made the file larger, by 283 KB for ARM, and more of its pages are mapped
+# in. Of the 300 KiB for the layout next to nothing is left.
 settled_kib = 3900
 # The same moment, the server's own memory alone: RssAnon, what it
 # allocated, without the program's pages. Measured: 344 at 5799f60, 356 to 368
 # just before spaces, 372 at 5e56bf4, 356 to 384 at f91b9e4, where the program
 # from just before spaces had 356 to 380 beside it, and 364 to 376 at 7710da9,
-# where 499d901 had 352 to 368.
+# where 499d901 had 352 to 368. 360 to 392 at 7e76b83, ten times.
 settled_anon_kib = 400
 # With 16 connections open and idle, after each has taken a page of 100
 # records and a whole export. Each has a thread, and a thread that is
@@ -221,10 +239,11 @@ settled_anon_kib = 400
 # 6,224 at 5e56bf4, with spaces. With none of the program in memory at the
 # start, 5,864 to 5,896 at f91b9e4, and 5,584 to 5,608 just before spaces.
 # 6,260 to 6,272 at 7710da9, and 6,048 to 6,068 for 499d901 beside it.
+# 6,440 to 6,484 at 7e76b83, six times.
 held_16_kib = 6550
 # The same moment, the server's own memory alone. Measured: 2,880 at
 # 5799f60; 2,956 to 2,980 just before spaces, and 2,948 to 2,980 at f91b9e4;
-# 2,972 to 2,984 at 7710da9.
+# 2,972 to 2,984 at 7710da9, and 2,936 to 2,980 at 7e76b83.
 held_16_anon_kib = 3100
 # Times any thread of the process was run during 20 seconds with those 16
 # connections open and nothing asked of them. A timer or a poll anywhere in
@@ -240,7 +259,8 @@ idle_switches = 0
 # above with 128 KiB from one run to the next; 6,320 at 5e56bf4. With none of
 # the program in memory at the start, 5,740 to 6,028 at f91b9e4, and 5,508 to
 # 5,664 just before spaces. 6,156 to 6,440 at 7710da9, and 5,884 to 6,040 for
-# 499d901 beside it.
+# 499d901 beside it. 6,300 to 6,716 at 7e76b83, ten times: it is the least even of
+# these.
 peak_kib = 6750
 # How much the server's own memory grew between the fifth round of exports
 # and the twenty-fifth. This is here because of a real failure: built with
@@ -266,13 +286,14 @@ export_growth_kib = 128
 # at every opening had a DISTINCT in it, for which SQLite makes a table in memory
 # with a cache of its own. What is kept of a battery is two tables more, which took it
 # to 216,872, and a smaller store of SQLite's own for small pieces (.cargo/config.toml)
-# took 12,000 off. Measured: 204,872.
+# took 12,000 off. Measured: 200,408.
 read_bytes = 215000
-# Exporting the 20,001-record repo. Measured: 204,736.
+# Exporting the 20,001-record repo. Measured: 200,224.
 export_bytes = 215000
-# Importing it. Measured: 492,176.
+# Importing it. Measured: 493,688.
 import_bytes = 520000
 # The deepest the stack got in any of them, signature checks included.
 # Import now reads each record a second time to find the blobs it refers
-# to, which goes as deep as the record nests. Measured: 9,568.
+# to, which goes as deep as the record nests. Each command is called by its
+# address, so that none of them holds what the hungriest needs. Measured: 6,624.
 stack_bytes = 12000
