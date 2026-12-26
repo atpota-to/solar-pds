@@ -54,6 +54,11 @@ arranged by where the expected answer comes from.
   files. Twenty files are used. Twenty-three are not yet, and
   `tests/vectors/deferred.toml` gives the reason for each; a check fails if a
   file is in neither group.
+- *Keys and signatures at the edges.* 80 signatures over chosen keys and
+  messages, 50 to be judged and 54 public keys to be read or refused, on both
+  curves, made or checked by a script with the arithmetic and RFC 6979 written
+  out in it and no curve library. They and 2,000 more signatures were kept so
+  that a change of the curve library shows if it changes any of them.
 - *The six commit fixtures.* Each gives a set of keys, the root it must hash
   to, keys to add and delete, the root afterwards, and the exact tree nodes a
   commit event must carry. All six match on all three counts, with no node
