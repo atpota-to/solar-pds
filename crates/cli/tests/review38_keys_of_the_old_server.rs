@@ -88,3 +88,33 @@ fn a_key_of_the_old_servers_before_this_stores_is_said() {
 fn a_key_of_the_old_servers_in_the_place_of_this_stores_is_said() {
     told_of_it("r38-instead", |_| vec![theirs().public().to_did_key()]);
 }
+
+/// One that gives it back with a key that nobody asked for may mean well: a Solar PDS keeps
+/// its owner's. It is not sent, and the key is said, since whoever knows it can ask for it.
+#[test]
+fn a_key_that_was_not_asked_for_is_said_and_the_operation_not_sent() {
+    let scene = Scene::coming("r38-unasked");
+    scene.copy().done();
+    let (directory, did) = (scene.directory.clone(), scene.did.clone());
+    let signs = scene.other.store().plc_rotation_key().unwrap();
+    let unasked = theirs().public().to_did_key();
+    let key = unasked.clone();
+    scene.other.twist(move |req| {
+        (req.nsid == "com.atproto.identity.signPlcOperation").then(|| {
+            let mut state = plc::state_of(&solarpds_drisl::from_json(&req.body).unwrap()).unwrap();
+            state.rotation_keys.insert(0, key.clone());
+            let prev = plc::cid(directory.log(&did).last().unwrap()).unwrap();
+            let op = plc::sign(&state.operation(Some(&prev)), &signs).unwrap();
+            let (mut bytes, mut json) = (Vec::new(), Vec::new());
+            assert!(op.encode(&mut bytes));
+            solarpds_drisl::to_json(&bytes, &mut json).unwrap();
+            let op: serde_json::Value = serde_json::from_slice(&json).unwrap();
+            Reply::json(&serde_json::json!({ "operation": op }))
+        })
+    });
+    let before = scene.directory.log(&scene.did).len();
+    let said = scene.finish().stopped(&["is not sent", "--recovery-key"]);
+    assert!(said.contains(&unasked), "{said}");
+    assert_eq!(scene.directory.log(&scene.did).len(), before);
+    assert_eq!(active(&scene.here(), &scene.did), Some(false));
+}

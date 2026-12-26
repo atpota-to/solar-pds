@@ -128,12 +128,21 @@ pub(super) fn key(args: &[String]) -> Result<(), String> {
         return Err(USAGE.into());
     }
     let key = new_signing_key()?;
-    new_secret_file(file, &key.to_multibase()).map_err(|e| match e.kind() {
-        ErrorKind::AlreadyExists => {
-            format!("{file} is there already, and is not written over: it may be a key in use")
+    match new_secret_file(file, &key.to_multibase()) {
+        Ok(()) => {}
+        // Every command wants the public half, and nothing else would show it again.
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+            let there = read_key_file(file)
+                .map_err(|why| format!("there is a file already, which is left as it is. {why}"))?;
+            println!(
+                "{file} is there already, and is left as it is. The public half of the key in it:\
+                 \n\n  {}",
+                there.public().to_did_key()
+            );
+            return Ok(());
         }
-        _ => format!("{file}: {e}"),
-    })?;
+        Err(e) => return Err(format!("{file}: {e}")),
+    }
     println!(
         "A new key is in {file}, one line that only you can read. Its public half, which may be \
          shown to anybody:\n\n  {}\n\n\

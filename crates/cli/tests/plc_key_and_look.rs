@@ -37,9 +37,17 @@ fn a_new_key_is_in_a_file_that_is_its_owners_alone_and_never_over_another() {
         let mode = std::fs::metadata(&file).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
     }
-    let again = scene.plain(&["plc", "key", "mine.key"], "");
-    again.stopped(&["mine.key is there already"]);
+    // Again it makes none, and shows the public half of the one that is there.
+    let again = scene.plain(&["plc", "key", "mine.key"], "").done();
+    assert!(again.contains("mine.key is there already"), "{again}");
+    assert_eq!(key_said(&again), key_said(&said));
+    assert!(!again.contains(text.trim()), "{again}");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    let other = scene.dir.file("letter");
+    std::fs::write(&other, "dear all").unwrap();
+    let refused = scene.plain(&["plc", "key", "letter"], "");
+    refused.stopped(&["left as it is", "letter: not a key"]);
+    assert_eq!(std::fs::read_to_string(&other).unwrap(), "dear all");
     scene
         .plain(&["plc", "key", "nowhere/mine.key"], "")
         .stopped(&["nowhere/mine.key:"]);

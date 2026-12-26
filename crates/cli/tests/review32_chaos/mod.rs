@@ -888,9 +888,9 @@ impl World {
     // ── Moving ──
 
     /// The server someone lives on, as the program sees it that moves them. The
-    /// test plays this end on the server's own store, since no command moves an
-    /// account from one Solar PDS to another: see "not done" in
-    /// `docs/identity.md`.
+    /// test plays this end on the server's own store, since `move-in` fetches from a
+    /// server that sends a code, and this one sends none. From one Solar PDS to another
+    /// `move-out` is the command, which `move_between.rs` holds.
     pub fn door(&self, who: usize) -> Pds {
         let from = self.people[who].home;
         Pds::start(&self.dir, &format!("s{from}"), &self.directory)

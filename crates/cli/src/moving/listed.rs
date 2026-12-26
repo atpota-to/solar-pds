@@ -6,6 +6,7 @@ use super::remote::{Failed, Remote, text_of};
 use super::same::Side;
 use super::space_of;
 use solarpds_drisl::Value;
+use solarpds_server::identity::unended;
 use solarpds_store::Store;
 use solarpds_store::space::{Settings, SpaceError, archive_settings, nothing_written};
 use solarpds_syntax::{SpaceRef, Tid};
@@ -87,6 +88,15 @@ pub(super) fn each_space(
         query.extend(cursor.as_deref().map(|cursor| ("cursor", cursor)));
         let page = match server.get("com.atproto.space.listSpaces", &query) {
             Err(e) if cursor.is_none() && e.no_such_method() => return Ok(Heard::NoSuchMethod),
+            // So an app password is answered, and the pass of a door that leads out of here.
+            Err(e) if cursor.is_none() && (e.is("InvalidToken") || e.is("Forbidden")) => {
+                return Err(format!(
+                    "{}. What {did} has in spaces is shown to its main password alone. From another \
+                     Solar PDS it comes with `solarpds move-out`, run at that machine. \
+                     --without-spaces leaves it there",
+                    unended(&e.words)
+                ));
+            }
             page => page?,
         };
         // An answer of another form is no answer, and not that there are none.

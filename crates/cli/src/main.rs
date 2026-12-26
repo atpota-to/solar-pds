@@ -251,7 +251,8 @@
 //! same file to `create-account`.
 //!
 //! `plc key` makes a rotation key for whoever has an account: the secret half goes to a
-//! new file, and the public half, which `--recovery-key` takes, is printed. `plc look`
+//! new file, and the public half, which `--recovery-key` takes, is printed, as it is again
+//! for a file that has one. `plc look`
 //! shows what a DID says of an account here, whose each of its rotation keys is as far as
 //! the store knows, and what was done with it lately and can still be undone. It changes
 //! nothing. `plc change` changes the DID of one account here, or of all: to another name
@@ -263,7 +264,8 @@
 //! `recover` has an account here that is somewhere else by its DID, with a rotation key of
 //! its owner's: from a server that is no more, or from somebody who took it. It undoes what
 //! was done with the DID as far as a key that ranks high enough can within 72 hours, takes
-//! the repo from a file and what is in `--blobs`, and makes the account active.
+//! the repo from a file and what is in `--blobs`, and makes the account active. On a
+//! machine that has no store yet it makes one.
 //!
 //! `spaces` is about spaces, where apps keep what is not public. `spaces on`
 //! switches them on for an account that was made without: it makes the key that

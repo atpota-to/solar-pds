@@ -350,6 +350,22 @@ fn a_server_from_before_spaces_has_none() {
 }
 
 #[test]
+fn a_password_that_may_not_ask_for_spaces_is_told_from_a_server_without_any() {
+    let answers = [
+        Reply::error(400, "InvalidToken", "Bad token scope"),
+        Reply::error(403, "Forbidden", "This session is for moving the account"),
+    ];
+    for (i, answer) in answers.iter().enumerate() {
+        let scene = Scene::furnished(&format!("may-not-{i}"));
+        scene.old.before_spaces(answer);
+        let said = scene.copy().stopped(&["main password alone"]);
+        says(&said, "`solarpds move-out`, run at that machine");
+        says(&said, "--without-spaces leaves it there");
+        scene.run(&["--without-spaces"]).done();
+    }
+}
+
+#[test]
 fn a_server_that_fails_is_not_one_without_spaces() {
     let answers = [
         Reply::error(500, "InternalServerError", "Internal Server Error"),

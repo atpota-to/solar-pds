@@ -1145,10 +1145,13 @@ impl MoveIn<'_> {
                 Some(operation) => operation,
                 None => self.signed(&old, &wanted, token)?,
             };
-            let is_it = |made: &State| canonical(made) == wanted;
-            if !plc::state_of(&operation).as_ref().is_ok_and(is_it) {
+            let made = plc::state_of(&operation).map_err(|e| format!("{did}: {e}"))?;
+            if canonical(&made) != wanted {
+                // A server that keeps its owner's keys has them in there unasked.
                 return Err(format!(
-                    "the operation for {did} does not say what was asked of it"
+                    "the operation for {did} does not say what was asked of it, and is not sent. \
+                     It has these rotation keys: {}. If one is yours, give it with --recovery-key",
+                    made.rotation_keys.join(" ")
                 ));
             }
             signed = Some(operation.clone());
