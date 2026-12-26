@@ -8,7 +8,7 @@ use crate::oauth::hold;
 use crate::oauth_support::common;
 use crate::oauth_support::{Client, Reply, TempDir, claims, now, read_reply};
 use crate::respond::procedure::{PROCEDURES, SIGNED_IN, turn_to_read};
-use crate::respond::{App, QUERIES};
+use crate::respond::{App, Body, QUERIES, Response};
 use crate::space::{METHODS, Notifier, Office};
 use crate::space_support::mover::{self, META};
 use crate::space_support::{LONG, Person, Server, World, by_members, send, start, start_with};
@@ -1016,6 +1016,63 @@ fn an_account_is_not_made_while_writes_are_closed() {
     assert!(!is_asked);
     is_error(&reply, 503, "ServiceUnavailable");
     assert!(reply.header("retry-after").is_some());
+}
+
+/// The same if it gets low while the words come.
+#[test]
+fn whoever_brings_an_account_as_writes_close_hears_when_to_come_back() {
+    let (server, ann, _) = with_two();
+    let pass = open(&server, &ann, &inwards());
+    let body = json!({"did": ann.did, "password": pass}).to_string();
+    let (first, rest) = body.as_bytes().split_at(5);
+    let stream = begin(&server, CREATE, "", body.len(), first);
+    server
+        .store()
+        .set_power(PowerState::WindingDown, Some(77), micros())
+        .unwrap();
+    let reply = finish(stream, rest);
+    is_error(&reply, 503, "ServiceUnavailable");
+    assert_eq!(reply.header("retry-after"), Some("77"), "{}", reply.text());
+    assert_eq!(door(&server, &ann).unwrap().signed_in, None);
+}
+
+/// Tokens are among them, and what an owner alone may read: no cache on the way keeps one.
+#[test]
+fn every_answer_at_a_door_is_for_whoever_asked_alone() {
+    let (server, ann, _) = with_two();
+    let tokens = enter(&server, &ann, &inwards());
+    let of_door = bearer(&tokens.access);
+    for (name, reads) in methods() {
+        for headers in [of_door.as_str(), ""] {
+            // Without a token only a move's own methods are asked, and a sign-in.
+            if headers.is_empty() && name != CREATE {
+                continue;
+            }
+            let (_, reply) = ask(&server, reads, name, headers);
+            let said = reply.header("cache-control");
+            assert_eq!(said, Some("private, no-store"), "{name}: {}", reply.text());
+        }
+    }
+}
+
+/// Of two requests at once, one that only wants the head of a long answer is none for as
+/// long as that would take.
+#[test]
+fn a_turn_is_kept_for_what_is_still_to_be_read_alone() {
+    let doors = Arc::new(super::Doors::new([0; 32]));
+    let is_kept = |body| {
+        let turn = doors.turn([1; 16]).ok();
+        assert!(turn.is_some());
+        let response = Response {
+            status: 200,
+            headers: Vec::new(),
+            body,
+        };
+        super::while_sent(turn, &response).is_some()
+    };
+    assert!(!is_kept(Body::Bytes(vec![1])));
+    assert!(!is_kept(Body::Length(1)));
+    assert!(is_kept(Body::Blob("a-picture".into(), 1)));
 }
 
 #[test]

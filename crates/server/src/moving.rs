@@ -308,11 +308,11 @@ impl Doors {
     }
 }
 
-/// The turn of a door for as long as an answer is sent. For one that is ready whole there is
-/// none: nothing is read for it any more, and a tool that has it asks for the next thing
+/// The turn of a door for as long as an answer is sent. For one that is ready whole, or of
+/// which only the head is wanted, there is none: nothing is read for it any more, and a tool that has it asks for the next thing
 /// before it is known here that the last byte has come.
 pub(crate) fn while_sent(turn: Option<Turn>, response: &Response) -> Option<Turn> {
-    turn.filter(|_| !matches!(response.body, Body::Bytes(_)))
+    turn.filter(|_| !matches!(response.body, Body::Bytes(_) | Body::Length(_)))
 }
 
 /// One of the turns of a door, until the last copy of it is dropped.
@@ -629,7 +629,11 @@ pub(crate) fn answer(
     auth: Option<&Auth>,
     given: Given<'_>,
 ) -> Response {
-    (call.handler)(office, call, auth, given).unwrap_or_else(|failure| failed(&failure))
+    (call.handler)(office, call, auth, given).unwrap_or_else(|failure| {
+        // Writes may have been closed since [`admit`]: when to come back is said as there.
+        let closed = (failure.status == 503).then(|| writes_closed(&office.app(), call.line.name));
+        closed.flatten().unwrap_or_else(|| failed(&failure))
+    })
 }
 
 /// The whole of a body that is JSON, an object, with the turn that it was read in. The

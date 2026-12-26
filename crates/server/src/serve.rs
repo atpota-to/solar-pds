@@ -1645,13 +1645,15 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                 } => {
                     first = false;
                     buf.drain(..used.min(buf.len()));
-                    let (response, whole_body) = run_moving(
+                    let (mut response, whole_body) = run_moving(
                         &mut stream,
                         &mut buf,
                         place,
                         &call,
                         (framing, expect_continue),
                     )?;
+                    // A new account's tokens are among them.
+                    private(&mut response);
                     let keep_alive = keep_alive && whole_body;
                     let answer = (shared.marked(response, dpop), ());
                     let how = How {
