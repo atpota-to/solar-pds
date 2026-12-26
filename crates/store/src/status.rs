@@ -111,7 +111,9 @@ impl Store {
 
 fn status_of(tx: &Transaction<'_>, did: &str) -> Result<Option<(i64, Option<String>)>, Error> {
     Ok(tx
-        .prepare_cached("SELECT id, status FROM account WHERE did = ?1")?
+        .prepare_cached(
+            "SELECT id, status FROM account WHERE did = ?1 AND status IS NOT 'deleted'",
+        )?
         .query_row([did], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?)
 }

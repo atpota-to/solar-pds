@@ -18,10 +18,12 @@
 //! themselves, `members` the lists of members and what is published, `writers`
 //! the sets of writers, `listeners` who asked to be told, and `meta` moving a
 //! space. `same` is what a move knows of the one before it. `notices` is what is
-//! owed to anybody, and `revoked` which credentials no longer count.
+//! owed to anybody, `revoked` which credentials no longer count, and `gone` what goes with an
+//! account that is deleted.
 
 mod archive;
 mod check;
+mod gone;
 mod host;
 mod import;
 mod keys;
@@ -41,9 +43,11 @@ mod schema;
 mod told;
 mod writers;
 
+pub(crate) use gone::{leave_all, own_spaces_go, rows_go};
 pub(crate) use keys::{keep_kem_key, keep_kem_key_or};
 pub(crate) use listeners::Listening;
 pub(crate) use revoked::Revoked;
+pub(crate) use rows::let_others_in;
 pub(crate) use schema::{MODULE, complete};
 
 pub use check::{Checked, Fault, FaultAt};

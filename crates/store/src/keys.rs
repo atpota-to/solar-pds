@@ -49,7 +49,7 @@ fn draw<K>(key: impl Fn(&[u8; 32]) -> Option<K>) -> Result<K, Error> {
 }
 
 /// A new K-256 key.
-fn new_signing_key() -> Result<SigningKey, Error> {
+pub(crate) fn new_signing_key() -> Result<SigningKey, Error> {
     draw(|secret| SigningKey::from_bytes(Curve::K256, secret).ok())
 }
 

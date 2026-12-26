@@ -309,7 +309,7 @@ fn space_rev(conn: &Connection, space: i64) -> Result<Option<Tid>, Error> {
 fn is_known(conn: &Connection, space: &Hosted, who: &str) -> Result<bool, Error> {
     let managed = matches!(space.policy(), Some(Policy::Managed { .. }));
     let mut known = conn.prepare_cached(
-        "SELECT 1 WHERE EXISTS (SELECT 1 FROM account WHERE did = ?2)
+        "SELECT 1 WHERE EXISTS (SELECT 1 FROM account WHERE did = ?2 AND status IS NOT 'deleted')
            OR EXISTS (SELECT 1 FROM space_member WHERE space = ?1 AND did = ?2 AND read)
            OR (?3 AND EXISTS (SELECT 1 FROM space_writer
                               WHERE space = ?1 AND did = ?2 AND removed IS NULL))",

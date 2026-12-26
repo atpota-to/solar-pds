@@ -285,6 +285,9 @@ impl Store {
         now_micros: u64,
     ) -> Result<(Door, Option<String>), Error> {
         let did = before.did.as_str();
+        // What is left of an account that was deleted here is not to be cleared while
+        // somebody waits at the door.
+        self.clear_deleted()?;
         let tx = self.changing()?;
         let now = before.stands(&tx, seen, now_micros)?;
         let time = still::latest(&tx, Some(now_micros))?;

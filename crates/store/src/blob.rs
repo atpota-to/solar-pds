@@ -486,11 +486,16 @@ impl Store {
     /// longer than a file name may be, as a `did:web` can be: then the name
     /// is its hash.
     pub(crate) fn blob_dir(&self, account: &Account) -> PathBuf {
-        if account.did.len() <= 200 {
-            return self.blob_root().join(&account.did);
+        self.blob_dir_of(&account.did)
+    }
+
+    /// The same for the account that a DID has or had.
+    pub(crate) fn blob_dir_of(&self, did: &str) -> PathBuf {
+        if did.len() <= 200 {
+            return self.blob_root().join(did);
         }
         let mut name = String::from("did-");
-        for byte in solarpds_drisl::sha256(account.did.as_bytes()) {
+        for byte in solarpds_drisl::sha256(did.as_bytes()) {
             name.push_str(&format!("{byte:02x}"));
         }
         self.blob_root().join(name)

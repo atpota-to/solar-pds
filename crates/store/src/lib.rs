@@ -12,6 +12,7 @@ mod ahead;
 mod begun;
 mod blob;
 mod chain;
+mod delete;
 mod door;
 mod elsewhere;
 mod error;
@@ -434,10 +435,12 @@ impl Store {
         Ok(result)
     }
 
-    /// The account with this DID, if the store has it.
+    /// The account with this DID, if the store has it. One that was deleted it has not:
+    /// see [`Store::deleted_accounts`].
     pub fn account(&self, did: &str) -> Result<Option<Account>, Error> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT id, did, commit_cid, rev, data_cid, handle FROM account WHERE did = ?1",
+            "SELECT id, did, commit_cid, rev, data_cid, handle FROM account
+             WHERE did = ?1 AND status IS NOT 'deleted'",
         )?;
         let mut rows = stmt.query([did])?;
         rows.next()?.map(account_row).transpose()
@@ -502,7 +505,7 @@ impl Store {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let mut stmt = self.conn.prepare_cached(
             "SELECT id, did, commit_cid, rev, data_cid, handle FROM account
-             WHERE did > ?1 ORDER BY did LIMIT ?2",
+             WHERE did > ?1 AND status IS NOT 'deleted' ORDER BY did LIMIT ?2",
         )?;
         // No DID is the empty string, so it stands for the place before the
         // first.
@@ -518,7 +521,7 @@ impl Store {
     pub fn account_dids(&self) -> Result<Vec<String>, Error> {
         let mut stmt = self
             .conn
-            .prepare_cached("SELECT did FROM account ORDER BY did")?;
+            .prepare_cached("SELECT did FROM account WHERE status IS NOT 'deleted' ORDER BY did")?;
         let dids = stmt
             .query_map([], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
@@ -656,7 +659,8 @@ fn identity_in(
         }
     }
     let changed = tx.execute(
-        "UPDATE account SET handle = ?2, did_doc = ?3 WHERE did = ?1",
+        "UPDATE account SET handle = ?2, did_doc = ?3
+         WHERE did = ?1 AND status IS NOT 'deleted'",
         (did, &handle, did_doc),
     )?;
     if changed == 0 {

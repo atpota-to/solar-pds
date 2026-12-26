@@ -88,6 +88,8 @@ pub enum Error {
     OtherKey,
     /// The DID names the account's signing key here, so the account has not left.
     StillNamed,
+    /// The account is active here, and only one that is not can be deleted.
+    StillActive,
     /// A door is open for the account, or for some account.
     DoorOpen,
     /// No door is open for the account, or not that one.
@@ -238,6 +240,9 @@ impl fmt::Display for Error {
                 "that names another signing key than the one this store has for the account",
             ),
             Error::StillNamed => f.write_str("the DID still names the account's key at this server"),
+            Error::StillActive => {
+                f.write_str("the account is active here: `solarpds deactivate` comes first")
+            }
             Error::DoorOpen => {
                 f.write_str("a door is open: `let-in` or `let-out` with `--close` closes it")
             }

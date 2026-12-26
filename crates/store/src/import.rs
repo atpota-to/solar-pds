@@ -276,6 +276,7 @@ impl Store {
         input: &mut dyn Read,
         options: &ImportOptions<'_>,
     ) -> Result<ImportReport, ImportError> {
+        self.clear_deleted()?;
         let staging = Staging::attach(&self.conn, &self.path, self.cache_kib, "")?;
         let result = import(&self.conn, input, options, false);
         drop(staging);
@@ -295,6 +296,7 @@ impl Store {
         input: &mut dyn Read,
         options: &ImportOptions<'_>,
     ) -> Result<ImportReport, ImportError> {
+        self.clear_deleted()?;
         let staging = Staging::attach(&self.conn, &self.path, self.cache_kib, "")?;
         let result = import(&self.conn, input, options, true);
         drop(staging);
@@ -417,7 +419,7 @@ fn import(
     crate::power::open_for_writes(&tx)?;
     let existing: Option<(i64, Option<String>, Option<String>)> = tx
         .query_row(
-            "SELECT id, status, handle FROM account WHERE did = ?1",
+            "SELECT id, status, handle FROM account WHERE did = ?1 AND status IS NOT 'deleted'",
             [&commit.did],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
@@ -426,19 +428,16 @@ fn import(
     let (account, handle) = match existing {
         None => {
             crate::begun::refuse(&tx, &commit.did)?;
-            tx.execute(
-                "INSERT INTO account (did, commit_cid, commit_bytes, rev, data_cid, status)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                (
-                    &commit.did,
-                    root.as_bytes().as_slice(),
-                    &scratch,
-                    rev,
-                    commit.data.as_bytes().as_slice(),
-                    options.deactivated.then_some(crate::DEACTIVATED),
-                ),
+            let id = crate::write::put_account(
+                &tx,
+                &commit.did,
+                (&root, &scratch),
+                rev,
+                &commit.data,
+                None,
+                !options.deactivated,
             )?;
-            (tx.last_insert_rowid(), None)
+            (id, None)
         }
         // The repo goes, and the new one takes its place; the account and
         // what is kept beside the repo stay.

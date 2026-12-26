@@ -277,10 +277,51 @@ impl<E: Into<Error>> From<E> for WriteError {
 /// Whether there is an account for a DID, active or not.
 pub(crate) fn is_here(conn: &Connection, did: &str) -> Result<bool, Error> {
     Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM account WHERE did = ?1)",
+        "SELECT EXISTS (SELECT 1 FROM account WHERE did = ?1 AND status IS NOT 'deleted')",
         [did],
         |row| row.get(0),
     )?)
+}
+
+/// Puts the row of an account in that is new here: its commit, by its CID and its bytes, its
+/// revision, what its tree is, its key and its status. Gives its number. One that was deleted
+/// here gets its old row again, of which nothing is left.
+///
+/// Refused while something of that one is still to go ([`Error::Moved`]).
+pub(crate) fn put_account(
+    tx: &Transaction<'_>,
+    did: &str,
+    commit: (&Cid, &[u8]),
+    rev: i64,
+    data: &Cid,
+    key: Option<&[u8]>,
+    is_active: bool,
+) -> Result<i64, Error> {
+    crate::delete::refuse(tx, did)?;
+    let status = (!is_active).then_some(crate::DEACTIVATED);
+    Ok(tx
+        .prepare_cached(
+            "INSERT INTO account (did, commit_cid, commit_bytes, rev, data_cid, signing_key, status)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (did) DO UPDATE SET commit_cid = excluded.commit_cid,
+               commit_bytes = excluded.commit_bytes, rev = excluded.rev,
+               data_cid = excluded.data_cid, signing_key = excluded.signing_key,
+               status = excluded.status
+             WHERE status = 'deleted'
+             RETURNING id",
+        )?
+        .query_row(
+            (
+                did,
+                commit.0.as_bytes().as_slice(),
+                commit.1,
+                rev,
+                data.as_bytes().as_slice(),
+                key,
+                status,
+            ),
+            |row| row.get(0),
+        )?)
 }
 
 /// Keys are kept as one byte naming the curve and the 32 secret bytes.
@@ -616,7 +657,7 @@ impl Store {
         let tx = self.changing()?;
         crate::operation::refuse(&tx, did)?;
         let changed = tx.execute(
-            "UPDATE account SET signing_key = ?2 WHERE did = ?1",
+            "UPDATE account SET signing_key = ?2 WHERE did = ?1 AND status IS NOT 'deleted'",
             (did, key_bytes(key)),
         )?;
         if changed == 0 {
@@ -693,6 +734,7 @@ impl Store {
         now_micros: u64,
     ) -> Result<Committed, WriteError> {
         self.check_private()?;
+        self.clear_deleted()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         crate::power::open_for_writes(&tx).map_err(WriteError::Store)?;
         crate::begun::refuse(&tx, did)?;
@@ -707,7 +749,8 @@ impl Store {
     /// it ([`Store::next_keys`]) or else new ones, from the system's random numbers. One
     /// that is here already and inactive is given as it is, with a key for what it has none
     /// for, so that this can be asked again. In the same transaction every sign-in that it
-    /// had goes: whoever could write as it when it was here before cannot do so now.
+    /// had goes: whoever could write as it when it was here before cannot do so now. If it was
+    /// deleted here, that is done to its end first.
     ///
     /// Refused if anything changed since `before` ([`Error::Moved`]), or what was read of
     /// the DID is older than what was read before ([`Error::Behind`]); if the account is
@@ -721,6 +764,7 @@ impl Store {
         now_micros: u64,
     ) -> Result<Account, WriteError> {
         let did = before.did.as_str();
+        self.clear_deleted()?;
         let tx = self.changing()?;
         let now = before.stands(&tx, seen, now_micros)?;
         crate::operation::refuse(&tx, did)?;
@@ -772,26 +816,25 @@ impl Store {
             return Err(WriteError::AccountExists);
         }
         let (root, root_bytes) = empty_tree();
-        let rev = Tid::next(None, now_micros, CLOCK_ID).ok_or(WriteError::Clock)?;
+        // One that was deleted here goes on from where it was.
+        let had: Option<i64> = tx
+            .query_row("SELECT rev FROM account WHERE did = ?1", [did], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        let had = had.map(rev_column).transpose()?;
+        let rev = Tid::next(had, now_micros, CLOCK_ID).ok_or(WriteError::Clock)?;
         let rev_number = rev_value(rev).ok_or(WriteError::Clock)?;
-        let commit = Commit::sign(did, rev, root, None, key);
-        let mut commit_bytes = Vec::new();
-        commit.encode(&mut commit_bytes);
-        let commit_cid = Cid::of_drisl(&commit_bytes);
-        tx.execute(
-            "INSERT INTO account (did, commit_cid, commit_bytes, rev, data_cid, signing_key, status)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            (
-                did,
-                commit_cid.as_bytes().as_slice(),
-                &commit_bytes,
-                rev_number,
-                root.as_bytes().as_slice(),
-                key_bytes(key),
-                (!is_active).then_some(crate::DEACTIVATED),
-            ),
+        let (commit_cid, commit_bytes) = signed(did, rev, root, key);
+        let account = put_account(
+            tx,
+            did,
+            (&commit_cid, &commit_bytes),
+            rev_number,
+            &root,
+            Some(&key_bytes(key)),
+            is_active,
         )?;
-        let account = tx.last_insert_rowid();
         if let Some(kem) = kem {
             crate::space::keep_kem_key(tx, account, kem)?;
         }

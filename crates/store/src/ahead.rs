@@ -75,7 +75,8 @@ fn bring_back(
     let sql = |e: rusqlite::Error| WriteError::Store(e.into());
     let row: Option<(i64, i64, bool)> = tx
         .query_row(
-            "SELECT id, rev, status IS NULL FROM account WHERE did = ?1",
+            "SELECT id, rev, status IS NULL FROM account
+             WHERE did = ?1 AND status IS NOT 'deleted'",
             [did],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
