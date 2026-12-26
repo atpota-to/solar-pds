@@ -7,11 +7,10 @@
 
 #[path = "../../tests/creating/mod.rs"]
 mod directory;
-#[path = "../../../store/tests/common/mod.rs"]
-mod store_common;
 
 use super::led::{Led, Names, led};
 use super::{Asked, Going, create};
+use crate::store_common::TempDir;
 use directory::{Directory, Get, Moment, Post};
 use solarpds_repo::plc::{self, State};
 use solarpds_repo::{Curve, SigningKey};
@@ -22,7 +21,6 @@ use std::io::{Read, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
-use store_common::TempDir;
 
 const HANDLE: &str = "me.example.com";
 const HOST: &str = "pds.example.com";

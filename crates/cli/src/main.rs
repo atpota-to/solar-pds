@@ -744,8 +744,8 @@ fn identity(args: &[String]) -> Result<(), String> {
 
 /// The MIME type a file's name suggests, for the kinds of blob records
 /// usually refer to.
-fn mime_from_name(file: &str) -> Option<&'static str> {
-    let extension = Path::new(file).extension()?.to_str()?.to_ascii_lowercase();
+fn mime_from_name(file: &Path) -> Option<&'static str> {
+    let extension = file.extension()?.to_str()?.to_ascii_lowercase();
     Some(match extension.as_str() {
         "jpg" | "jpeg" => "image/jpeg",
         "png" => "image/png",
@@ -754,6 +754,22 @@ fn mime_from_name(file: &str) -> Option<&'static str> {
         "mp4" => "video/mp4",
         _ => return None,
     })
+}
+
+/// Takes in a file for an account as a blob of this kind, or of the one that its name or what
+/// is in it says.
+fn add_file(
+    store: &Store,
+    account: &Account,
+    file: &Path,
+    mime: Option<&str>,
+) -> Result<BlobAdded, String> {
+    let mut input = File::open(file).map_err(|e| e.to_string())?;
+    let added = match mime.or_else(|| mime_from_name(file)) {
+        Some(mime) => store.upload_blob(account, &mut input, mime, now_micros()?),
+        None => store.add_blob(account, &mut input),
+    };
+    added.map_err(|e| e.to_string())
 }
 
 /// Takes in blob files for an account.
@@ -778,19 +794,9 @@ fn blobs(args: &[String]) -> Result<(), String> {
         .account(did)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("no account {did} in that store"))?;
-    let now = now_micros()?;
     let mut failed = 0;
     for file in files {
-        let added = File::open(file)
-            .map_err(|e| e.to_string())
-            .and_then(|mut f| {
-                match mime.or_else(|| mime_from_name(file)) {
-                    Some(mime) => store.upload_blob(&account, &mut f, mime, now),
-                    None => store.add_blob(&account, &mut f),
-                }
-                .map_err(|e| e.to_string())
-            });
-        match added {
+        match add_file(&store, &account, Path::new(file), mime) {
             Ok(BlobAdded::Added(info)) => {
                 let referred = store
                     .blob_needed(&account, &info.cid)
@@ -1509,3 +1515,7 @@ fn run() -> ExitCode {
 
 #[cfg(test)]
 mod request_crawl_tests;
+/// A folder for a store, as the tests of the store have it.
+#[cfg(test)]
+#[path = "../../store/tests/common/mod.rs"]
+mod store_common;
