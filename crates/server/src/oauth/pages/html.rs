@@ -15,6 +15,7 @@
 //! [`page`].
 
 use super::places::Let;
+use super::power::Said;
 use super::{host_of, name_of, power};
 use crate::respond::{Body, Response};
 use solarpds_oauth::include;
@@ -278,13 +279,10 @@ pub(super) fn page(status: u16, frame: &Frame<'_>, main: Html) -> Response {
     }
     let zone = frame.now.zone().filter(|_| owners);
     let wall = frame.now.wall(zone);
-    html.fill(
+    power::tell(
+        &mut html,
         "<time>\u{1} <strong>\u{1}</strong> \u{1}</time>",
-        &[
-            &power::day(wall),
-            &power::clock(wall),
-            &power::zone_name(zone),
-        ],
+        &[Said::Day(wall), Said::Clock(wall), Said::Zone(zone)],
     );
     if frame.places {
         html.put("<a href=\"#places\">Places</a>");
@@ -561,7 +559,7 @@ mod tests {
         let (_, body) = page.split_once("</style></head><body>").unwrap();
         assert_eq!(
             body,
-            "<header><a href=\"/\">pds.test</a><mark>awake</mark><time>Sat 26 Dec \
+            "<header><a href=\"/\">pds.test</a><mark>awake</mark><time>Sat\u{a0}26\u{a0}Dec \
              <strong>13:42</strong> UTC</time><a href=\"#places\">Places</a></header><main>\
              <p>All of it.</p><footer>Solar PDS. This page: one request, no script, no \
              pictures, no cookies.</footer></main><nav id=\"places\"><h2>Places</h2>\
