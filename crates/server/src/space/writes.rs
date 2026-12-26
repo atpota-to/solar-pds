@@ -136,7 +136,7 @@ fn counted(
         response
     });
     match (answered, left) {
-        (Err(failure), _) if failure.status == 503 => {
+        (Err(failure), _) if failure.may_be_closed() => {
             writes_closed(&office.app(), call.name).ok_or(failure)
         }
         (answered, Some(left)) => left.on(answered),

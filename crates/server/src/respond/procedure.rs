@@ -301,7 +301,7 @@ pub(crate) fn answer_json(app: &App, call: &Call, auth: Option<&Auth>, sent: Sen
     answered.unwrap_or_else(|failure| {
         // A write the store refused because writes closed while it came
         // in: told when to come back, as one turned away at its head is.
-        if failure.status == 503
+        if failure.may_be_closed()
             && let Some(refused) = super::writes_closed(app, &call.nsid)
         {
             return refused;

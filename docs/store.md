@@ -219,7 +219,8 @@ No app can write in the store before the command that gave the room up, but what
 command leaves of it is anybody's. So the next command gives up 2 MiB more, which is
 enough for eight of them, and a server that is started again before there is room
 leaves the file as it is. An upload that is on its way does not write in
-the store, and may take some of the room first. `wind-down` needs the most, since
+the store, and may take some of the room first, and so may somebody who reads such
+a large repo in a space as is told of below. `wind-down` needs the most, since
 what is in the write-ahead log goes into the store's own file: with the log as large
 as it was after posts of between 100 bytes and 900 KB, 16 MiB were enough with at
 least 10 to spare. A file by that name that does not begin as this one does is
@@ -228,8 +229,11 @@ somebody's own, and is never written to or deleted.
 What an app asks to be written on a full disk is refused with 503 and
 `NotEnoughResources`, "This server has no room left on its disk.", and the log
 says so too. The store is whole after that, and what was written before is still
-served. Signing in is refused as well, since a session is written down: with OAuth
-also with 503, and the code that it has for this, `temporarily_unavailable`. All this
+served, but for one thing: a repo in a space with more than 1 MiB of records is
+[put in a file first](spaces.md#what-is-bounded) when somebody asks for it whole,
+and that is refused in the same way. Signing in is refused as well, since a session
+is written down: with OAuth also with 503, and the code that it has for this,
+`temporarily_unavailable`. All this
 was tried on disks of 40 to 80 MB in memory, and on ones of 90 and 100 MB in a file,
 with ext4: one app signed out while it uploaded and wrote, two apps signed out one
 after the other while both wrote, and `wind-down` during four uploads, twenty times.

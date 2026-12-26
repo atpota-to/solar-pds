@@ -273,13 +273,16 @@ Two things differ from the reference:
   leaves the points where they were, and a smaller one goes through.
 
 A write refused for something else, such as a record that does not keep to its
-lexicon, has taken its points, as at the reference.
+lexicon, has taken its points, as at the reference. So has one that there is no
+room for [on the disk](store.md#what-is-there): it is told to come back in a
+minute, and an app that tries more often than that can have used up the hour by
+the time there is room.
 
 The counts are in memory, so they begin anew when the server is started, which
 is also the way out when an app has used up a day. Not counted are the
 preferences, which take the place of those there were, and whatever does not
-come in as one of these calls: what the commands write, and a repo that is
-brought in by a move. Uploads are not counted either. Those that no record
+come in as one of these calls: what the commands write, and a repo in a space
+that is [brought as an archive](spaces.md#what-is-bounded), as a move does it. Uploads are not counted either. Those that no record
 refers to may come to 1 GiB for an account, but an app that writes the records
 as well can still fill the disk with what they refer to. The reference takes
 1,000 uploads from an account in a day, whatever their size.
