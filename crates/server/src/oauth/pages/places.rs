@@ -8,12 +8,12 @@
 //! worth nothing once the password is changed. How old it may be is for the place to
 //! say: see [`Age`].
 
-use super::html::{Html, crumbs};
+use super::html::{Frame, Html, Who, closed, crumbs, page, typed};
 use super::{
-    Field, Stop, Wrong, anybodys, check, field, form, name_of, named, only_account, tidy,
-    who_fields, wrong_first,
+    Field, Stop, Wrong, anybodys, check, field, form, name_of, named, only_account, power, theirs,
+    tidy, who_fields, wrong_first,
 };
-use crate::oauth::{Call, Office};
+use crate::oauth::{Call, Office, unix_micros};
 use crate::respond::Response;
 use solarpds_oauth::tokens::TICKET_SECS;
 use solarpds_store::{Account, Store};
@@ -25,7 +25,7 @@ const WEEK_SECS: u64 = 7 * 24 * 60 * 60;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "the places of the box are not there yet")
+    expect(dead_code, reason = "one of the places is not there yet")
 )]
 pub(in crate::oauth) enum Place {
     /// The account.
@@ -66,10 +66,6 @@ impl Place {
 
 /// How old a ticket may be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the places that take a week are not there yet")
-)]
 pub(super) enum Age {
     /// Where anything can be changed, or is shown of the account.
     TenMinutes,
@@ -121,6 +117,89 @@ pub(super) fn visit(
     };
     // By here the store is let go, which the page of a stop takes for a moment.
     answered().unwrap_or_else(|stop: Stop| stop.page(office))
+}
+
+/// What writes a place of the box: see [`owners`].
+type Shown<'a> =
+    dyn Fn(&mut Html, &Store, &power::Now, &dyn Fn(&mut Html)) -> Result<(), Stop> + 'a;
+
+/// Answers a form that was sent to a place of the box: with what `write` has to say, if it
+/// is the owner who sent it, or with a page that says whom it is for.
+///
+/// `title` is what the place is called. `write` is given the store, the time with as much
+/// of what was read of the battery as `span` says, and what writes the form that reads the
+/// page again.
+pub(super) fn owners(
+    office: Office<'_>,
+    call: &Call,
+    body: &[u8],
+    (place, span): (Place, power::Span),
+    title: &'static str,
+    write: &Shown<'_>,
+) -> Response {
+    // Nothing there can be changed: all there is to press shows the same again.
+    let place_of = (place, Age::Week);
+    visit(office, call, body, place_of, &|store, form, who| {
+        let origin = &office.memory.origin;
+        let word = title.to_ascii_lowercase();
+        let mut html = Html::new();
+        if !who.owner {
+            // Nothing of the box was read yet but whose it is.
+            crumbs(&mut html, origin, &word);
+            not_yours(&mut html, who);
+            let title = "Problem: This page is for the owner";
+            return theirs(office, store, who, 403, title, "", html);
+        }
+        let power = store.power()?;
+        let ahead = crate::clock::is_ahead();
+        let now = power::read(store, unix_micros(), span)?;
+        closed(&mut html, &power, ahead);
+        crumbs(&mut html, origin, &word);
+        html.put("<h1>").put(title).put("</h1>");
+        let is_own = !field(form, "tab")?.is_empty();
+        write(&mut html, store, &now, &|html| {
+            again(html, place, who, is_own);
+        })?;
+        let frame = Frame {
+            origin,
+            title,
+            here: place.at(),
+            power: Some(&power),
+            ahead,
+            who: Who::Account(who),
+            now: &now,
+            places: true,
+        };
+        Ok(page(200, &frame, html))
+    })
+}
+
+/// Writes the form that reads a place of the box again: in the tab it is in, if it has one
+/// of its own, or else in a new one, which is never sent the password.
+fn again(html: &mut Html, place: Place, who: &Let, is_own: bool) {
+    let (button, says) = if is_own {
+        (
+            "<input type=\"hidden\" name=\"tab\" value=\"own\"><p><button class=\"b\">Read again</button></p>",
+            "<p class=\"soft\">This page does not change by itself.</p>",
+        )
+    } else {
+        (
+            "<p><button class=\"b\" formtarget=\"_blank\" name=\"tab\" value=\"own\">Keep open in a tab of its own</button></p>",
+            "<p class=\"soft\">That tab can be read again for seven days. Then close this one: it still knows your password.</p>",
+        )
+    };
+    go(html, place.at(), who, |html| _ = html.put(button));
+    html.put(says);
+}
+
+/// Writes what somebody is told who is not the owner of the box.
+fn not_yours(html: &mut Html, who: &Let) {
+    let me = name_of(&who.account);
+    html.fill("<h1>This page is for the owner</h1><p>How full the battery is and when the sun shines on the panel say where this server stands, so they are shown to one account only, and that is not \u{1}. Whoever runs this server can name it:</p>", &[me]);
+    typed(html, "owner", None).fill(" \u{1}</pre>", &[me]);
+    go(html, "/account", who, |html| {
+        html.put("<p><button class=\"b\">Back to your account</button></p>");
+    });
 }
 
 /// Who sent a form: by the ticket in it, or by the password if it has none. If neither is
@@ -273,7 +352,7 @@ pub(super) fn go<T>(
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
-    use crate::oauth::{Memory, Method, Proofs, Route, answer, unix_micros};
+    use crate::oauth::{Memory, Method, Proofs, Route, answer};
     use crate::respond::{App, Body, Config};
     use solarpds_repo::{Curve, SigningKey};
     use std::sync::Mutex;
@@ -323,6 +402,24 @@ mod tests {
             panic!("a page that is not bytes");
         };
         String::from_utf8(bytes).unwrap()
+    }
+
+    /// Sends a form of one account to a place, and gives the status and the text of what
+    /// it is answered with.
+    fn send(office: Office<'_>, route: Route, with: &str) -> (u16, String) {
+        let call = Call {
+            route,
+            method: Method::Post,
+            query: None,
+            content_type: Some("application/x-www-form-urlencoded".into()),
+            proofs: Proofs::None,
+            origin: None,
+            fetch_site: None,
+            from: None,
+        };
+        let body = format!("handle=did:web:ada.test&{with}");
+        let page = answer(office, &call, body.as_bytes());
+        (page.status, text(page))
     }
 
     #[test]
@@ -405,21 +502,7 @@ mod tests {
         const DID: &str = "did:web:ada.test";
         with("places-ten", &[DID], |office, passwords| {
             for route in [Route::Account, Route::Apps, Route::Passwords] {
-                let call = Call {
-                    route,
-                    method: Method::Post,
-                    query: None,
-                    content_type: Some("application/x-www-form-urlencoded".into()),
-                    proofs: Proofs::None,
-                    origin: None,
-                    fetch_site: None,
-                    from: None,
-                };
-                let send = |with: &str| {
-                    let body = format!("handle={DID}&{with}");
-                    let page = answer(office, &call, body.as_bytes());
-                    (page.status, text(page))
-                };
+                let send = |with: &str| send(office, route, with);
                 let password = passwords.first().unwrap();
                 let (status, page) = send(&format!("password={password}"));
                 assert_eq!(status, 200, "{page}");
@@ -432,6 +515,45 @@ mod tests {
                 assert_eq!(status, 400, "{route:?}: {page}");
                 assert!(page.contains("It is asked for after ten minutes"), "{page}");
             }
+        });
+    }
+
+    /// Power is looked at in a tab that stays open, where nobody types anything. It is
+    /// shown for as long as whoever opened it is named as the owner, and no longer.
+    #[test]
+    fn a_place_of_the_box_is_shown_for_seven_days_to_whoever_is_its_owner_by_then() {
+        const DID: &str = "did:web:ada.test";
+        let name = |office: Office<'_>, did| {
+            let app = office.app();
+            let account = app.store().account(did).unwrap();
+            app.store().set_owner(account.as_ref()).unwrap();
+        };
+        with("places-week", &[DID], |office, passwords| {
+            let see = |route| {
+                name(office, DID);
+                let password = passwords.first().unwrap();
+                let (status, page) = send(office, route, &format!("password={password}"));
+                assert_eq!(status, 200, "{page}");
+                let ticket = page.split_once("name=\"ticket\" value=\"").unwrap().1;
+                let ticket = format!("tab=own&ticket={}", ticket.split_once('"').unwrap().0);
+                let send = || send(office, route, &ticket);
+                // Within the first minutes of a server, and long after them.
+                assert_eq!(send().0, 200, "{route:?}");
+                office.memory.skip_ms(6 * 86_400 * 1_000);
+                assert_eq!(send().0, 200, "{route:?}");
+
+                name(office, "did:web:nobody.test");
+                let (status, page) = send();
+                assert_eq!(status, 403, "{route:?}: {page}");
+                assert!(page.contains("This page is for the owner"), "{page}");
+
+                name(office, DID);
+                office.memory.skip_ms(2 * 86_400 * 1_000);
+                let (status, page) = send();
+                assert_eq!(status, 400, "{route:?}: {page}");
+                assert!(page.contains("It is asked for after seven days"), "{page}");
+            };
+            see(Route::Power);
         });
     }
 

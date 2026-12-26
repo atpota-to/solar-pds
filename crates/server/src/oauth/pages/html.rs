@@ -316,7 +316,7 @@ pub(super) fn page(status: u16, frame: &Frame<'_>, main: Html) -> Response {
 
 /// Writes where on this server a page is: its name, which leads to the front door, and
 /// what the page is called in a word or two.
-pub(super) fn crumbs(html: &mut Html, origin: &str, here: &'static str) {
+pub(super) fn crumbs(html: &mut Html, origin: &str, here: &str) {
     html.fill(
         "<p><code><a href=\"/\">\u{1}</a> / <b>\u{1}</b></code></p>",
         &[host_of(origin), here],

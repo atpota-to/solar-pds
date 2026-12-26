@@ -12,12 +12,16 @@
 //! heading, an hour without a reading is not one without sun, and an old reading says how
 //! it was and not how long the battery will last.
 
-use super::html::Html;
+use super::html::{Html, typed};
+use super::places::{Place, owners};
+use crate::oauth::{Call, Office};
+use crate::respond::Response;
 use Said::{Ago, AgoShort, Clock, Day, DayAndClock, For, Hour, Number, Tenths, Text, Whole, Zone};
 use solarpds_store::Store;
 use solarpds_store::readings::{
     DAY, Flow, HOUR, LastReading, PowerSum, Reading, last_fall, tenths,
 };
+use std::path::Path;
 
 /// From when on a reading is old, in seconds: as long as the store takes a reading that
 /// does not say to speak for. A reader that comes every quarter of an hour may miss a turn.
@@ -29,6 +33,22 @@ const SAME_SECS: i64 = 60;
 
 /// What has to come in over an hour for it to be one of sun, in thousandths of a watt.
 const SHINES: u32 = 500;
+
+/// Shows it.
+pub(in crate::oauth) fn power(office: Office<'_>, call: &Call, body: &[u8]) -> Response {
+    let place_of = (Place::Power, Span::Week);
+    owners(
+        office,
+        call,
+        body,
+        place_of,
+        "Power",
+        &|html, store, now, again| {
+            place(html, now, store.path(), again);
+            Ok(())
+        },
+    )
+}
 
 /// The time of a page, and what there was in the store for it.
 pub(super) struct Now {
@@ -81,10 +101,6 @@ impl Now {
 
 /// How much of what is kept a page needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the place that needs a week is not there yet")
-)]
 pub(super) enum Span {
     /// Nothing, for whoever is not the owner.
     None,
@@ -203,10 +219,10 @@ pub(super) fn side(html: &mut Html, now: &Now) {
 /// Writes all there is to say of it, between the head and the foot of the place. The form
 /// that reads the page again goes after the first few sentences, and `again` writes that.
 /// `store` is where the store is, for the line that gives a first reading.
-#[cfg_attr(not(test), expect(dead_code, reason = "the place is not there yet"))]
-pub(super) fn place(html: &mut Html, now: &Now, store: &str, again: impl FnOnce(&mut Html)) {
+fn place(html: &mut Html, now: &Now, store: &Path, again: &dyn Fn(&mut Html)) {
     let Some(last) = Last::of(now) else {
-        html.fill("<p>Nobody has told this server what it draws, or how full a battery is. A small program can, every five minutes or so. To try it by hand:</p><pre>sudo -u solarpds solarpds power \u{1} <span>--draw</span> &lt;watts&gt;</pre><p>Or <code>--battery &lt;percent&gt;</code>, or <code>--sun &lt;watts&gt;</code>, or all of them in one line. <code>docs/power.md</code> has the lines for a smart plug and for a laptop&#39;s own battery, and <code>docs/battery.md</code> a helper for an Anker SOLIX station.</p>", &[store]);
+        html.put("<p>Nobody has told this server what it draws, or how full a battery is. A small program can, every five minutes or so. To try it by hand:</p>");
+        typed(html, "power", Some(store)).put(" <span>--draw</span> &lt;watts&gt;</pre><p>Or <code>--battery &lt;percent&gt;</code>, or <code>--sun &lt;watts&gt;</code>, or all of them in one line. <code>docs/power.md</code> has the lines for a smart plug and for a laptop&#39;s own battery, and <code>docs/battery.md</code> a helper for an Anker SOLIX station.</p>");
         again(html);
         return;
     };
@@ -887,7 +903,9 @@ mod tests {
     fn drawn(now: &Now) -> [String; 3] {
         let [mut top, mut main, mut aside] = [Html::new(), Html::new(), Html::new()];
         bar(&mut top, now);
-        place(&mut main, now, "/s.db", |html| _ = html.put("<hr>[again]"));
+        place(&mut main, now, Path::new("/s.db"), &|html| {
+            html.put("<hr>[again]");
+        });
         side(&mut aside, now);
         [top, main, aside].map(|html| html.text().to_owned())
     }
@@ -1281,9 +1299,7 @@ mod tests {
         let [bar, main, side] = drawn(&Now::at(week().micros));
         assert!(bar.is_empty() && side.is_empty());
         assert!(main.starts_with("<p>Nobody has told this server what it draws"));
-        assert!(main.contains(
-            "<pre>sudo -u solarpds solarpds power /s.db <span>--draw</span> &lt;watts&gt;</pre>"
-        ));
+        assert!(main.contains("<pre>solarpds power /s.db <span>--draw</span> &lt;watts&gt;</pre>"));
         assert!(main.ends_with("station.</p><hr>[again]"));
     }
 }

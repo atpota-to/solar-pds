@@ -33,6 +33,7 @@ pub(super) use asking::{ask, decide};
 pub(crate) use door::{front_door, not_found};
 pub(super) use passwords::passwords;
 pub(super) use places::{Place, ask_who};
+pub(super) use power::power;
 
 use super::{Call, Fault, Office, unix_micros};
 use crate::respond::Response;
