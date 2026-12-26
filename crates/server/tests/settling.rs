@@ -814,6 +814,89 @@ fn one_that_undoes_what_a_lower_key_did_is_sent_and_lands() {
     home.post().unwrap();
 }
 
+/// `plc change` by the owner's key, which puts this one in its place, and perhaps a handle. It
+/// follows the first operation, so that nothing that a lower key signed since can be undone by
+/// the key that goes, and the change with it.
+fn exchange(home: &Home, new: &SigningKey, handle: Option<&str>) -> Result<End, Halt> {
+    home.with(|s| {
+        s.carry_out(&home.did, By::PlcChange, &mut |now| {
+            let mut state = now.state.clone().ok_or("it was ended")?;
+            if state.rotation_keys[0] == did_key(new) {
+                return Ok(None);
+            }
+            state.rotation_keys[0] = did_key(new);
+            if let Some(handle) = handle {
+                call(&mut state, handle);
+            }
+            Ok(Some(after(&now.log[..1], &home.owner, &state)))
+        })
+    })
+}
+
+#[test]
+fn a_change_that_undoes_what_a_lower_key_signed_loses_nothing_of_it() {
+    let home = Home::new("settling-exchange");
+    assert_eq!(home.with(|s| s.look(&home.did, HERE)).unwrap().found, None);
+    has_landed(change(&home, NAME));
+    let was = home.before().signing_key();
+    has_landed(exchange(&home, &a_key(60), None));
+    let is = home.state_now();
+    assert_eq!(
+        (is.handle(), is.signing_key()),
+        (Some(NAME), was.as_deref())
+    );
+    assert_eq!(home.log().len(), 2);
+    assert_eq!(home.account().handle.as_deref(), Some(NAME));
+    assert_eq!(home.with(|s| s.look(&home.did, HERE)).unwrap().found, None);
+}
+
+#[test]
+fn one_that_undoes_what_a_lower_key_signed_is_taken_back_to_what_was_so_then() {
+    let home = Home::new("settling-exchange-back");
+    assert_eq!(home.with(|s| s.look(&home.did, HERE)).unwrap().found, None);
+    has_landed(change(&home, NAME));
+    home.plc.twist(|_, asked| match asked.is_post() {
+        true => How::Says(Answer::timeout()),
+        false => How::Usual,
+    });
+    let why = stays(exchange(&home, &a_key(60), Some("third.example.org")));
+    assert!(why.contains("does not show it yet"), "{why}");
+    // The same command goes on with it, and the same is sent.
+    let kept = home.before().operation.unwrap();
+    stays(exchange(&home, &a_key(60), Some("third.example.org")));
+    assert_eq!(home.before().operation.unwrap().signed, kept.signed);
+    home.plc.usual();
+    let was = home.state_now();
+    let back = home.with(|s| s.take_back(&home.did, true, Some(&home.owner), false));
+    assert!(matches!(settled(back), Settled::Dead { .. }));
+    assert_eq!(home.state_now(), was);
+    assert_eq!(home.log().len(), 2);
+    assert!(
+        home.plc
+            .directory
+            .ledger()
+            .clone()
+            .take(&home.did, &op_of(&kept))
+            .is_err()
+    );
+    assert_eq!(home.with(|s| s.look(&home.did, HERE)).unwrap().found, None);
+    assert_eq!(home.account().handle.as_deref(), Some(NAME));
+}
+
+fn op_of(kept: &solarpds_store::Operation) -> Value {
+    Value::decode(kept.signed.bytes()).unwrap()
+}
+
+#[test]
+fn a_plain_no_to_one_that_undoes_what_a_lower_key_signed_is_the_end_of_it() {
+    let home = Home::new("settling-exchange-no");
+    has_landed(change(&home, NAME));
+    no(&home);
+    let end = exchange(&home, &a_key(60), None);
+    assert!(matches!(end, Ok(End::Refused(_))), "{end:?}");
+    assert!(!home.is_out());
+}
+
 #[test]
 fn it_is_asked_anew_if_anything_changes_here_meanwhile() {
     let home = Home::new("settling-moved");

@@ -17,6 +17,7 @@ use did::{
     way_out,
 };
 use solarpds_drisl::Value;
+use solarpds_repo::plc;
 use solarpds_store::{
     Before, By, Copied, Error, Here, Maker, NoWrites, PowerState, RUN_MICROS, Settled, Signed,
     Store, Then, Why, WriteError, preferences_digest,
@@ -261,7 +262,7 @@ fn only_a_did_with_an_account_here_has_an_operation() {
     assert!(matches!(kept, Err(Error::NoSuchAccount)));
 }
 
-/// Only `recover` follows an operation that others follow already.
+/// Only `recover` and `plc change` follow an operation that others follow already.
 #[test]
 fn an_operation_follows_the_last_one_of_the_chain() {
     let mut world = World::new("keep-follows");
@@ -271,7 +272,7 @@ fn an_operation_follows_the_last_one_of_the_chain() {
     });
     world.take(&change);
     let undoing = world.check(&follow(&first, &world.owner, &world.state()));
-    for by in [By::PlcChange, By::MoveIn, By::SpacesOn] {
+    for by in [By::LetIn, By::MoveIn, By::SpacesOn] {
         let kept = world.keep(&undoing, by);
         assert!(matches!(kept, Err(Error::BadOperation)), "{by:?}");
     }
@@ -283,6 +284,20 @@ fn an_operation_follows_the_last_one_of_the_chain() {
         .store
         .keep(&before, &late, &ahead, By::Recover, PLC, NOW);
     assert!(matches!(kept, Err(Error::BadOperation)));
+    world.keep(&undoing, By::PlcChange).unwrap();
+    let kept = world.before().operation.unwrap();
+    assert!(kept.is_to_undo(&plc::cid(&change).unwrap()));
+    assert!(!kept.is_to_undo(kept.signed.prev()) && !kept.is_to_undo(kept.signed.cid()));
+}
+
+#[test]
+fn recover_follows_whichever_operation_it_is_told() {
+    let mut world = World::new("keep-recover-follows");
+    let first = world.ledger.log(&world.did);
+    world.take(&world.next(&world.ours, |state| {
+        state.also_known_as.push("at://b.example".into());
+    }));
+    let undoing = world.check(&follow(&first, &world.owner, &world.state()));
     world.keep(&undoing, By::Recover).unwrap();
 }
 

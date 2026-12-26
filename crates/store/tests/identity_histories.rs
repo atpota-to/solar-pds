@@ -23,9 +23,10 @@ mod common;
 mod did;
 
 use did::{HERE, NOW, World, a_key, away, come_here, did_key, follow, name_key, way_out};
-use solarpds_drisl::Value;
+use solarpds_drisl::{Cid, Value};
+use solarpds_repo::plc::State;
 use solarpds_repo::{SigningKey, plc};
-use solarpds_store::{By, Copied, Error, Here, Operation, Seen, Settled, Signed, Then};
+use solarpds_store::{By, Copied, Error, Here, Maker, Operation, Seen, Settled, Signed, Then};
 use solarpds_testkit::Rng;
 use solarpds_testkit::plc::WINDOW_MS;
 use std::time::Duration;
@@ -98,6 +99,19 @@ impl History {
         } else {
             &ours
         };
+        // The owner's key can put a change in the place of what a lower one signed.
+        let log = world.ledger.log(&world.did);
+        let seen = world.seen();
+        let mut lower = seen.chain.links().iter().skip(1);
+        let before = lower.position(|link| link.place > 0);
+        let before =
+            before.filter(|_| did_key(signer) == did_key(&owner) && self.rng.below(2) == 0);
+        let changed = |change: &dyn Fn(&mut State)| {
+            let mut state = world.state();
+            change(&mut state);
+            let after = before.unwrap_or(log.len() - 1);
+            world.check(&follow(&log[..=after], signer, &state))
+        };
         let kept: Result<Box<Operation>, Error> = match kind {
             0 => {
                 let run = [1; 16];
@@ -124,11 +138,11 @@ impl History {
             }
             2 => {
                 let name = format!("at://n{}.example.org", self.rng.below(1000));
-                let new = world.signed(signer, |state| state.also_known_as = vec![name]);
+                let new = changed(&|state| state.also_known_as = vec![name.clone()]);
                 world.keep(&new, By::PlcChange)
             }
             3 => {
-                let new = world.signed(signer, |state| name_key(state, &key.public()));
+                let new = changed(&|state| name_key(state, &key.public()));
                 world.keep(&new, By::PlcChange)
             }
             4 => {
@@ -150,6 +164,12 @@ impl History {
         match kept {
             Ok(kept) => {
                 self.count("kept");
+                let links = kept.followed.links();
+                if kept.maker == Maker::PlcChange
+                    && links.last().unwrap().cid != *kept.signed.prev()
+                {
+                    self.count("before a lower one");
+                }
                 assert!(kept.maker.then() == Then::Change || !self.world.is_active());
             }
             Err(
@@ -236,10 +256,14 @@ impl History {
             5 => {
                 if let Some(kept) = self.world.before().operation {
                     let log = self.world.ledger.log(&self.world.did);
-                    let is_there = |op: &Value| plc::cid(op).unwrap() == *kept.signed.prev();
-                    if log.iter().any(is_there) {
-                        let ours = self.world.ours.clone();
-                        let op = self.world.taken_back(&ours);
+                    let is_there = |cid: &Cid| log.iter().any(|op| plc::cid(op).unwrap() == *cid);
+                    let last = kept.followed.links().last().unwrap();
+                    if is_there(kept.signed.prev()) && is_there(&last.cid) {
+                        let by = match last.cid != *kept.signed.prev() {
+                            true => self.world.owner.clone(),
+                            false => self.world.ours.clone(),
+                        };
+                        let op = self.world.taken_back(&by);
                         self.send(&op);
                     }
                 }
@@ -368,6 +392,7 @@ fn no_history_loses_a_key_or_acts_on_what_is_late() {
         "in the way",
         "waits",
         "undone",
+        "before a lower one",
     ] {
         assert!(seen.contains_key(what), "{what}: {seen:?}");
     }

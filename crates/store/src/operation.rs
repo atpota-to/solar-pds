@@ -128,6 +128,11 @@ impl Operation {
         self.maker == Maker::LetOut
     }
 
+    /// Whether it was made to undo this operation, which was there already then.
+    pub fn is_to_undo(&self, cid: &Cid) -> bool {
+        self.followed.position(cid) > self.followed.position(self.signed.prev())
+    }
+
     /// The one in a row.
     fn of(row: &Row) -> Option<Box<Operation>> {
         let maker = row.text("maker")?;
@@ -426,8 +431,8 @@ impl Store {
     /// [`Error::NotPrivate`], [`Error::Moved`], [`Error::Behind`]) it refuses:
     ///
     /// - one for a DID that has no account here ([`Error::NoSuchAccount`]);
-    /// - one that does not follow the last operation of the chain, but for `recover`,
-    ///   which may follow any ([`Error::BadOperation`]);
+    /// - one that does not follow the last operation of the chain, but for `recover` and
+    ///   `plc change`, which may follow any ([`Error::BadOperation`]);
     /// - one while another is on its way ([`Error::OnItsWay`]). An arrival takes the place
     ///   of another arrival that names the same keys; `plc change` and `recover` that of
     ///   their own that could not undo it, naming the new signing key that it named; and
@@ -459,7 +464,8 @@ impl Store {
         let id = now.id.ok_or(Error::NoSuchAccount)?;
         let after = seen.chain.position(new.prev());
         let last = seen.chain.links().len().checked_sub(1);
-        if after.is_none() || maker != Maker::Recover && after != last {
+        let may_undo = matches!(maker, Maker::Recover | Maker::PlcChange);
+        if after.is_none() || !may_undo && after != last {
             return Err(Error::BadOperation);
         }
         let there = now.operation.as_ref();

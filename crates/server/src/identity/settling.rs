@@ -202,9 +202,11 @@ pub fn told(did: &str, kept: &Operation, settled: &Settled, seen: &Seen) -> Stri
         Settled::Waits if kept.is_handed_out() => {
             "is on its way: whoever it was given to has not sent it yet"
         }
-        Settled::Waits => "is on its way: the PLC directory does not show it yet",
-        Settled::InTheWay(_) => {
+        Settled::InTheWay(cid) if !kept.is_to_undo(cid) => {
             "is on its way: something else was done with the DID since, which it would undo"
+        }
+        Settled::Waits | Settled::InTheWay(_) => {
+            "is on its way: the PLC directory does not show it yet"
         }
         Settled::Landed(_) => "has landed",
         Settled::Overtaken => "has landed, and something else was done with the DID since",
@@ -528,7 +530,11 @@ impl Settling<'_> {
         let Some(why) = refused.filter(|_| stays(&settled)) else {
             return Ok(ended_so(did, kept, settled, now));
         };
-        if !is_first || settled != Settled::Waits {
+        let is_as_it_was = match &settled {
+            Settled::InTheWay(cid) => kept.is_to_undo(cid),
+            settled => *settled == Settled::Waits,
+        };
+        if !is_first || !is_as_it_was {
             return Ok(End::Stays(why));
         }
         let time = (self.now)();
@@ -685,8 +691,8 @@ impl Settling<'_> {
     }
 
     /// The operation that takes back one that is on its way: it follows the same one, says
-    /// what that says, and is signed by the same key, so that only one of the two can ever
-    /// land. The same bytes each time that it is made.
+    /// what the DID said when that was kept, and is signed by the same key, so that only one of
+    /// the two can ever land. The same bytes each time that it is made.
     fn undoing(
         &self,
         now: &Present,
@@ -695,12 +701,19 @@ impl Settling<'_> {
     ) -> Result<Vec<u8>, Halt> {
         let unfit = |why: &str| Halt::Unfit(why.to_owned());
         let prev = kept.signed.prev();
-        let is_it = |op: &Value| plc::cid(op).as_ref() == Some(prev);
-        let after = now.log.iter().position(is_it);
-        let until = after.and_then(|after| now.log.get(..=after));
-        let was = until.and_then(|log| plc::check_log(&now.before.did, log).ok()?);
+        let up_to = |cid: &Cid| {
+            let is_it = |op: &Value| plc::cid(op).as_ref() == Some(cid);
+            let at = now.log.iter().position(is_it)?;
+            now.log.get(..=at)
+        };
+        // One that follows an earlier operation was to undo the later ones, and this is not to.
+        let last = kept.followed.links().last();
+        let was = last.and_then(|last| up_to(&last.cid));
+        let was = was.and_then(|log| plc::check_log(&now.before.did, log).ok()?);
         let was = was.ok_or_else(|| unfit("the operation follows none that can be read"))?;
-        let named = was.rotation_keys.get(usize::from(kept.signed.place()));
+        let listed = up_to(prev).and_then(<[Value]>::last);
+        let listed = listed.map(plc::rotation_keys).unwrap_or_default();
+        let named = listed.get(usize::from(kept.signed.place()));
         let is_named = |key: &SigningKey| Some(&key.public().to_did_key()) == named;
         let ours = self.place.store().plc_rotation_keys()?;
         let mut keys = key.into_iter().chain(&ours);

@@ -176,7 +176,8 @@ impl World {
         let kept = self.before().operation.unwrap();
         let log = self.ledger.log(&self.did);
         let after = position(&log, kept.signed.prev());
-        let was = plc::check_log(&self.did, &log[..=after]).unwrap().unwrap();
+        let last = position(&log, &kept.followed.links().last().unwrap().cid);
+        let was = plc::check_log(&self.did, &log[..=last]).unwrap().unwrap();
         follow(&log[..=after], by, &was)
     }
 

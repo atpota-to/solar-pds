@@ -301,8 +301,8 @@ impl Store {
     /// A plain no is not believed for more than it is worth: whoever says it may have taken
     /// the operation all the same. So nothing is done for one that was sent more than once,
     /// for one that has the account arrive or leave, for one that names a new signing key,
-    /// or if anything follows the operation that it follows. Of what is left nothing hangs
-    /// on whether it lands after all but a handle or a name.
+    /// or if anything has followed the operation that it follows since it was made. Of what is
+    /// left nothing hangs on whether it lands after all but a handle or a name.
     ///
     /// Refused as [`Store::settle`] is.
     pub fn not_taken(&self, before: &Before, seen: &Seen, now_micros: u64) -> Result<bool, Error> {
@@ -312,7 +312,11 @@ impl Store {
             kept.maker.then() == Then::Change
                 && kept.new_key.is_none()
                 && kept.sends == 1
-                && matches!(stands(kept, &seen.chain, false), Stands::Waits)
+                && match stands(kept, &seen.chain, false) {
+                    Stands::Waits => true,
+                    Stands::Rival(cid) => kept.is_to_undo(&cid),
+                    _ => false,
+                }
         });
         if is_sure {
             Operation::remove(&tx, &now.did)?;

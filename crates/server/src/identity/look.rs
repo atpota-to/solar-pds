@@ -35,9 +35,26 @@ pub fn has_other_keys(found: &str) -> bool {
     found.contains(KEYS_TOO)
 }
 
+/// Whether this could be the operation that took `kept` back, by what it says: what was so
+/// before. `prev` is the one before it. Where `kept` was to undo others, those are gone, and
+/// what is known of the last of them has to do.
+fn says_what_was(kept: &Operation, op: &Value, prev: Option<&Value>) -> bool {
+    let (Ok(state), Some(last)) = (plc::state_of(op), kept.followed.links().last()) else {
+        return false;
+    };
+    if last.cid == *kept.signed.prev() {
+        return prev.is_some_and(|prev| plc::state_of(prev).as_ref() == Ok(&state));
+    }
+    let was = &kept.followed;
+    (
+        state.pds(),
+        state.signing_key(),
+        state.rotation_keys.as_slice(),
+    ) == (was.server(), was.signing_key(), was.rotation_keys())
+}
+
 /// Whether anything is in the DID's operations that was not known and is not of the one that
-/// was on its way: that one, or the one that took it back, which stands in the same place
-/// and says what was so before.
+/// was on its way: that one, or the one that took it back, which stands in the same place.
 fn is_by_others(now: &Present, known: &Known, kept: Option<&Operation>) -> bool {
     let Some(before) = &known.chain else {
         return false;
@@ -54,7 +71,7 @@ fn is_by_others(now: &Present, known: &Known, kept: Option<&Operation>) -> bool 
                 link.cid == *kept.signed.cid()
                     || is_after
                         && link.place == kept.signed.place()
-                        && said.is_some_and(|said| plc::state_of(said) == plc::state_of(op))
+                        && says_what_was(kept, op, said)
             });
             is_after = kept.is_some_and(|kept| link.cid == *kept.signed.prev());
             said = Some(op);
