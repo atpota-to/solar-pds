@@ -188,10 +188,11 @@ fn close_writes(store: &Store, retry_after: Option<u32>) -> Result<u64, String> 
                 is_said = true;
             }
             Err(e) if e.is_busy() => {
-                return Err(format!(
-                    "{e}: another program has been writing to the store for a minute. Writes are \
-                     open still, and the power should not go: run wind-down again"
-                ));
+                return Err(
+                    "another program has been writing to the store for a minute. Writes are open \
+                     still, and the power should not go: run wind-down again"
+                        .into(),
+                );
             }
             Err(e) => return Err(e.to_string()),
         }

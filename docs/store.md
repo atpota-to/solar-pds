@@ -333,6 +333,8 @@ who writes. A run can be cut off anywhere, and the same command goes on.
 - **`secure_delete` is on meanwhile**, so what goes is written over in the file. That
   says nothing of a flash card, which writes elsewhere and keeps the old for as long as
   it likes, nor of any copy.
+- **The file gets no smaller.** What is free in it is used again by whatever is written
+  next.
 
 What the account wrote in a space of somebody else's here goes with it. What others
 wrote in a space of the account's own is their own, and stays with them.
