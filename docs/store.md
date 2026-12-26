@@ -30,7 +30,7 @@ something is written in a space:
 | `event` | each firehose event, as the frame that is sent | [a number by the clock](#the-numbers-of-events) that only goes up and is never used twice, even after old events are trimmed |
 | `app_password` | each account's app passwords, as a SHA-256 of the DID and the password, whether privileged, when made, and the random key its sessions' access tokens carry | account, name |
 | `refresh_token` | the refresh tokens given out and not used up, and the token each used one was replaced by | the token's id |
-| `secret` | secrets only this server knows, such as what session tokens are signed with, and the keys and first operation of each [new DID](identity.md#a-new-did) whose account is not made yet, which nothing but going on with it can make. Also [what is known of an identity that is on its way](#an-identity-on-its-way) | name |
+| `secret` | secrets only this server knows, such as what session tokens are signed with, and the keys and first operation of each [new DID](identity.md#a-new-did) whose account is not made yet, which nothing but going on with it can make. Also [what is known of an identity that is on its way](#an-identity-on-its-way). What sessions are signed with is let go of when [an account gets new keys](identity.md#changing-a-did-at-the-machine-and-having-it-back) since somebody else may have a copy of the store, and the server makes it anew as it starts | name |
 | `preference` | each account's preferences for the app | account |
 | `power` | the [power state](power.md) the supervisor last set, in one row | none |
 | `account_password` | the one password an account approves apps with on this server's own page, as a SHA-256 of the DID and the password, and when it was made | account |
@@ -257,7 +257,7 @@ DRISL, and a field that a version of the program does not know stays in it.
 | row | holds | goes |
 | --- | --- | --- |
 | `operation:<did>` | an operation, kept before it is sent, with what made it, whether the account was active and the chain that it followed | once the directory shows that it landed or never can |
-| `known:<did>` | the newest chain that the store has seen of the DID, when somebody looked last and what they found, and the commit that the last import kept | never |
+| `known:<did>` | the newest chain that the store has seen of the DID, when somebody looked last, what was found of that chain, and the commit that the last import kept | never |
 | `next:<did>` | a signing key and a key for spaces that are not in use yet | when the DID names them, whoever had it do so |
 | `still:<did>` | that no writes to the account are taken while a door out or `move-out` has it copied, with a place and an end for each | with what it was for |
 | `door:<did>` | a door that the owner opened for a move: its terms, its end, and its pass and code as SHA-256 | when it is closed, is over, or the account has left |

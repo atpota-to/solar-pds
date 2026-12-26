@@ -77,6 +77,16 @@ solarpds plc check <did> <log.json|->
 solarpds plc genesis <key-file> --handle <handle> --pds <url>
                      [--signing-key <did:key>] [--rotation-key <did:key>]...
                      [--spaces-key <key-file>]
+solarpds plc key <key-file>
+solarpds plc look <store> [<did>] [--plc <url>]
+solarpds plc change <store> [<did>] [--hostname <name>] [--handle <handle>]
+                    [--recovery-key <did:key>]... [--drop-key <did:key>]...
+                    [--new-keys [--send | --no-copy]] [--without-recovery-key]
+                    [--key <key-file>] [--plc <url>]
+solarpds plc change <store> [<did>] --close [--forget] [--key <key-file>] [--plc <url>]
+solarpds recover <store> <did> --hostname <name> [--key <key-file>] [--handle <handle>]
+                 [--repo <file.car>] [--empty-repo] [--blobs <folder>]
+                 [--recovery-key <did:key>]... [--plc <url>]
 ```
 
 `create-account` with a handle and this server's host name makes an account
@@ -111,9 +121,8 @@ Whoever sends an operation to the directory may never hear whether it came. So
 one that moves an account, or changes what its DID says, is kept in the
 [store](store.md#an-identity-on-its-way) before it is sent, and stays there until
 the directory's own operations show what became of it. `Settling` does this, for
-the commands and for the server. Of the commands only `let-in` and `let-out` go by
-it so far: moving, as it is [described below](#moving-in-and-out), still sends its
-operation and keeps nothing.
+the commands and for the server: `let-in` and `let-out`, `plc change`, `recover`,
+`activate` and `spaces on` go by it.
 
 - **What is here is read first, then the directory is asked, and then the store
   does what follows if nothing has changed since.** If something has, it is all
@@ -145,13 +154,65 @@ A look compares what the DID says with what is here and writes down the first of
 these that is so: the DID names this server, which has no key for the account; it
 was ended; it names another key while the account is active, which stops its
 writes; it names this server, and the account is not active; it names this server
-by another address; it was changed by an operation that this store knows nothing of.
+by another address; it was changed by an operation that this store knows nothing of,
+and whether that gave it other rotation keys. A command that reads the DID before the
+look does writes that last one down in its place, since what it has read is known from
+then on. It stays until the DID changes again.
 
 `crates/server/tests/identity_trails.rs` runs all of this in random orders: the
 commands one after the other and one inside another, cut off anywhere, with
 answers that are late, lost or come twice, while other people with keys to the DID do
 what they like. After each step what was said has to be so, and at the end the
 owner has to get out of whatever is left.
+
+## changing a DID at the machine, and having it back
+
+Who may change a DID is a list of five rotation keys at the most. The highest is
+the first. A key can undo what a lower one did, for 72 hours, and nobody can undo
+what the first did. So the store's own key stands last, below those that the owner
+keeps somewhere else, and each command here is made so that it stays that way.
+
+`plc change` takes the DID as it is by then and changes in it only what was asked for.
+A recovery key that is given goes above the store's and below the owner's others. Nothing
+is sent for any account before all is found to be possible for each: of several, half
+would be at another address. It refuses to leave an account with no key above the
+store's, and to sign with a key that ranks below the store's, since whoever has the
+store could undo that. Before `--hostname` it asks the new address whether this very
+server answers there and has the account.
+
+**New keys** are for a store that somebody else may have a copy of. With `--new-keys`
+the store gets another rotation key and each account another signing key and another
+one for spaces. They wait in `next:` and nothing is sent, so that a copy of the store can
+be made that has them. `--send` has the DID name them. The secrets that a server signs its
+sessions with go right before that, so that a run that is cut off leaves none of the old
+ones. Whoever has the old store can sign nothing after that. Until then it is a race, and
+if they were first it is for `recover`.
+
+`recover` is for an account that its DID does not have here, or that somebody else has
+given other rotation keys. It asks nobody but the directory. What it does, in order:
+
+1. It finds the operation to follow: the last one that lists the key which is given, or a
+   key of the store's, and whose later ones that key can still undo. Those are read from
+   the directory's `/log/audit`, with their age by the directory's own clock. If the owner
+   did something in between with a key as high, that stays. If the key can undo nothing and
+   is not listed any more, it says why, and which keys still count.
+2. It shows what is undone, who did it with which key and who could undo this. It asks for
+   a yes if keys would go that rank above the one that signs, as they may be the owner's.
+   It asks as well if the DID still names the key here and only the rotation keys are
+   others than the store knew: then the owner may have done it.
+3. If something that is undone was signed with one of the store's own keys, somebody has a
+   copy of the store. It gets another rotation key and other secrets, and the account new
+   keys, all in the one operation.
+4. The repo comes from a file. It has to be this account's, signed by a key that the DID has
+   named, and no older than what is here.
+5. The operation goes as every other. The account is active once the directory shows it.
+
+For a `did:web` it prints the document that its owner has to publish, and goes on once
+that is there.
+
+`activate` asks the directory too. An account is made active only if its DID names the key
+that it has here and lists one of the store's, and if a repo has come for it.
+`--without-asking` goes by the document in the store, for a machine without a network.
 
 ## a new DID
 
@@ -238,8 +299,9 @@ works without it, which accounts lack it and what to do about that are under
 [turning it on](spaces.md#turning-it-on).
 
 `solarpds spaces on` asks the directory what the DID is, makes the key and
-keeps it before anybody hears of it, sends one operation that adds the key and
-changes nothing else, and reads that back. Then it keeps the new document, and
+keeps it before anybody hears of it, and sends one operation that adds the key and
+changes nothing else, [as every other is sent](#an-operation-on-its-way). Then it keeps
+the new document, and
 an `#identity` event on the firehose tells relays to look again. After a run
 that was cut short the next one goes on from there.
 
@@ -271,9 +333,8 @@ signed commit, so that a relay that has never seen the repo can start from
 it. A commit that another server signed, as an account that comes here has it,
 is signed anew then with the account's key here, over the same tree and at the
 next revision: only that key is in the DID document by now, for relays and for
-the next server to check it by. Activation is refused while the stored DID
-document names another key than the one the store signs with, since relays
-would refuse the repo.
+the next server to check it by. Activation is refused while the DID names another key
+than the one the store signs with, since relays would refuse the repo.
 
 A deactivated account, as in the reference: `getRepoStatus` and `listRepos`
 say `active: false` and `status: deactivated`; the sync calls and
@@ -721,6 +782,17 @@ its own domain's document.
   reference takes it and, from the same key, handle and PDS, makes the same
   operation and DID byte for byte. Signing is deterministic on both sides
   (RFC 6979), which is what makes that comparison possible.
+- **Who can undo what, against the reference directory.** The same script has `plc change`,
+  `recover`, `activate` and `spaces on` change DIDs at `@did-plc/server` while somebody
+  else changes them too, with the store's key, with one of the owner's, with the same key
+  and with a higher one, 71 and 73 hours before
+  ([`plc-recover.mjs`](../tests/oracles/reference-ts/plc-recover.mjs)). What the commands do
+  it takes, and what they say that nobody can do any more it refuses. The same and more is in
+  [`plc_change.rs`](../crates/cli/tests/plc_change.rs),
+  [`recovering.rs`](../crates/cli/tests/recovering.rs),
+  [`activating.rs`](../crates/cli/tests/activating.rs) and
+  [`plc_key_and_look.rs`](../crates/cli/tests/plc_key_and_look.rs), against the directory of
+  the tests, which gives the same answers as that one.
 - **Against the directory.** The chains of five real DIDs, as
   `plc.directory/<did>/log` gave them on 1 December 2026, check, and give
   the documents the directory serves for them. Three of the five, early
