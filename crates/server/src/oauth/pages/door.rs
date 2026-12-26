@@ -10,7 +10,8 @@
 //! [`Office`](crate::oauth::Office), which would wait for it for ever.
 
 use super::html::{Html, closed, day};
-use super::{anybodys, host_of, power};
+use super::power::{Said, tell};
+use super::{anybodys, host_of};
 use crate::respond::{App, Response};
 use solarpds_store::Power;
 
@@ -45,9 +46,14 @@ fn said(origin: &str, power: Option<&Power>, ahead: bool) -> Html {
             html.fill("is <mark>\u{1}</mark>", &[&state]);
         } else {
             let secs = i64::try_from(since / 1_000_000).unwrap_or(0);
-            html.fill(
+            tell(
+                &mut html,
                 "has been <mark>\u{1}</mark> since \u{1}, \u{1} UTC",
-                &[&state, &day(since), &power::clock(secs)],
+                &[
+                    Said::Text(&state),
+                    Said::Text(&day(since)),
+                    Said::Clock(secs),
+                ],
             );
         }
         html.put(if power.state.writes_open() && !ahead {

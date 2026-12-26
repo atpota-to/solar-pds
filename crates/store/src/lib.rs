@@ -14,6 +14,7 @@ mod blob;
 mod elsewhere;
 mod error;
 mod export;
+mod here;
 mod import;
 mod oauth;
 mod power;
@@ -30,6 +31,7 @@ pub use blob::{BlobAdded, BlobError, BlobInfo, Intake, KEEP_UNUSED_MICROS, MAX_B
 pub use elsewhere::{Compared, Difference, Differs, Elsewhere, Since, Stand, preferences_digest};
 pub use error::{Error, ImportError};
 pub use export::{Export, ExportReport};
+pub use here::{AccountHere, Here};
 pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
 pub use oauth::{
     Approved, CODE_MICROS, Change, ClientKey, KEYED_IDLE, MAX_OAUTH_SESSIONS, NewSession,

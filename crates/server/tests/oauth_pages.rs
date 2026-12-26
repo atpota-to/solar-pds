@@ -435,26 +435,6 @@ fn a_form_stays_at_this_server_but_where_it_is_the_answer_to_an_app() {
 }
 
 #[test]
-fn the_places_that_are_not_there_yet_say_so() {
-    let server = start("pages-not-yet");
-    for path in ["/power", "/box"] {
-        for reply in [
-            open(&server, path),
-            request(&server, "POST", path, FORM, "handle=x&password=y"),
-        ] {
-            assert_eq!(reply.status, 404, "{path}");
-            let text = reply.text();
-            assert!(text.contains("<h1>Not found</h1>") && !text.contains(path));
-            // Who opens it at an address of a handle's gets to this server by its name.
-            assert!(text.contains(&format!("<a href=\"{ORIGIN}/account\">Sign in</a>")));
-        }
-        let refused = request(&server, "PUT", path, "", "");
-        assert_eq!(refused.status, 405, "{path}");
-        assert_eq!(refused.header("allow"), Some("GET, HEAD, POST"));
-    }
-}
-
-#[test]
 fn what_strangers_wrote_is_text_and_nothing_else() {
     let server = start("pages-hostile");
     let nsid = "com.example.app.basic";
