@@ -170,11 +170,16 @@ impl Answer {
 impl Answer {
     /// Sends it, as the last of a connection. Whoever asked may be gone by now.
     pub fn send(&self, stream: &mut TcpStream) {
+        self.send_with("", stream);
+    }
+
+    /// The same with these headers besides, each with its end of line.
+    fn send_with(&self, more: &str, stream: &mut TcpStream) {
         let (status, kind, length) = (self.status, self.kind, self.body.len());
         let _ = write!(
             stream,
             "HTTP/1.1 {status} So\r\ncontent-type: {kind}\r\ncontent-length: {length}\r\n\
-             connection: close\r\n\r\n"
+             {more}connection: close\r\n\r\n"
         );
         let _ = stream.write_all(&self.body);
     }
@@ -586,6 +591,16 @@ fn written(ms: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{ms:03}Z")
 }
 
+/// The same time as a header has it, such as `Fri, 25 Dec 2026 18:30:00 GMT`. The day of the
+/// week is not worked out: nobody looks at it.
+fn as_header(written: &str) -> String {
+    let months = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    let month: usize = written[5..7].parse().unwrap();
+    let month = &months[month * 3 - 3..month * 3];
+    let (year, day, clock) = (&written[..4], &written[8..10], &written[11..19]);
+    format!("Mon, {day} {month} {year} {clock} GMT")
+}
+
 /// One request that came to a [`Directory`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Asked {
@@ -750,6 +765,7 @@ impl Directory {
             }
             How::HangsUp => return,
         };
-        answer.send(&mut stream);
+        let now = written(self.ledger().now_ms());
+        answer.send_with(&format!("date: {}\r\n", as_header(&now)), &mut stream);
     }
 }

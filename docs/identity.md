@@ -60,7 +60,10 @@ believing them, and sends it new ones.
 done with that: whether a DID names this server and this store's key, and one more
 operation checked against the chain that was seen, sent and read back. The
 commands and the server share it, so it prints nothing: whoever asks says where its
-words go and how it waits.
+words go and how it waits. The files under
+[`crates/server/src/identity/`](../crates/server/src/identity) have what is done
+with an operation until it is known what became of it, which is
+[below](#an-operation-on-its-way).
 
 The command line:
 
@@ -101,6 +104,41 @@ nothing. With `--spaces-key` it names a key for spaces as well. The file is
 made if it is not there, readable by its owner alone, and is then the one to
 give to `create-account`. Without it the operation names none, and the
 command says so.
+
+## an operation on its way
+
+Whoever sends an operation to the directory may never hear whether it came. So
+one that moves an account, or changes what its DID says, is kept in the
+[store](store.md#an-identity-on-its-way) before it is sent, and stays there until
+the directory's own operations show what became of it. `Settling` does this, for
+the commands and for the server:
+
+- **What is here is read first, then the directory is asked, and then the store
+  does what follows if nothing has changed since.** If something has, it is all
+  asked anew, three times at most. Nothing is held while the directory is asked,
+  so a server goes on answering.
+- **An answer to the sending is not what became of it.** The DID is read back, five
+  times within some seconds, and only its operations count. A yes, a no that comes to an
+  operation sent twice, and silence are all the same.
+- **What is sent again is the same bytes.** They can land once at the most.
+- **A no is final in one case**: the first sending of a change of handle or the
+  like, which names no new key and is not shown by the directory after that.
+  Letting go of it hurts nobody, should it come after all. After a no to an
+  operation that has the account leave, it is taken back.
+- **Taking back** sends another operation in its place. It follows the same one,
+  says what was so before and is signed by the same key, so the directory can
+  take only one of the two. Once it shows this one, the first can never land, and the
+  account is as it was. An operation that has the account arrive is somebody
+  else's to send, so it is only let go of.
+- **One that is overtaken** by an operation of a lower key can still undo it for 72
+  hours. How long ago an operation came is only asked then, with `/log/audit`, and
+  told by the clock of the directory's own answer. An hour more is waited.
+
+A look compares what the DID says with what is here and writes down the first of
+these that is so: the DID names this server, which has no key for the account; it
+was ended; it names another key while the account is active, which stops its
+writes; it names this server, and the account is not active; it names this server
+by another address; it was changed by an operation that was not sent from here.
 
 ## a new DID
 

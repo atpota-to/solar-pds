@@ -2,7 +2,8 @@
 //! store as `solarpds wind-down`, `wake` and `power` set it: writes refused
 //! with 503 and when to come back while winding down or waking, before
 //! anything of them is read; signing in and reading as ever; and the state
-//! told at /xrpc/_status.
+//! told at /xrpc/_status. An account of which a copy is being taken somewhere
+//! else is told the same while the rest goes on.
 
 #![allow(
     clippy::unwrap_used,
@@ -21,7 +22,7 @@ use solarpds_server::{App, Config, Limits, serve};
 use solarpds_store::{PowerState, Store};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DID: &str = "did:plc:ooooooooooooooooooooooooo";
 const HOST: &str = "pds.test";
@@ -74,8 +75,8 @@ struct Server {
     _dir: TempDir,
 }
 
-fn start() -> Server {
-    let dir = TempDir::new("power");
+fn start(name: &str) -> Server {
+    let dir = TempDir::new(name);
     let path = dir.file("s.db");
     let store = Store::open(&path).unwrap();
     let key = SigningKey::from_bytes(Curve::K256, &[0x6f; 32]).unwrap();
@@ -155,7 +156,7 @@ impl Server {
 
 #[test]
 fn writes_close_while_winding_down_and_waking() {
-    let server = start();
+    let server = start("power");
     assert_eq!(server.create("awake").status, 200);
     assert_eq!(
         server.get("_status").json,
@@ -233,4 +234,30 @@ fn writes_close_while_winding_down_and_waking() {
         .unwrap();
     assert_eq!(server.create("thrifty").status, 200);
     assert_eq!(server.get("_status").json["writes"], json!(true));
+}
+
+#[test]
+fn an_account_that_is_being_copied_elsewhere_says_when_to_write_again() {
+    let server = start("power-copied");
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let now = u64::try_from(now.as_micros()).unwrap();
+    assert_eq!(server.create("before").status, 200);
+    // As `solarpds move-out` does while it copies, for an hour at most.
+    server.owner.hold_writes(DID, &[7; 16], false, now).unwrap();
+    let refused = server.create("meanwhile");
+    assert_eq!(
+        (refused.status, refused.json["error"].as_str()),
+        (503, Some("ServiceUnavailable")),
+        "{}",
+        refused.json
+    );
+    let wait: u64 = refused.header("retry-after").unwrap().parse().unwrap();
+    assert!((3000..=3600).contains(&wait), "{wait}");
+    // Reading goes on, and it takes writes again once nothing holds them back.
+    let listed = server.get(&format!(
+        "com.atproto.repo.listRecords?repo={DID}&collection=app.bsky.feed.post"
+    ));
+    assert_eq!(listed.json["records"].as_array().unwrap().len(), 1);
+    server.owner.let_writes(DID, &[7; 16]).unwrap();
+    assert_eq!(server.create("after").status, 200);
 }

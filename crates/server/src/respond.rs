@@ -470,6 +470,16 @@ impl From<solarpds_store::Error> for Failure {
                 message: e.to_string().into(),
                 wait: None,
             },
+            // Until its end if that is known, but it can be over sooner than that.
+            solarpds_store::Error::NoWrites(no) => Failure {
+                status: 503,
+                error: "ServiceUnavailable",
+                message: e.to_string().into(),
+                wait: Some(no.until.map_or(300, |until| {
+                    let left = (until / 1_000_000).saturating_sub(crate::oauth::unix_secs());
+                    left.clamp(1, 3600)
+                })),
+            },
             e => internal(e),
         }
     }

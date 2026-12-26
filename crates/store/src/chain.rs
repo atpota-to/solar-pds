@@ -50,22 +50,6 @@ pub struct Chain {
     rotation: Vec<String>,
 }
 
-/// The rotation keys that an operation of a checked chain gives, the oldest form of a
-/// first operation among them.
-fn rotation_of(op: &Value) -> Vec<String> {
-    let text = |value: &Value| match value {
-        Value::Text(text) => Some(text.clone()),
-        _ => None,
-    };
-    if let Some(Value::Array(keys)) = op.get("rotationKeys") {
-        return keys.iter().filter_map(text).collect();
-    }
-    ["recoveryKey", "signingKey"]
-        .into_iter()
-        .filter_map(|name| op.get(name).and_then(text))
-        .collect()
-}
-
 /// The place in this list of the key that signed an operation.
 fn place_of(keys: &[String], op: &Value) -> Result<u8, PlcError> {
     let by = plc::signed_by(keys, op)?;
@@ -114,7 +98,7 @@ impl Seen {
         let mut links = Vec::with_capacity(log.len());
         let mut before = log.first();
         for op in log {
-            let keys = before.map(rotation_of).unwrap_or_default();
+            let keys = before.map(plc::rotation_keys).unwrap_or_default();
             links.push(Link {
                 cid: cid_of(op)?,
                 place: place_of(&keys, op)?,
@@ -209,7 +193,7 @@ impl Signed {
         }
         for op in log {
             if cid_of(op)? == signed.prev {
-                signed.place = place_of(&rotation_of(op), operation)?;
+                signed.place = place_of(&plc::rotation_keys(op), operation)?;
                 return Ok(signed);
             }
         }
@@ -421,5 +405,15 @@ impl Store {
     /// What this store knows of a DID from before, whether or not its account is here.
     pub fn known(&self, did: &str) -> Result<Known, Error> {
         known(&self.conn, did)
+    }
+
+    /// Notes what was read of a DID and nothing else, for an answer that nothing could be
+    /// done by since something here had changed: which of two answers is the later does not
+    /// hang on that. Refused if it is older than one before ([`Error::Behind`]).
+    pub fn heard(&self, did: &str, seen: &Seen) -> Result<(), Error> {
+        let tx = self.beginning()?;
+        heard(&tx, did, &seen.chain)?;
+        tx.commit()?;
+        Ok(())
     }
 }

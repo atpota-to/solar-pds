@@ -1,20 +1,40 @@
-//! What a `did:plc` is now, and one more operation for it: read from the PLC
-//! directory, compared with what is here, sent and read back.
+//! What a DID is now, and what is done to change it: read, compared with what is here,
+//! sent and read back.
 //!
 //! The commands that move an account and the server need the same of all this,
 //! so nothing here is printed, and nothing here decides how to wait. Whoever asks
 //! gives the words a place to go, and waits out each pause in its own way: a
 //! command sleeps, and a server has requests to answer meanwhile.
 //!
+//! An operation for a DID that has an account here is kept before it is sent, and goes on
+//! until it is known what became of it: that is [`Settling`]. What a DID has to say for an
+//! account to be at a server is [`Part`], what an operation that has it back is to follow
+//! is [`to_follow`], and [`Settling::look`] says whether all is as it should be. What is
+//! in this file is from before all that, for the commands that send one and keep nothing.
+//!
 //! How the directory is asked is in [`plc_directory`]. What its answers may say
 //! is in [`plc`].
 
+mod follow;
+mod look;
+mod settling;
+mod wanted;
+
+pub use follow::{Follow, to_follow};
+pub use look::Look;
+pub use settling::{End, Ending, Halt, Place, Present, Settling, key_of_ours, told};
+pub use wanted::{Part, SPACES_METHOD};
+
+use crate::oauth::outside::Network;
+use crate::oauth::{Outside, Trouble, Wanted, sets};
 use crate::plc_directory::{self, SubmitError};
-use solarpds_drisl::Value;
+use solarpds_drisl::{Value, from_json};
 use solarpds_repo::plc::{self, State};
-use solarpds_store::{Account, Store};
+use solarpds_store::{Account, Seen, Store};
+use solarpds_syntax::Handle;
 use std::cell::Cell;
-use std::time::Duration;
+use std::fmt::Display;
+use std::time::{Duration, Instant};
 
 /// A state put in the order its operation reads back in, so that two can
 /// be compared: the directory gives its maps in canonical order.
@@ -58,6 +78,48 @@ pub fn has_its_key(store: &Store, account: &Account, state: &State) -> Result<bo
         .map_err(|e| e.to_string())?
         .map(|key| key.to_did_key());
     Ok(key.is_some() && key.as_deref() == state.signing_key())
+}
+
+/// Where a `did:web` has its document. Only for one that is a domain and nothing more, as
+/// atproto has it.
+pub fn web_address(did: &str) -> Option<String> {
+    let host = did.strip_prefix("did:web:")?;
+    Handle::new(host)
+        .is_ok()
+        .then(|| format!("https://{host}/.well-known/did.json"))
+}
+
+/// Reads the document of a `did:web`, for a command: as anything is read that a stranger
+/// names, over HTTPS at a public address, and not waited for longer than ten seconds.
+pub fn at_its_host(url: &str) -> Result<Vec<u8>, String> {
+    let until = Instant::now() + Duration::from_secs(10);
+    Network
+        .get(url, Wanted::Identity, until)
+        .map_err(|trouble| match trouble {
+            Trouble::Unreachable(why) => why,
+            Trouble::Status(status) => format!("the answer is {status}"),
+            Trouble::Unfit(why) => why.to_owned(),
+        })
+}
+
+/// What a `did:web` is now, by the document that `read` gives.
+fn own_host(did: &str, read: &dyn Fn(&str) -> Result<Vec<u8>, String>) -> Result<Seen, String> {
+    let url = web_address(did).ok_or_else(|| format!("{did} is not a DID that can be read"))?;
+    let bad = |why: &dyn Display| format!("the document of {did}, at {url}: {why}");
+    let document = from_json(&read(&url).map_err(|e| bad(&e))?).map_err(|e| bad(&e))?;
+    if document.get("id") != Some(&Value::Text(did.to_owned())) {
+        return Err(bad(&"it is another DID's"));
+    }
+    let names = match document.get("alsoKnownAs") {
+        Some(Value::Array(names)) => names.as_slice(),
+        _ => &[],
+    };
+    let handle = names.iter().find_map(|name| match name {
+        Value::Text(name) => name.strip_prefix("at://"),
+        _ => None,
+    });
+    let server = sets::host(&document, did).map(|host| format!("https://{host}"));
+    Seen::of_document(&document, server.as_deref(), handle).ok_or_else(|| bad(&"it cannot be kept"))
 }
 
 /// A DID's document as the store keeps it.

@@ -13,8 +13,8 @@
 //!
 //! [`Outside`]: super::Outside
 
+use crate::identity::web_address;
 use crate::plc_directory::{DEFAULT, checked};
-use solarpds_syntax::Handle;
 
 /// The PLC directory that this server asks for the documents of DIDs.
 pub(crate) struct Directory {
@@ -70,10 +70,10 @@ impl Directory {
     /// Where the document of a DID is. Only the two kinds atproto has, and of the
     /// second only those that are a domain and nothing more, as atproto has it.
     pub(crate) fn document(&self, did: &str) -> Option<Document> {
-        if let Some(host) = did.strip_prefix("did:web:") {
+        if did.starts_with("did:web:") {
             // Whoever has the DID chose this one, also where it names the directory.
-            return Handle::new(host).is_ok().then(|| Document {
-                url: format!("https://{host}/.well-known/did.json"),
+            return web_address(did).map(|url| Document {
+                url,
                 is_given: false,
             });
         }

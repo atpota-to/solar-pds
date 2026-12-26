@@ -47,7 +47,10 @@ rest): once `wind-down` has closed writes, no repo changes, and a change
 that began before is finished, and checkpointed, first. What goes with
 signing in, and the battery's readings, are still kept, and are synced
 like everything else. A write the store refuses this way is told 503 with
-`Retry-After`, as one turned away at its head is.
+`Retry-After`, as one turned away at its head is. So is a write to an account that
+takes none [while a copy of it is taken elsewhere](store.md#an-identity-on-its-way),
+though the server is awake: it is told when that is over, an hour at most, or five
+minutes if nobody knows.
 
 `create-account`, `move-in` and `move-out` look before they send anything
 to the PLC directory, and refuse while writes are closed, as an operation
