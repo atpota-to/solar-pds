@@ -140,18 +140,31 @@ impl Store {
     /// Does something that ends or takes away, in one transaction. If the disk is full
     /// it is done once more with the room that is kept for that, if whoever has the store
     /// open may use it.
-    pub(crate) fn ending<T>(
+    pub(crate) fn ending<T: Default>(
         &self,
         work: impl Fn(&Transaction<'_>) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let run = |with_spare: bool| {
+        let mut given = T::default();
+        self.end(&mut |tx| {
+            given = work(tx)?;
+            Ok(())
+        })?;
+        Ok(given)
+    }
+
+    /// [`Store::ending`], but for what the work gives back: once in the program, and not
+    /// once for each thing that is ended.
+    fn end(
+        &self,
+        work: &mut dyn FnMut(&Transaction<'_>) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let mut run = |with_spare: bool| {
             let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
             if with_spare {
                 self.use_spare();
             }
-            let done = work(&tx)?;
-            tx.commit()?;
-            Ok(done)
+            work(&tx)?;
+            Ok(tx.commit()?)
         };
         match run(false) {
             Err(e) if self.may_spare(&e) => run(true),
