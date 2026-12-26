@@ -26,7 +26,7 @@ use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// An account whose identity is at the strict PLC directory.
 #[path = "../../store/tests/common/did.rs"]
@@ -857,6 +857,49 @@ fn an_active_account_takes_only_the_blobs_that_its_records_name() {
     let archive = mover::kept(&ann.space("den"), &by_members(false, false), &[], &[]);
     let stream = begin(&server, META, &tokens.access, archive.len(), &archive);
     is_error(&finish(stream, b""), 413, "PayloadTooLarge");
+}
+
+/// Records may name any number of files that nobody has seen, and a tool that brings one repo
+/// may ask how it stands as often as it likes.
+#[test]
+fn whoever_asks_how_a_move_stands_keeps_nobody_waiting() {
+    let (server, ann, _) = with_two();
+    let tokens = enter(&server, &ann, &inwards());
+    let db = rusqlite::Connection::open(&server.path).unwrap();
+    let named = 1_000_000;
+    db.execute(
+        "INSERT INTO record_blob (account, cid, collection, rkey, mime)
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)
+         SELECT (SELECT id FROM account WHERE did = ?2),
+                unhex('01551220' || printf('%064x', i)), 'com.example.note', 'one', '*/*' FROM n",
+        (named, &ann.did),
+    )
+    .unwrap();
+    let is_done = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        let status = scope.spawn(|| {
+            let began = Instant::now();
+            let status = get(
+                &server,
+                "com.atproto.server.checkAccountStatus",
+                &tokens.access,
+            );
+            is_done.store(1, Ordering::SeqCst);
+            (status, began.elapsed())
+        });
+        let mut longest = Duration::ZERO;
+        while is_done.load(Ordering::SeqCst) == 0 {
+            let began = Instant::now();
+            let latest = server.ask("GET", "com.atproto.sync.listRepos", "", "");
+            assert_eq!(latest.status, 200, "{}", latest.text());
+            longest = longest.max(began.elapsed());
+        }
+        let (status, took) = status.join().unwrap();
+        assert_eq!(status.status, 200, "{}", status.text());
+        assert_eq!(status.json()["expectedBlobs"], json!(named));
+        assert_eq!(status.json()["importedBlobs"], json!(0));
+        assert!(longest < took / 2, "{longest:?} of {took:?}");
+    });
 }
 
 /// A tool brings a file and asks one thing after another meanwhile, each on a connection of

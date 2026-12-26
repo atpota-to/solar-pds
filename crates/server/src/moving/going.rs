@@ -11,7 +11,7 @@
 mod wish;
 
 use super::asking::{halted, settling};
-use super::{Call, door, json, name, not_for_a_move};
+use super::{Call, door, json, missing_blobs, name, not_for_a_move};
 use crate::identity::{
     Halt, Present, SPACES_METHOD, Settling, key_of_ours, our_keys, same_address,
 };
@@ -183,6 +183,7 @@ pub(super) fn sign_plc_operation(
         let mut signed = None;
         let act = &mut |now: &Present| {
             let operation = operation(&office.app(), account, now, &wish)?;
+            all_can_go(office, account, now)?;
             signed = Some(s.keep(now, &operation, By::LetOut(&code))?);
             Ok(())
         };
@@ -245,24 +246,32 @@ fn operation(app: &App, account: &Account, now: &Present, wish: &State) -> Resul
         ));
     }
     let leaving = leaving(store, account, now)?;
-    let missing = match leaving.terms.leave_missing_blobs {
-        true => 0,
-        false => store.missing_blobs(account)?.len(),
-    };
-    if missing > 0 {
-        return Err(Halt::Unfit(format!(
-            "{missing} of the blobs that the account's records name are not here, and would be \
-             missing there: `solarpds let-out ... --to {} --leave-missing-blobs` lets it go \
-             without them",
-            leaving.to.address
-        )));
-    }
     let wanted = leaving.state(state, wish).map_err(Halt::Unfit)?;
     let key = key_of_ours(store, &state.rotation_keys)?;
     let last = now.log.last().and_then(plc::cid);
     key.zip(last)
         .and_then(|(key, last)| plc::sign(&wanted.operation(Some(&last)), &key))
         .ok_or_else(|| unfit("the operation cannot be written"))
+}
+
+/// Refuses an account that has records with blobs that are not here, unless its owner lets
+/// it go without those.
+fn all_can_go(office: Office<'_>, account: &Account, now: &Present) -> Result<(), Halt> {
+    let door = now.before.door.as_ref().ok_or(Error::NoDoor)?;
+    if door.terms.leave_missing_blobs {
+        return Ok(());
+    }
+    let missing = missing_blobs(office, account)?;
+    if missing == 0 {
+        return Ok(());
+    }
+    let to = door.terms.to.as_ref().map(|to| to.address.as_str());
+    Err(Halt::Unfit(format!(
+        "{missing} of the blobs that the account's records name are not here, and would be \
+         missing there: `solarpds let-out ... --to {} --leave-missing-blobs` lets it go \
+         without them",
+        to.unwrap_or("<address>")
+    )))
 }
 
 /// What a wish is held against, by the door that there was when the DID was read.

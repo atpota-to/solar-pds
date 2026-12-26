@@ -840,6 +840,21 @@ impl Store {
         Ok(usize::try_from(n).unwrap_or(0))
     }
 
+    /// How many of those are not here. Whoever brings a repo says what its records refer to,
+    /// which may be millions: they are counted without any of them being held.
+    pub fn missing_blob_count(&self, account: &Account) -> Result<usize, Error> {
+        let n: i64 = self
+            .conn
+            .prepare_cached(
+                "SELECT count(DISTINCT r.cid) FROM record_blob r
+                 WHERE r.account = ?1
+                   AND NOT EXISTS (SELECT 1 FROM blob b
+                                   WHERE b.account = r.account AND b.cid = r.cid)",
+            )?
+            .query_row([account.id], |row| row.get(0))?;
+        Ok(usize::try_from(n).unwrap_or(0))
+    }
+
     /// The blobs records in the account refer to that are not here, in
     /// order of CID: what a move must still copy.
     pub fn missing_blobs(&self, account: &Account) -> Result<Vec<Cid>, Error> {

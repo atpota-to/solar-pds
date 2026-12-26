@@ -248,6 +248,7 @@ fn blobs_that_are_missing_are_told_page_by_page_each_with_a_record() {
     let cids: Vec<Cid> = all.iter().map(|(cid, _)| *cid).collect();
     assert_eq!(cids, store.missing_blobs(&account).unwrap());
     assert_eq!(cids.len(), 6);
+    assert_eq!(store.missing_blob_count(&account).unwrap(), 6);
     for (cid, path) in &all {
         let n = blobs
             .iter()

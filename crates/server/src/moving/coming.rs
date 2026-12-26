@@ -11,7 +11,7 @@
 //! the operation makes of the DID is held against what this server would have it be.
 
 use super::asking::{halted, seen, settling};
-use super::{Call, door, json, name, not_for_a_move, sign_in, tokens};
+use super::{Call, door, json, missing_blobs, name, not_for_a_move, sign_in, tokens};
 use crate::identity::{
     End, Halt, KEYS_BEFORE, Part, Present, is_at, keys_before, left_to_do, told,
 };
@@ -407,18 +407,21 @@ pub(super) fn check_account_status(
 ) -> Result<Response, Failure> {
     let did = auth.ok_or_else(not_for_a_move)?.account.did.as_str();
     let now = seen(office, did).ok();
-    let app = office.app();
-    at_the_door(&app, auth)?;
-    let store = app.store();
+    // What is counted here may be millions of blobs: nobody waits for that.
+    let store = {
+        let app = office.app();
+        at_the_door(&app, auth)?;
+        app.store().another()?
+    };
     let account = store.account(did)?.ok_or(Error::NoSuchAccount)?;
     // What cannot be read is not known to be so.
     let is_valid = match &now {
-        Some(now) => is_at(store, now, &office.memory.origin)?.is_ok(),
+        Some(now) => is_at(&store, now, &office.memory.origin)?.is_ok(),
         None => false,
     };
     let (nodes, records) = store.counts_of(&account)?;
     let blobs = store.referenced_blob_count(&account)?;
-    let missing = store.missing_blobs(&account)?.len();
+    let missing = store.missing_blob_count(&account)?;
     let settings = store.preferences(&account)?;
     let settings = match settings.as_deref().map(Value::decode) {
         Some(Ok(Value::Array(list))) => list.len(),
@@ -605,14 +608,19 @@ fn no_repo() -> Failure {
 /// Refuses an account whose repo has not come, or that has records with blobs that have not,
 /// unless its owner lets it go without those.
 fn all_has_come(office: Office<'_>, did: &str, door: &Door) -> Result<(), Failure> {
-    let app = office.app();
-    let store = app.store();
-    let account = store.account(did)?.ok_or(Error::NoSuchAccount)?;
-    if !has_repo(store, &account)? {
-        return Err(no_repo());
+    let account = {
+        let app = office.app();
+        let account = app.store().account(did)?.ok_or(Error::NoSuchAccount)?;
+        if !has_repo(app.store(), &account)? {
+            return Err(no_repo());
+        }
+        account
+    };
+    if door.terms.leave_missing_blobs {
+        return Ok(());
     }
-    let missing = store.missing_blobs(&account)?.len();
-    if missing > 0 && !door.terms.leave_missing_blobs {
+    let missing = missing_blobs(office, &account)?;
+    if missing > 0 {
         return Err(invalid(format!(
             "{missing} blobs that its records name have not come: \
              com.atproto.repo.listMissingBlobs says which. To go without them: solarpds let-in \

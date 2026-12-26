@@ -31,7 +31,7 @@ use crate::space::{Given, Office};
 use solarpds_drisl::{Value, from_json};
 use solarpds_http::Request;
 use solarpds_repo::token;
-use solarpds_store::{Account, Door, DoorId, Intake};
+use solarpds_store::{Account, Door, DoorId, Error, Intake};
 use std::io::ErrorKind;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -524,6 +524,14 @@ pub(crate) fn takes_blob(app: &App, auth: &Auth, intake: &Intake) -> Result<(), 
         return Ok(());
     }
     takes(app, auth, intake.size())
+}
+
+/// How many blobs the records of an account name that are not here. It may take seconds, as
+/// a repo that somebody brings can name millions. So they are counted over a connection of its
+/// own, and everybody else is answered meanwhile.
+fn missing_blobs(office: Office<'_>, account: &Account) -> Result<usize, Error> {
+    let store = office.app().store().another()?;
+    store.missing_blob_count(account)
 }
 
 /// Refuses anything in the name of an account that an operation which names another
