@@ -7,7 +7,7 @@ use crate::oauth::hold;
 // `known` looks for it beside itself, as in the store's tests.
 use crate::oauth_support::common;
 use crate::oauth_support::{Client, Reply, TempDir, claims, now, read_reply};
-use crate::respond::procedure::{PROCEDURES, SIGNED_IN};
+use crate::respond::procedure::{PROCEDURES, SIGNED_IN, turn_to_read};
 use crate::respond::{App, QUERIES};
 use crate::space::{METHODS, Notifier, Office};
 use crate::space_support::mover::{self, META};
@@ -927,6 +927,24 @@ fn strangers_at_an_open_door_do_not_take_every_place() {
         .iter_mut()
         .filter_map(|it| is_ended(it).then_some(()));
     assert!(gone.count() >= 2 * places);
+}
+
+/// A body can be fifty times as large in memory, and strangers may bring one each on as many
+/// connections as there are.
+#[test]
+fn what_strangers_send_to_an_open_door_is_read_one_at_a_time() {
+    let (server, ann, _) = with_two();
+    open(&server, &ann, &inwards());
+    let body = json!({"did": ann.did, "password": "not the pass"}).to_string();
+    let turn = turn_to_read();
+    let mut stream = begin(&server, CREATE, "", body.len(), body.as_bytes());
+    let wait = Duration::from_millis(200);
+    stream.set_read_timeout(Some(wait)).unwrap();
+    let early = stream.read(&mut [0; 1]);
+    assert!(early.is_err(), "it was read while another one was");
+    drop(turn);
+    stream.set_read_timeout(Some(LONG)).unwrap();
+    is_error(&finish(stream, b""), 400, "InvalidPassword");
 }
 
 /// The file that a tool sends gives its place to a newcomer, as an app's does. The tool sends

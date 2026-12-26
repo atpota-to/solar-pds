@@ -33,7 +33,7 @@ pub(super) fn create_account(
     _: Option<&Auth>,
     given: Given<'_>,
 ) -> Result<Response, Failure> {
-    let body = json(given)?;
+    let (turn, body) = json(given)?;
     let (Some(did), Some(pass)) = (text(&body, "did"), text(&body, "password")) else {
         return Err(needs_the_pass());
     };
@@ -46,7 +46,9 @@ pub(super) fn create_account(
             None => None,
         }
     };
-    make(office, call, &door.ok_or_else(needs_the_pass)?, &body)
+    let door = door.ok_or_else(needs_the_pass)?;
+    drop(turn);
+    make(office, call, &door, &body)
 }
 
 /// Makes the account, once whoever asks has shown the pass of this door.

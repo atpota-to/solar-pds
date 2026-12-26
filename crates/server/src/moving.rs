@@ -22,7 +22,7 @@ mod going;
 use crate::identity::Answers;
 use crate::oauth::{hold, unix_micros, unix_secs};
 use crate::respond::auth::bearer;
-use crate::respond::procedure::{deactivated, json_body, text};
+use crate::respond::procedure::{deactivated, json_body, text, turn_to_read};
 use crate::respond::{
     App, Auth, Body, Credentials, Failure, Grant, Needs, Params, Response, auth_failure, failed,
     field, internal, invalid, log, not_here, procedure, writes_closed,
@@ -33,7 +33,7 @@ use solarpds_http::Request;
 use solarpds_repo::token;
 use solarpds_store::{Account, Door, DoorId, Intake};
 use std::io::ErrorKind;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 pub(crate) use going::may_have_token;
 
@@ -632,9 +632,15 @@ pub(crate) fn answer(
     (call.handler)(office, call, auth, given).unwrap_or_else(|failure| failed(&failure))
 }
 
-/// The whole of a body that is JSON, an object. The listener has seen to it that there is
-/// not too much of it.
-fn json(given: Given<'_>) -> Result<Value, Failure> {
+/// The whole of a body that is JSON, an object, with the turn that it was read in. The
+/// listener has seen to it that there is not too much of it.
+///
+/// While a door in is open anybody may send one. In memory it can be fifty times as large,
+/// and there may be as many as there are connections, each waiting for the store. So
+/// whoever asks for it keeps the turn until they know that it comes from somebody with the
+/// pass, and has let go of it before the turn if not. The turn is not to be kept while
+/// another server is asked.
+fn json(given: Given<'_>) -> Result<(MutexGuard<'static, ()>, Value), Failure> {
     let mut bytes = Vec::new();
     match given {
         Given::Nothing => {}
@@ -652,7 +658,9 @@ fn json(given: Given<'_>) -> Result<Value, Failure> {
             }
         }
     }
-    json_body(&bytes)
+    let turn = turn_to_read();
+    let body = json_body(&bytes)?;
+    Ok((turn, body))
 }
 
 #[cfg(test)]

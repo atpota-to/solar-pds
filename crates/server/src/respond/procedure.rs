@@ -288,6 +288,11 @@ pub(crate) fn json_body(body: &[u8]) -> Result<Value, Failure> {
 /// Held by whoever has a body that was read: see [`read_then`].
 static READING: Mutex<()> = Mutex::new(());
 
+/// The turn of whoever reads a body, for as long as they have what was read.
+pub(crate) fn turn_to_read() -> MutexGuard<'static, ()> {
+    READING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Reads a body that has to be a JSON object, and then takes the store by
 /// `take`.
 ///
@@ -300,7 +305,7 @@ pub(crate) fn read_then<S>(
     body: &[u8],
     take: impl FnOnce() -> S,
 ) -> (MutexGuard<'static, ()>, Result<Value, Failure>, S) {
-    let turn = READING.lock().unwrap_or_else(PoisonError::into_inner);
+    let turn = turn_to_read();
     let body = json_body(body);
     (turn, body, take())
 }
