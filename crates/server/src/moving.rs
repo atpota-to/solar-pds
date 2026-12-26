@@ -557,7 +557,6 @@ pub(crate) struct Call {
 
 impl Call {
     /// The parameters.
-    #[expect(dead_code, reason = "nothing is asked with any yet")]
     pub(crate) fn params(&self) -> Params<'_> {
         Params(self.query.as_deref().unwrap_or_default(), None)
     }
