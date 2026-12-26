@@ -324,6 +324,15 @@ impl Scene {
         assert_eq!(store.known(&self.did).unwrap().found, None);
     }
 
+    /// A post is deleted at a machine.
+    fn deletes(&self, at: usize, rkey: &str) {
+        let one = RecordWrite::Delete {
+            collection: POSTS,
+            rkey,
+        };
+        self.store(at).write(&self.did, &[one], now()).unwrap();
+    }
+
     /// Something is changed at a machine, public and not.
     fn lives_on(&self, at: usize, word: &str) {
         let store = self.store(at);
@@ -377,8 +386,10 @@ fn it_goes_back_to_the_first_with_what_was_written_at_the_second() {
     let scene = Scene::new("back", &["one", "two"]);
     scene.goes(0, 1, false);
     scene.lives_on(1, "second");
+    scene.deletes(1, "first");
     scene.goes(1, 0, false);
     scene.lives_on(0, "third");
+    scene.deletes(0, "second");
     scene.goes(0, 1, false);
 }
 

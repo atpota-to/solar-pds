@@ -160,6 +160,54 @@ fn a_repo_that_would_lose_something_is_refused_and_says_what() {
     assert_eq!(done.unwrap().records, 2);
 }
 
+/// Whoever comes home has deleted something meanwhile, and wrote nothing here. That is known if
+/// all that is here did arrive where the account went.
+#[test]
+fn an_account_that_comes_home_is_not_asked_about_what_was_deleted_where_it_was() {
+    let dir = TempDir::new("bringing-home");
+    let mut store = Store::open(&dir.file("s.db")).unwrap();
+    let here = was_here(&mut store);
+    let less = changed(&here, &["app.bsky.feed.post/one"], &[], NOW + 30);
+    let who = account(&store);
+    let refused = |store: &mut Store| {
+        let done = bring(store, &less);
+        assert!(matches!(
+            done,
+            Err(ImportError::OnlyHere { records: 1, .. })
+        ));
+    };
+    let there = "https://there.test";
+    store.sending_elsewhere(&who, there).unwrap();
+    // Whether it arrived is not known yet.
+    refused(&mut store);
+    store.arrived_elsewhere(&who, there).unwrap();
+    // One that is older than what is here is not what became of it there.
+    let older = changed(&here, &["app.bsky.feed.post/one"], &[], NOW - 1);
+    assert!(bring(&mut store, &older).is_err());
+
+    // What was written here after that is only here.
+    let mut other = Store::open(&dir.file("other.db")).unwrap();
+    was_here(&mut other);
+    let who = account(&other);
+    other.sending_elsewhere(&who, there).unwrap();
+    other.arrived_elsewhere(&who, there).unwrap();
+    other.activate(DID, NOW + 12).unwrap();
+    let record = record_bytes("five");
+    let write = RecordWrite::Create {
+        collection: "app.bsky.feed.post",
+        rkey: "five",
+        record: &record,
+    };
+    other.write(DID, &[write], NOW + 13).unwrap();
+    other.deactivate(DID, NOW + 14).unwrap();
+    assert!(matches!(
+        bring(&mut other, &less),
+        Err(ImportError::OnlyHere { records: 2, .. })
+    ));
+
+    assert_eq!(bring(&mut store, &less).unwrap(), 2);
+}
+
 /// The door is looked at as the repo is put in its place, and not only before it was read.
 #[test]
 fn nothing_comes_through_a_door_that_was_closed_meanwhile() {

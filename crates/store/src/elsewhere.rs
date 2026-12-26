@@ -239,6 +239,18 @@ fn present(conn: &Connection) -> Result<bool, Error> {
         .exists([])?)
 }
 
+/// Whether all that an account has here is known to have been at another server as well.
+pub(crate) fn had_all(conn: &Connection, account: i64) -> Result<bool, Error> {
+    Ok(present(conn)?
+        && conn
+            .prepare_cached(
+                "SELECT 1 FROM elsewhere e JOIN account a ON a.id = e.account
+                 WHERE a.id = ?1 AND e.server <> '' AND (e.there_commit = a.commit_cid
+                     OR (e.sent_commit = a.commit_cid AND e.had = e.sent))",
+            )?
+            .exists([account])?)
+}
+
 /// Sees that there is a row for what is known of an account at a server.
 fn row(tx: &Transaction<'_>, account: i64, server: &str) -> Result<(), Error> {
     tx.execute_batch(TABLE)?;

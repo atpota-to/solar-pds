@@ -316,7 +316,8 @@ impl Store {
     /// repo here has a record which the one that comes has not, or has otherwise, unless the
     /// door is one that replaces posts. A repo that an earlier import kept is not compared
     /// with a later one of the same account: nobody writes to one that is not active, so
-    /// there is nothing in it but what came from there.
+    /// there is nothing in it but what came from there. Nor is one that `move-out` took to
+    /// another server, whole and as it is here: nothing in it is only here.
     pub fn bring_repo(
         &mut self,
         input: &mut dyn Read,
@@ -421,7 +422,8 @@ pub(crate) fn park(
 }
 
 /// Refuses if an account has a record here that is not among those that came, or is there
-/// otherwise. Not asked if an earlier import kept what is here and what comes is no older.
+/// otherwise. Not asked if what comes is no older, and an earlier import kept what is here or
+/// all of it was at another server too: what is missing was deleted there.
 fn nothing_is_lost(
     tx: &Transaction<'_>,
     account: i64,
@@ -432,13 +434,15 @@ fn nothing_is_lost(
     let (lost, path): (i64, Option<String>) = tx.query_row(
         "SELECT count(*), min(r.collection || '/' || r.rkey) FROM record r
          WHERE r.account = ?1
-           AND NOT EXISTS (SELECT 1 FROM account WHERE id = ?1 AND commit_cid IS ?2 AND rev <= ?3)
+           AND NOT EXISTS (SELECT 1 FROM account
+                           WHERE id = ?1 AND (?4 OR commit_cid IS ?2) AND rev <= ?3)
            AND NOT EXISTS (SELECT 1 FROM staging.record n WHERE n.collection = r.collection
                                AND n.rkey = r.rkey AND n.cid = r.cid)",
         (
             account,
             kept.as_ref().map(|cid| cid.as_bytes().as_slice()),
             rev,
+            crate::elsewhere::had_all(tx, account)?,
         ),
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
