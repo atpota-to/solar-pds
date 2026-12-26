@@ -17,6 +17,7 @@ mod export;
 mod import;
 mod oauth;
 mod power;
+pub mod readings;
 mod schema;
 mod session;
 pub mod space;

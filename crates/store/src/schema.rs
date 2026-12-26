@@ -7,7 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 const APPLICATION_ID: i64 = 0x7350_4453;
 
 /// The newest schema this code understands.
-const VERSION: i64 = 14;
+const VERSION: i64 = 15;
 
 /// The modules this code knows, and the newest version of each one's tables
 /// it understands. A module's tables have a version of their own, in the
@@ -65,7 +65,7 @@ struct Migration {
 /// What takes a store from each version to the next: the first entry from 1
 /// to 2, and so on. A new store is made at version 1 and brought up through
 /// all of them, so there is one path to the newest schema, not two.
-const MIGRATIONS: [Migration; 13] = [
+const MIGRATIONS: [Migration; 14] = [
     // An export of what is new since a revision reads these, so its cost
     // follows the size of the difference and not of the repo. Each also
     // holds the table's own key, which is the order a piece resumes in.
@@ -394,6 +394,50 @@ BEGIN
 END;
 ",
         then: Some(note_events),
+    },
+    // What is read of the battery and the panel, and whose box it is.
+    //
+    // The newest reading goes beside the state. `read` is when it was kept, in
+    // microseconds since the Unix epoch, null until there is one, and `read_boot` the
+    // kernel's name for the boot of the machine then. `sun` and `draw` are what comes in
+    // and what goes out, in thousandths of a watt, `capacity` what the battery holds, in
+    // thousandths of a watt-hour, and `zone` how far the clock on the wall is ahead of
+    // UTC, in seconds. Null is what is not known.
+    //
+    // `power_sum` has what the readings of an hour, where `day` is 0, or of a day, where
+    // it is 1, come to. `at` is when it began, in seconds since 1970 by the clock on the
+    // wall, `battery` the last percentage in it, `low` and `high` the least and the most.
+    // `sun` and `draw` are energy, in thousandths of a watt second, and the two with
+    // `secs` over how many seconds each was measured, where none is nothing known.
+    //
+    // `box_owner` has the number of the account that is named as the owner of the box, in
+    // one row, or none.
+    Migration {
+        sql: "
+ALTER TABLE power ADD COLUMN read INTEGER;
+ALTER TABLE power ADD COLUMN read_boot TEXT;
+ALTER TABLE power ADD COLUMN sun INTEGER;
+ALTER TABLE power ADD COLUMN draw INTEGER;
+ALTER TABLE power ADD COLUMN capacity INTEGER;
+ALTER TABLE power ADD COLUMN zone INTEGER;
+CREATE TABLE power_sum (
+    day       INTEGER NOT NULL,
+    at        INTEGER NOT NULL,
+    battery   INTEGER,
+    low       INTEGER,
+    high      INTEGER,
+    sun       INTEGER NOT NULL,
+    sun_secs  INTEGER NOT NULL,
+    draw      INTEGER NOT NULL,
+    draw_secs INTEGER NOT NULL,
+    PRIMARY KEY (day, at)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE box_owner (
+    id      INTEGER PRIMARY KEY CHECK (id = 1),
+    account INTEGER NOT NULL
+) STRICT;
+",
+        then: None,
     },
 ];
 

@@ -2,8 +2,15 @@
 //! testing upgrades. One step for each version, newest first; a new version
 //! of the schema adds its own step here.
 
-/// What each version added, undone: the first entry takes version 14 to 13.
-const STEPS: [(i64, &str); 13] = [
+/// What each version added, undone: the first entry takes version 15 to 14.
+const STEPS: [(i64, &str); 14] = [
+    (
+        15,
+        "DROP TABLE box_owner; DROP TABLE power_sum;
+         ALTER TABLE power DROP COLUMN read; ALTER TABLE power DROP COLUMN read_boot;
+         ALTER TABLE power DROP COLUMN sun; ALTER TABLE power DROP COLUMN draw;
+         ALTER TABLE power DROP COLUMN capacity; ALTER TABLE power DROP COLUMN zone;",
+    ),
     (
         14,
         "DROP TRIGGER event_bytes_come; DROP TRIGGER event_bytes_go;
