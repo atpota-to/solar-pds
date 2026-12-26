@@ -416,6 +416,42 @@ fn a_change_takes_the_place_of_its_own() {
     assert_eq!(kept.new_key, Some(did_key(&next.signing)));
 }
 
+/// The one that was kept first may have been sent, and arrive after the second. If a higher
+/// key signed it, it would undo the second then, whose new keys are the only ones left here.
+#[test]
+fn a_change_does_not_take_the_place_of_one_that_could_undo_it() {
+    let mut world = World::new("keep-wish-late");
+    let by_owner = |world: &World, handle: &str| {
+        world.signed(&world.owner, |state| {
+            state.also_known_as = vec![format!("at://{handle}")];
+        })
+    };
+    let first = by_owner(&world, "b.example");
+    world.keep(&first, By::PlcChange).unwrap();
+    let next = world.store.next_keys_or_new(&world.did).unwrap();
+    let new_keys = world.signed(&world.ours, |state| {
+        name_key(state, &next.signing.public());
+    });
+    let is_refused = |done: Result<Box<solarpds_store::Operation>, Error>| {
+        assert!(matches!(done, Err(Error::OnItsWay(Maker::PlcChange))));
+    };
+    is_refused(world.keep(&new_keys, By::PlcChange));
+    // So it would be with the two of them at the directory.
+    let mut ledger = world.ledger.clone();
+    let decoded = |signed: &Signed| solarpds_drisl::Value::decode(signed.bytes()).unwrap();
+    ledger.take_good(&world.did, &decoded(&new_keys));
+    ledger.take_good(&world.did, &decoded(&first));
+    let state = ledger.state(&world.did).unwrap();
+    assert_eq!(state.signing_key(), world.before().signing_key().as_deref());
+    // One by the same key cannot be undone by it, and one by a lower key gives way.
+    let second = by_owner(&world, "c.example");
+    world.keep(&second, By::PlcChange).unwrap();
+
+    // Nor does one that follows something that the first would undo.
+    world.take(&world.next(&world.ours, |_| {}));
+    is_refused(world.keep(&by_owner(&world, "d.example"), By::PlcChange));
+}
+
 /// The owner's key undoes whatever was signed below it, and so nothing below it is in the
 /// way. What was signed with it is, unless it follows later.
 #[test]

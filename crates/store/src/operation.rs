@@ -354,22 +354,22 @@ fn may_replace(there: &Operation, new: &Signed, maker: Maker, chain: &Chain) -> 
     {
         return true;
     }
+    // The one that is there may have been sent, and come to the directory after the new one.
+    // Which of them stands then goes by what each follows, and beside one another by who
+    // signed: a higher key undoes what is there, and of two by the same the first stays.
+    let after = |signed: &Signed| chain.position(signed.prev());
+    let (Some(new_after), Some(there_after)) = (after(new), after(&there.signed)) else {
+        return false;
+    };
+    let order = (new_after, new.place()).cmp(&(there_after, there.signed.place()));
     // Another wish of the same command. The keys that were named are named again, or the
     // first operation, if it is the one that lands, would leave a key that nobody has in
     // use.
     if there.maker == maker && matches!(maker, Maker::PlcChange | Maker::Recover) {
-        return there.new_key.is_none() || there.new_key.as_deref() == wanted.signing_key();
+        return order.is_le()
+            && (there.new_key.is_none() || there.new_key.as_deref() == wanted.signing_key());
     }
-    // A higher key undoes what is there, wherever it follows before that or beside it.
-    let place = |signed: &Signed| chain.position(signed.prev());
-    maker == Maker::Recover
-        && match (place(new), place(&there.signed)) {
-            (Some(new_after), Some(there_after)) if new_after == there_after => {
-                new.place() < there.signed.place()
-            }
-            (Some(new_after), Some(there_after)) => new_after < there_after,
-            _ => false,
-        }
+    maker == Maker::Recover && order.is_lt()
 }
 
 impl Store {
@@ -430,8 +430,8 @@ impl Store {
     ///   which may follow any ([`Error::BadOperation`]);
     /// - one while another is on its way ([`Error::OnItsWay`]). An arrival takes the place
     ///   of another arrival that names the same keys; `plc change` and `recover` that of
-    ///   their own, naming the new signing key that it named; and `recover` that of any
-    ///   that it undoes;
+    ///   their own that could not undo it, naming the new signing key that it named; and
+    ///   `recover` that of any that it undoes;
     /// - an arrival or a change with a signing key that is neither the account's nor the
     ///   one of [`Store::next_keys`] ([`Error::OtherKey`]), and one to leave by that names
     ///   the account's key ([`Error::StillNamed`]);
