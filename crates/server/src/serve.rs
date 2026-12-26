@@ -18,7 +18,7 @@ use crate::respond::{
     App, Auth, Body, Call, FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Needs, ProxyCall,
     Response, Takes, answer_procedure, authenticate_call, begin_upload, body_refused,
     feed_generator, finish_upload, forwarded_for, log, not_passed_back, passed_back, prepare_proxy,
-    procedure_call, proxy_call, refusal, respond_with, sign_proxy, write_response_head,
+    private, procedure_call, proxy_call, refusal, respond_with, sign_proxy, write_response_head,
     write_whole_response, writes_closed,
 };
 use crate::space::{self, Notifier};
@@ -1478,7 +1478,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                 } => {
                     first = false;
                     buf.drain(..used.min(buf.len()));
-                    let (response, whole_body) = run_procedure(
+                    let (mut response, whole_body) = run_procedure(
                         &mut stream,
                         &mut buf,
                         place,
@@ -1487,6 +1487,9 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                         framing,
                         expect_continue,
                     )?;
+                    // Every one of them is for somebody signed in, or gives
+                    // the tokens for that.
+                    private(&mut response);
                     // A body not read to its end cannot be told from what
                     // follows it: the connection ends with the answer.
                     let keep_alive = keep_alive && whole_body;
@@ -1580,7 +1583,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                 } => {
                     first = false;
                     buf.drain(..used.min(buf.len()));
-                    let (response, whole_body, turn) = run_proxy(
+                    let (mut response, whole_body, turn) = run_proxy(
                         &mut stream,
                         &mut buf,
                         place,
@@ -1588,6 +1591,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                         framing,
                         expect_continue,
                     )?;
+                    private(&mut response);
                     let keep_alive = keep_alive && whole_body;
                     let answer = (shared.marked(response, dpop), turn);
                     let how = How {

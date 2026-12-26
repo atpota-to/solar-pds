@@ -485,7 +485,6 @@ pub(super) fn get_blob(
         headers: vec![
             ("content-type", kind.to_owned().into()),
             ("access-control-allow-origin", "*".into()),
-            ("x-content-type-options", "nosniff".into()),
             (
                 "content-disposition",
                 format!("attachment; filename=\"{cid}\"").into(),

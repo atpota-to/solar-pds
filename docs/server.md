@@ -64,6 +64,14 @@ Errors are JSON in the shape XRPC uses, with the names the lexicons give:
 `RepoNotFound`, `RecordNotFound`, `BlobNotFound`, `InvalidRequest`. The
 wording of the messages is ours.
 
+Every answer has `x-content-type-options: nosniff`. What answers a request with
+a token, what a procedure answers and what comes back from another service is
+`cache-control: private, no-store` with `vary: Authorization`, so that no cache
+on the way keeps anybody's tokens or preferences: a proxy in front is often one.
+The reference says `private` alone, which lets the browser write it to its disk.
+What anybody may read says nothing of that, so a cache in front can be set to
+keep it; blobs above all, which never change.
+
 Where a call takes `repo`, a handle does as well as a DID. Handles, and the
 DID documents they come with, are given by the owner: the server does not look
 up those of the accounts it has. `solarpds identity` takes a document as the
@@ -332,7 +340,9 @@ up to 150 KiB, with its type and encoding. Cookies and anything else stay
 here. What comes back: the status, the body as it was given, compressed if
 the client asked for that, and the headers `content-type`,
 `content-encoding`, `content-language`, `atproto-repo-rev`,
-`atproto-content-labelers` and `retry-after`. A service that cannot be
+`atproto-content-labelers` and `retry-after`. To a browser it is then this
+server that says it, whatever the service has it be, so a policy goes with it
+under which a page can do nothing (`default-src 'none'; sandbox`). A service that cannot be
 reached is 502 `UpstreamFailure`, one that takes longer than 30 s for any
 read is 504 `UpstreamTimeout`.
 

@@ -275,7 +275,8 @@ pub struct Response {
     pub body: Body,
 }
 
-/// Appends the head of a response to `out`, framed as `length` says.
+/// Appends the head of a response to `out`, framed as `length` says. On every
+/// one is that its type is not to be guessed at.
 ///
 /// `date` is the time in seconds since 1970, if it is known. Returns
 /// `false`, writing nothing, if a header cannot be written, which no
@@ -291,6 +292,7 @@ pub fn write_response_head(
         .headers
         .iter()
         .map(|(name, value)| (*name, value.as_ref()))
+        .chain([("x-content-type-options", "nosniff")])
         .collect();
     write_head(
         out,
@@ -481,6 +483,15 @@ pub(crate) fn with(status: u16, content_type: &'static str, body: Vec<u8>) -> Re
         ],
         body: Body::Bytes(body),
     }
+}
+
+/// Says on an answer that it was given to somebody signed in and is for them
+/// alone: a cache on the way must not keep it, nor a browser on its disk.
+pub(crate) fn private(response: &mut Response) {
+    let headers = &mut response.headers;
+    headers.retain(|(there, _)| *there != "cache-control");
+    headers.push(("cache-control", "private, no-store".into()));
+    oauth::add(headers, "vary", "Authorization");
 }
 
 fn error_body(error: &str, message: &str) -> Vec<u8> {
@@ -922,11 +933,10 @@ fn get_blob(app: &App, params: &Params<'_>) -> Handled {
         headers: vec![
             ("content-type", mime.to_owned().into()),
             ("access-control-allow-origin", "*".into()),
-            // What the reference sends, and why: the browser must not guess
-            // the type, must offer the blob as a download rather than show
-            // it, and must not run anything in it. A blob is whatever the
-            // account's owner uploaded.
-            ("x-content-type-options", "nosniff".into()),
+            // What the reference sends, and why: the browser must offer the
+            // blob as a download rather than show it, and must not run
+            // anything in it, nor guess the type, which it is told with every
+            // answer. A blob is whatever the account's owner uploaded.
             (
                 "content-disposition",
                 format!("attachment; filename=\"{cid}\"").into(),
@@ -1456,5 +1466,11 @@ pub(crate) fn respond_with(
     request: &Request<'_>,
     credentials: &Credentials,
 ) -> Response {
-    route(app, request, credentials).unwrap_or_else(|failure| failed(&failure))
+    let mut response = route(app, request, credentials).unwrap_or_else(|failure| failed(&failure));
+    // An owner may read here what nobody else may, by public methods too, so
+    // it goes by whether the request says who sent it.
+    if !matches!(credentials, Credentials::None) {
+        private(&mut response);
+    }
+    response
 }
